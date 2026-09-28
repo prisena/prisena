@@ -1,0 +1,272 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DocumentRenderer, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
+import { boundIcon, boundMark, cardVisual, crumbVisual, metricVisual } from "../src/components/document/documentIcons";
+import {
+  DOCUMENT_BOUNDS,
+  decodeDocumentPage,
+  decodeOpenDocument,
+  decodeOutlineListing,
+  resolveDocumentPage,
+} from "../src/formats/frontend/documentModel";
+import { SEMANTIC_MARK_BY_ID, SEMANTIC_MARKS, WORKBENCH_ICON_BINDINGS } from "../src/generated/semanticMarks";
+import { I18nProvider } from "../src/i18n";
+import type {
+  DocumentBlock,
+  DocumentOutlineNode,
+  DocumentOverview,
+  DocumentPage,
+  DocumentPageDescriptor,
+  DocumentTreeNode,
+  DocumentValue,
+} from "../src/types";
+import { PARQUET_PAGES, csvDocument, mockOverview, parquetDocument, recordedPage, type RecordedDocument } from "./documentFixtures";
+import { documentView } from "./sessionFixtures";
+
+/*
+ * The drawn slots of the Inspection Document: Workbench icons on pages,
+ * blocks, rows, tree and outline nodes and links, Semantic Mark IDs on text
+ * values and links, and the `metrics` layout. The recorded Parquet and CSV
+ * documents under `test-data/mock/documents/` are the real Worker's output;
+ * everything they name must be something this build's registry binds.
+ */
+
+interface Glyphs {
+  readonly icons: string[];
+  readonly marks: string[];
+}
+
+function collector(): Glyphs & {
+  page(page: DocumentPage): void;
+  outline(nodes: readonly DocumentOutlineNode[]): void;
+} {
+  const icons: string[] = [];
+  const marks: string[] = [];
+  const add = (icon: string | undefined, mark?: string) => {
+    if (icon !== undefined) icons.push(icon);
+    if (mark !== undefined) marks.push(mark);
+  };
+  const descriptor = (page: DocumentPageDescriptor) => add(page.icon);
+  const value = (entry: DocumentValue) => {
+    if (entry.kind === "text") add(undefined, entry.mark);
+    if (entry.kind === "link") {
+      add(entry.icon, entry.mark);
+      if (entry.target.kind === "deferredPage") descriptor(entry.target.page);
+    }
+  };
+  const tree = (node: DocumentTreeNode): void => {
+    add(node.icon);
+    if (node.value) value(node.value);
+    (node.children ?? []).forEach(tree);
+  };
+  const block = (entry: DocumentBlock) => {
+    add(entry.icon);
+    if (entry.type === "keyValues") entry.rows.forEach((row) => { add(row.icon); value(row.value); });
+    if (entry.type === "table") entry.rows.forEach((row) => row.forEach(value));
+    if (entry.type === "tree") tree(entry.root);
+  };
+  const outline = (nodes: readonly DocumentOutlineNode[]): void => nodes.forEach((node) => {
+    add(node.icon);
+    if (node.deferredPage) descriptor(node.deferredPage);
+    outline(node.children ?? []);
+  });
+  return {
+    icons,
+    marks,
+    page: (page) => { add(page.icon); page.blocks.forEach(block); },
+    outline,
+  };
+}
+
+/** Every Document payload one plugin's recording holds, through the real decoders. */
+function recordedGlyphs(recorded: RecordedDocument, targetKind: DocumentOverview["targetKind"]): Glyphs {
+  const glyphs = collector();
+  const overview = decodeOpenDocument(recorded.open, { targetKind });
+  glyphs.outline(overview.document.outline);
+  overview.document.pages.forEach(glyphs.page);
+  for (const entry of recorded.index.projections) {
+    const payload = JSON.parse(readFileSync(new URL(`../test-data/mock/documents/${recorded.pluginId}/${entry.file}`, import.meta.url), "utf8"));
+    if (payload.schemaVersion === "prisena-document-page-v1") {
+      glyphs.page(decodeDocumentPage(payload, payload.page.id, overview.document));
+    } else if (payload.schemaVersion === "prisena-document-outline-v1") {
+      glyphs.outline(decodeOutlineListing(payload).nodes);
+    }
+  }
+  return glyphs;
+}
+
+const markup = (node: ReactNode) => renderToStaticMarkup(<I18nProvider locale="en">{node}</I18nProvider>);
+
+/** How a Workbench icon name appears in markup: its Codicon, or its authored drawing's class. */
+function drawn(name: keyof typeof WORKBENCH_ICON_BINDINGS): string {
+  const rendition = SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]]!.renditions.standard!;
+  return rendition.kind === "provider" ? `codicon-${rendition.name}` : `workbench-icon--${name}`;
+}
+
+function render(overview: DocumentOverview, page: DocumentPage, actions: DocumentPageActions = {}): string {
+  const view = documentView(overview, {
+    pages: { [page.id]: { status: "loaded", page } },
+  });
+  const resolved = resolveDocumentPage(view, page.id) ?? {
+    id: page.id, title: page.title, breadcrumbs: page.breadcrumbs, icon: page.icon ?? null,
+    load: null, page, state: null, deferred: true,
+  };
+  return markup(
+    <DocumentRenderer view={view} page={resolved} landing={page.id === overview.document.pages[0]?.id}
+      actions={actions} renderers={{}} sessionKey="session-icons" readCost="retainedProjection" />,
+  );
+}
+
+describe("the recorded documents' drawn slots", () => {
+  test("every icon name and mark id the recorded Parquet and CSV documents name resolves to a real binding", () => {
+    for (const [recorded, targetKind] of [[parquetDocument, "parquetFile"], [csvDocument, "csvFile"]] as const) {
+      const glyphs = recordedGlyphs(recorded, targetKind);
+      expect(glyphs.icons.length).toBeGreaterThan(targetKind === "parquetFile" ? 100 : 10);
+      for (const icon of glyphs.icons) {
+        expect(Object.hasOwn(WORKBENCH_ICON_BINDINGS, icon), `${recorded.pluginId} names icon ${icon}`).toBe(true);
+      }
+      for (const mark of glyphs.marks) {
+        expect(Object.hasOwn(SEMANTIC_MARK_BY_ID, mark), `${recorded.pluginId} names mark ${mark}`).toBe(true);
+      }
+      expect(glyphs.marks.some((mark) => mark.startsWith("storage.data-type."))).toBe(true);
+    }
+    const parquet = recordedGlyphs(parquetDocument, "parquetFile");
+    for (const icon of ["parquet", "dataFile", "schema", "rowGroup", "columnChunk", "page", "pageData", "preview", "fieldRequired"]) {
+      expect(parquet.icons).toContain(icon);
+    }
+    expect(parquet.marks.some((mark) => mark.startsWith("storage.compression-codec."))).toBe(true);
+    expect(parquet.marks.some((mark) => mark.startsWith("storage.value-encoding."))).toBe(true);
+    expect(parquet.marks.some((mark) => mark.startsWith("structure."))).toBe(true);
+  });
+
+  test("the registry's ids satisfy the model's mark pattern, and its names the icon pattern", () => {
+    const rust = readFileSync(new URL("../crates/prisena-model/src/document.rs", import.meta.url), "utf8");
+    const pattern = (name: string) => new RegExp(JSON.parse(rust.match(new RegExp(`pub const ${name}: &str = ("[^\\n]+");`))![1]!));
+    const markId = pattern("MARK_ID_PATTERN");
+    const iconName = pattern("ICON_NAME_PATTERN");
+    for (const mark of SEMANTIC_MARKS) {
+      expect(markId.test(mark.id), mark.id).toBe(true);
+      expect(mark.id.length).toBeLessThanOrEqual(DOCUMENT_BOUNDS.markIdBytes);
+    }
+    for (const name of Object.keys(WORKBENCH_ICON_BINDINGS)) {
+      expect(iconName.test(name), name).toBe(true);
+      expect(name.length).toBeLessThanOrEqual(DOCUMENT_BOUNDS.iconNameBytes);
+    }
+  });
+});
+
+describe("resolving a drawn slot", () => {
+  test("binds only names and ids this build holds, and never throws on the rest", () => {
+    expect(boundIcon("rowGroup")).toBe("rowGroup");
+    for (const name of ["noSuchIcon", "constructor", "toString", "", null, undefined]) expect(boundIcon(name)).toBeNull();
+    expect(boundMark("storage.data-type.number")?.namespace).toBe("storage");
+    for (const id of ["storage.no-such.mark", "constructor", "__proto__", undefined]) expect(boundMark(id)).toBeNull();
+    // An unbound icon falls back to the kind's own; a bound one lends its level's tone.
+    expect(cardVisual("noSuchIcon", { icon: "evidence", tone: "file" })).toEqual({ icon: "evidence", tone: "file" });
+    expect(cardVisual("rowGroup", { icon: "evidence", tone: "file" })).toEqual({ icon: "rowGroup", tone: "row-group" });
+    expect(cardVisual("navigate", { icon: "evidence", tone: "file" })).toEqual({ icon: "navigate", tone: "file" });
+    expect(metricVisual("dataFile", { icon: "parquet", tone: "file" })).toEqual({ icon: "dataFile", tone: "data-file" });
+    expect(crumbVisual("columnChunk")).toEqual({ icon: "columnChunk", tone: "column-chunk" });
+    expect(crumbVisual(undefined)).toEqual({ icon: "page", tone: "page" });
+  });
+});
+
+describe("the Document renderer draws what a document names", () => {
+  test("the recorded Parquet Overview opens with the file's metric strip, each tile with its icon and tone", () => {
+    const opened: string[] = [];
+    const html = render(mockOverview, mockOverview.document.pages[0]!, {
+      canRead: () => true,
+      openLink: (target) => { opened.push(target.kind === "page" ? target.pageId : target.kind); },
+    });
+    const strip = html.slice(html.indexOf('class="account-page__claims"'), html.indexOf('class="account-page__grid"'));
+    expect(strip.match(/class="kpi overview-metric/g)).toHaveLength(4);
+    for (const [tone, icon] of [["data", "results"], ["row-group", "rowGroup"], ["schema", "schema"], ["file", "parquet"]] as const) {
+      expect(strip).toContain(`overview-metric is-${tone}`);
+      expect(strip).toContain(drawn(icon));
+    }
+    // The links are the tiles' ways in, named by where they lead.
+    expect(strip).toContain('aria-label="Open Row Groups"');
+    expect(strip).toContain('aria-label="Open Schema"');
+    expect(strip).toContain("declared logical rows");
+    // The cards carry their own icons: Source and Storage the data file,
+    // Format the target, Encoding and indexes the Column Chunk.
+    const card = (title: string) => {
+      const at = html.indexOf(`aria-label="${title}"`);
+      return html.slice(at, html.indexOf("</header>", at));
+    };
+    expect(card("Source")).toContain("workbench-icon--dataFile");
+    expect(card("Format")).toContain("workbench-icon--parquet");
+    expect(card("Encoding and indexes")).toContain("workbench-icon--columnChunk");
+    expect(card("Open account")).toContain(drawn("evidence"));
+    // The codec is a tag after its Compression Codec mark, its label whole.
+    expect(html).toContain('data-color-owner="storage.compression-codec"');
+    expect(html).toContain(">ZSTD(ZstdLevel(1))<");
+  });
+
+  test("a Column Chunk page draws its level, its type and codec marks and each Page's kind", () => {
+    const page = recordedPage(parquetDocument, PARQUET_PAGES.columnChunk00, "column-chunk:0:0");
+    const html = render(mockOverview, page);
+    expect(html).toContain('class="account-subject is-column"');
+    expect(html).toContain('data-color-owner="storage.data-type.number"');
+    expect(html).toContain('data-mark-namespace="structure"');
+    expect(html).toContain('data-color-owner="storage.value-encoding"');
+    // Every glyph is decoration: the words beside it stay the accessible name.
+    for (const glyph of html.match(/<span class="document-glyph"[^>]*>/g) ?? []) expect(glyph).toContain('aria-hidden="true"');
+    expect(html.match(/class="document-glyph"/g)?.length ?? 0).toBeGreaterThan(10);
+  });
+
+  test("the Schema tree draws each field's cardinality companion and its logical type's mark", () => {
+    const page = recordedPage(parquetDocument, PARQUET_PAGES.schema, "schema");
+    const html = render(mockOverview, page);
+    expect(html).toContain(drawn("fieldRequired"));
+    expect(html).toMatch(/document-tree__label"><span class="document-glyph" aria-hidden="true">/);
+    expect(html).toContain('data-color-owner="storage.data-type.');
+    expect(html.match(/class="kpi overview-metric/g)).toHaveLength(4);
+  });
+
+  test("a name or id this build does not bind draws the kind's default and never throws", () => {
+    const page: DocumentPage = decodeDocumentPage({
+      schemaVersion: "prisena-document-page-v1",
+      page: {
+        id: "p", title: "Page p", icon: "noSuchIcon", breadcrumbs: [],
+        blocks: [
+          { type: "keyValues", title: "Facts", icon: "noSuchIcon", rows: [
+            { label: "Kind", icon: "noSuchIcon", value: { kind: "text", value: "Data Page V9", mark: "structure.no-such-page" } },
+            { label: "Next", value: { kind: "link", label: "Row Group", icon: "noSuchIcon", target: { kind: "page", pageId: "p" } } },
+          ] },
+          { type: "keyValues", title: "Tiles", layout: "metrics", icon: "noSuchIcon", rows: [
+            { label: "Rows", icon: "noSuchIcon", value: { kind: "number", value: 2 } },
+          ] },
+        ],
+      },
+    }, "p");
+    const html = render(mockOverview, page);
+    expect(html).toContain('class="account-subject is-page"');
+    expect(html).toContain(drawn("page"));
+    expect(html).toContain(">Data Page V9<");
+    expect(html).not.toContain("document-glyph");
+    // The tile falls back to the strip's default icon.
+    expect(html).toContain("overview-metric is-file");
+  });
+
+  test("the decoder holds the drawn slots to their bounds and refuses a link naming an icon and a mark", () => {
+    const decode = (value: DocumentValue) => decodeDocumentPage({
+      schemaVersion: "prisena-document-page-v1",
+      page: { id: "p", title: "Page p", breadcrumbs: [], blocks: [{ type: "keyValues", rows: [{ label: "v", value }] }] },
+    }, "p");
+    expect(() => decode({ kind: "link", label: "x", icon: "page", mark: "structure.data-page-v1", target: { kind: "page", pageId: "p" } }))
+      .toThrow("link names both an icon and a mark");
+    expect(() => decode({ kind: "text", value: "x", mark: "Storage.X" })).toThrow("does not match its pattern");
+    expect(() => decode({ kind: "text", value: "x", mark: `storage.${"a".repeat(DOCUMENT_BOUNDS.markIdBytes)}` })).toThrow();
+    expect(() => decodeDocumentPage({
+      schemaVersion: "prisena-document-page-v1",
+      page: { id: "p", title: "Page p", icon: "Row Group", breadcrumbs: [], blocks: [] },
+    }, "p")).toThrow("does not match its pattern");
+    expect(() => decodeDocumentPage({
+      schemaVersion: "prisena-document-page-v1",
+      page: { id: "p", title: "Page p", breadcrumbs: [], blocks: [{ type: "keyValues", layout: "grid", rows: [] }] },
+    }, "p")).toThrow("is not one of its allowed values");
+  });
+});

@@ -1,0 +1,15 @@
+{
+  "id": "structure.data-page-v1",
+  "namespace": "structure",
+  "meaning": "Exact retained Page kind",
+  "colorOwner": null,
+  "drawnFor": [
+    "parquet.Page.dataPageV1"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

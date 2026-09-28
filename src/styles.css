@@ -14,8 +14,8 @@
  */
 @import "./styles/tokens.css";
 /* Compiled from design/icon-system by scripts/semantic-marks/compile.ts. It
-   carries the identity colour tokens only; without it every var() the marks
-   reference resolves to nothing and the colour silently falls back to
+   carries the identity and storage colour tokens; without it every var() the
+   marks reference resolves to nothing and the colour silently falls back to
    whatever the surface inherits. */
 @import "../src/generated/semanticMarks.css";
 @import "./styles/chrome.css";

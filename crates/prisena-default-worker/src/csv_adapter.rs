@@ -8,11 +8,16 @@
 //! infers a typed schema over every validated record, publishes a Session
 //! and returns a document with three pages:
 //!
-//! - **Overview**: source identity, the read contract and the file's shape;
+//! - **Overview**: the file's shape as a metric strip, then source identity
+//!   and the read contract;
 //! - **Schema**: deferred; `csv.schema` projects the inferred columns from
-//!   the retained Session with no source read;
+//!   the retained Session with no source read, each type beside its Data
+//!   Type family's mark;
 //! - **Sample rows**: a `rows` block bound to `csv.preview`, a live read of
 //!   one bounded window through the Arrow CSV reader.
+//!
+//! Pages, cards, tiles and Outline rows name their Workbench icons (the file
+//! `csvFile`, `dataFile`, `schema`, `preview`), as `parquet_document.rs` does.
 //!
 //! Query binds the same file as a DataFusion `ListingTable` with a
 //! `CsvFormat` of the detected dialect and the inferred schema, guarded by
@@ -43,9 +48,12 @@ use prisena_format_worker_runtime::{
 };
 use prisena_model::document::{
     Badge, BadgeTone, Block, BlockTool, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow,
-    MAX_ROWS_COLUMNS, MAX_TABLE_ROWS, OutlineNode, Page, TableColumn, Value, ValueKind,
+    KeyValuesLayout, MAX_ROWS_COLUMNS, MAX_TABLE_ROWS, OutlineNode, Page, TableColumn, Value,
+    ValueKind,
 };
-use prisena_model::{CsvOpenBudget, FileStamp, OpenBudgetPolicy, file_stamp, source_revision};
+use prisena_model::{
+    CsvOpenBudget, DataTypeFamily, FileStamp, OpenBudgetPolicy, file_stamp, source_revision,
+};
 use serde::Deserialize;
 
 use crate::adapter::{
@@ -258,21 +266,40 @@ fn value_kind(data_type: &DataType) -> ValueKind {
     }
 }
 
-fn key(label: &str, value: Value) -> KeyValueRow {
-    KeyValueRow {
-        label: label.into(),
-        value,
-    }
+/// The Workbench icons the document names, every one bound by
+/// `design/icon-system/bindings/workbench.json`.
+mod icon {
+    /// The file itself: the target's pictorial mark.
+    pub(super) const CSV_FILE: &str = "csvFile";
+    pub(super) const DATA_FILE: &str = "dataFile";
+    pub(super) const SCHEMA: &str = "schema";
+    pub(super) const PREVIEW: &str = "preview";
+    pub(super) const RESULTS: &str = "results";
+    pub(super) const COLUMNS: &str = "columns";
+    pub(super) const FIELD_OPTIONAL: &str = "fieldOptional";
 }
 
-fn outline(id: &str, label: &str, count: Option<u64>) -> OutlineNode {
+fn key(label: &str, value: Value) -> KeyValueRow {
+    KeyValueRow::new(label, value)
+}
+
+fn outline(id: &str, label: &str, icon: &str, count: Option<u64>) -> OutlineNode {
     OutlineNode {
         id: id.into(),
         label: label.into(),
+        icon: Some(icon.into()),
         page_id: Some(id.into()),
         count,
         ..OutlineNode::default()
     }
+}
+
+/// An inferred type's label beside its Data Type family's mark.
+fn type_value(data_type: &DataType) -> Value {
+    Value::marked(
+        type_label(data_type),
+        DataTypeFamily::of_arrow(data_type).mark_id(),
+    )
 }
 
 /// The facts an Open publishes in its document besides the retained Session.
@@ -299,6 +326,27 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
         .count() as u64;
     let delimiter = session.dialect.delimiter_name();
     let mut overview_blocks = vec![
+        // The file's shape, the metric strip the Overview opens with.
+        Block::KeyValues {
+            title: Some("Shape".into()),
+            rows: vec![
+                key("Rows", Value::count(session.rows))
+                    .with_icon(icon::RESULTS)
+                    .with_detail("validated records"),
+                key("Columns", Value::count(columns))
+                    .with_icon(icon::COLUMNS)
+                    .with_detail("header fields"),
+                key("Typed columns", Value::count(typed))
+                    .with_icon(icon::SCHEMA)
+                    .with_detail("inferred beyond text"),
+                key("Nullable columns", Value::count(nullable))
+                    .with_icon(icon::FIELD_OPTIONAL)
+                    .with_detail("hold an empty field"),
+            ],
+            tool: None,
+            layout: Some(KeyValuesLayout::Metrics),
+            icon: Some(icon::CSV_FILE.into()),
+        },
         Block::Badges {
             items: vec![
                 Badge {
@@ -315,6 +363,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 },
             ],
             tool: None,
+            icon: Some(icon::CSV_FILE.into()),
         },
         Block::KeyValues {
             title: Some("Source".into()),
@@ -326,6 +375,8 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 key("Modified", Value::timestamp(&facts.overview.modified_at)),
             ],
             tool: None,
+            layout: None,
+            icon: Some(icon::DATA_FILE.into()),
         },
         Block::KeyValues {
             title: Some("Read contract".into()),
@@ -341,25 +392,18 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 ),
                 key("Record ending", Value::text(facts.record_ending)),
                 key("Empty field", Value::text("missing value (NULL)")),
-            ],
-            tool: None,
-        },
-        Block::KeyValues {
-            title: Some("Shape".into()),
-            rows: vec![
-                key("Rows", Value::count(session.rows)),
-                key("Columns", Value::count(columns)),
                 key("Rows scanned for inference", Value::count(session.rows)),
-                key("Typed columns", Value::count(typed)),
-                key("Nullable columns", Value::count(nullable)),
             ],
             tool: None,
+            layout: None,
+            icon: Some(icon::CSV_FILE.into()),
         },
     ];
     if !facts.warnings.is_empty() {
         overview_blocks.push(Block::Warnings {
             items: facts.warnings.to_vec(),
             tool: None,
+            icon: None,
         });
     }
     let (window, _) = session.window_schema();
@@ -375,14 +419,15 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
     InspectionDocumentV1::new(
         facts.overview.source_name.clone(),
         vec![
-            outline("overview", "Overview", None),
-            outline("schema", "Schema", Some(columns)),
-            outline("sample", "Sample rows", Some(session.rows)),
+            outline("overview", "Overview", icon::CSV_FILE, None),
+            outline("schema", "Schema", icon::SCHEMA, Some(columns)),
+            outline("sample", "Sample rows", icon::PREVIEW, Some(session.rows)),
         ],
         vec![
             Page {
                 id: "overview".into(),
                 title: "Overview".into(),
+                icon: Some(icon::CSV_FILE.into()),
                 breadcrumbs: Vec::new(),
                 blocks: overview_blocks,
                 load: None,
@@ -390,6 +435,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
             Page {
                 id: "schema".into(),
                 title: "Schema".into(),
+                icon: Some(icon::SCHEMA.into()),
                 breadcrumbs: vec!["Schema".into()],
                 blocks: Vec::new(),
                 load: Some(operation_of(FORMAT, "csv.schema")),
@@ -397,6 +443,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
             Page {
                 id: "sample".into(),
                 title: "Sample rows".into(),
+                icon: Some(icon::PREVIEW.into()),
                 breadcrumbs: vec!["Sample rows".into()],
                 // The page exists for its rows, so the window reads on the
                 // page itself rather than into the Preview Tool.
@@ -405,6 +452,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                     operation: operation_of(FORMAT, "csv.preview"),
                     columns_hint: Some(hint),
                     tool: Some(BlockTool::None),
+                    icon: Some(icon::PREVIEW.into()),
                 }],
                 load: None,
             },
@@ -422,7 +470,7 @@ fn schema_page(session: &CsvSession) -> Page {
         .map(|column| {
             vec![
                 Value::text(&column.name),
-                Value::text(type_label(&column.data_type)),
+                type_value(&column.data_type),
                 Value::boolean(column.nullable),
                 Value::count(column.empty_values),
                 match &column.sample {
@@ -441,6 +489,7 @@ fn schema_page(session: &CsvSession) -> Page {
     Page {
         id: "schema".into(),
         title: "Schema".into(),
+        icon: Some(icon::SCHEMA.into()),
         breadcrumbs: vec!["Schema".into()],
         blocks: vec![Block::Table {
             title: Some("Columns".into()),
@@ -457,6 +506,7 @@ fn schema_page(session: &CsvSession) -> Page {
             more: None,
             previous: None,
             tool: None,
+            icon: Some(icon::SCHEMA.into()),
         }],
         load: None,
     }
@@ -1127,7 +1177,11 @@ mod tests {
         let Block::Table { rows, total, .. } = &page.blocks[0] else {
             panic!("the schema page is one table");
         };
-        assert_eq!(rows[0][1], Value::text("Int64"));
+        assert_eq!(
+            rows[0][1],
+            Value::marked("Int64", "storage.data-type.number")
+        );
+        assert_eq!(rows[1][1], Value::marked("Utf8", "storage.data-type.text"));
         assert_eq!(rows[1][2], Value::boolean(true));
         assert_eq!(*total, None);
 
@@ -1144,6 +1198,51 @@ mod tests {
         assert_eq!(*total, Some(MAX_TABLE_ROWS as u64 + 3));
         assert_eq!(rows[0][4], Value::absent("no non-empty value"));
         assert_eq!(wide.window_schema().1.len(), MAX_ROWS_COLUMNS);
+    }
+
+    #[test]
+    fn the_document_draws_its_icons_and_type_marks_from_the_registry() {
+        use crate::document_support::drawn::Glyphs;
+        let session = people();
+        let overview = overview();
+        let document = open_document(OpenFacts {
+            overview: &overview,
+            session: &session,
+            bom: "absent",
+            record_ending: "LF",
+            warnings: &[],
+        });
+        let mut glyphs = Glyphs::default();
+        glyphs.outline(&document.outline);
+        document.pages.iter().for_each(|page| glyphs.page(page));
+        glyphs.page(&schema_page(&session));
+        assert_eq!(
+            document
+                .outline
+                .iter()
+                .map(|node| node.icon.as_deref())
+                .collect::<Vec<_>>(),
+            [Some("csvFile"), Some("schema"), Some("preview")]
+        );
+        let Block::KeyValues {
+            rows,
+            layout: Some(KeyValuesLayout::Metrics),
+            ..
+        } = &document.pages[0].blocks[0]
+        else {
+            panic!("the Overview opens with its shape as metrics");
+        };
+        assert_eq!(rows[0].label, "Rows");
+        assert!(
+            rows.iter()
+                .all(|row| row.icon.is_some() && row.detail.is_some())
+        );
+        assert!(
+            glyphs
+                .marks
+                .contains(&"storage.data-type.number".to_owned())
+        );
+        assert!(glyphs.assert_resolved() >= 15);
     }
 
     #[test]

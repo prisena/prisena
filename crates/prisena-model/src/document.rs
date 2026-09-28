@@ -32,6 +32,17 @@
 //! [`InspectionDocumentV1::validate`] rejects a document that exceeds one. The
 //! frontend decoder mirrors the same rules. Values are evidence: text, paths
 //! and revisions are displayed verbatim and never rewritten.
+//!
+//! A document also says how it is drawn, in the Semantic Mark Registry's
+//! vocabulary (`design/icon-system/`): blocks, pages, page descriptors,
+//! outline nodes, key-value rows, tree nodes and links may name a Workbench
+//! icon ([`ICON_NAME_PATTERN`], a name `bindings/workbench.json` binds), and a
+//! text value or a link may name the Semantic Mark ID the Adapter classified
+//! it into ([`MARK_ID_PATTERN`], such as a Data Type family's
+//! `storage.data-type.number`) to be drawn before it. Both are presentation:
+//! the words stay the accessible name, and a name or id this build does not
+//! bind draws the kind's default rather than failing. A `keyValues` block may
+//! ask for the [`KeyValuesLayout::Metrics`] strip instead of facts.
 
 use std::collections::BTreeSet;
 
@@ -78,6 +89,17 @@ pub const CODE_LANGUAGE_PATTERN: &str = "^[a-z][a-z0-9+-]{0,31}$";
 pub const MAX_TIMESTAMP_BYTES: usize = 64;
 /// A `rows` window annotation identifier.
 pub const ANNOTATION_ID_PATTERN: &str = "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$";
+/// A Workbench icon name: the camelCase name `design/icon-system/bindings/workbench.json`
+/// binds to a mark, such as `rowGroup` (see [`valid_icon_name`]).
+pub const ICON_NAME_PATTERN: &str = "^[a-z][A-Za-z0-9]*$";
+/// Bytes of a Workbench icon name.
+pub const MAX_ICON_NAME_BYTES: usize = 64;
+/// A Semantic Mark ID: a lowercase namespace and one or more kebab-case
+/// segments, the id the registry derives from a mark's path, such as
+/// `storage.value-encoding.dictionary` (see [`valid_mark_id`]).
+pub const MARK_ID_PATTERN: &str = "^[a-z][a-z0-9]*(\\.[a-z0-9]+(-[a-z0-9]+)*)+$";
+/// Bytes of a Semantic Mark ID.
+pub const MAX_MARK_ID_BYTES: usize = 128;
 /// Characters of a `rows` column name or annotation label.
 pub const MAX_ROWS_NAME_CHARS: usize = 256;
 /// Characters of a `rows` column type label, note or warning.
@@ -163,6 +185,11 @@ pub struct OutlineNode {
     pub id: String,
     #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub label: String,
+    /// The row's Workbench icon; absent draws the icon of the page it opens,
+    /// else the Outline's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+    pub icon: Option<String>,
     /// The listed page this node opens; a grouping node opens none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "DOCUMENT_ID_PATTERN", length(max = "MAX_ID_BYTES"))]
@@ -195,6 +222,11 @@ pub struct PageDescriptor {
     pub id: String,
     #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub title: String,
+    /// The page's Workbench icon before it is projected, as its crumb and
+    /// subject bar draw it; the projected page states its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+    pub icon: Option<String>,
     /// Outermost first, ending with the page's own crumb.
     #[schemars(
         length(max = "MAX_BREADCRUMBS"),
@@ -215,6 +247,11 @@ pub struct Page {
     pub id: String,
     #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub title: String,
+    /// The page's Workbench icon: its subject bar, its crumb and, unless its
+    /// outline node names another, its Outline row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+    pub icon: Option<String>,
     /// The crumbs from the target to this page, outermost first and ending
     /// with this page's own; the Workbench shows the title when it is empty.
     #[schemars(
@@ -261,14 +298,29 @@ pub enum BlockTool {
     None,
 }
 
+/// How a `keyValues` block presents its rows.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentKeyValuesLayout")]
+pub enum KeyValuesLayout {
+    /// The Account Grid's labelled facts, one row per term: the default.
+    Facts,
+    /// A strip of metric tiles above the page's cards, one per row: the
+    /// row's icon, its value as the reading, its label and its `detail`. A
+    /// link value is the tile's way in, and its label is the reading.
+    Metrics,
+}
+
 /// One typed block of a page, tagged by `type` (a `custom` block's own
 /// `kind` names its registered renderer). Every block may name the Tool that
-/// presents it; see [`Block::tool`] for the defaults.
+/// presents it (see [`Block::tool`] for the defaults) and the Workbench icon
+/// of its card (see [`Block::icon`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[schemars(rename = "DocumentBlock")]
 pub enum Block {
-    /// A labelled list of typed values (the Account Grid's facts).
+    /// A labelled list of typed values: the Account Grid's facts, or, in the
+    /// [`KeyValuesLayout::Metrics`] layout, a strip of metric tiles.
     #[serde(rename_all = "camelCase")]
     KeyValues {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -276,8 +328,15 @@ pub enum Block {
         title: Option<String>,
         #[schemars(length(max = "MAX_KEY_VALUE_ROWS"))]
         rows: Vec<KeyValueRow>,
+        /// How the rows are presented; absent is `facts`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layout: Option<KeyValuesLayout>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
+        /// The card's Workbench icon; absent draws the block kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+        icon: Option<String>,
     },
     /// A bounded table of typed values. The rows are one window of a
     /// population: `offset` is the population position of the first row
@@ -306,6 +365,10 @@ pub enum Block {
         previous: Option<OperationRef>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
+        /// The card's Workbench icon; absent draws the block kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+        icon: Option<String>,
     },
     /// A labelled hierarchy.
     #[serde(rename_all = "camelCase")]
@@ -316,6 +379,10 @@ pub enum Block {
         root: TreeNode,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
+        /// The card's Workbench icon; absent draws the block kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+        icon: Option<String>,
     },
     /// Source text shown verbatim in a monospace face, never reformatted.
     #[serde(rename_all = "camelCase")]
@@ -329,6 +396,10 @@ pub enum Block {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
+        /// The card's Workbench icon; absent draws the block kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+        icon: Option<String>,
     },
     /// Short labelled facts with a tone.
     #[serde(rename_all = "camelCase")]
@@ -337,6 +408,10 @@ pub enum Block {
         items: Vec<Badge>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
+        /// The card's Workbench icon; absent draws the block kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+        icon: Option<String>,
     },
     /// Caveats the reader must see.
     #[serde(rename_all = "camelCase")]
@@ -348,6 +423,10 @@ pub enum Block {
         items: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
+        /// The card's Workbench icon; absent draws the block kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+        icon: Option<String>,
     },
     /// An Arrow-framed tabular window loaded lazily, and only on an explicit
     /// reader action, through the plugin's live read `operation`.
@@ -364,6 +443,10 @@ pub enum Block {
         columns_hint: Option<Vec<TableColumn>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
+        /// The card's Workbench icon; absent draws the block kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+        icon: Option<String>,
     },
     /// An escape hatch rendered only by a renderer the plugin's frontend
     /// registered for `kind`; any other Workbench shows it as an explained
@@ -376,6 +459,10 @@ pub enum Block {
         payload: serde_json::Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
+        /// The card's Workbench icon; absent draws the block kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+        icon: Option<String>,
     },
 }
 
@@ -386,6 +473,17 @@ pub struct KeyValueRow {
     #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub label: String,
     pub value: Value,
+    /// The row's Workbench icon, drawn beside its label (and as a metric
+    /// tile's icon); absent draws none, or the block's icon on a tile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+    pub icon: Option<String>,
+    /// A short line under a metric tile's reading, as the plugin wrote it,
+    /// such as what the number counts; a facts row offers it as its label's
+    /// description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+    pub detail: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -407,6 +505,10 @@ pub struct TableColumn {
 pub struct TreeNode {
     #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub label: String,
+    /// The node's Workbench icon, drawn before its label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+    pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -444,6 +546,12 @@ pub enum Value {
     Text {
         #[schemars(regex = "TEXT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
         value: String,
+        /// The Semantic Mark ID the Adapter classified this text into, such
+        /// as the Data Type family of a type label or the Value Encoding of
+        /// an encoding token; its glyph is drawn before the untouched text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "MARK_ID_PATTERN", length(max = "MAX_MARK_ID_BYTES"))]
+        mark: Option<String>,
     },
     /// A finite number; integers are exact up to [`MAX_EXACT_INTEGER`].
     Number {
@@ -481,6 +589,15 @@ pub enum Value {
         #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
         label: String,
         target: LinkTarget,
+        /// A Workbench icon drawn before the label, such as the kind of page
+        /// the link opens. A link names `icon` or `mark`, never both.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+        icon: Option<String>,
+        /// A Semantic Mark ID drawn before the label, as on a text value.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "MARK_ID_PATTERN", length(max = "MAX_MARK_ID_BYTES"))]
+        mark: Option<String>,
     },
     /// No value, and why: the source did not report one, or it was not read.
     Absent {
@@ -526,6 +643,16 @@ impl Value {
     pub fn text(value: impl Into<String>) -> Self {
         Self::Text {
             value: value.into(),
+            mark: None,
+        }
+    }
+
+    /// Text drawn after the glyph of the Semantic Mark it was classified
+    /// into, such as a type label and its Data Type family's mark.
+    pub fn marked(value: impl Into<String>, mark: impl Into<String>) -> Self {
+        Self::Text {
+            value: value.into(),
+            mark: Some(mark.into()),
         }
     }
 
@@ -545,6 +672,7 @@ impl Value {
         } else {
             Self::Text {
                 value: value.to_string(),
+                mark: None,
             }
         }
     }
@@ -579,6 +707,37 @@ impl Value {
         Self::Link {
             label: label.into(),
             target,
+            icon: None,
+            mark: None,
+        }
+    }
+
+    /// A link drawn after a Workbench icon, such as the kind of page it opens.
+    pub fn icon_link(
+        label: impl Into<String>,
+        target: LinkTarget,
+        icon: impl Into<String>,
+    ) -> Self {
+        Self::Link {
+            label: label.into(),
+            target,
+            icon: Some(icon.into()),
+            mark: None,
+        }
+    }
+
+    /// A link drawn after the glyph of a Semantic Mark, such as a type label
+    /// that opens its field's page.
+    pub fn marked_link(
+        label: impl Into<String>,
+        target: LinkTarget,
+        mark: impl Into<String>,
+    ) -> Self {
+        Self::Link {
+            label: label.into(),
+            target,
+            icon: None,
+            mark: Some(mark.into()),
         }
     }
 
@@ -602,6 +761,30 @@ impl Value {
             Self::Link { .. } => Some(ValueKind::Link),
             Self::Absent { .. } => None,
         }
+    }
+}
+
+impl KeyValueRow {
+    /// A row with no icon and no detail.
+    pub fn new(label: impl Into<String>, value: Value) -> Self {
+        Self {
+            label: label.into(),
+            value,
+            icon: None,
+            detail: None,
+        }
+    }
+
+    /// This row drawn beside a Workbench icon.
+    pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    /// This row with a short line under its metric tile's reading.
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
     }
 }
 
@@ -655,6 +838,20 @@ impl Block {
             | Self::Custom { tool, .. } => (tool, BlockTool::None),
         };
         declared.unwrap_or(default)
+    }
+
+    /// The Workbench icon the block names for its card, if any.
+    pub fn icon(&self) -> Option<&str> {
+        match self {
+            Self::KeyValues { icon, .. }
+            | Self::Table { icon, .. }
+            | Self::Tree { icon, .. }
+            | Self::Code { icon, .. }
+            | Self::Badges { icon, .. }
+            | Self::Warnings { icon, .. }
+            | Self::Rows { icon, .. }
+            | Self::Custom { icon, .. } => icon.as_deref(),
+        }
     }
 }
 
@@ -866,6 +1063,48 @@ pub fn valid_function_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
+/// A camelCase Workbench icon name, as `ICON_NAME_PATTERN` states it. Whether
+/// this build binds the name is the Workbench's question, not the document's.
+pub fn valid_icon_name(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= MAX_ICON_NAME_BYTES
+        && bytes[0].is_ascii_lowercase()
+        && bytes.iter().all(u8::is_ascii_alphanumeric)
+}
+
+/// A Semantic Mark ID as the registry derives it from a mark's path:
+/// `<namespace>.<kebab>[.<kebab>…]`, as `MARK_ID_PATTERN` states it.
+pub fn valid_mark_id(value: &str) -> bool {
+    let mut segments = value.split('.');
+    let Some(namespace) = segments.next() else {
+        return false;
+    };
+    let kebab = |segment: &str| {
+        !segment.is_empty()
+            && !segment.starts_with('-')
+            && !segment.ends_with('-')
+            && !segment.contains("--")
+            && segment
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    };
+    let mut rest = 0_usize;
+    value.len() <= MAX_MARK_ID_BYTES
+        && namespace
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_lowercase)
+        && namespace
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        && segments.all(|segment| {
+            rest += 1;
+            kebab(segment)
+        })
+        && rest > 0
+}
+
 fn valid_custom_kind(value: &str) -> bool {
     let bytes = value.as_bytes();
     !bytes.is_empty()
@@ -914,6 +1153,22 @@ fn statement(value: &str, subject: &str) -> Checked {
         Err(DocumentError::new("documentInvalidText", subject))
     } else {
         text(value, MAX_TEXT_BYTES, subject)
+    }
+}
+
+fn icon(value: Option<&str>, subject: &str) -> Checked {
+    match value {
+        Some(name) if !valid_icon_name(name) => {
+            Err(DocumentError::new("documentInvalidIcon", subject))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn mark(value: Option<&str>, subject: &str) -> Checked {
+    match value {
+        Some(id) if !valid_mark_id(id) => Err(DocumentError::new("documentInvalidMark", subject)),
+        _ => Ok(()),
     }
 }
 
@@ -966,6 +1221,7 @@ impl PageDescriptor {
     pub fn validate(&self) -> Checked {
         identifier(&self.id, "page descriptor id")?;
         label(&self.title, "page descriptor title")?;
+        icon(self.icon.as_deref(), "page descriptor icon")?;
         breadcrumbs(&self.breadcrumbs)?;
         self.load.validate()
     }
@@ -984,9 +1240,14 @@ impl LinkTarget {
 impl Value {
     pub fn validate(&self, subject: &str) -> Checked {
         match self {
-            Self::Text { value } | Self::Path { value } | Self::Revision { value } => {
+            Self::Text {
+                value,
+                mark: text_mark,
+            } => {
+                mark(text_mark.as_deref(), subject)?;
                 text(value, MAX_TEXT_BYTES, subject)
             }
+            Self::Path { value } | Self::Revision { value } => text(value, MAX_TEXT_BYTES, subject),
             Self::Number { value } if !value.is_finite() => {
                 Err(DocumentError::new("documentInvalidValue", subject))
             }
@@ -1002,8 +1263,15 @@ impl Value {
             Self::Link {
                 label: link_label,
                 target,
+                icon: link_icon,
+                mark: link_mark,
             } => {
                 label(link_label, subject)?;
+                icon(link_icon.as_deref(), subject)?;
+                mark(link_mark.as_deref(), subject)?;
+                if link_icon.is_some() && link_mark.is_some() {
+                    return Err(DocumentError::new("documentInvalidIcon", subject));
+                }
                 target.validate()
             }
             Self::Absent { reason } => label(reason, subject),
@@ -1046,6 +1314,7 @@ fn tree(node: &TreeNode, depth: usize, nodes: &mut usize) -> Checked {
     limit(*nodes, MAX_TREE_NODES, "tree nodes")?;
     limit(depth, MAX_TREE_DEPTH, "tree depth")?;
     label(&node.label, "tree label")?;
+    icon(node.icon.as_deref(), "tree icon")?;
     if let Some(value) = &node.value {
         value.validate("tree value")?;
     }
@@ -1079,12 +1348,17 @@ impl Block {
         if !tool_admitted(self) {
             return Err(DocumentError::new("documentInvalidTool", "block tool"));
         }
+        icon(self.icon(), "block icon")?;
         match self {
             Self::KeyValues { title, rows, .. } => {
                 optional_title(title)?;
                 limit(rows.len(), MAX_KEY_VALUE_ROWS, "key-value rows")?;
                 rows.iter().try_for_each(|row| {
                     label(&row.label, "key-value label")?;
+                    icon(row.icon.as_deref(), "key-value icon")?;
+                    if let Some(detail) = &row.detail {
+                        label(detail, "key-value detail")?;
+                    }
                     row.value.validate("key-value value")
                 })
             }
@@ -1207,6 +1481,7 @@ impl Page {
     pub fn validate(&self) -> Checked {
         identifier(&self.id, "page id")?;
         label(&self.title, "page title")?;
+        icon(self.icon.as_deref(), "page icon")?;
         breadcrumbs(&self.breadcrumbs)?;
         limit(self.blocks.len(), MAX_PAGE_BLOCKS, "page blocks")?;
         if let Some(load) = &self.load {
@@ -1251,6 +1526,7 @@ fn outline(
     limit(depth, MAX_OUTLINE_DEPTH, "outline depth")?;
     identifier(&node.id, "outline id")?;
     label(&node.label, "outline label")?;
+    icon(node.icon.as_deref(), "outline icon")?;
     if !ids.insert(node.id.clone()) {
         return Err(DocumentError::new("documentDuplicateOutline", &node.id));
     }
@@ -1506,6 +1782,8 @@ mod tests {
             title: Some(title.into()),
             rows,
             tool: None,
+            layout: None,
+            icon: None,
         }
     }
 
@@ -1513,19 +1791,14 @@ mod tests {
         Page {
             id: "overview".into(),
             title: "Overview".into(),
+            icon: None,
             breadcrumbs: Vec::new(),
             blocks: vec![
                 facts(
                     "Source",
                     vec![
-                        KeyValueRow {
-                            label: "Path".into(),
-                            value: Value::path("/tmp/a.csv"),
-                        },
-                        KeyValueRow {
-                            label: "Size".into(),
-                            value: Value::bytes(47),
-                        },
+                        KeyValueRow::new("Path", Value::path("/tmp/a.csv")),
+                        KeyValueRow::new("Size", Value::bytes(47)),
                     ],
                 ),
                 Block::Badges {
@@ -1534,6 +1807,7 @@ mod tests {
                         tone: BadgeTone::Info,
                     }],
                     tool: None,
+                    icon: None,
                 },
             ],
             load: None,
@@ -1544,6 +1818,7 @@ mod tests {
         Page {
             id: "schema".into(),
             title: "Schema".into(),
+            icon: None,
             breadcrumbs: vec!["Schema".into()],
             blocks: Vec::new(),
             load: Some(OperationRef::new("csv.schema")),
@@ -1581,6 +1856,7 @@ mod tests {
         PageDescriptor {
             id: id.into(),
             title: "Row Group 3".into(),
+            icon: None,
             breadcrumbs: vec!["Row Groups".into(), "Row Group 3".into()],
             load: OperationRef::with_request(
                 "parquet.column-chunks",
@@ -1618,6 +1894,7 @@ mod tests {
             more: offset.and_then(|offset| paging(offset + rows as u64)),
             previous: offset.and_then(|offset| paging(offset.saturating_sub(100))),
             tool,
+            icon: None,
         }
     }
 
@@ -1674,6 +1951,7 @@ mod tests {
             Block::Warnings {
                 items: vec!["w".into()],
                 tool: None,
+                icon: None,
             };
             MAX_PAGE_BLOCKS + 1
         ];
@@ -1699,6 +1977,7 @@ mod tests {
             language: "json".into(),
             text: "x".repeat(bytes),
             tool: None,
+            icon: None,
         };
         code(MAX_CODE_BYTES).validate().unwrap();
         assert_eq!(
@@ -1713,11 +1992,13 @@ mod tests {
         let deep = (0..MAX_TREE_DEPTH).fold(
             TreeNode {
                 label: "leaf".into(),
+                icon: None,
                 value: None,
                 children: Vec::new(),
             },
             |child, _| TreeNode {
                 label: "node".into(),
+                icon: None,
                 value: None,
                 children: vec![child],
             },
@@ -1727,6 +2008,7 @@ mod tests {
                 title: None,
                 root: deep,
                 tool: None,
+                icon: None,
             }
             .validate()
             .unwrap_err()
@@ -1757,6 +2039,7 @@ mod tests {
         deferred.pages[1].blocks = vec![Block::Warnings {
             items: vec!["w".into()],
             tool: None,
+            icon: None,
         }];
         assert_eq!(
             deferred.validate().unwrap_err().code,
@@ -1789,6 +2072,7 @@ mod tests {
             more: None,
             previous: None,
             tool: None,
+            icon: None,
         };
         assert_eq!(
             mismatched.validate().unwrap_err().code,
@@ -1869,18 +2153,18 @@ mod tests {
         let mut document = document();
         document.pages[0].blocks.push(facts(
             "Next",
-            vec![KeyValueRow {
-                label: "Schema".into(),
-                value: Value::link("Open", LinkTarget::page("schema")),
-            }],
+            vec![KeyValueRow::new(
+                "Schema",
+                Value::link("Open", LinkTarget::page("schema")),
+            )],
         ));
         document.validate().unwrap();
         document.pages[0].blocks.push(facts(
             "Broken",
-            vec![KeyValueRow {
-                label: "Nowhere".into(),
-                value: Value::link("Open", LinkTarget::page("missing")),
-            }],
+            vec![KeyValueRow::new(
+                "Nowhere",
+                Value::link("Open", LinkTarget::page("missing")),
+            )],
         ));
         assert_eq!(document.validate().unwrap_err().code, "documentUnknownPage");
     }
@@ -1971,6 +2255,7 @@ mod tests {
             operation: OperationRef::new("csv.preview"),
             columns_hint: None,
             tool,
+            icon: None,
         };
         assert_eq!(facts("f", Vec::new()).tool(), BlockTool::Evidence);
         assert_eq!(rows(None).tool(), BlockTool::Preview);
@@ -2167,6 +2452,262 @@ mod tests {
         assert_eq!(blank.validate().unwrap_err().code, "documentInvalidText");
     }
 
+    /// A page that names every icon and mark slot the model has.
+    fn drawn_page() -> Page {
+        let field = PageDescriptor {
+            icon: Some("schema".into()),
+            ..descriptor("schema-field:1")
+        };
+        Page {
+            id: "overview".into(),
+            title: "Overview".into(),
+            icon: Some("parquet".into()),
+            breadcrumbs: Vec::new(),
+            blocks: vec![
+                Block::KeyValues {
+                    title: Some("File".into()),
+                    rows: vec![
+                        KeyValueRow::new("Rows", Value::count(6_000))
+                            .with_icon("results")
+                            .with_detail("declared logical rows"),
+                        KeyValueRow::new(
+                            "Row Groups",
+                            Value::icon_link("12", LinkTarget::page("schema"), "rowGroup"),
+                        )
+                        .with_icon("rowGroup"),
+                    ],
+                    layout: Some(KeyValuesLayout::Metrics),
+                    tool: None,
+                    icon: Some("parquet".into()),
+                },
+                Block::Tree {
+                    title: None,
+                    root: TreeNode {
+                        label: "message".into(),
+                        icon: Some("schema".into()),
+                        value: None,
+                        children: vec![TreeNode {
+                            label: "trip_id".into(),
+                            icon: Some("fieldRequired".into()),
+                            value: Some(Value::marked_link(
+                                "Int64 · INT64 · REQUIRED",
+                                LinkTarget::deferred(field),
+                                "storage.data-type.number",
+                            )),
+                            children: Vec::new(),
+                        }],
+                    },
+                    tool: None,
+                    icon: Some("schema".into()),
+                },
+                Block::Table {
+                    title: None,
+                    columns: vec![TableColumn {
+                        id: "kind".into(),
+                        label: "Page kind".into(),
+                        kind: ValueKind::Text,
+                    }],
+                    rows: vec![vec![Value::marked(
+                        "Data Page V1",
+                        "structure.data-page-v1",
+                    )]],
+                    offset: None,
+                    total: None,
+                    more: None,
+                    previous: None,
+                    tool: None,
+                    icon: Some("page".into()),
+                },
+            ],
+            load: None,
+        }
+    }
+
+    #[test]
+    fn icons_and_marks_are_optional_drawn_slots_on_the_wire() {
+        let mut document = document();
+        document.pages[0] = drawn_page();
+        document.outline[0].icon = Some("parquet".into());
+        document.validate().unwrap();
+        let wire = serde_json::to_value(&document).unwrap();
+        let page = &wire["pages"][0];
+        assert_eq!(page["icon"], "parquet");
+        assert_eq!(wire["outline"][0]["icon"], "parquet");
+        assert!(wire["outline"][1].get("icon").is_none());
+        let metrics = &page["blocks"][0];
+        assert_eq!(metrics["layout"], "metrics");
+        assert_eq!(metrics["icon"], "parquet");
+        assert_eq!(metrics["rows"][0]["icon"], "results");
+        assert_eq!(metrics["rows"][0]["detail"], "declared logical rows");
+        assert_eq!(metrics["rows"][1]["value"]["icon"], "rowGroup");
+        let field = &page["blocks"][1]["root"]["children"][0];
+        assert_eq!(field["icon"], "fieldRequired");
+        assert_eq!(field["value"]["mark"], "storage.data-type.number");
+        assert_eq!(field["value"]["target"]["page"]["icon"], "schema");
+        assert_eq!(
+            page["blocks"][2]["rows"][0][0],
+            serde_json::json!({ "kind": "text", "value": "Data Page V1", "mark": "structure.data-page-v1" })
+        );
+        // Absent slots stay off the wire, so an undrawn document is unchanged.
+        assert!(wire["pages"][1].get("icon").is_none());
+        assert_eq!(
+            serde_json::to_value(Value::text("plain")).unwrap(),
+            serde_json::json!({ "kind": "text", "value": "plain" })
+        );
+        let decoded: InspectionDocumentV1 = serde_json::from_value(wire).unwrap();
+        assert_eq!(decoded, document);
+
+        let mut layout = serde_json::to_value(drawn_page()).unwrap();
+        layout["blocks"][0]["layout"] = serde_json::json!("grid");
+        assert!(serde_json::from_value::<Page>(layout).is_err());
+    }
+
+    #[test]
+    fn icon_names_and_mark_ids_are_held_to_their_patterns_and_bounds() {
+        for name in ["rowGroup", "page", "pageDataV1", "csvFile", "a"] {
+            assert!(valid_icon_name(name), "{name}");
+        }
+        let long_name = format!("a{}", "b".repeat(MAX_ICON_NAME_BYTES));
+        for name in [
+            "",
+            "RowGroup",
+            "row-group",
+            "row group",
+            "1page",
+            "é",
+            &long_name,
+        ] {
+            assert!(!valid_icon_name(name), "{name}");
+        }
+        for id in [
+            "storage.data-type.number",
+            "storage.compression-codec.lz77",
+            "structure.data-page-v1",
+            "workbench.field-optional",
+            "target.apache-parquet",
+        ] {
+            assert!(valid_mark_id(id), "{id}");
+        }
+        let long_id = format!("storage.{}", "a".repeat(MAX_MARK_ID_BYTES));
+        for id in [
+            "",
+            "storage",
+            "Storage.x",
+            "storage.",
+            "storage..x",
+            "storage.-x",
+            "storage.x-",
+            "storage.a--b",
+            "storage.A",
+            "storage.a_b",
+            ".x",
+            &long_id,
+        ] {
+            assert!(!valid_mark_id(id), "{id}");
+        }
+
+        let invalid = |edit: fn(&mut Page)| {
+            let mut page = drawn_page();
+            edit(&mut page);
+            page.validate().unwrap_err().code
+        };
+        assert_eq!(
+            invalid(|page| page.icon = Some("Row Group".into())),
+            "documentInvalidIcon"
+        );
+        assert_eq!(
+            invalid(|page| {
+                if let Block::Table { icon, .. } = &mut page.blocks[2] {
+                    *icon = Some("page-data".into());
+                }
+            }),
+            "documentInvalidIcon"
+        );
+        assert_eq!(
+            invalid(|page| {
+                if let Block::KeyValues { rows, .. } = &mut page.blocks[0] {
+                    rows[0].icon = Some(String::new());
+                }
+            }),
+            "documentInvalidIcon"
+        );
+        assert_eq!(
+            invalid(|page| {
+                if let Block::KeyValues { rows, .. } = &mut page.blocks[0] {
+                    rows[0].detail = Some("two\nlines".into());
+                }
+            }),
+            "documentInvalidText"
+        );
+        assert_eq!(
+            invalid(|page| {
+                if let Block::Tree { root, .. } = &mut page.blocks[1] {
+                    root.children[0].icon = Some("field required".into());
+                }
+            }),
+            "documentInvalidIcon"
+        );
+        assert_eq!(
+            invalid(|page| {
+                if let Block::Table { rows, .. } = &mut page.blocks[2] {
+                    rows[0][0] = Value::marked("Data Page V1", "structure");
+                }
+            }),
+            "documentInvalidMark"
+        );
+        // A link draws an icon or a mark, never both.
+        assert_eq!(
+            invalid(|page| {
+                if let Block::Tree { root, .. } = &mut page.blocks[1]
+                    && let Some(Value::Link { icon, .. }) = &mut root.children[0].value
+                {
+                    *icon = Some("schema".into());
+                }
+            }),
+            "documentInvalidIcon"
+        );
+        let mut described = descriptor("row-group:3");
+        described.icon = Some("row group".into());
+        assert_eq!(
+            LinkTarget::deferred(described).validate().unwrap_err().code,
+            "documentInvalidIcon"
+        );
+        let mut outline = document();
+        outline.outline[1].icon = Some("Schema".into());
+        assert_eq!(outline.validate().unwrap_err().code, "documentInvalidIcon");
+    }
+
+    /// Every Shell name `bindings/workbench.json` binds is an icon name the
+    /// model admits, and every mark id it names is a mark id the model
+    /// admits, so the patterns cannot drift from the registry they name.
+    #[test]
+    fn the_patterns_admit_every_registry_name_and_id() {
+        let bindings = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../design/icon-system/bindings/workbench.json"
+        ))
+        .expect("the Workbench bindings are tracked beside this crate");
+        let bindings: serde_json::Value = serde_json::from_str(&bindings).expect("valid JSON");
+        let table = bindings["bindings"].as_object().expect("a name table");
+        assert!(table.len() >= 69);
+        for (name, mark_id) in table {
+            assert!(valid_icon_name(name), "{name}");
+            assert!(
+                valid_mark_id(mark_id.as_str().expect("a mark id")),
+                "{mark_id}"
+            );
+        }
+        for family in crate::DataTypeFamily::ALL {
+            assert!(valid_mark_id(family.mark_id()));
+        }
+        assert!(valid_mark_id(crate::storage_mark::value_encoding_mark(
+            "RLE"
+        )));
+        assert!(valid_mark_id(crate::storage_mark::compression_codec_mark(
+            "ZSTD"
+        )));
+    }
+
     #[test]
     fn the_schemas_are_generated_from_the_same_types() {
         let schema = schemars::schema_for!(OpenDocumentResultV1);
@@ -2187,6 +2728,12 @@ mod tests {
         assert!(text.contains(OPEN_DOCUMENT_SCHEMA_V1));
         assert!(text.contains(&format!("\"maxItems\":{MAX_DOCUMENT_PAGES}")));
         assert!(text.contains("keyValues") && text.contains("columnsHint"));
+        // The drawn slots carry their patterns and bounds.
+        assert!(text.contains("DocumentKeyValuesLayout") && text.contains("metrics"));
+        assert!(text.contains(&serde_json::to_string(ICON_NAME_PATTERN).unwrap()));
+        assert!(text.contains(&serde_json::to_string(MARK_ID_PATTERN).unwrap()));
+        assert!(text.contains(&format!("\"maxLength\":{MAX_ICON_NAME_BYTES}")));
+        assert!(text.contains(&format!("\"maxLength\":{MAX_MARK_ID_BYTES}")));
         let outline = serde_json::to_value(schemars::schema_for!(DocumentOutlineResultV1))
             .unwrap()
             .to_string();

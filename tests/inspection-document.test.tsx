@@ -232,6 +232,8 @@ describe("Inspection Document decoding", () => {
       breadcrumbs: constant("MAX_BREADCRUMBS"),
       columnsHint: constant("MAX_COLUMNS_HINT"),
       idBytes: constant("MAX_ID_BYTES"),
+      iconNameBytes: constant("MAX_ICON_NAME_BYTES"),
+      markIdBytes: constant("MAX_MARK_ID_BYTES"),
       labelBytes: constant("MAX_LABEL_BYTES"),
       textBytes: constant("MAX_TEXT_BYTES"),
       timestampBytes: constant("MAX_TIMESTAMP_BYTES"),
@@ -301,13 +303,13 @@ describe("Inspection Document decoding", () => {
       .toThrow("has the undeclared field rowCount at /overview");
     expect(() => decodeOpen(openWith((document) => { document.theme = "dark"; })))
       .toThrow("has the undeclared field theme at /document");
-    expect(() => decodeOpen(openWith((document) => { object(array(document.pages)[0]).icon = "x"; })))
-      .toThrow("has the undeclared field icon at /document/pages/0");
+    expect(() => decodeOpen(openWith((document) => { object(array(document.pages)[0]).emoji = "x"; })))
+      .toThrow("has the undeclared field emoji at /document/pages/0");
     expect(() => decodeOpen(openWith((document) => {
       object(array(object(array(document.pages)[0]).blocks)[0]).collapsed = true;
     }))).toThrow("has the undeclared field collapsed at /document/pages/0/blocks/0");
-    expect(() => decodeOpen(openWith((document) => { object(array(document.outline)[1]).icon = "schema"; })))
-      .toThrow("has the undeclared field icon at /document/outline/1");
+    expect(() => decodeOpen(openWith((document) => { object(array(document.outline)[1]).tone = "schema"; })))
+      .toThrow("has the undeclared field tone at /document/outline/1");
     expect(() => decodeDocumentBlock({
       type: "keyValues",
       rows: [{ label: "Size", value: { kind: "bytes", value: 1, unit: "KiB" } }],
@@ -608,11 +610,16 @@ describe("the Document renderer", () => {
     expect(html).toContain('class="source-heading is-csvFile"');
     expect(html).toContain("csv-standard-v1.csv");
     expect(html).not.toContain(en["document.pageKind"]);
-    // Badges, then three facts accounts, in the plugin's order.
+    // The file's shape is the metric strip above the grid; then the badges
+    // and the facts accounts, in the plugin's order, each with its own icon.
+    expect(html).toContain('class="account-page__claims"');
+    expect(html.indexOf('class="account-page__claims"')).toBeLessThan(html.indexOf(">Source<"));
+    expect(html.match(/class="kpi overview-metric/g)).toHaveLength(4);
     expect(html).toContain('class="document-badge is-info"');
     expect(html).toContain("comma-delimited");
     expect(html.indexOf(">Source<")).toBeLessThan(html.indexOf(">Read contract<"));
-    expect(html.indexOf(">Read contract<")).toBeLessThan(html.indexOf(">Shape<"));
+    expect(html).toContain("workbench-icon--csvFile");
+    expect(html).toContain("codicon-split-horizontal");
     // Byte counts go through the formatter; paths and revisions stay evidence.
     expect(html).toContain("47.0 B");
     expect(html).toContain("rev·49bcd00914e7d613");

@@ -1,0 +1,27 @@
+{
+  "id": "storage.value-encoding.bit-packed",
+  "namespace": "storage",
+  "meaning": "Bit packed",
+  "colorOwner": "storage.value-encoding",
+  "drawnFor": [
+    "BIT_PACKED"
+  ],
+  "renditions": {
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    },
+    "compact-16": {
+      "kind": "authored",
+      "source": "renditions/compact-16.svg"
+    },
+    "presentation-24": {
+      "kind": "authored",
+      "source": "renditions/presentation-24.svg"
+    },
+    "presentation-32": {
+      "kind": "authored",
+      "source": "renditions/presentation-32.svg"
+    }
+  }
+}

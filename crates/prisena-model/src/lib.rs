@@ -29,6 +29,10 @@ pub mod query_result;
 pub mod quick_look;
 mod remote_read_budget;
 mod run_evidence_budget;
+/// Storage source identities (Value Encoding, Compression Codec) as the
+/// Semantic Mark IDs an Adapter publishes beside the exact label (ADR-0098,
+/// ADR-0104), held equal to `design/icon-system/bindings/storage.json`.
+pub mod storage_mark;
 /// Schema vocabulary of the types that cross the WebView boundary (ADR-0155
 /// decision 6): string patterns, constant `schemaVersion` schemas.
 pub mod wire;

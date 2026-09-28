@@ -78,6 +78,8 @@
 .kpi.is-snapshot { --kpi-tone: var(--semantic-metadata); }
 .kpi.is-manifest { --kpi-tone: var(--level-manifest); }
 .kpi.is-data-file { --kpi-tone: var(--level-data-file); }
+.kpi.is-column { --kpi-tone: var(--level-column-chunk); }
+.kpi.is-page { --kpi-tone: var(--level-page); }
 .kpi__icon { box-sizing: border-box; width: 28px; height: 28px; grid-row: 1 / -1; align-self: center; display: grid; place-items: center; color: var(--kpi-tone); background: color-mix(in srgb, var(--kpi-tone) 11%, transparent); border: 1px solid color-mix(in srgb, var(--kpi-tone) 28%, var(--border-subtle)); border-radius: var(--radius-control); }
 .kpi__icon > .workbench-icon { width: 16px; height: 16px; display: block; font-size: 16px; line-height: 16px; }
 .kpi__label { color: var(--text-muted); font-size: 11px; }
@@ -117,6 +119,10 @@
 .structure-ledger__label-copy small { color: var(--text-faint); font-size: 11px; font-weight: 400; line-height: 1.35; }
 
 .structure-ledger__term { padding: 6px 10px; color: var(--text-muted); font-weight: 400; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A term's own mark, inline so the cell stays a table cell and its rowSpan
+ * arithmetic is untouched. */
+.structure-ledger__term-icon { display: inline-flex; margin-right: 6px; color: var(--ledger-tone, var(--text-muted)); vertical-align: -3px; }
+.structure-ledger__term-icon > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
 .structure-ledger__value { position: relative; padding: 6px 8px 8px 10px; color: var(--text-secondary); font-variant-numeric: tabular-nums; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* An identifier wraps rather than truncates: a clipped file name or key is not
  * a shorter reading of the evidence, it is a different one. */

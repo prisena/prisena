@@ -1,4 +1,5 @@
 import { SEMANTIC_MARK_BY_ID } from "../../generated/semanticMarks";
+import { storageMarkSvg } from "./storageMarkAdapter";
 /**
  * The product's own hand-drawn marks, in one place.
  *
@@ -159,6 +160,32 @@ export function AppearanceGlyph({ mode }: { mode: "system" | "dark" | "light" })
       id="workbench.appearance"
       variant={mode === "system" ? undefined : mode}
       className="appearance-glyph"
+    />
+  );
+}
+
+/**
+ * One compiled storage mark, injected from the registry at its `compact-16`
+ * profile — the size the schema table's tags drew it, and the size the
+ * Inspection Document's marked type, codec and encoding values draw it now.
+ *
+ * It lives here because the Shell's visual contract allows hand-drawn SVG in
+ * three modules and no others, and that rule is right for the same reason the
+ * registry exists: a drawing loose in a feature file is a drawing nothing
+ * governs.
+ *
+ * The caller carries the registry-owned colour and the mark inherits it.
+ */
+export function StorageMark({ markId, className = "storage-mark" }: { markId: string; className?: string }) {
+  const svg = storageMarkSvg(markId);
+  if (!svg) return null;
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      focusable="false"
+      dangerouslySetInnerHTML={{ __html: svg }}
     />
   );
 }

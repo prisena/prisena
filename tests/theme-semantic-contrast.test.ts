@@ -4,6 +4,35 @@ import { stylesheet as css } from "./stylesheet";
 const darkTokens = readThemeTokens(":root");
 const lightTokens = readThemeTokens('[data-theme="light"]');
 
+/*
+ * The storage-era tones: the Data Type, codec, compression-ratio and sort
+ * colours `src/styles/tokens.css` declares for small tinted tags. ADR-0155's
+ * phase P8 removed 19 of them by mistake on 2026-09-28 and they were restored
+ * the same day with the marks the Inspection Document draws again.
+ */
+const storageTokenNames = [
+  "type-number",
+  "type-text",
+  "type-temporal",
+  "type-boolean",
+  "type-nested",
+  "type-binary",
+  "type-other",
+  "codec-zstd",
+  "codec-snappy",
+  "codec-gzip",
+  "codec-brotli",
+  "codec-lz4",
+  "codec-plain",
+  "ratio-below-one",
+  "ratio-low",
+  "ratio-moderate",
+  "ratio-elevated",
+  "ratio-high",
+  "sort-ascending",
+  "sort-descending",
+] as const;
+
 
 describe("semantic theme contrast", () => {
   test("keeps the title bar foreground readable in both themes", () => {
@@ -45,14 +74,17 @@ describe("semantic theme contrast", () => {
     }
   });
 
-  test("keeps the encoded-column tone readable on table and inspector surfaces", () => {
-    // The one storage-era tone a rule still draws: encoded Virtual Table cells.
+  test("keeps small storage tags readable on table and inspector surfaces", () => {
+    // Encoded Virtual Table cells draw in one of these tones too.
     expect(css).toContain(".virtual-table__cell.is-tone-encoded { --virtual-column-tone: var(--type-binary); }");
     for (const tokens of [darkTokens, lightTokens]) {
-      const foreground = tokens["type-binary"];
-      for (const surface of ["surface-code", "surface-sidebar"] as const) {
-        const tintedBackground = mix(foreground, tokens[surface], 0.1);
-        expect(contrast(foreground, tintedBackground)).toBeGreaterThanOrEqual(4.5);
+      for (const name of storageTokenNames) {
+        const foreground = tokens[name];
+        expect(foreground).toBeDefined();
+        for (const surface of ["surface-code", "surface-sidebar"] as const) {
+          const tintedBackground = mix(foreground, tokens[surface], 0.1);
+          expect(contrast(foreground, tintedBackground)).toBeGreaterThanOrEqual(4.5);
+        }
       }
     }
   });

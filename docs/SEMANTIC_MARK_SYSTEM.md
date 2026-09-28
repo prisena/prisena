@@ -1,28 +1,34 @@
 # Semantic Mark System
 
-**2026-09-28 removal:** [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)'s
-phase P8 removed every binding that no product code resolves, most of them
-left without a consumer once phase P5b-2 had replaced the Parquet evidence
-components with the generic Inspection Document renderer, and tombstoned the
-33 marks those bindings left unbound: all 20 storage marks, eight structure
-marks and five Workbench marks, with the nine storage colour tokens (§2). The
-counts below are the result.
+**2026-09-28 reversal:** [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)'s
+phase P8 removed 33 marks on 2026-09-28 — all 20 storage marks, eight
+structure marks (`row-group`, the five Page kinds, `stored-payload`,
+`symbol-field`) and five Workbench marks (`page-data`, the three
+field-cardinality companions, `columns`) — with their bindings, the
+`storageMarkAdapter`, `Glyphs.tsx`'s `StorageMark`, the nine generated
+storage colour tokens and the 19 storage-era tokens of `src/styles/tokens.css`,
+reasoning that nothing drew them once phase P5b-2 had moved Parquet onto the
+generic Inspection Document. Nothing drew them because the Document had lost
+its icons, not because it no longer needed them. Removed 2026-09-28 by mistake
+and restored the same day with identical meaning; the never-reuse rule is not
+weakened, this is a reversal of a removal. Every mark, binding, rendition and
+token is byte-for-byte what it was (graph `3e42c447f293b9cb` again), the 33
+ids left `tombstones.json`, and the Inspection Document now names the icons
+and marks it draws (§5, §7). The counts below include them.
 
 **2026-09-06 refinement:** [ADR-0107](decisions/0107-make-schema-and-preview-metadata-readable.md)
 adds seven Data Type family colours, renders their compact glyphs at 16px, and
-admits three neutral field-cardinality companions. The counts below included
-that owner-requested change until the 2026-09-28 removal took its colours,
-glyphs and companions away with the surfaces that drew them.
+admits three neutral field-cardinality companions. The current counts below
+include that owner-requested change.
 
 **Status: specification, recorded 2026-09-05; counts updated 2026-09-28.** The
 registry, compiler, drift check, specimen catalog and the four admitted
-namespaces are implemented and gate-green (`storage` admitted with no marks
-since 2026-09-28); every mark the application draws comes from the registry —
-69 marks, after [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+namespaces are implemented and gate-green; every mark the application draws —
+102 of them, after [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 tombstoned 47 format-specific marks with the formats they served on
-2026-09-26, its phase P5 admitted `target.csv-file` when CSV returned, and its
-phase P8 tombstoned 33 marks nothing drew any more on 2026-09-28 — and the
-Shell's icon names are registry bindings (ADR-0105). The
+2026-09-26 and its phase P5 admitted `target.csv-file` when CSV returned (its
+phase P8's removal of 33 more was reversed the same day, above) — comes from
+the registry, and the Shell's icon names are registry bindings (ADR-0105). The
 macOS Document Icon profile and the operational-state companions are decided
 in part and named in the handoff at the end. This document is the one buildable description of the system; the
 decisions it records are [ADR-0098](decisions/0098-own-semantic-marks-through-a-compiled-source-graph.md)
@@ -52,8 +58,8 @@ SVG files under `marks/` are the drawings now, and a redraw is an edit to them.
 | `registry.json` | `schemaVersion` (1), the two surfaces a mark is measured against (dark `#191a1b`, light `#fafafd`), the contrast floor (4.5:1), the specimen ink, and one entry per namespace: whether it is admitted, its legal Render Profiles, who owns colour, its deciding ADRs | hand |
 | `tombstones.json` | retired Semantic Mark IDs; an ID here may never be claimed again | hand |
 | `bindings/target.json` | typed target kind → Target mark | hand |
-| `bindings/structure.json` | `format`, `nativeKind`, cross-format `role` → Structure mark; no rows since ADR-0155's phase P8, the roles still declared | hand |
-| `bindings/storage.json` | storage sub-namespace, exact source identity → Storage mark; no rows since ADR-0155's phase P8 | hand |
+| `bindings/structure.json` | `format`, `nativeKind`, cross-format `role` → Structure mark, Parquet's nine rows | hand |
+| `bindings/storage.json` | storage sub-namespace, exact source identity → Storage mark, 32 rows | hand |
 | `bindings/workbench.json` | `WorkbenchIcon` name → mark: the Shell's whole icon vocabulary, from which `WorkbenchIconName` is derived | hand |
 | `marks/<namespace>/<slug>/mark.json` | the mark: `id`, `namespace`, `meaning`, optional `mnemonic`, `colorOwner`, `drawnFor`, one rendition per legal profile, and optional `variants` — named states, each total over the same profiles | hand |
 | `marks/…/provenance.json` | where the drawing and any brand seed came from, and the decisions that admitted it; required | hand |
@@ -65,9 +71,8 @@ SVG files under `marks/` are the drawings now, and a redraw is an edit to them.
 Storage nests one level deeper, `marks/storage/<sub-namespace>/<slug>/`,
 because its families group under Data Type, Value Encoding and Compression
 Codec; the id rule joins every path segment after the namespace, so
-`marks/storage/compression-codec/lz77` derived `storage.compression-codec.lz77`
-with no special case. No storage mark is left since ADR-0155's phase P8
-tombstoned them; a returning one nests the same way under a fresh id.
+`marks/storage/compression-codec/lz77` derives `storage.compression-codec.lz77`
+with no special case.
 
 A Semantic Mark ID is derived from its canonical path and is stable across
 every Render Profile, appearance and optical revision. An optical edit keeps
@@ -82,9 +87,9 @@ reserves records for irreversible choices).
 | Namespace | Marks | Renditions | Render Profiles | Colour Owner | Decided by |
 | --- | --- | --- | --- | --- | --- |
 | `target` | 2 | 4 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106 |
-| `structure` | 2 | 2 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111 |
-| `storage` | 0 | 0 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | per declared colour group; none declared since ADR-0155's phase P8 (0 tokens) | ADR-0101, ADR-0104, ADR-0107 |
-| `workbench` | 65 (55 pinned Codicons, 10 authored, 5 variants) | 70 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
+| `structure` | 10 | 10 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111 |
+| `storage` | 20 | 80 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | Data Type per family; encoding/codec per sub-namespace (9 tokens) | ADR-0101, ADR-0104, ADR-0107 |
+| `workbench` | 70 (60 pinned Codicons, 10 authored, 5 variants) | 75 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
 
 [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 (2026-09-26) removed every format but Parquet. `target.apache-avro`,
@@ -95,32 +100,9 @@ Snapshot, Stripe, File Slice, deletion vector and the rest) moved to
 `tombstones.json` and are never reused. `bindings/target.json` binds
 `target.apache-parquet` and `target.csv-file`, the fresh id CSV earned when
 ADR-0155's phase P5 re-added it as a development format (`target.csv` stays
-tombstoned); `bindings/structure.json` then bound only Parquet's nine native
-kinds, until phase P8 removed them too (below).
+tombstoned); `bindings/structure.json` binds only Parquet's nine native kinds.
 `tombstones.json` is the record of what a future decision could not silently
 reclaim.
-
-ADR-0155's phase P8 (2026-09-28) removed what phase P5b-2 left without a
-consumer when the generic Inspection Document renderer replaced
-`src/components/parquet`: all 32 rows of `bindings/storage.json`, Parquet's
-nine rows of `bindings/structure.json`, and the Shell names `rowGroup`,
-`pageData`, `pageDataV1`, `pageDataV2`, `pageDictionary`, `pageIndex`,
-`pageUnknown`, `fieldOptional`, `fieldRequired` and `fieldRepeated`; with them
-went `columns`, whose last consumer had left earlier with the table-format
-Outline rows. The marks those bindings left unbound moved to
-`tombstones.json`: the 20 `storage.*` marks; `structure.row-group`,
-`structure.data-page-v1`, `structure.data-page-v2`,
-`structure.dictionary-page`, `structure.page-index`, `structure.unknown-page`,
-`structure.stored-payload` and `structure.symbol-field`; and
-`workbench.page-data`, `workbench.field-optional`, `workbench.field-required`,
-`workbench.field-repeated` and `workbench.columns`. `structure.column-chunk`
-stays for the Shell name `columnChunk`, which the metadata-columns toggle of
-the Preview and Physical entries Tools draws, and `structure.data-file` for
-`dataFile`, every surface's fallback target glyph; neither claims a native
-kind any more, and neither's meaning, Semantic Role or Colour Owner changed.
-The `storage` namespace stays admitted with its four profiles and its
-per-namespace colour rule but declares no colour group, so the compiler emits
-no storage token.
 
 The rules the budget rests on:
 
@@ -154,28 +136,22 @@ The rules the budget rests on:
   (`bound-revision`, `current-state`, `metadata-lineage`, `manifest-list`,
   `file-membership`) for table-format Outline rows that ADR-0155 removed with
   their formats on 2026-09-26; those ids are tombstoned rather than reused.
-  Since ADR-0155's phase P5b-2 the Inspection Document Outline draws generic
-  icons, a simplification accepted under that ADR's generic-presentation-first
-  decision, and phase P8 tombstoned the Row Group and Page-kind marks that had
-  served Parquet's rows; a format that wants per-concept Outline marks again
-  earns fresh ids.
+  The Inspection Document Outline keeps the rule through each outline node's
+  `icon`: Parquet's draws the file, schema, Row Group, Column Chunk and Page
+  marks, and a node that names none takes the icon of the page it opens.
 - **A concept gets one silhouette, whichever format owns it.** With Parquet as
   the only format there is no cross-format sharing to show today; the rule
   that replaces one-drawing-per-node is within-format uniqueness: no two node
   kinds of one format may share a mark, because those stand side by side in
-  one tree (ADR-0103). No native kind is bound since ADR-0155's phase P8, so
-  it governs nothing today and applies again the moment a format binds its
-  native kinds.
-- **Data Type families owned seven colours.** Number, text, temporal, boolean,
-  nested, binary and other used the Adapter's typed family and the registry's
-  corresponding colour group, with the exact source label beside a 16px glyph;
-  Value Encoding and Compression Codec retained their namespace colours and
-  groupings. [ADR-0107](decisions/0107-make-schema-and-preview-metadata-readable.md)
+  one tree (ADR-0103). It governs Parquet's nine bound native kinds now and
+  applies again the moment a second format is admitted.
+- **Data Type families own seven colours.** Number, text, temporal, boolean,
+  nested, binary and other use the Adapter's typed family and the registry's
+  corresponding colour group. The exact source label stays beside a 16px glyph:
+  the Inspection Document's type labels arrive with the family's mark id and
+  draw as a tag in the family's colour. Value Encoding and Compression Codec
+  retain their namespace colours and groupings. [ADR-0107](decisions/0107-make-schema-and-preview-metadata-readable.md)
   records the owner's change from ADR-0104's namespace-only Data Type colour.
-  ADR-0155's phase P8 (2026-09-28) removed those glyphs and their nine colour
-  groups with the surfaces that drew them; the typed family is still wire
-  evidence (§5), and a returning storage mark re-declares its colour group in
-  `registry.json`.
 - **Operational state never repaints a mark.** Origin, evidence, availability,
   activity, selection and danger compose as neutral companions adjacent to the
   mark, and never tint, substitute or overlay it (ADR-0099, and CONTEXT.md's
@@ -188,11 +164,9 @@ The rules the budget rests on:
   glyph a name draws and the package draws it. A state of one mark — a
   disclosure expanded, a sort descending, the dark appearance — is a named
   variant of that mark, never a second id.
-- **Every domain has a real `other`.** `structure.role.other` stays declared
-  among the cross-format roles, and `storage.data-type.other`,
-  `storage.value-encoding.other` and `storage.compression-codec.other` were
-  authored marks with drawings until ADR-0155's phase P8 tombstoned the storage
-  namespace's marks. A returning vocabulary brings its `other` with it: nothing
+- **Every domain has a real `other`.** `structure.role.other`,
+  `storage.data-type.other`, `storage.value-encoding.other` and
+  `storage.compression-codec.other` are authored marks with drawings. Nothing
   silently becomes Parquet, plain, binary or uncompressed.
 
 The six identities on the roster beyond Parquet, the one shipping target —
@@ -211,8 +185,8 @@ falling back to a neighbour (ADR-0098, ADR-0101).
 
 | Profile | Authored for | Meaning |
 | --- | --- | --- |
-| `compact-12` | 12px | The size below which a frame is unaffordable; a lettered Target draws the bare mnemonic here and a pictorial one a reduced drawing, and Storage drew its densest core until ADR-0155's phase P8. No product surface renders a Target below 13px today, so the Target rendition is real and unreached |
-| `compact-16` | 16px | Storage's compact Workbench size, which the schema table's tags drew until ADR-0155's phase P8 |
+| `compact-12` | 12px | The size below which a frame is unaffordable; a lettered Target draws the bare mnemonic here and a pictorial one a reduced drawing, Storage draws its densest core. No product surface renders a Target below 13px today, so the Target rendition is real and unreached |
+| `compact-16` | 16px | Storage's compact Workbench size: the Inspection Document's type, codec and encoding tags (the schema table's tags before it) |
 | `standard` | 16px and above; for `workbench`, every size the Shell renders, 11px to 24px | One drawing declared for a range, not a scaled one: measured across 12/16/24/32 the structure set changes only one pair, and only at 12px (ADR-0101); the Shell's marks are sized by their surface, as Codicons always were (ADR-0105) |
 | `presentation-24` | 24px | Storage at presentation size, where the cores' detail is meant to arrive |
 | `presentation-32` | 32px | The largest in-application storage rendition |
@@ -244,24 +218,31 @@ under `[data-theme="light"]`:
 | --- | --- | --- |
 | `--mark-target-apache-parquet` | `#55ACEE` · 7.07:1 | `#1979b8` · 4.51:1 |
 | `--mark-target-csv-file` | `#c26a40` · 4.51:1 | `#b25c32` · 4.51:1 |
+| `--mark-storage-data-type-number` | `#4FA8A0` · 6.18:1 | `#208179` · 4.50:1 |
+| `--mark-storage-data-type-text` | `#97AB63` · 6.91:1 | `#687b33` · 4.51:1 |
+| `--mark-storage-data-type-temporal` | `#739DCA` · 6.15:1 | `#4e77a1` · 4.50:1 |
+| `--mark-storage-data-type-boolean` | `#C981B2` · 6.03:1 | `#a15d8c` · 4.52:1 |
+| `--mark-storage-data-type-nested` | `#A38CCD` · 5.97:1 | `#7f68a7` · 4.54:1 |
+| `--mark-storage-data-type-binary` | `#C49A50` · 6.71:1 | `#956c1d` · 4.54:1 |
+| `--mark-storage-data-type-other` | `#9CA2AB` · 6.78:1 | `#6f747d` · 4.51:1 |
+| `--mark-storage-value-encoding` | `#9A7BD4` · 5.11:1 | `#8363ba` · 4.52:1 |
+| `--mark-storage-compression-codec` | `#B08268` · 5.18:1 | `#966a51` · 4.50:1 |
 
 ADR-0155 (2026-09-26) removed the other seven targets' tokens
 (`--mark-target-apache-orc`, `-apache-avro`, `-csv`, `-apache-paimon`,
 `-apache-iceberg`, `-apache-hudi`, `-delta-lake`) with their formats; the
-compiler no longer emits them. Its phase P8 (2026-09-28) removed the nine
-`--mark-storage-*` tokens (the seven Data Type families, Value Encoding and
-Compression Codec) with the storage marks that claimed them: the namespace
-declares no colour group, so there is nothing to emit. The Shell's
-`--icon-parquet` in
+compiler no longer emits them. The Shell's `--icon-parquet` in
 `src/styles/tokens.css` is an alias of the target token and declares nothing
 of its own, so the registry remains the single source of identity colour in
 the product.
 
 Proximity between derived colours is reported in `audit.json` and deliberately
 not enforced — ADR-0100 and ADR-0106 make the letters, or the pictorial shape,
-carry identity precisely because hue does not — and with the storage colours
-gone the audit compares one pair, the Parquet and CSV file targets, 215.7
-apart in dark and 205.4 in light. This closed the
+carry identity precisely because hue does not, and a storage tag always
+carries its exact label. The closest pair on both surfaces is the nested Data
+Type family against Value Encoding (20.5 apart in dark, 20.0 in light); a
+target's nearest neighbour is the binary family, 39.2 from the CSV file target
+in light. This closed the
 colour-topology question [#213](https://github.com/prisena/prisena/issues/213)
 asked before the removal: Structure Role no longer owns colour, so the ORC /
 Column Chunk collision it named cannot recur even if a second target returns.
@@ -277,50 +258,54 @@ strings (ADR-0098). Three binding files carry that classification:
   `csvFile` to `target.csv-file`, the name the CSV plugin's `open.icon`
   declares. `bindings/target.json` bound eight format names before ADR-0155
   (2026-09-26) tombstoned the other seven with their formats.
-- **Structure.** `format` + `nativeKind` resolves to a role and a mark through
-  `bindings/structure.json`, which binds no native kind since ADR-0155's phase
-  P8 (2026-09-28): after P5b-2 no product code resolved a mark by native kind,
-  so Parquet's nine rows left, and the marks only they reached were
-  tombstoned. The two structure marks kept, `structure.column-chunk` and
-  `structure.data-file`, are named directly by the Shell (`columnChunk`,
-  `dataFile`) rather than by an Adapter (ADR-0111), so neither claims a native
-  kind. ADR-0155 tombstoned the 47 marks that only the other seven formats'
-  native kinds bound on 2026-09-26. The eleven cross-format roles remain
-  declared for when a format binds its kinds again:
+- **Structure.** `format` + `nativeKind` resolves to a role and a mark.
+  Parquet's nine native kinds bind nine marks (`bindings/structure.json`); the
+  tenth, `structure.data-file`, is named directly by the Shell (`dataFile`)
+  rather than by an Adapter (ADR-0111), so no native kind claims it. The
+  Parquet adapter names a Page kind's mark by id on the kind's text
+  (`structure.data-page-v1` and its four siblings) and the stored payload's on
+  the Page detail's payload sample. ADR-0155 tombstoned the 47
+  marks that only the other seven formats' native kinds bound. The eleven
+  cross-format roles remain declared for when a second format returns:
   `schema-contract`, `revision`, `metadata-inventory`, `data-artifact`,
   `physical-group`, `field-segment`, `encoded-unit`, `stored-payload`,
   `pruning-structure`, `deletion-vector` and `layout-coordinate`.
-- **Storage.** An exact source token resolved per sub-namespace — the Parquet
+- **Storage.** An exact source token resolves per sub-namespace — the Parquet
   `Encoding` enum for Value Encoding and its `CompressionCodec`, including
   both `UNCOMPRESSED` and `NONE`, for Compression Codec — and a token the
-  vocabulary did not name landed on that sub-namespace's `other`, with the
-  tooltip saying so; `src/components/primitives/storageMarkAdapter.ts` was that
-  lookup. ADR-0155's phase P8 (2026-09-28) removed all 32 rows, the adapter and
-  `Glyphs.tsx`'s `StorageMark`, because nothing rendered a storage mark after
-  P5b-2. `bindings/storage.json` stays, empty, as the place a returning
-  vocabulary binds, and the compiler still refuses an identity bound twice.
-- **Data Type.** Its seven identities were the families themselves (`number`,
+  vocabulary does not name lands on that sub-namespace's `other`. The Worker
+  classifies before presentation: `prisena-model`'s `storage_mark` module
+  states the Value Encoding and Compression Codec rows of
+  `bindings/storage.json` in Rust (`value_encoding_mark`,
+  `compression_codec_mark`, a codec classified by its name before any
+  parameters, so Parquet's `ZSTD(ZstdLevel(1))` is `ZSTD`), and its tests hold
+  the two equal row for row. The adapters publish the id beside the untouched
+  label as an Inspection Document marked value.
+  `src/components/primitives/storageMarkAdapter.ts` is the frontend's lookup
+  of the same table and `storageMarkSvg` the `compact-16` rendition
+  `Glyphs.tsx`'s `StorageMark` injects.
+- **Data Type.** Its seven identities are the families themselves (`number`,
   `text`, `temporal`, `boolean`, `nested`, `binary`, `other`), because a type
   label is parameterised by nature — `FIXED_LEN_BYTE_ARRAY(5)`,
   `Timestamp(Microsecond, UTC)` — and the family is the fact an Adapter can
-  state that a presentation seam cannot recover. The family outlived its
-  marks as wire evidence: each Rust crate classifies its own typed vocabulary
-  into `prisena_model::DataTypeFamily` and serialises it beside the untouched
-  label — Parquet's physical `Type` and `LogicalType` / `ConvertedType` as
-  `physicalTypeFamily` and `logicalTypeFamily` on its schema-field and Column
-  Chunk evidence, Arrow's `DataType` as `typeFamily` on every Query result and
-  `rows` window column — and the generated wire validators accept only the
-  seven identities. No product surface has drawn a family's mark since
-  ADR-0155's phase P8, and none reads the label to recover a family.
+  state that a presentation seam cannot recover. Each Rust crate classifies its
+  own typed vocabulary into `prisena_model::DataTypeFamily` and serialises it
+  beside the untouched label: Parquet's physical `Type` and `LogicalType` /
+  `ConvertedType` as `physicalTypeFamily` and `logicalTypeFamily` on schema
+  fields, Column Chunks and Page Detail; Arrow's `DataType` as `typeFamily` on
+  every Query result and `rows` window column, which the generated wire
+  validators hold to the seven. `DataTypeFamily::mark_id` names a family's
+  mark (`storage.data-type.number`), and the Parquet and CSV adapters publish
+  it on every type label of their Documents; nothing reads the label to
+  recover a family.
 
 - **Workbench.** A `WorkbenchIcon` name resolves through
   `bindings/workbench.json` to a Workbench, Target or Structure mark. The compiler emits the
   table `as const` and the adapter derives its name type from it, so a name
   exists exactly when the registry binds it. ADR-0155 removed the Paimon-only
-  `partition` and `bucket` names with their format, and its phase P8 the ten
-  names only the deleted Parquet evidence surfaces asked for and `columns`,
-  whose last consumer left with the table-format Outline rows (§2);
-  `bindings/workbench.json` binds 59 names today.
+  `partition` and `bucket` names with their format; `bindings/workbench.json`
+  binds 70 names today. An Inspection Document names Workbench icons by these
+  names, and the Workbench draws a name it does not bind as the kind's default.
 
 `drawnFor` on a mark and the bindings state the same fact twice, and the
 compiler checks that they agree.
@@ -371,13 +356,13 @@ breaking the graph on purpose:
 | `binding-named` | a Shell icon name that is not camelCase |
 | `within-format-unique` | two node kinds of one format drawn with one mark (ADR-0103) |
 | `binding-unique` | one storage source identity bound twice |
-| `drawn-for-agrees` | a Storage or Structure mark claiming an identity the bindings send elsewhere, or that no binding names (Structure marks since ADR-0155's phase P8, which left no storage mark to check) |
+| `drawn-for-agrees` | a Storage or Structure mark claiming an identity the bindings send elsewhere, or that no binding names |
 
 Generated outputs, all tracked, all mechanically regenerated and drift-checked:
 
 | Output | Read by |
 | --- | --- |
-| `src/generated/semanticMarks.ts` | `WorkbenchIcon`, `targetKindIcon`, `Glyphs.tsx`, the registry test — the catalog (`SEMANTIC_MARKS`, `SEMANTIC_MARK_BY_ID`, each authored rendition with its `viewBox`, each mark's `variants`) and the four binding tables (the structure and storage tables empty since ADR-0155's phase P8), `WORKBENCH_ICON_BINDINGS` emitted `as const` |
+| `src/generated/semanticMarks.ts` | `WorkbenchIcon` (and its `MarkIcon`), `targetKindIcon`, `Glyphs.tsx`, `storageMarkAdapter`, the Document renderer's `documentIcons.ts`, the registry test — the catalog (`SEMANTIC_MARKS`, `SEMANTIC_MARK_BY_ID`, each authored rendition with its `viewBox`, each mark's `variants`) and the four binding tables, `WORKBENCH_ICON_BINDINGS` emitted `as const` |
 | `src/generated/semanticMarks.css` | imported by `src/styles.css` right after `tokens.css` |
 | `design/icon-system/audit.json` | reviewers |
 | `design/icon-system/specimens.html` | reviewers; opens from a checkout with no server |
@@ -401,26 +386,36 @@ registry.
 
 - `src/components/primitives/WorkbenchIcon.tsx` holds no table. Its name type
   is derived from `WORKBENCH_ICON_BINDINGS`, and a name resolves to a mark
-  whose `standard` rendition it draws: an authored drawing for the two
-  targets (Parquet and the CSV file), the Column Chunk and the data file; a
-  provider rendition — a `<span>` carrying the pinned Codicon — for the other
-  55 Shell names. ADR-0155 tombstoned the manifest/snapshot marks and the nine
-  ORC Stream kinds that the other seven formats' Outlines used, and its phase
-  P8 the Row Group and Page-kind drawings that only the deleted Parquet
-  evidence surfaces asked for. Every call site still passes a name. A
-  hand-edited catalog with no `standard` rendition draws a bare document,
-  deliberately without an interior, so nothing unmapped can look like Parquet.
+  whose `standard` rendition it draws: an authored drawing for the two targets
+  (Parquet and the CSV file), Row Group, Column Chunk, the data file and the
+  five Parquet Page kinds; a provider rendition — a `<span>` carrying the
+  pinned Codicon — for the other 60 Shell names. ADR-0155 tombstoned the
+  manifest/snapshot marks and the nine ORC Stream kinds that the other seven
+  formats' Outlines used. Every call site still passes a name. A hand-edited
+  catalog with no `standard` rendition draws a bare document, deliberately
+  without an interior, so nothing unmapped can look like Parquet. Its
+  `MarkIcon` draws a mark by its Semantic Mark ID through the same path, for
+  the ids an Inspection Document names (a Page kind, a cardinality companion,
+  the stored payload); an id the catalog does not hold draws nothing.
 - `src/components/primitives/Glyphs.tsx` holds no geometry either. Its ten
   exports keep their props and their bare `<svg>` element, and read the
   `workbench.*` authored rendition — or the named variant the props select:
   `disclosure/expanded`, `sort-direction/descending`, `null-placement/last`,
   `appearance/dark` and `/light` — from the catalog. The element carries no
   `.workbench-icon`, so the single-class rules that resize these still win.
-- `storageMarkAdapter.ts` resolved a Data Type family, a Value Encoding token
-  or a Compression Codec token, and `Glyphs.tsx`'s `StorageMark` injected the
-  `compact-16` rendition. Nothing rendered `StorageMark` after P5b-2, so
-  ADR-0155's phase P8 (2026-09-28) deleted both; no stylesheet rule named
-  them or the storage tokens by then.
+- `storageMarkAdapter.ts` resolves a Data Type family, a Value Encoding token
+  or a Compression Codec token, and `Glyphs.tsx`'s `StorageMark` injects the
+  `compact-16` rendition.
+- The Inspection Document renderer (`src/components/document/`) resolves every
+  drawn slot in `documentIcons.ts` — a Workbench icon name this build binds,
+  or a mark the catalog holds; anything else falls back to the kind's default
+  and never throws — and lends a card, metric tile, crumb or Outline row the
+  tone of the level its icon names. `documentMarks.tsx` draws a marked value:
+  a Storage mark's words as a tag in its colour group's compiled token, keyed
+  by the mark's `colorOwner` (`data-color-owner` in `document.css`), a Page
+  kind in the Page level's tone as the Page-kind badge drew it, a cardinality
+  companion in the muted neutral. Every glyph is `aria-hidden`; the words stay
+  the accessible name.
 - The compiled SVG is injected as markup because the catalog stores SVG; every
   string reaching the seam passed `svg-safety` at build time and is a bundle
   constant.
@@ -445,25 +440,37 @@ Mechanical, run by `bun run test:frontend` and `bun run build`:
 - `tests/semantic-mark-registry.test.ts` — every mark, and every variant,
   covers its namespace's profiles; renditions are authored (with their
   `viewBox`) or name a Codicon the installed package ships, never absent; ids
-  unique, bindings resolve; the Shell's 59 names bind to marks with a
+  unique, bindings resolve; the Shell's 70 names bind to marks with a
   `standard` rendition and the registry-backed ones (`parquet`, `csvFile`,
-  `columnChunk`, `dataFile`, `close`) still point where they did; every mark
-  is reachable through a binding or `Glyphs.tsx`, and no tombstoned id is in
-  the catalog; a structure mark reached only by name claims no native kind; no
-  format draws two kinds with one mark; each namespace owns colour the way its
-  budget says; the stylesheet holds a token for every claimed colour and no
-  other; storage binds and draws nothing; the specimen catalog draws every
-  authored rendition and variant and nothing executable; two compilations
-  produce the same bytes.
+  `columnChunk`, `dataFile`, `rowGroup`, `pageDictionary`, `close`) still
+  point where they did; every mark is reachable through a binding or
+  `Glyphs.tsx`; no tombstoned id is in the catalog, and the 33 ids restored on
+  2026-09-28 stay out of `tombstones.json`; a structure mark claims only the
+  native kinds the bindings send to it; no format draws two kinds with one
+  mark; each namespace owns colour the way its budget says; the stylesheet
+  holds a token for every claimed colour and no other; codecs collapse without
+  merging identities; every storage identity resolves once; the specimen
+  catalog draws every authored rendition and variant and nothing executable;
+  two compilations produce the same bytes.
 - `tests/vscode-shell-visual-contract.test.ts` — the pinned Codicons version,
   the literal-character ledger, the one hand-drawn module and its ten registry
   ids, the Codicon each migrated name draws (through the registry), every
   companion sizing rule, every referenced custom property declared.
-- `prisena-model`'s `data_type_family` tests — the enum serialises to exactly
-  the seven family names. They stopped reading `bindings/storage.json` when
-  ADR-0155's phase P8 left it binding no family; the generated wire schemas and
-  validators now carry the seven to TypeScript. The storage tag gate,
-  `tests/storage-semantics.test.tsx`, left with the tags it tested.
+- `tests/document-icons.test.tsx` — every icon name and mark id the recorded
+  Parquet and CSV Documents (`test-data/mock/documents/`) name resolves to a
+  binding; every registry id and name satisfies the model's patterns; the
+  renderer draws the metric strip, each card's icon, the type, codec,
+  encoding and Page-kind marks and the cardinality companions `aria-hidden`,
+  and draws the kind's default, without throwing, for a name or id it does
+  not bind.
+- `prisena-model`'s tests — `data_type_family`: the enum's serialised names
+  are exactly the seven identities `bindings/storage.json` binds, each to the
+  mark `mark_id` names; `storage_mark`: every Value Encoding and Compression
+  Codec row classifies to the mark it binds; `document`: every Shell name and
+  mark id `bindings/workbench.json` binds satisfies `ICON_NAME_PATTERN` and
+  `MARK_ID_PATTERN`. The Worker's
+  `every_page_draws_the_registry_grammar_the_parquet_pages_had` and its CSV
+  counterpart hold every name and id the adapters publish to the registry.
 
 Human, before a change to a drawing or a seed is accepted: open
 `design/icon-system/specimens.html` and read the changed marks at every
@@ -478,8 +485,11 @@ need them (handoff items 1 and 2).
 - An optical revision keeps the id; the graph hash records that something
   changed, and the specimen catalog shows what.
 - A change to meaning, Semantic Role, Color Owner or the id rule is a breaking
-  decision and requires an ADR; the namespace entry in `registry.json` lists
-  the ADRs that admitted it.
+  mark decision, recorded in `CHANGELOG.md` and here (§1); the namespace entry
+  in `registry.json` lists the ADRs that admitted it.
+- Reversing a removal the same day, with identical meaning, restores the ids
+  rather than reusing them (the 2026-09-28 reversal above); a mark removed for
+  good stays tombstoned.
 - `schemaVersion` is 1. A registry migration is a deterministic, sequential,
   no-I/O `N → N+1` transformation; the compiler rejects a version it does not
   read.
@@ -512,10 +522,9 @@ performing it, as #216 asks.
    `type.temporal` first, then `type.boolean` / `encoding.direct`,
    `codec.uncompressed` / `codec.block-sort`, `encoding.plain` /
    `encoding.direct`; and `parquet.Page.dictionary` against `Page.unknown` at
-   24% at 12px (ADR-0101). Moot since ADR-0155's phase P8 (2026-09-28)
-   tombstoned every mark this item named; a returning storage or Page mark is
-   measured against the floor with the calibrated instrument on branch
-   `archive/icon-prototypes` (`profile-sheet`) before it is admitted.
+   24% at 12px (ADR-0101). Redraw under `marks/`, re-measure with the
+   calibrated instrument on branch `archive/icon-prototypes` (`profile-sheet`),
+   `marks:write`.
 4. **The repository-wide caller migration** ADR-0098 withholds: a decision
    that either retires the name-based `WorkbenchIcon` seam in favour of
    Semantic Mark IDs at the call site, or records why names stay. Since
@@ -524,11 +533,10 @@ performing it, as #216 asks.
    until it is answered, a new icon is a mark plus a binding row, both in the
    registry.
 5. **Synonymous Shell names.** `move` and `compare` both draw `arrow-swap`,
-   `query` and `search` both draw `search`; ADR-0105 kept one mark per name.
-   Merging any pair needs call-site evidence that the meanings are one, then a
-   tombstone for the retired id. (`page` and `pageData` both drew
-   `file-binary` until ADR-0155's phase P8 removed `pageData`, which nothing
-   asked for, and tombstoned `workbench.page-data`.)
+   `query` and `search` both draw `search`, `page` and `pageData` both draw
+   `file-binary`; ADR-0105 kept one mark per name. Merging any pair needs
+   call-site evidence that the meanings are one, then a tombstone for the
+   retired id.
 6. **Status companions' home.** `workbench.warning`, `workbench.error` and
    `workbench.unavailable` sit in the Workbench namespace until #208 decides
    how operational state composes; if that decision wants a `status`

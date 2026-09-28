@@ -1,4 +1,8 @@
-import { SEMANTIC_MARK_BY_ID, WORKBENCH_ICON_BINDINGS } from "../../generated/semanticMarks";
+import {
+  SEMANTIC_MARK_BY_ID,
+  WORKBENCH_ICON_BINDINGS,
+  type SemanticMarkRendition,
+} from "../../generated/semanticMarks";
 
 /**
  * The Shell's icon names.
@@ -34,30 +38,7 @@ export type WorkbenchIconName = keyof typeof WORKBENCH_ICON_BINDINGS;
  */
 export function WorkbenchIcon({ name }: { name: WorkbenchIconName }) {
   const rendition = SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]]?.renditions.standard;
-
-  if (rendition?.kind === "provider") {
-    // The compiler admits no provider but the pinned Codicons, and no Codicon
-    // the package does not ship.
-    return (
-      <span
-        className={`workbench-icon codicon codicon-${rendition.name}`}
-        aria-hidden="true"
-      />
-    );
-  }
-  if (rendition?.kind === "authored") {
-    return (
-      <svg
-        className={`workbench-icon workbench-icon--${name}`}
-        viewBox={rendition.viewBox}
-        aria-hidden="true"
-        focusable="false"
-        dangerouslySetInnerHTML={{
-          __html: rendition.svg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, ""),
-        }}
-      />
-    );
-  }
+  if (rendition) return <StandardRendition rendition={rendition} modifier={`workbench-icon--${name}`} />;
 
   // Unreachable through the type: every bound name has a `standard` rendition,
   // because the compiler refuses to publish a catalog where one is missing. It
@@ -76,5 +57,52 @@ export function WorkbenchIcon({ name }: { name: WorkbenchIconName }) {
         <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" />
       </g>
     </svg>
+  );
+}
+
+/**
+ * A registry mark named by its Semantic Mark ID rather than by a Shell name,
+ * drawn from its `standard` rendition through the same path as `WorkbenchIcon`.
+ *
+ * This is how the Inspection Document's classified marks reach the screen:
+ * ADR-0098 has Format Adapters "classify typed native facts into Semantic
+ * Mark IDs before presentation", and a Page kind's Structure mark or a field's
+ * cardinality companion arrives as that id. An id the catalog does not hold,
+ * or a mark with no `standard` rendition (a Storage mark, drawn by
+ * `StorageMark` at its own profile), draws nothing rather than a guess.
+ */
+export function MarkIcon({ id }: { id: string }) {
+  const mark = Object.hasOwn(SEMANTIC_MARK_BY_ID, id) ? SEMANTIC_MARK_BY_ID[id] : undefined;
+  const rendition = mark?.renditions.standard;
+  if (!rendition) return null;
+  return <StandardRendition rendition={rendition} modifier={`semantic-mark--${id.replaceAll(".", "-")}`} />;
+}
+
+/** One `standard` rendition: the pinned Codicon it names, or its authored drawing. */
+function StandardRendition({ rendition, modifier }: {
+  rendition: SemanticMarkRendition;
+  /** A class naming what was drawn, beside the shared `.workbench-icon`. */
+  modifier: string;
+}) {
+  if (rendition.kind === "provider") {
+    // The compiler admits no provider but the pinned Codicons, and no Codicon
+    // the package does not ship.
+    return (
+      <span
+        className={`workbench-icon codicon codicon-${rendition.name}`}
+        aria-hidden="true"
+      />
+    );
+  }
+  return (
+    <svg
+      className={`workbench-icon ${modifier}`}
+      viewBox={rendition.viewBox}
+      aria-hidden="true"
+      focusable="false"
+      dangerouslySetInnerHTML={{
+        __html: rendition.svg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, ""),
+      }}
+    />
   );
 }

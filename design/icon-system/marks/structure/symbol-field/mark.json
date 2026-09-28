@@ -1,0 +1,16 @@
+{
+  "id": "structure.symbol-field",
+  "namespace": "structure",
+  "meaning": "Retained physical schema leaf",
+  "colorOwner": null,
+  "drawnFor": [
+    "parquet.SchemaField"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "symbol-field"
+    }
+  }
+}

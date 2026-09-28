@@ -1,4 +1,165 @@
 {
-  "note": "Source identity to mark, per storage namespace. Several identities may draw the same mark — ADR-0104 collapses fourteen codecs to five families — but the identity itself is never merged, and the exact label is always visible beside the mark. ADR-0155's phase P8 (2026-09-28) removed every row: after P5b-2 no product surface resolved a storage identity, so the namespace's marks were tombstoned with them.",
-  "bindings": []
+  "note": "Source identity to mark, per storage namespace. Several identities may draw the same mark — ADR-0104 collapses fourteen codecs to five families — but the identity itself is never merged, and the exact label is always visible beside the mark.",
+  "bindings": [
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "BROTLI",
+      "mark": "storage.compression-codec.lz-entropy"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "BZIP2",
+      "mark": "storage.compression-codec.block-sort"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "DEFLATE",
+      "mark": "storage.compression-codec.lz-entropy"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "GZIP",
+      "mark": "storage.compression-codec.lz-entropy"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "LZ4",
+      "mark": "storage.compression-codec.lz77"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "LZ4_RAW",
+      "mark": "storage.compression-codec.lz77"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "LZO",
+      "mark": "storage.compression-codec.lz77"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "NONE",
+      "mark": "storage.compression-codec.uncompressed"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "other",
+      "mark": "storage.compression-codec.other"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "SNAPPY",
+      "mark": "storage.compression-codec.lz77"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "UNCOMPRESSED",
+      "mark": "storage.compression-codec.uncompressed"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "XZ",
+      "mark": "storage.compression-codec.lz-entropy"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "ZLIB",
+      "mark": "storage.compression-codec.lz-entropy"
+    },
+    {
+      "namespace": "compression-codec",
+      "sourceIdentity": "ZSTD",
+      "mark": "storage.compression-codec.lz-entropy"
+    },
+    {
+      "namespace": "data-type",
+      "sourceIdentity": "binary",
+      "mark": "storage.data-type.binary"
+    },
+    {
+      "namespace": "data-type",
+      "sourceIdentity": "boolean",
+      "mark": "storage.data-type.boolean"
+    },
+    {
+      "namespace": "data-type",
+      "sourceIdentity": "nested",
+      "mark": "storage.data-type.nested"
+    },
+    {
+      "namespace": "data-type",
+      "sourceIdentity": "number",
+      "mark": "storage.data-type.number"
+    },
+    {
+      "namespace": "data-type",
+      "sourceIdentity": "other",
+      "mark": "storage.data-type.other"
+    },
+    {
+      "namespace": "data-type",
+      "sourceIdentity": "temporal",
+      "mark": "storage.data-type.temporal"
+    },
+    {
+      "namespace": "data-type",
+      "sourceIdentity": "text",
+      "mark": "storage.data-type.text"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "BIT_PACKED",
+      "mark": "storage.value-encoding.bit-packed"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "BYTE_STREAM_SPLIT",
+      "mark": "storage.value-encoding.byte-stream-split"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "DELTA_BINARY_PACKED",
+      "mark": "storage.value-encoding.delta"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "DELTA_BYTE_ARRAY",
+      "mark": "storage.value-encoding.delta"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "DELTA_LENGTH_BYTE_ARRAY",
+      "mark": "storage.value-encoding.delta"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "DIRECT",
+      "mark": "storage.value-encoding.direct"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "other",
+      "mark": "storage.value-encoding.other"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "PLAIN",
+      "mark": "storage.value-encoding.plain"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "PLAIN_DICTIONARY",
+      "mark": "storage.value-encoding.dictionary"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "RLE",
+      "mark": "storage.value-encoding.rle"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "RLE_DICTIONARY",
+      "mark": "storage.value-encoding.dictionary"
+    }
+  ]
 }

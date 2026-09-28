@@ -299,13 +299,14 @@ totals, table shape, Tool admission and links to listed pages.
 | Element | Shape |
 | --- | --- |
 | `InspectionDocumentV1` | `schemaVersion` `prisena-inspection-document-v1`, `title`, `outline`, `pages`; the first page is the landing page |
-| `OutlineNode` | `id`, `label`, then `pageId` (a listed page) or `deferredPage` (a `PageDescriptor`), never both, or neither for a grouping node (a lazily listed node never names `pageId`); optional `count`, `children` and `more` (a retained projection listing further children) |
-| `Page` | `id`, `title`, `breadcrumbs` (outermost first, ending with its own crumb), then `blocks` or a `load` operation that projects the whole page later |
-| `PageDescriptor` | A page the document does not list: `id`, `title`, `breadcrumbs` and its `load` operation (retained projection or live read) |
-| `Block`, tagged `type` | `keyValues`; `table` (typed columns, rows, optional `offset`/`total`, `more`/`previous` operations for the next or previous window); `tree`; `code` (`language`, text); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings`; `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload) |
+| `OutlineNode` | `id`, `label`, optional `icon`, then `pageId` (a listed page) or `deferredPage` (a `PageDescriptor`), never both, or neither for a grouping node (a lazily listed node never names `pageId`); optional `count`, `children` and `more` (a retained projection listing further children) |
+| `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb), then `blocks` or a `load` operation that projects the whole page later |
+| `PageDescriptor` | A page the document does not list: `id`, `title`, optional `icon`, `breadcrumbs` and its `load` operation (retained projection or live read) |
+| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon` and `detail`; optional `layout`: `facts`, the default, or `metrics`); `table` (typed columns, rows, optional `offset`/`total`, `more`/`previous` operations for the next or previous window); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings`; `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload). Every block may name the `icon` of its card |
 | Block `tool` | Where it appears: `evidence` (page and Evidence Tool; default for `keyValues`), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (page only). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
-| `Value`, tagged `kind` | `text`, `number`, `bytes`, `duration`, `timestamp`, `boolean`, `path`, `revision`; `link` (label and a target: `page` by id, `deferredPage` by descriptor, `rows` by operation); `absent` with the reason it is not stated |
+| `Value`, tagged `kind` | `text` (optional `mark`), `number`, `bytes`, `duration`, `timestamp`, `boolean`, `path`, `revision`; `link` (label, a target: `page` by id, `deferredPage` by descriptor, `rows` by operation, and an optional `icon` or `mark`, never both); `absent` with the reason it is not stated |
 | `OperationRef` | `functionId`, one of the plugin's own `<formatId>.<name>` Functions, and a private `request` object |
+| Drawn slots | An `icon` is a Workbench icon name (`ICON_NAME_PATTERN`, camelCase) that `design/icon-system/bindings/workbench.json` binds, such as `rowGroup`; a `mark` is a Semantic Mark ID (`MARK_ID_PATTERN`) of the registry, such as `storage.data-type.number`, `storage.value-encoding.dictionary`, `storage.compression-codec.lz77`, `structure.data-page-v1` or `workbench.field-optional`, which the adapter classified the value into ([Semantic Mark System](SEMANTIC_MARK_SYSTEM.md)). Both are presentation: the decoder checks only their pattern and length, and a name or id this build does not bind draws the kind's default |
 
 | Bound | Limit |
 | --- | --- |
@@ -313,7 +314,8 @@ totals, table shape, Tool admission and links to listed pages.
 | Table rows; table columns; key-value rows | 4,096; 64; 256 |
 | Outline nodes (per document and per listing) and depth; tree nodes and depth | 1,024 and 8; 4,096 and 32 |
 | Badges; warnings; breadcrumbs; `columnsHint` | 32; 64; 8; 4,096 |
-| Identifier; label; text; code (UTF-8 bytes) | 128; 256; 4,096; 16,384 |
+| Identifier; label (and `detail`); text; code (UTF-8 bytes) | 128; 256; 4,096; 16,384 |
+| Icon name; mark id (bytes) | 64; 128 |
 | Operation request; custom payload (encoded JSON) | 4 KiB; 64 KiB |
 | A `rows` window | 100 rows, 1,024 columns, 8 annotations, 16 notes |
 | Integers | exact, up to 2^53 − 1 |
@@ -325,11 +327,19 @@ the Rust constants, so a new bound or a rule a schema cannot state is also
 added there. The `csv` adapter (`csv_adapter.rs`) is the smallest worked
 example. The Parquet adapter (`parquet_adapter.rs`, whose Functions return the
 pages `parquet_document.rs` builds) is the complete one: an
-Overview with the Quick Look `custom` block, a Schema tree with field pages,
+Overview with the file's metric strip and the Quick Look `custom` block, a
+Schema tree with field pages,
 Row Groups → Row Group → Column Chunk → Page, Page detail as an explicit live
 read, lazily listed outline children, and rows windows whose annotations name
 what their scope does not fix (a row's Row Group, Page or Page row); an absent
 annotation means no trustworthy Page-to-row mapping, never a guessed one.
+Both draw in the registry's grammar: each level's icon on its pages, crumbs,
+Outline rows, cards and the links that open it (the Parquet file `parquet`,
+`schema`, `rowGroup`, `columnChunk`, `page`, Page detail `pageData`; the CSV
+file `csvFile`), a type label marked with its Data Type family
+(`DataTypeFamily::mark_id`), a codec or encoding token with its storage mark
+(`prisena_model::storage_mark`), a Page kind with its Structure mark and a
+repetition with its cardinality companion.
 
 ### How the Workbench presents a Document
 
@@ -348,6 +358,19 @@ Runs, Documents and Arrow tables, never a format's pages:
 - Each block is one Account Grid card, ordered by the depth of what it states.
   Numbers, bytes, durations and timestamps go through the i18n formatters;
   text, paths and revisions appear as the plugin wrote them.
+- A card draws the icon its block names, in the tone of the level that icon
+  stands for (the file, its data, schema, Row Group, Column Chunk, Page), else
+  its kind's own. A `keyValues` block in the `metrics` layout is the page's
+  metric strip above the cards: one tile per row with the row's icon (else the
+  block's), its value through the formatters as the reading, its label and its
+  `detail`; a link value is the tile's way in and its label the reading (the
+  Physical entries Tool draws a physical strip inside its card).
+- A text value's mark and a link's icon or mark draw before the words, a
+  key-value row's or tree node's icon beside its label; a crumb draws the icon
+  of the page it leads to, the subject bar the page's own, and an Outline row
+  its node's icon, else the icon of the page it opens. Every glyph is
+  `aria-hidden` and the words stay the accessible name; a name or id this
+  build does not bind draws the kind's default and never fails.
 - Navigation projects a page only when its `load` is a retained projection. A
   live read runs only from an explicit reader action (the link that opens the
   page, its Read, a Read rows action) and does not start while the Session's
@@ -699,6 +722,13 @@ Optional, when the plugin needs them:
 - its own Open copy: keys in `src/i18n/en.ts` (reusing existing keys needs
   none) and an icon: a mark and binding in `design/icon-system/` followed by
   `bun run marks:write`, plus its colour rule in `src/styles/tokens.css`;
+- icons in its Document: name the Workbench icons the registry binds on
+  pages, descriptors, outline nodes, cards, rows, tree nodes and links, a
+  `metrics` strip for the page's headline readings, and classified marks on
+  values (a Data Type family's `DataTypeFamily::mark_id`, a codec or encoding
+  token's `prisena_model::storage_mark`); a concept nothing draws yet needs a
+  mark and binding first, and an adapter test that every name and id it
+  publishes resolves (`document_support::drawn`);
 - a frontend module under `src/formats/frontend/` for `custom` block renderers
   or SQL defaults, with its payload types registered in
   `crates/prisena-schemas/src/registry.rs` and `bun run wire:write`;
@@ -726,7 +756,10 @@ bun run plugin-imports:check && bun run frontend-selection:check && bun run defa
 
 plus the unit tests of what a plugin touches. `tests/format-plugins-generator.test.ts`
 covers the declaration rules; `tests/inspection-document.test.tsx` the
-decoder, renderer and Document state; `tests/wire-validators.test.ts` holds
+decoder, renderer and Document state; `tests/document-icons.test.tsx` that
+every icon name and mark id the recorded Documents name resolves to a
+registry binding, and how the renderer draws and falls back;
+`tests/wire-validators.test.ts` holds
 every recorded payload to its generated validator;
 `tests/inspection-session-io.test.ts` walks the recorded Parquet document from
 Open to Page detail and rows, counting every read; `tests/format-operation-api.test.ts`

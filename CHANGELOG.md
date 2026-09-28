@@ -479,6 +479,31 @@ interfaces are still experimental.
 
 ### Fixed
 
+- Inspection Document pages draw their icons again. Moving Parquet onto the
+  generic Document (ADR-0155 phase P5b-2) carried no icon information, so the
+  Overview lost its metric strip, every card drew the same evidence icon,
+  tables lost their Page-kind, repetition and type-family glyphs and the
+  Outline its level icons; phase P8 then tombstoned the 33 marks nothing drew
+  any more. The Document model gains optional drawn slots — an `icon` (a
+  Workbench icon name) on every block, page, page descriptor, outline node,
+  key-value row, tree node and link, a `mark` (a Semantic Mark ID) on text
+  values and links, a `detail` line on key-value rows and a `metrics` layout
+  for `keyValues` blocks — held to their patterns and lengths in Rust and in
+  the regenerated wire validators. The Parquet adapter reproduces the grammar
+  its pages had before (the file's metric strip on the Overview and Row
+  Groups pages; per-level icons on pages, crumbs, subject bars, cards, links
+  and Outline rows; Data Type family, codec, encoding, Page-kind, stored
+  payload and cardinality marks) and CSV names its own. The renderer draws
+  each glyph `aria-hidden` in its level's tone and falls back to the kind's
+  default for a name or id it does not bind. The 33 marks (20 storage, eight
+  structure, five Workbench), their bindings, `storageMarkAdapter`,
+  `Glyphs.tsx`'s `StorageMark`, the nine generated storage colour tokens and
+  the 19 storage-era tokens of `src/styles/tokens.css` are restored with
+  identical meaning and their ids leave `tombstones.json`: a same-day reversal
+  of a mistaken removal, not a reuse, so the never-reuse rule stands. The
+  registry is back to 102 marks (graph `3e42c447f293b9cb`), the prefaces P8
+  added to ADR-0104, ADR-0107 and ADR-0111 are withdrawn, and the Browser
+  Mock Documents are re-recorded.
 - Native development startup now synchronizes dependencies with `bun.lock`
   even when `node_modules` already exists, so newly locked packages such as
   Arrow are installed after updating the checkout. Failed installs stop

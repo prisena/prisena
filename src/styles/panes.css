@@ -131,6 +131,11 @@
 .structural-breadcrumbs__item-icon .workbench-icon { width: 16px; font-size: 16px; }
 .structural-breadcrumbs__item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .structural-breadcrumbs .is-tone-file { --breadcrumb-tone: var(--level-file); }
+.structural-breadcrumbs .is-tone-data { --breadcrumb-tone: var(--semantic-data); }
+.structural-breadcrumbs .is-tone-data-file { --breadcrumb-tone: var(--level-data-file); }
+.structural-breadcrumbs .is-tone-schema { --breadcrumb-tone: var(--level-schema); }
+.structural-breadcrumbs .is-tone-row-group { --breadcrumb-tone: var(--level-row-group); }
+.structural-breadcrumbs .is-tone-column-chunk { --breadcrumb-tone: var(--level-column-chunk); }
 .structural-breadcrumbs .is-tone-page { --breadcrumb-tone: var(--level-page); }
 .structural-breadcrumbs .is-tone-query { --breadcrumb-tone: var(--semantic-data); }
 .structural-breadcrumbs .is-tone-run { --breadcrumb-tone: var(--run-marker); }

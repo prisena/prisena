@@ -49,6 +49,12 @@ export interface InspectionOutlineRow {
   readonly placeholder: boolean;
   /** Its accessible name, when the visible label alone does not say what it does. */
   readonly ariaLabel?: string;
+  /**
+   * The Workbench icon its document names for it: the node's own, else the
+   * icon of the page it opens. The Outline resolves it and falls back to its
+   * kind's mark when this build binds no such name.
+   */
+  readonly icon?: string;
 }
 
 /** Row ids are namespaced so a document node id cannot shadow a Workbench row. */
@@ -105,6 +111,7 @@ export function projectInspectionOutline(
   );
   const current = currentPageId(session);
   const listedPages = new Set(overview.document.pages.map((page) => page.id));
+  const pageIcons = new Map(overview.document.pages.flatMap((page) => page.icon === undefined ? [] : [[page.id, page.icon] as const]));
 
   const appendNode = (node: DocumentOutlineNode, depth: number) => {
     const id = outlineRowId(node.id);
@@ -115,6 +122,7 @@ export function projectInspectionOutline(
     const pageId = nodePageId(node);
     const label = node.count === undefined ? node.label : labels.counted(node.label, node.count);
     const listedPage = node.pageId !== undefined && listedPages.has(node.pageId);
+    const icon = node.icon ?? (node.pageId === undefined ? undefined : pageIcons.get(node.pageId)) ?? node.deferredPage?.icon;
     rows.push({
       id,
       label,
@@ -130,6 +138,7 @@ export function projectInspectionOutline(
       listOnExpand: lazily && readable && listing === undefined ? node.id : null,
       listMore: null,
       placeholder: false,
+      ...(icon === undefined ? {} : { icon }),
     });
     if (!expanded) return;
     for (const child of node.children ?? []) appendNode(child, depth + 1);
