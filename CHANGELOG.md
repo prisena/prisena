@@ -479,6 +479,10 @@ interfaces are still experimental.
 
 ### Fixed
 
+- Native development startup now synchronizes dependencies with `bun.lock`
+  even when `node_modules` already exists, so newly locked packages such as
+  Arrow are installed after updating the checkout. Failed installs stop
+  startup with Bun's original diagnostic instead of assuming lockfile drift.
 - The app icon's front-plate outline again clears the 0.10 separation gate in
   the Clear and Tinted renditions that Xcode 27 derives (worst 0.139 at 256 and
   32 px). The icon artwork was unchanged; Xcode 27's rendition change caused the

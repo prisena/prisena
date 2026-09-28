@@ -10,7 +10,7 @@ is no staging tree, inventory, package manifest, receipt or artifact hashing.
 
 | Command | What it does |
 | --- | --- |
-| `bun run dev` | `run-dev.sh`: checks Bun/Cargo, builds the Worker, then `tauri dev` (Vite dev server plus the debug Host) |
+| `bun run dev` | `run-dev.sh`: checks Bun/Cargo, synchronizes locked frontend dependencies, builds the Worker, then `tauri dev` (Vite dev server plus the debug Host) |
 | `bun run dev:browser` | Vite only; the Browser Mock proves presentation, never native behavior, and replays the recordings under `test-data/mock/` that only this dev server serves |
 | `bun run build` | Frontend type check and Vite bundle into `dist/`, then `scripts/check-dist-assets.ts`: the bundle may hold no Browser Mock recording |
 | `bun run app:build` | `tauri build --config src-tauri/tauri.bundle.conf.json`: release Worker sidecar, frontend, release Host and `Prisena.app` |
@@ -26,6 +26,13 @@ before `tauri dev` and `bun run icon && bun run scripts/build-worker.ts --releas
 Worker before starting the CLI because `tauri dev` waits only about three
 minutes for its development server and a cold Worker compile can take longer;
 the hook's second build is then a Cargo no-op.
+
+`run-dev.sh` runs `bun install --frozen-lockfile` on every launch, including
+when `node_modules/` already exists. This picks up newly locked dependencies
+after a pull or branch switch without changing `bun.lock`. An installation
+failure stops startup before the Worker build and preserves Bun's diagnostic.
+For direct frontend or bundle builds, run `bun install --frozen-lockfile`
+after changing the checkout's dependencies as shown in the quick start.
 
 ## Selection
 

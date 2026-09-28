@@ -17,13 +17,13 @@ if ! command -v cargo >/dev/null 2>&1; then
   exit 1
 fi
 
-if [[ ! -d node_modules ]]; then
-  echo "Installing frontend dependencies..."
-  if ! bun install --frozen-lockfile; then
-    echo "Locked install failed: bun.lock does not match package.json dependencies." >&2
-    echo "If the change was intentional, run 'bun install', commit bun.lock, and retry." >&2
-    exit 1
-  fi
+# An existing node_modules may predate the current lockfile after a pull or
+# branch switch. Bun checks freshness; never infer it from directory existence.
+echo "Synchronizing frontend dependencies with bun.lock..."
+if ! bun install --frozen-lockfile; then
+  echo "Frontend dependency installation failed; see Bun's error above." >&2
+  echo "Resolve the reported lockfile, network or filesystem error, then retry." >&2
+  exit 1
 fi
 
 # Build the Worker for PRISENA_BUILD_CONFIG (default build-configs/default.json)
