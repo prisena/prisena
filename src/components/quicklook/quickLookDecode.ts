@@ -7,7 +7,8 @@
  * bounds); this module holds it to what that schema cannot state: the bounds
  * of the account's own state of detail, UTF-8 byte bounds of verbatim
  * evidence, cells that name a row the account does not carry, folded heads on
- * an account that elides nothing, a ribbon beneath the target, and a row
+ * an account that elides nothing, a file layout beneath the target or one
+ * that does not account for the file byte by byte, and a row
  * filter whose readings disagree with the rows drawn. Every one of them
  * throws — a half-decoded account would draw a picture that looks complete
  * and is not, which is the one failure the Account Grid's coverage vocabulary
@@ -42,8 +43,8 @@ export const QUICK_LOOK_LIMITS = {
   allRows: 2_048,
   allColumns: 256,
   allCells: 32_768,
-  ribbonHeads: 16,
-  ribbonMembers: 12,
+  /** Regions one file layout may publish (ADR-0156). */
+  layoutRegions: 512,
   /** UTF-8 bytes, because the field carries verbatim evidence. */
   labelBytes: 128,
   leadBytes: 64,
@@ -239,22 +240,37 @@ function checkAccount(account: QuickLookAccount): void {
     }
     checkIdentity(cell.identity);
   }
-  // The ribbon is the target's own lineage. A layer beneath it inherits
-  // nothing, so a ribbon arriving on one is a projection that lost track of
-  // whose metadata it was reading.
-  if (account.ribbon !== null) {
-    if (account.subject.kind !== "target") fail("ribbon belongs to a target, not to a layer beneath it");
-    for (const head of account.ribbon) {
-      evidenceText(head.label, QUICK_LOOK_LIMITS.labelBytes, "ribbon head label");
-      if (head.lead !== null) evidenceText(head.lead, QUICK_LOOK_LIMITS.leadBytes, "ribbon head lead");
-      for (const member of head.members) {
-        evidenceText(member.label, QUICK_LOOK_LIMITS.labelBytes, "ribbon member label");
-        evidenceText(member.lead, QUICK_LOOK_LIMITS.leadBytes, "ribbon member lead");
-        checkIdentity(member.identity);
-      }
-    }
+  // The layout is the target file's own. A layer beneath it inherits nothing,
+  // so a layout arriving on one is a projection that lost track of whose
+  // footer it was reading.
+  if (account.layout !== null) {
+    if (account.subject.kind !== "target") fail("file layout belongs to a target, not to a layer beneath it");
+    checkLayout(account.layout);
   }
   checkRowFilter(account);
+}
+
+/**
+ * A layout accounts for the file byte by byte (ADR-0156): its regions are in
+ * byte order, each starting where the last ended, a structure placed without
+ * a length is a point that advances nothing, and the last ends at the file's
+ * end. A layout with a hole or an overlap would draw bytes the footer never
+ * declared as if it had, or two declarations over one byte as either.
+ */
+function checkLayout(layout: NonNullable<QuickLookAccount["layout"]>): void {
+  bounded(layout.regions, QUICK_LOOK_LIMITS.layoutRegions, "file layout regions");
+  let cursor = 0;
+  for (const region of layout.regions) {
+    if (region.start !== cursor) fail("file layout regions leave a gap or overlap");
+    if (region.end !== null) {
+      if (region.end < region.start) fail("file layout region ends before it starts");
+      cursor = region.end;
+    }
+    if (region.rowGroups !== null && region.rowGroups.first > region.rowGroups.last) {
+      fail("file layout region names its Row Groups out of order");
+    }
+  }
+  if (cursor !== layout.fileBytes) fail("file layout does not end at the end of the file");
 }
 
 /** Decode one `parquet.quick-look` account. */

@@ -154,6 +154,35 @@ interfaces are still experimental.
 
 ### Changed
 
+- The Structure overview draws the file's layout where the metadata lineage
+  ribbon was
+  ([ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md),
+  step 5 of #525).
+  - **Wire.** A target's `QuickLookAccount` carries `layout` instead of
+    `ribbon`: the file's byte regions in order (the magic, each Row Group's
+    pages then bloom filters, the column and offset indexes, the footer and
+    its tail), each with its first byte, end, Row Groups and structure count,
+    and each kind's totals. The Parquet leaf derives it from the retained
+    footer with no source read.
+  - **Honesty.** Bytes no declaration covers are an `undeclared` region. A
+    bloom filter declared without a length is a point at its offset whose
+    length is stated as not declared. A footer whose declarations overlap or
+    pass the end of the file draws no layout, and the account's notes say
+    why. The frontend decoder holds the regions to the file byte by byte.
+  - **Bound.** At most 512 regions: a longer file folds its Row Groups'
+    pages and bloom filters into ranges.
+  - **Drawing.** A strip draws every region to scale in byte order. Below it
+    a tree states the references a reader follows from the tail: tail →
+    footer → Row Groups → Column chunks, which locate the pages, bloom
+    filters, column index and offset index, each with its bytes and share of
+    the file. The head says whether every byte is accounted for.
+  - **Reading.** Every region and tree node has its own tip. A Row Group's
+    pages or bloom filters open its page and light that Row Group in the
+    matrix and the Outline. A Row Group pointed at anywhere lights its
+    regions, and a tree node lights what it locates. A card whose crossing
+    was not retained still draws the layout.
+  - Browser Mock recordings were re-recorded.
+
 - Listings draw related columns as compound rows
   ([ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md),
   step 4 of #525).

@@ -3,6 +3,7 @@ import type { Formatters } from "../../format";
 import { useI18n } from "../../i18n";
 import type { DocumentBlockRenderInput } from "../../components/document/documentBlockRenderer";
 import { QuickLookCard } from "../../components/quicklook/QuickLookCard";
+import { layoutRegionKey, regionIdentity } from "../../components/quicklook/quickLookFileLayout";
 import {
   decodeQuickLookSeed,
   decodeQuickLookAccount,
@@ -142,6 +143,10 @@ export function parquetQuickLookPages(account: QuickLookAccount): {
     const column = account.columns[cell.column];
     if (row !== undefined && column !== undefined) add(cellKey(row, column), cell.identity);
   }
+  // A Row Group's pages and bloom filters in the file's layout open that Row
+  // Group's page (ADR-0156), after its row head, which stays the node the page
+  // lights.
+  account.layout?.regions.forEach((region, index) => add(layoutRegionKey(index), regionIdentity(region)));
   return { pageByNode, nodeByPage };
 }
 

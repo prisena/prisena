@@ -26,7 +26,8 @@ through the generic Inspection Document path with no frontend code of its own
   Column Chunks, and physical Pages. Inspect compression, encodings,
   statistics, indexes, and Bloom-filter evidence where available.
 - **See how data is laid out.** The Structure overview (the Quick Look)
-  visualizes structure and load distribution. Drill into a Row Group or column and preview a bounded window
+  draws the file's bytes to scale, region by region as its footer declares
+  them, and visualizes structure and load distribution. Drill into a Row Group or column and preview a bounded window
   of its data.
 - **Inspect physical details.** A Page's explicit Introspect link opens its
   Page detail: bounded decoded-position evidence and a retained sample of

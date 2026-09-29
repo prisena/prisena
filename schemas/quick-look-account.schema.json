@@ -155,6 +155,71 @@
         }
       ]
     },
+    "QuickLookFileLayout": {
+      "additionalProperties": false,
+      "description": "The target file's layout as its retained footer declares it (ADR-0156), derived with no source I/O: every byte from the first to the last, in order, in the region that declares it or in an `undeclared` one.",
+      "properties": {
+        "columnChunks": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fileBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "footerBytes": {
+          "description": "The footer's own bytes, without the tail that locates it.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "regions": {
+          "items": {
+            "$ref": "#/definitions/QuickLookRegion"
+          },
+          "maxItems": 512,
+          "type": "array"
+        },
+        "rowGroups": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totals": {
+          "description": "One per kind the file holds, in the kinds' order.",
+          "items": {
+            "$ref": "#/definitions/QuickLookRegionTotal"
+          },
+          "type": "array"
+        },
+        "version": {
+          "description": "The footer's format version, where it states a positive one.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "columnChunks",
+        "fileBytes",
+        "footerBytes",
+        "regions",
+        "rowGroups",
+        "totals",
+        "version"
+      ],
+      "type": "object"
+    },
     "QuickLookFlag": {
       "enum": [
         "dictionary"
@@ -398,117 +463,125 @@
       ],
       "type": "string"
     },
-    "QuickLookRibbonHead": {
+    "QuickLookRegion": {
       "additionalProperties": false,
+      "description": "One contiguous run of one kind, in byte order: bytes `start..end`, or — for a structure the footer places without a length — the point `start` with no `end`, whose bytes are then no declaration's and are said as such.",
       "properties": {
-        "bytes": {
+        "count": {
+          "description": "The structures it holds: Column Chunks' page runs, bloom filters or index entries.",
           "format": "uint64",
           "maximum": 9007199254740991,
           "minimum": 0,
           "type": "integer"
         },
-        "chain": {
-          "description": "Consecutive memberless heads with `chain` are drawn joined by an arrow.",
-          "type": "boolean"
-        },
-        "key": {
-          "pattern": "^[\\s\\S]+$",
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/definitions/QuickLookRibbonHeadKind"
-        },
-        "label": {
-          "maxLength": 128,
-          "minLength": 1,
-          "type": "string"
-        },
-        "lead": {
-          "maxLength": 64,
-          "minLength": 1,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "members": {
-          "items": {
-            "$ref": "#/definitions/QuickLookRibbonMember"
-          },
-          "maxItems": 12,
-          "type": "array"
-        }
-      },
-      "required": [
-        "bytes",
-        "chain",
-        "key",
-        "kind",
-        "label",
-        "lead",
-        "members"
-      ],
-      "type": "object"
-    },
-    "QuickLookRibbonHeadKind": {
-      "enum": [
-        "footer",
-        "columnIndex",
-        "offsetIndex",
-        "bloomFilters"
-      ],
-      "type": "string"
-    },
-    "QuickLookRibbonMember": {
-      "additionalProperties": false,
-      "properties": {
-        "bytes": {
+        "end": {
+          "description": "Exclusive; absent when the length is not declared.",
           "format": "uint64",
           "maximum": 9007199254740991,
           "minimum": 0,
-          "type": "integer"
-        },
-        "folded": {
-          "format": "uint32",
-          "maximum": 4294967295,
-          "minimum": 1,
           "type": [
             "integer",
             "null"
           ]
         },
-        "identity": {
+        "kind": {
+          "$ref": "#/definitions/QuickLookRegionKind"
+        },
+        "rowGroups": {
           "anyOf": [
             {
-              "$ref": "#/definitions/QuickLookIdentity"
+              "$ref": "#/definitions/QuickLookRowGroupRange"
             },
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Whose structures it holds; absent for the file's own regions."
         },
-        "key": {
-          "pattern": "^[\\s\\S]+$",
+        "start": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "count",
+        "end",
+        "kind",
+        "rowGroups",
+        "start"
+      ],
+      "type": "object"
+    },
+    "QuickLookRegionKind": {
+      "description": "What one byte region of the target file holds, as its footer declares it (ADR-0156). A Row Group's pages and bloom filters come first and repeat per Row Group; the indexes, the footer and its 8-byte tail follow; bytes no declaration covers are said as such rather than folded into a neighbour.",
+      "oneOf": [
+        {
+          "enum": [
+            "pages",
+            "bloomFilters",
+            "columnIndex",
+            "offsetIndex",
+            "footer",
+            "undeclared"
+          ],
           "type": "string"
         },
-        "label": {
-          "maxLength": 128,
-          "minLength": 1,
+        {
+          "description": "The leading `PAR1`.",
+          "enum": [
+            "magic"
+          ],
           "type": "string"
         },
-        "lead": {
-          "maxLength": 64,
-          "minLength": 1,
+        {
+          "description": "Several Row Groups' pages and bloom filters as one range, because the file declares more regions than one layout may publish.",
+          "enum": [
+            "rowGroups"
+          ],
           "type": "string"
+        },
+        {
+          "description": "The footer's length and the trailing `PAR1`.",
+          "enum": [
+            "tail"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "QuickLookRegionTotal": {
+      "additionalProperties": false,
+      "description": "One kind's bytes and structures over the whole file, counted before any fold, and how many of its structures declare no length.",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "count": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/definitions/QuickLookRegionKind"
+        },
+        "unknownLengths": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "bytes",
-        "folded",
-        "identity",
-        "key",
-        "label",
-        "lead"
+        "count",
+        "kind",
+        "unknownLengths"
       ],
       "type": "object"
     },
@@ -539,6 +612,29 @@
         "matched",
         "of",
         "text"
+      ],
+      "type": "object"
+    },
+    "QuickLookRowGroupRange": {
+      "additionalProperties": false,
+      "description": "The first and last Row Group whose structures one region holds.",
+      "properties": {
+        "first": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "first",
+        "last"
       ],
       "type": "object"
     },
@@ -667,6 +763,17 @@
     "detail": {
       "$ref": "#/definitions/QuickLookDetail"
     },
+    "layout": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/QuickLookFileLayout"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The file's layout, only on a `target` subject; a layer beneath it inherits nothing."
+    },
     "leafKind": {
       "$ref": "#/definitions/QuickLookLeafKind"
     },
@@ -683,17 +790,6 @@
     },
     "recordWord": {
       "$ref": "#/definitions/QuickLookRecordWord"
-    },
-    "ribbon": {
-      "description": "Only on a `target` subject; a layer beneath it inherits nothing.",
-      "items": {
-        "$ref": "#/definitions/QuickLookRibbonHead"
-      },
-      "maxItems": 16,
-      "type": [
-        "array",
-        "null"
-      ]
     },
     "rowFilter": {
       "allOf": [
@@ -736,11 +832,11 @@
     "columnsNative",
     "coverage",
     "detail",
+    "layout",
     "leafKind",
     "notes",
     "provenance",
     "recordWord",
-    "ribbon",
     "rowKind",
     "rows",
     "rowsNative",

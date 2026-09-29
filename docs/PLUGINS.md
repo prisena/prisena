@@ -344,7 +344,11 @@ Parquet adapter (`parquet_adapter.rs`, whose Functions return the
 pages `parquet_document.rs` builds) is the complete one: an
 Overview with the file's metric strip (its Compressed tile's `detailParts`
 state the uncompressed size and ratio) and the Quick Look `custom` block
-(titled "Structure overview"), whose Source, Format, Storage, Encoding and
+(titled "Structure overview", which draws the file's layout above the
+target's matrix: at most 512 byte regions derived from the retained footer,
+a longer file's Row Groups folded into ranges, and a footer whose
+declarations overlap or pass the end of the file drawing no layout and
+saying why), whose Source, Format, Storage, Encoding and
 indexes, Open account and Open Attempt caveats are `file` blocks, a
 Schema column catalog with field pages (below),
 Row Groups → Row Group → Column Chunk → Page, Page detail as an explicit live
@@ -565,7 +569,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   page its node opens while the pointer is on it, and a custom renderer
   points at the page its rested node opens. The Outline rings the row of the
   pointed page, and the renderer lights its node for it, so the Quick Look
-  and the Outline light one page. Each surface clears only its own pointing.
+  (a Row Group's regions of the file's layout included) and the Outline
+  light one page. Each surface clears only its own pointing.
 - Query needs nothing: the draft starts as `SELECT * FROM data LIMIT 100`
   unless the frontend module writes its own, and completion offers the
   document's column hints and loaded windows' columns. Every Run is one shared

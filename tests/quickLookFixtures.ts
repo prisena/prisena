@@ -75,7 +75,7 @@ export function pictureAccount(overrides: Partial<QuickLookAccount> = {}): Quick
     rows: [],
     columns: [],
     cells: [],
-    ribbon: null,
+    layout: null,
     coverage: { kind: "notApplicable", reason: "a page has no members to cross" },
     provenance: "accountDerived",
     notes: [],

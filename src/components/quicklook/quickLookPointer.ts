@@ -59,9 +59,9 @@ export function createTipStore(): TipStore {
   };
 }
 
-/** The row and column heads a cell key names; nothing for a head or a chip. */
+/** The row and column heads a cell key names; nothing for a head or a node of the file's layout. */
 export function headsOf(key: string): string[] {
-  if (key.startsWith("row:") || key.startsWith("column:") || key.startsWith("ribbon")) return [];
+  if (key.startsWith("row:") || key.startsWith("column:") || key.startsWith("layout")) return [];
   const bar = key.indexOf("|");
   if (bar < 0) return [];
   return [`row:${key.slice(0, bar)}`, `column:${key.slice(bar + 1)}`];

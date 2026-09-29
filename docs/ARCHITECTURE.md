@@ -298,7 +298,9 @@ prefix, not an arbitrary byte-range reader. A Parquet Session folds every leaf
 column's storage across its Row Groups (bytes, values, nulls, codecs,
 encodings, index presence) from the retained footer the first time a Schema
 page is projected and keeps it for the Session; the fold is bounded by the
-leaf count and is not part of the Open's retained account.
+leaf count and is not part of the Open's retained account. The target's Quick
+Look projection derives the file's layout from the same retained footer with
+no source read, in at most 512 byte regions (ADR-0156).
 
 Local Revision witnesses use canonical path, length and modification time, not
 a content hash or a byte snapshot. A same-size/same-mtime replacement can evade

@@ -1116,7 +1116,13 @@ export type QuickLookLeafKind = ("page" | "file");
  */
 export type QuickLookProvenance = "accountDerived";
 export type QuickLookRecordWord = ("rows" | "values");
-export type QuickLookRibbonHeadKind = ("footer" | "columnIndex" | "offsetIndex" | "bloomFilters");
+/**
+ * What one byte region of the target file holds, as its footer declares it (ADR-0156). A Row Group's pages and bloom filters come first and repeat per Row Group; the indexes, the footer and its 8-byte tail follow; bytes no declaration covers are said as such rather than folded into a neighbour.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QuickLookRegionKind".
+ */
+export type QuickLookRegionKind = (("pages" | "bloomFilters" | "columnIndex" | "offsetIndex" | "footer" | "undeclared") | "magic" | "rowGroups" | "tail");
 /**
  * Which node of the Session's retained structure the picture is drawn for.
  *
@@ -2810,6 +2816,10 @@ export interface QuickLookAccount {
     readonly columnsNative: boolean;
     readonly coverage: QuickLookCoverage;
     readonly detail: QuickLookDetail;
+    /**
+     * The file's layout, only on a `target` subject; a layer beneath it inherits nothing.
+     */
+    readonly layout: (QuickLookFileLayout | null);
     readonly leafKind: QuickLookLeafKind;
     /**
      * Labels the account had to fold or shorten, as terms the caption states.
@@ -2817,12 +2827,6 @@ export interface QuickLookAccount {
     readonly notes: readonly string[];
     readonly provenance: QuickLookProvenance;
     readonly recordWord: QuickLookRecordWord;
-    /**
-     * Only on a `target` subject; a layer beneath it inherits nothing.
-     *
-     * @maxItems 16
-     */
-    readonly ribbon: (readonly QuickLookRibbonHead[] | null);
     /**
      * What the subject's row filter kept, and only when it carries one, so an unfiltered account is byte-identical to the one this contract shipped before filters existed.
      */
@@ -2848,6 +2852,33 @@ export interface QuickLookCell {
     readonly load: QuickLookLoad;
     readonly row: number;
 }
+/**
+ * The target file's layout as its retained footer declares it (ADR-0156), derived with no source I/O: every byte from the first to the last, in order, in the region that declares it or in an `undeclared` one.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QuickLookFileLayout".
+ */
+export interface QuickLookFileLayout {
+    readonly columnChunks: number;
+    readonly fileBytes: number;
+    /**
+     * The footer's own bytes, without the tail that locates it.
+     */
+    readonly footerBytes: number;
+    /**
+     * @maxItems 512
+     */
+    readonly regions: readonly QuickLookRegion[];
+    readonly rowGroups: number;
+    /**
+     * One per kind the file holds, in the kinds' order.
+     */
+    readonly totals: readonly QuickLookRegionTotal[];
+    /**
+     * The footer's format version, where it states a positive one.
+     */
+    readonly version: (number | null);
+}
 export interface QuickLookHead {
     /**
      * Present on a folded range: how many heads it stands for.
@@ -2871,35 +2902,46 @@ export interface QuickLookLoad {
      */
     readonly records: (number | null);
 }
+/**
+ * One contiguous run of one kind, in byte order: bytes `start..end`, or — for a structure the footer places without a length — the point `start` with no `end`, whose bytes are then no declaration's and are said as such.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QuickLookRegion".
+ */
+export interface QuickLookRegion {
+    /**
+     * The structures it holds: Column Chunks' page runs, bloom filters or index entries.
+     */
+    readonly count: number;
+    /**
+     * Exclusive; absent when the length is not declared.
+     */
+    readonly end: (number | null);
+    readonly kind: QuickLookRegionKind;
+    /**
+     * Whose structures it holds; absent for the file's own regions.
+     */
+    readonly rowGroups: (QuickLookRowGroupRange | null);
+    readonly start: number;
+}
+/**
+ * One kind's bytes and structures over the whole file, counted before any fold, and how many of its structures declare no length.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QuickLookRegionTotal".
+ */
+export interface QuickLookRegionTotal {
+    readonly bytes: number;
+    readonly count: number;
+    readonly kind: QuickLookRegionKind;
+    readonly unknownLengths: number;
+}
 export interface QuickLookRequest {
     /**
      * Absent means [`QuickLookDetail::Folded`], because the Route never asks for anything else.
      */
     readonly detail: QuickLookDetail;
     readonly subject: QuickLookSubject;
-}
-export interface QuickLookRibbonHead {
-    readonly bytes: number;
-    /**
-     * Consecutive memberless heads with `chain` are drawn joined by an arrow.
-     */
-    readonly chain: boolean;
-    readonly key: string;
-    readonly kind: QuickLookRibbonHeadKind;
-    readonly label: string;
-    readonly lead: (string | null);
-    /**
-     * @maxItems 12
-     */
-    readonly members: readonly QuickLookRibbonMember[];
-}
-export interface QuickLookRibbonMember {
-    readonly bytes: number;
-    readonly folded: (number | null);
-    readonly identity: (QuickLookIdentity | null);
-    readonly key: string;
-    readonly label: string;
-    readonly lead: string;
 }
 /**
  * What a filter kept, counted in members and before anything folded.
@@ -2916,6 +2958,16 @@ export interface QuickLookRowFilter {
      * The text the rows were matched against, trimmed as the subject carries it.
      */
     readonly text: string;
+}
+/**
+ * The first and last Row Group whose structures one region holds.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QuickLookRowGroupRange".
+ */
+export interface QuickLookRowGroupRange {
+    readonly first: number;
+    readonly last: number;
 }
 /**
  * The scale a filtered picture is coloured on: the WHOLE subject's load and the crossings it is spread over (the owner's decision of 2026-09-12).
