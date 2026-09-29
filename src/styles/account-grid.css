@@ -564,6 +564,20 @@
   white-space: normal;
 }
 
+/* A reason-only coverage can be a sentence — a canceled batch's
+ * `not applicable · No output batch was published.` — and in the line's label
+ * column it wraps inside its chip rather than running into the facts. */
+.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) .account-card__disclose > .account-chip--coverage {
+  flex-shrink: 1;
+  max-width: 100%;
+  height: auto;
+  min-height: 18px;
+  padding-block: 1px;
+  border-radius: var(--radius-outer);
+  line-height: 16px;
+  white-space: normal;
+}
+
 .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) > .account-card__body {
   grid-area: body;
   min-height: 0;

@@ -88,6 +88,29 @@ changed no generation code (`src/components/generator`, `src/api`,
 `src-tauri`, `crates/prisena-generator`), so this is not a regression of
 #526–#530. It is filed as a follow-up.
 
+### Follow-up: the defect is fixed
+
+Later on 2026-09-29 the cause was found in the WebView.
+- The terminal `canceled` event became a bare `{ state: "canceled" }` reading.
+- The native generation snapshot then counted no outputs and no rows.
+- The Window refused that snapshot as a regression of the progress it held (7 of 8).
+- The monitor stops at the first terminal phase it reads, so it never read again.
+
+The fix keeps a failed or canceled Job's last progress, as a completed Job's
+already did, and the Window no longer refuses its batch's own terminal
+snapshot. Unit tests cover both. The native re-check ran on the fix's branch
+commit `70e2dfc8`, a release bundle of the same selection and Worker build:
+
+| Case | Result |
+| --- | --- |
+| Cancel generation during SF 1 with all eight tables, at 6 of 8 outputs | passed: within a second the Generation tab and the side bar stated `Canceled`, `7 of 8`, `nothing was published`, and the status bar no longer stated `Generating data`. No batch folder was published and New batch was offered again |
+
+The canceled page then showed a new spec-sheet defect. Its reason-only
+coverage chip, `not applicable · No output batch was published.`, ran past the
+line's 236px label column into its facts. The same change makes the chip wrap
+inside that column. This was checked in the Browser Mock at a page width that
+keeps the line unstacked, but not re-checked natively.
+
 ## Observations outside the redesign
 
 - In three of three attempts, the first click on Run & Observe after typing
