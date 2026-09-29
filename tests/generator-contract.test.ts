@@ -73,6 +73,18 @@ describe("Generator request authority and retained progress", () => {
     // Publication can win the native cancellation race.
     expect(acceptGenerationSnapshot(snapshot("canceling"), snapshot("completed"))).toBe(true);
   });
+
+  test("never refuses the batch's own end, even where its counters read lower (#532)", () => {
+    // The monitor stops at the first terminal phase it reads, so a terminal
+    // snapshot refused here left the Window Canceling for good.
+    const partway = { ...snapshot("canceling"), rowsWritten: 30, completedOutputs: 1 };
+    expect(acceptGenerationSnapshot(partway, { ...snapshot("canceled"), rowsWritten: 0 })).toBe(true);
+    expect(acceptGenerationSnapshot(partway, { ...snapshot("failed"), rowsWritten: 0 })).toBe(true);
+    // An active snapshot is still a read that may be stale, and cannot regress.
+    expect(acceptGenerationSnapshot(partway, { ...partway, completedOutputs: 0 })).toBe(false);
+    expect(acceptGenerationSnapshot({ ...partway, phase: "generating" }, { ...partway, phase: "generating", rowsWritten: 1 }))
+      .toBe(false);
+  });
 });
 
 describe("Generation snapshot decoding", () => {

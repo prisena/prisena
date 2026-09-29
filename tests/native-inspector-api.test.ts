@@ -503,6 +503,46 @@ describe("native inspector data layer", () => {
       request: { operationKey: "parquet.open.v1", workerGroupId: "prisena.plugin.parquet.v1", outputReference: "generated-output-1", openRequestId: "open-generated" },
     });
   });
+
+  test("a generation canceled after some outputs ends canceled and keeps what it wrote (#532)", async () => {
+    const { host, native } = api({
+      job: ({ command }) => command === "dispatch_format_operation"
+        ? { privatePayload: parquetOpenResult() }
+        : {
+            progress: [{
+              state: "running", phase: "generating", completed: "1", total: "2", currentTable: "nation",
+              currentFormat: "parquet", acknowledgedRows: 30, completedOutputs: 1, totalOutputs: 2,
+            }],
+            hold: true,
+          },
+    });
+    await listWorkspace(native);
+    const { acceptGenerationSnapshot, createGenerationDraft, generationRequest } = await import("../src/generator/generationModel");
+    const draft = {
+      ...createGenerationDraft(), scaleFactor: "0.001" as const, tables: ["region" as const, "nation" as const],
+      format: "parquet" as const, directoryName: "tpch-canceled",
+    };
+    const request = generationRequest(draft, root as never);
+    if (!request) throw new Error("draft did not form a request");
+    const held = host.held();
+    const started = await native.generator.startGeneration(request);
+    await held;
+    expect((await native.generator.getGenerationState())?.completedOutputs).toBe(1);
+    const canceling = await native.generator.cancelGeneration(started.jobId);
+    expect(canceling.phase).toBe("canceling");
+    let canceled = canceling;
+    for (let attempt = 0; attempt < 20 && canceled.phase === "canceling"; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      canceled = (await native.generator.getGenerationState()) ?? canceled;
+    }
+    expect(canceled.phase).toBe("canceled");
+    expect(canceled.error?.code).toBe("canceled");
+    // The terminal reading keeps the progress the batch had made. A snapshot
+    // that dropped it to zero was refused as a regression, and the Window
+    // stayed Canceling for good.
+    expect([canceled.completedOutputs, canceled.rowsWritten]).toEqual([1, 30]);
+    expect(acceptGenerationSnapshot(canceling, canceled)).toBe(true);
+  });
 });
 
 describe("native inspector data layer on an object-store Root", () => {
