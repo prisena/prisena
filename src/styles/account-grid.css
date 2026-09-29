@@ -208,11 +208,50 @@
   display: grid;
   gap: 1px;
   min-width: 0;
+  align-self: center;
+}
+
+/* Only an address makes a baseline group. Alone in one, the copy falls back
+ * to the bar's foot, which dropped a one-line name below its emblem. */
+.account-subject:has(> .account-subject__address) > .account-subject__copy {
   align-self: last baseline;
+}
+
+/* One line for the eyebrow on every bar: a kind that wrapped pushed the name
+ * down a line and the bar out of step with its neighbours. */
+.account-subject__copy > .eyebrow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The name's line: the heading, then the facts that qualify it, centred on
+ * it — a badge leads with its mark, which has no baseline of its own to lend.
+ * The heading keeps its words longest; a badge gives way first. */
+.account-subject__name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.account-subject__name > h1 {
+  flex: 0 1 auto;
+}
+
+.account-subject__badges {
+  flex: 0 3 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .account-subject__copy h1 {
   margin: 0;
+  min-width: 0;
   color: var(--text-heading);
   font-size: var(--font-size-lg);
   font-weight: 720;
@@ -226,7 +265,13 @@
   /* Joins the copy's `last baseline` group: the mono reading sits on the
    * address rail — the h1's line — per the identity bar's law. */
   align-self: last baseline;
+  /* It takes only the room the name leaves, flush right: an address that
+   * shrank in step with the copy cut the kind short ("ARROW BATCH OBSERV…")
+   * to keep more of a sentence that is elided anyway. */
+  flex: 1 1 0;
+  min-width: 0;
   margin-inline-start: auto;
+  text-align: right;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--font-size-2xs);
@@ -237,8 +282,25 @@
 
 /* ---- facts body --------------------------------------------------------- */
 
+/*
+ * A fact is read whole.
+ *
+ * The ledger used to halve itself (`table-layout: fixed`) and elide whatever
+ * did not fit its half, so a card said "reported by 12 of 12 Colu…" beside a
+ * four-letter term with a hundred pixels free, and a codec tag lost its level
+ * in a column wide enough for it. Laid out by its content, the term column
+ * takes its words — terms are names and stay on one line — and the value takes
+ * the rest and wraps when it must. A value is still set flush right, so
+ * readings compare down the column; a wrapped sentence is the exception.
+ */
 .account-facts {
   width: 100%;
+  table-layout: auto;
+}
+
+.account-facts .structure-ledger__value {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /*
@@ -293,23 +355,25 @@
  * begins at.
  *
  * 356px is what a `facts` card's two columns add up to, and the addition is the
- * derivation. The ledger is `table-layout: fixed` over two columns with no
- * `<thead>`, so it divides the table in half and each half owes its own worst
- * case. A term is a name and grows with the vocabulary: the widest this product
- * renders is `Row Index coverage records`, 155px of text in a cell that spends
- * 21px on insets, so 176px. A value is a formatted reading and looked bounded
- * until it was measured as rendered rather than as text — `ZSTD · RLE_DICTIONARY`
- * is two storage tags with their own padding and borders, and the row needs
- * 140px of content, so 161px. 176 + 161 is 337px of table, and a card is its
- * table plus two 1px borders.
+ * derivation. It was made while the ledger was `table-layout: fixed` over two
+ * columns with no `<thead>`, so it divided the table in half and each half owed
+ * its own worst case. A term is a name and grows with the vocabulary: the
+ * widest this product renders is `Row Index coverage records`, 155px of text in
+ * a cell that spends 21px on insets, so 176px. A value is a formatted reading
+ * and looked bounded until it was measured as rendered rather than as text —
+ * `ZSTD · RLE_DICTIONARY` is two storage tags with their own padding and
+ * borders, and the row needs 140px of content, so 161px. 176 + 161 is 337px of
+ * table, and a card is its table plus two 1px borders.
  *
  * Below 339px no division of the table satisfies both, which is worth stating
  * because it is the thing that looks like it should work and does not: a term
  * column widened to 57% buys every term at a 324px card and takes the codec row
  * below its own floor, so the page trades a clipped label for a clipped codec
  * and calls it fixed. At 356px the halves clear their worst cases with 1px and
- * 15px to spare, and the ledger needs no split declared at all — which is why
- * this rule is the whole change and `.account-facts` keeps the default.
+ * 15px to spare. The ledger now lays itself out by its content and wraps the
+ * reading it cannot fit (the facts body above), so this width is no longer
+ * what keeps a reading whole; it stays the width at which the widest term and
+ * the widest one-line reading still share a row.
  *
  * Only two body kinds ever reach this floor. ADR-0076 gives a collection, a
  * byte sample, a raw document and a refusal the whole row, structurally rather
@@ -345,6 +409,8 @@
   gap: var(--space-2);
   align-items: stretch;
   min-height: 0;
+  /* Its cards ask whether they share a row (the four-row floor below). */
+  container: account-grid / inline-size;
 }
 
 .account-card {
@@ -528,6 +594,15 @@
   min-height: calc(var(--account-row, 32px) * 4);
 }
 
+/* ...and only while a card has a neighbour. Below two 260px tracks the grid
+ * is one column, every card its own row, and the floor would draw two facts
+ * over two rows of nothing. */
+@container account-grid (max-width: 527px) {
+  .account-card:is(.is-body-facts, .is-body-fields) > .account-card__body {
+    min-height: 0;
+  }
+}
+
 /*
  * A table body meets the card's edge; a prose body is inset from it.
  *
@@ -607,7 +682,8 @@
   padding-inline: var(--virtual-table-edge-inset, 9px);
 }
 
-/* The ledger's own two columns, on the same edges. */
+/* The ledger's own two columns, on the same edges — the value's end inset by
+ * name, so its magnitude mark ends on that edge too. */
 .account-card:is(.is-body-facts, .is-body-collection)
   .structure-ledger__term {
   padding-inline-start: var(--card-inset);
@@ -615,7 +691,26 @@
 
 .account-card:is(.is-body-facts, .is-body-collection)
   .structure-ledger__value {
-  padding-inline-end: var(--card-inset);
+  --ledger-value-end: var(--card-inset);
+}
+
+/*
+ * One row rhythm down a card's ledger.
+ *
+ * A row sized to its content was 27px for a word, 29px for a lead reading and
+ * 33px for a tag or a ratio band, so the banding stepped unevenly down every
+ * card that mixed them. Every row is now the grid's one account row — the row
+ * a collection's table draws and the four-row floor counts in — content
+ * centred, symmetric padding; only a value that wraps makes its row taller,
+ * which is a row saying more.
+ */
+.account-card .account-facts .structure-ledger__row {
+  height: var(--account-row, 32px);
+}
+
+.account-card .account-facts
+  :is(.structure-ledger__term, .structure-ledger__value) {
+  padding-block: 5px;
 }
 
 /*
@@ -702,16 +797,20 @@
   min-height: 0;
 }
 
-.account-card.is-body-none > .account-card__header {
+/* Only a card that is its reason reads subdued. A pointer that still draws a
+ * body — a rows block the Preview Tool reads, stating its columns and its
+ * Read — keeps a card's header: muted, its title read as a control that was
+ * switched off. */
+.account-card.is-body-none:not(:has(> .account-card__body)) > .account-card__header {
   border-bottom: 0;
 }
 
-.account-card.is-body-none .account-card__title {
+.account-card.is-body-none:not(:has(> .account-card__body)) .account-card__title {
   font-weight: 500;
   color: var(--text-muted);
 }
 
-.account-card.is-body-none .account-card__icon {
+.account-card.is-body-none:not(:has(> .account-card__body)) .account-card__icon {
   color: var(--text-faint);
 }
 
@@ -877,32 +976,18 @@
 /*
  * The Revision page's readings are sentences.
  *
- * A ledger value is a reading — a count, a size, a codec — and the ledger
- * keeps it on one line and elides the overflow, which is right for a reading
- * and wrong for the recipe this page exists to state: "FNV-1a 64-bit over
- * path:bytes:modified_nanos, printed as rev· and 16 hex digits" is 484px of
- * text, and the cell it was elided into was 143px with no hover to rescue it.
- * The ledger already makes this exception for `code`; here every value gets
- * it, and the term column yields to a third so a sentence has the room a
- * short term does not need. Scoped to the page, so a reading elsewhere still
- * reads as a reading.
+ * Every card's ledger now lays itself out by its content and wraps a value it
+ * cannot fit (the facts body above), which is what this page first needed for
+ * the recipe it exists to state: "FNV-1a 64-bit over path:bytes:modified_nanos,
+ * printed as rev· and 16 hex digits" is 484px of text. What stays the page's
+ * own is where a wrapped value starts. Scoped to the page, so a reading
+ * elsewhere still reads as a reading.
  */
 .revision-page .structure-ledger__value {
-  white-space: normal;
-  overflow-wrap: anywhere;
   /* A wrapped sentence set ragged-left reads as a sentence; set ragged-right
    * against the column's edge it reads as a column of fragments. Readings
    * align right so their magnitudes compare; these are not magnitudes. */
   text-align: start;
-}
-
-/* Fixed layout halves the table whatever the first row asks for — a width on
- * that row's cell, inline or from a sheet, measured as no change — so the
- * page lets the table lay itself out: the term column shrinks to its words
- * and the sentences take the rest. Values already wrap, and the ledger's
- * `max-width: 100%` still bounds the table to its card. */
-.revision-page .account-facts {
-  table-layout: auto;
 }
 
 /* ---- narrow panes ------------------------------------------------------- */

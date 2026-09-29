@@ -86,7 +86,7 @@ describe("generation Tab page", () => {
     expect(markup).toContain("Native output failed.");
     expect(markup).toContain("No output batch was published.");
     expect(markup).toContain("writeFailed");
-    expect(markup).toMatch(/<details[^>]*open=""><summary>1 caveat\(s\) on this reading/);
+    expect(markup).toMatch(/<details[^>]*open=""><summary>1 caveat on this reading/);
     expect(markup).not.toContain("Published outputs");
     // The outcome is a reading of the same depth as the configuration and is
     // authored first; a wrapper that forgot to declare its body would sort it

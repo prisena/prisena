@@ -1601,8 +1601,8 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
       <p className="quick-look-columns__note">
         <span>{t("quickLook.marginColumn")}</span>
         <span aria-hidden="true" />
-        <span>{measured}</span>
-        <span>{t("quickLook.marginVersusEven")}</span>
+        <span className="quick-look-columns__value">{measured}</span>
+        <span className="quick-look-columns__ratio">{t("quickLook.marginVersusEven")}</span>
       </p>
       {columns.map((column) => {
         const key = columnNodeKey(column);
@@ -1635,8 +1635,8 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
       <p className="quick-look-columns__note is-total">
         <span>{subject}</span>
         <span aria-hidden="true" />
-        <strong>{formatMetric(formats, metric, total)}</strong>
-        <span aria-hidden="true" />
+        <strong className="quick-look-columns__value">{formatMetric(formats, metric, total)}</strong>
+        <span className="quick-look-columns__ratio" aria-hidden="true" />
       </p>
     </div>
   );

@@ -25,10 +25,12 @@ function annotationTone(icon: WorkbenchIconName | null): VirtualColumnTone | und
 /**
  * An annotation column's opening width: room for its header (icon, label
  * and sort mark) at the header's size, so a longer label such as `Column
- * Chunk row` is not cut where a short one fits.
+ * Chunk row` is not cut where a short one fits. The fixed part is the
+ * header's insets, its icon and its sort mark with their gaps, 64px: at 56
+ * "Row Group" lost its last letter under the sort mark.
  */
 function annotationWidth(annotation: DocumentRowsAnnotation): `${number}px` {
-  return `${Math.min(240, Math.max(112, 56 + annotation.label.length * 7))}px`;
+  return `${Math.min(240, Math.max(112, 64 + annotation.label.length * 7))}px`;
 }
 
 /** An annotation column's header: its level's icon before its label, when it names one. */

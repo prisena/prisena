@@ -316,8 +316,8 @@ function arrowColumns(
   const column = evidenceColumns(formats);
   return [
     { key: "id", label: t("arrow.batch"), width: "150px", minWidth: 110, maxWidth: 280, grow: 2, sortValue: (batch) => batch.id, render: (batch) => <code>{batch.id}</code> },
-    column.number({ key: "partition", label: t("arrow.partition"), width: "88px", minWidth: 72, maxWidth: 130, value: (batch) => batch.partition }),
-    column.number({ key: "sequence", label: t("arrow.sequence"), width: "64px", minWidth: 56, maxWidth: 110, value: (batch) => batch.sequence }),
+    column.number({ key: "partition", label: t("arrow.partition"), width: "100px", minWidth: 72, maxWidth: 130, value: (batch) => batch.partition }),
+    column.number({ key: "sequence", label: t("arrow.sequence"), width: "72px", minWidth: 56, maxWidth: 110, value: (batch) => batch.sequence }),
     column.number({ key: "rows", label: t("arrow.rows"), width: "96px", minWidth: 74, maxWidth: 150, value: (batch) => batch.rows }),
     column.number({ key: "columns", label: t("arrow.columns"), width: "96px", minWidth: 80, maxWidth: 160, value: (batch) => batch.columns }),
     column.bytes({ key: "span", label: t("arrow.logicalSpan"), width: "118px", minWidth: 92, maxWidth: 180, value: (batch) => batch.logicalBytes }),

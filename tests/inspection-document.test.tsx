@@ -663,7 +663,7 @@ describe("the Document renderer", () => {
     expect(html).toContain("workbench-icon--csvFile");
     expect(html).toContain("codicon-split-horizontal");
     // Byte counts go through the formatter; paths and revisions stay evidence.
-    expect(html).toContain("47.0 B");
+    expect(html).toContain("47 B");
     expect(html).toContain("rev·49bcd00914e7d613");
     expect(html).toContain("/private/tmp/prisena-browser-mock/csv-standard-v1.csv");
     expect(html).toContain("comma (detected)");
@@ -671,8 +671,10 @@ describe("the Document renderer", () => {
 
   test("says whether a deferred page is being projected, failed or not read, and offers a read only to a live Session", () => {
     const notRead = renderPage({ pageId: "schema", actions: readActions() });
-    // The subject bar's eyebrow names what the page is about.
-    expect(notRead).toContain('<span class="eyebrow">Schema</span>');
+    // The subject bar names the page; the CSV Schema page is of the kind
+    // "Schema", so an eyebrow would only repeat its title.
+    expect(notRead).toContain('<h1 title="Schema">Schema</h1>');
+    expect(notRead).not.toContain('class="eyebrow"');
     expect(notRead).toContain(`>${en["document.pageRead"]}</button>`);
     expect(notRead).toContain(escaped(en["document.pageReadRetained"]));
     // A page whose projection reads the source says so before it is asked.
@@ -704,6 +706,47 @@ describe("the Document renderer", () => {
     const lost = renderPage({ pageId: "schema", documentView: failedView });
     expect(lost).toContain("The Worker refused the projection");
     expect(lost).not.toContain('data-account-action="retry"');
+  });
+
+  test("names a page's kind above its title only when the title does not say it, and leaves the trail to the crumbs", () => {
+    const overview = syntheticOverview(documentJson([
+      pageJson("home"),
+      pageJson("row-group", [], {
+        title: "Row Group #0",
+        kind: "Row group",
+        breadcrumbs: [{ label: "Row Groups" }, { label: "Row Group #0" }],
+        tags: [{ kind: "text", value: "sorted" }],
+      }),
+      pageJson("row-groups", [], { title: "Row Groups", kind: "Row groups" }),
+    ]));
+    const subject = (html: string) => html.slice(html.indexOf('class="account-subject'), html.indexOf('class="account-page__grid"'));
+    const named = subject(renderPage({ pageId: "row-group", documentView: view({ overview }) }));
+    expect(named).toContain('<span class="eyebrow">Row group</span>');
+    // The crumbs above the page are its address; the bar does not print them again.
+    expect(named).not.toContain("account-subject__address");
+    expect(named).not.toContain("Row Groups / Row Group #0");
+    // A page's tags qualify its title, on the title's own line.
+    expect(named).toMatch(/class="account-subject__name"><h1[^>]*>Row Group #0<\/h1><span class="account-subject__badges">/);
+    // "Row groups" over "Row Groups" says one thing twice, whatever the case.
+    const listing = subject(renderPage({ pageId: "row-groups", documentView: view({ overview }) }));
+    expect(listing).not.toContain('class="eyebrow"');
+    expect(listing).toContain(">Row Groups</h1>");
+  });
+
+  test("draws a listing that a deeper account follows at its own length, up to six rows", () => {
+    const table = (rows: number): Json => ({
+      type: "table",
+      title: "Sections",
+      columns: [{ id: "n", label: "n", kind: "number" }],
+      rows: Array.from({ length: rows }, (_, index) => [{ kind: "number", value: index }]),
+    });
+    // The byte sample is deeper, so it is the page's whole window, not the listing.
+    const sample: Json = { type: "bytes", title: "Payload", hex: "00ff" };
+    for (const [rows, height] of [[1, 32], [3, 96], [8, 192]] as const) {
+      const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("layout", [table(rows), sample])]));
+      const html = renderPage({ pageId: "layout", documentView: view({ overview }) });
+      expect(html, `${rows} rows`).toContain(`class="virtual-table__viewport" style="height:${height}px"`);
+    }
   });
 
   test("draws a projected page from its own blocks", () => {

@@ -121,7 +121,12 @@
 .structural-breadcrumbs::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
 .structural-breadcrumbs ol { width: max-content; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: 0; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
 .structural-breadcrumbs li { min-width: 0; max-width: 100%; flex: 0 4 auto; display: flex; align-items: center; }
-.structural-breadcrumbs li:last-child { flex-shrink: 1; padding-right: 8px; }
+/* The page the reader is on keeps its name, and its ancestors give way — each
+ * down to its level's icon, never past it. At a Page's detail every crumb used
+ * to lose the same share, the current one too, and the trail read
+ * "Row Gro… › vendo… › Det…"; a trail longer than the bar scrolls. */
+.structural-breadcrumbs li:not(:last-child) { min-width: 44px; }
+.structural-breadcrumbs li:last-child { flex-shrink: 0; padding-right: 8px; }
 .structural-breadcrumbs li:last-child .structural-breadcrumbs__separator { display: none; }
 .structural-breadcrumbs__separator { width: 16px; height: 22px; display: grid; place-items: center; flex: 0 0 16px; color: var(--text-faint); }
 .structural-breadcrumbs__separator .workbench-icon { width: 16px; font-size: 16px; }

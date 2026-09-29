@@ -246,7 +246,7 @@
  * `count` with a whole to be a share of. */
 .active-evidence-view .structure-ledger__term, .active-evidence-view .structure-ledger__value { padding-block: 3px; }
 .active-evidence-view .structure-ledger__term { padding-inline-start: 0; }
-.active-evidence-view .structure-ledger__value { padding-inline-end: 0; }
+.active-evidence-view .structure-ledger__value { --ledger-value-end: 0px; }
 
 /* A reason is a sentence, and a chip does not wrap, so the group that states
  * one takes the whole strip — the same move the grammar makes for a `none`

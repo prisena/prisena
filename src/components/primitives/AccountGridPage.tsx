@@ -190,15 +190,26 @@ export function AccountSubjectBar({
   kind,
   name,
   address,
+  badges,
   tags,
 }: {
   icon: Parameters<typeof WorkbenchIcon>[0]["name"];
   tone: string;
-  /** What kind of thing this is, e.g. "Row group". */
-  kind: string;
+  /**
+   * What kind of thing this is, e.g. "Row group". Omitted when the name
+   * already says it: a listing page called "Schema" under a "Schema" eyebrow
+   * states one word twice.
+   */
+  kind?: string;
   name: string;
   /** Where it sits, e.g. "ordinal 0 · offset 0x0004". */
   address?: string;
+  /**
+   * Facts about the subject itself, drawn on the name's line — a physical
+   * Page's kind after its mark. They qualify the name, so they sit with it
+   * rather than among the bar's controls.
+   */
+  badges?: ReactNode;
   tags?: ReactNode;
 }) {
   return (
@@ -207,11 +218,14 @@ export function AccountSubjectBar({
         <WorkbenchIcon name={icon} />
       </span>
       <span className="account-subject__copy">
-        <span className="eyebrow">{kind}</span>
-        {/* The heading is `nowrap` with an ellipsis, and a long source name is
-          * the common case, not the edge one — without this the only way to
-          * read a truncated subject was to widen the Pane. */}
-        <h1 title={name}>{name}</h1>
+        {kind && <span className="eyebrow">{kind}</span>}
+        <span className="account-subject__name">
+          {/* The heading is `nowrap` with an ellipsis, and a long source name
+            * is the common case, not the edge one — without this the only way
+            * to read a truncated subject was to widen the Pane. */}
+          <h1 title={name}>{name}</h1>
+          {badges && <span className="account-subject__badges">{badges}</span>}
+        </span>
       </span>
       {address && (
         <span className="account-subject__address" title={address}>{address}</span>
@@ -271,7 +285,11 @@ export function AccountBoundary({
       )}
       {warnings.length > 0 && (
         <details className="evidence-warnings is-standalone" open={warningsOpen}>
-          <summary>{t("account.boundaryWarnings", { count: String(warnings.length) })}</summary>
+          <summary>
+            {warnings.length === 1
+              ? t("account.boundaryWarningsOne")
+              : t("account.boundaryWarnings", { count: String(warnings.length) })}
+          </summary>
           <ul>
             {warnings.map((warning) => (
               <li key={warning}>{warning}</li>

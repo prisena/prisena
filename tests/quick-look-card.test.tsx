@@ -426,15 +426,17 @@ describe("the Quick Look card", () => {
 
     // The header names the two numbers on the right, and the footer states the
     // whole subject with no bar and no ratio: the grand total is not on the
-    // columns' scale.
+    // columns' scale. Both sit in the lines' value and ratio tracks, so the
+    // header and the total end where every column's value ends.
     expect(totals(markup)).toContain(
       "<span>Column total</span><span aria-hidden=\"true\"></span>"
-        + "<span>Bytes</span><span>vs 1×</span>",
+        + "<span class=\"quick-look-columns__value\">Bytes</span>"
+        + "<span class=\"quick-look-columns__ratio\">vs 1×</span>",
     );
     expect(totals(markup)).toContain(
       `<span>This target</span><span aria-hidden="true"></span>`
-        + `<strong>${formats.bytes(target.rows.reduce((sum, row) => sum + row.load.bytes, 0))}`
-        + "</strong>",
+        + `<strong class="quick-look-columns__value">${formats.bytes(target.rows.reduce((sum, row) => sum + row.load.bytes, 0))}`
+        + `</strong><span class="quick-look-columns__ratio" aria-hidden="true"></span>`,
     );
   });
 

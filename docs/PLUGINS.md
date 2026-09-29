@@ -429,7 +429,10 @@ Runs, Documents and Arrow tables, never a format's pages:
   block's), its value through the formatters as the reading, its label and its
   detail line (`detail` as written, or `detailParts` with each reading through
   the formatters); a link value is the tile's way in and its label the reading
-  (the Physical entries Tool draws a physical strip inside its card).
+  (the Physical entries Tool draws a physical strip inside its card). The
+  strip lays four tiles to a row on a wide Pane, two on a narrow one and one
+  on the narrowest, and shares a short last row's width out among its tiles,
+  so it never ends in an empty cell.
 - A text value's mark and a link's icon or mark draw before the words, a
   key-value row's or tree node's icon beside its label; a crumb draws the icon
   of the page it leads to, the subject bar the page's own, and an Outline row
@@ -445,10 +448,13 @@ Runs, Documents and Arrow tables, never a format's pages:
   `dot` list pills; a link into another page ends in the drill chevron; a
   column's `tone` tints it. A card's `provenance` is its chip; a scoped
   `warnings` block is the page's boundary account at its foot; a page's
-  `kind` is its subject bar's eyebrow (else the descriptor's) and its
+  `kind` is its subject bar's eyebrow (else the descriptor's), left out when
+  it only repeats the title, its `tags` sit on the title's line, and its
   `actions` are buttons on the bar, named by the verb they show and described
   by where they lead, in the data tone for rows and the level's tone for a
-  page. A `bytes` block is one wide card whose coverage chip reads the sample
+  page. The crumbs above the bar are the page's address; the bar does not
+  repeat them. A key-value card lays its terms and values out by their
+  content and wraps a value it cannot fit rather than eliding it. A `bytes` block is one wide card whose coverage chip reads the sample
   against its total: offsets, hexadecimal and ASCII in rows of sixteen, each
   byte of a named range in the range's tone, a legend and the note above, and
   one selected byte (arrow keys move it) read as offset, hexadecimal, decimal,

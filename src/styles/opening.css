@@ -41,16 +41,10 @@
   .opening-page__activity > span { background: CanvasText; }
 }
 
-/* Three local readings form one row where the shared claims grammar is also
- * one row. Below its 1100px breakpoint both variants sit on two rows, so the
- * band keeps its height when a remote read adds its download speed — this
- * override is more specific than the container query it would otherwise
- * outrank, and container queries add no specificity of their own. */
-@container workspace-pane (min-width: 1101px) {
-  .opening-page.is-local .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .opening-page.is-local .kpi { border-top: 0; border-right: 1px solid var(--border-subtle); }
-  .opening-page.is-local .kpi:last-child { border-right: 0; }
-}
+/* Three local readings form one row, and a remote read's fourth (its download
+ * speed) one row of four: the shared strip shares a short row out evenly, so
+ * the band needs no override of its own. Below 1100px both sit on two rows,
+ * and the band keeps its height when the fourth arrives. */
 @container workspace-pane (max-width: 430px) {
   .opening-page__status-heading { flex-wrap: wrap; }
   .opening-page__live { display: none; }

@@ -15,6 +15,11 @@
   font-size: var(--font-size-sm);
 }
 .document-state > .spinner { margin-right: var(--space-2); }
+/* In a card a state starts on the card's one left edge, under its header's
+ * icon, whatever body kind the card declares: the card lends it no padding of
+ * its own, which used to stack on this one and indent it twelve pixels. */
+.account-card__body:has(> .document-state) { padding: 0; }
+.account-card__body > .document-state { padding: 10px var(--card-inset, 11px) 12px; }
 .document-state[aria-busy="true"] { flex-direction: row; align-items: center; }
 .document-state.is-failed { color: var(--status-danger-fg); }
 .document-state__evidence {
@@ -131,7 +136,8 @@
   font-size: var(--font-size-xs);
   list-style: none;
 }
-.document-rows__hint { padding: 0; }
+/* The columns a window carries, as one run of chips at one even spacing. */
+.document-rows__hint { gap: 5px; padding: 0; }
 .document-rows__hint li {
   padding: 1px 6px;
   color: var(--text-secondary);
@@ -161,6 +167,9 @@
 .document-link:hover { color: var(--accent-fg); text-decoration-color: currentColor; }
 .document-link:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-control); }
 .document-link.is-inert { color: var(--text-secondary); text-decoration: none; cursor: default; }
+/* In a ledger a link is a reading like its neighbours: it wraps rather than
+ * elides, and sits on the value column's edge. */
+.structure-ledger__value .document-link { white-space: normal; text-align: inherit; }
 /* A link whose read waits for the running Query stays focusable, says why in
  * its description, and does nothing; it reads as a label, not a way in. */
 .document-link.is-waiting,
@@ -461,13 +470,6 @@
 .document-rows-unavailable code { color: var(--text-muted); font-size: var(--font-size-xs); }
 /* The pages a Preview window's rows fall in, each a way in. */
 .preview-window-targets { display: flex; flex-wrap: wrap; gap: 4px 10px; }
-/* A crowded subject bar gives up the address first — the crumbs above
- * already state it — then the title; the eyebrow stays one line and the
- * page's tags keep their words. */
-.document-page .account-subject__copy { flex: 0 1 auto; }
-.document-page .account-subject__copy > .eyebrow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.document-page .account-subject__address { flex: 1 1 0; min-width: 0; text-align: right; }
-.document-page .account-subject > .document-page-tags { flex: 0 0 auto; }
 /*
  * Stored bytes (`DocumentBytes`, `DocumentHex`): each range in the tone of
  * what it holds — how values nest in the Row Group level's colour, which are

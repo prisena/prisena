@@ -37,6 +37,17 @@ describe("measured column grammar", () => {
     expect(sized.sortValue?.(row)).toBe(2048);
   });
 
+  test("states bytes below a kibibyte as whole bytes and gives only a scaled unit a fraction", () => {
+    // A byte is not divisible: "4.00 B" and "39.0 B" read as measurements
+    // finer than the unit they are counted in.
+    expect(formats.bytes(0)).toBe("0 B");
+    expect(formats.bytes(4)).toBe("4 B");
+    expect(formats.bytes(39)).toBe("39 B");
+    expect(formats.bytes(1023)).toBe("1,023 B");
+    expect(formats.bytes(1536)).toBe("1.50 KiB");
+    expect(formats.bytes(24 * 1024)).toBe("24.0 KiB");
+  });
+
   test("aligns every measured column to its last digit without asking the caller", () => {
     expect(counted.align).toBe("end");
   });

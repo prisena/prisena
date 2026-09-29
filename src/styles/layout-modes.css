@@ -133,10 +133,10 @@
 }
 
 
+/* Two tiles to a row, and an odd last tile takes the whole of its row. */
 @container workspace-pane (max-width: 1100px) {
-  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .kpi:nth-child(even) { border-right: 0; }
-  .kpi:nth-child(n + 3) { border-top: 1px solid var(--border-subtle); }
+  .kpi { grid-column: span 6; }
+  .kpi:where(:nth-child(odd):last-child) { grid-column: 1 / -1; }
 }
 
 /* Unnamed, so it answers to `.workspace-welcome` itself rather than the Pane
@@ -156,9 +156,7 @@
 }
 
 @container workspace-pane (max-width: 430px) {
-  .kpi-strip { grid-template-columns: minmax(0, 1fr); }
-  .kpi { border-right: 0; }
-  .kpi:nth-child(n + 2) { border-top: 1px solid var(--border-subtle); }
+  .kpi { grid-column: 1 / -1; }
 }
 
 @media (max-width: 800px) {
