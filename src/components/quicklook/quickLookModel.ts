@@ -25,8 +25,6 @@ import type {
   QuickLookLoad,
   QuickLookRecordWord,
   QuickLookRequest,
-  QuickLookRibbonHead,
-  QuickLookRibbonMember,
   QuickLookRowFilter,
   QuickLookState,
   QuickLookSubject,
@@ -234,8 +232,8 @@ export function cellKey(row: QuickLookHead, column: QuickLookHead): string {
 }
 
 /**
- * The keys the two axes and the ribbon answer to, in the same namespace as a
- * cell's.
+ * The keys the two axes answer to, in the same namespace as a cell's (and the
+ * file layout's, `quickLookFileLayout.ts`).
  *
  * Axis-prefixed because nothing stops one account from minting `column:6` on
  * both axes — a Parquet Row Group crosses its Column Chunks with page
@@ -249,37 +247,6 @@ export function rowNodeKey(head: QuickLookHead): string {
 
 export function columnNodeKey(head: QuickLookHead): string {
   return `column:${head.key}`;
-}
-
-export function ribbonNodeKey(head: QuickLookRibbonHead): string {
-  return `ribbon:${head.key}`;
-}
-
-export function ribbonMemberNodeKey(
-  head: QuickLookRibbonHead,
-  member: QuickLookRibbonMember,
-): string {
-  return `ribbon:${head.key}/${member.key}`;
-}
-
-/**
- * The active key when it names THIS head or one of its members, and `null`
- * otherwise — the ribbon's `withinRow` (ADR-0087, Phase 13).
- *
- * What it buys is the same thing the matrix's row narrowing buys: a memoised
- * chip handed the whole active key re-renders on every crossing anywhere in the
- * picture, and handed this one it re-renders only when the crossing is its own.
- * A lineage of five heads and thirty members costs two chip renders per
- * crossing instead of thirty-five.
- */
-export function withinHead(
-  key: string | null,
-  head: QuickLookRibbonHead,
-): string | null {
-  if (key === null) return null;
-  return key === ribbonNodeKey(head) || key.startsWith(`${ribbonNodeKey(head)}/`)
-    ? key
-    : null;
 }
 
 /**
@@ -944,13 +911,6 @@ const FLAG_KEY: Record<QuickLookFlag, MessageKey> = {
   dictionary: "quickLook.flag.dictionary",
 };
 
-const RIBBON_HEAD_KEY: Record<QuickLookRibbonHead["kind"], MessageKey> = {
-  footer: "quickLook.ribbonHead.footer",
-  columnIndex: "quickLook.ribbonHead.columnIndex",
-  offsetIndex: "quickLook.ribbonHead.offsetIndex",
-  bloomFilters: "quickLook.ribbonHead.bloomFilters",
-};
-
 export function axisKey(kind: QuickLookAxisKind): MessageKey {
   return AXIS_KEY[kind];
 }
@@ -994,10 +954,6 @@ export function recordTitleKey(word: QuickLookRecordWord): MessageKey {
 
 export function flagKey(flag: QuickLookFlag): MessageKey {
   return FLAG_KEY[flag];
-}
-
-export function ribbonHeadKey(kind: QuickLookRibbonHead["kind"]): MessageKey {
-  return RIBBON_HEAD_KEY[kind];
 }
 
 /** A metric as a control's label, in the account's own words. */

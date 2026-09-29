@@ -8,11 +8,11 @@
 //! decoder in `src/api/quickLookDecode.ts` rejects anything that drifts from
 //! them: an unknown axis word, a negative reading, a cell that names an axis
 //! position the account does not carry, an axis longer than the projection may
-//! publish, or a ribbon on a subject beneath the target. The types live in this
-//! crate rather than in one format's module so that `prisena-core`, the Tauri
-//! façade and every format projection share one contract, and so that the
-//! subject enum can name another format's nodes: a Session of one kind rejects
-//! a foreign subject by name rather than by shape.
+//! publish, or a file layout on a subject beneath the target. The types live in
+//! this crate rather than in one format's module so that `prisena-core`, the
+//! Tauri façade and every format projection share one contract, and so that
+//! the subject enum can name another format's nodes: a Session of one kind
+//! rejects a foreign subject by name rather than by shape.
 //!
 //! There are exactly two states of detail, and never a third that is both
 //! elided and not fully loaded: **folded**, where a long axis is counted into
@@ -55,8 +55,10 @@ pub const QUICK_LOOK_FOLDED_MAX_CELLS: usize = 1_152;
 pub const QUICK_LOOK_ALL_MAX_ROWS: usize = 2_048;
 pub const QUICK_LOOK_ALL_MAX_COLUMNS: usize = 256;
 pub const QUICK_LOOK_ALL_MAX_CELLS: usize = 32_768;
-pub const QUICK_LOOK_MAX_RIBBON_HEADS: usize = 16;
-pub const QUICK_LOOK_MAX_RIBBON_MEMBERS: usize = 12;
+/// Regions one file layout may publish (ADR-0156): a file with more folds
+/// consecutive Row Groups into ranges, and one that still has more publishes
+/// no layout rather than a prefix of one.
+pub const QUICK_LOOK_MAX_LAYOUT_REGIONS: usize = 512;
 /// UTF-8 bytes, because these fields carry verbatim evidence.
 pub const QUICK_LOOK_MAX_LABEL_BYTES: usize = 128;
 pub const QUICK_LOOK_MAX_LEAD_BYTES: usize = 64;
@@ -336,46 +338,84 @@ pub struct QuickLookCell {
     pub flags: Vec<QuickLookFlag>,
 }
 
-#[derive(Clone, Debug, Serialize, JsonSchema)]
+/// What one byte region of the target file holds, as its footer declares it
+/// (ADR-0156). A Row Group's pages and bloom filters come first and repeat per
+/// Row Group; the indexes, the footer and its 8-byte tail follow; bytes no
+/// declaration covers are said as such rather than folded into a neighbour.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct QuickLookRibbonMember {
-    #[schemars(regex = "NON_EMPTY_PATTERN")]
-    pub key: String,
-    #[schemars(length(min = 1, max = "QUICK_LOOK_MAX_LABEL_BYTES"))]
-    pub label: String,
-    #[schemars(length(min = 1, max = "QUICK_LOOK_MAX_LEAD_BYTES"))]
-    pub lead: String,
-    pub bytes: u64,
-    #[schemars(default)]
-    pub identity: Option<QuickLookIdentity>,
-    #[schemars(default, range(min = 1))]
-    pub folded: Option<u32>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum QuickLookRibbonHeadKind {
-    Footer,
+pub enum QuickLookRegionKind {
+    /// The leading `PAR1`.
+    Magic,
+    Pages,
+    BloomFilters,
+    /// Several Row Groups' pages and bloom filters as one range, because the
+    /// file declares more regions than one layout may publish.
+    RowGroups,
     ColumnIndex,
     OffsetIndex,
-    BloomFilters,
+    Footer,
+    /// The footer's length and the trailing `PAR1`.
+    Tail,
+    Undeclared,
 }
 
-#[derive(Clone, Debug, Serialize, JsonSchema)]
+/// The first and last Row Group whose structures one region holds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct QuickLookRibbonHead {
-    #[schemars(regex = "NON_EMPTY_PATTERN")]
-    pub key: String,
-    pub kind: QuickLookRibbonHeadKind,
-    #[schemars(length(min = 1, max = "QUICK_LOOK_MAX_LABEL_BYTES"))]
-    pub label: String,
-    #[schemars(default, length(min = 1, max = "QUICK_LOOK_MAX_LEAD_BYTES"))]
-    pub lead: Option<String>,
+pub struct QuickLookRowGroupRange {
+    pub first: usize,
+    pub last: usize,
+}
+
+/// One contiguous run of one kind, in byte order: bytes `start..end`, or —
+/// for a structure the footer places without a length — the point `start`
+/// with no `end`, whose bytes are then no declaration's and are said as such.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickLookRegion {
+    pub kind: QuickLookRegionKind,
+    pub start: u64,
+    /// Exclusive; absent when the length is not declared.
+    #[schemars(default)]
+    pub end: Option<u64>,
+    /// Whose structures it holds; absent for the file's own regions.
+    #[schemars(default)]
+    pub row_groups: Option<QuickLookRowGroupRange>,
+    /// The structures it holds: Column Chunks' page runs, bloom filters or
+    /// index entries.
+    pub count: u64,
+}
+
+/// One kind's bytes and structures over the whole file, counted before any
+/// fold, and how many of its structures declare no length.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickLookRegionTotal {
+    pub kind: QuickLookRegionKind,
     pub bytes: u64,
-    #[schemars(length(max = "QUICK_LOOK_MAX_RIBBON_MEMBERS"))]
-    pub members: Vec<QuickLookRibbonMember>,
-    /// Consecutive memberless heads with `chain` are drawn joined by an arrow.
-    pub chain: bool,
+    pub count: u64,
+    pub unknown_lengths: u64,
+}
+
+/// The target file's layout as its retained footer declares it (ADR-0156),
+/// derived with no source I/O: every byte from the first to the last, in
+/// order, in the region that declares it or in an `undeclared` one.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickLookFileLayout {
+    pub file_bytes: u64,
+    /// The footer's own bytes, without the tail that locates it.
+    pub footer_bytes: u64,
+    /// The footer's format version, where it states a positive one.
+    #[schemars(default)]
+    pub version: Option<u32>,
+    pub row_groups: u64,
+    pub column_chunks: u64,
+    #[schemars(length(max = "QUICK_LOOK_MAX_LAYOUT_REGIONS"))]
+    pub regions: Vec<QuickLookRegion>,
+    /// One per kind the file holds, in the kinds' order.
+    pub totals: Vec<QuickLookRegionTotal>,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -459,9 +499,10 @@ pub struct QuickLookAccount {
     pub columns: Vec<QuickLookHead>,
     #[schemars(length(max = "QUICK_LOOK_ALL_MAX_CELLS"))]
     pub cells: Vec<QuickLookCell>,
-    /// Only on a `target` subject; a layer beneath it inherits nothing.
-    #[schemars(default, length(max = "QUICK_LOOK_MAX_RIBBON_HEADS"))]
-    pub ribbon: Option<Vec<QuickLookRibbonHead>>,
+    /// The file's layout, only on a `target` subject; a layer beneath it
+    /// inherits nothing.
+    #[schemars(default)]
+    pub layout: Option<QuickLookFileLayout>,
     /// What the subject's row filter kept, and only when it carries one, so an
     /// unfiltered account is byte-identical to the one this contract shipped
     /// before filters existed.
@@ -503,7 +544,7 @@ impl QuickLookAccount {
             rows: Vec::new(),
             columns: Vec::new(),
             cells: Vec::new(),
-            ribbon: None,
+            layout: None,
             row_filter: None,
             scale: None,
             coverage: QuickLookCoverage::NotApplicable { reason },
@@ -569,7 +610,7 @@ pub struct Projection {
     pub rows: Vec<AxisHead>,
     pub columns: Vec<AxisHead>,
     pub cells: Vec<SourceCell>,
-    pub ribbon: Option<Vec<QuickLookRibbonHead>>,
+    pub layout: Option<QuickLookFileLayout>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -801,7 +842,7 @@ impl Projection {
             rows,
             columns,
             cells,
-            ribbon: self.ribbon,
+            layout: self.layout,
             row_filter,
             scale,
             coverage: QuickLookCoverage::Complete { leaves },
@@ -935,7 +976,7 @@ impl Projection {
             rows: Vec::new(),
             columns: Vec::new(),
             cells: Vec::new(),
-            ribbon: self.ribbon,
+            layout: self.layout,
             // A picture with no axes filtered nothing and was coloured by
             // nothing, so it states neither reading.
             row_filter: None,
@@ -1365,7 +1406,7 @@ mod tests {
                     })
                 })
                 .collect(),
-            ribbon: None,
+            layout: None,
         }
     }
 

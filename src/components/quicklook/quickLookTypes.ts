@@ -15,7 +15,7 @@
 // The account's types are generated from `prisena-model`'s `quick_look.rs`
 // (`src/generated/wire/types.ts`); the docs there state the contract (the
 // subject and its row filter, the two states of detail, the null-preserving
-// loads, the ribbon, coverage). Only the card's own states live here.
+// loads, the file's layout, coverage). Only the card's own states live here.
 import type { QuickLookCoverage, QuickLookAccount, QuickLookRequest } from "../../generated/wire/types";
 
 export type {
@@ -30,10 +30,13 @@ export type {
   QuickLookLeafKind,
   QuickLookLoad,
   QuickLookRecordWord,
+  QuickLookFileLayout,
+  QuickLookRegion,
+  QuickLookRegionKind,
+  QuickLookRegionTotal,
   QuickLookRequest,
-  QuickLookRibbonHead,
-  QuickLookRibbonMember,
   QuickLookRowFilter,
+  QuickLookRowGroupRange,
   QuickLookScale,
   QuickLookSubject,
 } from "../../generated/wire/types";

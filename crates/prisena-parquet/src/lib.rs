@@ -115,8 +115,9 @@ pub struct ParquetSubject {
     object_witness: Option<OpenedFileWitness>,
     metadata: Arc<ParquetMetaData>,
     structure: Arc<ParquetStructureArena>,
-    /// The footer this Open measured. Retained because it is a lineage reading
-    /// the Quick Look ribbon states, and re-reading it would be source I/O.
+    /// The footer this Open measured, its tail included. Retained because the
+    /// Quick Look's file layout places the footer by it, and re-reading it
+    /// would be source I/O.
     footer_bytes: u64,
     retained_bytes: u64,
     metadata_source_read_bytes: u64,

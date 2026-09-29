@@ -41,8 +41,14 @@ import {
   type QuickLookMetric,
 } from "../src/components/quicklook/quickLookModel";
 import { declaredAccountBody } from "../src/components/primitives/accountEvidence";
+import {
+  layoutRegionKey,
+  layoutTreeKey,
+  litRegions,
+} from "../src/components/quicklook/quickLookFileLayout";
 import type {
   QuickLookAccount,
+  QuickLookFileLayout,
   QuickLookHead,
   QuickLookRequest,
   QuickLookState,
@@ -57,7 +63,7 @@ import {
   syntheticTargetAccount,
   t,
 } from "./quickLookFixtures";
-import { elements, englishMarkup, labelled } from "./markupQueries";
+import { elementWith, elements, englishMarkup, labelled } from "./markupQueries";
 
 /**
  * The picture, as markup (ADR-0087).
@@ -68,7 +74,7 @@ import { elements, englishMarkup, labelled } from "./markupQueries";
  * head with no gesture at all, that the un-elided account replaces the folded
  * one in place once the Tab's choice is remembered and it has landed, that a
  * refused one leaves the folded picture standing with the bound named, and that
- * the ribbon belongs to the target whose lineage it is in both states.
+ * the file's layout (ADR-0156) belongs to the target in both states.
  */
 
 const noop = () => undefined;
@@ -406,9 +412,11 @@ describe("the Quick Look card", () => {
     // says so rather than printing one against a denominator nobody has.
     expect(pinned(skewed, rowNodeKey(skewed.rows[1]), "records"))
       .toContain("<em>Against the even share</em> not declared");
-    // The ribbon is lineage rather than load: it crosses no axis, so it has no
-    // even share to be measured against and states none.
-    expect(pinned(target, "ribbon:footer", "bytes")).not.toContain("Against the even share");
+    // The file's layout is bytes rather than load: it crosses no axis, so a
+    // region has no even share to be measured against and states none.
+    const footer = target.layout?.regions.findIndex((region) => region.kind === "footer") ?? -1;
+    expect(pinned(target, layoutRegionKey(footer), "bytes")).not.toContain("Against the even share");
+    expect(pinned(target, layoutTreeKey("columnChunks"), "bytes")).not.toContain("Against the even share");
   });
 
   test("reads the column totals as a list beneath the grid, in axis order", () => {
@@ -601,8 +609,9 @@ describe("the Quick Look card", () => {
       `All ${ROW_GROUPS} × ${COLUMNS} drawn`,
     );
     expect(strip(markup)).not.toContain("Load all");
-    // The lineage is not the picture; it belongs to the target in both states.
-    expect(markup).toContain('data-node="ribbon:footer"');
+    // The layout is not the picture; it belongs to the target in both states.
+    expect(markup).toContain('aria-label="File layout"');
+    expect(markup).toContain(`data-node="${layoutTreeKey("footer")}"`);
     // A wide picture scrolls sideways inside the card rather than eliding, and
     // the un-elided one is the bounded box: two states, two geometries.
     expect(markup).toContain('data-detail="all"');
@@ -749,21 +758,22 @@ describe("the Quick Look card", () => {
     expect(markup).not.toContain("account-card__body");
   });
 
-  test("draws the lineage above a stated reason, where the account kept one", () => {
-    // A `notRetained` target keeps its ribbon natively: the lineage is a
-    // reading even where the crossing is not, and a card that gated its whole
-    // body on a complete crossing drew neither (Phase 13, V7). The reason
-    // itself is the coverage chip in the header.
+  test("draws the file's layout above a stated reason, where the account kept one", () => {
+    // A `notRetained` target keeps its layout natively: the file's layout is
+    // a reading even where the crossing is not, and a card that gated its
+    // whole body on a complete crossing drew neither (Phase 13, V7). The
+    // reason itself is the coverage chip in the header.
     const markup = render({
       folded: state(absent({
-        ribbon: target.ribbon,
+        layout: target.layout,
         coverage: { kind: "notRetained", axis: "partitions", attempted: 5120, limit: 24 },
       })),
     });
 
     expect(markup).toContain("not retained · partitions stopped at 24 of 5,120");
     expect(markup).toContain("account-card__body");
-    expect(markup).toContain('aria-label="Metadata lineage" role="group"');
+    expect(markup).toContain('class="quick-look is-layout-only"');
+    expect(labelled(markup, "File layout")).toContain("every byte accounted for");
     // Still no grid, no totals and no ⓘ: there is no picture to read.
     expect(markup).not.toContain('role="grid"');
     expect(markup).not.toContain("Column total");
@@ -778,18 +788,127 @@ describe("the Quick Look card", () => {
       .toContain("unavailable · the projection could not be made");
   });
 
-  test("draws the target's lineage ribbon as chips with their own readings", () => {
-    const ribbon = labelled(render({ folded: state(target) }), "Metadata lineage");
+  test("draws the target file to scale in byte order, every byte accounted for", () => {
+    const recorded = recordedQuickLook(TARGET);
+    const layout = recorded.layout;
+    if (layout === null) throw new Error("Expected the recorded target's layout");
+    const section = labelled(render({ folded: state(recorded), onDrill: noop }), "File layout");
+    expect(section).toContain("346,300 B · every byte accounted for");
 
-    expect(ribbon).toContain('data-node="ribbon:footer"');
-    expect(ribbon).toContain('data-node="ribbon:bloomFilters"');
-    // Verbatim evidence and the head's own lead reading beside its bytes.
-    expect(ribbon).toContain(">Footer</span>");
-    // The recorded Worker's own lead: the Bloom filter head counts its chunks.
-    expect(ribbon).toContain("180 chunks · 0 B");
-    // Consecutive memberless heads marked `chain` read as lineage rather than
-    // as a row of tags.
-    expect((ribbon.match(/class="quick-look-ribbon__arrow"/g) ?? []).length).toBe(3);
+    // One node per region, in byte order, each as wide as its bytes.
+    const strip = labelled(section, "The file in byte order, 346,300 bytes");
+    expect(elements(strip, (tag) => tag.includes(' data-node="layout:'))).toHaveLength(layout.regions.length);
+    const region = (index: number) => elementWith(strip, "data-node", layoutRegionKey(index));
+    expect(region(0)).toContain('aria-label="Magic, 4 B (0.0%)"');
+    expect(region(0)).toContain("flex-grow:4");
+    // A Row Group's pages are a way down to its page, numbered by its ordinal.
+    expect(region(1)).toMatch(/^<button/);
+    expect(region(1)).toContain('aria-label="Open Row Group #0 · Pages, 16.6 KiB (4.9%)"');
+    expect(region(1)).toContain(">0</span>");
+    expect(region(2)).toContain('aria-label="Open Row Group #0 · Bloom filters, 7.45 KiB (2.2%)"');
+    // The file's own regions open nothing, so they are pictures, not buttons.
+    const footer = layout.regions.findIndex((each) => each.kind === "footer");
+    expect(region(footer)).toMatch(/^<span/);
+    expect(region(footer)).toContain('role="img" aria-label="Footer, 25.4 KiB (7.5%)"');
+    expect(region(layout.regions.length - 1)).toContain('aria-label="Tail, 8 B (0.0%)"');
+
+    // The references a reader follows from the tail, each a node of its own.
+    const node = (name: Parameters<typeof layoutTreeKey>[0]) => elementWith(section, "data-node", layoutTreeKey(name));
+    expect(node("tail")).toContain("8 B");
+    expect(node("footer")).toContain("v2 · 25.4 KiB · 7.5%");
+    expect(node("rowGroups")).toContain(">12</span>");
+    expect(node("columnChunks")).toContain(">180</span>");
+    // Each structure a Column Chunk locates, with its share of the whole file.
+    expect(node("pages")).toContain("198 KiB");
+    expect(node("pages")).toContain(">59%</span>");
+    expect(node("bloomFilters")).toContain(">26%</span>");
+    expect(node("columnIndex")).toContain(">4.9%</span>");
+    expect(node("offsetIndex")).toContain(">2.5%</span>");
+  });
+
+  test("says the bytes no declaration covers and a structure placed without a length", () => {
+    // A bloom filter the footer places without a length is a point, and the
+    // bytes after it are nobody's rather than the filter's.
+    const declared: QuickLookFileLayout = {
+      fileBytes: 40,
+      footerBytes: 12,
+      version: null,
+      rowGroups: 1,
+      columnChunks: 1,
+      regions: [
+        { kind: "magic", start: 0, end: 4, rowGroups: null, count: 1 },
+        { kind: "pages", start: 4, end: 16, rowGroups: { first: 0, last: 0 }, count: 1 },
+        { kind: "bloomFilters", start: 16, end: null, rowGroups: { first: 0, last: 0 }, count: 1 },
+        { kind: "undeclared", start: 16, end: 20, rowGroups: null, count: 0 },
+        { kind: "footer", start: 20, end: 32, rowGroups: null, count: 1 },
+        { kind: "tail", start: 32, end: 40, rowGroups: null, count: 1 },
+      ],
+      totals: [
+        { kind: "magic", bytes: 4, count: 1, unknownLengths: 0 },
+        { kind: "pages", bytes: 12, count: 1, unknownLengths: 0 },
+        { kind: "bloomFilters", bytes: 0, count: 1, unknownLengths: 1 },
+        { kind: "footer", bytes: 12, count: 1, unknownLengths: 0 },
+        { kind: "tail", bytes: 8, count: 1, unknownLengths: 0 },
+        { kind: "undeclared", bytes: 4, count: 0, unknownLengths: 0 },
+      ],
+    };
+    const section = labelled(render({ folded: state(absent({ layout: declared })) }), "File layout");
+    expect(section).toContain("40 B · 4 B not declared · 1 length not declared");
+    expect(section).not.toContain("every byte accounted for");
+    const point = elementWith(section, "data-node", layoutRegionKey(2));
+    expect(point).toContain("is-point");
+    expect(point).toContain("at byte 16, length not declared");
+    // A point has no width of its own.
+    expect(point).not.toContain("flex-grow");
+    expect(elementWith(section, "data-node", layoutRegionKey(3))).toContain('aria-label="Not declared, 4 B (10%)"');
+    // The footer states no version it did not declare.
+    expect(elementWith(section, "data-node", layoutTreeKey("footer")))
+      .toContain('<span class="quick-look-layout__node-value">12 B · 30%</span>');
+
+    // The node index reads the same regions: its bytes, its length and what locates it.
+    const nodes = indexNodes(absent({ layout: declared }), cellIndex(absent()), t, formats);
+    const undeclared = nodes.get(layoutRegionKey(3));
+    expect(undeclared?.identity).toBeNull();
+    expect(undeclared?.lines.map((line) => line.value)).toEqual([
+      "16 – 20",
+      "4 B · 10%",
+      "Nothing: no declaration covers these bytes",
+    ]);
+    expect(nodes.get(layoutRegionKey(2))?.lines.map((line) => line.value)).toEqual([
+      "16",
+      "not declared",
+      "1 filter",
+      "ColumnMetaData.bloom_filter_offset · bloom_filter_length",
+    ]);
+  });
+
+  test("lights what a node of the tree locates, and a Row Group's regions wherever it is pointed at", () => {
+    const recorded = recordedQuickLook(TARGET);
+    const layout = recorded.layout;
+    if (layout === null) throw new Error("Expected the recorded target's layout");
+    const kinds = (lit: ReadonlySet<number> | null) => [...(lit ?? [])].map((index) => layout.regions[index]?.kind);
+    const none = () => null;
+    // The tail locates the footer; the footer every structure it lists.
+    expect(kinds(litRegions(layout, layoutTreeKey("tail"), none))).toEqual(["footer", "tail"]);
+    expect(new Set(kinds(litRegions(layout, layoutTreeKey("footer"), none))))
+      .toEqual(new Set(["pages", "bloomFilters", "columnIndex", "offsetIndex", "footer"]));
+    expect(kinds(litRegions(layout, layoutTreeKey("columnIndex"), none))).toEqual(["columnIndex"]);
+    // A region lights itself.
+    expect([...(litRegions(layout, layoutRegionKey(3), none) ?? [])]).toEqual([3]);
+    // A node that stands for a Row Group — its head, a cell of it, its page in
+    // the Outline — lights that Row Group's pages and bloom filters and never
+    // the index every Row Group shares.
+    const rowGroupThree = litRegions(layout, "row:3", (key) => (key === "row:3" ? 3 : null));
+    expect([...(rowGroupThree ?? [])].map((index) => layout.regions[index]?.rowGroups))
+      .toEqual([{ first: 3, last: 3 }, { first: 3, last: 3 }]);
+    expect(litRegions(layout, "column:0", none)).toBeNull();
+    expect(litRegions(layout, null, none)).toBeNull();
+
+    // The Tab's rested pointer lights the strip as the card draws it.
+    const markup = render({ folded: state(recorded), hoverKey: layoutTreeKey("tail") });
+    const strip = labelled(markup, "The file in byte order, 346,300 bytes");
+    expect(strip).toMatch(/^<div class="quick-look-layout__strip has-lit"/);
+    expect(elements(strip, (tag) => tag.includes(" is-lit"))).toHaveLength(2);
   });
 
   test("names a cell as one leaf only on the picture whose cells are leaves", () => {

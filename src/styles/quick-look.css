@@ -3,12 +3,12 @@
  *
  * A heat matrix inside an account card: two axes the subject's own structure
  * declares, their crossed cells filled by one load on one scale, margins on
- * both edges, a lineage ribbon above and a table twin below.
+ * both edges, the file's layout above and a table twin below.
  *
  * Three rules hold the sheet together, and each of them is a reading rather
  * than a taste:
  *
- * - **Only the cells carry the ramp.** Heads, margins, ribbon chips and bars
+ * - **Only the cells carry the ramp.** Heads, margins, layout regions and bars
  *   are structure, and structure that borrowed the ramp would claim to be a
  *   load. The one text allowed inside a series colour is a cell's own dots,
  *   which take `--quick-look-ink` from the fill they sit on because no token
@@ -33,11 +33,11 @@
 
 /*
  * A card with no picture that still says what it holds (ADR-0087, Phase 13):
- * the target's own metadata lineage above the reason there is no crossing. It
- * keeps the picture's inset and needs nothing else — the ribbon is one band,
- * and the reason is the coverage chip in the card's header.
+ * the file's layout above the reason there is no crossing. It keeps the
+ * picture's inset and needs nothing else — the reason is the coverage chip in
+ * the card's header.
  */
-.quick-look.is-lineage-only {
+.quick-look.is-layout-only {
   gap: var(--space-1);
 }
 
@@ -220,123 +220,274 @@
   text-transform: uppercase;
 }
 
-/* ---- the lineage ribbon -------------------------------------------------- */
-
-.quick-look-ribbon {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2) var(--space-4);
-  padding: 0;
-}
-
-.quick-look-ribbon__group {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  min-width: 0;
-}
+/* ---- the file's layout --------------------------------------------------- */
 
 /*
- * A chained head and the arrow that leads it, as one flex item. The arrow used
- * to be an item of its own, so a chain that wrapped inside a narrow card left
- * it dangling at the end of a row with the head it pointed at alone on the
- * next — which is a chain drawn as two broken ones.
+ * The file to scale in byte order, then the references a reader follows from
+ * its tail (ADR-0156). A region is coloured by the level its structures
+ * belong to — a Row Group's pages in the Row Group's, a Column Chunk's bloom
+ * filter in the Column Chunk's, the page index in the Page's, the footer in
+ * the file's — and those colours are structure, never load: only the matrix's
+ * cells carry the ramp. Bytes no declaration covers are hatched rather than
+ * coloured as a neighbour.
  */
-.quick-look-ribbon__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.quick-look-layout {
+  --quick-look-layout-pages: color-mix(in srgb, var(--level-row-group) 46%, var(--surface-card));
+  --quick-look-layout-bloom: color-mix(in srgb, var(--level-column-chunk) 52%, var(--surface-card));
+  --quick-look-layout-column-index: color-mix(in srgb, var(--level-page) 52%, var(--surface-card));
+  --quick-look-layout-offset-index: color-mix(in srgb, var(--level-page) 36%, var(--surface-card));
+  --quick-look-layout-footer: color-mix(in srgb, var(--level-file) 50%, var(--surface-card));
+  --quick-look-layout-fixed: var(--text-faint);
   min-width: 0;
+  display: grid;
+  gap: 7px;
+  padding-bottom: 6px;
 }
 
-.quick-look-ribbon__arrow {
-  color: var(--text-faint);
+.quick-look-layout__head {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
-.quick-look-ribbon__members {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 3px;
+.quick-look-layout__name {
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
-/* Tinted, not outlined: an outline only returns where the pointer rests. */
-.quick-look-chip {
-  display: inline-grid;
-  gap: 2px;
-  max-width: 240px;
-  padding: 3px 7px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--text-primary) 4.5%, transparent);
+.quick-look-layout__total {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One fill per region kind, shared by the strip, the swatches and the bars. */
+.quick-look-layout .is-pages { --quick-look-layout-fill: var(--quick-look-layout-pages); }
+.quick-look-layout .is-bloomFilters { --quick-look-layout-fill: var(--quick-look-layout-bloom); }
+.quick-look-layout .is-rowGroups { --quick-look-layout-fill: color-mix(in srgb, var(--quick-look-layout-pages) 70%, var(--quick-look-layout-bloom)); }
+.quick-look-layout .is-columnIndex { --quick-look-layout-fill: var(--quick-look-layout-column-index); }
+.quick-look-layout .is-offsetIndex { --quick-look-layout-fill: var(--quick-look-layout-offset-index); }
+.quick-look-layout .is-footer { --quick-look-layout-fill: var(--quick-look-layout-footer); }
+.quick-look-layout :is(.is-magic, .is-tail) { --quick-look-layout-fill: var(--quick-look-layout-fixed); }
+
+.quick-look-layout__swatch {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--quick-look-layout-fill);
+}
+
+/* The strip: every region's width is its share of the file. */
+.quick-look-layout__strip {
+  min-width: 0;
+  height: 26px;
+  display: flex;
+  gap: 1px;
+}
+
+.quick-look-layout__segment {
+  flex: 0 1 0;
+  min-width: 2px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--quick-look-layout-fill, transparent);
   color: var(--text-primary);
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+  transition: opacity .12s ease;
+}
+
+button.quick-look-layout__segment {
+  cursor: pointer;
+}
+
+.quick-look-layout__segment.is-undeclared {
+  background: repeating-linear-gradient(135deg, var(--border-strong) 0 2px, transparent 2px 5px);
+}
+
+/* A structure placed without a length: a tick where it begins. */
+.quick-look-layout__segment.is-point {
+  flex: 0 0 2px;
+  min-width: 2px;
+  margin-inline: -1px;
+  background: var(--quick-look-layout-fill);
+  box-shadow: 0 0 0 1px var(--surface-card);
+}
+
+.quick-look-layout__label {
+  overflow: hidden;
+  padding: 0 2px;
+  white-space: nowrap;
+}
+
+.quick-look-layout__strip.has-lit .quick-look-layout__segment:not(.is-lit) {
+  opacity: .3;
+}
+
+.quick-look-layout__segment:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* A node of the references: its name in the text colour over its reading,
+ * both kept whole; where the tree is narrow, the branches' bars give way
+ * first. */
+.quick-look-layout__node {
+  flex: none;
+  display: grid;
+  gap: 1px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
   font-size: var(--font-size-2xs);
   text-align: left;
 }
 
-.quick-look-chip:hover {
+.quick-look-layout__node:is(:hover, :focus-visible) {
   background: var(--surface-hover-neutral);
 }
 
-.quick-look-chip.is-hover {
-  border-color: var(--border-strong);
-  background: var(--list-hover-bg);
-}
-
-.quick-look-chip.is-compact {
-  padding: 2px 5px;
-}
-
-.quick-look-chip.is-range {
-  border-style: dashed;
-}
-
-.quick-look-chip__title {
+.quick-look-layout__node-label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
+  gap: 5px;
+  color: var(--text-primary);
   font-weight: 600;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.quick-look-chip__title .workbench-icon {
+.quick-look-layout__node-value {
   color: var(--text-muted);
-}
-
-.quick-look-chip__kind,
-.quick-look-chip__sub {
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.quick-look-chip__fold {
+.quick-look-layout__arrow {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-faint);
+}
+
+.quick-look-layout__arrow > .workbench-icon {
+  width: 12px;
+  height: 12px;
+  font-size: 12px;
+}
+
+/* The tree: the chain from the tail, then the four structures each column
+ * chunk locates. The column chunks and their branches are one unit that wraps
+ * together. */
+.quick-look-layout__tree {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 4px;
+}
+
+.quick-look-layout__hub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.quick-look-layout__fan {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 30px;
+  list-style: none;
+}
+
+/* The spine joins the chain's last node to its four branches. */
+.quick-look-layout__fan::before {
+  content: "";
+  position: absolute;
+  top: 11px;
+  bottom: 11px;
+  left: 16px;
+  width: 1px;
+  background: var(--border-strong);
+}
+
+.quick-look-layout__fan::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 14px;
+  height: 1px;
+  background: var(--border-strong);
+}
+
+.quick-look-layout__fan > li {
+  position: relative;
+}
+
+.quick-look-layout__fan > li::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -14px;
+  width: 10px;
+  height: 1px;
+  background: var(--border-strong);
+}
+
+.quick-look-layout__node.is-branch {
+  width: 100%;
+  height: 22px;
+  grid-template-columns: 8px 86px 58px minmax(24px, 170px) 36px;
+  align-items: center;
+  gap: 7px;
+  padding-block: 0;
+}
+
+.quick-look-layout__branch-name {
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.quick-look-layout__branch-bytes,
+.quick-look-layout__branch-share {
   color: var(--text-muted);
-  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
 }
 
-/* Bytes within one head, on a neutral mark. Metadata is orders of magnitude
- * under the data it describes and never shares the picture's scale. */
-.quick-look-chip__bar {
-  display: block;
-  width: 48px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--surface-selection-neutral);
+.quick-look-layout__bar {
+  height: 6px;
   overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
 }
 
-.quick-look-chip__bar i {
+.quick-look-layout__bar > i {
   display: block;
   height: 100%;
-  border-radius: 2px;
-  background: var(--semantic-data);
+  border-radius: 3px;
+  background: var(--quick-look-layout-fill);
 }
 
 /* ---- the matrix ---------------------------------------------------------- */

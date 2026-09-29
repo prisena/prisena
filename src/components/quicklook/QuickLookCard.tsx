@@ -22,7 +22,20 @@ import type { AccountBodyKind, AccountCoverage } from "../primitives/accountEvid
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { QuickLookInfo } from "./QuickLookInfo";
 import { QuickLookLegend } from "./QuickLookLegend";
-import { QuickLookRibbon } from "./QuickLookRibbon";
+import { QuickLookLayout } from "./QuickLookLayout";
+import {
+  LAYOUT_BRANCHES,
+  fileShare,
+  identityRowGroup,
+  kindTotal,
+  layoutRegionKey,
+  layoutTreeKey,
+  regionIdentity,
+  regionKindKey,
+  regionLines,
+  regionTitle,
+  type LayoutTreeNode,
+} from "./quickLookFileLayout";
 import {
   QUICK_LOOK_ROW,
   QUICK_LOOK_ROW_GAP,
@@ -75,9 +88,6 @@ import {
   QUICK_LOOK_SPANS,
   rampSignature,
   readQuickLookRamp,
-  ribbonHeadKey,
-  ribbonMemberNodeKey,
-  ribbonNodeKey,
   rowNodeKey,
   share,
   shareLine,
@@ -190,15 +200,12 @@ export function QuickLookCard({
     && account.coverage.kind === "complete"
     && account.columns.length > 0
     && (account.rows.length > 0 || account.rowFilter !== undefined);
-  // The target's own metadata lineage, which is a reading even where the
-  // crossing is not: an account past its bounds keeps its ribbon natively, and
-  // a card that gated its whole body on a complete crossing drew neither
-  // (Phase 13, V7). Only where there is no picture, because a drawable account
-  // draws the same ribbon inside the picture's own places.
-  const lineage = !drawable && account !== null && account.ribbon !== null
-    && account.ribbon.length > 0
-    ? account.ribbon
-    : null;
+  // The file's own layout, which is a reading even where the crossing is not:
+  // an account past its bounds keeps its layout natively, and a card that
+  // gated its whole body on a complete crossing drew neither (Phase 13, V7).
+  // Only where there is no picture, because a drawable account draws the same
+  // layout inside the picture's own places (ADR-0156).
+  const layout = !drawable && account !== null ? account.layout : null;
   // A card with no picture has nothing to explain how to read, so it carries
   // no ⓘ: the coverage chip and the reason are already the whole of it.
   const info = useMemo(
@@ -242,18 +249,19 @@ export function QuickLookCard({
             onSpan={setSpan}
           />
         )
-        : lineage === null
+        : layout === null
           ? undefined
           : (
             /* A card with no picture still says what it holds (Phase 13, V7):
-             * an account the projection refused keeps its lineage natively, and
-             * the reason it draws no matrix is the coverage chip in the header
-             * above. The ribbon is the one reading that survives such a
-             * refusal, so it is drawn rather than dropped with the crossing.
-             * A card with neither still renders no body at all, which is what
-             * keeps `resolvedBodyKind` and the provenance chip honest. */
-            <div className="quick-look is-lineage-only">
-              <QuickLookRibbon ribbon={lineage} hoverKey={hoverKey} />
+             * an account the projection refused keeps its file's layout
+             * natively, and the reason it draws no matrix is the coverage chip
+             * in the header above. The layout is the one reading that survives
+             * such a refusal, so it is drawn rather than dropped with the
+             * crossing. A card with neither still renders no body at all,
+             * which is what keeps `resolvedBodyKind` and the provenance chip
+             * honest. */
+            <div className="quick-look is-layout-only">
+              <QuickLookLayout layout={layout} highlighted={hoverKey} rowGroupOf={NO_ROW_GROUP} />
             </div>
           )}
     </AccountCard>
@@ -345,7 +353,7 @@ function accountCoverage(
   }
 }
 
-/** A head, a cell or a ribbon chip, as the one thing hover and the strip read. */
+/** A head, a cell, a region of the file's layout or a node of its references, as the one thing hover and the strip read. */
 export interface PictureNode {
   key: string;
   /** The translated word for what this is; never the label. */
@@ -359,8 +367,9 @@ export interface PictureNode {
    * crossings it stands for, so the tip and the pinned strip can state its
    * ratio against the even share on whichever metric is on screen.
    *
-   * `null` on a node the picture does not colour. A ribbon chip is lineage
-   * rather than load — it crosses no axis — so it has no share to be against.
+   * `null` on a node the picture does not colour. A region of the file's
+   * layout is bytes rather than load — it crosses no axis — so it has no share
+   * to be against.
    */
   scale: { load: QuickLookLoad; crossings: number } | null;
 }
@@ -657,7 +666,7 @@ export function QuickLookPicture({
   // The live ring under the pointer, drawn by the overlays rather than by a
   // class on the node: the Tab's rested hover is still rendered by React
   // (`highlighted`), so the two agree once the pointer stops. A node outside
-  // the scrolling grid (a ribbon chip) keeps its own hover style instead.
+  // the scrolling grid (the file's layout) keeps its own hover style instead.
   const light = (key: string | null) => {
     placeQuickLookRings(
       scrollRef.current,
@@ -880,6 +889,10 @@ export function QuickLookPicture({
       onClick={handleClick}
       onKeyDown={handleKeyDown}
     >
+      {account.layout !== null && (
+        <QuickLookLayout layout={account.layout} highlighted={highlighted} tipStore={tipStore}
+          rowGroupOf={(key) => identityRowGroup(nodes.get(key)?.identity ?? null)} />
+      )}
       <div className="quick-look-controls">
         <Segmented<QuickLookMetric>
           label={t("quickLook.colourBy")}
@@ -914,9 +927,6 @@ export function QuickLookPicture({
         )}
         <QuickLookLegend account={account} metric={metric} span={span} lut={lut} even={even} />
       </div>
-      {account.ribbon === null
-        ? null
-        : <QuickLookRibbon ribbon={account.ribbon} hoverKey={highlighted} />}
       {/* What is left in the flow is what changes (ADR-0087, Phase 11): how to
        * read the axes, what the colour is measured against, whom the palette
        * fails, whether an axis is a reading rather than a layer, and what a
@@ -2199,33 +2209,27 @@ export function indexNodes(
     });
   });
 
-  for (const head of account.ribbon ?? []) {
-    const kind = t(ribbonHeadKey(head.kind));
-    map.set(ribbonNodeKey(head), {
-      key: ribbonNodeKey(head),
-      kind,
-      label: head.label,
-      lines: [
-        ...(head.lead === null
-          ? []
-          : [{ term: t("quickLook.ribbonLead"), value: head.lead }]),
-        { term: t("quickLook.metric.bytes"), value: formats.bytes(head.bytes) },
-      ],
-      identity: null,
-      // Lineage, not load: a ribbon chip crosses no axis, so it has no even
-      // share to be measured against and states none.
-      scale: null,
+  const layout = account.layout;
+  if (layout !== null) {
+    layout.regions.forEach((region, index) => {
+      map.set(layoutRegionKey(index), {
+        key: layoutRegionKey(index),
+        kind: t(regionKindKey(region.kind)),
+        label: regionTitle(region, t, formats),
+        lines: regionLines(region, layout, t, formats),
+        identity: regionIdentity(region),
+        // Bytes, not load: a region crosses no axis, so it has no even share
+        // to be measured against and states none.
+        scale: null,
+      });
     });
-    for (const member of head.members) {
-      map.set(ribbonMemberNodeKey(head, member), {
-        key: ribbonMemberNodeKey(head, member),
-        kind,
-        label: member.label,
-        lines: [
-          { term: t("quickLook.ribbonLead"), value: member.lead },
-          { term: t("quickLook.metric.bytes"), value: formats.bytes(member.bytes) },
-        ],
-        identity: member.identity,
+    for (const node of LAYOUT_TREE) {
+      map.set(layoutTreeKey(node), {
+        key: layoutTreeKey(node),
+        kind: t("quickLook.layout.title"),
+        label: layoutTreeLabel(node, t),
+        lines: layoutTreeLines(node, layout, t, formats),
+        identity: null,
         scale: null,
       });
     }
@@ -2233,6 +2237,46 @@ export function indexNodes(
 
   return map;
 }
+
+const LAYOUT_TREE: readonly LayoutTreeNode[] = ["tail", "footer", "rowGroups", "columnChunks", ...LAYOUT_BRANCHES];
+
+function layoutTreeLabel(node: LayoutTreeNode, t: QuickLookTranslate): string {
+  switch (node) {
+    case "rowGroups":
+      return t("quickLook.axisPlural.rowGroup");
+    case "columnChunks":
+      return t("quickLook.layout.columnChunks");
+    default:
+      return t(regionKindKey(node));
+  }
+}
+
+/** What one node of the references states: its bytes and share, and what it holds or locates. */
+function layoutTreeLines(
+  node: LayoutTreeNode,
+  layout: NonNullable<QuickLookAccount["layout"]>,
+  t: QuickLookTranslate,
+  formats: Formatters,
+): QuickLookReadingLine[] {
+  const located = { term: t("quickLook.layout.locates"), value: t(`quickLook.layout.locates.${node}`) };
+  switch (node) {
+    case "rowGroups":
+      return [{ term: t("quickLook.layout.count"), value: formats.number(layout.rowGroups) }, located];
+    case "columnChunks":
+      return [{ term: t("quickLook.layout.count"), value: formats.number(layout.columnChunks) }, located];
+    default: {
+      const total = kindTotal(layout, node);
+      return [
+        { term: t("quickLook.layout.length"), value: `${formats.bytes(total.bytes)} · ${fileShare(total.bytes, layout, formats)}` },
+        ...(node === "tail" || node === "footer" ? [] : [{ term: t("quickLook.layout.count"), value: formats.number(total.count) }]),
+        ...(total.unknown === 0 ? [] : [{ term: t("quickLook.layout.unknownLengths"), value: formats.number(total.unknown) }]),
+        located,
+      ];
+    }
+  }
+}
+
+const NO_ROW_GROUP = () => null;
 
 /**
  * One re-render when the document's theme changes.

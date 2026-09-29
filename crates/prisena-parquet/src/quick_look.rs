@@ -19,16 +19,16 @@
 //! count is a fact of the Row Group's own page.
 
 use prisena_model::CommandResult;
-use prisena_model::quick_look::{AxisHead, NoteBook, Projection, SourceCell, bounded_utf8};
+use prisena_model::quick_look::{AxisHead, NoteBook, Projection, SourceCell};
 
 pub use prisena_model::quick_look::{
     QUICK_LOOK_ALL_MAX_CELLS, QUICK_LOOK_ALL_MAX_COLUMNS, QUICK_LOOK_ALL_MAX_ROWS,
     QUICK_LOOK_FOLDED_MAX_CELLS, QUICK_LOOK_FOLDED_MAX_COLUMNS, QUICK_LOOK_FOLDED_MAX_ROWS,
-    QUICK_LOOK_MAX_LABEL_BYTES, QUICK_LOOK_MAX_LEAD_BYTES, QUICK_LOOK_MAX_RIBBON_HEADS,
-    QUICK_LOOK_MAX_RIBBON_MEMBERS, QuickLookAccount, QuickLookAxisKind, QuickLookCell,
-    QuickLookCoverage, QuickLookDetail, QuickLookFlag, QuickLookHead, QuickLookIdentity,
-    QuickLookLeafKind, QuickLookLoad, QuickLookProvenance, QuickLookRecordWord, QuickLookRequest,
-    QuickLookRibbonHead, QuickLookRibbonHeadKind, QuickLookRibbonMember, QuickLookSubject,
+    QUICK_LOOK_MAX_LABEL_BYTES, QUICK_LOOK_MAX_LAYOUT_REGIONS, QUICK_LOOK_MAX_LEAD_BYTES,
+    QuickLookAccount, QuickLookAxisKind, QuickLookCell, QuickLookCoverage, QuickLookDetail,
+    QuickLookFileLayout, QuickLookFlag, QuickLookHead, QuickLookIdentity, QuickLookLeafKind,
+    QuickLookLoad, QuickLookProvenance, QuickLookRecordWord, QuickLookRegion, QuickLookRegionKind,
+    QuickLookRegionTotal, QuickLookRequest, QuickLookRowGroupRange, QuickLookSubject,
 };
 
 use crate::ParquetSubject;
@@ -158,8 +158,14 @@ fn target_account(
         columns,
         cells,
         // Both states of detail are the same subject, so both carry the
-        // target's own lineage.
-        ribbon: Some(parquet_ribbon(subject)),
+        // file's own layout.
+        layout: match parquet_layout(subject) {
+            Ok(layout) => Some(layout),
+            Err(reason) => {
+                notes.state(reason);
+                None
+            }
+        },
     }
     .finish(request, notes)
 }
@@ -279,72 +285,315 @@ fn pages_account(
         rows,
         columns,
         cells,
-        ribbon: None,
+        layout: None,
     }
     .finish(request, notes)
 }
 
-/// The target's own metadata lineage: footer → column index → offset index →
-/// bloom filters, each a memberless head so the card draws them joined.
-fn parquet_ribbon(subject: &ParquetSubject) -> Vec<QuickLookRibbonHead> {
-    let metadata = subject.metadata.as_ref();
-    let mut has_column_index = false;
-    let mut has_offset_index = false;
-    let mut bloom_filter_chunks = 0_u64;
-    for row_group in metadata.row_groups() {
-        for column in row_group.columns() {
-            has_column_index |= column.column_index_offset().is_some();
-            has_offset_index |= column.offset_index_offset().is_some();
-            bloom_filter_chunks = bloom_filter_chunks
-                .saturating_add(u64::from(column.bloom_filter_offset().is_some()));
+/// The leading and trailing `PAR1`, and the footer length before the latter.
+const MAGIC_BYTES: u64 = 4;
+const TAIL_BYTES: u64 = 8;
+
+/// One declared structure before runs are drawn: its kind, its bytes (or its
+/// start alone when the footer states no length) and its Row Group.
+#[derive(Clone, Copy, Debug)]
+struct Span {
+    kind: QuickLookRegionKind,
+    start: u64,
+    end: Option<u64>,
+    row_group: Option<usize>,
+}
+
+impl Span {
+    const fn file(kind: QuickLookRegionKind, start: u64, end: u64) -> Self {
+        Self {
+            kind,
+            start,
+            end: Some(end),
+            row_group: None,
         }
     }
 
-    let head = |key: &str, kind: QuickLookRibbonHeadKind, label: &str, lead: String, bytes: u64| {
-        QuickLookRibbonHead {
-            key: key.to_string(),
+    /// A structure the footer places at `offset` for `length` bytes.
+    fn declared(
+        kind: QuickLookRegionKind,
+        offset: i64,
+        length: Option<i64>,
+        row_group: usize,
+    ) -> Result<Self, String> {
+        let negative = || {
+            format!(
+                "Row Group {row_group} declares a negative offset or length, so the file's layout is not drawn"
+            )
+        };
+        let start = u64::try_from(offset).map_err(|_| negative())?;
+        let end = match length {
+            Some(length) => {
+                let length = u64::try_from(length).map_err(|_| negative())?;
+                Some(start.checked_add(length).ok_or_else(negative)?)
+            }
+            None => None,
+        };
+        Ok(Self {
             kind,
-            label: label.to_string(),
-            lead: Some(bounded_utf8(lead, QUICK_LOOK_MAX_LEAD_BYTES)),
-            bytes,
-            members: Vec::new(),
-            chain: true,
-        }
-    };
-    let declared = |present: bool| if present { "present" } else { "absent" }.to_string();
+            start,
+            end,
+            row_group: Some(row_group),
+        })
+    }
+}
 
-    vec![
-        head(
-            "footer",
-            QuickLookRibbonHeadKind::Footer,
-            "Footer",
-            format!("v{}", metadata.file_metadata().version()),
-            subject.footer_bytes,
-        ),
-        head(
-            "columnIndex",
-            QuickLookRibbonHeadKind::ColumnIndex,
-            "Column index",
-            declared(has_column_index),
-            // Column Index content is declared in the footer but never retained
-            // separately, so the only honest byte reading is none.
-            0,
-        ),
-        head(
-            "offsetIndex",
-            QuickLookRibbonHeadKind::OffsetIndex,
-            "Offset index",
-            declared(has_offset_index),
-            subject.offset_index_retained_bytes(),
-        ),
-        head(
-            "bloomFilters",
-            QuickLookRibbonHeadKind::BloomFilters,
-            "Bloom filters",
-            format!("{bloom_filter_chunks} chunks"),
-            0,
-        ),
-    ]
+/// The target file's layout as its retained footer declares it (ADR-0156):
+/// every byte from the first to the last, in byte order, in the region that
+/// declares it or in an `undeclared` one. Zero I/O: the footer's offsets and
+/// lengths were retained at Open and the file's size is its Revision's.
+///
+/// Each Column Chunk locates its pages (`dictionary_page_offset`, else
+/// `data_page_offset`, for its compressed size), its bloom filter, its column
+/// index entry and its offset index entry; the tail locates the footer.
+/// Adjacent structures of one kind are one region. A structure placed with no
+/// length is a point, and the bytes after it are no declaration's until the
+/// next one. A file whose declarations cannot be laid out — a negative
+/// offset, a region past the end or two that overlap — publishes no layout
+/// and says why, rather than a picture of what it would have to guess.
+fn parquet_layout(subject: &ParquetSubject) -> Result<QuickLookFileLayout, String> {
+    use QuickLookRegionKind as Kind;
+
+    let metadata = subject.metadata.as_ref();
+    let file_bytes = subject.stamp.bytes;
+    let unlaid = || {
+        "The file's size and footer length leave no room for its layout, so it is not drawn"
+            .to_string()
+    };
+    let footer_bytes = subject
+        .footer_bytes
+        .checked_sub(TAIL_BYTES)
+        .ok_or_else(unlaid)?;
+    let tail_start = file_bytes.checked_sub(TAIL_BYTES).ok_or_else(unlaid)?;
+    let footer_start = tail_start.checked_sub(footer_bytes).ok_or_else(unlaid)?;
+    if footer_start < MAGIC_BYTES {
+        return Err(unlaid());
+    }
+
+    let mut spans = vec![
+        Span::file(Kind::Magic, 0, MAGIC_BYTES),
+        Span::file(Kind::Footer, footer_start, tail_start),
+        Span::file(Kind::Tail, tail_start, file_bytes),
+    ];
+    let mut column_chunks = 0_u64;
+    for (row_group, group) in metadata.row_groups().iter().enumerate() {
+        for chunk in group.columns() {
+            column_chunks += 1;
+            let pages = chunk
+                .dictionary_page_offset()
+                .unwrap_or_else(|| chunk.data_page_offset());
+            spans.push(Span::declared(
+                Kind::Pages,
+                pages,
+                Some(chunk.compressed_size()),
+                row_group,
+            )?);
+            for (kind, offset, length) in [
+                (
+                    Kind::BloomFilters,
+                    chunk.bloom_filter_offset(),
+                    chunk.bloom_filter_length(),
+                ),
+                (
+                    Kind::ColumnIndex,
+                    chunk.column_index_offset(),
+                    chunk.column_index_length(),
+                ),
+                (
+                    Kind::OffsetIndex,
+                    chunk.offset_index_offset(),
+                    chunk.offset_index_length(),
+                ),
+            ] {
+                if let Some(offset) = offset {
+                    spans.push(Span::declared(
+                        kind,
+                        offset,
+                        length.map(i64::from),
+                        row_group,
+                    )?);
+                }
+            }
+        }
+    }
+    let regions = lay_out(spans, file_bytes)?;
+    let totals = region_totals(&regions);
+    let regions = fold_row_groups(regions, metadata.num_row_groups())?;
+    Ok(QuickLookFileLayout {
+        file_bytes,
+        footer_bytes,
+        version: u32::try_from(metadata.file_metadata().version())
+            .ok()
+            .filter(|version| *version > 0),
+        row_groups: metadata.num_row_groups() as u64,
+        column_chunks,
+        regions,
+        totals,
+    })
+}
+
+/// The declared structures in byte order, as runs of one kind, every byte no
+/// declaration covers said as undeclared, or why they cannot be laid out.
+fn lay_out(mut spans: Vec<Span>, file_bytes: u64) -> Result<Vec<QuickLookRegion>, String> {
+    use QuickLookRegionKind as Kind;
+
+    spans.sort_by_key(|span| (span.start, span.end.is_some(), span.end));
+    // Runs of adjacent structures of one kind, with a gap said as undeclared.
+    // A Row Group's pages and bloom filters are its own run, so each Row Group
+    // stays its own region — the one a reader opens — even where one's pages
+    // end where the next's begin; the index entries of every Row Group sit
+    // together and are one region.
+    let mut regions: Vec<QuickLookRegion> = Vec::new();
+    let mut cursor = 0_u64;
+    for span in spans {
+        if span.start < cursor {
+            return Err(
+                "The footer declares structures that overlap, so the file's layout is not drawn"
+                    .to_string(),
+            );
+        }
+        if span.end.is_some_and(|end| end > file_bytes) || span.start > file_bytes {
+            return Err("The footer declares a structure past the end of the file, so the file's layout is not drawn".to_string());
+        }
+        if span.start > cursor {
+            regions.push(undeclared(cursor, span.start));
+        }
+        let range = span.row_group.map(|ordinal| QuickLookRowGroupRange {
+            first: ordinal,
+            last: ordinal,
+        });
+        match (regions.last_mut(), span.end) {
+            (Some(last), Some(end))
+                if last.kind == span.kind
+                    && last.end == Some(span.start)
+                    && (matches!(span.kind, Kind::ColumnIndex | Kind::OffsetIndex)
+                        || last.row_groups == range) =>
+            {
+                last.end = Some(end);
+                last.count += 1;
+                if let (Some(held), Some(range)) = (last.row_groups.as_mut(), range) {
+                    held.first = held.first.min(range.first);
+                    held.last = held.last.max(range.last);
+                }
+            }
+            _ => regions.push(QuickLookRegion {
+                kind: span.kind,
+                start: span.start,
+                end: span.end,
+                row_groups: range,
+                count: 1,
+            }),
+        }
+        cursor = span.end.unwrap_or(span.start).max(cursor);
+    }
+    if cursor < file_bytes {
+        regions.push(undeclared(cursor, file_bytes));
+    }
+    Ok(regions)
+}
+
+fn undeclared(start: u64, end: u64) -> QuickLookRegion {
+    QuickLookRegion {
+        kind: QuickLookRegionKind::Undeclared,
+        start,
+        end: Some(end),
+        row_groups: None,
+        count: 0,
+    }
+}
+
+/// Each kind's bytes, structures and structures of unknown length, in the
+/// kinds' order.
+fn region_totals(regions: &[QuickLookRegion]) -> Vec<QuickLookRegionTotal> {
+    let mut totals: Vec<QuickLookRegionTotal> = Vec::new();
+    for region in regions {
+        let total = match totals.iter_mut().find(|total| total.kind == region.kind) {
+            Some(total) => total,
+            None => {
+                totals.push(QuickLookRegionTotal {
+                    kind: region.kind,
+                    bytes: 0,
+                    count: 0,
+                    unknown_lengths: 0,
+                });
+                totals.last_mut().expect("a total was just pushed")
+            }
+        };
+        match region.end {
+            Some(end) => total.bytes += end - region.start,
+            None => total.unknown_lengths += region.count,
+        }
+        total.count += region.count;
+    }
+    totals.sort_by_key(|total| total.kind);
+    totals
+}
+
+/// A layout within its bound: past it, consecutive Row Groups' pages and
+/// bloom filters (and the undeclared bytes between them) fold into ranges of
+/// Row Groups, as a picture's long axis folds; a file that is still past the
+/// bound — its indexes interleaved with every Row Group — publishes none.
+fn fold_row_groups(
+    regions: Vec<QuickLookRegion>,
+    row_groups: usize,
+) -> Result<Vec<QuickLookRegion>, String> {
+    use QuickLookRegionKind as Kind;
+
+    if regions.len() <= QUICK_LOOK_MAX_LAYOUT_REGIONS {
+        return Ok(regions);
+    }
+    // A quarter of the bound for the folded ranges leaves the rest for the
+    // file's own regions and the gaps between them.
+    let per_range = row_groups
+        .div_ceil(QUICK_LOOK_MAX_LAYOUT_REGIONS / 4)
+        .max(1);
+    let bucket = |region: &QuickLookRegion| match region.kind {
+        Kind::Pages | Kind::BloomFilters => region.row_groups.map(|range| range.first / per_range),
+        _ => None,
+    };
+    let mut folded: Vec<QuickLookRegion> = Vec::new();
+    let mut open: Option<usize> = None;
+    for (position, region) in regions.iter().enumerate() {
+        let own = bucket(region);
+        // Bytes between two structures of one range belong to the range.
+        let inside = region.kind == Kind::Undeclared
+            && open.is_some()
+            && regions.get(position + 1).and_then(bucket) == open;
+        match (own.or(if inside { open } else { None }), folded.last_mut()) {
+            (Some(range), Some(last)) if open == Some(range) => {
+                last.end = region.end.max(last.end);
+                last.count += region.count;
+                if let (Some(held), Some(more)) = (last.row_groups.as_mut(), region.row_groups) {
+                    held.first = held.first.min(more.first);
+                    held.last = held.last.max(more.last);
+                }
+            }
+            (Some(range), _) => {
+                open = Some(range);
+                folded.push(QuickLookRegion {
+                    kind: Kind::RowGroups,
+                    end: region.end.or(Some(region.start)),
+                    ..region.clone()
+                });
+            }
+            (None, _) => {
+                open = None;
+                folded.push(region.clone());
+            }
+        }
+    }
+    if folded.len() > QUICK_LOOK_MAX_LAYOUT_REGIONS {
+        return Err(format!(
+            "The file declares {} regions, more than the {QUICK_LOOK_MAX_LAYOUT_REGIONS} one layout holds even with its Row Groups folded, so it is not drawn",
+            regions.len()
+        ));
+    }
+    Ok(folded)
 }
 
 // ---------------------------------------------------------------------------
@@ -899,53 +1148,196 @@ mod tests {
     }
 
     #[test]
-    fn a_target_account_carries_the_files_own_metadata_lineage() {
-        let (subject, overview) = demo();
-        let account = target(&subject);
-        let ribbon = account.ribbon.expect("a target carries its own lineage");
+    fn a_target_account_carries_the_files_own_layout() {
+        use QuickLookRegionKind as Kind;
 
-        assert_eq!(ribbon.len(), 4);
-        assert!(ribbon.len() <= QUICK_LOOK_MAX_RIBBON_HEADS);
-        assert!(
-            ribbon
+        let (subject, overview) = demo();
+        let layout = target(&subject)
+            .layout
+            .expect("a target carries its file's layout");
+        assert_eq!(layout.file_bytes, subject.stamp.bytes);
+        assert_eq!(layout.footer_bytes + TAIL_BYTES, overview.footer_bytes);
+        assert_eq!(layout.version, Some(2));
+        assert_eq!(layout.row_groups, overview.row_group_count as u64);
+        assert_eq!(layout.column_chunks, 180);
+
+        // Every byte, in order, once: magic first, the tail last, the footer
+        // just before it.
+        let mut cursor = 0;
+        for region in &layout.regions {
+            assert_eq!(
+                region.start, cursor,
+                "{region:?} starts where the last ended"
+            );
+            cursor = region.end.expect("the demo declares every length");
+        }
+        assert_eq!(cursor, layout.file_bytes);
+        assert_eq!(layout.regions.first().unwrap().kind, Kind::Magic);
+        let tail = layout.regions.last().unwrap();
+        assert_eq!(
+            (tail.kind, tail.start),
+            (Kind::Tail, layout.file_bytes - TAIL_BYTES)
+        );
+        let footer = &layout.regions[layout.regions.len() - 2];
+        assert_eq!(footer.kind, Kind::Footer);
+        assert_eq!(footer.end.unwrap() - footer.start, layout.footer_bytes);
+
+        // Each Row Group's pages, then its bloom filters (parquet-rs writes
+        // them after each Row Group), then the indexes of every Row Group.
+        let kinds = layout
+            .regions
+            .iter()
+            .map(|region| region.kind)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kinds.iter().filter(|kind| **kind == Kind::Pages).count(),
+            12
+        );
+        assert_eq!(
+            kinds
                 .iter()
-                .all(|head| head.members.is_empty() && head.chain)
+                .filter(|kind| **kind == Kind::BloomFilters)
+                .count(),
+            12
         );
-        assert_eq!(ribbon[0].kind, QuickLookRibbonHeadKind::Footer);
-        assert_eq!(ribbon[0].bytes, overview.footer_bytes);
-        assert_eq!(ribbon[1].kind, QuickLookRibbonHeadKind::ColumnIndex);
+        assert_eq!(&kinds[1..3], [Kind::Pages, Kind::BloomFilters]);
+        let pages = &layout.regions[1];
         assert_eq!(
-            ribbon[1].lead.as_deref(),
-            Some(if overview.has_column_index {
-                "present"
-            } else {
-                "absent"
-            })
+            pages.row_groups,
+            Some(QuickLookRowGroupRange { first: 0, last: 0 })
         );
-        assert_eq!(ribbon[2].kind, QuickLookRibbonHeadKind::OffsetIndex);
-        assert_eq!(ribbon[2].bytes, subject.offset_index_retained_bytes());
+        assert_eq!(pages.count, 15);
+        let column_index = layout
+            .regions
+            .iter()
+            .find(|region| region.kind == Kind::ColumnIndex)
+            .unwrap();
+        assert_eq!(column_index.count, 180);
         assert_eq!(
-            ribbon[2].lead.as_deref(),
-            Some(if overview.has_offset_index {
-                "present"
-            } else {
-                "absent"
-            })
+            column_index.row_groups,
+            Some(QuickLookRowGroupRange { first: 0, last: 11 })
         );
-        assert_eq!(ribbon[3].kind, QuickLookRibbonHeadKind::BloomFilters);
-        assert!(
-            ribbon[3]
-                .lead
-                .as_deref()
-                .is_some_and(|lead| lead.ends_with(" chunks"))
-        );
+
+        let total = |kind: Kind| {
+            layout
+                .totals
+                .iter()
+                .find(|total| total.kind == kind)
+                .copied()
+        };
+        assert_eq!(total(Kind::Pages).unwrap().bytes, 203_236);
+        assert_eq!(total(Kind::BloomFilters).unwrap().bytes, 91_500);
+        assert_eq!(total(Kind::ColumnIndex).unwrap().bytes, 16_944);
+        assert_eq!(total(Kind::OffsetIndex).unwrap().bytes, 8_640);
+        assert_eq!(total(Kind::Undeclared), None);
+        assert!(layout.totals.iter().all(|total| total.unknown_lengths == 0));
 
         // A layer beneath the target inherits nothing.
         assert!(
             ask(&subject, QuickLookSubject::ParquetRowGroup { row_group: 0 })
-                .ribbon
+                .layout
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_layout_says_undeclared_bytes_and_unknown_lengths_and_refuses_overlaps() {
+        use QuickLookRegionKind as Kind;
+
+        let sized = |kind, start: i64, length: i64, row_group| {
+            Span::declared(kind, start, Some(length), row_group).unwrap()
+        };
+        let spans = vec![
+            Span::file(Kind::Magic, 0, 4),
+            sized(Kind::Pages, 4, 10, 0),
+            // Adjacent pages of another Row Group stay their own region.
+            sized(Kind::Pages, 14, 10, 1),
+            // A bloom filter placed without a length is a point, and the
+            // bytes after it are no declaration's.
+            Span::declared(Kind::BloomFilters, 30, None, 1).unwrap(),
+            sized(Kind::ColumnIndex, 40, 5, 0),
+            sized(Kind::ColumnIndex, 45, 5, 1),
+            Span::file(Kind::Footer, 50, 60),
+            Span::file(Kind::Tail, 60, 68),
+        ];
+        let regions = lay_out(spans.clone(), 68).unwrap();
+        let drawn = regions
+            .iter()
+            .map(|region| (region.kind, region.start, region.end))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            drawn,
+            [
+                (Kind::Magic, 0, Some(4)),
+                (Kind::Pages, 4, Some(14)),
+                (Kind::Pages, 14, Some(24)),
+                (Kind::Undeclared, 24, Some(30)),
+                (Kind::BloomFilters, 30, None),
+                (Kind::Undeclared, 30, Some(40)),
+                (Kind::ColumnIndex, 40, Some(50)),
+                (Kind::Footer, 50, Some(60)),
+                (Kind::Tail, 60, Some(68)),
+            ]
+        );
+        let totals = region_totals(&regions);
+        let bloom = totals
+            .iter()
+            .find(|total| total.kind == Kind::BloomFilters)
+            .unwrap();
+        assert_eq!((bloom.bytes, bloom.count, bloom.unknown_lengths), (0, 1, 1));
+        assert_eq!(
+            totals
+                .iter()
+                .find(|total| total.kind == Kind::Undeclared)
+                .unwrap()
+                .bytes,
+            16
+        );
+
+        // Two declarations over the same bytes are not drawn as either.
+        let mut overlapping = spans.clone();
+        overlapping.push(sized(Kind::OffsetIndex, 42, 4, 0));
+        assert!(lay_out(overlapping, 68).unwrap_err().contains("overlap"));
+        // Nor is one past the end of the file.
+        assert!(lay_out(spans, 64).unwrap_err().contains("past the end"));
+        assert!(Span::declared(Kind::Pages, -1, Some(4), 0).is_err());
+    }
+
+    #[test]
+    fn a_long_layout_folds_row_groups_into_ranges() {
+        use QuickLookRegionKind as Kind;
+
+        let row_groups = 600;
+        let mut spans = vec![Span::file(Kind::Magic, 0, 4)];
+        for ordinal in 0..row_groups {
+            let at = 4 + ordinal as i64 * 30;
+            spans.push(Span::declared(Kind::Pages, at, Some(20), ordinal).unwrap());
+            spans.push(Span::declared(Kind::BloomFilters, at + 20, Some(10), ordinal).unwrap());
+        }
+        let end = 4 + row_groups as u64 * 30;
+        spans.push(Span::file(Kind::Footer, end, end + 10));
+        spans.push(Span::file(Kind::Tail, end + 10, end + 18));
+        let regions = lay_out(spans, end + 18).unwrap();
+        assert!(regions.len() > QUICK_LOOK_MAX_LAYOUT_REGIONS);
+
+        let folded = fold_row_groups(regions, row_groups).unwrap();
+        assert!(folded.len() <= QUICK_LOOK_MAX_LAYOUT_REGIONS);
+        // Still every byte, in order, once.
+        let mut cursor = 0;
+        for region in &folded {
+            assert_eq!(region.start, cursor);
+            cursor = region.end.unwrap();
+        }
+        assert_eq!(cursor, end + 18);
+        let ranges = folded
+            .iter()
+            .filter(|region| region.kind == Kind::RowGroups)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ranges.first().unwrap().row_groups,
+            Some(QuickLookRowGroupRange { first: 0, last: 4 })
+        );
+        assert_eq!(ranges.iter().map(|range| range.count).sum::<u64>(), 1_200);
     }
 
     #[test]
@@ -1044,7 +1436,7 @@ mod tests {
                 column: 2
             })
         );
-        assert!(account.ribbon.is_none());
+        assert!(account.layout.is_none());
         assert!(
             account.columns.iter().all(|head| head.identity.is_none()),
             "a Column Chunk's picture crosses page positions, which open nothing"
@@ -1127,7 +1519,7 @@ mod tests {
             all.notes
         );
         // Both states are the same subject, so both carry the same lineage.
-        assert!(all.ribbon.is_some());
+        assert!(all.layout.is_some());
         assert_eq!(all.coverage_leaves(), folded.coverage_leaves());
         assert_eq!(
             margin(all.rows.iter().map(|head| head.load)),
@@ -1259,10 +1651,20 @@ mod tests {
         assert!(cell["flags"].is_array());
         assert!(cell["load"]["leaves"].is_number());
 
-        let ribbon = &json["ribbon"][0];
-        assert_eq!(ribbon["kind"], "footer");
-        assert_eq!(ribbon["chain"], true);
-        assert!(ribbon["members"].as_array().expect("members").is_empty());
+        let layout = &json["layout"];
+        assert_eq!(layout["fileBytes"], 346_300);
+        assert_eq!(
+            layout["regions"][0],
+            serde_json::json!({
+                "kind": "magic", "start": 0, "end": 4, "rowGroups": null, "count": 1,
+            })
+        );
+        assert_eq!(layout["regions"][1]["kind"], "pages");
+        assert_eq!(
+            layout["regions"][1]["rowGroups"],
+            serde_json::json!({ "first": 0, "last": 0 })
+        );
+        assert_eq!(layout["totals"][0]["unknownLengths"], 0);
 
         // A page account echoes its own subject rather than the target's.
         let pages = serde_json::to_value(ask(
@@ -1280,7 +1682,7 @@ mod tests {
             pages["columns"][0]["identity"].is_null(),
             "only the target's leaf Columns open a Schema field page"
         );
-        assert!(pages["ribbon"].is_null());
+        assert!(pages["layout"].is_null());
         assert_eq!(pages["cells"][0]["identity"]["kind"], "parquetPage");
 
         // The other state of detail is the same contract with one field

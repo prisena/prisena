@@ -10,6 +10,7 @@ import {
   schemaFieldPageId,
 } from "../src/formats/frontend/parquetQuickLook";
 import { decodeQuickLookAccount } from "../src/components/quicklook/quickLookDecode";
+import { layoutRegionKey } from "../src/components/quicklook/quickLookFileLayout";
 import { DETACHED_PAGE_POINTER, documentPagePointer } from "../src/workbench/documentPointer";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import type { DocumentBlock, DocumentOperationRef, DocumentPage, DocumentPageDescriptor } from "../src/types";
@@ -170,6 +171,16 @@ describe("the renderer", () => {
     // A cell opens its Column Chunk's page; the Outline's own nodes name the
     // same pages, so the two ends meet.
     expect([...pageByNode.values()]).toContain("column-chunk:0:0");
+    // A Row Group's pages and bloom filters in the file's layout open its page
+    // too (ADR-0156); the page still lights its row head, which lights them.
+    const regions = account.layout?.regions ?? [];
+    const pages = regions.findIndex((region) => region.kind === "pages");
+    expect(pageByNode.get(layoutRegionKey(pages))).toBe("row-group:0");
+    expect(pageByNode.get(layoutRegionKey(pages + 1))).toBe("row-group:0");
+    // The file's own regions and the indexes every Row Group shares open nothing.
+    for (const kind of ["magic", "columnIndex", "offsetIndex", "footer", "tail"] as const) {
+      expect(pageByNode.has(layoutRegionKey(regions.findIndex((region) => region.kind === kind)))).toBe(false);
+    }
     for (const page of nodeByPage.keys()) expect(pageByNode.get(nodeByPage.get(page)!)).toBe(page);
   });
 

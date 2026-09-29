@@ -579,8 +579,12 @@ A plugin frontend module's renderer for one of its own `custom` block kinds (`<f
 _Avoid_: private File page, format-specific Workbench component
 
 **Quick Look Account**:
-One bounded zero-I/O projection of a Session's retained structure as two axes and their crossed cells, for one subject. It states its own coverage, carries a lineage ribbon only on a target's own page, and names a node by typed identity rather than by route; it owns no Tab, Route, source authority, or evidence the Session did not already retain.
+One bounded zero-I/O projection of a Session's retained structure as two axes and their crossed cells, for one subject. It states its own coverage, carries the File Layout only on a target's own page, and names a node by typed identity rather than by route; it owns no Tab, Route, source authority, or evidence the Session did not already retain.
 _Avoid_: chart data, aggregate table, structure DTO
+
+**File Layout**:
+A target file's bytes in order as its retained footer declares them: the leading magic, each Row Group's pages then its bloom filters, the column and offset indexes, the footer and its 8-byte tail. Bytes no declaration covers are said as undeclared rather than given to a neighbour, and a structure declared without a length is a point at its offset whose length is not declared, never measured. Only a target's Quick Look Account carries it, and the card draws it above the Picture: to scale, then as the references a reader follows from the tail. Its colours name a region's kind; it measures bytes rather than load, so no even share applies to it.
+_Avoid_: ribbon, lineage, byte map, hex map
 
 **Picture**:
 An account card whose body is a reading drawn as a matrix, not a listing; depth 1 in the Account Grid, one per page, first. It is an account like any other, with a coverage chip and a provenance, and it is not a second navigator: the Tab Outline remains the address owner.

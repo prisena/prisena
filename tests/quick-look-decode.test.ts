@@ -48,12 +48,39 @@ function account(overrides: Record<string, unknown> = {}) {
       identity: { kind: "parquetColumnChunk", rowGroup: 0, column: 0 },
       flags: ["dictionary"],
     }],
-    ribbon: null,
+    layout: null,
     coverage: { kind: "complete", leaves: 1 },
     provenance: "accountDerived",
     notes: [],
     ...overrides,
   };
+}
+
+/** A 40-byte file's layout: magic, one Row Group's pages, footer and tail. */
+function layout(regions: Array<Record<string, unknown>> = [
+  region("magic", 0, 4),
+  region("pages", 4, 20, { first: 0, last: 0 }),
+  region("footer", 20, 32),
+  region("tail", 32, 40),
+], fileBytes = 40) {
+  return {
+    fileBytes,
+    footerBytes: 12,
+    version: 2,
+    rowGroups: 1,
+    columnChunks: 1,
+    regions,
+    totals: [],
+  };
+}
+
+function region(
+  kind: string,
+  start: number,
+  end: number | null,
+  rowGroups: { first: number; last: number } | null = null,
+) {
+  return { kind, start, end, rowGroups, count: 1 };
 }
 
 describe("the Quick Look account decoder", () => {
@@ -83,15 +110,7 @@ describe("the Quick Look account decoder", () => {
       cells: [{ ...account().cells[0], flags: ["compacted"] }],
     }))).toThrow();
     expect(() => decodeQuickLookAccount(account({
-      ribbon: [{
-        key: "r",
-        kind: "changelog",
-        label: "Changelog",
-        lead: null,
-        bytes: 0,
-        members: [],
-        chain: true,
-      }],
+      layout: layout([region("changelog", 0, 40)]),
     }))).toThrow();
   });
 
@@ -226,18 +245,49 @@ describe("the Quick Look account decoder", () => {
     }))).toThrow("has the undeclared field nestedCount");
   });
 
-  test("rejects a ribbon on a layer beneath the target", () => {
+  test("rejects a file layout on a layer beneath the target", () => {
+    // The layout is the target file's own; a Row Group has no footer or tail.
+    expect(decodeQuickLookAccount(account({ layout: layout() })).layout?.regions).toHaveLength(4);
     expect(() => decodeQuickLookAccount(account({
       subject: { kind: "parquetRowGroup", rowGroup: 2 },
-      ribbon: [{
-        key: "footer",
-        kind: "footer",
-        label: "Footer",
-        lead: "2.6",
-        bytes: 12,
-        members: [],
-        chain: true,
-      }],
+      layout: layout(),
+    }))).toThrow("file layout belongs to a target");
+  });
+
+  test("holds a file layout to the file byte by byte", () => {
+    // Every region starts where the last ended, so the strip can never draw
+    // bytes the footer did not declare as if it had.
+    expect(() => decodeQuickLookAccount(account({
+      layout: layout([region("magic", 0, 4), region("footer", 8, 32), region("tail", 32, 40)]),
+    }))).toThrow("leave a gap or overlap");
+    expect(() => decodeQuickLookAccount(account({
+      layout: layout([region("magic", 0, 4), region("pages", 4, 24), region("footer", 20, 32), region("tail", 32, 40)]),
+    }))).toThrow("leave a gap or overlap");
+    expect(() => decodeQuickLookAccount(account({
+      layout: layout([region("magic", 0, 4), region("footer", 4, 32)]),
+    }))).toThrow("does not end at the end of the file");
+    expect(() => decodeQuickLookAccount(account({
+      layout: layout([region("magic", 0, 4), region("pages", 4, 20, { first: 3, last: 1 }), region("footer", 20, 32),
+        region("tail", 32, 40)]),
+    }))).toThrow("out of order");
+    // A structure placed without a length is a point that advances nothing:
+    // the bytes after it are said as undeclared rather than claimed by it.
+    const pointed = decodeQuickLookAccount(account({
+      layout: layout([
+        region("magic", 0, 4),
+        region("pages", 4, 20, { first: 0, last: 0 }),
+        region("bloomFilters", 20, null, { first: 0, last: 0 }),
+        region("undeclared", 20, 24),
+        region("footer", 24, 32),
+        region("tail", 32, 40),
+      ]),
+    }));
+    expect(pointed.layout?.regions.map((each) => each.end)).toEqual([4, 20, null, 24, 32, 40]);
+    // The bound is the Rust contract's own.
+    expect(QUICK_LOOK_LIMITS.layoutRegions).toBe(512);
+    const long = Array.from({ length: QUICK_LOOK_LIMITS.layoutRegions + 1 }, (_, at) => region("pages", at, at + 1));
+    expect(() => decodeQuickLookAccount(account({
+      layout: layout(long, QUICK_LOOK_LIMITS.layoutRegions + 1),
     }))).toThrow();
   });
 
@@ -463,12 +513,37 @@ describe("the recorded Quick Look accounts", () => {
       })),
     );
     expect(drawn.cells).toHaveLength(drawn.rows.length * drawn.columns.length);
-    // The lineage is not the picture: it belongs to the target in both states.
-    expect(drawn.ribbon?.map((item) => item.kind))
-      .toEqual(["footer", "columnIndex", "offsetIndex", "bloomFilters"]);
+    // The layout is not the picture: it belongs to the target in both states.
+    const layout = drawn.layout;
+    if (layout === null) throw new Error("Expected the recorded target's layout");
+    expect(all.layout).toEqual(layout);
     expect(all.rows).toHaveLength(drawn.rows.length);
-    expect(all.ribbon?.map((item) => item.kind)).toEqual(drawn.ribbon?.map((item) => item.kind));
     expect(drawn.coverage.kind).toBe("complete");
+    // The demo file's footer declares every byte: its magic, each Row Group's
+    // pages then bloom filters, both indexes, the footer and its tail.
+    expect(layout.fileBytes).toBe(346_300);
+    expect(layout.rowGroups).toBe(12);
+    expect(layout.columnChunks).toBe(180);
+    expect(layout.regions.map((region) => region.kind)).toEqual([
+      "magic",
+      ...Array.from({ length: 12 }, () => ["pages", "bloomFilters"] as const).flat(),
+      "columnIndex",
+      "offsetIndex",
+      "footer",
+      "tail",
+    ]);
+    expect(layout.regions[1]?.rowGroups).toEqual({ first: 0, last: 0 });
+    expect(layout.totals.map((total) => [total.kind, total.bytes])).toEqual([
+      ["magic", 4],
+      ["pages", 203_236],
+      ["bloomFilters", 91_500],
+      ["columnIndex", 16_944],
+      ["offsetIndex", 8_640],
+      ["footer", 25_968],
+      ["tail", 8],
+    ]);
+    expect(layout.totals.reduce((sum, total) => sum + total.bytes, 0)).toBe(layout.fileBytes);
+    expect(layout.totals.every((total) => total.unknownLengths === 0)).toBe(true);
   });
 
   test("folds a longer target into ranges, and draws every Row Group on demand", () => {
@@ -494,8 +569,8 @@ describe("the recorded Quick Look accounts", () => {
     expect(account.leafKind).toBe("page");
     expect(account.rows).toHaveLength(recordedQuickLook({ subject: { kind: "target" }, detail: "all" }).columns.length);
     expect(account.cells.every((cell) => cell.identity?.kind === "parquetPage")).toBe(true);
-    // A layer beneath the target inherits no lineage.
-    expect(account.ribbon).toBeNull();
+    // A layer beneath the target has no layout of its own.
+    expect(account.layout).toBeNull();
   });
 
   test("draws one Column Chunk as a single row of its own Pages", () => {
