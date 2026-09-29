@@ -1,0 +1,76 @@
+/* PROTOTYPE / THROWAWAY. Round four: the metric strip as a line of readings,
+ * fewer close parallel lines, and the Compound tables' colour. Loaded after
+ * rounds two and three's stylesheets, whose rules it refines. */
+
+/* ---- The metric strip as one line of readings (every variant) ---- */
+
+/* Aligned columns: four readings on one line in a wide editor, two by two in a narrow one. */
+.fvc-page.fvd-density .account-page__claims > .kpi-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); align-items: baseline; gap: 6px 24px; padding: 0; overflow: visible; background: none; border: 0; border-radius: 0; }
+.fvc-page.fvd-density .account-page__claims > .kpi-strip > .kpi { grid-column: auto; }
+.fvc-page.fvd-density .account-page__claims .kpi { position: relative; min-width: 0; display: inline-flex; align-items: baseline; gap: 6px; padding: 0; background: none; }
+.fvc-page.fvd-density .account-page__claims .kpi__icon { align-self: center; width: auto; height: auto; background: none; border: 0; }
+.fvc-page.fvd-density .account-page__claims .kpi__icon > .workbench-icon { width: 14px; height: 14px; font-size: 14px; line-height: 14px; }
+.fvc-page.fvd-density .account-page__claims .kpi__label { color: var(--text-muted); font-size: 11px; }
+.fvc-page.fvd-density .account-page__claims .kpi strong { overflow: visible; font-size: 16px; font-weight: 620; line-height: 1.2; }
+.fvc-page.fvd-density .account-page__claims .kpi small { overflow: visible; color: var(--text-muted); font-size: 11px; }
+.fvc-page.fvd-density .account-page__claims .compression-ratio-indicator { padding: 0; background: none; border: 0; }
+/* A reading that opens a page is a link like any other on the page: no box, no chevron. */
+.fvc-page.fvd-density .account-page__claims .kpi.is-actionable { padding: 0; }
+.fvc-page.fvd-density .account-page__claims .kpi.is-actionable .overview-metric__open,
+.fvc-page.fvd-density .account-page__claims .kpi.is-actionable:hover .overview-metric__open { background: transparent; }
+.fvc-page.fvd-density .account-page__claims .overview-metric__chevron { display: none; }
+.fvc-page.fvd-density .account-page__claims .kpi.is-actionable strong { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 22%, transparent); text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.fvc-page.fvd-density .account-page__claims .kpi.is-actionable:hover strong { color: var(--accent-fg); text-decoration-color: currentColor; }
+
+/* ---- Fewer close parallel lines (every variant) ---- */
+
+/* Space, not a rule, between the subject bar, the readings and the first account. */
+.fvc-page.fvd-density .account-page { gap: 12px; }
+.fvc-page.fvd-density .account-page__identity { padding-bottom: 0; border-bottom: 0; }
+.fvc-page.is-density-sheet .account-page__grid { border-top: 0; }
+/* The Quick Look's controls and lineage ribbon lose their frames; the active option keeps its fill. */
+.fvc-page .quick-look-segmented { padding: 0; background: none; border-color: transparent; }
+.fvc-page .quick-look-expand-columns { background: none; border-color: transparent; }
+.fvc-page .quick-look-expand-columns:hover { background: var(--surface-hover-neutral); }
+.fvc-page .quick-look-ribbon { padding: 0; background: none; border: 0; }
+.fvc-page .quick-look-chip:not(.is-hover) { background: color-mix(in srgb, var(--text-primary) 4.5%, transparent); border-color: transparent; }
+.fvc-page .quick-look-chip.is-hover { border-color: transparent; }
+/* Coverage and provenance chips: their colour as a tint, not an outline (page and File tool). */
+.fvd-root .account-chip { background: color-mix(in srgb, currentColor 10%, transparent); border-color: transparent; }
+
+/* ---- B · Level tones ---- */
+
+.fvc-table.is-levels thead th { border-bottom-color: color-mix(in srgb, var(--fvc-tone) 40%, var(--border-subtle)); }
+.fvc-table.is-levels th.fvc-identity { color: color-mix(in srgb, var(--fvc-tone) 80%, var(--text-primary)); }
+.fvc-table.is-levels td.fvc-identity { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--fvc-tone) 70%, transparent); }
+.fvc-table:is(.is-levels, .is-bands) td.fvc-identity .fvt-primary .document-link { color: color-mix(in srgb, var(--fvc-tone) 78%, var(--text-primary)); }
+.fvc-table:is(.is-levels, .is-bands) td.fvc-identity .fvt-primary .document-glyph { color: var(--fvc-tone); }
+.fvc-table.is-levels td.fvc-stored { position: relative; }
+/* The stored size against the table's largest, along the cell's foot, from its reading's edge. */
+.fvc-bar { position: absolute; inset-inline-end: 14px; bottom: 1px; width: calc((100% - 28px) * var(--fvc-share)); height: 3px; background: color-mix(in srgb, var(--fvc-tone) 72%, transparent); border-radius: 2px; }
+
+/* ---- C · Heat, as in Quick Look ---- */
+
+.fvc-table.is-heat td.fvc-stored { background: color-mix(in srgb, var(--fvc-heat, transparent) 26%, transparent); box-shadow: inset 3px 0 0 var(--fvc-heat, transparent); }
+.fvc-table.is-heat tbody tr[data-table-row]:hover > td.fvc-stored { background: color-mix(in srgb, var(--fvc-heat, transparent) 34%, var(--list-hover-bg)); }
+.fvc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 var(--fvd-page-inset, 12px) 6px; color: var(--text-muted); font-size: 11px; }
+.fvc-legend__ramp { width: 120px; height: 6px; border-radius: 3px; }
+.fvc-legend__ends { display: inline-flex; gap: 12px; color: var(--text-faint); }
+
+/* ---- D · Bands instead of lines ---- */
+
+.fvc-table.is-bands td { border-bottom: 0; }
+.fvc-table.is-bands tbody tr:nth-child(odd) > td { background: color-mix(in srgb, var(--fvc-tone) 6%, transparent); }
+.fvc-table.is-bands thead th { background: color-mix(in srgb, var(--fvc-tone) 11%, var(--surface-workbench)); border-bottom: 0; }
+.fvc-table.is-bands th.fvc-identity { color: color-mix(in srgb, var(--fvc-tone) 80%, var(--text-primary)); }
+/* The page: no rules between accounts; the spec lines alternate a faint band. */
+.fvc-page.is-color-bands .account-page__grid .account-card { border-bottom: 0; }
+.fvc-page.is-color-bands .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields):nth-child(odd of .account-card:is(.is-body-facts, .is-body-fields)) { background: color-mix(in srgb, var(--text-primary) 3.5%, transparent); }
+.fvc-page.is-color-bands .account-page__grid > .account-card:not(:is(.is-body-facts, .is-body-fields)),
+.fvc-page.is-color-bands .account-page__grid > .document-custom > * { margin-block: 6px; }
+
+/* A reading never lets its number shrink under its words: the icon, label and
+ * number keep their width, and the caption yields with an ellipsis. */
+.fvc-page.fvd-density .account-page__claims .kpi > :is(.kpi__icon, .kpi__label, strong) { flex: 0 0 auto; }
+.fvc-page.fvd-density .account-page__claims .kpi small { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fvc-page.fvd-density .account-page__claims .kpi small > * { max-width: 100%; }

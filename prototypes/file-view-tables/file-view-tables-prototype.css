@@ -1,0 +1,88 @@
+/* PROTOTYPE / THROWAWAY. Round three: the table designs. The page density is
+ * round two's Spec sheet (its stylesheet is imported before this one). */
+
+/* ---- Shared by B, C and D: a calm table ---- */
+
+.fvt-card .account-card__body { overflow: visible; }
+.fvt-scroll { min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; }
+.fvt-table { width: 100%; border-collapse: separate; border-spacing: 0; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.fvt-table th { height: 30px; padding: 0 14px; color: var(--text-muted); background: var(--surface-workbench); border-bottom: 1px solid var(--border-subtle); font-size: 11px; font-weight: 600; text-align: left; white-space: nowrap; }
+.fvt-table td { height: 36px; padding: 0 14px; border-bottom: 1px solid var(--border-row); vertical-align: middle; white-space: nowrap; }
+.fvt-table tr > :first-child { padding-inline-start: var(--fvd-page-inset, 12px); }
+.fvt-table tr > :last-child { padding-inline-end: var(--fvd-page-inset, 12px); }
+.fvt-table :is(th, td).is-end { text-align: right; }
+.fvt-table tbody tr[data-table-row]:hover > td { background: var(--list-hover-bg); }
+.fvt-table tbody tr:last-child > td { border-bottom: 0; }
+/* The row's identity stays in view while the table scrolls sideways. */
+.fvt-table .is-sticky { position: sticky; left: 0; z-index: 1; background: var(--surface-workbench); box-shadow: 1px 0 0 var(--border-row); }
+.fvt-table tbody tr[data-table-row]:hover > td.is-sticky { background: color-mix(in srgb, var(--list-hover-bg) 100%, var(--surface-workbench)); }
+
+.fvt-sort { width: 100%; display: inline-flex; align-items: center; gap: 4px; padding: 0; color: inherit; background: none; border: 0; font: inherit; cursor: pointer; }
+th.is-end .fvt-sort { justify-content: flex-end; }
+.fvt-sort:hover { color: var(--text-primary); }
+.fvt-sort__mark { color: var(--text-faint); font-size: 10px; opacity: 0; }
+.fvt-sort:hover .fvt-sort__mark, .fvt-sort__mark.is-active { opacity: 1; }
+.fvt-sort__mark.is-active { color: var(--accent-fg); }
+
+/* Values keep their words, marks and bands; they lose the boxes around them. */
+.fvt-table .document-marked.is-tag { padding: 0; color: var(--text-primary); background: none; border: 0; font-family: inherit; font-size: 12px; font-weight: 500; }
+.fvt-table .document-marked.is-tag > .document-glyph { color: var(--document-mark-color); }
+.fvt-table .document-link { color: var(--text-primary); font-weight: 500; text-decoration: none; }
+.fvt-table .document-link:hover { color: var(--accent-fg); text-decoration: underline; }
+.fvt-table .document-link__drill { opacity: 0; transition: opacity 80ms ease; }
+.fvt-table tr:hover .document-link__drill, .fvt-table .document-link:focus-visible .document-link__drill { opacity: 1; }
+.fvt-table .compression-ratio-indicator { padding: 0; background: none; border: 0; font-size: 12px; }
+.fvt-table .tag { padding: 0 5px; }
+.fvt-table .coverage { min-width: 96px; }
+.fvt-table .document-list { gap: 6px; }
+
+/* ---- C · Essentials and details ---- */
+
+.fvt-toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px var(--fvd-page-inset, 12px) 6px; }
+.fvt-toolbar__button { height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--text-secondary); background: transparent; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font-size: 12px; }
+.fvt-toolbar__button:hover, .fvt-toolbar__button[aria-expanded="true"] { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.fvt-toolbar__button .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
+.fvt-chooser { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+.fvt-chip { height: 22px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; color: var(--text-muted); border: 1px dashed var(--border-strong); border-radius: 999px; font-size: 11px; cursor: pointer; }
+.fvt-chip.is-on { color: var(--text-primary); background: var(--surface-hover-neutral); border-style: solid; }
+.fvt-chip > input { display: none; }
+.fvt-table .fvt-disclosure-cell { width: 28px; padding-inline: var(--fvd-page-inset, 12px) 0; }
+.fvt-disclosure { width: 20px; height: 20px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: none; border: 0; border-radius: var(--radius-control); }
+.fvt-disclosure:hover { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.fvt-disclosure > span { display: grid; place-items: center; transition: transform 100ms ease; }
+.fvt-disclosure > span.is-expanded { transform: rotate(90deg); }
+.fvt-disclosure .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+.fvt-table tr.is-open > td { border-bottom-color: transparent; }
+.fvt-details > td { height: auto; padding-block: 2px 10px; white-space: normal; background: color-mix(in srgb, var(--text-primary) 2.5%, transparent); }
+/* The hidden columns, in the spec sheet's own voice: label, then value, flowing. */
+.fvt-pairs { margin: 0; display: flex; flex-wrap: wrap; column-gap: 22px; row-gap: 4px; }
+.fvt-pair { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.fvt-pair > dt { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+.fvt-pair > dd { margin: 0; min-width: 0; color: var(--text-primary); }
+
+/* ---- D · Compound rows ---- */
+
+.fvt-table.is-compound td { height: 46px; padding-block: 5px; }
+.fvt-primary, .fvt-secondary { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+td.is-end > .fvt-primary, td.is-end > .fvt-secondary { justify-content: flex-end; }
+.fvt-primary { color: var(--text-primary); font-size: 12.5px; }
+.fvt-secondary { margin-top: 2px; column-gap: 10px; color: var(--text-muted); font-size: 11px; }
+.fvt-part { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
+.fvt-part__word { color: var(--text-faint); font-size: 11px; }
+.fvt-secondary .document-link, .fvt-secondary .document-marked.is-tag { color: var(--text-secondary); font-weight: 400; font-size: 11px; }
+.fvt-secondary .compression-ratio-indicator { font-size: 11px; }
+
+/* A long reading (a logical type, a codec with its level, a path) stops at a
+ * cap and ends in an ellipsis; its value keeps its full words as a tooltip. */
+.fvt-cell { max-width: 220px; overflow: hidden; }
+td.is-end > .fvt-cell { margin-inline-start: auto; }
+.fvt-cell > * { max-width: 100%; }
+.fvt-table.is-compound .fvt-primary, .fvt-table.is-compound .fvt-secondary { max-width: 250px; overflow: hidden; }
+.fvt-secondary > .fvt-part:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.fvt-secondary > .fvt-part:not(:last-child) { flex: 0 0 auto; }
+
+/* The Essentials table has to hold its lead columns in a ~720px editor. */
+.fvt-table.is-essentials :is(th, td) { padding-inline: 10px; }
+.fvt-table.is-essentials .fvt-cell { max-width: 160px; }
+.fvt-table.is-compound .fvt-secondary { max-width: 230px; }
+td.is-end > .fvt-secondary > .fvt-part:last-child { justify-content: flex-end; }

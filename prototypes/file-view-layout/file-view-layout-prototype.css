@@ -1,0 +1,154 @@
+/* PROTOTYPE / THROWAWAY. Layout of the three File Tab variants. Everything a
+ * product surface already styles (cards, tables, the Quick Look, dock chrome)
+ * keeps its production stylesheet; this file only arranges the panes. */
+
+.fvp-page { margin: 0; overflow: hidden; }
+.fvp-root, .fvp-workbench { height: 100vh; }
+.fvp-command-center { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; }
+.fvp-command-center strong { color: var(--text-primary); font-weight: 600; }
+
+/* The shell grid: activity rail, primary, editor, secondary; the panel below. */
+.fvp-shell {
+  grid-template-columns:
+    calc(var(--activitybar-width) + var(--activitybar-lane))
+    var(--fvp-primary) 4px minmax(0, 1fr) 4px var(--fvp-secondary);
+  grid-template-rows: minmax(0, 1fr) 4px var(--fvp-panel);
+  grid-template-areas:
+    "activity primary psash center ssash secondary"
+    "activity bsash bsash bsash bsash bsash"
+    "activity panel panel panel panel panel";
+}
+.fvp-shell.has-no-secondary { grid-template-columns: calc(var(--activitybar-width) + var(--activitybar-lane)) var(--fvp-primary) 4px minmax(0, 1fr) 0 0; }
+.fvp-activity { grid-area: activity; }
+.fvp-sash { position: relative; z-index: 5; }
+.fvp-sash.is-x { cursor: col-resize; }
+.fvp-sash.is-y { cursor: row-resize; }
+.fvp-sash.is-primary { grid-area: psash; }
+.fvp-sash.is-secondary { grid-area: ssash; }
+.fvp-sash.is-panel { grid-area: bsash; }
+.fvp-sash:hover, .fvp-sash:active { background: var(--accent); opacity: .6; }
+.fvp-region { min-height: 0; }
+.fvp-region.is-primarySidebar { grid-area: primary; }
+.fvp-region.is-secondarySidebar { grid-area: secondary; }
+.fvp-region.is-bottomPanel { grid-area: panel; }
+.fvp-center { grid-area: center; }
+.fvp-editor { display: grid; grid-template-rows: 32px 22px minmax(0, 1fr); }
+.fvp-editor-body { min-width: 0; min-height: 0; display: grid; }
+.fvp-tool-view { min-height: 0; height: 100%; }
+.fvp-tool-body { overflow: auto; }
+.fvp-tab-bar { border-bottom: 1px solid var(--border-subtle); }
+.fvp-tree-count { color: var(--text-faint); }
+.fvp-tree { height: 100%; overflow: auto; }
+
+/* Variant A: strip, canvas, drawer. */
+.fvp-a-body { grid-template-rows: auto minmax(0, 1fr) 4px var(--fvp-drawer); }
+.fvp-a-drawer { min-height: 0; overflow: auto; border-top: 1px solid var(--border-subtle); background: var(--surface-workbench); }
+.fvp-sash.is-drawer { height: 4px; }
+
+/* Variant B: pinned strip, page. */
+.fvp-b-body { grid-template-rows: fit-content(44%) minmax(0, 1fr); }
+.fvp-pinned { min-height: 0; overflow: hidden; display: grid; grid-template-rows: 28px minmax(0, 1fr); border-bottom: 1px solid var(--border-subtle); background: var(--surface-workbench); box-shadow: 0 2px 6px color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.fvp-pinned:not(.is-open) { grid-template-rows: 28px; }
+.fvp-pinned__toggle { display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--text-primary); background: transparent; border: 0; text-align: left; font-size: 12px; }
+.fvp-pinned__toggle > span { display: grid; place-items: center; transition: transform 120ms ease; }
+.fvp-pinned__toggle > span.is-expanded { transform: rotate(90deg); }
+.fvp-pinned__toggle small { color: var(--text-faint); }
+.fvp-pinned .fvp-canvas { min-height: 0; overflow: auto; }
+.fvp-b-page { min-height: 0; }
+
+/* Variant C: master, details beside table. */
+.fvp-c-body { grid-template-rows: var(--fvp-c-master) 4px minmax(0, 1fr); }
+.fvp-c-master { min-height: 0; overflow: auto; padding: 8px 12px; }
+.fvp-sash.is-master { height: 4px; }
+.fvp-c-split { min-height: 0; display: grid; grid-template-columns: var(--fvp-c-details) 4px minmax(0, 1fr); border-top: 1px solid var(--border-subtle); }
+.fvp-c-details { min-width: 0; min-height: 0; overflow: auto; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.fvp-sash.is-details { width: 4px; }
+.fvp-c-table { min-width: 0; min-height: 0; overflow: auto; }
+
+/* The canvas: subject bar over the production Quick Look card. */
+.fvp-canvas { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.fvp-canvas__bar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; }
+.fvp-canvas__subject { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fvp-canvas__subject .workbench-icon { color: var(--fvp-tone, var(--text-muted)); }
+.fvp-canvas__subject.is-file { --fvp-tone: var(--level-file); }
+.fvp-canvas__subject.is-row-group { --fvp-tone: var(--level-row-group); }
+.fvp-canvas__subject.is-column-chunk { --fvp-tone: var(--level-column-chunk); }
+.fvp-canvas__subject .eyebrow { color: var(--text-faint); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+.fvp-canvas__subject strong { font-size: 13px; }
+.fvp-canvas__actions { margin-left: auto; display: flex; gap: 6px; }
+.fvp-canvas__picture { min-height: 0; overflow: auto; padding: 0 12px 8px; }
+.fvp-canvas.is-compact .fvp-canvas__picture { padding-bottom: 4px; }
+.fvp-button { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; color: var(--text-primary); background: var(--surface-action, var(--surface-panel)); border: 1px solid var(--border-action, var(--border-subtle)); border-radius: var(--radius-control); font-size: 12px; }
+.fvp-button:hover { background: var(--surface-hover-neutral); }
+.fvp-button.is-primary { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
+.fvp-icon-button { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border: 0; border-radius: var(--radius-control); }
+.fvp-icon-button:hover, .fvp-icon-button.is-on { color: var(--text-primary); background: var(--surface-hover-neutral); }
+
+/* The Inspector and the Details pane. */
+.fvp-inspector { min-height: 0; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.fvp-inspector.is-flat { height: auto; }
+.fvp-inspector__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border-tool); }
+.fvp-inspector__emblem { width: 26px; height: 26px; display: grid; place-items: center; color: var(--fvp-tone, var(--text-muted)); background: color-mix(in srgb, var(--fvp-tone, var(--text-muted)) 12%, transparent); border-radius: var(--radius-control); }
+.fvp-inspector__head.is-file, .fvp-file-panel__identity.is-file { --fvp-tone: var(--level-file); }
+.fvp-inspector__head.is-row-group { --fvp-tone: var(--level-row-group); }
+.fvp-inspector__head.is-column-chunk { --fvp-tone: var(--level-column-chunk); }
+.fvp-inspector__head.is-page { --fvp-tone: var(--level-page); }
+.fvp-inspector__words { min-width: 0; display: grid; }
+.fvp-inspector__words .eyebrow { color: var(--text-faint); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+.fvp-inspector__words strong { overflow: hidden; color: var(--text-primary); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.fvp-inspector__cards { min-height: 0; overflow: auto; display: grid; gap: 8px; align-content: start; padding: 8px; }
+.fvp-inspector.is-flat .fvp-inspector__cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+
+/* The children table drawer. */
+.fvp-detail { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: start; }
+.fvp-drawer__head { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; color: var(--text-primary); font-size: 12px; border-bottom: 1px solid var(--border-subtle); }
+.fvp-drawer__head .workbench-icon { color: var(--text-muted); }
+.fvp-drawer__hint { margin-left: auto; color: var(--text-faint); font-size: 11px; }
+.fvp-detail > .account-card, .fvp-detail > .account-card-host { margin: 8px 12px; }
+.fvp-detail .account-card { margin: 8px 12px; }
+.fvp-state { margin: 12px; }
+
+/* The bottom File panel: the file's own facts, as ledgers side by side. */
+.fvp-file-panel { min-height: 0; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.fvp-file-panel__identity { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 12px; border-bottom: 1px solid var(--border-tool); }
+.fvp-file-panel__identity .eyebrow { color: var(--text-faint); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+.fvp-file-panel__identity strong { color: var(--text-primary); font-size: 13px; }
+.fvp-file-panel__path { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.fvp-file-panel__revision { margin-left: auto; color: var(--text-muted); font-size: 11px; }
+.fvp-file-panel__groups { min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(300px, 1fr); gap: 8px; padding: 8px; overflow: auto; align-items: start; }
+.fvp-file-panel__groups > .account-card { min-width: 0; }
+.fvp-bytes { display: grid; gap: 8px; padding: 8px; }
+.fvp-placeholder { padding: 16px; color: var(--text-muted); font-size: 12px; }
+.fvp-placeholder strong { display: block; margin-bottom: 4px; color: var(--text-primary); }
+.fvp-notice { display: grid; gap: 8px; max-width: 560px; margin: 80px auto; padding: 20px; color: var(--text-primary); background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-outer); font-size: 13px; }
+
+/* The byte-order strip. */
+.fvp-strip-host { min-width: 0; }
+.fvp-strip-host.is-thin { padding: 8px 12px 2px; }
+.fvp-band + .fvp-band { margin-top: 10px; }
+.fvp-band__title { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; color: var(--text-primary); font-size: 12px; }
+.fvp-band__title small { color: var(--text-faint); font-size: 11px; }
+.fvp-strip { position: relative; height: 24px; background: color-mix(in srgb, var(--text-primary) 4%, transparent); border-radius: 4px; }
+.fvp-strip-host.is-master .fvp-strip { height: 34px; }
+.fvp-strip-state { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; padding: 0 8px; color: var(--text-faint); font-size: 11px; }
+.fvp-seg { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: 6px; padding: 0 5px; overflow: hidden; color: var(--text-primary); background: color-mix(in srgb, var(--seg-tone) 24%, var(--surface-panel)); border: 1px solid color-mix(in srgb, var(--seg-tone) 55%, transparent); border-radius: 3px; font-size: 11px; line-height: 1; white-space: nowrap; text-align: left; cursor: pointer; box-sizing: border-box; }
+.fvp-seg > span { overflow: hidden; text-overflow: ellipsis; }
+.fvp-seg > small { color: var(--text-muted); font-size: 10px; }
+.fvp-seg.is-magic { --seg-tone: var(--text-faint); cursor: default; }
+.fvp-seg.is-footer { --seg-tone: var(--level-schema); cursor: default; }
+.fvp-seg.is-file { --seg-tone: var(--level-file); }
+.fvp-seg.is-row-group { --seg-tone: var(--level-row-group); }
+.fvp-seg.is-column-chunk { --seg-tone: var(--level-column-chunk); }
+.fvp-seg.is-page { --seg-tone: var(--level-page); }
+.fvp-seg.is-hovered { border-color: var(--text-primary); background: color-mix(in srgb, var(--seg-tone) 40%, var(--surface-panel)); z-index: 2; }
+.fvp-seg.is-selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--seg-tone) 52%, var(--surface-panel)); z-index: 3; }
+.fvp-seg.is-zoomed { border-bottom: 3px solid var(--text-primary); }
+
+.fvp-tabbed { min-height: 0; height: 100%; display: grid; grid-template-rows: 32px minmax(0, 1fr); }
+.fvp-file-panel__strip { min-width: 620px; }
+.fvp-file-panel__strip > .account-card { min-width: 0; }
+
+/* A programmatic reveal (the Quick Look's, the tree's) must scroll its own
+ * scroll container, never shift a clipped frame around it. */
+.fvp-editor, .fvp-canvas, .fvp-region, .fvp-editor-body { overflow: clip; }
+.fvp-canvas__picture { min-width: 0; }

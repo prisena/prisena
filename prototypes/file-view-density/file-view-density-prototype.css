@@ -1,0 +1,190 @@
+/* PROTOTYPE / THROWAWAY. Round two of the File view question.
+ *
+ * Every density below restyles the unchanged production markup of the
+ * Account Grid page (`DocumentRenderer`, `AccountCard`, `AccountFacts`,
+ * `OverviewMetricStrip`); no component is replaced. Table row height is the
+ * virtual table's own constant (32px), so tables keep it in every variant: a
+ * denser table row would be a code change, not a stylesheet one. */
+
+.fvd-page-body { margin: 0; overflow: hidden; }
+.fvd-root, .fvd-workbench { height: 100vh; }
+.fvd-command-center { min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+.fvd-command-center strong { color: var(--text-primary); font-weight: 600; }
+.fvd-readout { margin-inline-start: 4px; padding: 1px 8px; color: var(--text-primary); background: var(--surface-hover-neutral); border-radius: 999px; font-variant-numeric: tabular-nums; }
+.fvd-editor { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.fvd-page-scroll { min-height: 0; }
+.fvd-outline { height: 100%; }
+.fvd-placeholder { padding: 14px 16px; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+.fvd-placeholder strong { display: block; margin-bottom: 4px; color: var(--text-primary); }
+.fvd-placeholder p { margin: 0; }
+.fvd-state { margin: 12px; }
+.fvd-notice { max-width: 560px; margin: 80px auto; display: grid; gap: 8px; padding: 20px; color: var(--text-primary); background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-outer); font-size: 13px; }
+
+/* ---- The File tool: ADR-0108's Panel form, laid out by its own width ---- */
+
+.fvd-file-tool { height: 100%; min-height: 0; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; gap: 6px; padding: 6px 12px 12px; overflow: auto; container: file-tool / inline-size; }
+.fvd-file-tool__identity { min-height: 22px; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 2px; padding-block-end: 4px; border-bottom: 1px solid var(--border-editor); }
+.fvd-file-tool__emblem { display: inline-flex; color: var(--level-file); }
+.fvd-file-tool__emblem > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
+.fvd-file-tool__name { min-width: 0; color: var(--text-heading); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.fvd-file-tool__path, .fvd-file-tool__revision { min-width: 0; overflow: hidden; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--font-size-2xs); text-overflow: ellipsis; white-space: nowrap; }
+.fvd-file-tool__path { flex: 1 1 160px; }
+/* Three or more groups side by side in a wide Panel, two in a mid one, one
+ * in a side bar: ADR-0108's own rule, no breakpoint of its own. */
+.fvd-file-tool__groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); column-gap: 18px; row-gap: 12px; align-items: start; }
+/* Docked in a side bar it reads like an Inspector: the path and Revision
+ * take their own lines under the name. */
+@container file-tool (max-width: 520px) {
+  .fvd-file-tool__path, .fvd-file-tool__revision { flex-basis: 100%; order: 10; }
+  .fvd-file-tool__identity > .tag { margin-inline-start: auto; }
+}
+
+/* ---- The Panel form of an account card (File tool, and Variant C's page) ---- */
+
+.fvd-panel-form .account-card,
+.is-density-panel .account-page__grid .account-card {
+  --card-inset: 0px;
+  overflow: visible;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  grid-template-areas: "head foot" "body body";
+  align-content: start;
+  padding-inline-start: 8px;
+  border: 0;
+  border-inline-start: 2px solid var(--account-tone, var(--border-strong));
+  border-radius: 0;
+  background: transparent;
+}
+.fvd-panel-form .account-card > .account-card__header,
+.is-density-panel .account-page__grid .account-card > .account-card__header { grid-area: head; min-height: 20px; border-bottom: 0; }
+.fvd-panel-form .account-card .account-card__disclose,
+.is-density-panel .account-page__grid .account-card .account-card__disclose { gap: 6px; padding: 0; }
+.fvd-panel-form .account-card .account-card__icon .workbench-icon,
+.is-density-panel .account-page__grid .account-card .account-card__icon .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+.fvd-panel-form .account-card .account-card__title,
+.is-density-panel .account-page__grid .account-card .account-card__title { color: var(--text-secondary); font-size: var(--font-size-2xs); font-weight: 650; letter-spacing: .07em; text-transform: uppercase; }
+.fvd-panel-form .account-card .account-card__disclose > .account-chip--coverage,
+.is-density-panel .account-page__grid .account-card .account-card__disclose > .account-chip--coverage { margin-inline-start: auto; }
+.fvd-panel-form .account-card > .account-card__footer,
+.is-density-panel .account-page__grid .account-card > .account-card__footer { grid-area: foot; align-self: center; padding: 0 0 0 6px; border-top: 0; }
+.fvd-panel-form .account-card.account-card > .account-card__body,
+.is-density-panel .account-page__grid .account-card.account-card > .account-card__body { grid-area: body; min-height: 0; padding: 0; }
+.fvd-panel-form .account-card .account-facts .structure-ledger__row,
+.is-density-panel .account-card .account-facts .structure-ledger__row { height: auto; }
+.fvd-panel-form .account-card .account-facts :is(.structure-ledger__term, .structure-ledger__value),
+.is-density-panel .account-card .account-facts :is(.structure-ledger__term, .structure-ledger__value) { padding-block: 3px; }
+
+/* ---- Shared by B, C and D: a compact identity bar and metric strip ---- */
+
+.fvd-density:not(.is-density-cards) .account-page__identity { gap: 8px; padding-bottom: 4px; }
+.fvd-density:not(.is-density-cards) .account-subject__emblem { width: 24px; height: 24px; }
+.fvd-density:not(.is-density-cards) .account-subject__copy h1 { font-size: 14px; }
+.fvd-density:not(.is-density-cards) .kpi { grid-template-columns: 22px minmax(0, 1fr); column-gap: 8px; padding: 5px 10px; }
+.fvd-density:not(.is-density-cards) .kpi__icon { width: 22px; height: 22px; }
+.fvd-density:not(.is-density-cards) .kpi__icon > .workbench-icon { width: 14px; height: 14px; font-size: 14px; line-height: 14px; }
+.fvd-density:not(.is-density-cards) .kpi strong { font-size: 15px; }
+.fvd-density:not(.is-density-cards) .account-boundary { padding: 4px 10px; gap: 4px; }
+
+/* ---- B · Tight cards ---- */
+
+.is-density-tight.session-page-content { padding: 8px 8px 14px; }
+.is-density-tight .account-page { gap: 6px; }
+/* Packed columns: a short card no longer leaves a hole beside a tall one,
+ * and nothing is stretched to its neighbour's height. */
+.is-density-tight .account-page__grid { display: block; columns: 280px; column-gap: 6px; }
+.is-density-tight .account-page__grid > :not(.document-custom), .is-density-tight .account-page__grid > .document-custom > * { break-inside: avoid; margin-block-end: 6px; }
+/* `.document-custom` is `display: contents`: the Quick Look's block wrapper inside it is the item. */
+.is-density-tight .account-page__grid > .account-card:is(.is-wide, .is-body-picture, .is-body-collection, .is-body-bytes, .is-body-raw, .is-body-none),
+.is-density-tight .account-page__grid > .document-custom > * { column-span: all; }
+.is-density-tight .account-page__grid:not(:has(> .account-card:is(.is-body-facts, .is-body-fields) ~ .account-card:is(.is-body-facts, .is-body-fields))) > .account-card:is(.is-body-facts, .is-body-fields) { column-span: all; }
+.is-density-tight .account-card { --card-inset: 8px; }
+.is-density-tight .account-card:not(.is-body-picture) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  grid-template-areas: "head foot" "body body";
+  align-content: start;
+}
+.is-density-tight .account-card:not(.is-body-picture) > .account-card__header { grid-area: head; }
+.is-density-tight .account-card .account-card__disclose { padding: 3px 8px; }
+.is-density-tight .account-card .account-card__title { font-size: 12px; }
+/* The provenance chip joins the head row; the footer row is gone. */
+.is-density-tight .account-card:not(.is-body-picture) > .account-card__footer { grid-area: foot; align-self: stretch; padding: 0 8px 0 0; border-top: 0; border-bottom: 1px solid var(--border-row); }
+.is-density-tight .account-card.account-card > .account-card__body { min-height: 0; }
+.is-density-tight .account-card:not(.is-body-picture) > .account-card__body { grid-area: body; }
+.is-density-tight .account-card.is-body-picture > .account-card__footer { padding: 3px 8px; }
+.is-density-tight .account-card .account-facts .structure-ledger__row { height: 24px; }
+.is-density-tight .account-card .account-facts :is(.structure-ledger__term, .structure-ledger__value) { padding-block: 2px; }
+
+/* ---- C · Panel form on the page ---- */
+
+.is-density-panel.session-page-content { --fvd-page-inset: 12px; padding: 6px var(--fvd-page-inset) 16px; }
+.is-density-panel .account-page { gap: 8px; }
+.is-density-panel .account-page__grid { display: block; columns: 300px; column-gap: 24px; column-rule: 1px solid var(--border-row); }
+.is-density-panel .account-page__grid > :not(.document-custom), .is-density-panel .account-page__grid > .document-custom > * { break-inside: avoid; margin-block-end: 12px; }
+.is-density-panel .account-page__grid > .account-card:is(.is-wide, .is-body-picture, .is-body-collection, .is-body-bytes, .is-body-raw, .is-body-none),
+.is-density-panel .account-page__grid > .document-custom > * { column-span: all; }
+.is-density-panel .account-page__grid:not(:has(> .account-card:is(.is-body-facts, .is-body-fields) ~ .account-card:is(.is-body-facts, .is-body-fields))) > .account-card:is(.is-body-facts, .is-body-fields) { column-span: all; }
+/* A picture, listing or byte sample runs to the editor's edges, under a
+ * head line inset like the text above it. The grid item is the card, or the
+ * Quick Look's block wrapper around its card. */
+.is-density-panel .account-page__grid > .account-card:is(.is-body-collection, .is-body-bytes, .is-body-raw),
+.is-density-panel .account-page__grid > .document-custom > * {
+  margin-inline: calc(-1 * var(--fvd-page-inset));
+}
+.is-density-panel .account-page__grid .account-card:is(.is-body-picture, .is-body-collection, .is-body-bytes, .is-body-raw) {
+  --virtual-table-edge-inset: var(--fvd-page-inset);
+  padding-inline-start: 0;
+  border-inline-start: 0;
+  border-block: 1px solid var(--border-row);
+}
+.is-density-panel .account-page__grid .account-card:is(.is-body-picture, .is-body-collection, .is-body-bytes, .is-body-raw) > .account-card__header { padding-inline-start: var(--fvd-page-inset); }
+.is-density-panel .account-page__grid .account-card:is(.is-body-collection, .is-body-bytes, .is-body-raw) > .account-card__footer { padding-inline-end: var(--fvd-page-inset); }
+.is-density-panel .kpi-strip { border-radius: 0; }
+
+/* ---- D · Spec sheet ---- */
+
+.is-density-sheet.session-page-content { --fvd-page-inset: 12px; padding: 6px 0 16px; }
+.is-density-sheet .account-page { gap: 6px; }
+.is-density-sheet .account-page > :is(.account-page__identity, .account-page__claims, .account-boundary) { margin-inline: var(--fvd-page-inset); }
+.is-density-sheet .account-page__grid { grid-template-columns: minmax(0, 1fr); gap: 0; border-top: 1px solid var(--border-row); }
+.is-density-sheet .account-page__grid > * { grid-column: 1 / -1; }
+.is-density-sheet .account-page__grid .account-card { overflow: visible; border: 0; border-bottom: 1px solid var(--border-row); border-radius: 0; background: transparent; }
+/* A facts account is one line: its label column, then its facts across the width. */
+.is-density-sheet .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) {
+  --card-inset: 0px;
+  grid-template-columns: 236px minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  grid-template-areas: "head body foot";
+  align-content: start;
+  column-gap: 14px;
+  padding: 5px var(--fvd-page-inset) 5px calc(var(--fvd-page-inset) - 2px);
+  border-inline-start: 2px solid var(--account-tone, var(--border-strong));
+}
+.is-density-sheet .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) > .account-card__header { grid-area: head; border-bottom: 0; }
+.is-density-sheet .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) .account-card__disclose { flex-wrap: wrap; gap: 3px 6px; padding: 0; }
+.is-density-sheet .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) .account-card__title { font-size: 12px; white-space: normal; }
+/* The provenance chip closes the line, where a card's footer used to close the card. */
+.is-density-sheet .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) > .account-card__footer { grid-area: foot; align-self: start; padding: 0; border-top: 0; }
+.is-density-sheet .account-page__grid > .account-card.account-card:is(.is-body-facts, .is-body-fields) > .account-card__body { grid-area: body; min-height: 0; padding: 0; }
+.is-density-sheet .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) .account-facts,
+.is-density-sheet .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) .account-facts > tbody { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 22px; row-gap: 4px; }
+.is-density-sheet .account-page__grid > .account-card .account-facts .structure-ledger__row.structure-ledger__row { min-width: 0; height: auto; display: inline-flex; align-items: baseline; gap: 6px; }
+.is-density-sheet .account-page__grid > .account-card .account-facts .structure-ledger__row > :is(.structure-ledger__term, .structure-ledger__value) { width: auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; padding: 0; background: none; text-align: left; }
+.is-density-sheet .account-page__grid > .account-card .account-facts .structure-ledger__row > .structure-ledger__term { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+.is-density-sheet .account-page__grid > .account-card .account-facts .structure-ledger__row > .structure-ledger__value { max-width: 64ch; white-space: normal; }
+/* A share mark compares a value with the column it sits in; a flowing line
+ * has no column, so the mark stays with the ledger (its words stay read). */
+.is-density-sheet .account-page__grid > .account-card .account-facts .structure-ledger__mark { display: none; }
+/* Pictures, listings and byte samples take the full width under a slim head. */
+.is-density-sheet .account-page__grid .account-card:not(:is(.is-body-facts, .is-body-fields)) { --virtual-table-edge-inset: var(--fvd-page-inset); }
+.is-density-sheet .account-page__grid .account-card:not(:is(.is-body-facts, .is-body-fields)) > .account-card__header { border-bottom: 0; }
+.is-density-sheet .account-page__grid .account-card:not(:is(.is-body-facts, .is-body-fields)) .account-card__disclose { padding: 4px var(--fvd-page-inset); }
+.is-density-sheet .account-page__grid .account-card:not(:is(.is-body-facts, .is-body-fields)) > .account-card__footer { padding: 2px var(--fvd-page-inset) 4px; border-top: 0; }
+.is-density-sheet .kpi { padding: 4px 10px; }
+
+/* A picture keeps its footer (provenance and its question) under the matrix. */
+.is-density-panel .account-page__grid .account-card.is-body-picture,
+.is-density-sheet .account-page__grid .account-card.is-body-picture { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; grid-template-rows: auto auto auto; }
+.is-density-panel .account-page__grid .account-card.is-body-picture > :is(.account-card__header, .account-card__body, .account-card__footer),
+.is-density-sheet .account-page__grid .account-card.is-body-picture > :is(.account-card__header, .account-card__body, .account-card__footer) { grid-area: auto; }
+.is-density-panel .account-page__grid .account-card.is-body-picture > .account-card__footer { padding: 3px var(--fvd-page-inset); }

@@ -27,7 +27,13 @@
     "default-worker:check": "scripts/check-default-worker.sh",
     "frontend-selection:check": "bun run scripts/check-selected-frontend-bundle.ts",
     "test:frontend": "bun test tests",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "prototype:file-view-layout": "vite --open \"/file-view-layout-prototype.html?variant=A\"",
+    "typecheck:prototypes": "tsc -p tsconfig.prototypes.json",
+    "prototype:file-view-density": "vite --open \"/file-view-density-prototype.html?variant=A\"",
+    "prototype:file-view-tables": "vite --open \"/file-view-tables-prototype.html?variant=A\"",
+    "prototype:file-view-color": "vite --open \"/file-view-color-prototype.html?variant=A\"",
+    "prototype:file-view-final": "vite --open \"/file-view-final-prototype.html\""
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.3",
