@@ -56,8 +56,10 @@ remembered Tool placement. The File Tool (ADR-0156, formerly Evidence) states
 only the landing page's `file` blocks and the Tab's bound identity, and must
 not invent logs, chronology, timestamps, native observations, or query Results; Preview never falls back to
 Latest Run; and Run Result resolves only the active Run Tab's immutable
-snapshot. Outline disclosure and Plan presentation IDs own no Route or
-evidence. Tool drag uses a separate adapter and payload namespace from File/Run
+snapshot. A document page's File details asks the Dock to show the File
+Tool through the one intent the editor subtree may send, `view.reveal`
+(`WorkbenchToolRevealScope`); it never places the View. Outline disclosure
+and Plan presentation IDs own no Route or evidence. Tool drag uses a separate adapter and payload namespace from File/Run
 Tab drag and adds no persistence, native command, PTY/Terminal, extension
 registry, or detached window.
 

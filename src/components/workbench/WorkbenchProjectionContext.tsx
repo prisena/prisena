@@ -10,6 +10,7 @@ import type {
   PaneId,
   WorkspacePaneBinding,
 } from "../../types";
+import type { WorkbenchViewId } from "../../workbenchLayout";
 
 export interface WorkbenchScrollMemory {
   read(key: string): number;
@@ -165,4 +166,33 @@ export function useWorkbenchPane(): WorkbenchPaneProjection {
     throw new Error("Workbench Pane projection is unavailable");
   }
   return value;
+}
+
+/**
+ * How a surface inside the editor asks the Tool Dock to show one Tool View.
+ *
+ * The Dock's state and its one transition seam belong to the Workbench, and
+ * the editor subtree holds neither: this is the one intent it may send, the
+ * Dock's own `view.reveal`, which shows the View wherever the reader docked
+ * it and never places it (ADR-0034). Absent outside a Workbench, where there
+ * is no Dock to ask.
+ */
+const WorkbenchToolRevealContext = createContext<((view: WorkbenchViewId) => void) | null>(null);
+
+export function WorkbenchToolRevealScope({
+  reveal,
+  children,
+}: {
+  reveal: (view: WorkbenchViewId) => void;
+  children: ReactNode;
+}) {
+  return (
+    <WorkbenchToolRevealContext.Provider value={reveal}>
+      {children}
+    </WorkbenchToolRevealContext.Provider>
+  );
+}
+
+export function useWorkbenchToolReveal(): ((view: WorkbenchViewId) => void) | null {
+  return useContext(WorkbenchToolRevealContext);
 }

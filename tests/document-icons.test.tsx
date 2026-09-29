@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DocumentRenderer, documentBlockVisual, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
+import { DocumentWorkbenchReadsScope, type DocumentWorkbenchReads } from "../src/components/document/documentWorkbenchReads";
 import { boundIcon, boundMark, cardVisual, crumbVisual, metricVisual } from "../src/components/document/documentIcons";
 import { compressionRatioBand } from "../src/components/primitives/StorageEvidenceSemantics";
 import {
@@ -125,7 +126,12 @@ function drawn(name: keyof typeof WORKBENCH_ICON_BINDINGS): string {
   return rendition.kind === "provider" ? `codicon-${rendition.name}` : `workbench-icon--${name}`;
 }
 
-function render(overview: DocumentOverview, page: DocumentPage, actions: DocumentPageActions = {}): string {
+function render(
+  overview: DocumentOverview,
+  page: DocumentPage,
+  actions: DocumentPageActions = {},
+  host: (node: ReactNode) => ReactNode = (node) => node,
+): string {
   const view = documentView(overview, {
     pages: { [page.id]: { status: "loaded", page } },
   });
@@ -133,10 +139,10 @@ function render(overview: DocumentOverview, page: DocumentPage, actions: Documen
     id: page.id, title: page.title, breadcrumbs: page.breadcrumbs, kind: page.kind ?? null, icon: page.icon ?? null,
     load: null, page, state: null, deferred: true,
   };
-  return markup(
+  return markup(host(
     <DocumentRenderer view={view} page={resolved} landing={page.id === overview.document.pages[0]?.id}
       actions={actions} renderers={{}} sessionKey="session-icons" readCost="retainedProjection" />,
-  );
+  ));
 }
 
 describe("the recorded documents' drawn slots", () => {
@@ -390,6 +396,27 @@ describe("the Document renderer draws what a document names", () => {
     for (const action of actions) expect(action).not.toContain("aria-label=");
     expect(html).toContain(">Preview data</span></button>");
     expect(html).toContain(">Introspect</span></button>");
+  });
+
+  test("the Workbench's Query and File details sit between a page's data reads and the pages it opens", () => {
+    const page = recordedPage(parquetDocument, PARQUET_PAGES.page001, "page:0:0:1");
+    const reads = (workbench: DocumentWorkbenchReads) => {
+      const html = render(mockOverview, page, { openLink: () => {}, canRead: () => true },
+        (node) => <DocumentWorkbenchReadsScope reads={workbench}>{node}</DocumentWorkbenchReadsScope>);
+      const group = html.slice(html.indexOf('class="document-page-actions"'), html.indexOf("</span></div>", html.indexOf('class="document-page-actions"')));
+      return [...group.matchAll(/<button type="button" class="document-page-action (is-[a-z-]+)"[^>]*>[\s\S]*?class="document-page-action__label">([^<]+)</g)]
+        .map((match) => `${match[2]} (${match[1]})`);
+    };
+    // Down the first column and then the next (ADR-0156): Preview data,
+    // Query, File details, Introspect — each in the tone of what it reads.
+    expect(reads({ openQuery: () => {}, showFileDetails: () => {} })).toEqual([
+      "Preview data (is-data)", "Query (is-data)", "File details (is-file)", "Introspect (is-page)",
+    ]);
+    // A Tab that cannot query its file offers no Query; a host with no Dock no File details.
+    expect(reads({ openQuery: null, showFileDetails: () => {} })).toEqual([
+      "Preview data (is-data)", "File details (is-file)", "Introspect (is-page)",
+    ]);
+    expect(reads({ openQuery: null, showFileDetails: null })).toEqual(["Preview data (is-data)", "Introspect (is-page)"]);
   });
 
   test("a name or id this build does not bind draws the kind's default and never throws", () => {

@@ -60,6 +60,7 @@ import {
   useWorkbenchActions,
   useWorkbenchLayout,
   useWorkbenchPane,
+  WorkbenchToolRevealScope,
   type WorkbenchScrollMemory,
 } from "./WorkbenchProjectionContext";
 import {
@@ -287,6 +288,10 @@ function InspectorWorkbenchLayout({
   const applyDockTransition = useCallback((transition: WorkbenchLayoutTransition) => {
     dispatchDockLayout(transition);
   }, []);
+  // A page's File details shows the File Tool through the Dock's own intent.
+  const revealTool = useCallback((view: WorkbenchViewId) => {
+    applyDockTransition({ type: "view.reveal", view });
+  }, [applyDockTransition]);
   const currentRootId = workspaceRoot?.rootId ?? null;
   const previousRootId = useRef(currentRootId);
   useEffect(() => {
@@ -471,6 +476,7 @@ function InspectorWorkbenchLayout({
       ) : null}
       <OpenConnectionQuickPickContext.Provider value={openFromConnection}>
         <WorkspaceEntryDragContext.Provider value={dragProjection}>
+        <WorkbenchToolRevealScope reveal={revealTool}>
           <WorkbenchDockHost
           state={dockLayout}
           projection={dockProjection}
@@ -657,6 +663,7 @@ function InspectorWorkbenchLayout({
             </WorkspaceTabDnd>
           )}
           />
+        </WorkbenchToolRevealScope>
         </WorkspaceEntryDragContext.Provider>
       </OpenConnectionQuickPickContext.Provider>
       <OpenFailureAlert paneMap={paneMap} />

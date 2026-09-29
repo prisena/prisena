@@ -154,6 +154,19 @@ interfaces are still experimental.
 
 ### Changed
 
+- Every Inspection Document page's subject bar offers the Workbench's own
+  reads beside the page's
+  ([ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md),
+  step 3 of #525).
+  - **Query** opens the Tab's Query page. It appears where the build
+    includes Query and the producer's Query is requestable, as the
+    navigation already offers it.
+  - **File details** shows the File Tool wherever the reader docked it. It
+    opens a hidden Panel and switches from another Tool through the Dock's
+    own `view.reveal`.
+  - The reads sit in at most two rows that fill down and then to the right:
+    Preview data, Query, File details, then Introspect on a physical Page.
+
 - The file's own facts moved into a **File** Tool View
   ([ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md),
   step 2 of #525).
