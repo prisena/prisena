@@ -46,6 +46,7 @@ export function AccountCollection<T>({
   scrollTop,
   onScrollTopChange,
   height,
+  rowHeight = ROW_HEIGHT,
 }: {
   ariaLabel: string;
   page: BoundedPage<T> | null;
@@ -72,6 +73,12 @@ export function AccountCollection<T>({
   onScrollTopChange?(value: number): void;
   /** Overrides the derived height. Rarely right; prefer the default. */
   height?: ViewportHeight;
+  /**
+   * One row's fixed height: the account row, or a compound table's two-line
+   * row (ADR-0156). Every row of one table is the same, so the viewport stays
+   * a whole number of them.
+   */
+  rowHeight?: number;
 }) {
   const ownsPage = useAccountCardOwnsPage();
   const wholeWindow = useAccountCardRendersWholeWindow();
@@ -90,8 +97,8 @@ export function AccountCollection<T>({
   const rows = Math.max(1, page?.items.length ?? 0);
   const resolvedHeight: ViewportHeight = height
     ?? (wholeWindow
-      ? rows * ROW_HEIGHT
-      : ownsPage ? "fill" : Math.min(GRID_CELL_ROWS, rows) * ROW_HEIGHT);
+      ? rows * rowHeight
+      : ownsPage ? "fill" : Math.min(GRID_CELL_ROWS, rows) * rowHeight);
 
   return (
     <div className="account-collection">
@@ -103,7 +110,7 @@ export function AccountCollection<T>({
         onSelect={onSelect ? (item) => void onSelect(item) : undefined}
         emptyLabel={emptyLabel}
         height={resolvedHeight}
-        rowHeight={ROW_HEIGHT}
+        rowHeight={rowHeight}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         windowControls={onPageChange && (

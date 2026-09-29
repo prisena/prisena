@@ -191,3 +191,6 @@
 .account-page__grid .is-body-collection .virtual-table.has-frozen-columns .virtual-table__row.is-alternate { --virtual-table-row-tint: color-mix(in srgb, var(--account-tone, var(--text-muted)) 6%, transparent); }
 .account-page__grid .is-body-collection .virtual-table__cell.is-frozen { background-color: var(--surface-workbench); box-shadow: 1px 0 0 var(--border-row); }
 .account-page__grid .is-body-collection .virtual-table__cell--header.is-frozen { background-color: color-mix(in srgb, var(--account-tone, var(--text-muted)) 11%, var(--surface-workbench)); }
+/* The row's identity — its Row Group, Column Chunk or Page link — reads in
+ * its level's colour, as the listing's head and bands do. */
+.account-page__grid .is-body-collection .virtual-table__cell[data-column-tone] .document-link { color: color-mix(in srgb, var(--virtual-column-tone) 78%, var(--text-primary)); }

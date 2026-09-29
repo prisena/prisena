@@ -151,11 +151,19 @@
         },
         {
           "additionalProperties": false,
-          "description": "A bounded table of typed values. The rows are one window of a population: `offset` is the population position of the first row (0 when absent) and `total` counts the whole population when the rows do not cover it. `more` and `previous` name the operations that return this page again with the next or the previous window.",
+          "description": "A bounded table of typed values. The rows are one window of a population: `offset` is the population position of the first row (0 when absent) and `total` counts the whole population when the rows do not cover it. `more` and `previous` name the operations that return this page again with the next or the previous window. `groups`, when present, partitions the columns into compound cells, each drawn as one two-line cell under one head (ADR-0156).",
           "properties": {
             "columns": {
               "items": {
                 "$ref": "#/definitions/DocumentTableColumn"
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "type": "array"
+            },
+            "groups": {
+              "items": {
+                "$ref": "#/definitions/DocumentTableColumnGroup"
               },
               "maxItems": 64,
               "minItems": 1,
@@ -1330,6 +1338,56 @@
         "id",
         "kind",
         "label"
+      ],
+      "type": "object"
+    },
+    "DocumentTableColumnGroup": {
+      "additionalProperties": false,
+      "description": "One compound cell of a `table` (ADR-0156): several of its columns drawn as one two-line cell under one head. The first part is the cell's first line and the column a sort orders the group by; the others share its second line. A part may carry a few words before and after its value — \"of\", \"rows\", \"min\" — which are drawn only beside a stated value: an absent one states its reason alone. A table's groups name each of its columns once.",
+      "properties": {
+        "label": {
+          "description": "The cell's head.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/definitions/DocumentTableGroupPart"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "parts"
+      ],
+      "type": "object"
+    },
+    "DocumentTableGroupPart": {
+      "additionalProperties": false,
+      "description": "One column of a compound cell, by its `id`, with the words around it.",
+      "properties": {
+        "after": {
+          "maxLength": 32,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "before": {
+          "maxLength": 32,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "column": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "column"
       ],
       "type": "object"
     },

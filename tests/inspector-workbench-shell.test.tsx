@@ -701,8 +701,13 @@ describe("Inspector Workbench shell", () => {
     expect(openingTag(markup, "aria-label", "Column Chunks")).toMatch(/^<article [^>]*\bis-wide\b/);
     expect(markup).toContain('role="table" aria-label="Column Chunks"');
     expect(markup).toContain(">complete · 15</span>");
-    expect(markup).toContain('aria-label="Sort current window by Column path"');
-    expect(markup).toContain('aria-label="Sort current window by Data offset"');
+    // Related columns share one two-line cell under one head (ADR-0156),
+    // and a head sorts the window by its first line's value.
+    for (const head of ["Column", "Stored", "Range", "Index"]) {
+      expect(markup).toContain(`aria-label="Sort current window by ${head}"`);
+    }
+    expect(markup).not.toContain('aria-label="Sort current window by Data offset"');
+    expect(markup).toContain('class="document-compound__words">data at</span>');
     // Each Column Chunk is a link to its own deferred page.
     expect(markup).toContain('aria-label="Open vendor_id"');
   });

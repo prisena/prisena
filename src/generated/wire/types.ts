@@ -251,6 +251,14 @@ export type DocumentBlock = ({
         ...readonly (DocumentTableColumn)[]
     ];
     /**
+     * @minItems 1
+     * @maxItems 64
+     */
+    readonly groups?: [
+        DocumentTableColumnGroup,
+        ...readonly (DocumentTableColumnGroup)[]
+    ];
+    /**
      * The card's Workbench icon; absent draws the block kind's default.
      */
     readonly icon?: string;
@@ -1955,6 +1963,37 @@ export interface DocumentTableColumn {
      * The column's structural or evidential tint.
      */
     readonly tone?: DocumentColumnTone;
+}
+/**
+ * One compound cell of a `table` (ADR-0156): several of its columns drawn as one two-line cell under one head. The first part is the cell's first line and the column a sort orders the group by; the others share its second line. A part may carry a few words before and after its value — "of", "rows", "min" — which are drawn only beside a stated value: an absent one states its reason alone. A table's groups name each of its columns once.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentTableColumnGroup".
+ */
+export interface DocumentTableColumnGroup {
+    /**
+     * The cell's head.
+     */
+    readonly label: string;
+    /**
+     * @minItems 1
+     * @maxItems 4
+     */
+    readonly parts: [
+        DocumentTableGroupPart,
+        ...readonly (DocumentTableGroupPart)[]
+    ];
+}
+/**
+ * One column of a compound cell, by its `id`, with the words around it.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentTableGroupPart".
+ */
+export interface DocumentTableGroupPart {
+    readonly after?: string;
+    readonly before?: string;
+    readonly column: string;
 }
 export interface DocumentTreeNode {
     /**
