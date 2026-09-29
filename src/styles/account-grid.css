@@ -64,19 +64,23 @@
 .account-page__identity {
   min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   /* Space, not a rule, under the bar: the first section's rule is the one
    * line between the page's header and what it states. */
   margin-inline: var(--page-inset);
 }
 
+/* The subject keeps room for its name: where the bar cannot hold it beside
+ * the page's reads, the reads wrap under it rather than squeezing the name to
+ * a letter. */
 .account-subject {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   flex: 1;
-  min-width: 0;
+  min-width: min(100%, 11rem);
 }
 
 .account-subject.is-column { --account-tone: var(--level-column-chunk); }
@@ -938,10 +942,6 @@
 }
 
 @container workspace-pane (max-width: 500px) {
-  .account-page__identity {
-    flex-wrap: wrap;
-  }
-
   .account-card__footer .account-card__question {
     display: none;
   }

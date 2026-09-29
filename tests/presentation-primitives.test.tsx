@@ -13,6 +13,7 @@ import { Tag } from "../src/components/primitives/Tag";
 import { PlanEvidenceBadge } from "../src/components/plan/PlanEvidenceBadge";
 import { cx } from "../src/shared/classNames";
 import { englishMarkup as shell } from "./markupQueries";
+import { stylesheet } from "./stylesheet";
 
 const card = (id: string, bodyKind: AccountBodyKind, body?: ReactNode) => (
   <AccountCard
@@ -206,6 +207,16 @@ describe("the identity bar's actions", () => {
     const bare = shell(<AccountGridPage>{card("facts", "facts", "terms")}</AccountGridPage>);
     expect(bare).not.toContain("account-page__identity");
     expect(bare).not.toContain("account-page__actions");
+  });
+
+  test("wraps a page's reads under its subject rather than squeezing the name", () => {
+    // Native acceptance of #525 found a narrow editor drawing the subject as
+    // one letter beside its reads: the subject's flex basis is zero, so a bar
+    // that only wrapped below a pane width never wrapped at all. The subject
+    // now keeps a floor, which is what makes the bar wrap.
+    const rule = (selector: string) => stylesheet.match(new RegExp(`\\n${selector.replace(".", "\\.")} \\{([^}]*)\\}`))?.[1] ?? "";
+    expect(rule(".account-page__identity")).toContain("flex-wrap: wrap;");
+    expect(rule(".account-subject")).toContain("min-width: min(100%, 11rem);");
   });
 
   test("a waiting chip states the wait as a sentence, never a control", () => {

@@ -29,6 +29,7 @@ import {
   identityRowGroup,
   kindTotal,
   layoutRegionKey,
+  layoutRegionRows,
   layoutTreeKey,
   regionIdentity,
   regionKindKey,
@@ -505,6 +506,7 @@ export function QuickLookPicture({
     () => indexNodes(account, cells, t, formats),
     [account, cells, t, formats],
   );
+  const regionRows = useMemo(() => layoutRegionRows(account), [account]);
   // The column heads that own their own click: an unfolded head expands, and
   // its page — if it has one — is the open button's, not the head's. A folded
   // head is not one of these; it still asks for the whole layer when clicked.
@@ -666,12 +668,13 @@ export function QuickLookPicture({
   // The live ring under the pointer, drawn by the overlays rather than by a
   // class on the node: the Tab's rested hover is still rendered by React
   // (`highlighted`), so the two agree once the pointer stops. A node outside
-  // the scrolling grid (the file's layout) keeps its own hover style instead.
+  // the scrolling grid keeps its own hover style instead, and a Row Group's
+  // region of the file's layout rings that Row Group's row.
   const light = (key: string | null) => {
     placeQuickLookRings(
       scrollRef.current,
       [cellRingRef.current, rowRingRef.current, columnRingRef.current],
-      key,
+      key === null ? null : regionRows.get(key) ?? key,
     );
   };
 

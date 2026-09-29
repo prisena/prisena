@@ -444,6 +444,31 @@ button.quick-look-layout__segment {
   position: relative;
 }
 
+/* A card too narrow for the column chunks and their four branches side by
+ * side hangs the branches under the node, the spine dropping from it,
+ * rather than clipping the bars and shares off the card's edge. */
+@container account-card (max-width: 440px) {
+  .quick-look-layout__hub {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .quick-look-layout__fan {
+    flex-basis: 100%;
+    margin-inline-start: 12px;
+    padding-inline-start: 20px;
+  }
+
+  .quick-look-layout__fan::before {
+    top: 0;
+    left: 6px;
+  }
+
+  .quick-look-layout__fan::after {
+    display: none;
+  }
+}
+
 .quick-look-layout__fan > li::before {
   content: "";
   position: absolute;

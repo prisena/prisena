@@ -43,6 +43,7 @@ import {
 import { declaredAccountBody } from "../src/components/primitives/accountEvidence";
 import {
   layoutRegionKey,
+  layoutRegionRows,
   layoutTreeKey,
   litRegions,
 } from "../src/components/quicklook/quickLookFileLayout";
@@ -64,6 +65,7 @@ import {
   t,
 } from "./quickLookFixtures";
 import { elementWith, elements, englishMarkup, labelled } from "./markupQueries";
+import { stylesheet } from "./stylesheet";
 
 /**
  * The picture, as markup (ADR-0087).
@@ -826,6 +828,14 @@ describe("the Quick Look card", () => {
     expect(node("offsetIndex")).toContain(">2.5%</span>");
   });
 
+  test("hangs the four branches under the column chunks in a narrow card", () => {
+    // Native acceptance of #525 found the branches' bars and shares clipped
+    // off a card narrower than the node and its branches side by side.
+    const narrow = stylesheet.match(/@container account-card \(max-width: 440px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(narrow).toMatch(/\.quick-look-layout__hub \{[^}]*flex-wrap: wrap;/);
+    expect(narrow).toMatch(/\.quick-look-layout__fan \{[^}]*flex-basis: 100%;/);
+  });
+
   test("says the bytes no declaration covers and a structure placed without a length", () => {
     // A bloom filter the footer places without a length is a point, and the
     // bytes after it are nobody's rather than the filter's.
@@ -903,6 +913,20 @@ describe("the Quick Look card", () => {
       .toEqual([{ first: 3, last: 3 }, { first: 3, last: 3 }]);
     expect(litRegions(layout, "column:0", none)).toBeNull();
     expect(litRegions(layout, null, none)).toBeNull();
+
+    // Pointing at a Row Group's region rings that Row Group's row in the
+    // matrix, as pointing at the row lights its regions: the one row the
+    // native acceptance of #525 found the strip left dark.
+    const rows = layoutRegionRows(recorded);
+    const row = (rowGroup: number) => `row:${recorded.rows[rowGroup]!.key}`;
+    const pagesOf = (rowGroup: number) => layout.regions.findIndex((region) => region.kind === "pages"
+      && region.rowGroups?.first === rowGroup);
+    expect(rows.get(layoutRegionKey(pagesOf(3)))).toBe(row(3));
+    expect(rows.get(layoutRegionKey(pagesOf(3) + 1))).toBe(row(3));
+    const footer = layout.regions.findIndex((region) => region.kind === "footer");
+    expect(rows.has(layoutRegionKey(footer))).toBe(false);
+    // A Row Group inside a folded range has no row of its own to ring.
+    expect(layoutRegionRows(syntheticTargetAccount(ROW_GROUPS, TARGET)).size).toBe(0);
 
     // The Tab's rested pointer lights the strip as the card draws it.
     const markup = render({ folded: state(recorded), hoverKey: layoutTreeKey("tail") });
