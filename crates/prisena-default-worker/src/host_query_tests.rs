@@ -1009,6 +1009,8 @@ fn record_browser_mock_payloads() {
     );
 }
 
+/// The modification time every recorded copy carries: 2026-08-08T03:35:04.240Z.
+const RECORDED_MODIFIED_MILLIS: u64 = 1_786_160_104_240;
 /// Deferred pages one recording follows beyond the ones a document lists.
 const RECORDED_PAGES: usize = 40;
 /// Rows links one recording reads, beside every `rows` block's window.
@@ -1254,15 +1256,16 @@ fn record_document_payloads(
     use prisena_model::document::OpenDocumentResultV1;
     let hosted = HostedPlugin::start(plugin_id);
     // Record from a copy at a neutral location so no checkout path enters a
-    // tracked fixture; the copy keeps the fixture's bytes and mtime.
+    // tracked fixture. The copy keeps the fixture's bytes but not its mtime:
+    // the Source Revision hashes the modification time, and a checkout's is
+    // whenever it was checked out, so a fixed one keeps a recording the same
+    // wherever it is made.
     let neutral = PathBuf::from("/tmp/prisena-browser-mock");
     std::fs::create_dir_all(&neutral).unwrap();
     let copy = neutral.join(source);
     std::fs::copy(fixture(source), &copy).unwrap();
-    let modified = std::fs::metadata(fixture(source))
-        .unwrap()
-        .modified()
-        .unwrap();
+    let modified =
+        std::time::UNIX_EPOCH + std::time::Duration::from_millis(RECORDED_MODIFIED_MILLIS);
     std::fs::File::options()
         .write(true)
         .open(&copy)

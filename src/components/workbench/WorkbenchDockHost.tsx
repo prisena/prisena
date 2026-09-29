@@ -94,10 +94,10 @@ const VIEW_META: Record<WorkbenchViewId, {
     hint: "shell.activeTabOutlineHint",
     icon: "outline",
   },
-  evidence: {
-    title: "shell.evidenceView",
-    hint: "shell.evidenceHint",
-    icon: "evidence",
+  file: {
+    title: "shell.fileView",
+    hint: "shell.fileHint",
+    icon: "dataFile",
   },
   preview: {
     title: "shell.previewView",

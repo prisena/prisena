@@ -10435,7 +10435,7 @@ validate222.errors = vErrors;
 return errors === 0;
 }
 
-const schema97 = {"enum":["evidence","preview","physical","none"],"type":"string"};
+const schema97 = {"enum":["file","preview","physical","none"],"type":"string"};
 
 function validate224(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -10444,7 +10444,7 @@ if(typeof data !== "string"){
 validate224.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!((((data === "evidence") || (data === "preview")) || (data === "physical")) || (data === "none"))){
+if(!((((data === "file") || (data === "preview")) || (data === "physical")) || (data === "none"))){
 validate224.errors = [wireIssue(instancePath,"enum",{allowedValues: schema97.enum})];
 return false;
 }

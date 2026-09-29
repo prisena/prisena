@@ -50,9 +50,16 @@ export interface ActivePhysicalContext extends ActivePageIdentity {
   readonly blocks: readonly ActivePageBlock[];
 }
 
-/** The active page's blocks the Evidence Tool states beside the page. */
-export interface ActiveEvidenceContext extends ActivePageIdentity {
-  readonly kind: "pageEvidence";
+/**
+ * The file's own facts: the landing page's blocks the File Tool states
+ * instead of the page (ADR-0156). They are the Session's, not the routed
+ * page's, so the File Tool states them on every route of the Tab.
+ */
+export interface ActiveFileContext {
+  readonly kind: "fileFacts";
+  readonly sessionId: string;
+  readonly tabId: string;
+  readonly landingPageId: string;
   readonly blocks: readonly ActivePageBlock[];
 }
 
@@ -60,7 +67,7 @@ export type ActiveTabToolsProjection =
   | {
       readonly activeTabKind: "none";
       readonly availableViews: readonly WorkbenchViewId[];
-      readonly evidence: null;
+      readonly file: null;
       readonly preview: null;
       readonly physicalEntries: null;
       readonly runResult: null;
@@ -68,7 +75,7 @@ export type ActiveTabToolsProjection =
   | {
       readonly activeTabKind: "file";
       readonly availableViews: readonly WorkbenchViewId[];
-      readonly evidence: ActiveEvidenceContext | null;
+      readonly file: ActiveFileContext;
       readonly preview: ActivePreviewContext | null;
       readonly physicalEntries: ActivePhysicalContext | null;
       readonly runResult: null;
@@ -76,7 +83,7 @@ export type ActiveTabToolsProjection =
   | {
       readonly activeTabKind: "run";
       readonly availableViews: readonly WorkbenchViewId[];
-      readonly evidence: null;
+      readonly file: null;
       readonly preview: null;
       readonly physicalEntries: null;
       readonly runResult: ActiveRunContext | null;
@@ -89,7 +96,7 @@ const SHELL_VIEWS = [
 
 const FILE_VIEWS = [
   ...SHELL_VIEWS,
-  "evidence",
+  "file",
 ] as const satisfies readonly WorkbenchViewId[];
 
 const RUN_VIEWS = [
@@ -121,13 +128,25 @@ function activePage(session: InspectionSessionBinding): {
   };
 }
 
-function blocksFor(blocks: readonly DocumentBlock[], tool: "evidence" | "preview" | "physical"): ActivePageBlock[] {
+function blocksFor(blocks: readonly DocumentBlock[], tool: "file" | "preview" | "physical"): ActivePageBlock[] {
   return blocks.flatMap((block, index) => documentBlockTool(block) === tool ? [{ index, block }] : []);
+}
+
+/** The landing page's `file` blocks, whatever page the Tab is routed to. */
+function projectFile(session: InspectionSessionBinding): ActiveFileContext {
+  const landing = session.document.overview.document.pages[0]!;
+  return {
+    kind: "fileFacts",
+    sessionId: session.tab.sessionId,
+    tabId: session.tab.tabId,
+    landingPageId: landing.id,
+    blocks: blocksFor(landing.blocks, "file"),
+  };
 }
 
 /**
  * Admits Tool Views from the active Tab without moving lifecycle state into
- * the Tool Dock. A File Tab offers the Evidence Tool; the Preview Tool when
+ * the Tool Dock. A File Tab offers the File Tool; the Preview Tool when
  * its producer declares data Preview (ADR-0040 keeps it in place on pages
  * with nothing to preview); and the Physical entries Tool only while the
  * page it shows has blocks that Tool presents. A Run Tab offers only its
@@ -141,7 +160,7 @@ export function projectActiveTabTools(
     return {
       activeTabKind: "none",
       availableViews: SHELL_VIEWS,
-      evidence: null,
+      file: null,
       preview: null,
       physicalEntries: null,
       runResult: null,
@@ -151,7 +170,7 @@ export function projectActiveTabTools(
     return {
       activeTabKind: "run",
       availableViews: RUN_VIEWS,
-      evidence: null,
+      file: null,
       preview: null,
       physicalEntries: null,
       runResult: projectActiveRunContext(session),
@@ -169,7 +188,6 @@ export function projectActiveTabTools(
   const page = activePage(session);
   const preview = previewDeclared && page ? projectPreview(session, page) : null;
   const physical = page ? blocksFor(page.blocks, "physical") : [];
-  const evidence = page ? blocksFor(page.blocks, "evidence") : [];
   const physicalEntries = page && physical.length > 0
     ? { kind: "physicalEntries" as const, ...page.identity, blocks: physical }
     : null;
@@ -180,7 +198,7 @@ export function projectActiveTabTools(
       ...(previewDeclared ? ["preview" as const] : []),
       ...(physicalEntries ? ["physicalEntries" as const] : []),
     ],
-    evidence: page ? { kind: "pageEvidence", ...page.identity, blocks: evidence } : null,
+    file: projectFile(session),
     preview,
     physicalEntries,
     runResult: null,

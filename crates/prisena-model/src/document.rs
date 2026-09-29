@@ -363,15 +363,15 @@ pub struct OperationRef {
     pub request: serde_json::Value,
 }
 
-/// Which Workbench Tool presents a block besides (or, for `preview` and
-/// `physical`, instead of) the page: the Evidence Tool's compact ledger, the
-/// Preview Tool's one rows window, or the Physical entries Tool. `none`
-/// keeps the block on its page only.
+/// Which Workbench Tool presents a block instead of its page (ADR-0156): the
+/// File Tool, which states the target's own facts (only the landing page's
+/// blocks may name it), the Preview Tool's one rows window, or the Physical
+/// entries Tool. `none` keeps the block on its page.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(rename = "DocumentBlockTool")]
 pub enum BlockTool {
-    Evidence,
+    File,
     Preview,
     Physical,
     None,
@@ -1563,14 +1563,13 @@ impl LinkTarget {
 }
 
 impl Block {
-    /// The Tool that presents this block: its own `tool`, else `evidence` for
-    /// a `keyValues` block, `preview` for a `rows` block and `none` for the
-    /// rest.
+    /// The Tool that presents this block: its own `tool`, else `preview` for
+    /// a `rows` block and `none`, its page, for the rest.
     pub fn tool(&self) -> BlockTool {
         let (declared, default) = match self {
-            Self::KeyValues { tool, .. } => (tool, BlockTool::Evidence),
             Self::Rows { tool, .. } => (tool, BlockTool::Preview),
-            Self::Table { tool, .. }
+            Self::KeyValues { tool, .. }
+            | Self::Table { tool, .. }
             | Self::TreeTable { tool, .. }
             | Self::Tree { tool, .. }
             | Self::Code { tool, .. }
@@ -1580,6 +1579,23 @@ impl Block {
             | Self::Custom { tool, .. } => (tool, BlockTool::None),
         };
         declared.unwrap_or(default)
+    }
+
+    /// This block presented by `presenter` rather than its kind's default.
+    pub fn with_tool(mut self, presenter: BlockTool) -> Self {
+        match &mut self {
+            Self::KeyValues { tool, .. }
+            | Self::Table { tool, .. }
+            | Self::TreeTable { tool, .. }
+            | Self::Tree { tool, .. }
+            | Self::Code { tool, .. }
+            | Self::Badges { tool, .. }
+            | Self::Warnings { tool, .. }
+            | Self::Rows { tool, .. }
+            | Self::Bytes { tool, .. }
+            | Self::Custom { tool, .. } => *tool = Some(presenter),
+        }
+        self
     }
 
     /// This block's card in `tone` rather than its icon's level's.
@@ -2356,14 +2372,36 @@ fn tree_values<'a>(node: &'a TreeNode, values: &mut Vec<&'a Value>) {
 }
 
 /// Which Tools a block of this kind may name: a `rows` block is read into
-/// the Preview Tool or on its page; every other block stays on its page and
-/// may also be stated by the Evidence or the Physical entries Tool.
+/// the Preview Tool or on its page; the File Tool states facts, badges and
+/// caveats; any other block stays on its page or is drawn by the Physical
+/// entries Tool.
 fn tool_admitted(block: &Block) -> bool {
     match (block, block.tool()) {
         (Block::Rows { .. }, BlockTool::Preview | BlockTool::None) => true,
         (Block::Rows { .. }, _) | (_, BlockTool::Preview) => false,
+        (
+            Block::KeyValues { .. } | Block::Badges { .. } | Block::Warnings { .. },
+            BlockTool::File,
+        ) => true,
+        (_, BlockTool::File) => false,
         _ => true,
     }
+}
+
+/// A page other than the landing page names no `file` block: the File Tool
+/// states the target's own facts, and only the landing page states those.
+fn off_the_landing_page(page: &Page) -> Checked {
+    if page
+        .blocks
+        .iter()
+        .any(|block| block.tool() == BlockTool::File)
+    {
+        return Err(DocumentError::new(
+            "documentInvalidTool",
+            "file block off the landing page",
+        ));
+    }
+    Ok(())
 }
 
 impl Block {
@@ -2682,8 +2720,11 @@ impl InspectionDocumentV1 {
         }
         limit(self.pages.len(), MAX_DOCUMENT_PAGES, "pages")?;
         let mut page_ids = BTreeSet::new();
-        for page in &self.pages {
+        for (index, page) in self.pages.iter().enumerate() {
             page.validate()?;
+            if index > 0 {
+                off_the_landing_page(page)?;
+            }
             if !page_ids.insert(page.id.as_str()) {
                 return Err(DocumentError::new("documentDuplicatePage", &page.id));
             }
@@ -2756,8 +2797,9 @@ impl DocumentPageResultV1 {
     }
 
     /// A projected page is whole: it carries its blocks and defers nothing.
-    /// Its links to listed pages are checked against the document by the
-    /// Workbench, which alone holds it.
+    /// It is never the landing page, which the Open delivers, so it names no
+    /// `file` block. Its links to listed pages are checked against the
+    /// document by the Workbench, which alone holds it.
     pub fn validate(&self) -> Checked {
         if self.schema_version != DOCUMENT_PAGE_SCHEMA_V1 {
             return Err(DocumentError::new(
@@ -2768,7 +2810,8 @@ impl DocumentPageResultV1 {
         if self.page.load.is_some() {
             return Err(DocumentError::new("documentDeferredPage", &self.page.id));
         }
-        self.page.validate()
+        self.page.validate()?;
+        off_the_landing_page(&self.page)
     }
 }
 
@@ -3417,11 +3460,11 @@ mod tests {
             tone: None,
             provenance: None,
         };
-        assert_eq!(facts("f", Vec::new()).tool(), BlockTool::Evidence);
+        assert_eq!(facts("f", Vec::new()).tool(), BlockTool::None);
         assert_eq!(rows(None).tool(), BlockTool::Preview);
         assert_eq!(table(1).tool(), BlockTool::None);
         rows(Some(BlockTool::None)).validate().unwrap();
-        for tool in [BlockTool::Evidence, BlockTool::Physical] {
+        for tool in [BlockTool::File, BlockTool::Physical] {
             assert_eq!(
                 rows(Some(tool)).validate().unwrap_err().code,
                 "documentInvalidTool"
@@ -3444,6 +3487,62 @@ mod tests {
         page.validate().unwrap();
         page.blocks.push(rows(None));
         assert_eq!(page.validate().unwrap_err().code, "documentInvalidTool");
+    }
+
+    #[test]
+    fn only_the_landing_page_states_file_blocks_and_only_facts_badges_and_caveats() {
+        let file_facts = || match facts("Source", vec![KeyValueRow::new("Size", Value::bytes(47))])
+        {
+            Block::KeyValues {
+                title,
+                rows,
+                layout,
+                icon,
+                tone,
+                provenance,
+                ..
+            } => Block::KeyValues {
+                title,
+                rows,
+                tool: Some(BlockTool::File),
+                layout,
+                icon,
+                tone,
+                provenance,
+            },
+            _ => unreachable!(),
+        };
+        file_facts().validate().unwrap();
+        assert_eq!(serde_json::to_value(file_facts()).unwrap()["tool"], "file");
+        // A listing or a picture is the page's, not the File Tool's.
+        assert_eq!(
+            table_with(1, None, None, Some(BlockTool::File))
+                .validate()
+                .unwrap_err()
+                .code,
+            "documentInvalidTool"
+        );
+
+        // The landing page may; a listed page after it may not.
+        let mut document = document();
+        document.pages[0].blocks.push(file_facts());
+        document.validate().unwrap();
+        let mut listed = deferred_page();
+        listed.load = None;
+        listed.blocks = vec![file_facts()];
+        document.pages[1] = listed;
+        let error = document.validate().unwrap_err();
+        assert_eq!(error.code, "documentInvalidTool");
+        assert!(error.subject.contains("file block off the landing page"));
+
+        // Nor may a projected page: the Open delivers the landing page.
+        let mut page = deferred_page();
+        page.load = None;
+        page.blocks = vec![file_facts()];
+        assert_eq!(
+            DocumentPageResultV1::new(page).validate().unwrap_err().code,
+            "documentInvalidTool"
+        );
     }
 
     #[test]

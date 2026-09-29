@@ -603,12 +603,12 @@ The Bottom Panel's normal horizontal span relative to the Primary Sidebar, Edito
 _Avoid_: Panel Position, Editor Split, Tool View placement, persisted layout
 
 **Tool View**:
-One of the fixed Workspace Explorer, active-Tab Outline, Evidence, Preview, Physical entries, or Run Result projections that the Tool Dock Layout may place, reveal, or hide without changing the projected object's identity or ownership.
+One of the fixed Workspace Explorer, active-Tab Outline, File, Preview, Physical entries, or Run Result projections that the Tool Dock Layout may place, reveal, or hide without changing the projected object's identity or ownership.
 _Avoid_: Editor Tab, extension View, runtime plugin, lifecycle surface
 
-**Evidence Tool View**:
-A read-only Tool View projection of exact typed state already available for the active File Tab, its Session, and its Route. It creates no evidence, log, event chronology, or native observation of its own.
-_Avoid_: Event log, terminal output, telemetry, evidence owner
+**File Tool View**:
+The read-only Tool View of the active File Tab's file: its bound identity (name, path, Revision, how it is reached, the Session's state) and the facts its landing page places in the File Tool — for Parquet its Source, Format, Storage, Encoding and indexes, Open account and the Open Attempt's caveats (ADR-0156). It states them on every route of the Tab and creates no evidence, log, event chronology, or native observation of its own.
+_Avoid_: Evidence Tool, Inspector, event log, telemetry, evidence owner
 
 **Preview Tool View**:
 The File-Tab-only read-only projection of that Tab's single logical-row Preview slot, including its honest empty or unavailable state. It owns no format-native Detail, Physical entries, query, Execution Run, Results evidence, or Editor Route and never falls back to Latest Run.

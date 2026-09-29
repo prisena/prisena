@@ -28,7 +28,6 @@ import {
 } from "../../workbench/inspectionRoute";
 import { DocumentFileView } from "../document/DocumentFileView";
 import { DeferredPlanPane } from "../plan/DeferredPlanPane";
-import { RevisionLinkScope } from "../primitives/AccountGridPage";
 import { QueryLoadingPage } from "../query/QueryLoadingPage";
 import { QueryLoadingStatus } from "../query/QueryLoadingStatus";
 import {
@@ -113,26 +112,14 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
   const key = `${session.tab.tabId}:${inspectionRouteKey(session.route)}:page`;
   const heightMode = routeHeightMode(session.route);
   const pendingQuery = session.tab.kind === "file" ? session.tab.queryProgress : undefined;
-  const openRevision = useCallback(
-    () => onNavigate({ root: "revision" }),
-    [onNavigate],
-  );
-
   return (
     <>
     <ScrollablePage memory={scrollMemory} memoryKey={key} heightMode={heightMode} hidden={Boolean(pendingQuery)}>
-      {/* Where the identity bar's hash leads (ADR-0109). Declared once here,
-        * beside the Route that owns navigation, rather than threaded through
-        * the format modules that sit between it and `TargetHeader`. It
-        * is inert on the routes that draw no identity bar — Query, the Run
-        * pages, and the Revision page itself, which names the hash rather
-        * than printing it as an address. */}
       {lost && session.tab.kind === "file" && <LostSessionBanner session={session} />}
       <div
         className={lostFileEvidence ? "session-lost__evidence" : undefined}
         aria-disabled={lostFileEvidence || undefined}
       >
-      <RevisionLinkScope onOpen={openRevision}>
         <SessionRouteView
           session={session}
           formatCapabilities={formatCapabilities}
@@ -145,7 +132,6 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
             : null}
           onNavigate={onNavigate}
         />
-      </RevisionLinkScope>
       </div>
     </ScrollablePage>
     {BUILD_QUERY && session.tab.kind === "file" && pendingQuery && (
