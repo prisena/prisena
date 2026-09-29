@@ -633,6 +633,15 @@ interfaces are still experimental.
 
 ### Fixed
 
+- Three File view defects that native acceptance found at `357c58b5`
+  ([report](docs/research/file-view-redesign-native-acceptance-20260929.md)):
+  - Pointing at a Row Group's region of the file's layout now rings that Row
+    Group's row in the matrix, as it already did in the Outline.
+  - A narrow editor no longer squeezes a page's name to one letter beside its
+    reads. The subject keeps an 11rem floor, and the reads wrap under it.
+  - A card too narrow for the column chunks and their four branches hangs
+    the branches under the node instead of clipping their bars and shares.
+
 - The rest of the presentation the Inspection Document migration flattened is
   back, stated by the adapters as typed Document facts and drawn by the one
   renderer. Facts carry `lead`/`trace` ranks; a count or byte size that names

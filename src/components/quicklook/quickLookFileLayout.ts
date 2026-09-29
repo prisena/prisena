@@ -1,12 +1,13 @@
 import type { Formatters } from "../../format";
 import type { MessageKey } from "../../i18n";
 import type {
+  QuickLookAccount,
   QuickLookFileLayout,
   QuickLookIdentity,
   QuickLookRegion,
   QuickLookRegionKind,
 } from "./quickLookTypes";
-import type { QuickLookReadingLine } from "./quickLookModel";
+import { rowNodeKey, type QuickLookReadingLine } from "./quickLookModel";
 
 /**
  * The file's layout as the Quick Look draws it (ADR-0156): the pure rules the
@@ -106,6 +107,26 @@ export function regionRowGroup(region: QuickLookRegion): number | null {
 export function regionIdentity(region: QuickLookRegion): QuickLookIdentity | null {
   const rowGroup = regionRowGroup(region);
   return rowGroup === null ? null : { kind: "parquetRowGroup", rowGroup };
+}
+
+/**
+ * The matrix row each of a Row Group's regions stands for, by region key: the
+ * row the card rings while the pointer is on the region, as pointing at the
+ * row lights its regions (ADR-0156). A Row Group drawn inside a folded range
+ * has no row of its own, so its regions ring nothing.
+ */
+export function layoutRegionRows(account: QuickLookAccount): ReadonlyMap<string, string> {
+  const rows = new Map<number, string>();
+  for (const row of account.rows) {
+    if (row.identity?.kind === "parquetRowGroup") rows.set(row.identity.rowGroup, rowNodeKey(row));
+  }
+  const byRegion = new Map<string, string>();
+  account.layout?.regions.forEach((region, index) => {
+    const rowGroup = regionRowGroup(region);
+    const row = rowGroup === null ? undefined : rows.get(rowGroup);
+    if (row !== undefined) byRegion.set(layoutRegionKey(index), row);
+  });
+  return byRegion;
 }
 
 /** The Row Group a node of the picture stands for, whatever level it is. */

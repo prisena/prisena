@@ -84,6 +84,14 @@ Plans/Arrow and Generate/reopen/readback observations against `6e41c02c`
 plus the dependency-synchronization repair. It lists the untested cases and
 does not extend distribution or remote acceptance.
 
+The [2026-09-29 File view redesign acceptance](research/file-view-redesign-native-acceptance-20260929.md)
+records native Open, browsing, the File Tool, page reads, compound rows, the
+file's layout, Preview, Introspect, Query and Generate, including a
+cancellation and a Window closed during generation, against `357c58b5`.
+Three presentation defects it found were fixed and re-checked at
+`07665364`. One pre-existing defect stays open: a canceled generation stays
+`Canceling`.
+
 The dated reports under `docs/research/` (for example
 [the SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
 and the [P09 native report](research/parquet-plugin-p09-native-acceptance-20260926.md))
