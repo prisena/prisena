@@ -61,6 +61,8 @@ export type {
   DocumentSortKey,
   DocumentStatusTone,
   DocumentTableColumn,
+  DocumentTableColumnGroup,
+  DocumentTableGroupPart,
   DocumentTypeLayer,
   DocumentBlockTone,
   DocumentBlockProvenance,

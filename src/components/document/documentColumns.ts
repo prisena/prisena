@@ -79,3 +79,35 @@ export function documentColumnWidth(
   const header = [...label].length * CHARACTER_WIDTH + HEADER_ROOM;
   return clamp(Math.round(Math.max(header, characters * CHARACTER_WIDTH + CELL_ROOM)), MINIMUM_WIDTH, maximum);
 }
+
+/** The widest a compound cell starts: a long reading ends in an ellipsis there. */
+export const COMPOUND_MAXIMUM_WIDTH = 280;
+
+/**
+ * A starting width for one compound cell (ADR-0156): room for its head, its
+ * first line's value and its second line's values with the words around
+ * them, as the widest of the first `WIDTH_SAMPLE_CELLS` rows draws them —
+ * capped, so a long logical type or path yields to an ellipsis rather than
+ * taking the row's width from its neighbours.
+ */
+export function documentCompoundWidth(
+  label: string,
+  parts: readonly { readonly column: number; readonly before?: string; readonly after?: string }[],
+  rows: readonly (readonly DocumentValue[])[],
+  t: ReturnType<typeof useI18n>["t"],
+  formats: Formatters,
+): number {
+  const words = (value: DocumentValue, part: (typeof parts)[number]) => value.kind === "absent" ? 0
+    : [...(part.before ?? "")].length + [...(part.after ?? "")].length + (part.before ? 1 : 0) + (part.after ? 1 : 0);
+  let characters = 0;
+  for (const cells of rows.slice(0, WIDTH_SAMPLE_CELLS)) {
+    const [first, ...rest] = parts;
+    const line = (items: typeof parts) => items.reduce((sum, part, index) => {
+      const value = cells[part.column];
+      return value === undefined ? sum : sum + drawnCharacters(value, t, formats) + words(value, part) + (index > 0 ? 2 : 0);
+    }, 0);
+    characters = Math.max(characters, first === undefined ? 0 : line([first]), line(rest));
+  }
+  const header = [...label].length * CHARACTER_WIDTH + HEADER_ROOM;
+  return clamp(Math.round(Math.max(header, characters * CHARACTER_WIDTH + CELL_ROOM)), MINIMUM_WIDTH, COMPOUND_MAXIMUM_WIDTH);
+}

@@ -154,6 +154,24 @@ interfaces are still experimental.
 
 ### Changed
 
+- Listings draw related columns as compound rows
+  ([ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md),
+  step 4 of #525).
+  - **Wire.** A `table` block may declare `groups` that partition its
+    columns. Each group is a head over one to four parts, and each part is a
+    column with optional words before and after it. The Rust model and the
+    frontend decoder both hold the groups to the columns, each named once.
+  - **Drawing.** A group is one two-line cell: the first value on the first
+    line and the related values on a quieter second line with their words
+    (`of 34 KiB · 2.11×`, `500 rows`, `min 1 max 3`). The words are left out
+    beside an absent value. Rows keep a fixed 46px height, so the table stays
+    virtualised. A group sorts by its first value and aligns to the end when
+    that value is a magnitude.
+  - **Parquet.** The Row Groups, Column Chunks, Physical Pages, Storage
+    across Row Groups and payload layout tables declare their groups. A
+    listing's identity link is drawn in its level's colour. Browser Mock
+    recordings were re-recorded.
+
 - Every Inspection Document page's subject bar offers the Workbench's own
   reads beside the page's
   ([ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md),

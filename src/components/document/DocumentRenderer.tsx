@@ -12,6 +12,8 @@ import type {
   DocumentRowsState,
   DocumentRowsWindow,
   DocumentSessionView,
+  DocumentTableColumn,
+  DocumentTableColumnGroup,
   DocumentTreeNode,
   DocumentValue,
 } from "../../types";
@@ -34,7 +36,7 @@ import { AccountCollection } from "../table/AccountCollection";
 import { Pager } from "../table/Pager";
 import type { VirtualColumn } from "../table/VirtualTable";
 import type { DocumentBlockRenderer } from "./documentBlockRenderer";
-import { documentColumnTone, documentColumnWidth } from "./documentColumns";
+import { documentColumnTone, documentColumnWidth, documentCompoundWidth } from "./documentColumns";
 import { DocumentBytes, DocumentFlow } from "./DocumentBytes";
 import { DocumentRowsGrid, DocumentRowsNotes } from "./DocumentRowsGrid";
 import { DocumentTreeTableCard, treeTableRowsIdentity } from "./DocumentTreeTable";
@@ -42,6 +44,7 @@ import { DocumentIconGlyph } from "./documentMarks";
 import { useDocumentWorkbenchReads } from "./documentWorkbenchReads";
 import { boundIcon, cardVisual, metricFallback, metricVisual, type DocumentVisual } from "./documentIcons";
 import {
+  DocumentCompoundCell,
   DocumentLinkWaitScope,
   DocumentPageAction,
   DocumentValueView,
@@ -879,22 +882,23 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
     [block.rows, offset],
   );
   const openLink = actions.openLink;
-  const columns = useMemo((): VirtualColumn<IndexedRow>[] => block.columns.map((column, position) => ({
-    key: `${position}:${column.id}`,
-    label: column.label,
-    ...(column.tone === undefined ? {} : { tone: documentColumnTone(column.tone) }),
-    // As wide as what the column holds, so a wide window shows more of itself.
-    width: documentColumnWidth(column.label, block.rows.map((row) => row[position]), t, formats,
-      position === 0 ? 320 : column.kind === "list" ? 360 : 280),
-    minWidth: 72,
-    maxWidth: 480,
-    grow: position === block.columns.length - 1 ? 1 : undefined,
-    align: column.kind === "number" || column.kind === "bytes" || column.kind === "duration"
-      || column.kind === "compressionRatio" ? "end" : undefined,
-    sortValue: (row) => documentValueSortKey(row.cells[position]!),
-    accessibilityLabel: column.label,
-    render: (row) => <DocumentValueView value={row.cells[position]!} openLink={openLink} />,
-  })), [block.columns, block.rows, formats, openLink, t]);
+  const columns = useMemo((): VirtualColumn<IndexedRow>[] => block.groups !== undefined
+    ? compoundColumns(block, block.groups, t, formats, openLink)
+    : block.columns.map((column, position) => ({
+      key: `${position}:${column.id}`,
+      label: column.label,
+      ...(column.tone === undefined ? {} : { tone: documentColumnTone(column.tone) }),
+      // As wide as what the column holds, so a wide window shows more of itself.
+      width: documentColumnWidth(column.label, block.rows.map((row) => row[position]), t, formats,
+        position === 0 ? 320 : column.kind === "list" ? 360 : 280),
+      minWidth: 72,
+      maxWidth: 480,
+      grow: position === block.columns.length - 1 ? 1 : undefined,
+      align: magnitudeKind(column.kind) ? "end" : undefined,
+      sortValue: (row) => documentValueSortKey(row.cells[position]!),
+      accessibilityLabel: column.label,
+      render: (row) => <DocumentValueView value={row.cells[position]!} openLink={openLink} />,
+    })), [block, formats, openLink, t]);
   const windowed = offset > 0 || total > shown;
   const coverage: AccountCoverage = windowed
     ? { kind: "window", offset, limit: Math.max(shown, 1), total }
@@ -932,11 +936,59 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
             columns={columns}
             rowKey={(row) => row.index}
             emptyLabel={t("document.tableEmpty")}
+            {...(block.groups === undefined ? {} : { rowHeight: COMPOUND_ROW_HEIGHT })}
           />
         </div>
       ) : <p className="document-state" role="status">{t("document.tableEmpty")}</p>}
     </AccountCard>
   );
+}
+
+/** A value set against the end edge so magnitudes compare down a column. */
+function magnitudeKind(kind: DocumentTableColumn["kind"]): boolean {
+  return kind === "number" || kind === "bytes" || kind === "duration" || kind === "compressionRatio";
+}
+
+/** A compound table's row: two lines of a cell's readings (ADR-0156). */
+const COMPOUND_ROW_HEIGHT = 46;
+
+/**
+ * A table's compound cells as the virtual table's columns (ADR-0156): each
+ * group one column under its head, sorted by its first part's value, set
+ * against the end edge when that value is a magnitude, and in its first
+ * column's tone. The decoder has already held the groups to the columns.
+ */
+function compoundColumns(
+  block: TableBlock,
+  groups: readonly DocumentTableColumnGroup[],
+  t: ReturnType<typeof useI18n>["t"],
+  formats: Formatters,
+  openLink: DocumentLinkOpener | undefined,
+): VirtualColumn<IndexedRow>[] {
+  const index = new Map(block.columns.map((column, position) => [column.id, position]));
+  return groups.map((group, position) => {
+    const parts = group.parts.map((part) => ({
+      column: index.get(part.column)!,
+      ...(part.before === undefined ? {} : { before: part.before }),
+      ...(part.after === undefined ? {} : { after: part.after }),
+    }));
+    const primary = parts[0]!.column;
+    const column = block.columns[primary]!;
+    const end = magnitudeKind(column.kind);
+    return {
+      key: `${position}:${group.label}`,
+      label: group.label,
+      ...(column.tone === undefined ? {} : { tone: documentColumnTone(column.tone) }),
+      width: documentCompoundWidth(group.label, parts, block.rows, t, formats),
+      minWidth: 72,
+      maxWidth: 480,
+      grow: position === groups.length - 1 ? 1 : undefined,
+      align: end ? "end" : undefined,
+      sortValue: (row) => documentValueSortKey(row.cells[primary]!),
+      accessibilityLabel: group.label,
+      render: (row) => <DocumentCompoundCell parts={parts} cells={row.cells} end={end} openLink={openLink} />,
+    };
+  });
 }
 
 type RowsBlock = Extract<DocumentBlock, { type: "rows" }>;

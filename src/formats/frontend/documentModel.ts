@@ -24,6 +24,7 @@ import type {
   DocumentPageState,
   DocumentSessionView,
   DocumentTableColumn,
+  DocumentTableColumnGroup,
   DocumentTreeNode,
   DocumentTreeTableRow,
   DocumentValue,
@@ -65,6 +66,8 @@ export const DOCUMENT_BOUNDS = Object.freeze({
   pageBlocks: 64,
   tableRows: 4_096,
   tableColumns: 64,
+  groupParts: 4,
+  groupWordBytes: 32,
   keyValueRows: 256,
   detailParts: 8,
   outlineNodes: 1_024,
@@ -271,6 +274,28 @@ class DocumentRules {
   }
 
   /**
+   * A table's compound cells (ADR-0156) name each of its columns exactly
+   * once; the schema bounds how many a cell draws, and the words around a
+   * value are held to their UTF-8 bound here.
+   */
+  groups(groups: readonly DocumentTableColumnGroup[], columns: readonly DocumentTableColumn[]): void {
+    const ids = new Set(columns.map((column) => column.id));
+    const named = new Set<string>();
+    for (const group of groups) {
+      bytes(group.label, DOCUMENT_BOUNDS.labelBytes, "group label");
+      for (const part of group.parts) {
+        for (const words of [part.before, part.after]) {
+          if (words !== undefined) bytes(words, DOCUMENT_BOUNDS.groupWordBytes, "group words");
+        }
+        if (!ids.has(part.column)) fail(`table group names the unknown column ${part.column}`);
+        if (named.has(part.column)) fail(`table groups name the column ${part.column} twice`);
+        named.add(part.column);
+      }
+    }
+    if (named.size !== ids.size) fail("table groups leave a column out");
+  }
+
+  /**
    * A tree-table's rows, as `tree_table_rows` checks them: unique
    * identifiers, each under a parent listed before it at the parent's depth
    * plus one (a root at depth 1), one value per column of the column's kind,
@@ -342,6 +367,7 @@ class DocumentRules {
         return;
       case "table": {
         this.columns(block.columns, "table columns");
+        if (block.groups !== undefined) this.groups(block.groups, block.columns);
         block.rows.forEach((row, index) => {
           if (row.length !== block.columns.length) fail(`table row ${index} does not match its columns`);
           row.forEach((cell, column) => {

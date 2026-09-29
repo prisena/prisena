@@ -58,8 +58,8 @@ use prisena_model::document::{
     ListJoint, MAX_BREADCRUMBS, MAX_BYTE_SAMPLE_HEX, MAX_EXACT_INTEGER, MAX_LABEL_BYTES,
     MAX_LIST_ITEMS, MAX_REQUEST_BYTES, MAX_SORT_KEYS, MAX_TABLE_ROWS, MAX_TEXT_BYTES,
     MAX_TREE_DEPTH, NullPlacement, OperationRef, OutlineNode, Page, PageDescriptor, SortDirection,
-    SortKey, StatusTone, TableColumn, TreeTableExpansion, TreeTableRow, TypeLayer, Value,
-    ValueKind,
+    SortKey, StatusTone, TableColumn, TableColumnGroup, TableGroupPart, TreeTableExpansion,
+    TreeTableRow, TypeLayer, Value, ValueKind,
 };
 use prisena_model::quick_look::{QuickLookSeedV1, QuickLookSubject};
 use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
@@ -316,6 +316,23 @@ fn toned(id: &str, label: &str, kind: ValueKind, tone: ColumnTone) -> TableColum
         tone: Some(tone),
         ..column(id, label, kind)
     }
+}
+
+/// A compound cell (ADR-0156): related columns under one head, the first on
+/// its first line and the rest on its second.
+fn compound<const N: usize>(label: &str, parts: [TableGroupPart; N]) -> TableColumnGroup {
+    TableColumnGroup::new(label, parts)
+}
+
+fn part(column: &str) -> TableGroupPart {
+    TableGroupPart::of(column)
+}
+
+/// A stored size read against what it decodes to: "12 KiB of 34 KiB · 2.8×".
+fn stored_group<const N: usize>(extra: [TableGroupPart; N]) -> TableColumnGroup {
+    let mut parts = vec![part("compressed"), part("uncompressed").before("of")];
+    parts.extend(extra);
+    TableColumnGroup::new("Stored", parts)
 }
 
 fn operation(function_id: &str, request: serde_json::Value) -> OperationRef {
@@ -1834,6 +1851,24 @@ fn storage_table(field_path: &str, leaf: usize, window: &LeafChunkWindow) -> Blo
         window.total,
     );
     Block::Table {
+        groups: Some(vec![
+            compound("Row Group", [part("rowGroup"), part("chunk")]),
+            stored_group([part("ratio")]),
+            compound("Values", [part("values"), part("nulls").before("nulls")]),
+            compound("Encoding", [part("codec"), part("encodings")]),
+            compound(
+                "Range",
+                [part("min").before("min"), part("max").before("max")],
+            ),
+            compound(
+                "Indexes",
+                [
+                    part("columnIndex").before("column"),
+                    part("offsetIndex").before("offset"),
+                    part("bloomFilter").before("bloom"),
+                ],
+            ),
+        ]),
         title: Some("Storage across Row Groups".into()),
         columns: vec![
             toned(
@@ -2145,6 +2180,16 @@ pub(crate) fn row_groups_page(overview: &ParquetOverview, page: &RowGroupPage) -
             // The file's totals are this listing's denominators.
             file_metrics(overview, false),
             Block::Table {
+                groups: Some(vec![
+                    compound("Row Group", [part("ordinal"), part("rows").after("rows")]),
+                    stored_group([part("ratio")]),
+                    compound("File offset", [part("offset")]),
+                    compound(
+                        "Indexes",
+                        [part("index").before("page"), part("bloom").before("bloom")],
+                    ),
+                    compound("Sorting", [part("sorting")]),
+                ]),
                 title: Some("Row Groups".into()),
                 columns: vec![
                     toned(
@@ -2323,6 +2368,26 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
     })];
     blocks.extend(row_group_facts(group));
     blocks.push(Block::Table {
+        groups: Some(vec![
+            compound(
+                "Column",
+                [
+                    part("path"),
+                    part("ordinal").before("#"),
+                    part("values").after("values"),
+                    part("type"),
+                ],
+            ),
+            stored_group([part("ratio"), part("codec")]),
+            compound(
+                "Range",
+                [part("min").before("min"), part("max").before("max")],
+            ),
+            compound(
+                "Index",
+                [part("index"), part("dataOffset").before("data at")],
+            ),
+        ]),
         title: Some("Column Chunks".into()),
         columns: vec![
             toned(
@@ -2538,6 +2603,24 @@ pub(crate) fn column_chunk_page(chunk: &ColumnChunk, pages: &ParquetPagePage) ->
     // What reading this chunk's Page headers could not settle.
     blocks.extend(scoped_warnings(&pages.warnings, Some("Page metadata read")));
     blocks.push(Block::Table {
+        groups: Some(vec![
+            compound("Page", [part("ordinal"), part("kind")]),
+            compound(
+                "Encoding",
+                [part("encoding"), part("dataOrdinal").before("data page")],
+            ),
+            compound("Rows", [part("rows"), part("values").after("values")]),
+            TableColumnGroup::new(
+                "Stored",
+                [
+                    part("compressed"),
+                    part("uncompressed").before("of"),
+                    part("header").before("header"),
+                ],
+            ),
+            compound("File offset", [part("offset")]),
+            compound("Preview", [part("preview")]),
+        ]),
         title: Some("Physical Pages".into()),
         columns: vec![
             toned(
@@ -3072,6 +3155,11 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
         })
         .collect::<Vec<_>>();
     blocks.push(Block::Table {
+        groups: Some(vec![
+            compound("Section", [part("section"), part("encoding")]),
+            compound("Bytes", [part("length"), part("offset").before("at")]),
+            compound("Encoded source prefix", [part("prefix")]),
+        ]),
         title: Some("Codec-decoded Page payload layout".into()),
         columns: vec![
             toned(
@@ -3210,6 +3298,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                 provenance: None,
             });
             blocks.push(Block::Table {
+                groups: None,
                 title: Some("Decoded physical entries".into()),
                 columns,
                 offset: None,
@@ -4906,6 +4995,72 @@ mod tests {
 
     /// Every level states what it stores, what that decodes to and the ratio
     /// between them (as the Parquet pages did before the Inspection Document).
+    #[test]
+    fn every_listing_draws_related_columns_as_compound_cells() {
+        /// Each compound cell's head and the columns it draws, first line first.
+        fn cells(block: &Block) -> Vec<(String, Vec<String>)> {
+            let Block::Table {
+                groups: Some(groups),
+                ..
+            } = block
+            else {
+                panic!("a listing declares its compound cells");
+            };
+            groups
+                .iter()
+                .map(|group| {
+                    let columns = group.parts.iter().map(|part| part.column.clone()).collect();
+                    (group.label.clone(), columns)
+                })
+                .collect()
+        }
+        fn heads(block: &Block) -> Vec<String> {
+            cells(block).into_iter().map(|(head, _)| head).collect()
+        }
+        let (subject, overview) = demo();
+        let groups = get_row_groups(&subject, 0, 100).unwrap();
+        let listing = whole(row_groups_page(&overview, &groups));
+        assert_eq!(
+            heads(&listing.blocks[1]),
+            ["Row Group", "Stored", "File offset", "Indexes", "Sorting"]
+        );
+        // A stored size reads against what it decodes to, then its ratio.
+        assert_eq!(
+            cells(&listing.blocks[1])[1].1,
+            ["compressed", "uncompressed", "ratio"]
+        );
+
+        let chunks = get_column_chunks(&subject, 0, 0, 100).unwrap();
+        let group = whole(row_group_page(&groups.items[0], &chunks));
+        let table = group
+            .blocks
+            .iter()
+            .find(|block| block.icon() == Some(icon::COLUMN_CHUNK))
+            .unwrap();
+        assert_eq!(heads(table), ["Column", "Stored", "Range", "Index"]);
+        // The path leads, so a long logical type yields before the column's name.
+        assert_eq!(cells(table)[0].1, ["path", "ordinal", "values", "type"]);
+
+        let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
+        let column_chunk = whole(column_chunk_page(&chunks.items[0], &pages));
+        let physical = column_chunk
+            .blocks
+            .iter()
+            .find(|block| block.icon() == Some(icon::PAGE))
+            .unwrap();
+        assert_eq!(
+            heads(physical),
+            [
+                "Page",
+                "Encoding",
+                "Rows",
+                "Stored",
+                "File offset",
+                "Preview"
+            ]
+        );
+    }
+
     #[test]
     fn every_level_states_compressed_and_uncompressed_sizes_and_their_ratio() {
         fn column_ids(block: &Block) -> Vec<&str> {
