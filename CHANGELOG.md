@@ -633,6 +633,22 @@ interfaces are still experimental.
 
 ### Fixed
 
+- A generation canceled after some of its outputs ends Canceled instead of
+  staying Canceling until the application quits (#532).
+  - **Cause.** The Worker and the Host ended the Job. But the WebView read the
+    terminal `canceled` event as a bare state, so the canceled snapshot
+    counted no outputs or rows. The Window refused it as a regression of the
+    progress it held, and the monitor, which stops at the first terminal
+    phase it reads, never read again. A generation that failed part way
+    through stuck the same way.
+  - **Fix.** A failed or canceled Job's terminal reading now keeps its last
+    progress, as a completed Job's already did, so a canceled batch still
+    states what it had written (`7 of 8`, nothing published). The Window
+    also never refuses its batch's own terminal snapshot.
+  - **Coverage chip.** The canceled page's reason-only coverage,
+    `not applicable · No output batch was published.`, now wraps inside its
+    spec line's label column instead of running into the line's facts.
+
 - Three File view defects that native acceptance found at `357c58b5`
   ([report](docs/research/file-view-redesign-native-acceptance-20260929.md)):
   - Pointing at a Row Group's region of the file's layout now rings that Row

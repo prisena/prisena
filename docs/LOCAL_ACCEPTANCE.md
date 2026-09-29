@@ -89,8 +89,9 @@ records native Open, browsing, the File Tool, page reads, compound rows, the
 file's layout, Preview, Introspect, Query and Generate, including a
 cancellation and a Window closed during generation, against `357c58b5`.
 Three presentation defects it found were fixed and re-checked at
-`07665364`. One pre-existing defect stays open: a canceled generation stays
-`Canceling`.
+`07665364`. A pre-existing defect it found, a canceled generation that
+stayed `Canceling` (#532), was fixed and re-checked natively later that day
+at `70e2dfc8`.
 
 The dated reports under `docs/research/` (for example
 [the SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)

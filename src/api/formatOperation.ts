@@ -682,16 +682,20 @@ async function followFormatJob(
         finish(reading);
         return;
       }
+      // A Job that stops part way still did that part: the last progress
+      // reading stays with its terminal state, as it does for `completed`.
+      // A reading that dropped it to nothing made a generation canceled at
+      // 7 of 8 outputs read as a regression the Window refused (#532).
       case "failed": {
         requireJob(event.jobId);
-        const reading: FormatJobReading = Object.freeze({ state: "failed", failureCode: event.code });
+        const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "failed", failureCode: event.code });
         record(reading);
         finish(reading, new FormatJobFailure(follow.jobId ?? "", "failed", event.code, event.subject ?? null));
         return;
       }
       case "canceled": {
         requireJob(event.jobId);
-        const reading: FormatJobReading = Object.freeze({ state: "canceled" });
+        const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "canceled" });
         record(reading);
         finish(reading, new FormatJobFailure(follow.jobId ?? "", "canceled", null));
       }

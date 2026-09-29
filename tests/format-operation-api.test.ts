@@ -174,6 +174,40 @@ describe("Worker Job protocol primitives", () => {
     expect((canceled as FormatJobFailure).state).toBe("canceled");
   });
 
+  test("a Job that stops part way keeps its last progress with its terminal state (#532)", async () => {
+    const terminals = [
+      { kind: "failed", jobId: "job-1", code: "writeFailed", subject: "output" },
+      { kind: "canceled", jobId: "job-1" },
+    ];
+    const progress = {
+      state: "running", phase: "generating", currentTable: "lineitem", currentFormat: "parquet",
+      acknowledgedRows: 98_304, completedOutputs: 7, totalOutputs: 8,
+    };
+    const { transport } = scripted({
+      dispatch_format_operation: (args) => {
+        pushLater(args, [
+          { kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+          { kind: "progress", jobId: "job-1", ...progress },
+          terminals.shift()!,
+        ]);
+        return { submissionSequence: 1, disposition: "accepted", jobId: "job-1" };
+      },
+    });
+    const run = async () => {
+      const readings: FormatJobReading[] = [];
+      await runFormatJob(
+        (channel) => dispatchFormatOperation("parquet.open.v1", { kind: "opening", openRequestId: "open-1" }, {}, channel, transport),
+        { channel: testChannel().factory, onReading: (reading) => readings.push(reading) },
+      ).catch(() => undefined);
+      return readings.at(-1);
+    };
+    // What the batch had written stays readable once it ended: seven of eight
+    // outputs, not the nothing a bare terminal state would state.
+    const { state: _running, ...made } = progress;
+    expect(await run()).toEqual({ ...made, state: "failed", failureCode: "writeFailed" });
+    expect(await run()).toEqual({ ...made, state: "canceled" });
+  });
+
   test("an uncertain dispatch waits for the Host to name its Job, or ends without one", async () => {
     const replies = [
       [{ kind: "submitted", jobId: "job-9", submissionSequence: 9 }, { kind: "completed", jobId: "job-9" }],

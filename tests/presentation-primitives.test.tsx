@@ -219,6 +219,17 @@ describe("the identity bar's actions", () => {
     expect(rule(".account-subject")).toContain("min-width: min(100%, 11rem);");
   });
 
+  test("wraps a long coverage inside a spec line's label column", () => {
+    // A canceled batch's `not applicable · No output batch was published.`
+    // ran past the line's 236px label column into its facts: native
+    // acceptance first saw it once #532 let the canceled page draw.
+    const rule = stylesheet.match(
+      /\.account-card:is\(\.is-body-facts, \.is-body-fields\) \.account-card__disclose > \.account-chip--coverage \{([^}]*)\}/,
+    )?.[1] ?? "";
+    expect(rule).toContain("white-space: normal;");
+    expect(rule).toContain("max-width: 100%;");
+  });
+
   test("a waiting chip states the wait as a sentence, never a control", () => {
     const chip = shell(<CoverageChip coverage={{ kind: "onDemand", reason: "admitted by Page Introspect" }} />);
     expect(chip).toContain("admitted by Page Introspect");

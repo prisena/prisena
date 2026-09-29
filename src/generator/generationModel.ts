@@ -77,8 +77,14 @@ export function acceptGenerationSnapshot(previous: GenerationSnapshot | null, ne
     || previous.tables.join() !== next.tables.join() || previous.formats.join() !== next.formats.join()
     || !sameGenerationFormatOptions(previous.formatOptions, next.formatOptions)) return false;
   const phaseOrder = { preparing: 0, generating: 1, finalizing: 2, canceling: 3, completed: 4, canceled: 4, failed: 4 };
-  if (phaseOrder[next.phase] < phaseOrder[previous.phase] || next.completedOutputs < previous.completedOutputs) return false;
-  return !generationIsActive(next.phase) || previous.currentTable !== next.currentTable || previous.currentFormat !== next.currentFormat
+  if (phaseOrder[next.phase] < phaseOrder[previous.phase]) return false;
+  // The batch's own end is never refused: the monitor stops at the first
+  // terminal phase it reads, so a terminal snapshot dropped here would leave
+  // the Window in its last active phase for good (#532). Only an active
+  // snapshot can be a stale read that regresses retained progress.
+  if (!generationIsActive(next.phase)) return true;
+  if (next.completedOutputs < previous.completedOutputs) return false;
+  return previous.currentTable !== next.currentTable || previous.currentFormat !== next.currentFormat
     || next.rowsWritten >= previous.rowsWritten;
 }
 
