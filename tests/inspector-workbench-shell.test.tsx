@@ -796,6 +796,20 @@ describe("Inspector Workbench shell", () => {
     expect(pageMarkup).toContain('aria-label="Open Page #1 detail"');
   });
 
+  test("offers the Workbench's Query and File details from a page's subject bar", () => {
+    const reads = (markup: string) => {
+      const editor = editorOf(markup);
+      const group = elementWith(editor, "class", "document-page-actions");
+      return [...group.matchAll(/class="document-page-action__label">([^<]+)</g)].map((match) => match[1]);
+    };
+    // The route hands the page its Query, as the navigation offers it, and
+    // File details, which asks the Dock to show the File Tool (ADR-0156).
+    expect(reads(renderOne(session("session-reads", page())))).toEqual(["Preview data", "Query", "File details"]);
+    // A producer that cannot serve Query leaves only the File Tool's way in.
+    const formats = createReducedFormatFrontendsForTest({ declared: REDUCED_OPEN_ONLY });
+    expect(reads(renderOne(session("session-reads-reduced", page()), { formats }))).toEqual(["Preview data", "File details"]);
+  });
+
   test("keeps a custom block's own renderer on the landing page", () => {
     const markup = renderOne(session("session-quick-look", page()));
     const editor = editorOf(markup);

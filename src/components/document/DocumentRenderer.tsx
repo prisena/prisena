@@ -39,6 +39,7 @@ import { DocumentBytes, DocumentFlow } from "./DocumentBytes";
 import { DocumentRowsGrid, DocumentRowsNotes } from "./DocumentRowsGrid";
 import { DocumentTreeTableCard, treeTableRowsIdentity } from "./DocumentTreeTable";
 import { DocumentIconGlyph } from "./documentMarks";
+import { useDocumentWorkbenchReads } from "./documentWorkbenchReads";
 import { boundIcon, cardVisual, metricFallback, metricVisual, type DocumentVisual } from "./documentIcons";
 import {
   DocumentLinkWaitScope,
@@ -224,8 +225,9 @@ export function DocumentRenderer({
   const boundaries: ReactNode[] = [];
   const pageTitle = (pageId: string) => overview.document.pages.find((candidate) => candidate.id === pageId)?.title;
   const linkWait = useMemo(() => linkWaits(actions, view), [actions, view]);
-  // The reads the page offers from its identity bar, as data actions.
+  // The reads the page offers from its identity bar, and the Workbench's.
   const pageActions = page?.actions ?? [];
+  const workbench = useDocumentWorkbenchReads();
   if (page === null) {
     accounts.push(
       <UnprojectedPageCard key="unprojected" resolved={resolved} readCost={readCost} actions={actions}
@@ -290,15 +292,32 @@ export function DocumentRenderer({
       );
     });
   }
+  // The page's reads, in the order a reader reaches for them (ADR-0156): its
+  // own data reads, then the Workbench's Query and File details, then the
+  // pages it opens. The group lays them down and then across, in at most two
+  // rows, so the order in the DOM is the order on screen.
+  const pageRead = (action: DocumentValue, index: number): ReactNode[] => action.kind !== "link" ? [] : [
+    <DocumentPageAction key={`${index}:${action.label}`} label={action.label} target={action.target}
+      icon={action.icon} openLink={actions.openLink} refused={linkRefused(actions, action.target)} />,
+  ];
+  const reads = [
+    ...pageActions.flatMap((action, index) => action.kind === "link" && action.target.kind === "rows" ? pageRead(action, index) : []),
+    ...(workbench?.openQuery ? [
+      <WorkbenchPageRead key="query" tone="data" icon="query" label={t("document.readQuery")}
+        description={t("document.readQueryDescription")} onActivate={workbench.openQuery} />,
+    ] : []),
+    ...(workbench?.showFileDetails ? [
+      <WorkbenchPageRead key="file-details" tone="file" icon="dataFile" label={t("document.readFileDetails")}
+        description={t("document.readFileDetailsDescription")} onActivate={workbench.showFileDetails} />,
+    ] : []),
+    ...pageActions.flatMap((action, index) => action.kind === "link" && action.target.kind !== "rows" ? pageRead(action, index) : []),
+  ];
   return (
     <DocumentLinkWaitScope value={linkWait}>
       <AccountGridPage className="document-page" identity={identity} claims={claims}
-        actions={pageActions.length === 0 ? undefined : (
+        actions={reads.length === 0 ? undefined : (
           <span className="document-page-actions" role="group" aria-label={t("document.pageActions")}>
-            {pageActions.map((action, index) => action.kind === "link" && (
-              <DocumentPageAction key={`${index}:${action.label}`} label={action.label} target={action.target}
-                icon={action.icon} openLink={actions.openLink} refused={linkRefused(actions, action.target)} />
-            ))}
+            {reads}
           </span>
         )}
         boundary={boundaries.length === 0 ? undefined : <>{boundaries}</>}>
@@ -317,6 +336,27 @@ type ScopedWarningsBlock = Extract<DocumentBlock, { type: "warnings" }> & { read
  */
 export function documentBlockIsBoundary(block: DocumentBlock): block is ScopedWarningsBlock {
   return block.type === "warnings" && block.scope !== undefined && documentBlockTool(block) === "none";
+}
+
+/**
+ * One of the Workbench's reads beside a page's own (ADR-0156): drawn as the
+ * page's reads are — a link in the tone of what it reads, behind its edge —
+ * and named by the verb it shows, with where it leads as its description.
+ */
+function WorkbenchPageRead({ tone, icon, label, description, onActivate }: {
+  tone: "data" | "file";
+  icon: WorkbenchIconName;
+  label: string;
+  description: string;
+  onActivate: () => void;
+}) {
+  return (
+    <button type="button" className={`document-page-action is-${tone}`} title={description}
+      aria-description={description} onClick={onActivate}>
+      <WorkbenchIcon name={icon} />
+      <span className="document-page-action__label">{label}</span>
+    </button>
+  );
 }
 
 /**

@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   type ReactNode,
 } from "react";
@@ -27,6 +28,7 @@ import {
   overviewFileRoute
 } from "../../workbench/inspectionRoute";
 import { DocumentFileView } from "../document/DocumentFileView";
+import { DocumentWorkbenchReadsScope, type DocumentWorkbenchReads } from "../document/documentWorkbenchReads";
 import { DeferredPlanPane } from "../plan/DeferredPlanPane";
 import { QueryLoadingPage } from "../query/QueryLoadingPage";
 import { QueryLoadingStatus } from "../query/QueryLoadingStatus";
@@ -43,6 +45,7 @@ import {
   useOpenReadersBusy,
   useWorkbenchActions,
   useWorkbenchPane,
+  useWorkbenchToolReveal,
   type WorkbenchScrollMemory,
 } from "./WorkbenchProjectionContext";
 import { formatCallabilityMessageKey } from "./workerAvailabilityCopy";
@@ -112,6 +115,16 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
   const key = `${session.tab.tabId}:${inspectionRouteKey(session.route)}:page`;
   const heightMode = routeHeightMode(session.route);
   const pendingQuery = session.tab.kind === "file" ? session.tab.queryProgress : undefined;
+  // The Workbench's reads beside a document page's own (ADR-0156): Query
+  // where this Tab can query its file now — as the navigation offers it —
+  // and File details, which asks the Dock to show the File Tool.
+  const revealTool = useWorkbenchToolReveal();
+  const queryOffered = BUILD_QUERY && !lost && session.tab.kind === "file"
+    && formatActionIsRequestable(formatCapabilities.projectQuery(session.tab.targetKind));
+  const workbenchReads = useMemo((): DocumentWorkbenchReads => ({
+    openQuery: queryOffered ? () => onNavigate({ root: "query" }) : null,
+    showFileDetails: revealTool !== null && session.tab.kind === "file" ? () => revealTool("file") : null,
+  }), [onNavigate, queryOffered, revealTool, session.tab.kind]);
   return (
     <>
     <ScrollablePage memory={scrollMemory} memoryKey={key} heightMode={heightMode} hidden={Boolean(pendingQuery)}>
@@ -120,18 +133,20 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
         className={lostFileEvidence ? "session-lost__evidence" : undefined}
         aria-disabled={lostFileEvidence || undefined}
       >
-        <SessionRouteView
-          session={session}
-          formatCapabilities={formatCapabilities}
-          // A conflicting Open or lost producer blocks this Session's Query.
-          // A Query in another Session does not occupy this plugin's UI lane.
-          queryBlockedReason={lost
-            ? t("workerAvailability.lostBody")
-            : openReadersBusy
-            ? t("query.blockedByOpen")
-            : null}
-          onNavigate={onNavigate}
-        />
+        <DocumentWorkbenchReadsScope reads={workbenchReads}>
+          <SessionRouteView
+            session={session}
+            formatCapabilities={formatCapabilities}
+            // A conflicting Open or lost producer blocks this Session's Query.
+            // A Query in another Session does not occupy this plugin's UI lane.
+            queryBlockedReason={lost
+              ? t("workerAvailability.lostBody")
+              : openReadersBusy
+              ? t("query.blockedByOpen")
+              : null}
+            onNavigate={onNavigate}
+          />
+        </DocumentWorkbenchReadsScope>
       </div>
     </ScrollablePage>
     {BUILD_QUERY && session.tab.kind === "file" && pendingQuery && (

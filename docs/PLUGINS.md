@@ -465,7 +465,14 @@ Runs, Documents and Arrow tables, never a format's pages:
   `warnings` block is the page's boundary account at its foot; a page's
   `kind` is its subject bar's eyebrow (else the descriptor's), left out when
   it only repeats the title, its `tags` sit on the title's line, and its
-  `actions` are links on the bar. The landing page's bar names the file
+  `actions` are links on the bar. After the page's own data reads the bar
+  offers the Workbench's reads, which no document states: **Query**, where
+  the build includes Query and the producer's Query Function is requestable
+  now (it opens the Tab's Query page), and **File details**, which shows the
+  File Tool wherever the reader docked it through the Tool Dock's
+  `view.reveal`. The pages the page opens (a physical Page's Introspect)
+  come last, so a physical Page reads Preview data, Query, File details,
+  Introspect. The landing page's bar names the file
   itself, under the page's `kind` (`Parquet file`), with its remote-access
   tags; its path and Revision are the File Tool's. A read the producer
   cannot serve now is drawn disabled with the reason rather than offered, as
