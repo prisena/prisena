@@ -1,4 +1,4 @@
-import { Children, createContext, isValidElement, useContext, type ReactNode } from "react";
+import { Children, isValidElement, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { WorkbenchIcon } from "./WorkbenchIcon";
 import { OverviewMetricStrip } from "./OverviewMetrics";
@@ -12,36 +12,6 @@ import {
   type AccountClaim,
 } from "./accountEvidence";
 import type { EvidenceRow } from "./structureEvidence";
-
-/**
- * Where the identity bar's Revision hash leads (ADR-0109).
- *
- * A context because the page renderers sit between the route that owns
- * navigation and the `TargetHeader` that prints the hash, and none of them has
- * any business carrying a destination through. Absence is meaningful — outside
- * a host that provides this scope the hash stays a plain span, which is what
- * keeps the header renderable in a test and in any surface with nowhere to
- * navigate to.
- */
-const RevisionLinkContext = createContext<(() => void) | null>(null);
-
-export function RevisionLinkScope({
-  onOpen,
-  children,
-}: {
-  onOpen(): void;
-  children: ReactNode;
-}) {
-  return (
-    <RevisionLinkContext.Provider value={onOpen}>
-      {children}
-    </RevisionLinkContext.Provider>
-  );
-}
-
-export function useRevisionLink(): (() => void) | null {
-  return useContext(RevisionLinkContext);
-}
 
 /**
  * The one middle-page shell (ADR-0075, drawn as a spec sheet by ADR-0156).
@@ -65,7 +35,7 @@ export function AccountGridPage({
   className = "",
   children,
 }: {
-  /** The identity band, normally a `TargetHeader`. */
+  /** The identity band, normally an `AccountSubjectBar`. */
   identity?: ReactNode;
   claims?: readonly AccountClaim[];
   /**
@@ -178,14 +148,13 @@ function depthOf(account: ReactNode): number {
 }
 
 /**
- * The identity band for a page whose subject is not the target itself — a row
- * group, a stream, a read contract.
+ * The identity band of a page: its subject's emblem, kind and name — the
+ * file on its landing page, a Row Group, a stream, a read contract below it.
  *
- * `TargetHeader` answers "which file, which revision" and stays the band for
- * routes whose subject *is* the target. A child route's subject has its own
- * name and address, and its ancestry is already carried by the Structural
- * Breadcrumb, so restating the file here would spend the band on the one thing
- * the reader can already see.
+ * Its ancestry is carried by the Structural Breadcrumb, and a file's address
+ * (its path and the Revision it is bound to) by the File Tool (ADR-0156), so
+ * the band spends itself on the subject rather than on what the reader can
+ * already see.
  */
 export function AccountSubjectBar({
   icon,

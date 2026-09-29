@@ -86,7 +86,7 @@ import {
 import { StatusBar } from "./StatusBar";
 import { CommandCenter } from "./CommandCenter";
 import { SharedTabOutline } from "./SharedTabOutline";
-import { ActiveEvidenceView } from "./ActiveEvidenceView";
+import { FileToolView } from "./FileToolView";
 import { PreviewToolView } from "./PreviewToolView";
 import { PhysicalEntriesToolView } from "./PhysicalEntriesToolView";
 import { RunResultToolView } from "./RunResultToolView";
@@ -557,7 +557,7 @@ function InspectorWorkbenchLayout({
             if (view === "activeTabOutline") {
               return <SharedTabOutline showHeader={false} expanded />;
             }
-            if (view === "evidence") return <ActiveEvidenceView />;
+            if (view === "file") return <FileToolView />;
             if (view === "preview") return <PreviewToolView />;
             if (view === "physicalEntries") return <PhysicalEntriesToolView />;
             if (view === "runResult") return <RunResultToolView />;

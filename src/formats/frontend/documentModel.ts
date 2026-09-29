@@ -319,7 +319,13 @@ class DocumentRules {
     if ("title" in block && block.title !== undefined) bytes(block.title, DOCUMENT_BOUNDS.labelBytes, "block title");
     this.glyph(block.icon, undefined, "block");
     const tool = documentBlockTool(block);
-    const admitted = block.type === "rows" ? tool === "preview" || tool === "none" : tool !== "preview";
+    // A rows block is read into the Preview Tool or on its page; the File
+    // Tool states facts, badges and caveats; nothing else names either.
+    const admitted = block.type === "rows"
+      ? tool === "preview" || tool === "none"
+      : tool === "file"
+        ? block.type === "keyValues" || block.type === "badges" || block.type === "warnings"
+        : tool !== "preview";
     if (!admitted) fail(`${block.type} block may not name the ${tool} Tool`);
     switch (block.type) {
       case "keyValues":
@@ -456,9 +462,19 @@ export function checkDocumentPageDescriptor(page: DocumentPageDescriptor): void 
 /** The Tool that presents a block: its own, else its kind's default. */
 export function documentBlockTool(block: DocumentBlock): DocumentBlockTool {
   if (block.tool !== undefined) return block.tool;
-  if (block.type === "keyValues") return "evidence";
   if (block.type === "rows") return "preview";
   return "none";
+}
+
+/**
+ * A page other than the landing page names no `file` block: the File Tool
+ * states the target's own facts, and only the landing page states those
+ * (ADR-0156).
+ */
+function offTheLandingPage(page: DocumentPage): void {
+  if (page.blocks.some((block) => documentBlockTool(block) === "file")) {
+    fail(`page ${page.id} is not the landing page but names the File Tool`);
+  }
 }
 
 /** Hold one whole document to the rules beyond its schema. */
@@ -471,6 +487,7 @@ function checkDocument(document: InspectionDocument): void {
   }
   const rules = new DocumentRules(pageIds);
   for (const page of document.pages) rules.page(page);
+  for (const page of document.pages.slice(1)) offTheLandingPage(page);
   rules.outline(document.outline, pageIds);
 }
 
@@ -492,6 +509,8 @@ export function decodeDocumentPage(
   const page = result.page;
   new DocumentRules(document === null ? null : listedPageIds(document)).page(page);
   if (page.load !== undefined) fail(`projected page ${page.id} is still deferred`);
+  // The Open delivers the landing page, so a projection is never it.
+  offTheLandingPage(page);
   if (page.id !== expectedPageId) fail(`projected page ${page.id} is not the requested ${expectedPageId}`);
   return freezeWire(page);
 }

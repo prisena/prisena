@@ -3,7 +3,7 @@ import { AccountCard } from "../primitives/AccountCard";
 import { AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPage";
 import { AccountFacts } from "../primitives/StructureLedger";
 import { targetKindIcon } from "../primitives/targetKindIcon";
-import { TARGET_IDENTITY_TONE } from "../workbench/ActiveEvidenceView";
+import { TARGET_IDENTITY_TONE } from "../workbench/FileToolView";
 import { workbenchTabTitle } from "../workbench/workbenchTabPresentation";
 import {
   revisionAccountRows,

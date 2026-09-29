@@ -41,19 +41,6 @@
 .tag--positive { color: var(--status-success-fg); background: var(--status-success-soft); border-color: var(--status-success-border); }
 .tag--accent { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
 .tag--warning { color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); }
-.source-heading { display: flex; align-items: center; gap: 13px; min-width: 0; }
-/* The emblem takes the target's own level tone rather than the accent, so
- * target kinds are distinguishable at the top of the route without reading the
- * path. A new format sets `--emblem-tone` and inherits the rest. */
-.file-emblem { --emblem-tone: var(--level-file); width: 42px; height: 48px; display: grid; place-items: center; color: var(--emblem-tone); background: color-mix(in srgb, var(--emblem-tone) 12%, transparent); border: 1px solid color-mix(in srgb, var(--emblem-tone) 34%, transparent); border-radius: var(--radius-inner); }
-.file-emblem svg { width: 25px; height: 25px; }
-.file-emblem .workbench-icon { width: 23px; height: 23px; font-size: 23px; }
-.source-heading__copy { flex: 1; min-width: 0; }
-.source-heading h1 { margin: 3px 0 4px; font-size: 17px; line-height: 1.1; }
-.source-address { min-width: 0; display: flex; align-items: baseline; gap: var(--space-2); }
-.source-path { flex: 0 1 auto; min-width: 0; color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.source-revision { flex: 0 0 auto; color: var(--text-muted); font: 11px var(--font-mono); white-space: nowrap; }
-.source-heading__status { align-self: flex-start; display: flex; align-items: flex-end; flex-direction: column; gap: 6px; color: var(--text-muted); font:  11px var(--font-mono); }
 .overview-panel { display: grid; gap: 18px; }
 /*
  * A metric strip is a row of figures (ADR-0156): each reading is its label

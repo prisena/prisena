@@ -267,7 +267,7 @@ process and does not imply payload copies proportional to window count.
 
 One successful Query publishes a complete immutable Run: common identity,
 provenance and coverage envelope plus the shared framed result, presented by
-the shared Run pages, Result Tool, Evidence and Outline for every plugin.
+the shared Run pages, Result Tool and Outline for every plugin.
 Failed or canceled attempts do not create successful Run Tabs or replace the
 Session's prior Latest successful Run. Default-plugin changes affect only new
 independent Open/Generate; existing Sessions, accepted Jobs, Reopen, Open Latest

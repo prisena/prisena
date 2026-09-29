@@ -202,8 +202,9 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('aria-labelledby="inspection-tab-opening-test"');
     expect(markup).not.toContain("Cancel Open");
     expect(editorOf(markup)).toContain('id="inspection-panel-session-existing-with-progress"');
-    // The page states the account as a spec line (ADR-0156).
-    expect(labelled(editorOf(markup), "Open account")).toContain('<dl class="account-facts is-line"');
+    // The landing page is drawn: its figures and its Structure overview.
+    expect(editorOf(markup)).toContain('class="account-page__claims"');
+    expect(editorOf(markup)).toContain('data-custom-kind="parquet.quick-look"');
     expect(markup).not.toContain('role="dialog"');
   });
 
@@ -218,7 +219,7 @@ describe("Inspector Workbench shell", () => {
     const markup = renderWorkbench([currentPane]);
 
     expect(markup).not.toContain("Opening folder…");
-    expect(editorOf(markup)).toContain('aria-label="Open account"');
+    expect(editorOf(markup)).toContain('data-custom-kind="parquet.quick-look"');
     for (const control of [
       openingTag(markup, "id", "workspace-open-folder-button"),
       openingTag(markup, "aria-label", `Close ${mockOverview.sourceName}`),
@@ -297,7 +298,7 @@ describe("Inspector Workbench shell", () => {
   test("keeps the ready Editor visible during an Outline-only listing", () => {
     const current = session("session-outline-loading", page());
     current.ui.busy = "outline";
-    expect(editorOf(renderOne(current))).toContain("Open account");
+    expect(editorOf(renderOne(current))).toContain('data-custom-kind="parquet.quick-look"');
   });
 
   test("renders the Shell rails around an active Session", () => {
@@ -315,25 +316,24 @@ describe("Inspector Workbench shell", () => {
     // With a route to name, the trigger's tooltip still carries the keybinding.
     expect(openingTag(markup, "aria-keyshortcuts", "Meta+P"))
       .toContain(`title="Search ${mockOverview.sourceName} (⌘P) — Overview"`);
-    // The landing page is the document's own: its metric strip above the
-    // grid, the Quick Look picture its custom block draws, then one account
-    // card per other block, each declaring its own coverage. Counted over the
-    // Editor rather than the Shell: the Evidence Tool docked below is an
-    // Account Grid page too (ADR-0108).
+    // The landing page is the file's own: a subject bar naming the file, its
+    // figures, and the Structure overview its custom block draws. The file's
+    // facts and the Open Attempt's caveats are the File Tool's (ADR-0156), and
+    // its rows are the subject bar's Preview data, so no other account and no
+    // boundary is drawn here.
     const editor = editorOf(markup);
     const blocks = mockOverview.document.pages[0]!.blocks;
-    const strips = blocks.filter((block) => block.type === "keyValues" && block.layout === "metrics");
-    expect(strips).toHaveLength(1);
-    // The Open Attempt's caveats are the page's boundary account, not a card.
-    const boundaries = blocks.filter((block) => block.type === "warnings" && block.scope !== undefined);
-    expect(boundaries).toHaveLength(1);
-    expect(editor).toContain('<footer class="account-boundary"');
-    expect(editor.match(/<article [^>]*aria-label="/g)).toHaveLength(blocks.length - strips.length - boundaries.length);
-    expect(editor.match(/account-chip--coverage/g)).toHaveLength(blocks.length - strips.length - boundaries.length);
+    expect(blocks.filter((block) => block.tool === "file").map((block) => block.type))
+      .toEqual(["keyValues", "keyValues", "keyValues", "keyValues", "keyValues", "warnings"]);
+    expect(editor).toContain(`<h1 title="${mockOverview.sourceName}">${mockOverview.sourceName}</h1>`);
+    expect(editor).toContain('<span class="eyebrow">Parquet file</span>');
+    expect(editor).not.toContain('<footer class="account-boundary"');
+    expect(editor.match(/<article [^>]*aria-label="/g)).toEqual(['<article class="account-card is-data is-body-none is-wide" aria-label="']);
     expect(editor).toContain('class="account-page__claims"');
     expect(editor.match(/class="kpi overview-metric/g)).toHaveLength(4);
     expect(editor).toContain('aria-label="Structure overview"');
-    expect(editor).toContain('aria-label="Logical rows of the file"');
+    expect(editor).not.toContain('aria-label="Logical rows of the file"');
+    expect(editor).not.toContain('aria-label="Open account"');
   });
 
   test("renders bounded Workspace discovery separately from open Tabs", () => {
@@ -546,61 +546,52 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Run result rows"');
   });
 
-  test("keeps Run navigation out of a File Tab while the separate Evidence Tool may restate its Latest Run", () => {
+  test("keeps Run navigation out of a File Tab, whose File Tool states the file on every route", () => {
     const markup = renderOne(session("session-with-prior-run", { root: "query" }, mockQueryRun));
     const outline = outlineOf(markup);
-    const evidence = toolOf(markup, "evidence");
+    const file = toolOf(markup, "file");
 
     expect(outline).not.toContain("Latest Run");
     expect(outline).not.toContain(">Run</span>");
     expect(outline).not.toContain("Summary");
     expect(outline).not.toContain("Plans");
     expect(toolOf(markup, "preview")).toContain("No preview open");
-    expect(markup).toContain('data-workbench-dock-tab-view="evidence"');
+    expect(markup).toContain('data-workbench-dock-tab-view="file"');
     expect(markup).toContain('data-workbench-dock-tab-view="preview"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
-    expect(markup).toContain(mockQueryRun.runId);
 
-    // The Tool speaks the middle page's grammar in the Panel's own form
-    // (ADR-0108): one identity line about the Tab, then three ledger groups
-    // that each declare their coverage and their origin the way a card does.
-    expect(evidence).toContain("File Tab");
-    expect(evidence.match(/<section [^>]*aria-label="/g) ?? []).toHaveLength(3);
-    for (const group of ["Source", "Session", "Latest successful Run"]) {
-      expect(evidence).toContain(`aria-label="${group}"`);
-    }
-    expect(evidence.match(/account-chip--provenance/g) ?? []).toHaveLength(3);
-    expect(evidence).toContain(mockQueryRun.runId);
-    expect(evidence).toContain("Output rows");
-    // The notice is a footnote line now — no dashed boundary block, and no
-    // table footer either.
-    expect(evidence).toContain(
-      ">This Tool View restates existing typed Session and Run facts. It owns no evidence, history, native I/O, or shell process.</p>",
-    );
-    // A Panel is not a page: no account card frames it, and the File Tab's
+    // The File Tool states the landing page's `file` blocks on the Query
+    // route too (ADR-0156), in the Panel form (ADR-0108): one identity line
+    // about the file, then one ledger group per block, each declaring its
+    // coverage and its origin the way an account does.
+    const groups = ["Source", "Format", "Storage", "Encoding and indexes", "Open account", "Open Attempt caveats"];
+    expect(file.match(/<section [^>]*aria-label="([^"]+)"/g)?.map((section) => section.replace(/^.*aria-label="|"$/g, "")))
+      .toEqual(groups);
+    expect(file.match(/account-chip--provenance/g) ?? []).toHaveLength(groups.length);
+    expect(labelled(file, "Open Attempt caveats")).toContain("Caveat 1");
+    // Its values keep the page's grammar: a codec is a tag after its
+    // Compression Codec mark, its label whole.
+    expect(labelled(file, "Encoding and indexes")).toContain('data-color-owner="storage.compression-codec"');
+    expect(labelled(file, "Encoding and indexes")).toContain(">ZSTD(ZstdLevel(1))<");
+    // It is the file's, not the Session's or a Run's.
+    expect(file).not.toContain(mockQueryRun.runId);
+    expect(file).not.toContain("Latest successful Run");
+    // A Panel is not a page: no account card frames it, and the file's
     // magnitudes stay on the page that owns them.
-    expect(evidence.slice(1)).not.toContain("<article");
-    expect(evidence).not.toContain("overview-metric");
+    expect(file.slice(1)).not.toContain("<article");
+    expect(file).not.toContain("overview-metric");
   });
 
-  test("states the Evidence Run account as not applicable when no Run was captured", () => {
-    const evidence = toolOf(renderOne(session("session-without-run", { root: "query" })), "evidence");
-
-    // No Run means no rows, so the group is its head: it states its reason in
-    // the chip rather than in prose, and takes the whole strip because that
-    // reason is a sentence.
-    const runGroup = labelled(evidence, "Latest successful Run");
-    expect(runGroup).toContain(
-      "not applicable · No successful Run is captured for this Session.",
-    );
-    expect(runGroup).not.toContain("<table");
-    // A group that renders no rows reports no reading, so it names no origin.
-    expect(evidence.match(/account-chip--provenance/g) ?? []).toHaveLength(2);
-    expect(evidence).not.toContain("observed read");
-    // The two accounts that do hold evidence are untouched by the absence.
-    expect(evidence).toContain('aria-label="Source"');
-    expect(evidence).toContain('aria-label="Session"');
-    expect(evidence).toContain(">complete · 3</span>");
+  test("names the file, where it lives and the Revision it is bound to on the File Tool's identity line", () => {
+    const file = toolOf(renderOne(session("session-without-run", { root: "query" })), "file");
+    const identity = elementWith(file, "class", "file-tool__identity is-file");
+    expect(identity).toContain('<span class="eyebrow">Parquet file</span>');
+    expect(identity).toContain(`<strong class="file-tool__name">${mockOverview.sourceName}</strong>`);
+    expect(identity).toContain(`title="${mockOverview.sourcePath}"`);
+    // The hash is the way to the Revision page (ADR-0109).
+    expect(identity).toContain('aria-label="Open Revision"');
+    expect(identity).toContain(mockOverview.sourceRevision);
+    expect(identity).toContain(">Ready<");
   });
 
   test("labels Query as single-file and maps data to the active file Revision", () => {
@@ -745,8 +736,11 @@ describe("Inspector Workbench shell", () => {
       const markup = renderOne(current);
       const editor = editorOf(markup);
       const previewTool = toolOf(markup, "preview");
-      // The page keeps a pointer card; the rows themselves are the Tool's.
-      expect(editor).toContain("read into the Preview Tool on request");
+      // A page below the file keeps a pointer card; the landing page's
+      // subject bar reads the same rows, so it draws none (ADR-0156). The
+      // rows themselves are the Tool's either way.
+      if (pageId === "overview") expect(editor).not.toContain("read into the Preview Tool on request");
+      else expect(editor).toContain("read into the Preview Tool on request");
       expect(editor).not.toContain('role="grid"');
       expect(previewTool).toContain("Preview this page");
       expect(readButtons(previewTool)).toHaveLength(1);
@@ -785,8 +779,11 @@ describe("Inspector Workbench shell", () => {
     // The landing page still reads nothing, and offers no Preview read.
     const overview = renderOne(session("reduced-overview", page()), { formats });
     const editor = editorOf(overview);
-    expect(editor).toContain("Open account");
-    expect(editor).toContain("not served now");
+    expect(editor).toContain('data-custom-kind="parquet.quick-look"');
+    // Its subject bar's Preview data is explained rather than offered.
+    const previewData = buttonsNamed(editor, "Preview data")[0] ?? "";
+    expect(previewData).toContain('disabled=""');
+    expect(previewData).toContain("The plugin that opened this Session cannot serve this read now.");
     const previewTool = toolOf(overview, "preview");
     expect(previewTool).toContain("The plugin that opened this Session cannot serve this read now.");
     expect(readButtons(previewTool)).toHaveLength(0);
@@ -800,11 +797,13 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("keeps a custom block's own renderer on the landing page", () => {
-    const editor = editorOf(renderOne(session("session-quick-look", page())));
+    const markup = renderOne(session("session-quick-look", page()));
+    const editor = editorOf(markup);
     // The Quick Look block is drawn by the producer's renderer, inside the
-    // one Document page, before the page's facts.
+    // one Document page; the file's facts beside it are the File Tool's.
     expect(editor).toContain('data-custom-kind="parquet.quick-look" data-page-id="overview"');
-    expect(editor.indexOf("parquet.quick-look")).toBeLessThan(editor.indexOf('aria-label="Source"'));
+    expect(editor).not.toContain('aria-label="Source"');
+    expect(toolOf(markup, "file")).toContain('aria-label="Source"');
   });
 
   test("gates managed Query without changing Run", () => {
@@ -1232,14 +1231,16 @@ describe("Explorer indentation and open-path highlighting", () => {
 });
 
 describe("the Source Revision drill", () => {
-  test("makes the identity bar's hash the way to the Revision page", () => {
-    // ADR-0109. Inside the shell the hash is a control, because the shell is
-    // the one host that can say where it leads. Outside it the header stays a
-    // plain span, which is what keeps every format's presentation test able to
-    // render an identity bar with nowhere to navigate to.
+  test("makes the File Tool's hash the way to the Revision page", () => {
+    // ADR-0109, drawn by the File Tool since ADR-0156: the landing page's bar
+    // names the file, and its address — the path and the Revision — is the
+    // File Tool's. Inside the shell the hash is a control, because the shell
+    // is the one host that can say where it leads.
     const markup = renderOne(session("session-1", page()));
-    expect(labelled(markup, "Open Revision")).toStartWith("<button");
-    expect(markup).toContain(mockOverview.sourceRevision);
+    expect(editorOf(markup)).not.toContain(mockOverview.sourceRevision);
+    const file = toolOf(markup, "file");
+    expect(labelled(file, "Open Revision")).toStartWith("<button");
+    expect(file).toContain(mockOverview.sourceRevision);
   });
 
   test("renders the page, the breadcrumb and the Outline leaf at the Revision root", () => {

@@ -154,6 +154,33 @@ interfaces are still experimental.
 
 ### Changed
 
+- The file's own facts moved into a **File** Tool View
+  ([ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md),
+  step 2 of #525).
+  - **The File Tool.** It replaces the Evidence Tool in the bottom Panel,
+    under the view id `file`. It states the file's identity line (the target
+    kind, name, path, the bound Revision as the way into the Revision page,
+    remote-access tags and the Session's state), then the landing page's
+    Source, Format, Storage, Encoding and indexes, Open account and Open
+    Attempt caveats. It uses ADR-0108's Panel form, side by side in the Panel
+    and one column in a side bar, and states the same facts on every route of
+    the Tab. It no longer restates the routed page's facts, the Session or
+    the Latest successful Run.
+  - **Wire and adapters.** `DocumentBlockTool` `evidence` is replaced by
+    `file`, which only the landing page's `keyValues`, `badges` and
+    `warnings` blocks may name. `keyValues` blocks now default to the page.
+    The Parquet and CSV adapters place the file's facts there, and the
+    landing page states its kind (`Parquet file`, `CSV file`).
+  - **The landing page.** It opens with a subject bar naming the file instead
+    of the Target header. Its Logical rows pointer is not drawn, since the
+    bar's Preview data reads the same rows. The block stays, so the Preview
+    Tool still offers the read and Query still knows the file's columns.
+  - **Unserved reads.** A page read the producer cannot serve is drawn
+    disabled with the reason instead of being offered.
+  - **Browser Mock recordings.** They were re-recorded from the Worker. The
+    recorder now stamps the fixture copy with a fixed modification time, so a
+    recording's Revision no longer depends on when a checkout was made.
+
 - Inspection Document pages are drawn as a spec sheet
   ([ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md),
   step 1 of #525). This applies to every Account Grid page, including the

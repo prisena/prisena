@@ -30,7 +30,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Workbench host | The `Workbench`, `FormatWorkerRegistry` and `ProcessWorkbenchRuntime` in `crates/prisena-core/src/host.rs` | Own Window-scoped opaque Host Session Handles, safe Worker Presentation Bindings, bounded Session Presentation Records, atomic decoded-result attachment, File/Run reference counts, epoch-loss state, submission retirement and background release; the Host performs no structure or cross-Worker resource admission |
 | Native command façade | The generic entries in the `tauri::generate_handler!` list in `src-tauri/src/host.rs` | Derive Window-local ownership from the invoking WebviewWindow, expose the generic Job/Session/generation, Workspace, discovery, Settings/Connection and Window lifecycle commands, and own native pickers/credential presentation; hold no per-format command, format writer, inspection, evidence, execution, or object-body S3 transport implementation |
 | Presentation | The one Document renderer (`src/components/document/`), the shared Run pages and `src/components/` primitives; a plugin's frontend module adds only its `custom` block renderers | Every document page is an Account Grid of one account per block, drawn as a spec sheet (ADR-0156), with typed identity, coverage and provenance; absent values state their reason and nothing fabricates absent evidence |
-| Tool placement | `activeTabTools`, `PreviewToolView` and `PhysicalEntriesToolView` over the current page's blocks | A block's `tool` decides where it appears: `preview` rows are read into the Preview Tool on request, `physical` blocks (Parquet's decoded Page entries) are drawn only by the Physical entries Tool, offered while the current page has any, and `evidence` blocks are restated by the Evidence Tool |
+| Tool placement | `activeTabTools`, `PreviewToolView` and `PhysicalEntriesToolView` over the current page's blocks | A block's `tool` decides where it appears instead of its page: `preview` rows are read into the Preview Tool on request, `physical` blocks (Parquet's decoded Page entries) are drawn only by the Physical entries Tool, offered while the current page has any, and the landing page's `file` blocks (the file's own facts) are drawn only by the File Tool (ADR-0156) |
 | Plan presentation | `PlanPane`, `PlanInspectorProjectionContext`, and `SharedTabOutline` | Render supported Map/Profile/Raw views while retaining native Plan semantics; publish only transient selected-node IDs and resolve the single Plan Inspector against immutable Run evidence in Outline |
 | Theme and language | `src/theme/` and `src/i18n/` | Own semantic appearance and static UI copy |
 
@@ -47,13 +47,14 @@ presentation module, orthogonal to the Workspace Editor Split Tree above. It
 may own only fixed Tool View placement, order, visibility, collapse/active
 state, requested/effective region sizes, Bottom Panel position/alignment,
 explicit empty-region projection, ADR-0046's transient maximize/occlusion
-state, and reset defaults. Its Explorer, active-Tab Outline, Evidence, Preview,
+state, and reset defaults. Its Explorer, active-Tab Outline, File, Preview,
 Physical entries, and Run Result views project existing typed state. The pure
-availability projection admits Evidence plus Preview for a File Tab,
+availability projection admits File plus Preview for a File Tab,
 conditionally admits Physical entries while the current page carries
 `physical` blocks, and admits only Run Result for a Run Tab without mutating
-remembered Tool placement. Evidence must not invent logs, chronology,
-timestamps, native observations, or query Results; Preview never falls back to
+remembered Tool placement. The File Tool (ADR-0156, formerly Evidence) states
+only the landing page's `file` blocks and the Tab's bound identity, and must
+not invent logs, chronology, timestamps, native observations, or query Results; Preview never falls back to
 Latest Run; and Run Result resolves only the active Run Tab's immutable
 snapshot. Outline disclosure and Plan presentation IDs own no Route or
 evidence. Tool drag uses a separate adapter and payload namespace from File/Run

@@ -5,6 +5,7 @@ import type { DocumentOperationClass } from "../../formats/frontend/types";
 import type {
   DocumentBlock,
   DocumentBlockTone,
+  DocumentLinkTarget,
   DocumentOperationRef,
   DocumentPreviewSlot,
   DocumentReadRefusal,
@@ -24,7 +25,7 @@ import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
 import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
 import { AccountFacts } from "../primitives/StructureLedger";
 import { Spinner } from "../primitives/Spinner";
-import { TargetHeader } from "../primitives/TargetHeader";
+import { Tag } from "../primitives/Tag";
 import type { AccountBodyKind, AccountClaim, AccountCoverage, AccountProvenance } from "../primitives/accountEvidence";
 import type { EvidenceRank } from "../primitives/structureEvidence";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
@@ -140,6 +141,22 @@ function refuses(actions: DocumentPageActions, operation: DocumentOperationRef):
   return actions.canRead !== undefined && !actions.canRead(operation);
 }
 
+/**
+ * Whether following a link would ask the producer for a read it cannot serve
+ * now: a rows read, or a page it has not delivered whose projection it cannot
+ * serve. A listed page opens by route and reads nothing.
+ */
+function linkRefused(actions: DocumentPageActions, target: DocumentLinkTarget): boolean {
+  switch (target.kind) {
+    case "rows":
+      return refuses(actions, target.operation);
+    case "deferredPage":
+      return refuses(actions, target.page.load);
+    case "page":
+      return false;
+  }
+}
+
 const NO_PROJECTION = () => Promise.reject(new Error("This Session cannot project that operation now"));
 const NO_ROWS = () => Promise.reject(new Error("This Session cannot read rows now"));
 const NO_LINK = () => undefined;
@@ -169,24 +186,33 @@ export function DocumentRenderer({
   const pageVisual = cardVisual(resolved.icon, PAGE_VISUAL);
   // The facts the page states beside its title, such as a Page's kind after its mark.
   const tags = resolved.page?.tags ?? [];
-  const kind = resolved.kind ?? t("document.pageKind");
+  const kind = resolved.kind ?? t(landing ? "document.landingKind" : "document.pageKind");
+  // The landing page is the file's own page, so its bar names the file. Its
+  // address — the path and the Revision the Session is bound to — is the File
+  // Tool's now (ADR-0156); only how the bytes are reached stays in view here,
+  // because a remote or cleartext read is what a reader must not miss.
+  const remoteAccess = landing && overview.sourceAccess?.kind === "remote" ? overview.sourceAccess : null;
   // The bar names the subject and nothing the crumbs above already say: their
   // trail is the page's address, so the bar carries no second copy of it.
-  const identity = landing
-    ? <TargetHeader overview={overview} />
-    : (
-      <AccountSubjectBar
-        icon={pageVisual.icon}
-        tone={pageVisual.tone}
-        {...(sameWords(kind, resolved.title) ? {} : { kind })}
-        name={resolved.title}
-        badges={tags.length === 0 ? undefined : (
-          <span className="document-page-tags">
-            {tags.map((tag, index) => <DocumentValueView key={index} value={tag} />)}
-          </span>
-        )}
-      />
-    );
+  const name = landing ? overview.sourceName : resolved.title;
+  const identity = (
+    <AccountSubjectBar
+      icon={pageVisual.icon}
+      tone={pageVisual.tone}
+      {...(sameWords(kind, name) ? {} : { kind })}
+      name={name}
+      badges={tags.length === 0 ? undefined : (
+        <span className="document-page-tags">
+          {tags.map((tag, index) => <DocumentValueView key={index} value={tag} />)}
+        </span>
+      )}
+      tags={remoteAccess === null ? undefined : (
+        <Tag tone={remoteAccess.httpWarning ? "warning" : "accent"}>
+          {t(remoteAccess.httpWarning ? "source.httpCleartext" : "source.remoteGuarded")}
+        </Tag>
+      )}
+    />
+  );
   const page = resolved.page;
   const state = resolved.state;
   // The grid's own children, so it orders every block card by its depth and
@@ -198,6 +224,8 @@ export function DocumentRenderer({
   const boundaries: ReactNode[] = [];
   const pageTitle = (pageId: string) => overview.document.pages.find((candidate) => candidate.id === pageId)?.title;
   const linkWait = useMemo(() => linkWaits(actions, view), [actions, view]);
+  // The reads the page offers from its identity bar, as data actions.
+  const pageActions = page?.actions ?? [];
   if (page === null) {
     accounts.push(
       <UnprojectedPageCard key="unprojected" resolved={resolved} readCost={readCost} actions={actions}
@@ -233,6 +261,9 @@ export function DocumentRenderer({
       );
     }
     page.blocks.forEach((block, index) => {
+      // The file's own facts are the File Tool's, not the page's (ADR-0156).
+      if (documentBlockTool(block) === "file") return;
+      if (landing && pageActionReads(pageActions, block)) return;
       if (documentBlockIsStrip(block)) {
         claims.push(...documentMetricClaims(`${page.id}/${index}`, block, t, formats, actions.openLink, pageTitle, linkWait));
         return;
@@ -259,8 +290,6 @@ export function DocumentRenderer({
       );
     });
   }
-  // The reads the page offers from its identity bar, as data actions.
-  const pageActions = page?.actions ?? [];
   return (
     <DocumentLinkWaitScope value={linkWait}>
       <AccountGridPage className="document-page" identity={identity} claims={claims}
@@ -268,7 +297,7 @@ export function DocumentRenderer({
           <span className="document-page-actions" role="group" aria-label={t("document.pageActions")}>
             {pageActions.map((action, index) => action.kind === "link" && (
               <DocumentPageAction key={`${index}:${action.label}`} label={action.label} target={action.target}
-                icon={action.icon} openLink={actions.openLink} />
+                icon={action.icon} openLink={actions.openLink} refused={linkRefused(actions, action.target)} />
             ))}
           </span>
         )}
@@ -288,6 +317,18 @@ type ScopedWarningsBlock = Extract<DocumentBlock, { type: "warnings" }> & { read
  */
 export function documentBlockIsBoundary(block: DocumentBlock): block is ScopedWarningsBlock {
   return block.type === "warnings" && block.scope !== undefined && documentBlockTool(block) === "none";
+}
+
+/**
+ * Whether the page's own reads reach the rows a `preview` block names. On the
+ * landing page such a block leaves no pointer: the subject bar's read is the
+ * way to those rows (ADR-0156). The block still names what the Preview Tool
+ * reads and the columns a Query knows.
+ */
+function pageActionReads(pageActions: readonly DocumentValue[], block: DocumentBlock): boolean {
+  if (block.type !== "rows" || documentBlockTool(block) !== "preview") return false;
+  return pageActions.some((action) => action.kind === "link" && action.target.kind === "rows"
+    && sameOperation(action.target.operation, block.operation));
 }
 
 /** A page's own icon when it names none: a document page. */

@@ -477,12 +477,12 @@ export type DocumentBlockProvenance = ("decoderNative" | "observedRead" | "sourc
  */
 export type DocumentBlockTone = ("file" | "data" | "schema" | "rowGroup" | "columnChunk" | "page");
 /**
- * Which Workbench Tool presents a block besides (or, for `preview` and `physical`, instead of) the page: the Evidence Tool's compact ledger, the Preview Tool's one rows window, or the Physical entries Tool. `none` keeps the block on its page only.
+ * Which Workbench Tool presents a block instead of its page (ADR-0156): the File Tool, which states the target's own facts (only the landing page's blocks may name it), the Preview Tool's one rows window, or the Physical entries Tool. `none` keeps the block on its page.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentBlockTool".
  */
-export type DocumentBlockTool = ("evidence" | "preview" | "physical" | "none");
+export type DocumentBlockTool = ("file" | "preview" | "physical" | "none");
 /**
  * What a range of stored bytes holds, which its tint tells apart: how the values nest (`structure`, such as Parquet repetition levels), which of them are present (`presence`, such as definition levels or a null bitmap), the values themselves (`values`), the dictionary they index (`dictionary`), or bytes that cannot be told apart as stored (`opaque`, such as a compressed payload).
  *

@@ -32,6 +32,7 @@ import {
   decodeDocumentPage,
   decodeOpenDocument,
   decodeOutlineListing,
+  documentBlockTool,
   resolveDocumentPage,
   utf8Length,
   validDocumentFunctionId,
@@ -466,6 +467,25 @@ describe("Inspection Document decoding", () => {
       .toThrow('must be "prisena-open-document-v1" at /schemaVersion');
   });
 
+  test("admits the File Tool only for the landing page's facts, badges and caveats", () => {
+    const facts = { type: "keyValues", title: "Source", tool: "file", rows: [{ label: "Size", value: { kind: "bytes", value: 47 } }] };
+    const onLanding = (block: Json) => decodeInspectionDocument(documentJson([pageJson("landing", [block])])).pages[0]!.blocks[0]!;
+    // Key-value blocks are the page's unless they name a Tool (ADR-0156).
+    expect(documentBlockTool(decodeDocumentBlock({ type: "keyValues", rows: [] }))).toBe("none");
+    expect(documentBlockTool(onLanding(facts))).toBe("file");
+    expect(onLanding({ type: "warnings", items: ["w"], scope: "Open Attempt", tool: "file" })).toMatchObject({ tool: "file" });
+    // A listing or a picture is never the File Tool's.
+    expect(() => decodeDocumentBlock({ type: "table", tool: "file", columns: [{ id: "n", label: "n", kind: "number" }], rows: [] }))
+      .toThrow("table block may not name the file Tool");
+    // Only the landing page states the file's facts; a later page, or a
+    // projection (the Open delivers the landing page), may not.
+    expect(decodeInspectionDocument(documentJson([pageJson("landing", [facts]), pageJson("later")])).pages).toHaveLength(2);
+    expect(() => decodeInspectionDocument(documentJson([pageJson("landing"), pageJson("later", [facts])])))
+      .toThrow("page later is not the landing page but names the File Tool");
+    expect(() => decodeDocumentPage({ schemaVersion: "prisena-document-page-v1", page: pageJson("later", [facts]) }, "later"))
+      .toThrow("page later is not the landing page but names the File Tool");
+  });
+
   test("holds a composed detail to its parts, its words' bound and never beside plain words", () => {
     const parts = [
       { kind: "text", value: "of " },
@@ -647,26 +667,27 @@ function rowsState(state: Partial<DocumentRowsState>): Record<string, DocumentRo
 }
 
 describe("the Document renderer", () => {
-  test("opens the landing page with the target's identity and its blocks as accounts", () => {
+  test("opens the landing page with a bar naming the file, and leaves the file's facts to the File Tool", () => {
     const html = renderPage({ pageId: "overview" });
-    expect(html).toContain('class="source-heading is-csvFile"');
-    expect(html).toContain("csv-standard-v1.csv");
+    // The bar names the file under the page's kind (ADR-0156); its address
+    // — the path and the Revision — is the File Tool's.
+    expect(html).toContain('class="account-subject is-file"');
+    expect(html).toContain('<h1 title="csv-standard-v1.csv">csv-standard-v1.csv</h1>');
+    expect(html).toContain('<span class="eyebrow">CSV file</span>');
     expect(html).not.toContain(en["document.pageKind"]);
-    // The file's shape is the metric strip above the grid; then the badges
-    // and the facts accounts, in the plugin's order, each with its own icon.
+    expect(html).not.toContain("/private/tmp/prisena-browser-mock/csv-standard-v1.csv");
+    expect(html).not.toContain("rev·");
+    // The file's shape is the page's figures, then its contract's badges.
     expect(html).toContain('class="account-page__claims"');
-    expect(html.indexOf('class="account-page__claims"')).toBeLessThan(html.indexOf(">Source<"));
     expect(html.match(/class="kpi overview-metric/g)).toHaveLength(4);
     expect(html).toContain('class="document-badge is-info"');
-    expect(html).toContain("comma-delimited");
-    expect(html.indexOf(">Source<")).toBeLessThan(html.indexOf(">Read contract<"));
     expect(html).toContain("workbench-icon--csvFile");
-    expect(html).toContain("codicon-split-horizontal");
-    // Byte counts go through the formatter; paths and revisions stay evidence.
-    expect(html).toContain("47 B");
-    expect(html).toContain("rev·49bcd00914e7d613");
-    expect(html).toContain("/private/tmp/prisena-browser-mock/csv-standard-v1.csv");
-    expect(html).toContain("comma (detected)");
+    // Source and Read contract are the File Tool's, not the page's.
+    const landing = csvOverview.document.pages[0]!;
+    expect(landing.blocks.flatMap((block) => block.tool === "file" && block.type === "keyValues" ? [block.title] : []))
+      .toEqual(["Source", "Read contract"]);
+    expect(html).not.toContain(">Source<");
+    expect(html).not.toContain(">Read contract<");
   });
 
   test("says whether a deferred page is being projected, failed or not read, and offers a read only to a live Session", () => {
@@ -1291,7 +1312,8 @@ describe("a Document Session in the Workbench", () => {
     const io = createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions: live });
 
     const landing = renderWorkbench(state, store);
-    expect(landing).toContain('class="source-heading is-csvFile"');
+    expect(landing).toContain('<h1 title="csv-standard-v1.csv">csv-standard-v1.csv</h1>');
+    // The Read contract is the File Tool's, docked below the page.
     expect(landing).toContain("comma (detected)");
     const outline = outlineOf(landing);
     expect(outline).toContain(escaped(t("workspace.outlineCounted", { label: "Schema", count: 3 })));

@@ -615,7 +615,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .workbench-icon { flex-shrink: 0; }
 svg.workbench-icon { width: 16px; height: 16px; }
 .workbench-icon.codicon { font-size: 16px; }
-code, .is-number, .plan-code, .sql-editor, .source-path { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+code, .is-number, .plan-code, .sql-editor { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 /* One scrollbar gauge across the Shell, matching the Modern UI 8px track.
  * Rails that opt out of a visible scrollbar keep their own local override. */
 .inspector-workbench ::-webkit-scrollbar { width: 8px; height: 8px; }

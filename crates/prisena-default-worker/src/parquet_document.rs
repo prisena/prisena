@@ -106,6 +106,7 @@ mod icon {
 
 /// What each page is about, as its subject bar's eyebrow names it.
 mod kind {
+    pub(super) const FILE: &str = "Parquet file";
     pub(super) const SCHEMA: &str = "Schema";
     pub(super) const SCHEMA_FIELD: &str = "Schema field";
     pub(super) const ROW_GROUPS: &str = "Row groups";
@@ -248,7 +249,7 @@ fn key(label: &str, value: Value) -> KeyValueRow {
     KeyValueRow::new(label, value)
 }
 
-/// A `keyValues` block the Evidence Tool also states, under its card icon.
+/// A `keyValues` block on its page, under its card icon.
 fn facts(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
     Block::KeyValues {
         title: Some(title.into()),
@@ -261,17 +262,10 @@ fn facts(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
     }
 }
 
-/// A `keyValues` block that stays on its page.
-fn page_facts(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
-    Block::KeyValues {
-        title: Some(title.into()),
-        rows,
-        tool: Some(BlockTool::None),
-        layout: None,
-        icon: Some(icon.into()),
-        tone: None,
-        provenance: None,
-    }
+/// One of the file's own facts, which the File Tool states instead of the
+/// landing page (ADR-0156).
+fn file_facts(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
+    facts(title, icon, rows).with_tool(BlockTool::File)
 }
 
 /// A strip of metric tiles above the page's cards: each row's icon, its
@@ -990,7 +984,7 @@ fn overview_page(
     let mut blocks = vec![
         file_metrics(overview, true),
         quick_look(QuickLookSubject::target()),
-        facts(
+        file_facts(
             "Source",
             icon::DATA_FILE,
             vec![
@@ -1009,7 +1003,7 @@ fn overview_page(
                 key("Revision binding", Value::text("Verified")).trace(),
             ],
         ),
-        facts(
+        file_facts(
             "Format",
             icon::PARQUET,
             vec![
@@ -1021,7 +1015,7 @@ fn overview_page(
         {
             let [compressed, uncompressed] =
                 stored_and_encoded(overview.compressed_bytes, overview.uncompressed_bytes);
-            facts(
+            file_facts(
                 "Storage",
                 icon::DATA_FILE,
                 vec![
@@ -1035,8 +1029,8 @@ fn overview_page(
             )
             .with_tone(BlockTone::Data)
         },
-        facts("Encoding and indexes", icon::COLUMN_CHUNK, encoding_rows),
-        facts(
+        file_facts("Encoding and indexes", icon::COLUMN_CHUNK, encoding_rows),
+        file_facts(
             "Open account",
             icon::EVIDENCE,
             vec![
@@ -1069,8 +1063,12 @@ fn overview_page(
             ],
         ),
     ];
-    // What the Open Attempt could not settle is the landing page's boundary.
-    blocks.extend(scoped_warnings(&overview.warnings, Some("Open Attempt")));
+    // What the Open Attempt could not settle is the file's, so the File Tool
+    // states it with the file's other facts.
+    blocks.extend(
+        scoped_warnings(&overview.warnings, Some("Open Attempt"))
+            .map(|caveats| caveats.with_tool(BlockTool::File)),
+    );
     blocks.push(preview_rows(
         "Logical rows of the file",
         json!({ "kind": "file" }),
@@ -1084,7 +1082,7 @@ fn overview_page(
         tags: Vec::new(),
         blocks,
         load: None,
-        kind: None,
+        kind: Some(kind::FILE.into()),
         actions: vec![preview_action(json!({ "kind": "file" }))],
     }
 }
@@ -2456,7 +2454,7 @@ fn location(row_group: usize, column: Option<(usize, &str)>) -> Block {
             deferred(path, column_chunk_descriptor(row_group, column, path)),
         ));
     }
-    page_facts("Location", icon::NAVIGATE, rows)
+    facts("Location", icon::NAVIGATE, rows)
 }
 
 /// A Page's logical row range, a literal whose tooltip names the evidence
@@ -2713,7 +2711,7 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
                 ),
             ],
         ),
-        page_facts(
+        facts(
             "Page detail",
             icon::INTROSPECT,
             vec![
@@ -3408,6 +3406,35 @@ mod tests {
         );
         let wire = serde_json::to_string(&document).unwrap();
         assert!(wire.contains("Parquet version") && wire.contains("Open account"));
+        // The file's own facts are the File Tool's (ADR-0156): no other page
+        // names that Tool, and the landing page says what it is about.
+        assert_eq!(landing.kind.as_deref(), Some("Parquet file"));
+        let in_file_tool = landing
+            .blocks
+            .iter()
+            .filter(|block| block.tool() == BlockTool::File)
+            .filter_map(|block| match block {
+                Block::KeyValues { title, .. } => title.clone(),
+                Block::Warnings { scope, .. } => scope.clone(),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            in_file_tool,
+            [
+                "Source",
+                "Format",
+                "Storage",
+                "Encoding and indexes",
+                "Open account",
+                "Open Attempt"
+            ]
+        );
+        assert!(document.pages[1..].iter().all(|page| {
+            page.blocks
+                .iter()
+                .all(|block| block.tool() != BlockTool::File)
+        }));
     }
 
     /// The page's one tree-table: its columns and rows.

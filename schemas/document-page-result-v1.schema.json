@@ -733,9 +733,9 @@
       "type": "string"
     },
     "DocumentBlockTool": {
-      "description": "Which Workbench Tool presents a block besides (or, for `preview` and `physical`, instead of) the page: the Evidence Tool's compact ledger, the Preview Tool's one rows window, or the Physical entries Tool. `none` keeps the block on its page only.",
+      "description": "Which Workbench Tool presents a block instead of its page (ADR-0156): the File Tool, which states the target's own facts (only the landing page's blocks may name it), the Preview Tool's one rows window, or the Physical entries Tool. `none` keeps the block on its page.",
       "enum": [
-        "evidence",
+        "file",
         "preview",
         "physical",
         "none"

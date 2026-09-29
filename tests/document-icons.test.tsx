@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DocumentRenderer, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
+import { DocumentRenderer, documentBlockVisual, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
 import { boundIcon, boundMark, cardVisual, crumbVisual, metricVisual } from "../src/components/document/documentIcons";
 import { compressionRatioBand } from "../src/components/primitives/StorageEvidenceSemantics";
 import {
@@ -248,19 +248,24 @@ describe("the Document renderer draws what a document names", () => {
     expect(strip).toContain(`<span class="visually-hidden">${detail}</span>`);
     expect(strip).toContain(`compression-ratio-indicator compression-ratio-indicator--${compressionRatioBand(ratio.value)}`);
     expect(strip).toContain(`>${formats.factor(ratio.value)}</span>`);
-    // The cards carry their own icons: Source and Storage the data file,
-    // Format the target, Encoding and indexes the Column Chunk.
-    const card = (title: string) => {
-      const at = html.indexOf(`aria-label="${title}"`);
-      return html.slice(at, html.indexOf("</header>", at));
+    // The file's own facts are the File Tool's (ADR-0156): the page draws
+    // none of them, and each keeps the icon it names for its group there —
+    // Source the data file, Format the target, Encoding and indexes the
+    // Column Chunk.
+    const landing = mockOverview.document.pages[0]!;
+    const groupIcon = (title: string) => {
+      const block = landing.blocks.find((candidate) => candidate.type === "keyValues" && candidate.title === title);
+      if (block === undefined) throw new Error(`the landing page states ${title}`);
+      expect(block.tool).toBe("file");
+      return documentBlockVisual(block, "parquet").icon;
     };
-    expect(card("Source")).toContain("workbench-icon--dataFile");
-    expect(card("Format")).toContain("workbench-icon--parquet");
-    expect(card("Encoding and indexes")).toContain("workbench-icon--columnChunk");
-    expect(card("Open account")).toContain(drawn("evidence"));
-    // The codec is a tag after its Compression Codec mark, its label whole.
-    expect(html).toContain('data-color-owner="storage.compression-codec"');
-    expect(html).toContain(">ZSTD(ZstdLevel(1))<");
+    for (const title of ["Source", "Format", "Storage", "Encoding and indexes", "Open account"]) {
+      expect(html).not.toContain(`aria-label="${title}"`);
+    }
+    expect(groupIcon("Source")).toBe("dataFile");
+    expect(groupIcon("Format")).toBe("parquet");
+    expect(groupIcon("Encoding and indexes")).toBe("columnChunk");
+    expect(groupIcon("Open account")).toBe("evidence");
   });
 
   test("a Row Group page lists every Column Chunk's compressed and uncompressed sizes and their ratio", () => {

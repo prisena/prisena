@@ -355,21 +355,26 @@ export function DocumentLink({ label, target, icon, mark, openLink }: {
 /**
  * One read a page offers from its identity bar: its rows into the Preview
  * Tool, or a page the reader opens (a Page's Introspect), as a link with its
- * icon, in the tone of what it reads. A read that waits for the Session's
- * running Query is offered disabled with the reason.
+ * icon, in the tone of what it reads. A read the producer cannot serve now, or
+ * one that waits for the Session's running Query, is drawn disabled with the
+ * reason rather than offered.
  */
-export function DocumentPageAction({ label, target, icon, openLink }: {
+export function DocumentPageAction({ label, target, icon, openLink, refused = false }: {
   label: string;
   target: DocumentLinkTarget;
   icon?: string;
   openLink?: DocumentLinkOpener;
+  /** The Session's producer cannot serve this read now. */
+  refused?: boolean;
 }) {
   const { t } = useI18n();
   const wait = useContext(DocumentLinkWaitContext)?.(target) ?? null;
   const glyph = boundIcon(icon);
   const tone = target.kind === "rows" ? "data" : cardVisual(icon, { icon: "page", tone: "page" }).tone;
   const destination = documentLinkDestination(target, label, t);
-  const reason = wait === null ? null : t(documentReadRefusalCopy(wait).full);
+  const reason = refused
+    ? t("document.readUnavailable")
+    : wait === null ? null : t(documentReadRefusalCopy(wait).full);
   // The action is named by the verb it shows, so the name a reader speaks
   // is the one they see; where it leads, or why it waits, describes it.
   return (

@@ -117,7 +117,7 @@ function Harness() {
   const projectedLayout = projectWorkbenchLayout(effectiveLayout, manualVisualMode
     ? { width: fixture.clientWidth, height: fixture.clientHeight }
     : { width: 1280, height: 720 },
-    ["workspaceExplorer", "activeTabOutline", "evidence", "preview"]);
+    ["workspaceExplorer", "activeTabOutline", "file", "preview"]);
   if (!projectedLayout.ok) throw new Error("Invalid test layout");
   return (
     <I18nProvider>
@@ -134,7 +134,7 @@ function Harness() {
               return outcome.state;
             })}
             renderView={(view) => {
-              if (view === "evidence") {
+              if (view === "file") {
                 toolAttempts += 1;
                 if (failTool) throw new Error(privateMarker);
               }
@@ -177,7 +177,7 @@ const failure = (surface: string) => fixture.querySelector(`[data-surface-failur
 try {
   render();
   check(failure("file") !== null, "actual File document render failure is confined to its page");
-  check(fixture.querySelector('[data-tool="evidence"]'), "File failure keeps a Tool mounted");
+  check(fixture.querySelector('[data-tool="file"]'), "File failure keeps a Tool mounted");
   check(!fixture.textContent?.includes(privateMarker), "fallback never exposes the exception payload");
   click("[data-peer]");
   click("[data-navigation]");
@@ -202,7 +202,7 @@ try {
   click('[data-workbench-dock-tab-view="preview"]');
   check(fixture.querySelector('[data-workbench-dock-tab-view="preview"]')?.getAttribute("aria-selected") === "true",
     "Tool tabs remain interactive after a Tool failure");
-  click('[data-workbench-dock-tab-view="evidence"]');
+  click('[data-workbench-dock-tab-view="file"]');
   const previousToolAttempts = toolAttempts;
   render();
   check(toolAttempts === previousToolAttempts, "unchanged Tool identity does not automatically retry");
@@ -250,7 +250,7 @@ try {
   testPanelHeight = 120;
   failTool = true;
   render();
-  const shortBody = fixture.querySelector<HTMLElement>("#workbench-tool-view-evidence")!;
+  const shortBody = fixture.querySelector<HTMLElement>("#workbench-tool-view-file")!;
   const shortFailure = failure("tool") as HTMLElement;
   const shortRetry = shortFailure.querySelector<HTMLButtonElement>("button")!;
   const bodyBounds = shortBody.getBoundingClientRect();
@@ -317,7 +317,7 @@ function showFailure(surface: "file" | "run" | "tool") {
   manualStatus.textContent = `${surface} failure · injected exception remains active`;
   sizeManualFixture();
   render();
-  if (surface === "tool") click('[data-workbench-dock-tab-view="evidence"]');
+  if (surface === "tool") click('[data-workbench-dock-tab-view="file"]');
 }
 function setFixtureTheme(theme: "light" | "dark") {
   document.documentElement.dataset.theme = theme;
