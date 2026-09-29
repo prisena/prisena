@@ -154,6 +154,32 @@ interfaces are still experimental.
 
 ### Changed
 
+- Inspection Document pages are drawn as a spec sheet
+  ([ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md),
+  step 1 of #525). This applies to every Account Grid page, including the
+  Run, Revision, Generate and Open pages.
+  - Accounts sit in one column instead of a grid of framed cards.
+  - A facts account is one line: its title and coverage, its facts as
+    name–value pairs across the width, then its provenance. Below 820px of
+    page width the line stacks, head over facts.
+  - One rule opens each section, and lines alternate a faint band.
+  - A metric strip is drawn as figures: the label under its level's icon, the
+    number at figure size and the caption, behind a 2px edge in the level's
+    colour. A figure that opens a page is underlined in that colour, with no
+    tile and no chevron.
+  - A page's reads (Preview data, Introspect) and a rows account's read are
+    links in the colour of what they read, behind the same edge, in at most
+    two rows.
+  - A listing on a page is drawn in its level's colour: a tinted head and
+    alternating bands, with no row or column rules. A band follows the row's
+    index, so it no longer swaps when a table scrolls an odd number of rows.
+  - Chips are tinted instead of outlined, and the Quick Look's controls,
+    chips and ribbon lose their frames.
+  - The Quick Look is titled "Structure overview": "Quick Look" is the macOS
+    Finder's preview, and "Overview" is the landing route's own name.
+  - ADR-0075's card grid and its four-row floor are superseded. Coverage,
+    provenance, depth order and the honesty law are unchanged.
+
 - The Parquet pages had a design pass for alignment and finish. The subject
   bar names the page and nothing the crumbs above already say: the crumb trail
   it repeated beside its buttons is gone, so a bar's emblem, title, tags and

@@ -202,7 +202,8 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('aria-labelledby="inspection-tab-opening-test"');
     expect(markup).not.toContain("Cancel Open");
     expect(editorOf(markup)).toContain('id="inspection-panel-session-existing-with-progress"');
-    expect(labelled(editorOf(markup), "Open account")).toContain("<table");
+    // The page states the account as a spec line (ADR-0156).
+    expect(labelled(editorOf(markup), "Open account")).toContain('<dl class="account-facts is-line"');
     expect(markup).not.toContain('role="dialog"');
   });
 
@@ -331,7 +332,7 @@ describe("Inspector Workbench shell", () => {
     expect(editor.match(/account-chip--coverage/g)).toHaveLength(blocks.length - strips.length - boundaries.length);
     expect(editor).toContain('class="account-page__claims"');
     expect(editor.match(/class="kpi overview-metric/g)).toHaveLength(4);
-    expect(editor).toContain('aria-label="Quick look"');
+    expect(editor).toContain('aria-label="Structure overview"');
     expect(editor).toContain('aria-label="Logical rows of the file"');
   });
 

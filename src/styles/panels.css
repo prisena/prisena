@@ -56,39 +56,24 @@
 .source-heading__status { align-self: flex-start; display: flex; align-items: flex-end; flex-direction: column; gap: 6px; color: var(--text-muted); font:  11px var(--font-mono); }
 .overview-panel { display: grid; gap: 18px; }
 /*
- * A strip of tiles with no holes in it.
- *
- * Twelve tracks, so four, three, two or one tile can share a row evenly: a
- * tile spans three, and a short last row shares out the whole width instead
- * of leaving the empty cells a five-tile strip used to end in. Five tiles are
- * three and two rather than four and a lone one. The separators are the
- * strip's own ground showing through a 1px gap, so they follow whatever a
- * tile spans; a border per tile had to know where every row ended.
- *
- * The spans are `.kpi:where(…)`, one class of weight each, so a narrower
- * Pane's rules in layout-modes.css override them by order alone.
+ * A metric strip is a row of figures (ADR-0156): each reading is its label
+ * under its level's icon, its number at figure size and its caption, behind a
+ * 2px edge in its level's colour — the Panel form's tone edge, not a tile. The
+ * figures share the width in columns of at least 140px, so four sit on one
+ * line in a Pane beside both side bars and two by two in a narrow one; with
+ * no fill or frame there is no empty cell for a short last row to leave.
  */
-.kpi-strip { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1px; overflow: hidden; background: var(--border-subtle); border: 1px solid var(--card-border); border-radius: var(--radius-inner); }
-.kpi { --kpi-tone: var(--text-muted); grid-column: span 3; min-width: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 10px; padding: 10px 12px; background: var(--surface-panel); }
-.kpi:where(:nth-child(4n + 1):nth-last-child(2), :nth-child(4n + 2):last-child) { grid-column: span 6; }
-.kpi:where(:nth-child(4n + 1):nth-last-child(3), :nth-child(4n + 2):nth-last-child(2), :nth-child(4n + 3):last-child) { grid-column: span 4; }
-.kpi:where(:nth-child(4n + 1):nth-last-child(5), :nth-child(4n + 2):nth-last-child(4), :nth-child(4n + 3):nth-last-child(3)) { grid-column: span 4; }
-.kpi:where(:nth-child(4n + 4):nth-last-child(2), :nth-child(4n + 5):last-child) { grid-column: span 6; }
-.kpi:where(:only-child) { grid-column: 1 / -1; }
+.kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); align-items: start; gap: 14px 24px; }
+.kpi { --kpi-tone: var(--text-muted); position: relative; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon label" "value value" "detail detail"; align-items: center; gap: 2px 6px; padding-inline-start: 10px; border-inline-start: 2px solid var(--kpi-tone); }
 
-/* A metric that is also its own way in. The control is an overlay rather than
- * the cell itself, so the cell stays a plain grid child and every span rule
- * keyed on `.kpi` and `:nth-child` keeps matching. Its chevron centres on the
- * tile's reading, where every other drill mark in the Shell sits, not in the
- * corner, and the tile keeps its words clear of it. */
-.kpi.is-actionable { position: relative; padding-inline-end: 30px; }
-.overview-metric__open { position: absolute; inset: 0; display: grid; align-content: center; justify-items: end; padding: 0 10px; color: var(--kpi-tone); background: transparent; border: 0; border-radius: 0; cursor: pointer; }
-.kpi.is-actionable:hover .overview-metric__open { background: var(--surface-hover); }
-.overview-metric__open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.overview-metric__chevron { display: grid; place-items: center; opacity: .5; }
-.kpi.is-actionable:hover .overview-metric__chevron,
-.overview-metric__open:focus-visible .overview-metric__chevron { opacity: 1; }
-.overview-metric__chevron .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
+/* A figure that is also its own way in. The control is an overlay rather than
+ * the figure itself, so the figure stays a plain grid child with the strip's
+ * own list semantics, and its number is underlined in its level's colour as
+ * every link on the page is: no box, no chevron. */
+.overview-metric__open { position: absolute; inset: 0; padding: 0; background: transparent; border: 0; border-radius: var(--radius-control); cursor: pointer; }
+.overview-metric__open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.kpi.is-actionable > strong { text-decoration-line: underline; text-decoration-color: color-mix(in srgb, var(--kpi-tone) 50%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
+.kpi.is-actionable:hover > strong { color: color-mix(in srgb, var(--kpi-tone) 80%, var(--text-primary)); text-decoration-color: var(--kpi-tone); }
 .kpi.is-data { --kpi-tone: var(--semantic-data); }
 .kpi.is-row-group { --kpi-tone: var(--level-row-group); }
 .kpi.is-schema { --kpi-tone: var(--level-schema); }
@@ -98,16 +83,18 @@
 .kpi.is-data-file { --kpi-tone: var(--level-data-file); }
 .kpi.is-column { --kpi-tone: var(--level-column-chunk); }
 .kpi.is-page { --kpi-tone: var(--level-page); }
-.kpi__icon { box-sizing: border-box; width: 28px; height: 28px; grid-row: 1 / -1; align-self: center; display: grid; place-items: center; color: var(--kpi-tone); background: color-mix(in srgb, var(--kpi-tone) 11%, transparent); border: 1px solid color-mix(in srgb, var(--kpi-tone) 28%, var(--border-subtle)); border-radius: var(--radius-control); }
-.kpi__icon > .workbench-icon { width: 16px; height: 16px; display: block; font-size: 16px; line-height: 16px; }
-.kpi__label { color: var(--text-muted); font-size: 11px; }
-.kpi strong { min-width: 0; grid-column: 2; overflow: hidden; color: var(--text-primary); font-size: 19px; font-weight: 620; font-variant-numeric: tabular-nums; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.kpi__icon { grid-area: icon; display: inline-flex; color: var(--kpi-tone); }
+.kpi__icon > .workbench-icon { width: 13px; height: 13px; display: block; font-size: 13px; line-height: 13px; }
+.kpi__label { grid-area: label; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--font-size-2xs); font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
+/* The number keeps its room under the underline an actionable figure draws:
+ * the padding holds the line inside the box that clips a long reading, and
+ * the margin gives the space back. */
+.kpi strong { grid-area: value; justify-self: start; min-width: 0; max-width: 100%; margin-top: 3px; margin-bottom: -4px; padding-bottom: 4px; overflow: hidden; color: var(--text-primary); font-size: var(--font-size-figure); font-weight: 640; font-variant-numeric: tabular-nums; letter-spacing: -.01em; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
 /* A caption in the reading's own face: the detail is words about the number,
- * not a literal of the source, so it is not set as code. */
-.kpi small { grid-column: 2; color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.overview-metric__compression-detail { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 5px; }
-.overview-metric__compression-detail > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.overview-metric__compression-detail > .compression-ratio-indicator { flex: 0 0 auto; }
+ * not a literal of the source, so it is not set as code. It wraps rather than
+ * hide a ratio behind an ellipsis. */
+.kpi small { grid-area: detail; min-width: 0; color: var(--text-muted); font-size: var(--font-size-2xs); font-variant-numeric: tabular-nums; line-height: 1.35; }
+.overview-metric__compression-detail > .compression-ratio-indicator { display: inline-flex; margin-inline-start: 4px; vertical-align: -1px; }
 /* A compression ratio's band: an observational range, never a health state,
  * so its colours are the ratio tokens and not status semantics. */
 .compression-ratio-indicator { --compression-ratio-color: var(--ratio-low); min-width: 0; display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; padding: 2px 5px; color: var(--compression-ratio-color); background: color-mix(in srgb, var(--compression-ratio-color) 9%, transparent); border: 1px solid color-mix(in srgb, var(--compression-ratio-color) 25%, transparent); border-radius: var(--radius-outer); font:  11px/1.25 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }

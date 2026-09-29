@@ -1,25 +1,34 @@
 /*
- * The Account Grid middle page (ADR-0075).
+ * The Account Grid middle page (ADR-0075), drawn as a spec sheet (ADR-0156).
  *
- * One page shell for every File and Run route: identity bar, claims band,
- * a grid of account cards, an optional boundary account. A card is a declared
- * evidence scope — its header states coverage — which is what distinguishes it
- * from the undeclared generic route frames the flattening rule still bans.
+ * One page shell for every File and Run route: identity bar, the claims as
+ * figures, the page's accounts in one column, an optional boundary account.
+ * An account is a declared evidence scope — its head states coverage — which
+ * is what distinguishes it from the undeclared generic route frames the
+ * flattening rule still bans. ADR-0156 draws that head as the start of a line
+ * or of a section rather than as the top of a card's frame.
  *
- * Elevation stays on the Action plane: cards get fill, a hairline, and a tone
- * edge, never a shadow. Accent stays on focus, selection, and the primary
- * action: structure tone, coverage, and status carry their own palettes.
+ * One rule between sections, bands inside them. A rule opens a picture, a
+ * listing, a byte sample, a pointer and each run of spec lines; inside a run
+ * the lines alternate a faint band, as a listing's rows do. Nothing is
+ * elevated. Accent stays on focus, selection and the primary action:
+ * structure tone, coverage and status carry their own palettes.
  */
 
 .account-page {
+  /* The page's one text edge. Sections run to the pane's edges, so a listing
+   * or a picture can use the width; what they say starts on this inset. */
+  --page-inset: 15px;
   display: grid;
-  gap: var(--space-3);
+  gap: 0;
   align-content: start;
   min-height: 0;
 }
 
-
-
+/* The page lends its edge to its sections instead of padding them in. */
+.session-page-content:has(> .account-page) {
+  padding: var(--space-2) 0 var(--space-5);
+}
 
 /*
  * The pane is the byte viewer's ceiling, not its target.
@@ -57,8 +66,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--border-editor);
+  /* Space, not a rule, under the bar: the first section's rule is the one
+   * line between the page's header and what it states. */
+  margin-inline: var(--page-inset);
 }
 
 /* The identity band is TargetHeader, restyled into bar form in place so its
@@ -320,96 +330,39 @@
 
 /* ---- claims band -------------------------------------------------------- */
 
+/* The figures sit under the bar on the page's edge. */
+.account-page__claims {
+  margin-inline: var(--page-inset);
+  padding-block: var(--space-3);
+}
+
 .account-page__claims > .kpi-strip {
   margin: 0;
 }
 
-/* ---- card grid ---------------------------------------------------------- */
+/* A page without figures still leaves its bar room before the first rule. */
+.account-page__identity + .account-page__grid {
+  margin-top: var(--space-3);
+}
+
+/* ---- the column of accounts --------------------------------------------- */
 
 /*
- * One height rhythm.
+ * One column, and every account takes the width.
  *
- * A card's height should say how much it declares, so that taller always means
- * more evidence and never longer words. Every body is measured in the same 32px
- * row a collection already uses, bounded to a narrow band: four rows so a
- * one-fact account is not a sliver beside a five-fact one, and a cap so one
- * long card cannot drag its whole row down with it. Rows stretch, so a row's
- * cards share a bottom edge and the page reads as a ledger rather than a pile.
- *
- * The track floor answers two questions, and a single number only ever
- * answered the first.
- *
- * 260px is still the narrowest card this grammar will draw. A pane is not a
- * window — opening a Side Bar or the Panel narrows it by hundreds of pixels —
- * and at 528px of grid the only alternative to two 260px cards is one 528px
- * card, which is the four-row stretch this comment has always refused.
- *
- * What was wrong was spending that same number as the packing quantum.
- * `auto-fill` lays tracks at the floor and hands the remainder to `1fr`, so a
- * column arrives the moment one more floor-width track fits: every column count
- * was born at exactly 260px and grew from there until the next one took it back
- * to 260px again. The card a reader met at a break was, by construction, the
- * narrowest card the grammar could make. That is why the complaint was "right
- * when it becomes four columns" and not "at narrow panes" — at a 1084px grid
- * the page drew four 265px cards, and 265 is the same 260 every other break
- * begins at.
- *
- * 356px is what a `facts` card's two columns add up to, and the addition is the
- * derivation. It was made while the ledger was `table-layout: fixed` over two
- * columns with no `<thead>`, so it divided the table in half and each half owed
- * its own worst case. A term is a name and grows with the vocabulary: the
- * widest this product renders is `Row Index coverage records`, 155px of text in
- * a cell that spends 21px on insets, so 176px. A value is a formatted reading
- * and looked bounded until it was measured as rendered rather than as text —
- * `ZSTD · RLE_DICTIONARY` is two storage tags with their own padding and
- * borders, and the row needs 140px of content, so 161px. 176 + 161 is 337px of
- * table, and a card is its table plus two 1px borders.
- *
- * Below 339px no division of the table satisfies both, which is worth stating
- * because it is the thing that looks like it should work and does not: a term
- * column widened to 57% buys every term at a 324px card and takes the codec row
- * below its own floor, so the page trades a clipped label for a clipped codec
- * and calls it fixed. At 356px the halves clear their worst cases with 1px and
- * 15px to spare. The ledger now lays itself out by its content and wraps the
- * reading it cannot fit (the facts body above), so this width is no longer
- * what keeps a reading whole; it stays the width at which the widest term and
- * the widest one-line reading still share a row.
- *
- * Only two body kinds ever reach this floor. ADR-0076 gives a collection, a
- * byte sample, a raw document and a refusal the whole row, structurally rather
- * than per call site, so `facts` and `fields` are the cards that share a track
- * and 356 is sized for exactly them.
- *
- * The raise is written as the thing that pays for it: one track of a two-column
- * grid, `50%` less half the gap, held between 260px and 356px. Below 528px of
- * grid that expression IS the old 260px promise, so a pane a split has already
- * taken hundreds of pixels from keeps its two columns; above 720px it is the
- * 356px quantum; between them it carries the floor from one to the other
- * continuously. The count is still auto-fill's, with no query, no breakpoint and
- * no pinned number of tracks.
- *
- * What it costs is fewer, wider cards on a wide screen — a 1356px grid draws
- * three 448px cards where it used to draw five 265px ones. That is the trade
- * taken deliberately: five cards that cannot name their own readings are worth
- * less than three that can.
- *
- * `min(100%, ...)` because a grid can be narrower than one track. A split ratio
- * clamps at 10% and the Editor floors at 520px, so this grid can be handed
- * 52px; a bare floor lays a 260px track in it and overflows the page sideways,
- * in a page whose scroll is vertical. It did that before this change too. The
- * clamp lets a lone track fall back to the grid instead.
+ * ADR-0075 packed accounts into auto-fill tracks sized for a two-column facts
+ * card, and most of its rules existed to manage what that grid did to them: a
+ * four-row floor so a short card was not a sliver beside a long one, a stretch
+ * so a row's cards shared a bottom edge, a packing quantum so a codec tag fit
+ * its half of a card. A spec line has no neighbour to be measured against, so
+ * none of that survives: an account is as tall as what it says (ADR-0156).
  */
 .account-page__grid {
-  --account-row: 32px;
   display: grid;
-  grid-template-columns: repeat(
-    auto-fill,
-    minmax(min(100%, clamp(260px, calc(50% - var(--space-2) / 2), 356px)), 1fr)
-  );
-  gap: var(--space-2);
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
   min-height: 0;
-  /* Its cards ask whether they share a row (the four-row floor below). */
+  /* Its accounts ask how wide the page is: a spec line stacks when narrow. */
   container: account-grid / inline-size;
 }
 
@@ -425,10 +378,10 @@
    * of a flush table. It is a single number because the reader sees a single
    * left edge, and four rules that happened to agree is not the same thing. */
   --card-inset: 11px;
-  /* `clip`, not `hidden`. Both keep a flush surface's square corners inside the
-   * card's rounded ones, but `hidden` makes the card a scroll container, and a
-   * Collection's status strip is sticky against the *page* — it would pin to
-   * the bottom of a box that never scrolls and stop following the reader. */
+  /* `clip`, not `hidden`. Both keep a flush surface inside the card's edge,
+   * but `hidden` makes the card a scroll container, and a Collection's status
+   * strip is sticky against the *page* — it would pin to the bottom of a box
+   * that never scrolls and stop following the reader. */
   overflow: clip;
   display: grid;
   /* A grid column is max-content by default, so a table wider than its card
@@ -442,6 +395,16 @@
   border-top: 2px solid var(--account-tone, var(--border-strong));
   border-radius: var(--radius-inner);
   background: var(--surface-panel);
+}
+
+/* On a page an account is a section of the sheet rather than a card: no
+ * frame and no fill, and what it says on the page's edge. A Tool that draws
+ * the same account outside a page keeps its card. */
+.account-page__grid .account-card {
+  --card-inset: var(--page-inset);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .account-card.is-column { --account-tone: var(--level-column-chunk); }
@@ -472,18 +435,6 @@
 .account-page__grid > .account-card.is-wide:only-child {
   min-height: 0;
 }
-
-/*
- * Promoting a card must not cost the reader the rest of the page.
- *
- * A card that is its page's only account can take the pane, because there is
- * nothing else to clip. A focused card has peers, so it takes a generous fixed
- * band of the same rhythm instead — enough that a collection shows most of its
- * window rather than six rows, while the page still scrolls to everything the
- * reader did not promote.
- */
-
-
 
 /*
  * The header's truncation order, which it needs because it carries four things
@@ -576,34 +527,6 @@
 }
 
 /*
- * Four rows of the shared rhythm, for the two kinds that share a row.
- *
- * A one-fact account beside a five-fact one used to read as a sliver, which
- * said "less evidence" about a card that had simply said everything it had to
- * say. That comparison is the whole justification, and only `facts` and
- * `fields` are ever in it — every deeper kind takes the row alone (ADR-0076),
- * so there is no neighbour to be measured against.
- *
- * Charged to all of them, the floor became the thing manufacturing height. A
- * listing of one row drew 69px of table under a 120px body, which stranded the
- * table's own horizontal scrollbar halfway up the card with dead space beneath
- * it — and a frame several times the size of its evidence declares a coverage
- * the card does not have. The byte viewer's floor came off for the same reason.
- */
-.account-card:is(.is-body-facts, .is-body-fields) > .account-card__body {
-  min-height: calc(var(--account-row, 32px) * 4);
-}
-
-/* ...and only while a card has a neighbour. Below two 260px tracks the grid
- * is one column, every card its own row, and the floor would draw two facts
- * over two rows of nothing. */
-@container account-grid (max-width: 527px) {
-  .account-card:is(.is-body-facts, .is-body-fields) > .account-card__body {
-    min-height: 0;
-  }
-}
-
-/*
  * A table body meets the card's edge; a prose body is inset from it.
  *
  * The padding above is for a paragraph, which needs a margin from the border to
@@ -635,14 +558,8 @@
  * margin totals along two edges, a legend strip at the foot — so inset by the
  * body it would read as a second card floating inside the first, exactly as a
  * listing did. It takes the card's edge for the same reason and no other.
- *
- * Deliberately absent from the four-row floor above. That floor exists so a
- * one-fact ledger does not read as a sliver beside a five-fact one, and only
- * `facts` and `fields` are ever in that comparison — a picture is `wide`, so it
- * has no neighbour to be measured against, and a floor charged to it would
- * manufacture empty rows under a two-row matrix. Its own height comes from the
- * rows it drew and the cap that stopped them, which is the one number on the
- * card the reader is entitled to read as evidence.
+ * Its height comes from the rows it drew and the cap that stopped them, which
+ * is the one number on the card the reader is entitled to read as evidence.
  */
 .account-card.is-body-picture > .account-card__body {
   padding: 0;
@@ -699,10 +616,9 @@
  *
  * A row sized to its content was 27px for a word, 29px for a lead reading and
  * 33px for a tag or a ratio band, so the banding stepped unevenly down every
- * card that mixed them. Every row is now the grid's one account row — the row
- * a collection's table draws and the four-row floor counts in — content
- * centred, symmetric padding; only a value that wraps makes its row taller,
- * which is a row saying more.
+ * card that mixed them. Every row is one account row — the row a collection's
+ * table draws — content centred, symmetric padding; only a value that wraps
+ * makes its row taller, which is a row saying more.
  */
 .account-card .account-facts .structure-ledger__row {
   height: var(--account-row, 32px);
@@ -713,64 +629,174 @@
   padding-block: 5px;
 }
 
-/*
- * The descent, made visible.
- *
- * `AccountGridPage` orders accounts by how deep into the evidence their body
- * reaches — conclusions, then the listings behind them, then the bytes behind
- * those, then what could not be read. These rules only dress that order: an
- * account that reaches deeper has more to show and less standing on its own, so
- * it takes the row and spends a tighter rhythm on saying so.
- *
- * Taking the row is structural here rather than a per-call-site `wide`, because
- * a seven-column table in a 260px track is the same waste whichever page it is
- * on, and six formats disagreed about it.
- *
- * A picture is not listed, and that is not an omission: it sits at the shallow
- * end with `facts`, and it takes the row by declaring `wide` (ADR-0087) rather
- * than by reaching deeper than its neighbours. Listing it here would say the
- * wrong thing about why it spans.
- */
-.account-page__grid > .account-card:is(.is-body-collection, .is-body-bytes, .is-body-raw) {
-  grid-column: 1 / -1;
-}
+/* ---- spec lines and sections --------------------------------------------- */
 
 /*
- * ...and a card with no peer to share a track with takes the row on the same
- * grounds.
- *
- * `facts` and `fields` are the only kinds that sit in a track — everything
- * deeper in the descent already spans — so a page holding exactly one of them
- * draws a card in the first track and leaves the rest of the row empty, usually
- * directly above a refusal or a listing that does span. Half a row of nothing
- * beside a full-width neighbour reads as a card that failed to fill rather than
- * as a column rhythm, because there is no second card to establish one.
- *
- * `is-wide` already says "this account has nothing to sit beside" for a caller
- * that knows in advance. This says it for a page that simply turned out that
- * way, which is the same fact arrived at from the other side.
- *
- * Deliberately not `auto-fit`. That answers this by collapsing every empty
- * track, which makes a card's width a function of how many cards its page
- * happened to have — two 811px cards on one page and ten 324px ones on the
- * next. The rhythm is only meaningless when there is nothing to keep it with,
- * so the rule stops at one: the `~` looks for a track-sharing card that follows
- * another, and any page with a pair keeps its columns.
+ * A facts account is one spec line (ADR-0156): its head — icon, title,
+ * coverage — in a label column, its facts flowing across the width, and its
+ * provenance closing the line where a card's footer used to close the card.
+ * The 2px edge in the account's level tone is the ledger's own group edge
+ * (ADR-0108's Panel form), so a line says which level it reads without a
+ * frame around it.
  */
-.account-page__grid:not(:has(
-    > .account-card:is(.is-body-facts, .is-body-fields)
-    ~ .account-card:is(.is-body-facts, .is-body-fields)
-  ))
-  > .account-card:is(.is-body-facts, .is-body-fields) {
-  grid-column: 1 / -1;
+.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) {
+  grid-template-columns: 236px minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  grid-template-areas: "head body foot";
+  align-items: start;
+  column-gap: 14px;
+  padding: 5px var(--page-inset) 5px calc(var(--page-inset) - 2px);
+  border-inline-start: 2px solid var(--account-tone, var(--border-strong));
 }
 
-.account-page__grid > .account-card.is-body-collection {
-  --account-row: 30px;
+.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) > .account-card__header {
+  grid-area: head;
+  border-bottom: 0;
 }
 
-.account-page__grid > .account-card:is(.is-body-bytes, .is-body-raw) {
-  --account-row: 28px;
+/* The title wraps before the coverage chip gives way: the chip is the
+ * account's whole point, and a two-line title is still a title. */
+.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) .account-card__disclose {
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  padding: 0;
+}
+
+.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) .account-card__title {
+  font-size: var(--font-size-sm);
+  white-space: normal;
+}
+
+.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) > .account-card__body {
+  grid-area: body;
+  min-height: 0;
+  padding: 0;
+}
+
+.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) > .account-card__footer {
+  grid-area: foot;
+  align-self: start;
+  padding: 0;
+  border-top: 0;
+}
+
+/* A line's facts flow as name–value pairs and wrap between pairs, never
+ * inside a term. A reading may wrap inside itself, up to a readable measure. */
+.account-facts.is-line {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) 22px;
+}
+
+.account-fact {
+  min-width: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.account-fact__term {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  white-space: nowrap;
+}
+
+.account-fact__icon {
+  display: inline-flex;
+  color: var(--account-tone, var(--text-muted));
+}
+
+.account-fact__icon > .workbench-icon {
+  width: 12px;
+  height: 12px;
+  font-size: var(--font-size-sm);
+}
+
+.account-fact__value {
+  min-width: 0;
+  max-width: 64ch;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.account-fact.is-rank-lead > .account-fact__value {
+  color: var(--text-primary);
+  font-weight: 620;
+}
+
+.account-fact.is-rank-trace > :is(.account-fact__term, .account-fact__value) {
+  color: var(--text-faint);
+}
+
+/*
+ * One rule between sections, bands inside them.
+ *
+ * A section opens on a rule: a picture, a listing, a byte sample, a pointer,
+ * and a run of spec lines whatever came before it. Inside a run the lines
+ * alternate a faint band rather than taking a rule each, because a separator
+ * and a band mark the same boundary twice. A custom block's own account sits
+ * inside its wrapper (`.document-custom` draws no box), so it is named through
+ * it.
+ */
+.account-page__grid > .account-card:not(:is(.is-body-facts, .is-body-fields)),
+.account-page__grid > .document-custom > .account-card,
+.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields):first-child,
+.account-page__grid > :not(.account-card:is(.is-body-facts, .is-body-fields))
+  + .account-card:is(.is-body-facts, .is-body-fields) {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields):nth-child(odd of .account-card:is(.is-body-facts, .is-body-fields)) {
+  background: color-mix(in srgb, var(--text-primary) 3.5%, transparent);
+}
+
+/* A run ends in space, so its last band never touches the next rule. */
+.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields):has(
+    + :not(.account-card:is(.is-body-facts, .is-body-fields))
+  ) {
+  margin-bottom: var(--space-2);
+}
+
+/* A picture, a listing or a byte sample: the width, under a slim head on the
+ * page's edge, its provenance after it without a rule of its own. */
+.account-page__grid > .account-card:not(:is(.is-body-facts, .is-body-fields)),
+.account-page__grid > .document-custom > .account-card {
+  --virtual-table-edge-inset: var(--page-inset);
+  padding-block: var(--space-1) var(--space-3);
+}
+
+:is(.account-page__grid > .account-card, .account-page__grid > .document-custom > .account-card):not(:is(.is-body-facts, .is-body-fields))
+  > .account-card__header {
+  border-bottom: 0;
+}
+
+:is(.account-page__grid > .account-card, .account-page__grid > .document-custom > .account-card):not(:is(.is-body-facts, .is-body-fields))
+  > .account-card__footer {
+  padding: var(--space-1) var(--card-inset) 0;
+  border-top: 0;
+}
+
+/* A spec line stacks when the page cannot give its facts room for a line of
+ * several pairs beside the label column — a Pane between both side bars —
+ * so the head and the provenance share its first row and the facts flow
+ * across the whole width under them, the tone edge down both. Side by side,
+ * a 236px label column left the facts about 300px there: one pair to a row,
+ * a narrow ledger rather than a line. */
+@container account-grid (max-width: 820px) {
+  .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "head foot" "body body";
+    row-gap: var(--space-1);
+  }
 }
 
 /*
@@ -850,14 +876,21 @@
 
 /* ---- chips -------------------------------------------------------------- */
 
+/*
+ * A chip is its colour as a tint, not an outline. Beside a line's bands and
+ * a section's rule an outlined pill was one more close parallel line; the
+ * tint keeps the state's palette and draws no edge.
+ */
 .account-chip {
+  --chip-tone: var(--text-muted);
   display: inline-flex;
   align-items: center;
   height: 18px;
   padding: 0 7px;
-  border: 1px solid var(--border-subtle);
+  border: 0;
   border-radius: 999px;
-  color: var(--text-muted);
+  background: color-mix(in srgb, var(--chip-tone) 10%, transparent);
+  color: var(--chip-tone);
   font-size: var(--font-size-2xs);
   font-weight: 600;
   white-space: nowrap;
@@ -868,48 +901,43 @@
   margin-inline-start: auto;
 }
 
-
 .account-chip--coverage.is-settled {
-  border-color: var(--status-success-border);
-  color: var(--status-success);
+  --chip-tone: var(--status-success);
 }
 
 /* A bound that was declared and honoured is not an alarm; it reads in the
  * coverage palette, which is independent of accent by contract. */
 .account-chip--coverage.is-bounded {
-  border-color: color-mix(in srgb, var(--coverage-fill) 45%, transparent);
-  color: var(--coverage-fill);
+  --chip-tone: var(--coverage-fill);
 }
 
 /* Deliberate omission is the system working. Neutral, never warning. */
 .account-chip--coverage.is-declared {
-  border-color: var(--border-strong);
-  color: var(--text-muted);
+  --chip-tone: var(--text-muted);
 }
 
 .account-chip--coverage.is-pending {
-  border-color: var(--border-strong);
-  color: var(--text-faint);
+  --chip-tone: var(--text-faint);
 }
 
 .account-chip--coverage.is-warning {
-  border-color: var(--status-warning-border);
-  color: var(--status-warning);
+  --chip-tone: var(--status-warning);
 }
 
 .account-chip--coverage.is-danger {
-  border-color: var(--status-danger-border);
-  color: var(--status-danger);
+  --chip-tone: var(--status-danger);
 }
 
 /* ---- boundary account --------------------------------------------------- */
 
+/* What the page's reads could not settle closes the page as its last section:
+ * a rule above it and the page's edge, like every other section. */
 .account-boundary {
   display: grid;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-inner);
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--page-inset, var(--space-3)) 0;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .account-boundary__title {

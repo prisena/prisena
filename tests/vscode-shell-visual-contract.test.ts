@@ -302,50 +302,44 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.session-page-content\.is-fill \{[^}]*height: 100%[^}]*grid-template-rows: minmax\(0, 1fr\)/,
     );
 
-    // Column count is auto-fill's, so the page adapts to its pane rather than
-    // to the window — a Side Bar opening narrows it by hundreds of pixels, and
-    // no breakpoint may pin the track count.
-    //
-    // The floor is pinned whole, because all three of its parts are load
-    // bearing. 356px is the packing quantum, and a quantum is not a minimum the
-    // layout drifts up from — auto-fill lays every track at the floor, so it is
-    // the width every card is BORN at, at every column break. It was derived by
-    // addition while the ledger halved itself (`table-layout: fixed`): the
-    // halves owed 176px (the widest ledger term plus its insets) and 161px
-    // (the widest rendered value row, `ZSTD · RLE_DICTIONARY`, whose tags are
-    // wider than their text). The ledger now lays itself out by its content
-    // and wraps what it cannot fit, and 356px stays the width at which both
-    // still share one row. 260px is the older, still-true promise that a pane a
-    // split has already taken hundreds of pixels from keeps two columns. The
-    // `calc(50% - ...)` is one track of a two-column grid, which is what
-    // carries the floor between the two without a query. The `min(100%, ...)`
-    // stops a floor wider than its grid from overflowing sideways in a page
-    // whose scroll is vertical.
-    expect(grid).toContain(
-      "minmax(min(100%, clamp(260px, calc(50% - var(--space-2) / 2), 356px)), 1fr)",
-    );
-    expect(grid).toMatch(
-      /\.account-page__grid \{[^}]*grid-template-columns: repeat\(\s*auto-fill,/,
-    );
-    // `auto-fit` collapses the empty tracks and hands the survivors everything,
-    // which makes a card's width a function of how many accounts a format
-    // happened to declare. A two-card page would render two 811px cards where a
-    // ten-card page renders ten 324px ones.
-    //
-    // Matched against the declaration rather than the sheet, so a comment that
-    // records why this grid does not use `auto-fit` is not itself a violation.
-    expect(grid).not.toMatch(/grid-template-columns:[^;]*auto-fit/);
-    expect(grid).not.toMatch(
-      /@container[^{]*\{[\s\S]*?\.account-page__grid \{[^}]*grid-template-columns/,
-    );
+    // The page is a spec sheet (ADR-0156): one column, every account the
+    // width. ADR-0075's auto-fill card grid is gone with the rules that
+    // managed it — a packing quantum, a four-row floor, a stretch — because a
+    // line has no neighbour to be measured against.
+    expect(grid).toMatch(/\.account-page__grid \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+    expect(grid).not.toMatch(/grid-template-columns:[^;]*auto-(?:fill|fit)/);
+    expect(grid).not.toMatch(/min-height: calc\(var\(--account-row/);
+    // A facts account is one line: its head, its facts, then its provenance
+    // where a card's footer used to close the card — and it stacks when the
+    // page cannot give its facts a line of their own.
+    expect(grid).toContain('grid-template-areas: "head body foot"');
+    expect(grid).toMatch(/> \.account-card__footer \{[^}]*grid-area: foot/);
+    expect(grid).toMatch(/@container account-grid \([^)]*\) \{[\s\S]*?grid-template-areas: "head foot" "body body"/);
+    // One rule between sections, bands inside them: a section opens on the
+    // subtle rule, and a run of lines alternates a faint band.
+    expect(grid).toMatch(/\.account-page__grid > \.account-card:not\(:is\(\.is-body-facts, \.is-body-fields\)\),[^{]*\{[^}]*border-top: 1px solid var\(--border-subtle\)/);
+    expect(grid).toMatch(/:nth-child\(odd of \.account-card:is\(\.is-body-facts, \.is-body-fields\)\)/);
 
-    // `clip`, never `hidden`. Both keep a flush surface's square corners inside
-    // the card's rounded ones, but `hidden` makes the card a scroll container,
-    // and a Collection's status strip is sticky against the *page* — under
-    // `hidden` it pins to a box that never scrolls and stops following the
-    // reader down a long window.
+    // `clip`, never `hidden`. Both keep a flush surface inside the card's
+    // edge, but `hidden` makes the card a scroll container, and a Collection's
+    // status strip is sticky against the *page* — under `hidden` it pins to a
+    // box that never scrolls and stops following the reader down a long
+    // window.
     expect(grid).toMatch(/\.account-card \{[^}]*overflow: clip/);
     expect(grid).not.toMatch(/\.account-card \{[^}]*overflow: hidden/);
+  });
+
+  test("states readings as figures and a page's reads as links (ADR-0156)", () => {
+    // A figure is its level's edge, not a tile: no fill, no frame, no chevron.
+    expect(styles).toMatch(/\.kpi \{[^}]*border-inline-start: 2px solid var\(--kpi-tone\)/);
+    expect(styles).not.toMatch(/\.kpi \{[^}]*background:/);
+    expect(styles).not.toMatch(/\.kpi-strip \{[^}]*(?:background|border):/);
+    expect(styles).toMatch(/\.kpi strong \{[^}]*font-size: var\(--font-size-figure\)/);
+    expect(styles).not.toContain("overview-metric__chevron");
+    // A page's reads fill two rows down, then the next column.
+    expect(styles).toMatch(/\.document-page-actions \{[^}]*grid-auto-flow: column;[^}]*grid-template-rows: repeat\(2, auto\)/);
+    // Each read is a link behind its tone's edge, as a row read in a card is.
+    expect(styles).toMatch(/\.document-page-action,\s*\.document-action\.is-read \{[^}]*border: 0;[^}]*border-inline-start: 2px solid var\(--page-action-tone\)/);
   });
 
   test("enforces the card honesty laws in the shell rather than per format", () => {

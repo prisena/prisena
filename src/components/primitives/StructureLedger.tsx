@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { Tag } from "./Tag";
 import { WorkbenchIcon } from "./WorkbenchIcon";
@@ -86,6 +86,23 @@ export function StructureLedger({
 }
 
 /**
+ * How an account's facts are laid out where they are drawn.
+ *
+ * A `ledger` is the two aligned columns a Panel or a Tool reads down, with a
+ * magnitude marked inside its value. A `line` is a page's spec line: the
+ * facts flow across the width as name–value pairs, so an account is one line
+ * rather than a card of rows (ADR-0156). The page decides, not the account:
+ * the same `keyValues` block is a line on its page and a ledger in a Tool.
+ */
+export type FactsLayout = "ledger" | "line";
+
+const FactsLayoutContext = createContext<FactsLayout>("ledger");
+
+export function FactsLayoutScope({ layout, children }: { layout: FactsLayout; children: ReactNode }) {
+  return <FactsLayoutContext.Provider value={layout}>{children}</FactsLayoutContext.Provider>;
+}
+
+/**
  * The ledger's rows without the group column, for use inside an account card.
  *
  * A card header already names the group and states its coverage, so a grouped
@@ -104,6 +121,8 @@ export function AccountFacts({
   label: string;
   className?: string;
 }) {
+  const layout = useContext(FactsLayoutContext);
+  if (layout === "line") return <AccountFactsLine rows={rows} label={label} className={className} />;
   return (
     <table className={cx("structure-ledger", "account-facts", className)}>
       <caption className="visually-hidden">{label}</caption>
@@ -126,6 +145,51 @@ export function AccountFacts({
         ))}
       </tbody>
     </table>
+  );
+}
+
+/**
+ * A spec line's facts: each a term and its value, flowing across the line and
+ * wrapping between pairs, never inside a term.
+ *
+ * A description list rather than a restyled table, because a line has no
+ * columns: `display: flex` on table rows is where engines have disagreed about
+ * whether a table is still a table to assistive technology, and a line of
+ * name–value pairs is exactly what `dl` says. A magnitude's share stays in its
+ * words for assistive technology; its mark does not travel, because a mark
+ * compares a value with the column it ends on and a line has none.
+ */
+function AccountFactsLine({ rows, label, className }: {
+  rows: readonly EvidenceRow[];
+  label: string;
+  className: string;
+}) {
+  const { formats, t } = useI18n();
+  return (
+    <dl className={cx("account-facts", "is-line", className)} aria-label={label}>
+      {rows.map((row) => {
+        const magnitude = evidenceMagnitude(row.value);
+        const share = magnitude !== null && !magnitude.isBasis && magnitude.fraction > 0
+          ? shareWords(magnitude, formats, t)
+          : null;
+        return (
+          <div key={row.term} className={cx("account-fact", `is-rank-${row.rank ?? "support"}`)}>
+            <dt className="account-fact__term" title={row.description}>
+              {row.icon && (
+                <span className="account-fact__icon" aria-hidden="true">
+                  <WorkbenchIcon name={row.icon} />
+                </span>
+              )}
+              {row.term}
+            </dt>
+            <dd className="account-fact__value">
+              <EvidenceValueView value={row.value} />
+              {share !== null && <span className="visually-hidden">{share}</span>}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }
 
@@ -168,21 +232,28 @@ function LedgerMark({
     );
   }
 
-  // A share under the display precision must not be announced as "0.0%": the
-  // mark is drawn, and a reader told zero would expect nothing there. Below the
-  // floor the honest reading is a bound, not a rounded figure.
-  const percent = magnitude.fraction * 100;
-  const rounded = formats.decimal(percent, 1);
-  const below = Number(rounded) === 0;
-
   return (
     <>
-      <span className="visually-hidden">
-        {below ? t("ledger.shareBelow", { share: "0.1" }) : t("ledger.share", { share: rounded })}
-      </span>
+      <span className="visually-hidden">{shareWords(magnitude, formats, t)}</span>
       <span className="structure-ledger__mark" style={share} aria-hidden="true" />
     </>
   );
+}
+
+/**
+ * A magnitude's share in words. One under the display precision must not be
+ * announced as "0.0%": the value is there, and a reader told zero would expect
+ * nothing. Below the floor the honest reading is a bound, not a rounded figure.
+ */
+function shareWords(
+  magnitude: EvidenceMagnitude,
+  formats: ReturnType<typeof useI18n>["formats"],
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  const rounded = formats.decimal(magnitude.fraction * 100, 1);
+  return Number(rounded) === 0
+    ? t("ledger.shareBelow", { share: "0.1" })
+    : t("ledger.share", { share: rounded });
 }
 
 /**

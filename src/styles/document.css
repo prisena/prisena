@@ -138,11 +138,11 @@
 }
 /* The columns a window carries, as one run of chips at one even spacing. */
 .document-rows__hint { gap: 5px; padding: 0; }
+/* Tinted, not outlined, as every chip on a page is (ADR-0156). */
 .document-rows__hint li {
   padding: 1px 6px;
   color: var(--text-secondary);
-  background: var(--surface-raised);
-  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   border-radius: var(--radius-control);
   font-family: var(--font-mono);
 }
@@ -448,14 +448,23 @@
 /* A way into another page ends in the drill chevron. */
 .document-link__drill { display: inline-flex; margin-left: 3px; color: var(--text-faint); text-decoration: none; }
 .document-link__drill > .workbench-icon { width: 11px; height: 11px; font-size: 11px; }
-/* The reads a page offers from its identity bar: data actions in the tone of
- * what they read — rows in the data tone, a page in its level's. */
-.document-page-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
-.document-page-action { --page-action-tone: var(--semantic-data); height: 28px; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; color: var(--page-action-tone); background: color-mix(in srgb, var(--page-action-tone) 8%, var(--surface-panel)); border: 1px solid color-mix(in srgb, var(--page-action-tone) 40%, var(--border-subtle)); border-radius: var(--radius-inner); font-size: 11px; font-weight: 680; cursor: pointer; }
-.document-page-action:hover:not(:disabled) { background: color-mix(in srgb, var(--page-action-tone) 13%, var(--surface-hover)); border-color: var(--page-action-tone); }
+/* The reads a page offers from its identity bar (ADR-0156): links in the
+ * colour of what they read — rows in the data tone, a page in its level's —
+ * each behind a 2px edge in that colour, as a figure stands behind its
+ * level's. They sit in at most two rows that fill down and then to the right,
+ * so a page's reads stay one block beside its name however many it offers. */
+.document-page-actions { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: max-content; align-items: center; gap: 3px 18px; }
+.document-page-action,
+.document-action.is-read { --page-action-tone: var(--semantic-data); min-height: 22px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; padding: 0 2px 0 10px; color: var(--page-action-tone); background: none; border: 0; border-inline-start: 2px solid var(--page-action-tone); border-radius: 0; font-size: var(--font-size-sm); font-weight: 620; cursor: pointer; }
+/* Only the words are underlined: the icon names the kind of read, the words
+ * are the link. */
+.document-page-action__label,
+.document-action.is-read > .document-action__label { text-decoration-line: underline; text-decoration-color: color-mix(in srgb, var(--page-action-tone) 50%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+:is(.document-page-action, .document-action.is-read):hover:not(:disabled) { background: none; }
+:is(.document-page-action, .document-action.is-read):hover:not(:disabled) > :is(.document-page-action__label, .document-action__label) { text-decoration-color: var(--page-action-tone); }
 .document-page-action:disabled { cursor: not-allowed; opacity: .6; }
 .document-page-action:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
-.document-page-action > .workbench-icon { width: 13px; height: 13px; flex: 0 0 auto; font-size: 13px; }
+:is(.document-page-action, .document-action.is-read) > .workbench-icon { width: 15px; height: 15px; flex: 0 0 auto; font-size: 15px; }
 .document-page-action.is-file { --page-action-tone: var(--level-file); }
 .document-page-action.is-schema { --page-action-tone: var(--level-schema); }
 .document-page-action.is-row-group { --page-action-tone: var(--level-row-group); }

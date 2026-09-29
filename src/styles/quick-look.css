@@ -51,14 +51,13 @@
   min-width: 0;
 }
 
+/* The controls are words on the page, not boxes on it (ADR-0156): only the
+ * chosen option keeps its fill, so the one state they hold stays visible. */
 .quick-look-segmented {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-control);
-  background: var(--control-bottom);
+  padding: 0;
 }
 
 .quick-look-segmented__label {
@@ -91,9 +90,9 @@
 .quick-look-expand-columns {
   min-height: 26px;
   padding: 0 8px;
-  border: 1px solid var(--control-border);
+  border: 0;
   border-radius: var(--radius-control);
-  background: var(--control-bottom);
+  background: none;
   color: var(--text-secondary);
   font-size: var(--font-size-xs);
 }
@@ -228,10 +227,7 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-2) var(--space-4);
-  padding: 6px 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-inner);
-  background: var(--surface-tool);
+  padding: 0;
 }
 
 .quick-look-ribbon__group {
@@ -265,14 +261,15 @@
   gap: 3px;
 }
 
+/* Tinted, not outlined: an outline only returns where the pointer rests. */
 .quick-look-chip {
   display: inline-grid;
   gap: 2px;
   max-width: 240px;
   padding: 3px 7px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--surface-card);
+  background: color-mix(in srgb, var(--text-primary) 4.5%, transparent);
   color: var(--text-primary);
   font-size: var(--font-size-2xs);
   text-align: left;

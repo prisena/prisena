@@ -767,11 +767,11 @@ describe("the Document renderer", () => {
     const onDemand = renderPage({ pageId: "sample", actions: live });
     expect(onDemand).toContain(t("document.rowsHint", { count: "3" }));
     expect(onDemand).toContain(`aria-label="${en["document.rowsHintAria"]}"`);
-    expect(onDemand).toContain(`>${en["document.rowsRead"]}</button>`);
-    expect(renderPage({ pageId: "sample" })).not.toContain(`>${en["document.rowsRead"]}</button>`);
+    expect(onDemand).toContain(`>${en["document.rowsRead"]}</span></button>`);
+    expect(renderPage({ pageId: "sample" })).not.toContain(`>${en["document.rowsRead"]}</span></button>`);
     const refused = renderPage({ pageId: "sample", actions: { ...live, canRead: () => false } });
     expect(refused).toContain(escaped(en["document.readUnavailable"]));
-    expect(refused).not.toContain(`>${en["document.rowsRead"]}</button>`);
+    expect(refused).not.toContain(`>${en["document.rowsRead"]}</span></button>`);
 
     const loading = renderPage({ pageId: "sample", documentView: view({ rows: rowsState({ loading: true }) }) });
     expect(loading).toContain(en["document.rowsLoading"]);
@@ -782,7 +782,7 @@ describe("the Document renderer", () => {
     expect(loaded).toContain(`aria-label="First rows"`);
     expect(loaded).toContain("Ada");
     expect(loaded).toContain(en["document.rowsBrowserMock"]);
-    expect(loaded).not.toContain(`>${en["document.rowsRead"]}</button>`);
+    expect(loaded).not.toContain(`>${en["document.rowsRead"]}</span></button>`);
 
     const failed = renderPage({
       pageId: "sample", actions: live, documentView: view({ rows: rowsState({ error: "The source changed" }) }),
@@ -804,7 +804,7 @@ describe("the Document renderer", () => {
   test("draws a live read the Session's running Query holds back disabled with its reason, and a refused read as refused", () => {
     const readsWait = (operation: { functionId: string }) => (operation.functionId === "csv.preview" ? "queryRunning" as const : null);
     const waiting: DocumentPageActions = { ...readActions(), waitFor: readsWait };
-    const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:<span[^>]*workbench-icon[^>]*></span>|<svg[^>]*workbench-icon[\\s\\S]*?</svg>)?${label}(?:<span class="document-link__drill"[^>]*><span[^>]*></span></span>)?</button>`))?.[0] ?? "";
+    const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:<span[^>]*workbench-icon[^>]*></span>|<svg[^>]*workbench-icon[\\s\\S]*?</svg>)?(?:<span class="document-action__label">)?${label}(?:</span>)?(?:<span class="document-link__drill"[^>]*><span[^>]*></span></span>)?</button>`))?.[0] ?? "";
     const held = renderPage({ pageId: "sample", actions: waiting });
     expect(held).toContain(escaped(en["document.readWaits"]));
     expect(held).toContain(en["document.readWaitsShort"]);
@@ -924,7 +924,7 @@ describe("the Document renderer", () => {
     expect(html).toContain(`<output data-block="${SESSION_ID}/all/7">gauge 7</output>`);
     // A block a Tool presents leaves a pointer here instead of itself.
     expect(html).toContain(en["document.inPreviewTool"]);
-    expect(html).toContain(`>${en["document.previewRead"]}</button>`);
+    expect(html).toContain(`>${en["document.previewRead"]}</span></button>`);
     expect(html).toContain(en["document.inPhysicalTool"]);
     expect(html).not.toContain(">Entries<");
     // A lost Session keeps its evidence and offers no continuation or link.

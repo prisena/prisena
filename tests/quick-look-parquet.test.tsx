@@ -145,7 +145,7 @@ describe("the renderer", () => {
       ))}</I18nProvider>,
     );
     expect(markup).toContain('data-block-key="session/overview/0"');
-    expect(markup).toContain("Quick look");
+    expect(markup).toContain("Structure overview");
     // The account is asked for by an effect, never during render.
     expect(projected).toEqual([]);
   });

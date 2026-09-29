@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { VirtualTable, type VirtualColumn } from "../src/components/table/VirtualTable";
 import { nextVirtualRowIndex } from "../src/components/table/virtualTableModel";
 import { englishMarkup } from "./markupQueries";
+import { stylesheet } from "./stylesheet";
 
 interface Row {
   id: number;
@@ -169,6 +170,24 @@ describe("VirtualTable as a tree", () => {
     expect(frozen.match(/class="virtual-table__cell[^"]*is-frozen"/g)).toHaveLength(3);
     expect(frozen.match(/virtual-table__cell--header is-frozen/g)).toHaveLength(1);
     expect(renderTable(columns)).not.toContain("is-frozen");
+  });
+});
+
+describe("VirtualTable's bands", () => {
+  test("follow each row's place in the table, not its place among the rows drawn", () => {
+    const many: Row[] = Array.from({ length: 40 }, (_, index) => ({ id: index, name: `row ${index}` }));
+    const columns: VirtualColumn<Row>[] = [{ key: "name", label: "Name", width: 120, render: (row) => row.name }];
+    const markup = englishMarkup(
+      <VirtualTable ariaLabel="Many rows" columns={columns} rows={many} rowKey={(row) => row.id} height={96} />,
+    );
+    const rowClass = (index: number) => markup.match(new RegExp(`id="[^"]*-row-${index}" class="([^"]*)"`))?.[1];
+    expect(rowClass(0)).not.toContain("is-alternate");
+    expect(rowClass(1)).toContain("is-alternate");
+    expect(rowClass(2)).not.toContain("is-alternate");
+    // A `:nth-child` stripe swapped every band whenever the drawn slice
+    // started on an odd row; the class names the row, so it cannot.
+    expect(stylesheet).toContain(".virtual-table__row.is-alternate {");
+    expect(stylesheet).not.toMatch(/\.virtual-table__row:nth-child/);
   });
 });
 

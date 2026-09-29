@@ -503,6 +503,11 @@ export function VirtualTable<T>({
                       id={`${tableId}-row-${index}`}
                       className={cx(
                         "virtual-table__row",
+                        // The band follows the row's place in the table, not
+                        // its place among the rows drawn: the slice starts
+                        // wherever the scroll puts it, and a stripe keyed on
+                        // `:nth-child` swapped every band when it started odd.
+                        index % 2 === 1 && "is-alternate",
                         selectedKey === key && "is-selected",
                         resolvedActiveKey === key && "is-focused",
                       )}

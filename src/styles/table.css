@@ -38,7 +38,7 @@
 .virtual-table__viewport { position: relative; overflow-x: hidden; overflow-y: auto; background: var(--surface-code); }
 .virtual-table__spacer { position: relative; width: 100%; }
 .virtual-table__row { position: absolute; top: 0; left: 0; width: 100%; border-bottom: 1px solid var(--border-row); }
-.virtual-table__row:nth-child(even) { background: var(--surface-stripe); }
+.virtual-table__row.is-alternate { background: var(--surface-stripe); }
 .virtual-table__row:hover { background: var(--surface-row-hover); }
 .virtual-table__row.is-selected { color: var(--accent-fg); background: var(--accent-soft); outline: 1px solid var(--accent-border); outline-offset: -1px; }
 .virtual-table:focus-visible { outline: none; }
@@ -158,7 +158,7 @@
  * beneath never show through. One custom property moves them all.
  */
 .virtual-table.has-frozen-columns .virtual-table__row { --virtual-table-row-tint: transparent; }
-.virtual-table.has-frozen-columns .virtual-table__row:nth-child(even) { --virtual-table-row-tint: var(--surface-stripe); }
+.virtual-table.has-frozen-columns .virtual-table__row.is-alternate { --virtual-table-row-tint: var(--surface-stripe); }
 .virtual-table.has-frozen-columns .virtual-table__row:hover { --virtual-table-row-tint: var(--surface-row-hover); }
 .virtual-table.has-frozen-columns .virtual-table__row.is-selected { --virtual-table-row-tint: var(--accent-soft); }
 .virtual-table.has-frozen-columns:focus-visible .virtual-table__row.is-focused:not(.is-selected) { --virtual-table-row-tint: var(--surface-row-hover); }
@@ -170,3 +170,24 @@
   box-shadow: 1px 0 0 var(--border-strong);
 }
 .virtual-table__cell--header.is-frozen { z-index: 4; background-color: var(--surface-table-header); background-image: none; }
+
+/*
+ * A listing on a page (ADR-0156): in the listed level's colour — the account's
+ * own tone — with its head tinted and its rows in alternating bands of that
+ * colour instead of rules, under each row or between columns. A toned column
+ * keeps its tone in its head's words; its cells take the row's band, so one
+ * stroke of colour runs across a row rather than two crossing it. The same
+ * table in a Tool keeps its rules and column tints.
+ */
+.account-page__grid .is-body-collection .virtual-table__horizontal,
+.account-page__grid .is-body-collection .virtual-table__viewport { background: transparent; }
+.account-page__grid .is-body-collection .virtual-table__content { border-right: 0; }
+.account-page__grid .is-body-collection .virtual-table__header { background: color-mix(in srgb, var(--account-tone, var(--text-muted)) 11%, var(--surface-workbench)); border-bottom: 0; }
+.account-page__grid .is-body-collection .virtual-table__cell { border-right: 0; }
+.account-page__grid .is-body-collection .virtual-table__cell[data-column-tone] { background: none; box-shadow: none; }
+.account-page__grid .is-body-collection .virtual-table__row { border-bottom: 0; }
+.account-page__grid .is-body-collection .virtual-table__row.is-alternate { background: color-mix(in srgb, var(--account-tone, var(--text-muted)) 6%, transparent); }
+.account-page__grid .is-body-collection .virtual-table__row:hover { background: var(--surface-row-hover); }
+.account-page__grid .is-body-collection .virtual-table.has-frozen-columns .virtual-table__row.is-alternate { --virtual-table-row-tint: color-mix(in srgb, var(--account-tone, var(--text-muted)) 6%, transparent); }
+.account-page__grid .is-body-collection .virtual-table__cell.is-frozen { background-color: var(--surface-workbench); box-shadow: 1px 0 0 var(--border-row); }
+.account-page__grid .is-body-collection .virtual-table__cell--header.is-frozen { background-color: color-mix(in srgb, var(--account-tone, var(--text-muted)) 11%, var(--surface-workbench)); }

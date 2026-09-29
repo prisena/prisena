@@ -354,9 +354,9 @@ export function DocumentLink({ label, target, icon, mark, openLink }: {
 
 /**
  * One read a page offers from its identity bar: its rows into the Preview
- * Tool, or a page the reader opens (a Page's Introspect), as a data action
- * with its icon, in the tone of what it reads. A read that waits for the
- * Session's running Query is offered disabled with the reason.
+ * Tool, or a page the reader opens (a Page's Introspect), as a link with its
+ * icon, in the tone of what it reads. A read that waits for the Session's
+ * running Query is offered disabled with the reason.
  */
 export function DocumentPageAction({ label, target, icon, openLink }: {
   label: string;
@@ -382,7 +382,7 @@ export function DocumentPageAction({ label, target, icon, openLink }: {
       onClick={() => openLink?.(target, label)}
     >
       {glyph !== null && <WorkbenchIcon name={glyph} />}
-      <span>{label}</span>
+      <span className="document-page-action__label">{label}</span>
     </button>
   );
 }

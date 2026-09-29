@@ -133,12 +133,6 @@
 }
 
 
-/* Two tiles to a row, and an odd last tile takes the whole of its row. */
-@container workspace-pane (max-width: 1100px) {
-  .kpi { grid-column: span 6; }
-  .kpi:where(:nth-child(odd):last-child) { grid-column: 1 / -1; }
-}
-
 /* Unnamed, so it answers to `.workspace-welcome` itself rather than the Pane
  * around it. Upstream's Getting Started `layout(size)`: `width-constrained`
  * at 400px stacks the two columns and drops the header; `height-constrained`
@@ -153,10 +147,6 @@
   .workspace-welcome__container { height: auto; grid-template-rows: auto minmax(min-content, auto) min-content; }
   .workspace-welcome__header { display: none; }
   .workspace-welcome__footnote { margin-top: 16px; }
-}
-
-@container workspace-pane (max-width: 430px) {
-  .kpi { grid-column: 1 / -1; }
 }
 
 @media (max-width: 800px) {
