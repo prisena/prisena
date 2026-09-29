@@ -8,6 +8,12 @@ interfaces are still experimental.
 
 ### Added
 
+- Connected editor Tabs keep the selected file attached to its page. Colliding
+  titles show the shortest distinguishing source context in the Tab and overflow
+  menu, while source names, revisions and duplicate-Session ordinals retain
+  their meaning. Shell action glyphs and hit targets use consistent sizes, with
+  keyboard focus visible inside the scrolling strip.
+
 - A separately compiled, format-neutral Selected Worker host behind one
   `selected-worker` Cargo feature, while the existing application remained
   under the mutually exclusive `compatibility-all` feature (both features were

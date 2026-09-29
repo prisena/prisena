@@ -20,15 +20,15 @@
 .app-chrome__actions .appearance-menu > button,
 .app-chrome__actions .workbench-layout-controls > button,
 .app-chrome__actions .customize-layout-menu > button { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); box-shadow: none; }
-.app-chrome__actions > button:hover,
-.app-chrome__actions .workbench-layout-controls > button:hover,
-.app-chrome__actions .customize-layout-menu > button:hover,
-.app-chrome__actions .appearance-menu > button:hover,
+.app-chrome__actions > button:hover:not(:disabled),
+.app-chrome__actions .workbench-layout-controls > button:hover:not(:disabled),
+.app-chrome__actions .customize-layout-menu > button:hover:not(:disabled),
+.app-chrome__actions .appearance-menu > button:hover:not(:disabled),
 .app-chrome__actions .customize-layout-menu > button[data-state="open"],
 .app-chrome__actions .appearance-menu > button[data-state="open"] { color: var(--text-primary); background: var(--surface-hover-neutral); border-color: transparent; }
 .workbench-layout-controls { min-width: 0; display: flex; align-items: center; gap: 4px; -webkit-app-region: no-drag; }
-.workbench-layout-controls__region > .workbench-icon,
-.workbench-layout-controls__customize > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
+.app-chrome__actions button > .workbench-icon { width: 16px; height: 16px; font-size: 16px; line-height: 1; }
+.app-chrome__actions button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .customize-layout-menu { position: relative; display: grid; -webkit-app-region: no-drag; }
 /* Transparent at rest inside a `commandCenter.border` hairline, the classic
  * centred icon + label. The widget it opens lives in quick-input.css. */

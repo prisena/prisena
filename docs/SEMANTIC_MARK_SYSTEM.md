@@ -199,6 +199,12 @@ A macOS Document profile is named by CONTEXT.md and ADR-0101 as a separate
 concern with Finder's own sizes (16 to 512 points, `@2x`); it is not in the
 registry yet and is part of the handoff below.
 
+The connected editor strip uses the existing marks: a 16px glyph inside a
+24–28px action target. Activity rail glyphs retain their 24px scale. Hover,
+selection and keyboard focus belong to the control surface, not to a new
+rendition or a change to the mark's meaning or Color Owner. Long-name context
+labels never replace a Target mark or its source name.
+
 ## 4. Colour
 
 A seed is the recorded ancestry of a colour and is never painted directly. The

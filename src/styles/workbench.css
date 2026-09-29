@@ -66,8 +66,8 @@
 .activity-bar__global { display: flex; flex-direction: column; align-items: center; padding-bottom: calc(var(--activitybar-lane) / 2 - 1px); }
 .activity-bar__item { position: relative; display: grid; place-items: center; width: var(--activitybar-width); height: var(--activitybar-item-size); color: var(--activity-bar-inactive-fg); background: transparent; }
 .activity-bar__item::before { position: absolute; inset: 2px; border-radius: var(--radius-control); content: ""; pointer-events: none; }
-.activity-bar__item svg { position: relative; width: 24px; height: 24px; }
-.activity-bar__item .codicon { position: relative; width: 24px; font-size: 24px; }
+.activity-bar__item .workbench-icon { position: relative; width: 24px; height: 24px; font-size: 24px; line-height: 1; }
+.activity-bar__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; }
 .activity-bar__item:not(.is-active):hover:not(:disabled) { color: var(--activity-bar-fg); }
 .activity-bar__item:not(.is-active):hover:not(:disabled)::before { background: var(--list-hover-bg); }
 .activity-bar__item.is-active { color: var(--list-selection-fg); }
@@ -221,9 +221,9 @@
 .workbench-dock-tabs__tablist { min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; }
 .workbench-dock-tabs__actions { min-width: max-content; margin-left: auto; padding-right: 2px; flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
 .workbench-dock-tabs__actions > button,
-.workbench-dock-tabs__actions > [aria-haspopup] > button { min-width: 22px; max-width: 22px; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
-.workbench-dock-tabs__actions > button:hover,
-.workbench-dock-tabs__actions > [aria-haspopup] > button:hover { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.workbench-dock-tabs__actions > [aria-haspopup] > button { min-width: 24px; max-width: 24px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
+.workbench-dock-tabs__actions > button:is(:hover, [data-state="open"]):not(:disabled),
+.workbench-dock-tabs__actions > [aria-haspopup] > button:is(:hover, [data-state="open"]):not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
 /* Panel placement preview. The edge the pointer resolves to fills solid; the
  * other candidates stay as faint outlines so the whole choice set is visible. */
 .workbench-panel-drop-target { position: absolute; z-index: 70; border: 1px dashed var(--accent-border); border-radius: var(--radius-inner); background: color-mix(in srgb, var(--accent-soft) 30%, transparent); opacity: .5; pointer-events: none; }
@@ -260,15 +260,23 @@
 .workbench-tool-view > header > strong { min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; color: var(--text-primary); font-size: 12px; font-weight: 600; }
 .workbench-tool-view > header > strong span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workbench-tool-view > header > small { display: none; }
-.workbench-tool-view__collapse { width: 20px; height: 22px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
-.workbench-tool-view__collapse:hover { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.workbench-tool-view__collapse { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
+.workbench-tool-view__collapse:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
 .workbench-tool-view__collapse > span { display: grid; transition: transform 120ms ease; }
 .workbench-tool-view__collapse > span.is-expanded { transform: rotate(90deg); }
 .workbench-tool-view__actions { display: flex; align-items: center; gap: 2px; }
 .workbench-tool-view__actions > button,
-.workbench-tool-view__actions [aria-haspopup] { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
-.workbench-tool-view__actions > button:hover,
-.workbench-tool-view__actions [aria-haspopup]:hover { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.workbench-tool-view__actions [aria-haspopup] { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
+.workbench-tool-view__actions > button:is(:hover, [data-state="open"]):not(:disabled),
+.workbench-tool-view__actions [aria-haspopup]:is(:hover, [data-state="open"]):not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
+/* Neutral Shell actions share a 16px optical size; the Activity rail keeps
+ * its separate 24px scale. Status companions retain their own styling. */
+.workbench-dock-tabs__actions .workbench-icon,
+.workbench-tool-view__actions .workbench-icon,
+.workbench-tool-view__collapse .workbench-icon { width: 16px; height: 16px; font-size: 16px; line-height: 1; }
+.workbench-dock-tabs__actions button:focus-visible,
+.workbench-tool-view__actions button:focus-visible,
+.workbench-tool-view__collapse:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .workbench-tool-view__body { min-width: 0; min-height: 0; overflow: hidden; }
 .workbench-tool-view__body[hidden] { display: none; }
 .workbench-tool-view-menu { z-index: 1250; min-width: 235px; padding: 5px; color: var(--text-primary); background: var(--surface-action); border: 1px solid var(--border-action); border-radius: var(--radius-outer); box-shadow: var(--shadow-popover); }

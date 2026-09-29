@@ -286,6 +286,21 @@ owner teardown, including after the last Session reference. Zero Workbench
 counters are not zero native result bytes; [retention measurements](research/parquet-plugin-sdk-acceptance-20260926.md#retention-resource-observations-and-s06-decision)
 record the existing long-lived-owner cost without claiming constant memory.
 
+### Editor Tab presentation
+
+Each Pane's 32px Tab strip sits above its 22px Structural Breadcrumb. The
+selected 28px Tab connects to that route surface; keyboard focus is a separate
+inset ring, and an inactive Pane retains a quieter selected Tab. The strip
+scrolls horizontally when names cannot fit, keeping the current Tab reachable.
+
+Tabs keep their source-provided names. When equal titles in the same strip
+refer to distinct source paths, the Tab and its overflow entry show the
+shortest distinguishing source context. This is display-only: the full source
+path remains in the tooltip; Session/Revision identity and duplicate Session
+ordinals are unchanged. Context gives space to the filename as the strip
+narrows; very narrow Panes omit the inline suffix while the tooltip and overflow
+menu retain it. No source path is resolved or read to construct the label.
+
 ## Evidence and source/output authority
 
 Open publishes only after required capture and validation complete. Retained
