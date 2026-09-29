@@ -342,7 +342,8 @@ example; its Schema page is a flat `treeTable` of the inferred columns. The
 Parquet adapter (`parquet_adapter.rs`, whose Functions return the
 pages `parquet_document.rs` builds) is the complete one: an
 Overview with the file's metric strip (its Compressed tile's `detailParts`
-state the uncompressed size and ratio) and the Quick Look `custom` block, a
+state the uncompressed size and ratio) and the Quick Look `custom` block
+(titled "Structure overview"), a
 Schema column catalog with field pages (below),
 Row Groups → Row Group → Column Chunk → Page, Page detail as an explicit live
 read, lazily listed outline children, and rows windows that state their scope
@@ -419,20 +420,33 @@ Runs, Documents and Arrow tables, never a format's pages:
   listing continues; a Session keeps at most 4,096 listed nodes and 128
   opened deferred-page descriptors (the oldest a Tab is not showing goes
   first). Breadcrumbs, Quick Navigation and the Outline read the same pages.
-- Each block is one Account Grid card, ordered by the depth of what it states.
+- Each block is one account on the page's spec sheet
+  ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md)),
+  ordered by the depth of what it states.
+  - A facts account is one spec line: its head (icon, title, coverage), its
+    facts as name–value pairs across the width, then its provenance. Below
+    820px of page width the head and provenance sit over the facts.
+  - A picture, listing, byte sample or pointer takes the width under a slim
+    head.
+  - One rule opens each section and each run of lines, and lines alternate a
+    faint band.
+
   Numbers, bytes, durations and timestamps go through the i18n formatters;
   text, paths and revisions appear as the plugin wrote them.
 - A card draws the icon its block names, in the tone of the level that icon
   stands for (the file, its data, schema, Row Group, Column Chunk, Page), else
   its kind's own. A `keyValues` block in the `metrics` layout is the page's
-  metric strip above the cards: one tile per row with the row's icon (else the
-  block's), its value through the formatters as the reading, its label and its
-  detail line (`detail` as written, or `detailParts` with each reading through
-  the formatters); a link value is the tile's way in and its label the reading
-  (the Physical entries Tool draws a physical strip inside its card). The
-  strip lays four tiles to a row on a wide Pane, two on a narrow one and one
-  on the narrowest, and shares a short last row's width out among its tiles,
-  so it never ends in an empty cell.
+  figures, above its accounts. Each row becomes one figure:
+  - its label under the row's icon (else the block's);
+  - its value through the formatters, at figure size;
+  - its detail line as the caption (`detail` as written, or `detailParts`
+    with each reading through the formatters);
+  - a 2px edge in its level's colour behind it.
+
+  A link value is the figure's way in, its number underlined in that colour
+  (the Physical entries Tool draws a physical strip inside its card).
+  Figures share the width in columns of at least 140px: four to a row beside
+  both side bars, fewer as the Pane narrows.
 - A text value's mark and a link's icon or mark draw before the words, a
   key-value row's or tree node's icon beside its label; a crumb draws the icon
   of the page it leads to, the subject bar the page's own, and an Outline row
@@ -445,16 +459,20 @@ Runs, Documents and Arrow tables, never a format's pages:
   its tone, a `code` literal the monospace face with its note as tooltip, a
   `type` a tag after its family's mark, square for a physical type and
   rounded for a logical one, a `flow` list an arrow between its items and a
-  `dot` list pills; a link into another page ends in the drill chevron; a
-  column's `tone` tints it. A card's `provenance` is its chip; a scoped
+  `dot` list pills; a link into another page ends in the drill chevron. An
+  account's `provenance` is its chip; a scoped
   `warnings` block is the page's boundary account at its foot; a page's
   `kind` is its subject bar's eyebrow (else the descriptor's), left out when
   it only repeats the title, its `tags` sit on the title's line, and its
-  `actions` are buttons on the bar, named by the verb they show and described
-  by where they lead, in the data tone for rows and the level's tone for a
-  page. The crumbs above the bar are the page's address; the bar does not
-  repeat them. A key-value card lays its terms and values out by their
-  content and wraps a value it cannot fit rather than eliding it. A `bytes` block is one wide card whose coverage chip reads the sample
+  `actions` are links on the bar. Each is named by the verb it shows,
+  described by where it leads, and drawn behind a 2px edge in the colour of
+  what it reads: the data tone for rows, the level's tone for a page. They sit
+  in at most two rows that fill down and then to the right. The crumbs above
+  the bar are the page's address; the bar does not repeat them. A spec line's
+  facts wrap between pairs, and a reading wraps inside itself rather than
+  eliding. On a page a listing is drawn in its level's colour: a tinted head,
+  rows in alternating bands and no rules. A toned column keeps its tone in
+  its head's words; in a Tool, the column's cells are tinted too. A `bytes` block is one wide account whose coverage chip reads the sample
   against its total: offsets, hexadecimal and ASCII in rows of sixteen, each
   byte of a named range in the range's tone, a legend and the note above, and
   one selected byte (arrow keys move it) read as offset, hexadecimal, decimal,

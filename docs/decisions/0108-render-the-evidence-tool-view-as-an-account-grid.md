@@ -1,5 +1,8 @@
 # ADR-0108: Render the Evidence Tool View as an Account Grid page
 
+> [!WARNING]
+> **Partly superseded by [ADR-0156](0156-draw-inspection-documents-as-a-spec-sheet.md) on 2026-09-29:** the Evidence Tool View becomes the File Tool View. It states the target's identity line and the landing page's `file` blocks, not the active Tab's Session, routed-page blocks or Latest successful Run. Its Panel form below stays. The change lands in stages tracked by [#525](https://github.com/prisena/prisena/issues/525). The body below is preserved verbatim.
+
 - **Status:** Accepted by the repository owner through UI review on 2026-09-06
 - **Amends:** ADR-0035's presentation of the Evidence active-context projection
 - **Preserves:** ADR-0040's availability rule (Evidence for a File Tab, Run

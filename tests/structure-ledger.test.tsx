@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AccountFacts, StructureLedger } from "../src/components/primitives/StructureLedger";
+import { AccountFacts, FactsLayoutScope, StructureLedger } from "../src/components/primitives/StructureLedger";
 import {
   evidenceMagnitude,
   type EvidenceGroup,
@@ -144,6 +144,36 @@ describe("Column Chunk ledger", () => {
     expect(nulls).toContain(">0</td>");
     expect(nulls).not.toContain("structure-ledger__mark");
     expect(nulls).not.toContain("of the declared total");
+  });
+});
+
+describe("a spec line's facts", () => {
+  const rows = [
+    { term: "Values", rank: "lead" as const, value: { kind: "count" as const, value: 500 } },
+    { term: "Null values", value: { kind: "count" as const, value: 125, of: 500 } },
+    { term: "Row Group", rank: "trace" as const, value: { kind: "count" as const, value: 0 } },
+  ];
+
+  test("draws the same facts as name–value pairs on a page and as a ledger elsewhere", () => {
+    const line = englishMarkup(
+      <FactsLayoutScope layout="line"><AccountFacts label="Values" rows={rows} /></FactsLayoutScope>,
+    );
+    // A description list, not a restyled table: a line has no columns.
+    expect(line).toContain('<dl class="account-facts is-line" aria-label="Values">');
+    expect(line).not.toContain("<table");
+    expect(line).toContain('<div class="account-fact is-rank-lead"><dt class="account-fact__term">Values</dt><dd class="account-fact__value">500</dd></div>');
+    expect(line).toContain('<div class="account-fact is-rank-trace">');
+    // Outside a page the account is still the ledger.
+    expect(englishMarkup(<AccountFacts label="Values" rows={rows} />)).toContain("<table");
+  });
+
+  test("keeps a share in words and leaves its mark with the ledger", () => {
+    const line = englishMarkup(
+      <FactsLayoutScope layout="line"><AccountFacts label="Values" rows={rows} /></FactsLayoutScope>,
+    );
+    // A mark compares a value with the column it ends on, and a line has none.
+    expect(line).not.toContain("structure-ledger__mark");
+    expect(line).toContain('125<span class="visually-hidden">25.0% of the declared total</span>');
   });
 });
 

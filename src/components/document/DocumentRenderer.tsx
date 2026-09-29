@@ -908,10 +908,12 @@ function PreviewPointerCard({ id, title, block, shown, onRead, refused, wait, vi
         {refused && <p>{t("document.readUnavailable")}</p>}
         {waitCopy !== null && <p>{t(waitCopy.full)}</p>}
         {onRead && (
-          <button type="button" className="document-action" onClick={onRead}
+          <button type="button" className="document-action is-read" onClick={onRead}
             disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
             <WorkbenchIcon name="preview" />
-            {t(shown ? "document.previewReadAgain" : "document.previewRead")}
+            <span className="document-action__label">
+              {t(shown ? "document.previewReadAgain" : "document.previewRead")}
+            </span>
           </button>
         )}
       </div>
@@ -1007,10 +1009,10 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, visual }: {
                 disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)} />
             )
             : (
-              <button type="button" className="document-action" onClick={() => load(0)}
+              <button type="button" className="document-action is-read" onClick={() => load(0)}
                 disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
                 <WorkbenchIcon name="preview" />
-                {t("document.rowsRead")}
+                <span className="document-action__label">{t("document.rowsRead")}</span>
               </button>
             )
         )}

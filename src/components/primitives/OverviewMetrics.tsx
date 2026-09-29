@@ -93,8 +93,9 @@ function OverviewMetric({
   // matching — and a `button` element also brought its own font metrics, which
   // made the actionable cells taller than their neighbours.
   //
-  // So the control is an overlay: a real button covering the cell, carrying the
-  // accessible name and the only visible affordance.
+  // So the control is an overlay: a real button covering the figure, carrying
+  // the accessible name. Its visible affordance is the number's underline in
+  // the figure's own colour, as every link on the page is drawn (ADR-0156).
   return (
     <div
       className={cx("kpi", "overview-metric", `is-${tone}`, action && "is-actionable")}
@@ -107,11 +108,7 @@ function OverviewMetric({
           className="overview-metric__open"
           aria-label={action.label}
           onClick={action.onActivate}
-        >
-          <span className="overview-metric__chevron" aria-hidden="true">
-            <WorkbenchIcon name="chevron" />
-          </span>
-        </button>
+        />
       )}
     </div>
   );

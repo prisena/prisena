@@ -2,7 +2,7 @@ import { Children, createContext, isValidElement, useContext, type ReactNode } f
 import { useI18n } from "../../i18n";
 import { WorkbenchIcon } from "./WorkbenchIcon";
 import { OverviewMetricStrip } from "./OverviewMetrics";
-import { EvidenceValueView } from "./StructureLedger";
+import { EvidenceValueView, FactsLayoutScope } from "./StructureLedger";
 import { AccountPageScope, resolvedBodyKind } from "./AccountCard";
 import { cx } from "../../shared/classNames";
 import {
@@ -44,17 +44,18 @@ export function useRevisionLink(): (() => void) | null {
 }
 
 /**
- * The one middle-page shell (ADR-0075).
+ * The one middle-page shell (ADR-0075, drawn as a spec sheet by ADR-0156).
  *
- * Identity bar, then a full-width claims band, then a grid of account cards,
- * then an optional boundary account. Claims live in their own band rather than
- * as grid-track peers of the cards because a grid row is as tall as its
- * tallest member: a four-line claim sharing a track with a twenty-row
- * collection would be mostly dead space.
+ * Identity bar, then the claims as figures, then the page's accounts in one
+ * column, then an optional boundary account. A facts account is one spec line
+ * — its title and coverage, its facts across the width, its provenance at the
+ * end — and a picture, listing or byte sample takes the width under a slim
+ * head; one rule starts each section and bands alternate inside a run of
+ * lines. Claims stay out of the account column: a figure is a reading of the
+ * whole subject, not an account of one part of it.
  *
  * The shell owns no evidence and no route. It owns the reading order, which
- * survives as DOM and traversal order even though the grid presents no
- * prescribed one.
+ * survives as DOM and traversal order.
  */
 export function AccountGridPage({
   identity,
@@ -110,7 +111,9 @@ export function AccountGridPage({
             />
           </div>
         )}
-        <div className="account-page__grid">{ordered}</div>
+        <FactsLayoutScope layout="line">
+          <div className="account-page__grid">{ordered}</div>
+        </FactsLayoutScope>
         {boundary}
       </div>
     </AccountPageScope>

@@ -102,6 +102,19 @@ Decision records:
   ADR-0149, ADR-0152 and ADR-0153 unchanged. Its decision 8 sets the record
   policy below. The [plugin guide](docs/PLUGINS.md) is the current contract.
 
+## Current File view presentation
+
+- [ADR-0156: Draw Inspection Documents as a spec sheet, with a File tool, compound rows and the file's layout](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md)
+  — accepted on 2026-09-29 after six prototype rounds and landing in stages
+  tracked by [#525](https://github.com/prisena/prisena/issues/525). Every Account Grid page becomes one column of
+  sections, with facts as spec lines, rules between sections, bands inside
+  them and figures for the claims. The file's own facts move to a File Tool
+  View through a `file` block placement. Pages offer Query and File details
+  beside their own reads. Tables may declare compound column groups. The
+  Quick Look, titled Structure overview, draws the file's layout in place of
+  the lineage ribbon. Partly supersedes ADR-0075 (the card grid), ADR-0087
+  (the ribbon) and ADR-0108 (what the Evidence Tool states).
+
 ## Format Worker redirect decisions
 
 - [ADR-0139: Track Format Worker availability independently](docs/decisions/0139-track-format-worker-availability-independently.md)

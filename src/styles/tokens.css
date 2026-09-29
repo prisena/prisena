@@ -21,6 +21,8 @@
   --font-size-md: 12px;
   --font-size-base: 13px;
   --font-size-lg: 14px;
+  /* A metric strip's reading: the one number a page states at figure size. */
+  --font-size-figure: 22px;
   /* The settings section heading, at the 26px first step of the Code-OSS 1.132
    * group-title ramp. Prisena's domains are top-level groups whose rows sit
    * directly beneath them — the same shape upstream's "Commonly Used" has. */

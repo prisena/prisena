@@ -1488,7 +1488,7 @@ export const en = {
   // the account names, so any format's picture is the same component printing
   // different rows of this table. Head labels are never here — a column path is
   // evidence, and evidence is not translated.
-  "quickLook.title": "Quick look",
+  "quickLook.title": "Structure overview",
   "quickLook.question": "Where does this subject's stored weight sit inside its own structure?",
   "quickLook.questionAbsent": "Why does this subject have no picture?",
 
