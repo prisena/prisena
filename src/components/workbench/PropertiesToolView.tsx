@@ -19,15 +19,19 @@ import {
 } from "./WorkbenchProjectionContext";
 import { projectActiveTabTools, type ActivePageBlock } from "./activeTabTools";
 import { lostSessionAllowsRoute } from "./SessionRoute";
+import { breadcrumbTrail } from "./PaneNavigation";
 import { balanceLattice, latticeColumnCount, type LatticeSegment } from "./propertiesLattice";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { targetKindLabelKey } from "../../formats/frontend/targetPresentation";
 import { documentDetailText, documentEvidenceValue, documentValueText } from "../document/documentValues";
 import { blockProvenance, documentBlockTitle, documentBlockVisual } from "../document/DocumentRenderer";
-import { boundIcon } from "../document/documentIcons";
+import { boundIcon, cardVisual } from "../document/documentIcons";
 import type { Formatters } from "../../format";
 
 type Translate = ReturnType<typeof useI18n>["t"];
+
+/** A page below the file that names no icon of its own is drawn as a page. */
+const SUBJECT_VISUAL = { icon: "page", tone: "page" } as const;
 
 /** One fact of a group: a ledger row, with its reading in words for its tooltip. */
 interface PropertiesFact extends EvidenceRow {
@@ -55,15 +59,19 @@ interface PropertiesNote {
 
 /**
  * The Properties Tool View (ADR-0158, formerly the File Tool of ADR-0156):
- * the open file's properties, read-only.
+ * the properties of what the Tab's page shows, read-only.
  *
- * The landing page's `file` blocks are stated here and nowhere else — for a
+ * Every page leaves its own facts about its subject to this Tool rather than
+ * drawing them (`properties` blocks): the landing page the file's — for a
  * Parquet file its Source, Format, Storage, Encoding and indexes, Open account
- * and the Open Attempt's caveats — under one subject line: the file's name,
- * where it lives, the Revision the Session is bound to (the way into the
- * Revision page, ADR-0109), how it is reached and the Session's state. They
- * are the Session's facts rather than the routed page's, so the Tool states
- * them on every route of the Tab.
+ * and the Open Attempt's caveats — and a Row Group, Column Chunk, Page or
+ * schema field page its own. The Tool states the routed page's under one
+ * subject line: the subject's emblem, kind and name, then where it sits (the
+ * file's path and the Revision the Session is bound to, the way into the
+ * Revision page, ADR-0109; below the file, the Tab's trail to it), how it is
+ * reached and the Session's state. Where a page states none of its own — a
+ * listing, a picture, the Query or Revision root — it states the file's and
+ * says so.
  *
  * The groups are one list balanced across the Tool's width (ADR-0158): each
  * group is its own listing in its level's colour, a gap apart from the one
@@ -93,8 +101,22 @@ export function PropertiesToolView() {
   }
 
   const overview = session.document.overview;
-  const icon = targetKindIcon(session.tab.targetKind);
-  const tone = TARGET_IDENTITY_TONE;
+  const properties = tools.properties;
+  const targetIcon = targetKindIcon(session.tab.targetKind);
+  // The subject: the file on its landing page and wherever a page states no
+  // properties of its own, else the routed page's own subject, drawn as its
+  // page names itself.
+  const subjectVisual = properties.isFile
+    ? { icon: targetIcon, tone: TARGET_IDENTITY_TONE }
+    : cardVisual(properties.icon, SUBJECT_VISUAL);
+  const subjectKind = properties.isFile
+    ? fileKindLabel(session.tab.targetKind, t)
+    : properties.pageKind ?? t("document.pageKind");
+  const subjectName = properties.isFile ? overview.sourceName : properties.title;
+  // Where a subject below the file sits: the Tab's own trail, as its
+  // breadcrumb draws it, up to the subject's page.
+  const capabilities = session.producer ? formatCapabilities.forProvider(session.producer) : formatCapabilities;
+  const trail = properties.isFile ? [] : breadcrumbTrail(session, t, capabilities).slice(0, -1);
   const remoteAccess = overview.sourceAccess?.kind === "remote" ? overview.sourceAccess : null;
   const stateLabel = sessionStateLabel(session.ui.busy, t);
   // The hash is the way to the Revision page (ADR-0109). It stays a span
@@ -106,7 +128,7 @@ export function PropertiesToolView() {
   const openRevision = session.route.root === "revision" || (lost && !lostSessionAllowsRoute(session.tab.kind, revision))
     ? null
     : () => workspaceActions.navigate(session.tab.tabId, revision);
-  const { groups, notes } = propertiesOf(tools.properties.blocks, tools.properties.landingPageId, icon, t, formats);
+  const { groups, notes } = propertiesOf(properties.blocks, properties.pageId, targetIcon, t, formats);
   // A provenance every group shares is said once, on the subject line
   // (ADR-0158); where they differ, each group's head says its own.
   const provenances = new Set(groups.map((group) => group.provenance));
@@ -114,20 +136,53 @@ export function PropertiesToolView() {
 
   return (
     <div className="properties-tool-view" role="region" aria-label={t("propertiesTool.ariaLabel")}>
-      <header className={cx("properties-tool__identity", `is-${tone}`)}>
+      <header className={cx("properties-tool__identity", `is-${subjectVisual.tone}`)}>
         <span className="properties-tool__emblem" aria-hidden="true">
-          <WorkbenchIcon name={icon} />
+          <WorkbenchIcon name={subjectVisual.icon} />
         </span>
-        <span className="eyebrow">{fileKindLabel(session.tab.targetKind, t)}</span>
-        <strong className="properties-tool__name">{overview.sourceName}</strong>
-        <span className="properties-tool__path" title={overview.sourcePath}>{overview.sourcePath}</span>
-        {openRevision ? (
-          <DrillLink className="properties-tool__revision" aria-label={t("source.openRevision")} onClick={openRevision}>
-            {overview.sourceRevision}
-          </DrillLink>
+        <span className="eyebrow">{subjectKind}</span>
+        <strong className="properties-tool__name" title={subjectName}>{subjectName}</strong>
+        {properties.isFile ? (
+          <>
+            <span className="properties-tool__path" title={overview.sourcePath}>{overview.sourcePath}</span>
+            {openRevision ? (
+              <DrillLink className="properties-tool__revision" aria-label={t("source.openRevision")} onClick={openRevision}>
+                {overview.sourceRevision}
+              </DrillLink>
+            ) : (
+              <span className="properties-tool__revision">{overview.sourceRevision}</span>
+            )}
+          </>
         ) : (
-          <span className="properties-tool__revision">{overview.sourceRevision}</span>
+          <nav className="properties-tool__trail" aria-label={t("propertiesTool.trail")}>
+            <ol>
+              {trail.map(({ key, label, tone, icon, route }, index) => {
+                const content = (
+                  <>
+                    <WorkbenchIcon name={icon} />
+                    <span className="properties-tool__crumb-label">{label}</span>
+                  </>
+                );
+                return (
+                  <li key={key} className={cx("properties-tool__crumb", `is-tone-${tone}`)}>
+                    {index > 0 && (
+                      <span className="properties-tool__crumb-separator" aria-hidden="true">
+                        <WorkbenchIcon name="chevron" />
+                      </span>
+                    )}
+                    {route ? (
+                      <button type="button" title={t("propertiesTool.openCrumb", { label })}
+                        onClick={() => workspaceActions.navigate(session.tab.tabId, route)}>
+                        {content}
+                      </button>
+                    ) : <span>{content}</span>}
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
         )}
+        {properties.fellBack && <span className="properties-tool__fell-back">{t("propertiesTool.fellBack")}</span>}
         <span className="properties-tool__status">
           {remoteAccess && (
             <Tag tone={remoteAccess.httpWarning ? "warning" : "accent"}>
@@ -149,7 +204,11 @@ export function PropertiesToolView() {
         </div>
       )}
 
-      {groups.length === 0 && notes.length === 0
+      {properties.pending
+        // The page's own state announces its read; this only says why the
+        // list is not here yet.
+        ? <p className="properties-tool__none">{t("propertiesTool.pending")}</p>
+        : groups.length === 0 && notes.length === 0
         ? <p className="properties-tool__none">{t("propertiesTool.noFacts")}</p>
         : (
           <>

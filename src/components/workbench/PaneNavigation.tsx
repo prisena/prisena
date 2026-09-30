@@ -923,6 +923,24 @@ function breadcrumbIcon(
   }
 }
 
+/**
+ * The Tab's trail as the breadcrumb draws it, each crumb with its icon and —
+ * only where this build can present it — its route. The Properties Tool
+ * names where its subject sits with the same crumbs (ADR-0158), so the two
+ * never disagree about a level's name, colour or way there.
+ */
+export function breadcrumbTrail(
+  session: InspectionSessionBinding,
+  t: Translate,
+  formatCapabilities: FormatCapabilities,
+): (BreadcrumbItem & { readonly icon: WorkbenchIconName })[] {
+  return breadcrumbItems(session, t).map(({ route, ...item }) => ({
+    ...item,
+    icon: item.icon ?? breadcrumbIcon(item.tone, session),
+    ...(route && breadcrumbRouteAvailable(route, formatCapabilities) ? { route } : {}),
+  }));
+}
+
 function breadcrumbItems(
   session: InspectionSessionBinding,
   t: Translate,

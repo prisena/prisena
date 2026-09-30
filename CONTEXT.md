@@ -615,7 +615,7 @@ One of the fixed Workspace Explorer, active-Tab Outline, Properties, Preview, Ph
 _Avoid_: Editor Tab, extension View, runtime plugin, lifecycle surface
 
 **Properties Tool View**:
-The read-only Tool View of the active File Tab's properties, formerly the File Tool View (ADR-0158): the file's bound identity (name, path, Revision, how it is reached, the Session's state) and the facts its landing page places in the Tool — for Parquet its Source, Format, Storage, Encoding and indexes, Open account and the Open Attempt's caveats (ADR-0156). It states them on every route of the Tab and creates no evidence, log, event chronology, or native observation of its own.
+The read-only Tool View of the properties of what the active File Tab's page shows, formerly the File Tool View (ADR-0158): the routed page's subject (its kind, name and where it sits) and the facts that page places in the Tool — on the landing page the file's bound identity and, for Parquet, its Source, Format, Storage, Encoding and indexes, Open account and the Open Attempt's caveats; on a Row Group, Column Chunk, Page or schema field page that subject's own. Where a page states none of its own (Schema, Row Groups, Revision, Query) it states the file's and says so. It creates no evidence, log, event chronology, or native observation of its own.
 _Avoid_: File Tool, Details, Evidence Tool, Inspector, event log, telemetry, evidence owner
 
 **Preview Tool View**:

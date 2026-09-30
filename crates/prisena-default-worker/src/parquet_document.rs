@@ -262,10 +262,12 @@ fn facts(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
     }
 }
 
-/// One of the file's own facts, which the File Tool states instead of the
-/// landing page (ADR-0156).
-fn file_facts(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
-    facts(title, icon, rows).with_tool(BlockTool::File)
+/// One of a page's own facts about its subject, which the Properties Tool
+/// states instead of the page (ADR-0158): the file's on the landing page, a
+/// Row Group's on its page, and so on down. Figures, listings, pictures, rows
+/// and pointers stay on the page.
+fn properties(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
+    facts(title, icon, rows).with_tool(BlockTool::Properties)
 }
 
 /// A strip of metric tiles above the page's cards: each row's icon, its
@@ -1001,7 +1003,7 @@ fn overview_page(
     let mut blocks = vec![
         file_metrics(overview, true),
         quick_look(QuickLookSubject::target()),
-        file_facts(
+        properties(
             "Source",
             icon::DATA_FILE,
             vec![
@@ -1020,7 +1022,7 @@ fn overview_page(
                 key("Revision binding", Value::text("Verified")).trace(),
             ],
         ),
-        file_facts(
+        properties(
             "Format",
             icon::PARQUET,
             vec![
@@ -1032,7 +1034,7 @@ fn overview_page(
         {
             let [compressed, uncompressed] =
                 stored_and_encoded(overview.compressed_bytes, overview.uncompressed_bytes);
-            file_facts(
+            properties(
                 "Storage",
                 icon::DATA_FILE,
                 vec![
@@ -1046,8 +1048,8 @@ fn overview_page(
             )
             .with_tone(BlockTone::Data)
         },
-        file_facts("Encoding and indexes", icon::COLUMN_CHUNK, encoding_rows),
-        file_facts(
+        properties("Encoding and indexes", icon::COLUMN_CHUNK, encoding_rows),
+        properties(
             "Open account",
             icon::EVIDENCE,
             vec![
@@ -1080,11 +1082,11 @@ fn overview_page(
             ],
         ),
     ];
-    // What the Open Attempt could not settle is the file's, so the File Tool
-    // states it with the file's other facts.
+    // What the Open Attempt could not settle is the file's, so the Properties
+    // Tool states it with the file's other properties.
     blocks.extend(
         scoped_warnings(&overview.warnings, Some("Open Attempt"))
-            .map(|caveats| caveats.with_tool(BlockTool::File)),
+            .map(|caveats| caveats.with_tool(BlockTool::Properties)),
     );
     blocks.push(preview_rows(
         "Logical rows of the file",
@@ -1945,12 +1947,12 @@ pub(crate) fn schema_field_page(
     let joined = segments.join(".");
     let mut blocks = vec![
         field_metrics(node, rolled.as_ref()),
-        facts(
+        properties(
             "Declaration",
             icon::SCHEMA,
             declaration_rows(node, &joined, storage),
         ),
-        facts(
+        properties(
             "Storage summary",
             icon::COLUMN_CHUNK,
             storage_summary_rows(node, rolled.as_ref()),
@@ -2275,12 +2277,12 @@ fn layout_facts(
         key("Compression ratio", ratio(uncompressed, compressed)),
     ]);
     rows.extend(trailing);
-    facts("Physical layout", icon::DATA_FILE, rows).with_tone(BlockTone::File)
+    properties("Physical layout", icon::DATA_FILE, rows).with_tone(BlockTone::File)
 }
 
 fn row_group_facts(group: &RowGroup) -> Vec<Block> {
     vec![
-        facts(
+        properties(
             "Structure",
             icon::ROW_GROUP,
             vec![
@@ -2298,7 +2300,7 @@ fn row_group_facts(group: &RowGroup) -> Vec<Block> {
                 key("File offset", Value::bytes(group.offset)).trace(),
             ],
         ),
-        facts(
+        properties(
             "Auxiliary structures",
             icon::SCHEMA,
             vec![
@@ -2485,8 +2487,8 @@ fn column_chunk_facts(chunk: &ColumnChunk) -> Vec<Block> {
         None => Value::absent("not reported"),
     };
     vec![
-        facts("Identity and encoding", icon::COLUMN_CHUNK, identity),
-        facts(
+        properties("Identity and encoding", icon::COLUMN_CHUNK, identity),
+        properties(
             "Statistics and indexes",
             icon::RESULTS,
             vec![
@@ -2710,7 +2712,7 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
     let path = chunk.path.as_str();
     let mut blocks = vec![
         location(row_group, Some((column_ordinal, path))),
-        facts(
+        properties(
             "Page identity",
             icon::PAGE,
             vec![
@@ -2729,7 +2731,7 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
                 ),
             ],
         ),
-        facts(
+        properties(
             "Physical layout",
             icon::DATA_FILE,
             vec![
@@ -2751,7 +2753,7 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
             ],
         )
         .with_tone(BlockTone::File),
-        facts(
+        properties(
             "Row evidence",
             icon::RESULTS,
             vec![
@@ -2773,7 +2775,7 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
                 .trace(),
             ],
         ),
-        facts(
+        properties(
             "Inline data preview",
             icon::PREVIEW,
             vec![
@@ -3067,7 +3069,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
 
     let mut blocks = vec![
         location(row_group, Some((column_ordinal, path))),
-        facts(
+        properties(
             "Page identity and levels",
             icon::PAGE,
             vec![
@@ -3089,8 +3091,8 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                 .trace(),
             ],
         ),
-        facts("Page header", icon::PAGE_DATA, header_rows),
-        facts(
+        properties("Page header", icon::PAGE_DATA, header_rows),
+        properties(
             "Stored payload",
             icon::DATA_FILE,
             vec![
@@ -3495,21 +3497,11 @@ mod tests {
         );
         let wire = serde_json::to_string(&document).unwrap();
         assert!(wire.contains("Parquet version") && wire.contains("Open account"));
-        // The file's own facts are the File Tool's (ADR-0156): no other page
-        // names that Tool, and the landing page says what it is about.
+        // The file's own facts are the Properties Tool's (ADR-0156,
+        // ADR-0158), and the landing page says what it is about.
         assert_eq!(landing.kind.as_deref(), Some("Parquet file"));
-        let in_file_tool = landing
-            .blocks
-            .iter()
-            .filter(|block| block.tool() == BlockTool::File)
-            .filter_map(|block| match block {
-                Block::KeyValues { title, .. } => title.clone(),
-                Block::Warnings { scope, .. } => scope.clone(),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
         assert_eq!(
-            in_file_tool,
+            properties_of(landing),
             [
                 "Source",
                 "Format",
@@ -3519,11 +3511,98 @@ mod tests {
                 "Open Attempt"
             ]
         );
-        assert!(document.pages[1..].iter().all(|page| {
-            page.blocks
+        // The Schema and Row Groups pages list and picture the file rather than
+        // state a subject of their own, so the Tool states the file's there.
+        assert!(
+            document.pages[1..]
                 .iter()
-                .all(|block| block.tool() != BlockTool::File)
-        }));
+                .all(|page| properties_of(page).is_empty())
+        );
+    }
+
+    /// The titles (a caveat's scope) of the blocks a page leaves to the
+    /// Properties Tool, in order.
+    fn properties_of(page: &Page) -> Vec<String> {
+        page.blocks
+            .iter()
+            .filter(|block| block.tool() == BlockTool::Properties)
+            .filter_map(|block| match block {
+                Block::KeyValues { title, .. } => title.clone(),
+                Block::Warnings { scope, .. } => scope.clone(),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_level_leaves_its_own_facts_to_the_properties_tool() {
+        // ADR-0158: a page's facts about its subject are the Properties
+        // Tool's; its figures, listings, pictures, rows and pointers stay.
+        let (subject, overview) = demo();
+        let groups = get_row_groups(&subject, 0, 100).unwrap();
+        let chunks = get_column_chunks(&subject, 0, 0, 100).unwrap();
+        let row_group = whole(row_group_page(&groups.items[0], &chunks));
+        assert_eq!(
+            properties_of(&row_group),
+            ["Structure", "Physical layout", "Auxiliary structures"]
+        );
+
+        let chunk = &chunks.items[0];
+        let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
+        let column_chunk = whole(column_chunk_page(chunk, &pages));
+        assert_eq!(
+            properties_of(&column_chunk),
+            [
+                "Identity and encoding",
+                "Statistics and indexes",
+                "Physical layout"
+            ]
+        );
+
+        let data = pages
+            .items
+            .iter()
+            .find(|page| page.preview_available)
+            .unwrap();
+        let physical = whole(physical_page_page(chunk, data));
+        assert_eq!(
+            properties_of(&physical),
+            [
+                "Page identity",
+                "Physical layout",
+                "Row evidence",
+                "Inline data preview"
+            ]
+        );
+        let detail = whole(page_detail_page(
+            &inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap(),
+        ));
+        assert_eq!(
+            properties_of(&detail),
+            ["Page identity and levels", "Page header", "Stored payload"]
+        );
+
+        assert_eq!(
+            properties_of(&field_page(&subject, &overview, "vendor_id")),
+            ["Declaration", "Storage summary"]
+        );
+
+        // Where the subject sits stays with the page, as its way up, and so
+        // does the way into a Page's Introspect.
+        for page in [&column_chunk, &physical, &detail] {
+            let location = page
+                .blocks
+                .iter()
+                .find(|block| block.icon() == Some(icon::NAVIGATE))
+                .unwrap();
+            assert_eq!(location.tool(), BlockTool::None);
+        }
+        let introspect = physical
+            .blocks
+            .iter()
+            .find(|block| block.icon() == Some(icon::INTROSPECT))
+            .unwrap();
+        assert_eq!(introspect.tool(), BlockTool::None);
     }
 
     /// The page's one tree-table: its columns and rows.

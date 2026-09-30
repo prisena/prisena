@@ -28,7 +28,7 @@ import type {
   DocumentValue,
 } from "../src/types";
 import { PARQUET_PAGES, csvDocument, mockOverview, parquetDocument, recordedPage, type RecordedDocument } from "./documentFixtures";
-import { openingTag } from "./markupQueries";
+import { elementWith, openingTag } from "./markupQueries";
 import { documentView } from "./sessionFixtures";
 
 /*
@@ -145,6 +145,18 @@ function render(
     <DocumentRenderer view={view} page={resolved} landing={page.id === overview.document.pages[0]?.id}
       actions={actions} renderers={{}} sessionKey="session-icons" readCost="retainedProjection" />,
   ));
+}
+
+/**
+ * The page with its facts back on it. A Parquet page leaves its facts about
+ * its subject to the Properties Tool (ADR-0158); a plugin may still keep
+ * facts on its page, and there they draw the grammar asserted here.
+ */
+function withItsFacts(page: DocumentPage): DocumentPage {
+  return {
+    ...page,
+    blocks: page.blocks.map((block) => block.tool === "properties" ? { ...block, tool: "none" as const } : block),
+  };
 }
 
 describe("the recorded documents' drawn slots", () => {
@@ -316,7 +328,7 @@ describe("the Document renderer draws what a document names", () => {
     const groupIcon = (title: string) => {
       const block = landing.blocks.find((candidate) => candidate.type === "keyValues" && candidate.title === title);
       if (block === undefined) throw new Error(`the landing page states ${title}`);
-      expect(block.tool).toBe("file");
+      expect(block.tool).toBe("properties");
       return documentBlockVisual(block, "parquet").icon;
     };
     for (const title of ["Source", "Format", "Storage", "Encoding and indexes", "Open account"]) {
@@ -337,7 +349,13 @@ describe("the Document renderer draws what a document names", () => {
     const formats = createFormatters("en");
     const [compressed, uncompressed] = [table.rows[0]![5]!, table.rows[0]![6]!];
     if (compressed.kind !== "bytes" || uncompressed.kind !== "bytes") throw new Error("sizes are byte counts");
-    const html = render(mockOverview, page);
+    // The Row Group's own facts are the Properties Tool's: the page draws its
+    // listing, not its structure or physical layout (ADR-0158).
+    const recorded = render(mockOverview, page);
+    for (const title of ["Structure", "Physical layout", "Auxiliary structures"]) {
+      expect(recorded).not.toContain(`aria-label="${title}"`);
+    }
+    const html = render(mockOverview, withItsFacts(page));
     expect(html).toContain(">Uncompressed<");
     expect(html).toContain(formats.bytes(uncompressed.value));
     const layout = page.blocks.find((block) => block.type === "keyValues" && block.title === "Physical layout");
@@ -386,7 +404,9 @@ describe("the Document renderer draws what a document names", () => {
 
   test("a Column Chunk page draws its level, its type and codec marks and each Page's kind", () => {
     const page = recordedPage(parquetDocument, PARQUET_PAGES.columnChunk00, "column-chunk:0:0");
-    const html = render(mockOverview, page);
+    // Its identity, statistics and layout are the Properties Tool's; drawn,
+    // they keep their type and codec marks.
+    const html = render(mockOverview, withItsFacts(page));
     expect(html).toContain('class="account-subject is-column"');
     expect(html).toContain('data-color-owner="storage.data-type.number"');
     expect(html).toContain('data-mark-namespace="structure"');
@@ -463,15 +483,44 @@ describe("the Document renderer draws what a document names", () => {
         .map((match) => `${match[2]} (${match[1]})`);
     };
     // In one row, in the order a reader reaches for them (ADR-0156): Preview
-    // data, Query, Properties, Introspect — each in the tone of what it reads.
+    // data, Query, Properties, Introspect — each in the tone of what it reads,
+    // Properties in the page's own, since it reads the page's subject
+    // (ADR-0158).
     expect(reads({ openQuery: () => {}, showProperties: () => {} })).toEqual([
-      "Preview data (is-data)", "Query (is-data)", "Properties (is-file)", "Introspect (is-page)",
+      "Preview data (is-data)", "Query (is-data)", "Properties (is-page)", "Introspect (is-page)",
     ]);
     // A Tab that cannot query its file offers no Query; a host with no Dock no Properties.
     expect(reads({ openQuery: null, showProperties: () => {} })).toEqual([
-      "Preview data (is-data)", "Properties (is-file)", "Introspect (is-page)",
+      "Preview data (is-data)", "Properties (is-page)", "Introspect (is-page)",
     ]);
     expect(reads({ openQuery: null, showProperties: null })).toEqual(["Preview data (is-data)", "Introspect (is-page)"]);
+  });
+
+  test("a page whose facts all went to the Properties Tool says where they are", () => {
+    // ADR-0158: a page's facts about its subject are the Tool's. A page with
+    // nothing else of its own does not draw an empty body.
+    const factsOnly: DocumentPage = {
+      id: "facts-only",
+      title: "Facts only",
+      breadcrumbs: [{ label: "Facts only", icon: "page" }],
+      blocks: [{
+        type: "keyValues",
+        title: "Identity",
+        tool: "properties",
+        rows: [{ label: "Ordinal", value: { kind: "number", value: 1 } }],
+      }],
+    };
+    const html = render(mockOverview, factsOnly);
+    expect(html).not.toContain('aria-label="Identity"');
+    const card = elementWith(html, "aria-label", "Facts only");
+    expect(card).toStartWith("<article");
+    expect(card).toContain("its facts are in the Properties Tool");
+    // A page that keeps anything of its own says nothing of the sort.
+    const withListing: DocumentPage = {
+      ...factsOnly,
+      blocks: [...factsOnly.blocks, { type: "badges", items: [{ label: "sorted", tone: "neutral" }] }],
+    };
+    expect(render(mockOverview, withListing)).not.toContain("its facts are in the Properties Tool");
   });
 
   test("a name or id this build does not bind draws the kind's default and never throws", () => {

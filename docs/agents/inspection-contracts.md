@@ -30,7 +30,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Workbench host | The `Workbench`, `FormatWorkerRegistry` and `ProcessWorkbenchRuntime` in `crates/prisena-core/src/host.rs` | Own Window-scoped opaque Host Session Handles, safe Worker Presentation Bindings, bounded Session Presentation Records, atomic decoded-result attachment, File/Run reference counts, epoch-loss state, submission retirement and background release; the Host performs no structure or cross-Worker resource admission |
 | Native command façade | The generic entries in the `tauri::generate_handler!` list in `src-tauri/src/host.rs` | Derive Window-local ownership from the invoking WebviewWindow, expose the generic Job/Session/generation, Workspace, discovery, Settings/Connection and Window lifecycle commands, and own native pickers/credential presentation; hold no per-format command, format writer, inspection, evidence, execution, or object-body S3 transport implementation |
 | Presentation | The one Document renderer (`src/components/document/`), the shared Run pages and `src/components/` primitives; a plugin's frontend module adds only its `custom` block renderers | Every document page is an Account Grid of one account per block, drawn as a spec sheet (ADR-0156), with typed identity, coverage and provenance; absent values state their reason and nothing fabricates absent evidence |
-| Tool placement | `activeTabTools`, `PreviewToolView` and `PhysicalEntriesToolView` over the current page's blocks | A block's `tool` decides where it appears instead of its page: `preview` rows are read into the Preview Tool on request, `physical` blocks (Parquet's decoded Page entries) are drawn only by the Physical entries Tool, offered while the current page has any, and the landing page's `file` blocks (the file's own facts) are drawn only by the Properties Tool (ADR-0156, ADR-0158) |
+| Tool placement | `activeTabTools`, `PreviewToolView` and `PhysicalEntriesToolView` over the current page's blocks | A block's `tool` decides where it appears instead of its page: `preview` rows are read into the Preview Tool on request, `physical` blocks (Parquet's decoded Page entries) are drawn only by the Physical entries Tool, offered while the current page has any, and a page's `properties` blocks (its own facts about its subject: the file's on the landing page) are drawn only by the Properties Tool, which states the routed page's subject and the file's where a page states none of its own (ADR-0158) |
 | Plan presentation | `PlanPane`, `PlanInspectorProjectionContext`, and `SharedTabOutline` | Render supported Map/Profile/Raw views while retaining native Plan semantics; publish only transient selected-node IDs and resolve the single Plan Inspector against immutable Run evidence in Outline |
 | Theme and language | `src/theme/` and `src/i18n/` | Own semantic appearance and static UI copy |
 
@@ -53,9 +53,11 @@ availability projection admits Properties plus Preview for a File Tab,
 conditionally admits Physical entries while the current page carries
 `physical` blocks, and admits only Run Result for a Run Tab without mutating
 remembered Tool placement. The Properties Tool (ADR-0158, formerly the File
-Tool of ADR-0156 and the Evidence Tool before it) states
-only the landing page's `file` blocks and the Tab's bound identity, and must
-not invent logs, chronology, timestamps, native observations, or query Results; Preview never falls back to
+Tool of ADR-0156 and the Evidence Tool before it) states only the routed
+page's `properties` blocks under its subject, the landing page's (the file's)
+where the routed page states none, and the Tab's bound identity; it states
+nothing while the routed page is still being read, and must not invent logs,
+chronology, timestamps, native observations, or query Results; Preview never falls back to
 Latest Run; and Run Result resolves only the active Run Tab's immutable
 snapshot. A document page's Properties read asks the Dock to show the
 Properties Tool through the one intent the editor subtree may send, `view.reveal`

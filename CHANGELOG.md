@@ -175,6 +175,36 @@ interfaces are still experimental.
 
 ### Changed
 
+- The Properties tool follows the page
+  ([ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md),
+  step 3 of [#544](https://github.com/prisena/prisena/issues/544)). It states
+  the subject of the routed page: the file on its landing page, a Row Group
+  on a Row Group page, and likewise a Column Chunk, a physical Page, its
+  Introspect page or a schema field.
+  - **Wire.** `DocumentBlockTool`'s `file` is replaced by `properties`, which
+    any page's `keyValues`, `badges` and `warnings` blocks may name. A
+    document or projection that names `file` is refused. Schemas and
+    generated types were regenerated.
+  - **Adapters.** The Parquet adapter leaves each page's own facts about its
+    subject to the Tool: a Row Group's structure, physical layout and
+    auxiliary structures; a Column Chunk's identity and encoding, statistics
+    and indexes and physical layout; a physical Page's identity, physical
+    layout, row evidence and inline preview; its Introspect page's identity
+    and levels, header and stored payload; a schema field's declaration and
+    storage summary. The CSV adapter's landing facts are `properties`.
+  - **Pages.** A page no longer draws those facts. It keeps its figures,
+    listings, pictures, byte samples, rows and pointers: Location, and a
+    physical Page's Page detail. A page left with nothing of its own says its
+    facts are in the Properties Tool. The Properties read takes the page's
+    own colour.
+  - **Tool.** Its subject line names the subject's kind and name in its
+    level's colour and, below the file, the Tab's trail to it, each crumb a
+    way there. A page that states no properties of its own (Schema, Row
+    Groups, Revision, Query) shows the file's and says so. While the routed
+    page is read, the Tool says that instead of another level's.
+  - **Browser Mock.** The recordings were re-recorded. The Query recordings,
+    which this change does not touch and whose timings differ on every
+    recording, were kept.
 - The Properties tool draws its groups as one list balanced across its
   width
   ([ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md),
