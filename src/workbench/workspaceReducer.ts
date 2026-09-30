@@ -551,8 +551,15 @@ function reduceDocument(state: InspectorWorkspaceState, action: DocumentAction):
     document === session.document ? state : updateSession(state, session.id, (current) => ({ ...current, document }))
   );
   switch (action.type) {
-    case "document/page-started":
-      return live ? writeDocument(startPage(session.document, action.pageId, action.requestId)) : state;
+    case "document/page-started": {
+      if (!live) return state;
+      if (action.detail !== true) return writeDocument(startPage(session.document, action.pageId, action.requestId));
+      // A detail read completes the page drawn now: its projection, or the
+      // page its document lists whole.
+      const listed = session.overview.document.pages.find((page) => page.id === action.pageId);
+      const drawn = session.document.pages[action.pageId]?.page ?? (listed?.load === undefined ? listed : undefined);
+      return drawn ? writeDocument(startPage(session.document, action.pageId, action.requestId, drawn)) : state;
+    }
     case "document/page-loaded":
       return writeDocument(finishPage(session.document, action.pageId, action.requestId, action.page));
     case "document/page-failed":

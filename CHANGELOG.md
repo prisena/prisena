@@ -175,6 +175,27 @@ interfaces are still experimental.
 
 ### Changed
 
+- A page may complete itself with a detail read when it is shown
+  ([ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md),
+  step 1 of 2). No adapter names one yet: step 2 moves Parquet's Page
+  detail onto the physical Page's page and removes the Introspect action.
+  - **Wire.** `DocumentPage` gains an optional `detail` operation: a live
+    read returning the same page whole, completed with what only the source
+    holds. A deferred page that names one, and a detail read whose page names
+    another, are refused. Schemas and generated types were regenerated.
+  - **Reads.** Once a File Tab shows a projected page that names a detail
+    read, the Workbench runs it: on its own for a local source, and on the
+    page's Read for a remote one, so remote structure navigation still
+    performs no network I/O. While the Session's Query runs it is refused
+    before any call and runs when the page is next shown; a failed one waits
+    for its Retry; a page the reader left before its projection landed reads
+    nothing until it is shown again.
+  - **Page.** The projection stays drawn, with its facts in the Properties
+    Tool, while the detail read runs and if it fails. A "Detail from the
+    source" card says it is reading, failed (with Retry), waits for the
+    Query, or runs on Read. The page it returns replaces the projection.
+  - **Browser Mock.** The recorder records a page's detail read with the
+    page it completes.
 - The Structure overview no longer draws its "As a table" twin under the
   picture
   ([ADR-0159](docs/decisions/0159-drop-the-structure-overviews-table-twin.md)).

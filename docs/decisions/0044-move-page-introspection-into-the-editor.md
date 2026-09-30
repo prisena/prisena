@@ -1,5 +1,8 @@
 # ADR-0044: Move physical Page introspection into the Editor
 
+> [!WARNING]
+> **Partly superseded by [ADR-0160](0160-read-a-pages-detail-when-it-opens.md) on 2026-09-30:** showing a physical Page now starts its bounded Page Detail read, on its own for a local source and on the page's Read for a remote one; there is no explicit Introspect action. The bounded evidence stays. The change lands in two stages. The body below is preserved verbatim.
+
 - **Status:** Implemented on 2026-08-12; automated, build, Rust, and focused
   Browser Mock gates pass; full required-size light/dark four-Panel-Alignment
   matrix and native WKWebView acceptance pending

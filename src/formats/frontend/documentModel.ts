@@ -447,7 +447,9 @@ class DocumentRules {
     if (page.load !== undefined) {
       this.operation(page.load, "page load");
       if (page.blocks.length > 0) fail(`deferred page ${page.id} carries blocks`);
+      if (page.detail !== undefined) fail(`deferred page ${page.id} names a detail read`);
     }
+    if (page.detail !== undefined) this.operation(page.detail, "page detail read");
     for (const block of page.blocks) this.block(block);
     const previews = page.blocks.filter((block) => block.type === "rows" && documentBlockTool(block) === "preview");
     if (previews.length > 1) fail(`page ${page.id} presents more than one rows block in the Preview Tool`);
@@ -513,18 +515,22 @@ export function listedPageIds(document: InspectionDocument): ReadonlySet<string>
 
 /**
  * One page projection (`prisena-document-page-v1`): whole, the page the
- * Workbench asked for, and linking only to pages its document lists.
+ * Workbench asked for, and linking only to pages its document lists. The
+ * page a detail read returns (ADR-0160) is complete: it names no further
+ * detail read.
  */
 export function decodeDocumentPage(
   value: unknown,
   expectedPageId: string,
   document: InspectionDocument | null = null,
+  { detail = false }: { readonly detail?: boolean } = {},
 ): DocumentPage {
   const result: DocumentPageResultV1 = validateWire(value, validateDocumentPageResultV1, "Inspection Document page projection");
   const page = result.page;
   new DocumentRules(document === null ? null : listedPageIds(document)).page(page);
   if (page.load !== undefined) fail(`projected page ${page.id} is still deferred`);
   if (page.id !== expectedPageId) fail(`projected page ${page.id} is not the requested ${expectedPageId}`);
+  if (detail && page.detail !== undefined) fail(`the detail read of page ${page.id} names another`);
   return freezeWire(page);
 }
 

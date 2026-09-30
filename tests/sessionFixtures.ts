@@ -24,6 +24,7 @@ export function noopSessionActions(overrides: Partial<SessionActions> = {}): Ses
     runQuery: async () => {},
     cancelQuery: async () => {},
     loadDocumentPage: async () => {},
+    readPageDetail: async () => {},
     openDocumentLink() {},
     loadDocumentRows: async () => {},
     readPreview: async () => {},

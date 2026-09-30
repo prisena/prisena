@@ -109,6 +109,7 @@ export function DocumentFileView({ session, route }: {
   const { capabilities, module } = useDocumentProducer(session);
   const readable = documentSessionCanRead(session);
   const load = resolved?.load ?? null;
+  const detail = resolved?.page?.detail ?? null;
   const readCost = load === null ? null : documentOperationClass(capabilities, load.functionId);
   const { actions: sessionActions } = session;
   const queryRunning = session.ui.busy === "query";
@@ -122,6 +123,7 @@ export function DocumentFileView({ session, route }: {
     const waitFor = (operation: DocumentOperationRef) => liveReadWait(queryRunning, capabilities, operation);
     return {
       ...(load !== null && canRead(load) ? { readPage: () => void sessionActions.loadDocumentPage(pageId) } : {}),
+      ...(detail !== null && canRead(detail) ? { readDetail: () => void sessionActions.readPageDetail(pageId) } : {}),
       canRead,
       waitFor,
       pageTable: (blockIndex, direction) => void sessionActions.loadDocumentPage(pageId, { blockIndex, direction }),
@@ -132,7 +134,7 @@ export function DocumentFileView({ session, route }: {
       rows: (operation, offset, limit) => sessionActions.readDocumentRows(operation, offset, limit),
       pointer,
     };
-  }, [capabilities, load, module, pageId, pointer, queryRunning, readable, sessionActions]);
+  }, [capabilities, detail, load, module, pageId, pointer, queryRunning, readable, sessionActions]);
   if (!resolved || pageId === null) {
     return (
       <div className="empty-table document-state" role="status">

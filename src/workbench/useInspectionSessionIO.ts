@@ -41,6 +41,10 @@ import { sessionIsLive, type InspectionSessionState, type InspectorWorkspaceStat
  *   operation is a retained projection (zero source I/O) by the producer's
  *   directory. A page whose projection reads the source waits for the
  *   reader's explicit action: its link, or the page's own Read.
+ * - A shown page that names a detail read (ADR-0160) runs it once projected:
+ *   on its own when the Session reads a local source, on the page's Read
+ *   when it reads a remote one. The page it returns replaces the projection,
+ *   which stays drawn while it reads and if it fails.
  * - `rows` windows, the Preview Tool and custom block row reads are live
  *   reads and run only on an explicit action.
  * - A live read asked for while the Session's own Query holds its Worker
@@ -201,6 +205,14 @@ export function createInspectionSessionIO({
     return tab?.kind === "file" && tab.sessionId === sessionId ? tab : null;
   }
 
+  /** Whether one of the Session's File Tabs shows the page. */
+  function pageShown(session: InspectionSessionState, pageId: string): boolean {
+    return Object.values(workspaceRef.current.tabs).some((tab) => (
+      tab.kind === "file" && tab.sessionId === session.id && tab.route.root === "file"
+      && documentPageIdOfRoute(tab.route.file, session.overview, session.document.descriptors) === pageId
+    ));
+  }
+
   /** Project one page, or with a table's block index the page its `more` or `previous` returns. */
   async function loadPage(
     sessionId: string,
@@ -225,28 +237,84 @@ export function createInspectionSessionIO({
           : null;
     }
     if (operation === null || !requestable(scope, operation)) return;
+    if (await project(scope, pageId, operation, false)) await ensurePageDetail(sessionId, pageId);
+  }
+
+  /**
+   * Run a page's detail read (ADR-0160): the explicit Read or Retry of a
+   * page that names one, or the read it makes on its own once shown. The
+   * page it returns replaces the projection it completes.
+   */
+  async function loadPageDetail(sessionId: string, pageId: string): Promise<void> {
+    const scope = scoped(sessionId);
+    if (!scope) return;
+    const operation = sessionPage(scope.session, pageId)?.page?.detail;
+    if (operation === undefined || scope.session.document.pages[pageId]?.status === "loading") return;
+    if (!requestable(scope, operation)) return;
+    await project(scope, pageId, operation, true);
+  }
+
+  /**
+   * The detail read a shown page makes on its own: once, when its projection
+   * names one, on a local source. A remote source is read only on the page's
+   * Read, as navigation there performs no network I/O. A detail read that
+   * failed is the reader's to retry; one the Session's Query refused runs
+   * again when the page is next shown.
+   */
+  async function ensurePageDetail(sessionId: string, pageId: string): Promise<void> {
+    const scope = scoped(sessionId);
+    if (!scope) return;
+    const { session } = scope;
+    const operation = sessionPage(session, pageId)?.page?.detail;
+    if (operation === undefined) return;
+    const state = session.document.pages[pageId];
+    if (state?.status === "loading") return;
+    if (state?.status === "failed" && state.detail === true && state.refusal === undefined) return;
+    const unasked = documentOperationClass(scope.capabilities, operation.functionId) === "retainedProjection"
+      || session.overview.sourceAccess?.kind !== "remote";
+    // The reader may have moved on while the page was projected.
+    if (!unasked || !pageShown(session, pageId)) return;
+    await loadPageDetail(sessionId, pageId);
+  }
+
+  /**
+   * Run one read that projects a page whole: its load, a table's window or,
+   * with `detail`, its detail read. A live read asked for while the
+   * Session's Query runs is refused, not dropped: the page states why it was
+   * not read. Whether the page it returned was admitted.
+   */
+  async function project(
+    scope: ScopedSession,
+    pageId: string,
+    operation: DocumentOperationRef,
+    detail: boolean,
+  ): Promise<boolean> {
+    const sessionId = scope.session.id;
+    const started = (requestId: string) => dispatch({
+      type: "document/page-started", sessionId, pageId, requestId, ...(detail ? { detail: true as const } : {}),
+    });
     const live = documentOperationClass(scope.capabilities, operation.functionId) !== "retainedProjection";
     if (live && queryRunning(sessionId)) {
-      // Refused, not dropped: the page states why it was not read.
       const requestId = nextRequestId();
-      if (dispatch({ type: "document/page-started", sessionId, pageId, requestId })) {
+      if (started(requestId)) {
         dispatch({ type: "document/page-failed", sessionId, pageId, requestId, ...refused("queryRunning") });
       }
-      return;
+      return false;
     }
     const lease = lifetimes.acquireSession(sessionId);
-    if (!lease) return;
+    if (!lease) return false;
     const requestId = nextRequestId();
     try {
-      if (!dispatch({ type: "document/page-started", sessionId, pageId, requestId })) return;
+      if (!started(requestId)) return false;
       try {
         const value = await inspectorApi.readDocumentOperation(sessionId, operation, "page");
-        const page = decodeDocumentPage(value, pageId, scope.session.overview.document);
-        if (lease.current()) dispatch({ type: "document/page-loaded", sessionId, pageId, requestId, page });
+        const page = decodeDocumentPage(value, pageId, scope.session.overview.document, { detail });
+        return lease.current() && dispatch({ type: "document/page-loaded", sessionId, pageId, requestId, page });
       } catch (error) {
         if (lease.current()) {
           dispatch({ type: "document/page-failed", sessionId, pageId, requestId, error: errorMessage(error) });
         }
+        return false;
       }
     } finally {
       lease.release();
@@ -256,7 +324,8 @@ export function createInspectionSessionIO({
   /**
    * The reads a route change may make: the page it shows, projected only when
    * its operation is a retained projection and it has not been projected or
-   * refused yet. Query, Revision and Run routes read nothing.
+   * refused yet, then the detail read that page names (ADR-0160). Query,
+   * Revision and Run routes read nothing.
    */
   async function ensureRouteData(sessionId: string, route: InspectionRoute): Promise<void> {
     if (route.root !== "file") return;
@@ -266,9 +335,13 @@ export function createInspectionSessionIO({
     const pageId = documentPageIdOfRoute(route.file, session.overview, session.document.descriptors);
     if (pageId === null) return;
     const target = sessionPage(session, pageId);
-    if (!target?.load || session.document.pages[pageId] !== undefined) return;
-    if (documentOperationClass(scope.capabilities, target.load.functionId) !== "retainedProjection") return;
-    await loadPage(sessionId, pageId);
+    if (!target) return;
+    if (target.load !== null && session.document.pages[pageId] === undefined) {
+      if (documentOperationClass(scope.capabilities, target.load.functionId) !== "retainedProjection") return;
+      await loadPage(sessionId, pageId);
+      return;
+    }
+    await ensurePageDetail(sessionId, pageId);
   }
 
   function navigate(tabId: string, route: InspectionRoute): void {
@@ -519,6 +592,7 @@ export function createInspectionSessionIO({
     initializeSession: ensureRouteData,
     navigate,
     loadDocumentPage: loadPage,
+    readPageDetail: loadPageDetail,
     openDocumentLink,
     loadDocumentRows,
     readPreview,

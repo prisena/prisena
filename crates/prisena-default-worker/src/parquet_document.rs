@@ -716,6 +716,7 @@ fn described_page(descriptor: PageDescriptor, blocks: Vec<Block>) -> Page {
         tags: Vec::new(),
         blocks,
         load: None,
+        detail: None,
         kind: descriptor.kind,
         actions: Vec::new(),
     }
@@ -916,6 +917,7 @@ pub(crate) fn open_document(
                 tags: Vec::new(),
                 blocks: Vec::new(),
                 load: Some(operation("parquet.schema", json!({}))),
+                detail: None,
                 kind: Some(kind::SCHEMA.into()),
                 actions: Vec::new(),
             },
@@ -927,6 +929,7 @@ pub(crate) fn open_document(
                 tags: Vec::new(),
                 blocks: Vec::new(),
                 load: Some(operation("parquet.row-groups", window(0, WINDOW_ROWS))),
+                detail: None,
                 kind: Some(kind::ROW_GROUPS.into()),
                 actions: Vec::new(),
             },
@@ -1101,6 +1104,7 @@ fn overview_page(
         tags: Vec::new(),
         blocks,
         load: None,
+        detail: None,
         kind: Some(kind::FILE.into()),
         actions: vec![preview_action(json!({ "kind": "file" }))],
     }
@@ -1602,6 +1606,7 @@ pub(crate) fn schema_page(overview: &ParquetOverview, storage: &[LeafColumnStora
         tags: Vec::new(),
         blocks,
         load: None,
+        detail: None,
         kind: Some(kind::SCHEMA.into()),
         actions: Vec::new(),
     }
@@ -2221,6 +2226,7 @@ pub(crate) fn row_groups_page(overview: &ParquetOverview, page: &RowGroupPage) -
             },
         ],
         load: None,
+        detail: None,
         kind: Some(kind::ROW_GROUPS.into()),
         actions: Vec::new(),
     }

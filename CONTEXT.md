@@ -578,6 +578,10 @@ _Avoid_: Inspection Session, universal structure DTO, private File page
 A page an Inspection Document does not list, named by a descriptor (id, title, breadcrumbs and the operation that projects it) carried by a link or an outline node. Opening it records the descriptor for the Session and projects it: without a source read when its operation is a retained projection, and only on the reader's explicit action (the link itself, or the page's Read) when it is a live read.
 _Avoid_: route cache, prefetched page
 
+**Detail Read**:
+The one operation a projected page may name to complete itself with what only the source holds (ADR-0160): a live read returning the same page whole, which names no detail read of its own. The Workbench runs it once a File Tab shows the page, on its own for a local source and on the page's Read for a remote one; the projection stays drawn while it runs and if it fails, and the page it returns replaces the projection.
+_Avoid_: prefetch, second page, Introspect route
+
 **Custom Block Renderer**:
 A plugin frontend module's renderer for one of its own `custom` block kinds (`<formatId>.<name>`), for a view the other blocks cannot express. It receives the block's bounded payload and the Session's scoped projection, rows and link reads, keeps its own UI state, and adds no Workbench state or action; the Parquet Quick Look is the current one.
 _Avoid_: private File page, format-specific Workbench component

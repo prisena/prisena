@@ -229,7 +229,14 @@ export type InspectorWorkspaceAction =
  * answers; the reducer ignores one that no longer matches.
  */
 export type DocumentAction =
-  | { type: "document/page-started"; sessionId: string; pageId: string; requestId: string }
+  | {
+      type: "document/page-started";
+      sessionId: string;
+      pageId: string;
+      requestId: string;
+      /** The page's detail read, completing the projection it already has. */
+      detail?: true;
+    }
   | { type: "document/page-loaded"; sessionId: string; pageId: string; requestId: string; page: DocumentPage }
   | {
       type: "document/page-failed";

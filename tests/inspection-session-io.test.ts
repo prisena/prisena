@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
-import { landingPageId } from "../src/formats/frontend/documentModel";
+import { DOCUMENT_PAGE_SCHEMA, landingPageId } from "../src/formats/frontend/documentModel";
 import type {
   DocumentBlock,
   DocumentLinkTarget,
@@ -25,7 +25,15 @@ import {
   workerWire,
 } from "./formatCapabilityFixtures";
 import { completeNativeCapabilities, functionClass } from "./nativeHostFake";
-import { PARQUET_PAGES, mockOverview, parquetDocument, recordedRows } from "./documentFixtures";
+import { sameOperation } from "../src/workbench/documentState";
+import {
+  PARQUET_PAGES,
+  mockOverview,
+  mockRemoteOverview,
+  parquetDocument,
+  recordedPage,
+  recordedRows,
+} from "./documentFixtures";
 
 /**
  * The Workbench's one Session I/O over a recorded Parquet document
@@ -43,11 +51,14 @@ type Call = readonly [kind: "page" | "rows", functionId: string, request: unknow
 
 let calls: Call[] = [];
 let failNext: string | null = null;
+/** A test's own reply to some operations, before the recordings answer. */
+let respond: ((read: DocumentOperationRef) => unknown) | null = null;
 let restore: (() => void)[] = [];
 
 beforeEach(() => {
   calls = [];
   failNext = null;
+  respond = null;
   const operation = spyOn(inspectorApi, "readDocumentOperation")
     .mockImplementation(async (_sessionId: string, read: DocumentOperationRef, admits: "retainedProjection" | "page") => {
       calls.push(["page", read.functionId, read.request, admits]);
@@ -55,7 +66,7 @@ beforeEach(() => {
         failNext = null;
         throw new Error(`${read.functionId} failed in this test`);
       }
-      return parquetDocument.projection(read);
+      return respond?.(read) ?? parquetDocument.projection(read);
     });
   const rows = spyOn(inspectorApi, "readDocumentRows")
     .mockImplementation(async (_sessionId: string, read: DocumentOperationRef, offset: number, limit: number) => {
@@ -497,5 +508,143 @@ describe("leases and request fences", () => {
     expect(calls.at(-1)).toEqual(["rows", "parquet.preview", { scope: { kind: "file" } }, 0]);
     expect(h.tab().preview?.pageId).toBe("overview");
     expect(h.tab().preview?.title).toBe("Preview data");
+  });
+});
+
+describe("a page's detail read (ADR-0160)", () => {
+  // Page #1 as its retained projection states it, naming the live Page
+  // detail read that completes it; that read returns the same page whole.
+  const DETAIL = PARQUET_PAGES.pageDetail001;
+  const retained = parquetDocument.projection(PARQUET_PAGES.page001) as { schemaVersion: string; page: DocumentPage };
+  const detailBlocks = (parquetDocument.projection(DETAIL) as { page: DocumentPage }).page.blocks;
+  const completed = { ...retained, page: { ...retained.page, blocks: [...retained.page.blocks, ...detailBlocks] } };
+  const completing = (read: DocumentOperationRef): unknown => {
+    if (sameOperation(read, PARQUET_PAGES.page001)) return { ...retained, page: { ...retained.page, detail: DETAIL } };
+    return sameOperation(read, DETAIL) ? completed : undefined;
+  };
+  const chunk = recordedPage(parquetDocument, PARQUET_PAGES.columnChunk00, "column-chunk:0:0");
+  const readIds = () => calls.map(([, functionId]) => functionId);
+
+  /** Follow the Column Chunk's link to Page #1, as a reader does. */
+  function openPage(h: ReturnType<typeof harness>): void {
+    const { target, label } = deferredLink(chunk, "Page #1");
+    h.io.openDocumentLink(h.sessionId, h.tabId, "column-chunk:0:0", target, label);
+  }
+
+  /** Leave the page and come back to it by its route. */
+  function revisit(h: ReturnType<typeof harness>): void {
+    h.io.navigate(h.tabId, h.route("overview"));
+    h.io.navigate(h.tabId, h.route("page:0:0:1"));
+  }
+
+  test("a shown page completes itself on a local source, and then reads nothing more", async () => {
+    respond = completing;
+    const h = harness();
+    openPage(h);
+    await settle();
+    expect(calls).toEqual([
+      ["page", "parquet.pages", PARQUET_PAGES.page001.request, "page"],
+      ["page", "parquet.page-introspect", DETAIL.request, "page"],
+    ]);
+    const page = h.page("page:0:0:1");
+    expect(page.detail).toBeUndefined();
+    expect(page.blocks).toHaveLength(retained.page.blocks.length + detailBlocks.length);
+    revisit(h);
+    await settle();
+    expect(calls).toHaveLength(2);
+  });
+
+  test("on a remote source it waits for the page's Read, as navigation there reads nothing", async () => {
+    respond = completing;
+    const h = harness({ ...mockRemoteOverview, sessionId: "session-io-remote", worker: producer });
+    openPage(h);
+    await settle();
+    expect(readIds()).toEqual(["parquet.pages"]);
+    expect(h.page("page:0:0:1").detail).toEqual(DETAIL);
+    revisit(h);
+    await settle();
+    expect(readIds()).toEqual(["parquet.pages"]);
+    await h.io.readPageDetail(h.sessionId, "page:0:0:1");
+    expect(calls.at(-1)).toEqual(["page", "parquet.page-introspect", DETAIL.request, "page"]);
+    expect(h.page("page:0:0:1").detail).toBeUndefined();
+  });
+
+  test("a failed detail read keeps the projection drawn and waits for its Retry", async () => {
+    respond = completing;
+    failNext = "parquet.page-introspect";
+    const h = harness();
+    openPage(h);
+    await settle();
+    const failed = h.session().document.pages["page:0:0:1"];
+    expect(failed).toMatchObject({ status: "failed", detail: true, error: "parquet.page-introspect failed in this test" });
+    expect(failed?.page?.detail).toEqual(DETAIL);
+    // Shown again, it does not retry by itself.
+    revisit(h);
+    await settle();
+    expect(readIds()).toEqual(["parquet.pages", "parquet.page-introspect"]);
+    await h.io.readPageDetail(h.sessionId, "page:0:0:1");
+    expect(h.page("page:0:0:1").detail).toBeUndefined();
+  });
+
+  test("the Session's running Query refuses it before any call; it runs when the page is next shown", async () => {
+    respond = completing;
+    const h = harness();
+    expect(h.dispatch({ type: "run/started", sessionId: h.sessionId, tabId: h.tabId })).toBe(true);
+    openPage(h);
+    await settle();
+    // The retained projection still runs; the live detail read waits.
+    expect(readIds()).toEqual(["parquet.pages"]);
+    expect(h.session().document.pages["page:0:0:1"])
+      .toMatchObject({ status: "failed", detail: true, refusal: "queryRunning" });
+    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, tabId: h.tabId, error: "done" })).toBe(true);
+    revisit(h);
+    await settle();
+    expect(readIds()).toEqual(["parquet.pages", "parquet.page-introspect"]);
+    expect(h.page("page:0:0:1").detail).toBeUndefined();
+  });
+
+  test("a page the reader left while it was projected reads no detail until it is shown again", async () => {
+    respond = completing;
+    const h = harness();
+    openPage(h);
+    h.io.navigate(h.tabId, h.route("overview"));
+    await settle();
+    expect(readIds()).toEqual(["parquet.pages"]);
+    expect(h.page("page:0:0:1").detail).toEqual(DETAIL);
+    h.io.navigate(h.tabId, h.route("page:0:0:1"));
+    await settle();
+    expect(readIds()).toEqual(["parquet.pages", "parquet.page-introspect"]);
+  });
+
+  test("a page its document lists whole completes itself too", async () => {
+    const landing = overview.document.pages[0]!;
+    const LANDING_DETAIL = { functionId: "parquet.page-introspect", request: { landing: true } };
+    const seeded: DocumentOverview = {
+      ...overview,
+      document: { ...overview.document, pages: [{ ...landing, detail: LANDING_DETAIL }, ...overview.document.pages.slice(1)] },
+    };
+    respond = (read) => (sameOperation(read, LANDING_DETAIL) ? {
+      schemaVersion: DOCUMENT_PAGE_SCHEMA,
+      page: { ...landing, blocks: [...landing.blocks, { type: "warnings", items: ["Read from the source"] }] },
+    } : undefined);
+    const h = harness(seeded);
+    await h.io.ensureRouteData(h.sessionId, h.route("overview"));
+    expect(readIds()).toEqual(["parquet.page-introspect"]);
+    expect(h.page(landing.id).blocks).toHaveLength(landing.blocks.length + 1);
+    expect(h.page(landing.id).detail).toBeUndefined();
+  });
+
+  test("a detail read whose page names another is refused, once, and the projection stays", async () => {
+    respond = (read) => (sameOperation(read, DETAIL)
+      ? { ...completed, page: { ...completed.page, detail: DETAIL } }
+      : completing(read));
+    const h = harness();
+    openPage(h);
+    await settle();
+    const failed = h.session().document.pages["page:0:0:1"];
+    expect(failed).toMatchObject({ status: "failed", detail: true });
+    expect(failed?.status === "failed" ? failed.error : "").toContain("names another");
+    expect(failed?.page?.blocks).toHaveLength(retained.page.blocks.length);
+    expect(readIds()).toEqual(["parquet.pages", "parquet.page-introspect"]);
   });
 });

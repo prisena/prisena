@@ -349,6 +349,13 @@ pub struct Page {
     /// as a [`DocumentPageResultV1`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load: Option<OperationRef>,
+    /// The page's detail read (ADR-0160): a live read returning this same
+    /// page whole, completed with what only the source holds, such as a
+    /// physical Page's decoded payload. The Workbench runs it when it shows
+    /// the page and draws the page it returns in this one's place. A deferred
+    /// page names none, and neither does the page a detail read returns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<OperationRef>,
 }
 
 /// A plugin Function the Workbench may call with the Session's handle. The
@@ -2713,9 +2720,14 @@ impl Page {
         limit(self.blocks.len(), MAX_PAGE_BLOCKS, "page blocks")?;
         if let Some(load) = &self.load {
             load.validate()?;
-            if !self.blocks.is_empty() {
+            // A deferred page is its load alone: no blocks, and no detail
+            // read of a page not yet projected.
+            if !self.blocks.is_empty() || self.detail.is_some() {
                 return Err(DocumentError::new("documentDeferredPage", &self.id));
             }
+        }
+        if let Some(detail) = &self.detail {
+            detail.validate()?;
         }
         self.blocks.iter().try_for_each(Block::validate)?;
         let previews = self
@@ -3083,6 +3095,7 @@ mod tests {
                 },
             ],
             load: None,
+            detail: None,
             kind: None,
             actions: Vec::new(),
         }
@@ -3097,6 +3110,7 @@ mod tests {
             tags: Vec::new(),
             blocks: Vec::new(),
             load: Some(OperationRef::new("csv.schema")),
+            detail: None,
             kind: None,
             actions: Vec::new(),
         }
@@ -3333,6 +3347,14 @@ mod tests {
             tone: None,
             provenance: None,
         }];
+        assert_eq!(
+            deferred.validate().unwrap_err().code,
+            "documentDeferredPage"
+        );
+
+        // A page not yet projected has no detail to read.
+        let mut deferred = document();
+        deferred.pages[1].detail = Some(OperationRef::new("csv.detail"));
         assert_eq!(
             deferred.validate().unwrap_err().code,
             "documentDeferredPage"
@@ -3999,6 +4021,7 @@ mod tests {
                 },
             ],
             load: None,
+            detail: None,
             kind: None,
             actions: Vec::new(),
         }
@@ -5091,6 +5114,44 @@ mod tests {
             serde_json::to_value(&plain).unwrap()["annotations"][0]
                 .get("icon")
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn a_projected_page_may_name_one_detail_read() {
+        let mut page = overview_page();
+        page.detail = Some(OperationRef::with_request(
+            "csv.detail",
+            serde_json::json!({ "row": 1 }),
+        ));
+        DocumentPageResultV1::new(page.clone()).validate().unwrap();
+        let wire = serde_json::to_value(&page).unwrap();
+        assert_eq!(
+            wire["detail"],
+            serde_json::json!({ "functionId": "csv.detail", "request": { "row": 1 } })
+        );
+        // A page that names none says nothing about it.
+        assert!(
+            serde_json::to_value(overview_page())
+                .unwrap()
+                .get("detail")
+                .is_none()
+        );
+
+        let mut unnamed = page.clone();
+        unnamed.detail = Some(OperationRef::new("detail"));
+        assert_eq!(
+            unnamed.validate().unwrap_err().code,
+            "documentInvalidOperation"
+        );
+        let mut scalar = page;
+        scalar.detail = Some(OperationRef::with_request(
+            "csv.detail",
+            serde_json::json!(1),
+        ));
+        assert_eq!(
+            scalar.validate().unwrap_err().code,
+            "documentInvalidOperation"
         );
     }
 }
