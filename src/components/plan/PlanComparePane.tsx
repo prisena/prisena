@@ -98,7 +98,7 @@ export function PlanComparePane({
                )}>
         <CollapsiblePanelHeader
           title={t("plan.phasePairTitle")}
-          actions={<button type="button" className="plan-phase-pair__close" onClick={onClose}>{t("plan.phasePairClose")}</button>}
+          actions={<button type="button" className="plan-phase-pair__close control-button" onClick={onClose}>{t("plan.phasePairClose")}</button>}
           bodyId={panelDisclosure.bodyId}
           expanded={panelDisclosure.expanded}
           onToggle={panelDisclosure.toggle}
@@ -170,7 +170,7 @@ export function PlanComparePane({
           <PlanEvidenceBadge provenance={evidence.origin === "browserMock" ? "mock" : "native"}>
             {evidence.origin === "browserMock" ? t("plan.browserMock") : t("plan.nativeEvidence")}
           </PlanEvidenceBadge>
-          <button type="button" className="plan-phase-pair__close" onClick={onClose}>{t("plan.phasePairClose")}</button>
+          <button type="button" className="plan-phase-pair__close control-button" onClick={onClose}>{t("plan.phasePairClose")}</button>
           </>
         )}
         bodyId={panelDisclosure.bodyId}
@@ -432,9 +432,9 @@ function PhasePairCanvas({
   return (
     <div className="plan-phase-pair__side-by-side">
       <div className="plan-phase-pair__toolbar">
-        <button type="button" onClick={onShowOverview}><WorkbenchIcon name="arrowLeft" />{t("plan.phasePairOverview")}</button>
-        <button type="button" onClick={onSwap}>{t("plan.phasePairSwap")}</button>
-        <div className="plan-phase-pair__view-control" role="toolbar" aria-label={t("plan.phasePairViewAria")}>
+        <button type="button" className="control-button" onClick={onShowOverview}><WorkbenchIcon name="arrowLeft" />{t("plan.phasePairOverview")}</button>
+        <button type="button" className="control-button" onClick={onSwap}>{t("plan.phasePairSwap")}</button>
+        <div className="plan-phase-pair__view-control segmented-control" role="toolbar" aria-label={t("plan.phasePairViewAria")}>
           <button
             type="button"
             className={view === "map" ? "is-active" : ""}

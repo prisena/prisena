@@ -218,14 +218,40 @@ export function documentDetailText(row: DocumentKeyValueRow, formats: Formatters
   return row.detail;
 }
 
+/** A caption drawn for a figure, where its words alone would not do. */
+export interface DocumentDetailDrawing {
+  /** The caption: its words and readings as written, a ratio beside its band. */
+  caption?: ReactElement;
+  /** The ratio that closes the caption, drawn after the figure's number instead. */
+  badge?: ReactElement;
+}
+
+/** Words that only join a caption to the reading after it, such as ` · `. */
+const DETAIL_JOINER = /^[\s·•|,;:/–—-]*$/u;
+
 /**
  * A detail line that holds a compression ratio, drawn: its words and
- * readings as written, the ratio as its factor beside its band. `undefined`
- * when the line is words alone, which the tile shows as its text.
+ * readings as written, the ratio as its factor beside its band. A ratio that
+ * closes the line becomes the figure's badge, beside its number, and the
+ * words that only joined it (` · `) go with it, so the caption keeps one line
+ * of words. The row's `detail` text stays the whole line for the accessible
+ * name and the tooltip. Empty when the line is words alone, which the figure
+ * shows as its text.
  */
-export function documentDetailContent(row: DocumentKeyValueRow, formats: Formatters): ReactElement | undefined {
-  const parts = row.detailParts ?? [];
-  if (!parts.some((part) => part.kind === "compressionRatio")) return undefined;
+export function documentDetailDrawing(row: DocumentKeyValueRow, formats: Formatters): DocumentDetailDrawing {
+  let parts = row.detailParts ?? [];
+  if (!parts.some((part) => part.kind === "compressionRatio")) return {};
+  const closing = parts[parts.length - 1];
+  let badge: ReactElement | undefined;
+  if (closing?.kind === "compressionRatio") {
+    badge = <CompressionRatioIndicator ratio={closing.value} value={formats.factor(closing.value)} />;
+    parts = parts.slice(0, -1);
+    while (parts.length > 0) {
+      const joiner = parts[parts.length - 1];
+      if (joiner?.kind !== "text" || !DETAIL_JOINER.test(joiner.value)) break;
+      parts = parts.slice(0, -1);
+    }
+  }
   // The words between ratios read as one run; the row's own gap spaces a run
   // from the ratio beside it, so a run gives up its trailing space.
   const drawn: ReactNode[] = [];
@@ -243,7 +269,10 @@ export function documentDetailContent(row: DocumentKeyValueRow, formats: Formatt
     drawn.push(<CompressionRatioIndicator key={drawn.length} ratio={part.value} value={formats.factor(part.value)} />);
   }
   flush();
-  return <span className="overview-metric__compression-detail">{drawn}</span>;
+  return {
+    caption: <span className="overview-metric__compression-detail">{drawn}</span>,
+    ...(badge === undefined ? {} : { badge }),
+  };
 }
 
 /** The sortable reading of one value: its number, else its words. */

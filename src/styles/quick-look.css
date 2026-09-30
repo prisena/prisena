@@ -51,55 +51,29 @@
   min-width: 0;
 }
 
-/* The controls are words on the page, not boxes on it (ADR-0156): only the
- * chosen option keeps its fill, so the one state they hold stays visible. */
+/* The controls are the shared Tab-shaped ones (`.segmented-control` and
+ * `.control-button` in panels.css): a choice's options on the raised strip,
+ * the chosen one the page's surface inside a hairline. Here only the labels
+ * that name each choice and the row's rhythm are the picture's own. */
 .quick-look-segmented {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 0;
+  gap: var(--space-1);
 }
 
 .quick-look-segmented__label {
-  padding: 0 6px;
+  padding: 0 4px;
   color: var(--text-muted);
   font-size: var(--font-size-2xs);
   letter-spacing: .06em;
   text-transform: uppercase;
 }
 
-.quick-look-segmented button {
-  height: 20px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-xs);
-}
-
-.quick-look-segmented button:hover {
-  background: var(--surface-hover-neutral);
-}
-
-.quick-look-segmented button.is-active {
-  background: var(--surface-selection-neutral);
-  color: var(--text-primary);
-}
-
-.quick-look-expand-columns {
-  min-height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--text-secondary);
-  font-size: var(--font-size-xs);
-}
-
-.quick-look-expand-columns:hover {
-  background: var(--surface-hover-neutral);
-  color: var(--text-primary);
+/* The file's layout and the matrix are two pictures of one account: a subtle
+ * rule parts them inside the card, lighter than the rule between sections. */
+.quick-look > .quick-look-layout + .quick-look-controls {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
 }
 
 /*

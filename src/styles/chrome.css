@@ -14,12 +14,12 @@
 .app-chrome__identity { min-width: 0; display: flex; align-items: center; gap: 8px; pointer-events: none; user-select: none; }
 .app-chrome__identity > div { display: flex; align-items: baseline; gap: 9px; white-space: nowrap; }
 .app-chrome__identity strong { font-size: var(--font-size-md); letter-spacing: .01em; white-space: nowrap; }
-.app-chrome__center { min-width: 0; width: min(38vw, 600px); display: flex; justify-self: center; -webkit-app-region: no-drag; }
+.app-chrome__center { min-width: 0; width: min(38vw, 600px); display: flex; align-items: center; justify-self: center; -webkit-app-region: no-drag; }
 .app-chrome__actions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; justify-self: end; gap: 4px; -webkit-app-region: no-drag; }
 .app-chrome__actions > button,
 .app-chrome__actions .appearance-menu > button,
 .app-chrome__actions .workbench-layout-controls > button,
-.app-chrome__actions .customize-layout-menu > button { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); box-shadow: none; }
+.app-chrome__actions .customize-layout-menu > button { width: var(--titlebar-control-size); height: var(--titlebar-control-size); display: grid; place-items: center; padding: 0; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); box-shadow: none; }
 .app-chrome__actions > button:hover:not(:disabled),
 .app-chrome__actions .workbench-layout-controls > button:hover:not(:disabled),
 .app-chrome__actions .customize-layout-menu > button:hover:not(:disabled),
@@ -31,8 +31,10 @@
 .app-chrome__actions button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .customize-layout-menu { position: relative; display: grid; -webkit-app-region: no-drag; }
 /* Transparent at rest inside a `commandCenter.border` hairline, the classic
- * centred icon + label. The widget it opens lives in quick-input.css. */
-.command-center { flex: 1; min-width: 0; height: 22px; margin: 0 6px; display: flex; align-items: center; justify-content: center; padding: 0 6px; overflow: hidden; color: var(--command-center-fg); background: transparent; border: 1px solid var(--command-center-border); border-radius: var(--radius-inner); font-size: 12px; font-weight: 400; line-height: 22px; -webkit-app-region: no-drag; }
+ * centred icon + label. It takes the title bar's control box, so its edges
+ * meet the history arrows' beside it. The widget it opens lives in
+ * quick-input.css. */
+.command-center { flex: 1; min-width: 0; height: var(--titlebar-control-size); margin: 0 6px; display: flex; align-items: center; justify-content: center; padding: 0 6px; overflow: hidden; color: var(--command-center-fg); background: transparent; border: 1px solid var(--command-center-border); border-radius: var(--radius-inner); font-size: 12px; font-weight: 400; line-height: 16px; -webkit-app-region: no-drag; }
 .command-center:hover,
 .command-center[data-state="open"] { color: var(--command-center-active-fg); background: var(--command-center-active-bg); border-color: var(--command-center-active-border); }
 .command-center > .workbench-icon { font-size: 14px; opacity: .8; margin: auto 3px; }
@@ -119,7 +121,7 @@
 /* Workspace history controls are part of the draggable title bar, with their
  * own no-drag hit region. Their glyphs use the neutral Shell optical size. */
 .workbench-navigation-controls { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; -webkit-app-region: no-drag; }
-.workbench-navigation-controls > button { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); }
+.workbench-navigation-controls > button { width: var(--titlebar-control-size); height: var(--titlebar-control-size); display: grid; place-items: center; padding: 0; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); }
 .workbench-navigation-controls > button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
 .workbench-navigation-controls > button:disabled { color: var(--text-faint); opacity: .5; cursor: default; }
 .workbench-navigation-controls > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

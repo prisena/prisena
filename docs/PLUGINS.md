@@ -437,8 +437,10 @@ Runs, Documents and Arrow tables, never a format's pages:
     820px of page width the head and provenance sit over the facts.
   - A picture, listing, byte sample or pointer takes the width under a slim
     head.
-  - One rule opens each section and each run of lines, and lines alternate a
-    faint band.
+  - One rule opens each section and each run of lines, above its head, and
+    lines alternate a faint band; nothing underlines a head. The rule is the
+    section hairline (`--border-section`), and every section ends in the
+    same 16px of space before the next one.
 
   Numbers, bytes, durations and timestamps go through the i18n formatters;
   text, paths and revisions appear as the plugin wrote them.
@@ -455,7 +457,13 @@ Runs, Documents and Arrow tables, never a format's pages:
   A link value is the figure's way in, its number underlined in that colour
   (the Physical entries Tool draws a physical strip inside its card).
   Figures share the width in columns of at least 140px: four to a row beside
-  both side bars, fewer as the Pane narrows.
+  both side bars, fewer as the Pane narrows. Every figure is three one-line
+  rows (label, value, caption), so the figures of a row share one height at
+  any width: a caption's words give way to an ellipsis, with the whole
+  caption as its tooltip and accessible name. A compression ratio that closes
+  the caption becomes a badge after the number, and the ` · ` that only
+  joined it to the words is left out; a figure too narrow for both draws the
+  badge at the end of the caption instead.
 - A text value's mark and a link's icon or mark draw before the words, a
   key-value row's or tree node's icon beside its label; a crumb draws the icon
   of the page it leads to, the subject bar the page's own, and an Outline row
@@ -563,7 +571,9 @@ Runs, Documents and Arrow tables, never a format's pages:
   stays in view while the table scrolls sideways, and each column starts as
   wide as what it holds. `more`, when served, offers the next window.
 - A `custom` block draws only through its producer's renderer; any other kind
-  shows an explained placeholder.
+  shows an explained placeholder. The outermost account the renderer draws is
+  a section of the page however the renderer wraps it: it takes the section
+  rule, a head with no underline and a provenance with no rule of its own.
 - One Tab points at one page at a time (`src/workbench/documentPointer.ts`,
   presentation only, never Workspace state): an Outline row points at the
   page its node opens while the pointer is on it, and a custom renderer

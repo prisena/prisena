@@ -227,10 +227,11 @@
 
 /* ---- claims band -------------------------------------------------------- */
 
-/* The figures sit under the bar on the page's edge. */
+/* The figures sit under the bar on the page's edge, with a section's room
+ * before the first rule. */
 .account-page__claims {
   margin-inline: var(--page-inset);
-  padding-block: var(--space-3);
+  padding-block: var(--space-3) var(--space-4);
 }
 
 .account-page__claims > .kpi-strip {
@@ -239,7 +240,7 @@
 
 /* A page without figures still leaves its bar room before the first rule. */
 .account-page__identity + .account-page__grid {
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
 }
 
 /* ---- the column of accounts --------------------------------------------- */
@@ -654,43 +655,60 @@
  * A section opens on a rule: a picture, a listing, a byte sample, a pointer,
  * and a run of spec lines whatever came before it. Inside a run the lines
  * alternate a faint band rather than taking a rule each, because a separator
- * and a band mark the same boundary twice. A custom block's own account sits
- * inside its wrapper (`.document-custom` draws no box), so it is named through
- * it.
+ * and a band mark the same boundary twice.
+ *
+ * A custom block's account is drawn by its plugin's renderer inside the
+ * block's wrapper (`.document-custom` draws no box), and a renderer may wrap
+ * it again — the Parquet Quick Look sits in `.quick-look-block`. So it is
+ * named as the outermost account under the wrapper, at any depth: named as a
+ * direct child it missed every section rule and kept a card's underlined head
+ * and ruled footer, the one section whose line sat under its heading.
+ *
+ * The rule always opens the section, above its head, and nothing underlines a
+ * head: the line stands between two sections, where a line under a heading
+ * would part the heading from its own content and leave only space between
+ * sections — and a run of spec lines has no heading row to underline. The rule
+ * is the section hairline, not the subtle one: against the page the subtle
+ * hairline vanished, and a listing's tinted head or a run's first band then
+ * read as the same section as whatever ended above it. Every section ends in
+ * the same 16px of space before the next rule, and its head sits closer under
+ * the rule than the space above it, so a head reads with what follows.
  */
 .account-page__grid > .account-card:not(:is(.is-body-facts, .is-body-fields)),
-.account-page__grid > .document-custom > .account-card,
+.account-page__grid > .document-custom .account-card:not(.account-card .account-card),
 .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields):first-child,
 .account-page__grid > :not(.account-card:is(.is-body-facts, .is-body-fields))
   + .account-card:is(.is-body-facts, .is-body-fields) {
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border-section);
 }
 
 .account-page__grid > .account-card:is(.is-body-facts, .is-body-fields):nth-child(odd of .account-card:is(.is-body-facts, .is-body-fields)) {
   background: color-mix(in srgb, var(--text-primary) 3.5%, transparent);
 }
 
-/* A run ends in space, so its last band never touches the next rule. */
-.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields):has(
-    + :not(.account-card:is(.is-body-facts, .is-body-fields))
+/* A run ends in space, so its last band never touches the next rule or the
+ * boundary account below the page's last run. */
+.account-page__grid > .account-card:is(.is-body-facts, .is-body-fields):is(
+    :has(+ :not(.account-card:is(.is-body-facts, .is-body-fields))),
+    :last-child
   ) {
-  margin-bottom: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 
 /* A picture, a listing or a byte sample: the width, under a slim head on the
  * page's edge, its provenance after it without a rule of its own. */
 .account-page__grid > .account-card:not(:is(.is-body-facts, .is-body-fields)),
-.account-page__grid > .document-custom > .account-card {
+.account-page__grid > .document-custom .account-card:not(.account-card .account-card) {
   --virtual-table-edge-inset: var(--page-inset);
-  padding-block: var(--space-1) var(--space-3);
+  padding-block: var(--space-1) var(--space-4);
 }
 
-:is(.account-page__grid > .account-card, .account-page__grid > .document-custom > .account-card):not(:is(.is-body-facts, .is-body-fields))
+:is(.account-page__grid > .account-card, .account-page__grid > .document-custom .account-card:not(.account-card .account-card)):not(:is(.is-body-facts, .is-body-fields))
   > .account-card__header {
   border-bottom: 0;
 }
 
-:is(.account-page__grid > .account-card, .account-page__grid > .document-custom > .account-card):not(:is(.is-body-facts, .is-body-fields))
+:is(.account-page__grid > .account-card, .account-page__grid > .document-custom .account-card:not(.account-card .account-card)):not(:is(.is-body-facts, .is-body-fields))
   > .account-card__footer {
   padding: var(--space-1) var(--card-inset) 0;
   border-top: 0;
@@ -842,13 +860,18 @@
 /* ---- boundary account --------------------------------------------------- */
 
 /* What the page's reads could not settle closes the page as its last section:
- * a rule above it and the page's edge, like every other section. */
+ * a rule above it and the page's edge, like every other section. The section
+ * above it already ends in a section's room. */
 .account-boundary {
   display: grid;
   gap: var(--space-2);
-  margin-top: var(--space-2);
   padding: var(--space-3) var(--page-inset, var(--space-3)) 0;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border-section);
+}
+
+/* A page with several scoped boundaries ends each before the next rule. */
+.account-boundary + .account-boundary {
+  margin-top: var(--space-4);
 }
 
 .account-boundary__title {

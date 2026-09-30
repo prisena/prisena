@@ -25,6 +25,14 @@ export interface OverviewMetricDescriptor {
   detail: string;
   detailContent?: ReactElement;
   /**
+   * A picture that qualifies the value, drawn after it on its line: a
+   * compression ratio's band. `detail` states it in words, so it is hidden
+   * from the accessibility tree. A figure too narrow to hold it beside the
+   * value draws it at the end of the caption instead, so every figure keeps
+   * three lines.
+   */
+  badge?: ReactElement;
+  /**
    * Makes the reading its own way in, for the metrics that already name a route.
    * A separate row of entry cards restating `320 native Row Groups` beside a
    * `Row groups 320` metric prints the same number twice and asks the reader to
@@ -67,6 +75,7 @@ function OverviewMetric({
   value,
   detail,
   detailContent,
+  badge,
   action,
 }: OverviewMetricDescriptor) {
   const body = (
@@ -75,7 +84,10 @@ function OverviewMetric({
         <WorkbenchIcon name={icon} />
       </span>
       <span className="kpi__label">{label}</span>
-      <strong title={value}>{value}</strong>
+      <span className="kpi__reading">
+        <strong title={value}>{value}</strong>
+        {badge && <span className="kpi__badge" aria-hidden="true">{badge}</span>}
+      </span>
       <small title={detailContent ? undefined : detail}>
         {detailContent ? (
           <>
@@ -98,7 +110,7 @@ function OverviewMetric({
   // the figure's own colour, as every link on the page is drawn (ADR-0156).
   return (
     <div
-      className={cx("kpi", "overview-metric", `is-${tone}`, action && "is-actionable")}
+      className={cx("kpi", "overview-metric", `is-${tone}`, action && "is-actionable", badge && "has-badge")}
       role="listitem"
     >
       {body}

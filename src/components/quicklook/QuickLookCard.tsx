@@ -19,6 +19,7 @@ import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import { AccountCard } from "../primitives/AccountCard";
 import type { AccountBodyKind, AccountCoverage } from "../primitives/accountEvidence";
+import { CollapseGlyph, ExpandGlyph } from "../primitives/Glyphs";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { QuickLookInfo } from "./QuickLookInfo";
 import { QuickLookLegend } from "./QuickLookLegend";
@@ -920,12 +921,13 @@ export function QuickLookPicture({
           // the state, and each head carries the disclosure it does control.
           <button
             type="button"
-            className="quick-look-expand-columns"
+            className="quick-look-expand-columns control-button"
             onClick={() => setExpandedColumns(
               allColumnsExpanded ? NO_COLUMNS_EXPANDED : expandableColumns,
             )}
           >
-            {t(allColumnsExpanded ? "quickLook.collapseAllColumns" : "quickLook.expandAllColumns")}
+            {allColumnsExpanded ? <CollapseGlyph /> : <ExpandGlyph />}
+            <span>{t(allColumnsExpanded ? "quickLook.collapseAllColumns" : "quickLook.expandAllColumns")}</span>
           </button>
         )}
         <QuickLookLegend account={account} metric={metric} span={span} lut={lut} even={even} />
@@ -2096,22 +2098,26 @@ function Segmented<T extends string>({
   return (
     <div className="quick-look-segmented" role="group" aria-label={label}>
       <span className="quick-look-segmented__label">{label}</span>
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          className={option === value ? "is-active" : undefined}
-          aria-pressed={option === value}
-          aria-label={describe?.(option)}
-          title={describe?.(option)}
-          onClick={(event) => {
-            event.stopPropagation();
-            onChange(option);
-          }}
-        >
-          {render(option)}
-        </button>
-      ))}
+      {/* The options sit on a strip, as the editor Tabs do, so the choice
+        * reads as a control at rest and not only once it is hovered. */}
+      <span className="quick-look-segmented__options segmented-control">
+        {options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className={option === value ? "is-active" : undefined}
+            aria-pressed={option === value}
+            aria-label={describe?.(option)}
+            title={describe?.(option)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onChange(option);
+            }}
+          >
+            {render(option)}
+          </button>
+        ))}
+      </span>
     </div>
   );
 }

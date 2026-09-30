@@ -175,6 +175,46 @@ interfaces are still experimental.
 
 ### Changed
 
+- A presentation pass for separation, alignment and controls on every
+  Account Grid page, the Plan page and the title bar. Sections stay unframed
+  (ADR-0156 removed each section's frame); what changed is the rule between
+  them.
+  - **Sections.** One rule opens every section, above its heading, and
+    nothing underlines a heading, so each line stands between two sections
+    and a heading reads with its own content. The rule is the stronger
+    section hairline (`--border-section`) instead of the subtle one, which
+    vanished against the page, and every section ends in the same 16px of
+    space before the next, the figures included. A custom block's account is
+    a section wherever its renderer wraps it: the Structure overview, which
+    the Parquet renderer wraps in its own element, had kept a card's
+    underlined heading and a ruled footer instead of the section rule, the
+    one section whose line sat under its heading. Inside the Structure
+    overview a subtle rule parts the file's layout from the matrix.
+  - **Figures.** Every figure is three one-line rows, so the figures of a row
+    share one height at any width. A caption no longer wraps: its words give
+    way to an ellipsis, and the whole caption stays the tooltip and the
+    accessible name. The Compressed and Stored figures draw their ratio as a
+    badge after the number (`198 KiB 2.11×` over `of 419 KiB uncompressed`),
+    or at the end of the caption where the figure is too narrow for both;
+    in a figure the band is tinted without its outline. Figures sit 12px
+    apart instead of 24px, so a `1.21 GiB` reading keeps its band on its
+    line with both side bars open.
+  - **Title bar.** The Command Center takes the title bar's 28px control box
+    (`--titlebar-control-size`) beside the history arrows and the layout
+    actions, and the centre row centres them, so the search box and the
+    arrows share one height and centre line.
+  - **Controls.** Choices and actions read as controls at rest, drawn as the
+    connected editor Tabs are, through two shared classes. A choice
+    (`.segmented-control`) sits on the Tabs' raised strip and its chosen
+    option is the page's surface inside the selected Tab's hairline; a group
+    of actions takes the same strip with nothing chosen; a lone action
+    (`.control-button`) is that surface and hairline by itself. They draw the
+    Structure overview's Colour by, Range and Expand all columns, the Schema
+    tree-table's Expand all and Collapse all, and on the Plan page the phase
+    Tabs (no longer underlined in accent), Map, Profile and Raw, the Profile's
+    sort, the Map's branch and scale groups, Phase pair and the Twin Canvas
+    toolbar. None of them spends accent at rest.
+
 - The Structure overview draws the file's layout where the metadata lineage
   ribbon was
   ([ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md),

@@ -214,7 +214,7 @@ export function DocumentTreeTableCard({ id, title, block, index, busy, actions, 
                   : ""}
               </span>
               {groups.size > 0 && (
-                <div className="document-tree-table__controls" role="group" aria-label={t("document.treeTableDisclosure", { title })}>
+                <div className="document-tree-table__controls segmented-control" role="group" aria-label={t("document.treeTableDisclosure", { title })}>
                   <button
                     type="button"
                     disabled={expandedCount === groups.size}
