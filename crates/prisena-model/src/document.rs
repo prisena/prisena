@@ -338,7 +338,7 @@ pub struct Page {
     pub tags: Vec<Value>,
     /// The reads the page offers from its subject bar, each a link drawn as
     /// a data action with its icon, such as reading the page's rows into the
-    /// Preview Tool or opening its Introspect page. Links only.
+    /// Preview Tool or opening another page. Links only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = "MAX_PAGE_TAGS"))]
     pub actions: Vec<Value>,

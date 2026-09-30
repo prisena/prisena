@@ -15,9 +15,11 @@ function route(pageId: string): Extract<InspectionRoute, { root: "file" }> {
     : { root: "file", file: { kind: "parquetFile", page: { page: "document", pageId } } };
 }
 
-const detail = recordedPage(parquetDocument, PARQUET_PAGES.pageDetail001, "page-detail:0:0:1");
-const detailDescriptor = {
-  id: "page-detail:0:0:1", title: detail.title, breadcrumbs: detail.breadcrumbs, load: PARQUET_PAGES.pageDetail001,
+// Page #1 as projected, and as its detail read (ADR-0160) completes it.
+const projected = recordedPage(parquetDocument, PARQUET_PAGES.page001, "page:0:0:1");
+const completed = recordedPage(parquetDocument, PARQUET_PAGES.page001Detail, "page:0:0:1");
+const pageDescriptor = {
+  id: "page:0:0:1", title: projected.title, breadcrumbs: projected.breadcrumbs, load: PARQUET_PAGES.page001,
 };
 
 function previewSlot(pageId: string): DocumentPreviewSlot {
@@ -119,23 +121,32 @@ describe("active Tab Tool availability", () => {
     expect(elsewhere.activeTabKind === "file" ? elsewhere.preview?.slot : undefined).toBeNull();
   });
 
-  test("a page with physical blocks admits the Physical entries Tool; mere navigation does not", () => {
+  test("a page with physical blocks admits the Physical entries Tool; its projection before its detail read does not", () => {
     const current = sessionBinding({
-      route: route("page-detail:0:0:1"),
+      route: route("page:0:0:1"),
       document: {
-        descriptors: { "page-detail:0:0:1": detailDescriptor },
-        pages: { "page-detail:0:0:1": { status: "loaded", page: detail } },
+        descriptors: { "page:0:0:1": pageDescriptor },
+        pages: { "page:0:0:1": { status: "loaded", page: completed } },
       },
     });
     const tools = projectActiveTabTools(current);
     expect(tools.availableViews).toContain("physicalEntries");
     if (tools.activeTabKind !== "file") throw new Error("Expected File Tools");
-    expect(tools.physicalEntries?.pageId).toBe("page-detail:0:0:1");
+    expect(tools.physicalEntries?.pageId).toBe("page:0:0:1");
     expect(tools.physicalEntries?.blocks.every(({ block }) => block.tool === "physical")).toBe(true);
-    // The same route before its explicit read admits nothing.
+    // The page as projected, its detail read still running, admits nothing,
+    // and neither does the route before any read.
+    const reading = projectActiveTabTools(sessionBinding({
+      route: route("page:0:0:1"),
+      document: {
+        descriptors: { "page:0:0:1": pageDescriptor },
+        pages: { "page:0:0:1": { status: "loading", requestId: "detail-1", page: projected, detail: true } },
+      },
+    }));
+    expect(reading.availableViews).not.toContain("physicalEntries");
     const unread = projectActiveTabTools(sessionBinding({
-      route: route("page-detail:0:0:1"),
-      document: { descriptors: { "page-detail:0:0:1": detailDescriptor } },
+      route: route("page:0:0:1"),
+      document: { descriptors: { "page:0:0:1": pageDescriptor } },
     }));
     expect(unread.availableViews).not.toContain("physicalEntries");
   });

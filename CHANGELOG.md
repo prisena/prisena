@@ -175,6 +175,30 @@ interfaces are still experimental.
 
 ### Changed
 
+- A physical Page reads its Page detail when it opens
+  ([ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md),
+  step 2 of 2), on its own for a local file and on the page's Read for a
+  remote one. The owner asked for the Introspect button to go and for its
+  read to run when a Page opens, with what it shows on the Page's own page.
+  - **Adapter.** A Page's retained projection names `parquet.page-introspect`
+    as its detail read, which returns the Page's page completed. The
+    header's and storage's facts join the Page's properties, each stated
+    once: Physical type and a dictionary's sort flag in Page identity, the
+    declared CRC in Physical layout, and new Stored payload and Levels
+    groups. The page gains the on-disk payload sample, the value provenance
+    and the payload layout; the decoded entries stay in the Physical entries
+    Tool, and the read's caveats are the page's boundary.
+  - **Removed.** The Page detail page (`page-detail:*`, "Page #N detail"),
+    its "Page detail" link and "Detail" crumb, and the Page's Introspect
+    action.
+  - **Browser Mock.** Re-recorded: each Page's detail read is recorded after
+    its page. The Query recording, which this change does not touch and whose
+    timings differ on every recording, was kept.
+  - **Tools.** A page with decoded entries offers the Physical entries Tool
+    without revealing it, so the Tool the reader had open, such as
+    Properties, stays when a Page opens.
+  - **Copy.** The Physical entries hint and the live-read concurrency
+    setting no longer name Introspect.
 - A page may complete itself with a detail read when it is shown
   ([ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md),
   step 1 of 2). No adapter names one yet: step 2 moves Parquet's Page

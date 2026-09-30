@@ -15,8 +15,8 @@ export interface DataActionButtonProps {
 /**
  * The control that starts an operation reading a source. It owns its copy,
  * icon and busy state so a caller cannot present a Run as anything else; the
- * Document renderer's own reads (Read rows, Read into Preview, Introspect
- * links) are document actions, not this control. This module shares
+ * Document renderer's own reads (Read rows, Read into Preview, a page's
+ * Read and Read detail) are document actions, not this control. This module shares
  * presentation, not lifecycle.
  */
 export function DataActionButton(props: DataActionButtonProps) {

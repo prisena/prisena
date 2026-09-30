@@ -585,11 +585,15 @@ mod parquet_documents {
         let physical = open_descriptor(&hosted, &session, &link_to(&column_chunk, "page:"));
         assert_eq!(physical.id, "page:0:0:0");
 
-        // Opening the Page read nothing; Introspect is a live read, and only
-        // the Page detail page it names performs it.
-        let introspect = link_to(&physical, "page-detail:");
-        assert!(hosted.live_reads.contains(&introspect.load.function_id));
-        let detail = open_descriptor(&hosted, &session, &introspect);
+        // Opening the Page read nothing. Its detail read (ADR-0160) is a live
+        // read returning the same page, completed with its Page Detail.
+        let read = physical
+            .detail
+            .clone()
+            .expect("a Page names its detail read");
+        assert!(hosted.live_reads.contains(&read.function_id));
+        let detail = page(&hosted, &session, &read, "page:0:0:0");
+        assert!(detail.detail.is_none());
         assert!(
             detail
                 .blocks

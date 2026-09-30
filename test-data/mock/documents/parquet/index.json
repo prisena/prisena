@@ -116,7 +116,7 @@
       }
     },
     {
-      "file": "projection-022.json",
+      "file": "projection-021.json",
       "functionId": "parquet.page-introspect",
       "request": {
         "column": 1,
@@ -183,7 +183,7 @@
       }
     },
     {
-      "file": "projection-035.json",
+      "file": "projection-034.json",
       "functionId": "parquet.page-introspect",
       "request": {
         "column": 7,
@@ -236,7 +236,7 @@
       }
     },
     {
-      "file": "projection-044.json",
+      "file": "projection-043.json",
       "functionId": "parquet.page-introspect",
       "request": {
         "column": 8,
@@ -299,7 +299,7 @@
       }
     },
     {
-      "file": "projection-054.json",
+      "file": "projection-053.json",
       "functionId": "parquet.page-introspect",
       "request": {
         "column": 0,
@@ -345,7 +345,7 @@
       }
     },
     {
-      "file": "projection-061.json",
+      "file": "projection-060.json",
       "functionId": "parquet.page-introspect",
       "request": {
         "column": 1,
@@ -583,7 +583,7 @@
       }
     },
     {
-      "file": "rows-021.bin",
+      "file": "rows-022.bin",
       "functionId": "parquet.preview",
       "limit": 50,
       "offset": 0,
@@ -646,7 +646,7 @@
       }
     },
     {
-      "file": "rows-034.bin",
+      "file": "rows-035.bin",
       "functionId": "parquet.preview",
       "limit": 50,
       "offset": 0,
@@ -685,7 +685,7 @@
       }
     },
     {
-      "file": "rows-043.bin",
+      "file": "rows-044.bin",
       "functionId": "parquet.preview",
       "limit": 50,
       "offset": 0,
@@ -724,7 +724,7 @@
       }
     },
     {
-      "file": "rows-053.bin",
+      "file": "rows-054.bin",
       "functionId": "parquet.preview",
       "limit": 50,
       "offset": 0,
@@ -751,7 +751,7 @@
       }
     },
     {
-      "file": "rows-060.bin",
+      "file": "rows-061.bin",
       "functionId": "parquet.preview",
       "limit": 50,
       "offset": 0,

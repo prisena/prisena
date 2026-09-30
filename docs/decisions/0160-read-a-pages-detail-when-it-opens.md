@@ -86,6 +86,9 @@ Two facts shape how:
      is reading, that it failed (with Retry), that it waits for the Query,
      or, on a remote source, that it runs on Read.
    - The page it returns replaces the projection.
+   - A Tool the completed page offers, such as Physical entries, is offered
+     and not revealed. Showing a page is no reader's intent to switch Tools,
+     so the Tool the reader had open, such as Properties, stays.
 4. **Parquet.**
    - A physical Page's retained projection names `parquet.page-introspect`
      as its detail read.

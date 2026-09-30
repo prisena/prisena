@@ -133,7 +133,8 @@ export const PARQUET_PAGES = Object.freeze({
   rowGroup0: operation("parquet.column-chunks", { limit: 100, offset: 0, rowGroup: 0 }),
   columnChunk00: operation("parquet.pages", { column: 0, limit: 100, offset: 0, rowGroup: 0 }),
   page001: operation("parquet.pages", { column: 0, page: 1, rowGroup: 0 }),
-  pageDetail001: operation("parquet.page-introspect", { column: 0, page: 1, rowGroup: 0 }),
+  /** Page #1's detail read (ADR-0160), which returns `page:0:0:1` completed. */
+  page001Detail: operation("parquet.page-introspect", { column: 0, page: 1, rowGroup: 0 }),
   schemaField: operation("parquet.schema", { fieldPath: "vendor_id" }),
   schemaOutline: operation("parquet.schema", { outline: { limit: 100, offset: 0 } }),
   rowGroupsOutline: operation("parquet.row-groups", { limit: 100, offset: 0, outline: true }),

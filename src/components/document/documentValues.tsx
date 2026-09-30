@@ -383,8 +383,8 @@ export function DocumentLink({ label, target, icon, mark, openLink }: {
 
 /**
  * One read a page offers from its identity bar: its rows into the Preview
- * Tool, or a page the reader opens (a Page's Introspect), as a button in the
- * bar's row, its icon in the tone of what it reads. A read the producer
+ * Tool, or a page the reader opens, as a button in the bar's row, its icon
+ * in the tone of what it reads. A read the producer
  * cannot serve now, or one that waits for the Session's running Query, is
  * drawn disabled with the reason rather than offered.
  */

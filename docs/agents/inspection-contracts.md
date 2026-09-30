@@ -127,8 +127,9 @@ registry, or detached window.
   (`overview` or `document/<pageId>`) plus one replaceable page-local Preview
   window projected only through the Preview Tool View. Page, link and Query
   navigation mutate that Route in place and never create route-level Tabs.
-  Parquet's Page detail is its own deferred page, reached by an explicit link
-  whose live read runs only when the reader opens it.
+  Parquet's Page detail completes a physical Page's own page: its detail
+  read (ADR-0160) runs when the page is shown, on its own for a local source
+  and on the page's Read for a remote one.
 - A rows window is File-Tab-, Session-, Revision-, page- and scope-local
   inspection state. It creates no Run ID or Plan, does not enter Query, and
   never replaces Latest Run. A card reads windows of 50 rows (at most 100 per
@@ -271,15 +272,16 @@ The plugin guide states what every adapter owes; these rules are Parquet's own.
   return unavailable rather than being presented as logical rows.
 - Page Detail is a separate, lazy, Page-local evidence snapshot addressed only
   by Session, optional walk-minted File Reference, and Row Group, Column Chunk,
-  and physical Page ordinals. It returns bounded header, stored-payload,
+  and physical Page ordinals, read as the Page page's detail read. It returns
+  the Page's page whole with bounded header, stored-payload,
   decompressed-layout, and decoded physical-position evidence. Retain at most
   64 sampled bytes per hex sample, 100 decoded positions, and 512 characters
   per decoded value; attempt detailed decoding only when stored and
   uncompressed payloads are each at most 8 MiB and the Page declares at most
   100,000 positions. Unsupported kinds or encodings remain explicit unavailable
   detail while valid header and storage evidence stays visible.
-- Encoded provenance is stream- or payload-section-level evidence. The Page
-  detail page may name definition-level, repetition-level, and value-stream
+- Encoded provenance is stream- or payload-section-level evidence. A Page's
+  completed page may name definition-level, repetition-level, and value-stream
   encodings once, while decoded rows may report position, levels,
   physical-value consumption, and decoded value. Never infer or display a
   per-entry encoded byte offset or span from shared stream membership.
@@ -287,8 +289,8 @@ The plugin guide states what every adapter owes; these rules are Parquet's own.
   physical-value occurrences, not a Dictionary index, unique-value ID, logical
   row, or byte offset; any future Dictionary index must be separate typed
   native evidence.
-- The Page detail page states the already-retained stored-payload prefix as a
-  read-only hexdump `code` block labelled with its sampled and stored byte
+- A Page's completed page states the already-retained stored-payload prefix
+  as a read-only `bytes` sample labelled with its sampled and stored byte
   counts and codec. It must not present a codec-decoded section as the
   retained on-disk sample or claim complete Page coverage. Any later
   complete-Page interface must use Session, optional walk-minted File

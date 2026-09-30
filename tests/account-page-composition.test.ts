@@ -139,7 +139,9 @@ describe("middle-page composition", () => {
     // The Parquet walk's deep pages are all here, not just its landing page.
     expect(compositions.filter((item) => item.module === "document:parquet").map((item) => item.page))
       .toEqual(expect.arrayContaining(["overview", "schema", "row-groups", "row-group:0",
-        "column-chunk:0:0", "page:0:0:1", "page-detail:0:0:1"]));
+        "column-chunk:0:0", "page:0:0:1"]));
+    // A physical Page as projected, and as its detail read completes it (ADR-0160).
+    expect(compositions.filter((item) => item.page === "page:0:0:1")).toHaveLength(2);
   });
 
   test("gives each page exactly one most-detailed account", () => {

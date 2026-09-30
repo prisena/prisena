@@ -821,12 +821,15 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain("The plugin that opened this Session cannot serve this read now.");
     expect(readButtons(previewTool)).toHaveLength(0);
 
-    // An already projected page keeps its evidence; its explicit live read
-    // (the Page detail link) still leads to a page that explains itself.
+    // An already projected page keeps its evidence; its detail read, which
+    // the producer cannot serve now, is explained rather than offered.
     const pageMarkup = renderOne(withPage(session("reduced-page", page("page:0:0:1")), "page:0:0:1",
       PARQUET_PAGES.page001), { formats });
     expect(pageMarkup).toContain("Page identity");
-    expect(pageMarkup).toContain('aria-label="Open Page #1 detail"');
+    const pageEditor = editorOf(pageMarkup);
+    expect(pageEditor).toContain("Detail from the source");
+    expect(pageEditor).toContain("The plugin that opened this Session cannot serve this read now.");
+    expect(buttonsNamed(pageEditor, "Read detail")).toHaveLength(0);
   });
 
   test("offers the Workbench's Query and Properties from a page's subject bar", () => {
@@ -905,32 +908,35 @@ describe("Inspector Workbench shell", () => {
     expect(editorOf(markup)).toContain("shown in the Preview Tool");
   });
 
-  test("reads Page detail as its own page, with physical entries in their Tool", () => {
-    const markup = renderOne(withPage(session("session-page-detail", page("page-detail:0:0:1")), "page-detail:0:0:1",
-      PARQUET_PAGES.pageDetail001));
+  test("completes a Page's own page with its detail, with physical entries in their Tool", () => {
+    const markup = renderOne(withPage(session("session-page-detail", page("page:0:0:1")), "page:0:0:1",
+      PARQUET_PAGES.page001Detail, PARQUET_PAGES.page001));
     const editor = editorOf(markup);
     const physicalTool = toolOf(markup, "physicalEntries");
     const properties = toolOf(markup, "properties");
 
-    // The Page's identity, header and stored payload as read are the
-    // Properties Tool's (ADR-0158), under the Page's own subject line and
-    // the trail to it; the page keeps its bytes, flow and layout.
+    // The Page's facts and its Page Detail's, each stated once, are the
+    // Properties Tool's (ADR-0158, ADR-0160), under the Page's own subject
+    // line and the trail to it; the page keeps its bytes, flow and layout.
     expect(editor).not.toContain('aria-label="Page header"');
     const subject = elementWith(properties, "class", "properties-tool__identity is-page");
-    expect(subject).toContain('<span class="eyebrow">Page Introspect</span>');
-    expect(subject).toContain(">Page #1 detail</strong>");
+    expect(subject).toContain('<span class="eyebrow">Physical Page</span>');
+    expect(subject).toContain(">Page #1</strong>");
     expect(textOf(labelled(subject, "Where it sits"))).toContain("Row Group #0");
     expect(subject).not.toContain(mockOverview.sourcePath);
     expect(properties.match(/<section [^>]*aria-label="([^"]+)"/g)?.map((section) => section.replace(/^.*aria-label="|"$/g, "")))
-      .toEqual(["Page identity and levels", "Page header", "Stored payload"]);
+      .toEqual(["Page identity", "Physical layout", "Stored payload", "Levels", "Row evidence", "Inline data preview"]);
     expect(editor).toContain("On-disk Page payload");
     expect(editor).toContain("Codec-decoded Page payload layout");
+    // Nothing is left to read, and nothing is called Introspect.
+    expect(editor).not.toContain("Detail from the source");
+    expect(buttonsNamed(editor, "Introspect")).toHaveLength(0);
     // Decoded entries are physical evidence: the page points at their Tool.
     expect(editor).toContain("shown in the Physical entries Tool");
     expect(markup).toContain('data-workbench-dock-tab-view="physicalEntries"');
     expect(physicalTool).toContain("Decoded physical entries");
-    expect(physicalTool).toContain("Page #1 detail");
-    expect(breadcrumbsOf(markup)).toContain("Detail");
+    expect(physicalTool).toContain("Page #1");
+    expect(breadcrumbsOf(markup)).not.toContain("Detail");
   });
 
   test("implements local roving keyboard navigation for Workbench Tabs", () => {
@@ -1449,10 +1455,16 @@ function session(
  * does not list also records the descriptor the link to it carried, which
  * is what lets its route resolve.
  */
+/**
+ * Stage a page as the recorded `operation` returned it, opened through a
+ * descriptor that projects it by `load` (by default the same operation; a
+ * page completed by its detail read is opened by its retained projection).
+ */
 function withPage(
   current: InspectionSessionBinding,
   pageId: string,
   operation: DocumentOperationRef,
+  load: DocumentOperationRef = operation,
 ): InspectionSessionBinding {
   const projected = recordedPage(parquetDocument, operation, pageId);
   const listed = current.document.overview.document.pages.some((listedPage) => listedPage.id === pageId);
@@ -1461,7 +1473,7 @@ function withPage(
     pages: { ...current.document.pages, [pageId]: { status: "loaded", page: projected } },
     descriptors: listed ? current.document.descriptors : {
       ...current.document.descriptors,
-      [pageId]: { id: pageId, title: projected.title, breadcrumbs: projected.breadcrumbs, load: operation },
+      [pageId]: { id: pageId, title: projected.title, breadcrumbs: projected.breadcrumbs, load },
     },
   };
   return current;

@@ -1256,7 +1256,7 @@
       "description": "One page of typed blocks.",
       "properties": {
         "actions": {
-          "description": "The reads the page offers from its subject bar, each a link drawn as a data action with its icon, such as reading the page's rows into the Preview Tool or opening its Introspect page. Links only.",
+          "description": "The reads the page offers from its subject bar, each a link drawn as a data action with its icon, such as reading the page's rows into the Preview Tool or opening another page. Links only.",
           "items": {
             "$ref": "#/definitions/DocumentValue"
           },

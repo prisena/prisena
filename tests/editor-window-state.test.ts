@@ -295,8 +295,9 @@ test("closing the window emptied by a second detach preserves the moved Tab's ac
 });
 
 test("repeated detach and return keep one Tab with its in-flight Preview, retained Page detail and Run", () => {
-  const detail = recordedPage(parquetDocument, PARQUET_PAGES.pageDetail001, "page-detail:0:0:1");
-  const descriptor = { id: detail.id, title: detail.title, breadcrumbs: detail.breadcrumbs, load: PARQUET_PAGES.pageDetail001 };
+  // Page #1 as its detail read (ADR-0160) completes it.
+  const detail = recordedPage(parquetDocument, PARQUET_PAGES.page001Detail, "page:0:0:1");
+  const descriptor = { id: detail.id, title: detail.title, breadcrumbs: detail.breadcrumbs, load: PARQUET_PAGES.page001 };
   const route = { root: "file" as const, file: { kind: "parquetFile" as const,
     page: { page: "document" as const, pageId: detail.id } } };
   const previewRequest = { sessionId: "file", tabId: "file", requestId: "preview-held" };
