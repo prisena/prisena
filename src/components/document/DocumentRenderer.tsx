@@ -192,9 +192,10 @@ export function DocumentRenderer({
   const tags = resolved.page?.tags ?? [];
   const kind = resolved.kind ?? t(landing ? "document.landingKind" : "document.pageKind");
   // The landing page is the file's own page, so its bar names the file. Its
-  // address — the path and the Revision the Session is bound to — is the File
-  // Tool's now (ADR-0156); only how the bytes are reached stays in view here,
-  // because a remote or cleartext read is what a reader must not miss.
+  // address — the path and the Revision the Session is bound to — is the
+  // Properties Tool's now (ADR-0156, ADR-0158); only how the bytes are
+  // reached stays in view here, because a remote or cleartext read is what a
+  // reader must not miss.
   const remoteAccess = landing && overview.sourceAccess?.kind === "remote" ? overview.sourceAccess : null;
   // The bar names the subject and nothing the crumbs above already say: their
   // trail is the page's address, so the bar carries no second copy of it.
@@ -266,8 +267,9 @@ export function DocumentRenderer({
       );
     }
     page.blocks.forEach((block, index) => {
-      // The file's own facts are the Properties Tool's, not the page's (ADR-0156, ADR-0158).
-      if (documentBlockTool(block) === "file") return;
+      // The page's own facts about its subject are the Properties Tool's, not
+      // the page's (ADR-0158).
+      if (documentBlockTool(block) === "properties") return;
       if (landing && pageActionReads(pageActions, block)) return;
       if (documentBlockIsStrip(block)) {
         claims.push(...documentMetricClaims(`${page.id}/${index}`, block, t, formats, actions.openLink, pageTitle, linkWait));
@@ -294,6 +296,15 @@ export function DocumentRenderer({
         />,
       );
     });
+    // A page whose only blocks were facts about its subject has nothing left
+    // of its own to draw, and says where its facts went (ADR-0158).
+    if (accounts.length === 0 && claims.length === 0 && boundaries.length === 0
+      && page.blocks.some((block) => documentBlockTool(block) === "properties")) {
+      accounts.push(
+        <AccountCard key="in-properties" id="document-in-properties" icon={pageVisual.icon} tone={pageVisual.tone}
+          title={page.title} bodyKind="none" coverage={{ kind: "notApplicable", reason: t("document.pageInProperties") }} />,
+      );
+    }
   }
   // The page's reads, in the order a reader reaches for them (ADR-0156): its
   // own data reads, then the Workbench's Query and Properties, then the
@@ -309,8 +320,10 @@ export function DocumentRenderer({
       <WorkbenchPageRead key="query" tone="data" icon="query" label={t("document.readQuery")}
         description={t("document.readQueryDescription")} onActivate={workbench.openQuery} />,
     ] : []),
+    // Properties reads the page's own subject, so its icon takes the page's
+    // colour.
     ...(workbench?.showProperties ? [
-      <WorkbenchPageRead key="properties" tone="file" icon="properties" label={t("document.readProperties")}
+      <WorkbenchPageRead key="properties" tone={pageVisual.tone} icon="properties" label={t("document.readProperties")}
         description={t("document.readPropertiesDescription")} onActivate={workbench.showProperties} />,
     ] : []),
     ...pageActions.flatMap((action, index) => action.kind === "link" && action.target.kind !== "rows" ? pageRead(action, index) : []),
@@ -348,7 +361,7 @@ export function documentBlockIsBoundary(block: DocumentBlock): block is ScopedWa
  * description.
  */
 function WorkbenchPageRead({ tone, icon, label, description, onActivate }: {
-  tone: "data" | "file";
+  tone: "data" | OverviewDetailTone;
   icon: WorkbenchIconName;
   label: string;
   description: string;

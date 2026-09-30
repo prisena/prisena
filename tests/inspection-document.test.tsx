@@ -469,23 +469,24 @@ describe("Inspection Document decoding", () => {
       .toThrow('must be "prisena-open-document-v1" at /schemaVersion');
   });
 
-  test("admits the Properties Tool only for the landing page's facts, badges and caveats", () => {
-    const facts = { type: "keyValues", title: "Source", tool: "file", rows: [{ label: "Size", value: { kind: "bytes", value: 47 } }] };
+  test("admits the Properties Tool for any page's facts, badges and caveats, and nothing else", () => {
+    const facts = { type: "keyValues", title: "Source", tool: "properties", rows: [{ label: "Size", value: { kind: "bytes", value: 47 } }] };
     const onLanding = (block: Json) => decodeInspectionDocument(documentJson([pageJson("landing", [block])])).pages[0]!.blocks[0]!;
     // Key-value blocks are the page's unless they name a Tool (ADR-0156).
     expect(documentBlockTool(decodeDocumentBlock({ type: "keyValues", rows: [] }))).toBe("none");
-    expect(documentBlockTool(onLanding(facts))).toBe("file");
-    expect(onLanding({ type: "warnings", items: ["w"], scope: "Open Attempt", tool: "file" })).toMatchObject({ tool: "file" });
+    expect(documentBlockTool(onLanding(facts))).toBe("properties");
+    expect(onLanding({ type: "warnings", items: ["w"], scope: "Open Attempt", tool: "properties" })).toMatchObject({ tool: "properties" });
     // A listing or a picture is never the Properties Tool's.
-    expect(() => decodeDocumentBlock({ type: "table", tool: "file", columns: [{ id: "n", label: "n", kind: "number" }], rows: [] }))
-      .toThrow("table block may not name the file Tool");
-    // Only the landing page states the file's facts; a later page, or a
-    // projection (the Open delivers the landing page), may not.
-    expect(decodeInspectionDocument(documentJson([pageJson("landing", [facts]), pageJson("later")])).pages).toHaveLength(2);
-    expect(() => decodeInspectionDocument(documentJson([pageJson("landing"), pageJson("later", [facts])])))
-      .toThrow("page later is not the landing page but names the Properties Tool");
-    expect(() => decodeDocumentPage({ schemaVersion: "prisena-document-page-v1", page: pageJson("later", [facts]) }, "later"))
-      .toThrow("page later is not the landing page but names the Properties Tool");
+    expect(() => decodeDocumentBlock({ type: "table", tool: "properties", columns: [{ id: "n", label: "n", kind: "number" }], rows: [] }))
+      .toThrow("table block may not name the properties Tool");
+    // Every page states its own subject's properties (ADR-0158): a later page
+    // and a projection as well as the landing page.
+    expect(decodeInspectionDocument(documentJson([pageJson("landing"), pageJson("later", [facts])])).pages[1]!.blocks[0])
+      .toMatchObject({ tool: "properties" });
+    expect(decodeDocumentPage({ schemaVersion: "prisena-document-page-v1", page: pageJson("later", [facts]) }, "later").blocks[0])
+      .toMatchObject({ tool: "properties" });
+    // The retired `file` placement is refused by the schema.
+    expect(() => decodeDocumentBlock({ ...facts, tool: "file" })).toThrow();
   });
 
   test("holds a composed detail to its parts, its words' bound and never beside plain words", () => {
@@ -684,9 +685,9 @@ describe("the Document renderer", () => {
     expect(html.match(/class="kpi overview-metric/g)).toHaveLength(4);
     expect(html).toContain('class="document-badge is-info"');
     expect(html).toContain("workbench-icon--csvFile");
-    // Source and Read contract are the File Tool's, not the page's.
+    // Source and Read contract are the Properties Tool's, not the page's.
     const landing = csvOverview.document.pages[0]!;
-    expect(landing.blocks.flatMap((block) => block.tool === "file" && block.type === "keyValues" ? [block.title] : []))
+    expect(landing.blocks.flatMap((block) => block.tool === "properties" && block.type === "keyValues" ? [block.title] : []))
       .toEqual(["Source", "Read contract"]);
     expect(html).not.toContain(">Source<");
     expect(html).not.toContain(">Read contract<");

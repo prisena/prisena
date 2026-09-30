@@ -349,7 +349,7 @@ class DocumentRules {
     // either.
     const admitted = block.type === "rows"
       ? tool === "preview" || tool === "none"
-      : tool === "file"
+      : tool === "properties"
         ? block.type === "keyValues" || block.type === "badges" || block.type === "warnings"
         : tool !== "preview";
     if (!admitted) fail(`${block.type} block may not name the ${tool} Tool`);
@@ -493,17 +493,6 @@ export function documentBlockTool(block: DocumentBlock): DocumentBlockTool {
   return "none";
 }
 
-/**
- * A page other than the landing page names no `file` block: the Properties
- * Tool states the target's own facts, and only the landing page states those
- * (ADR-0156, ADR-0158).
- */
-function offTheLandingPage(page: DocumentPage): void {
-  if (page.blocks.some((block) => documentBlockTool(block) === "file")) {
-    fail(`page ${page.id} is not the landing page but names the Properties Tool`);
-  }
-}
-
 /** Hold one whole document to the rules beyond its schema. */
 function checkDocument(document: InspectionDocument): void {
   bytes(document.title, DOCUMENT_BOUNDS.labelBytes, "title");
@@ -514,7 +503,6 @@ function checkDocument(document: InspectionDocument): void {
   }
   const rules = new DocumentRules(pageIds);
   for (const page of document.pages) rules.page(page);
-  for (const page of document.pages.slice(1)) offTheLandingPage(page);
   rules.outline(document.outline, pageIds);
 }
 
@@ -536,8 +524,6 @@ export function decodeDocumentPage(
   const page = result.page;
   new DocumentRules(document === null ? null : listedPageIds(document)).page(page);
   if (page.load !== undefined) fail(`projected page ${page.id} is still deferred`);
-  // The Open delivers the landing page, so a projection is never it.
-  offTheLandingPage(page);
   if (page.id !== expectedPageId) fail(`projected page ${page.id} is not the requested ${expectedPageId}`);
   return freezeWire(page);
 }

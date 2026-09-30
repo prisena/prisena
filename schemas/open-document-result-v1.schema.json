@@ -741,9 +741,9 @@
       "type": "string"
     },
     "DocumentBlockTool": {
-      "description": "Which Workbench Tool presents a block instead of its page (ADR-0156): the File Tool, which states the target's own facts (only the landing page's blocks may name it), the Preview Tool's one rows window, or the Physical entries Tool. `none` keeps the block on its page.",
+      "description": "Which Workbench Tool presents a block instead of its page (ADR-0156, ADR-0158): the Properties Tool, which states the page's own facts about its subject (the landing page's are the target's), the Preview Tool's one rows window, or the Physical entries Tool. `none` keeps the block on its page.",
       "enum": [
-        "file",
+        "properties",
         "preview",
         "physical",
         "none"

@@ -3,9 +3,11 @@ import {
   documentBlockTool,
   documentPageIdOfRoute,
   resolveDocumentPage,
+  type ResolvedDocumentPage,
 } from "../../formats/frontend/documentModel";
 import type {
   DocumentBlock,
+  DocumentBlockTool,
   DocumentBreadcrumb,
   DocumentPreviewSlot,
   InspectionSessionBinding,
@@ -51,16 +53,33 @@ export interface ActivePhysicalContext extends ActivePageIdentity {
 }
 
 /**
- * What the Properties Tool states: the landing page's `file` blocks, the
- * file's own facts, which it states instead of the page (ADR-0156,
- * ADR-0158). They are the Session's, not the routed page's, so the Tool
- * states them on every route of the Tab.
+ * What the Properties Tool states (ADR-0158): the subject of the page the Tab
+ * shows, and the blocks that page leaves to the Tool instead of drawing them
+ * — the file's on the landing page, a Row Group's on its page, and so on
+ * down.
+ *
+ * A route whose page states no properties of its own (a listing, a picture,
+ * the Query or Revision root) states the file's and says so. A page still
+ * being read states nothing yet, rather than another level's properties.
  */
 export interface ActivePropertiesContext {
   readonly kind: "properties";
   readonly sessionId: string;
   readonly tabId: string;
   readonly landingPageId: string;
+  /** The page whose blocks these are: the routed page, or the landing page. */
+  readonly pageId: string;
+  /** The subject is the file: these are the landing page's blocks. */
+  readonly isFile: boolean;
+  /** The routed page states none of its own, so these are the file's. */
+  readonly fellBack: boolean;
+  /** The routed page is being read: its properties are not here yet. */
+  readonly pending: boolean;
+  /** The subject's page: its title, the icon and kind it names, its trail. */
+  readonly title: string;
+  readonly icon: string | null;
+  readonly pageKind: string | null;
+  readonly crumbs: readonly DocumentBreadcrumb[];
   readonly blocks: readonly ActivePageBlock[];
 }
 
@@ -109,6 +128,7 @@ const RUN_VIEWS = [
 function activePage(session: InspectionSessionBinding): {
   readonly identity: ActivePageIdentity;
   readonly blocks: readonly DocumentBlock[];
+  readonly resolved: ResolvedDocumentPage;
 } | null {
   if (session.tab.kind !== "file" || session.route.root !== "file") return null;
   const view = session.document;
@@ -126,22 +146,56 @@ function activePage(session: InspectionSessionBinding): {
       pageCrumbs: resolved.breadcrumbs,
     },
     blocks: resolved.page?.blocks ?? [],
+    resolved,
   };
 }
 
-function blocksFor(blocks: readonly DocumentBlock[], tool: "file" | "preview" | "physical"): ActivePageBlock[] {
+function blocksFor(blocks: readonly DocumentBlock[], tool: Exclude<DocumentBlockTool, "none">): ActivePageBlock[] {
   return blocks.flatMap((block, index) => documentBlockTool(block) === tool ? [{ index, block }] : []);
 }
 
-/** The landing page's `file` blocks, whatever page the Tab is routed to. */
-function projectProperties(session: InspectionSessionBinding): ActivePropertiesContext {
+/** The routed page's subject and properties, else the file's. */
+function projectProperties(
+  session: InspectionSessionBinding,
+  page: ReturnType<typeof activePage>,
+): ActivePropertiesContext {
   const landing = session.document.overview.document.pages[0]!;
-  return {
+  const common = {
     kind: "properties",
     sessionId: session.tab.sessionId,
     tabId: session.tab.tabId,
     landingPageId: landing.id,
-    blocks: blocksFor(landing.blocks, "file"),
+  } as const;
+  const routed = page === null || page.identity.pageId === landing.id ? null : page;
+  if (routed !== null) {
+    const { resolved } = routed;
+    const subject = {
+      pageId: routed.identity.pageId,
+      isFile: false,
+      title: resolved.title,
+      icon: resolved.icon,
+      pageKind: resolved.kind,
+      crumbs: resolved.breadcrumbs,
+    } as const;
+    if (resolved.page === null && resolved.state?.status !== "failed") {
+      return { ...common, ...subject, fellBack: false, pending: true, blocks: [] };
+    }
+    const blocks = blocksFor(routed.blocks, "properties");
+    if (blocks.length > 0) return { ...common, ...subject, fellBack: false, pending: false, blocks };
+  }
+  return {
+    ...common,
+    pageId: landing.id,
+    isFile: true,
+    // Only the landing page's own route states the file's properties as its
+    // own; anywhere else they stand in for the page's.
+    fellBack: page === null ? session.route.root !== "file" : routed !== null,
+    pending: false,
+    title: landing.title,
+    icon: landing.icon ?? null,
+    pageKind: landing.kind ?? null,
+    crumbs: [],
+    blocks: blocksFor(landing.blocks, "properties"),
   };
 }
 
@@ -199,7 +253,7 @@ export function projectActiveTabTools(
       ...(previewDeclared ? ["preview" as const] : []),
       ...(physicalEntries ? ["physicalEntries" as const] : []),
     ],
-    properties: projectProperties(session),
+    properties: projectProperties(session, page),
     preview,
     physicalEntries,
     runResult: null,

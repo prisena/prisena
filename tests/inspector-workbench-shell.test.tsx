@@ -324,7 +324,7 @@ describe("Inspector Workbench shell", () => {
     // boundary is drawn here.
     const editor = editorOf(markup);
     const blocks = mockOverview.document.pages[0]!.blocks;
-    expect(blocks.filter((block) => block.tool === "file").map((block) => block.type))
+    expect(blocks.filter((block) => block.tool === "properties").map((block) => block.type))
       .toEqual(["keyValues", "keyValues", "keyValues", "keyValues", "keyValues", "warnings"]);
     expect(editor).toContain(`<h1 title="${mockOverview.sourceName}">${mockOverview.sourceName}</h1>`);
     expect(editor).toContain('<span class="eyebrow">Parquet file</span>');
@@ -606,7 +606,9 @@ describe("Inspector Workbench shell", () => {
     const file = toolOf(renderOne(session("session-without-run", { root: "query" })), "properties");
     const identity = elementWith(file, "class", "properties-tool__identity is-file");
     expect(identity).toContain('<span class="eyebrow">Parquet file</span>');
-    expect(identity).toContain(`<strong class="properties-tool__name">${mockOverview.sourceName}</strong>`);
+    expect(identity).toContain(`<strong class="properties-tool__name" title="${mockOverview.sourceName}">${mockOverview.sourceName}</strong>`);
+    // The Query root states no properties of its own, so the file's stand in.
+    expect(identity).toContain("This page states no properties of its own; these are the file&#x27;s.");
     expect(identity).toContain(`title="${mockOverview.sourcePath}"`);
     // The hash is the way to the Revision page (ADR-0109).
     expect(identity).toContain('aria-label="Open Revision"');
@@ -908,8 +910,19 @@ describe("Inspector Workbench shell", () => {
       PARQUET_PAGES.pageDetail001));
     const editor = editorOf(markup);
     const physicalTool = toolOf(markup, "physicalEntries");
+    const properties = toolOf(markup, "properties");
 
-    expect(editor).toContain("Page header");
+    // The Page's identity, header and stored payload as read are the
+    // Properties Tool's (ADR-0158), under the Page's own subject line and
+    // the trail to it; the page keeps its bytes, flow and layout.
+    expect(editor).not.toContain('aria-label="Page header"');
+    const subject = elementWith(properties, "class", "properties-tool__identity is-page");
+    expect(subject).toContain('<span class="eyebrow">Page Introspect</span>');
+    expect(subject).toContain(">Page #1 detail</strong>");
+    expect(textOf(labelled(subject, "Where it sits"))).toContain("Row Group #0");
+    expect(subject).not.toContain(mockOverview.sourcePath);
+    expect(properties.match(/<section [^>]*aria-label="([^"]+)"/g)?.map((section) => section.replace(/^.*aria-label="|"$/g, "")))
+      .toEqual(["Page identity and levels", "Page header", "Stored payload"]);
     expect(editor).toContain("On-disk Page payload");
     expect(editor).toContain("Codec-decoded Page payload layout");
     // Decoded entries are physical evidence: the page points at their Tool.

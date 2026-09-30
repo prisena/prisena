@@ -225,6 +225,31 @@
 .properties-tool-view .properties-tool__revision.table-drill-link > .workbench-icon { margin-left: 0; }
 .properties-tool-view .properties-tool__status { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; }
 
+/* Where a subject below the file sits: the Tab's trail up to the subject's
+ * page, the breadcrumb's crumbs at the line's size. A crumb is a way there
+ * as the breadcrumb's is — plain words that underline under the pointer, its
+ * icon in its level's colour — not a reading in that colour. */
+.properties-tool-view .properties-tool__trail { min-width: 0; flex: 1 1 200px; color: var(--text-muted); font-size: var(--font-size-2xs); }
+.properties-tool-view .properties-tool__trail > ol { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin: 0; padding: 0; list-style: none; }
+.properties-tool-view .properties-tool__crumb { --crumb-tone: var(--text-muted); min-width: 0; display: inline-flex; align-items: center; }
+.properties-tool-view .properties-tool__crumb.is-tone-file { --crumb-tone: var(--level-file); }
+.properties-tool-view .properties-tool__crumb.is-tone-data { --crumb-tone: var(--semantic-data); }
+.properties-tool-view .properties-tool__crumb.is-tone-data-file { --crumb-tone: var(--level-data-file); }
+.properties-tool-view .properties-tool__crumb.is-tone-schema { --crumb-tone: var(--level-schema); }
+.properties-tool-view .properties-tool__crumb.is-tone-row-group { --crumb-tone: var(--level-row-group); }
+.properties-tool-view .properties-tool__crumb.is-tone-column-chunk { --crumb-tone: var(--level-column-chunk); }
+.properties-tool-view .properties-tool__crumb.is-tone-page { --crumb-tone: var(--level-page); }
+.properties-tool-view .properties-tool__crumb > :is(button, span:not(.properties-tool__crumb-separator)) { min-width: 0; display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; color: var(--text-secondary); background: none; border: 0; font: inherit; white-space: nowrap; }
+.properties-tool-view .properties-tool__crumb > button { cursor: pointer; }
+.properties-tool-view .properties-tool__crumb > button:is(:hover, :focus-visible) { color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; }
+.properties-tool-view .properties-tool__crumb .workbench-icon { width: 12px; height: 12px; font-size: 12px; color: var(--crumb-tone); }
+.properties-tool-view .properties-tool__crumb-separator { display: inline-flex; padding: 0 2px; }
+.properties-tool-view .properties-tool__crumb-separator > .workbench-icon { color: var(--text-faint); }
+.properties-tool-view .properties-tool__crumb-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The words that say the file stands in for a page with no properties of
+ * its own. */
+.properties-tool-view .properties-tool__fell-back { min-width: 0; color: var(--text-muted); font-size: var(--font-size-2xs); font-style: italic; }
+
 /* Docked in a side bar the Tool reads like an Inspector: the path and the
  * Revision take their own lines under the name, and a caveat's title sits
  * over its words. The list is one column by its own measure. */

@@ -383,8 +383,8 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 key("Revision", Value::revision(&facts.overview.source_revision)),
                 key("Modified", Value::timestamp(&facts.overview.modified_at)),
             ],
-            // The file's own facts are the File Tool's (ADR-0156).
-            tool: Some(BlockTool::File),
+            // The file's own facts are the Properties Tool's (ADR-0158).
+            tool: Some(BlockTool::Properties),
             layout: None,
             icon: Some(icon::DATA_FILE.into()),
             tone: None,
@@ -406,7 +406,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 key("Empty field", Value::text("missing value (NULL)")),
                 key("Rows scanned for inference", Value::count(session.rows)),
             ],
-            tool: Some(BlockTool::File),
+            tool: Some(BlockTool::Properties),
             layout: None,
             icon: Some(icon::CSV_FILE.into()),
             tone: None,
@@ -414,11 +414,11 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
         },
     ];
     if !facts.warnings.is_empty() {
-        // What the Open Attempt could not settle is the file's, so the File
-        // Tool states it with the file's other facts.
+        // What the Open Attempt could not settle is the file's, so the
+        // Properties Tool states it with the file's other facts.
         overview_blocks.push(Block::Warnings {
             items: facts.warnings.to_vec(),
-            tool: Some(BlockTool::File),
+            tool: Some(BlockTool::Properties),
             icon: None,
             scope: Some("Open Attempt".into()),
             tone: None,
@@ -1290,20 +1290,21 @@ mod tests {
         assert_eq!(document.outline[1].count, Some(2));
         let wire = serde_json::to_string(&document).unwrap();
         assert!(wire.contains("csv-standard-v1") && wire.contains("comma (detected)"));
-        // The file's own facts are the File Tool's (ADR-0156); the Shape
-        // figures and the contract's badges stay on the landing page.
+        // The file's own facts are the Properties Tool's (ADR-0156,
+        // ADR-0158); the Shape figures and the contract's badges stay on the
+        // landing page.
         let landing = &document.pages[0];
         assert_eq!(landing.kind.as_deref(), Some("CSV file"));
-        let in_file_tool = landing
+        let in_properties = landing
             .blocks
             .iter()
-            .filter(|block| block.tool() == BlockTool::File)
+            .filter(|block| block.tool() == BlockTool::Properties)
             .filter_map(|block| match block {
                 Block::KeyValues { title, .. } => title.as_deref(),
                 _ => None,
             })
             .collect::<Vec<_>>();
-        assert_eq!(in_file_tool, ["Source", "Read contract"]);
+        assert_eq!(in_properties, ["Source", "Read contract"]);
     }
 
     fn columns_table(page: &Page) -> (&[TreeTableRow], Option<u64>) {
