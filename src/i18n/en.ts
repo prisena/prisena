@@ -693,6 +693,7 @@ export const en = {
   "document.readQueryDescription": "Open this file's Query page: a read-only SQL query over the file",
   "document.readProperties": "Properties",
   "document.readPropertiesDescription": "Show the Properties Tool: the properties of what this page shows",
+  "document.readPhysicalDescription": "Show this Page's decoded physical entries",
   "document.linkPage": "Open {label}",
   "document.linkRows": "Read {label} into the Preview Tool",
   "document.annotationAbsent": "—",

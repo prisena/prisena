@@ -441,12 +441,16 @@ Runs, Documents and Arrow tables, never a format's pages:
   listing continues; a Session keeps at most 4,096 listed nodes and 128
   opened deferred-page descriptors (the oldest a Tab is not showing goes
   first). Breadcrumbs, Quick Navigation and the Outline read the same pages.
+  Breadcrumb targets use a delivered page's trail before its opening
+  descriptor's, so a placeholder name cannot break the return path.
 - Each block is one account on the page's spec sheet
   ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md)),
   ordered by the depth of what it states.
   - A facts account is one spec line: its head (icon, title, coverage), its
-    facts as name–value pairs across the width, then its provenance. Below
-    820px of page width the head and provenance sit over the facts.
+    facts as name–value pairs across the width, then any exceptional provenance.
+    The default `decoderNative` origin has no repeated card footer; the
+    Properties Tool still states its shared origin once. Below 820px of page
+    width the head and exceptional provenance sit over the facts.
   - An account's coverage is a chip only where it falls short of the whole —
     a window, a sample, a reason, a wait, or a complete account drawn from a
     larger population; a plain complete account draws none, on a page or in
@@ -494,27 +498,29 @@ Runs, Documents and Arrow tables, never a format's pages:
   `type` a tag after its family's mark, square for a physical type and
   rounded for a logical one, a `flow` list an arrow between its items and a
   `dot` list pills; a link into another page ends in the drill chevron. An
-  account's `provenance` is its chip; a scoped
+  account's provenance other than the default `decoderNative` is its chip; a scoped
   `warnings` block is the page's boundary account at its foot; a page's
   `kind` is its subject bar's eyebrow (else the descriptor's), left out when
   it only repeats the title, its `tags` sit on the title's line, and its
   `actions` are the `link` values the bar offers as its reads. After the
   page's own data reads the bar
-  offers the Workbench's reads, which no document states: **Query**, where
+  offers the Workbench's reads, which no document states: **Physical entries**,
+  while the page has `physical` blocks (it reveals their Tool and reads no
+  source), **Query**, where
   the build includes Query and the producer's Query Function is requestable
   now (it opens the Tab's Query page), and **Properties**, which shows the
   Properties Tool wherever the reader docked it through the Tool Dock's
   `view.reveal`
   ([ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)).
   The pages the page opens come last, so a physical Page reads Preview
-  data, Query, Properties. The
+  data, Physical entries, Query, Properties. The
   landing page's bar names the file itself, under the page's `kind`
   (`Parquet file`), with its remote-access tags; its path and Revision are
   the Properties Tool's. A read the producer
   cannot serve now is drawn disabled with the reason rather than offered, as
-  one that waits for the running Query is. On the landing page a `preview`
-  rows block whose read the bar already offers leaves no pointer: the bar is
-  the way to those rows, and the block still names what the Preview Tool
+  one that waits for the running Query is. A `preview` rows block leaves no
+  pointer on any page: the subject bar and Preview Tool offer its read, and
+  the block still names what the Preview Tool
   reads and the columns Query completion knows. Each is named by the verb it shows,
   described by where it leads, and drawn as the page's actions are on every
   page (the Query page's Run, a generation's controls): one row at the bar's
@@ -540,7 +546,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   its head's words; in a Tool, the column's cells are tinted too. A `bytes` block is one wide account whose coverage chip reads the sample
   against its total: offsets, hexadecimal and ASCII in rows of sixteen, each
   byte of a named range in the range's tone, a legend and the note above, and
-  one selected byte (arrow keys move it) read as offset, hexadecimal, decimal,
+  one selected byte highlighted in both hexadecimal and ASCII (arrow keys
+  move both), read as offset, hexadecimal, decimal,
   binary and its range below; a `hex` value is its bytes on one line in its
   range's tone. A `flow` card draws its stages, each a caption over its
   value, arrows between them, and the stages' details under the path.
@@ -575,8 +582,9 @@ Runs, Documents and Arrow tables, never a format's pages:
   projection. It returns one fixed page, so a page with a detail read keeps
   its tables whole rather than paged.
 - A `rows` block with `tool: "none"` reads windows of 50 rows on its card,
-  held by the File Tab (at most eight). A `preview` block leaves a pointer and
-  reads into the fixed Preview Tool, as a `rows` link does; the Preview window
+  held by the File Tab (at most eight). A `preview` block reads into the fixed
+  Preview Tool, as a `rows` link does, and draws no pointer section on the
+  page; the Preview window
   is page-local and its annotations are metadata columns, never data, each
   headed by its level's icon and tinted in its tone. The Preview Tool's rail
   names the window's title over its scope trail (the source, then each scope
@@ -587,9 +595,14 @@ Runs, Documents and Arrow tables, never a format's pages:
   behind their own disclosure; in the grid, an annotation value that names a
   page opens it. A scope the plugin marks `unavailable` is a tile stating its
   reason under its code. The Physical entries Tool's rail names its page over
-  the page's trail.
+  the page's trail. Its content uses the same spec-sheet accounts and depth
+  order as the Document. Preview and Physical entries have open sections
+  instead of nested frames; their tables share the Document's tinted headers
+  and alternating bands, with metadata columns retaining their level tint.
+  Arrow column headers keep the native type label after its family mark.
   `physical` blocks are drawn only by the Physical entries Tool, offered while
-  the page has any. A page's `properties` blocks are drawn only by the
+  the page has any, and leave no pointer section on the page. A page's
+  `properties` blocks are drawn only by the
   Properties Tool (formerly the File Tool), which states the routed page's
   subject
   ([ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)).
@@ -604,8 +617,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   - **Subject.** A route whose page states no properties of its own (Schema,
     Row Groups, Revision, Query) states the file's and says so. While the
     routed page is still being read the Tool says that, rather than stating
-    another level's properties. A page left with nothing of its own draws
-    one account saying its facts are in the Properties Tool.
+    another level's properties. A page left with nothing of its own retains
+    its subject bar and actions without adding an empty pointer account.
   - **Subject line.** The subject's emblem in a box tinted with its level's
     colour, its kind and its name. For the file, then its path and the bound
     Revision as the way into the Revision page; below the file, the Tab's

@@ -194,6 +194,9 @@ export function AccountCard({
   const wholeWindow = deepestId !== null && deepestId === id;
   const declared = coverageDeclaredItems(coverage);
   const resolvedKind = resolvedBodyKind(bodyKind, children);
+  // Native decoding is the document's default. Repeating that origin under
+  // each section adds no reading; exceptional origins still state themselves.
+  const statedProvenance = provenance === "decoderNative" ? undefined : provenance;
 
   const heading = (
     <>
@@ -256,10 +259,10 @@ export function AccountCard({
       {/* A card that renders no body reports no reading, so it has no origin to
         * name. Enforcing that here rather than per call site is what keeps it a
         * law: every format had to remember it, and four of them forgot. */}
-      {((provenance && children !== undefined) || question) && (
+      {((statedProvenance && children !== undefined) || question) && (
         <footer className="account-card__footer">
-          {provenance && children !== undefined && (
-            <ProvenanceChip provenance={provenance} />
+          {statedProvenance && children !== undefined && (
+            <ProvenanceChip provenance={statedProvenance} />
           )}
           {question && <span className="account-card__question">{question}</span>}
         </footer>

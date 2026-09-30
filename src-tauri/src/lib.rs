@@ -15,6 +15,7 @@ mod job_events;
 mod macos_credential_sheet;
 #[cfg(target_os = "macos")]
 mod macos_vault_sheet;
+mod native_hover;
 mod native_shell_copy;
 #[cfg(target_os = "macos")]
 mod native_tab_drag_reveal;

@@ -176,21 +176,33 @@
  * own tone — with its head tinted and its rows in alternating bands of that
  * colour instead of rules, under each row or between columns. A toned column
  * keeps its tone in its head's words; its cells take the row's band, so one
- * stroke of colour runs across a row rather than two crossing it. The same
- * table in a Tool keeps its rules and column tints.
+ * stroke of colour runs across a row rather than two crossing it. Tools share this reading grammar; metadata columns keep their own
+ * level tint so they remain distinct from data.
  */
-.account-page__grid .is-body-collection .virtual-table__horizontal,
-.account-page__grid .is-body-collection .virtual-table__viewport { background: transparent; }
-.account-page__grid .is-body-collection .virtual-table__content { border-right: 0; }
-.account-page__grid .is-body-collection .virtual-table__header { background: color-mix(in srgb, var(--account-tone, var(--text-muted)) 11%, var(--surface-workbench)); border-bottom: 0; }
-.account-page__grid .is-body-collection .virtual-table__cell { border-right: 0; }
-.account-page__grid .is-body-collection .virtual-table__cell[data-column-tone] { background: none; box-shadow: none; }
-.account-page__grid .is-body-collection .virtual-table__row { border-bottom: 0; }
-.account-page__grid .is-body-collection .virtual-table__row.is-alternate { background: color-mix(in srgb, var(--account-tone, var(--text-muted)) 6%, transparent); }
-.account-page__grid .is-body-collection .virtual-table__row:hover { background: var(--surface-row-hover); }
-.account-page__grid .is-body-collection .virtual-table.has-frozen-columns .virtual-table__row.is-alternate { --virtual-table-row-tint: color-mix(in srgb, var(--account-tone, var(--text-muted)) 6%, transparent); }
-.account-page__grid .is-body-collection .virtual-table__cell.is-frozen { background-color: var(--surface-workbench); box-shadow: 1px 0 0 var(--border-row); }
-.account-page__grid .is-body-collection .virtual-table__cell--header.is-frozen { background-color: color-mix(in srgb, var(--account-tone, var(--text-muted)) 11%, var(--surface-workbench)); }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__horizontal,
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__viewport { background: transparent; }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__content { border-right: 0; }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__header { background: color-mix(in srgb, var(--account-tone, var(--text-muted)) 11%, var(--surface-workbench)); border-bottom: 0; }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell { border-right: 0; }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell[data-column-tone] { background: none; box-shadow: none; }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__row { border-bottom: 0; }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__row.is-alternate { background: color-mix(in srgb, var(--account-tone, var(--text-muted)) 6%, transparent); }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__row:hover { background: var(--surface-row-hover); }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table.has-frozen-columns .virtual-table__row.is-alternate { --virtual-table-row-tint: color-mix(in srgb, var(--account-tone, var(--text-muted)) 6%, transparent); }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell.is-frozen { background-color: var(--surface-workbench); box-shadow: 1px 0 0 var(--border-row); }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell--header.is-frozen { background-color: color-mix(in srgb, var(--account-tone, var(--text-muted)) 11%, var(--surface-workbench)); }
 /* The row's identity — its Row Group, Column Chunk or Page link — reads in
  * its level's colour, as the listing's head and bands do. */
-.account-page__grid .is-body-collection .virtual-table__cell[data-column-tone] .document-link { color: color-mix(in srgb, var(--virtual-column-tone) 78%, var(--text-primary)); }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell[data-column-tone] .document-link { color: color-mix(in srgb, var(--virtual-column-tone) 78%, var(--text-primary)); }
+
+/* Data Tools read as the same spec sheet, with metadata kept visibly separate. */
+.data-tool-view { --account-tone: var(--semantic-data); }
+.data-tool-view .virtual-table .virtual-table__cell[data-column-tone] { background: color-mix(in srgb, var(--virtual-column-tone) 5%, transparent); }
+.data-tool-view .virtual-table .virtual-table__cell--header[data-column-tone] { background: color-mix(in srgb, var(--virtual-column-tone) 12%, var(--surface-workbench)); }
+.data-tool-view .virtual-table .virtual-table__row.is-selected { background: var(--accent-soft); }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table.has-frozen-columns .virtual-table__row.is-selected { --virtual-table-row-tint: var(--accent-soft); }
+.virtual-table__header:has(.result-header) { height: 44px; }
+.virtual-table.is-fill .virtual-table__content:has(> .virtual-table__header .result-header) { grid-template-rows: 44px minmax(0, 1fr); }
+.result-header { gap: 4px; color: var(--text-primary); }
+.result-header > .is-type { max-width: 100%; width: fit-content; font-size: var(--font-size-2xs); }
+.result-header > .is-type > .document-marked__text { overflow: hidden; text-overflow: ellipsis; }

@@ -5,6 +5,7 @@ import type { ResultColumn } from "../../types";
 import { arrowColumnReaders, type ArrowColumnReader } from "./arrowCells";
 import { TABLE_HEIGHT } from "./tableGeometry";
 import { VirtualTable, type ViewportHeight, type VirtualColumn } from "./VirtualTable";
+import { DocumentValueView } from "../document/documentValues";
 
 /** The display bound of one cell when the payload states none. */
 export const DEFAULT_CELL_CHARACTER_LIMIT = 4_096;
@@ -62,7 +63,9 @@ export function ArrowGrid({
       label: (
         <span className="result-header">
           <span>{reader.name}</span>
-          <small>{label?.type ?? String(reader.type)}</small>
+          {label
+            ? <DocumentValueView value={{ kind: "type", value: label.type, family: label.typeFamily, layer: "logical" }} />
+            : <small>{String(reader.type)}</small>}
         </span>
       ),
       width: index === 0 ? "160px" : "190px",

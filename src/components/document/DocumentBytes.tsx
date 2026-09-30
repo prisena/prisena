@@ -161,7 +161,8 @@ export function DocumentBytes({ block, label }: { block: BytesBlock; label: stri
                             {row.map((byte, column) => {
                               const range = segmentAt(segments, rowOffset + column);
                               return (
-                                <span key={column} className={range === undefined ? undefined : `is-${range.tone}`}>
+                                <span key={column} className={range === undefined ? undefined : `is-${range.tone}`}
+                                  data-selected={selectedIndex === rowOffset + column ? "true" : undefined}>
                                   {printableAscii(byte)}
                                 </span>
                               );

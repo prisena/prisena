@@ -148,7 +148,7 @@ export function FileDataToolFrame({
             >
               <WorkbenchIcon name="secondarySidebar" />
             </button>
-            <button
+            {view === "preview" && <button
               id={metadataControlId("columns", view)}
               type="button"
               className="file-data-tool-metadata-columns-toggle"
@@ -164,7 +164,7 @@ export function FileDataToolFrame({
               <span className="file-data-tool-metadata-columns-toggle__state" aria-hidden="true">
                 {presentation.metadataColumnsVisible && <WorkbenchIcon name="check" />}
               </span>
-            </button>
+            </button>}
           </div>
           <div className="file-data-tool-metadata-rail__body">{rail}</div>
         </div>

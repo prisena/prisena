@@ -125,6 +125,7 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
   const workbenchReads = useMemo((): DocumentWorkbenchReads => ({
     openQuery: queryOffered ? () => onNavigate({ root: "query" }) : null,
     showProperties: revealTool !== null && session.tab.kind === "file" ? () => revealTool("properties") : null,
+    showPhysicalEntries: revealTool !== null && session.tab.kind === "file" ? () => revealTool("physicalEntries") : null,
   }), [onNavigate, queryOffered, revealTool, session.tab.kind]);
   return (
     <>

@@ -492,6 +492,8 @@
 .document-bytes__hex-row > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .document-bytes__ascii { color: var(--text-code); letter-spacing: .12em; white-space: pre; }
 .document-bytes__ascii > span[class] { color: color-mix(in srgb, var(--byte-tone) 88%, var(--text-primary)); }
+.document-bytes__ascii > span { display: inline-block; min-width: 1.1ch; text-align: center; border-radius: 2px; }
+.document-bytes__ascii > span[data-selected="true"] { color: var(--on-accent); background: var(--accent-strong); box-shadow: 0 0 0 1px var(--accent-border); }
 .document-bytes__selection { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 8px var(--card-inset, 11px); background: color-mix(in srgb, var(--type-binary) 6%, var(--surface-header)); border-top: 1px solid var(--border-subtle); }
 .document-bytes__selection > strong { color: var(--text-primary); font-size: 11px; }
 .document-bytes__selection dl { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 7px 18px; margin: 0; }

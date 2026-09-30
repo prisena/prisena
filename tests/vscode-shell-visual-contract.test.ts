@@ -434,7 +434,7 @@ describe("VS Code-shaped Shell visual contract", () => {
   test("enforces the card honesty laws in the shell rather than per format", () => {
     // A card that renders no body reports no reading, so it names no origin.
     // Four formats forgot this while it was a convention; it is structural now.
-    expect(accountCard).toContain("provenance && children !== undefined");
+    expect(accountCard).toContain("statedProvenance && children !== undefined");
     // A bound that was hit is not a collection of size zero: an empty sequence
     // must state what it means, which the required argument forces.
     expect(accountCollection).toMatch(

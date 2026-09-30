@@ -19,7 +19,7 @@ use prisena_core::host_api::{
     FormatDispatchResponse, FormatGenerationRequest, FormatJobEvent, FormatJobIdRequest,
     FormatJobReceipt, FormatJobResultEnvelope, FormatJobResultRequest, FormatQueryRequest,
     FormatSubmissionRequest, LocalOpenSourceRequest, LocalOpenSourceResponse,
-    LocalPluginDefaultView, MountedRootCheckResponse, NativeMenuEventTarget,
+    LocalPluginDefaultView, MountedRootCheckResponse, NativeHoverRequest, NativeMenuEventTarget,
     NewPluginOperationKind, NewPluginOperationSelection, OpenRootDisposition,
     PickGenerationDirectoryResponse, PickWorkspaceRootResponse, PluginPerformanceSnapshot,
     PortableSettingsExportResponse, PreferenceMutationRequest, PublishedGenerationDirectoryRequest,
@@ -117,6 +117,7 @@ pub fn roots() -> Vec<Root> {
         Root::output::<CredentialVaultOutcome>(),
         Root::output::<CredentialVaultChanged>(),
         // Workspace windows.
+        Root::input::<NativeHoverRequest>(),
         Root::input::<FocusWorkspaceWindowRequest>(),
         Root::output::<WorkspaceWindowGeometry>(),
         Root::output::<WorkspaceWindowEvent>(),

@@ -145,7 +145,7 @@ describe("File data Tool presentation", () => {
     expect(markup.match(/data-rail-width="280"/g)).toHaveLength(2);
     expect(markup).toContain('id="file-data-tool-metadata-columns-preview"');
     expect(markup).toContain('id="file-data-tool-metadata-hide-preview"');
-    expect(markup).toContain(
+    expect(markup).not.toContain(
       'id="file-data-tool-metadata-columns-physicalEntries"',
     );
     expect(markup).toContain(

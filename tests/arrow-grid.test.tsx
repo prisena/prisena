@@ -92,7 +92,8 @@ describe("the shared Arrow grid", () => {
     expect(html).toContain(`aria-rowcount="${table.numRows + 1}"`);
     for (const field of table.schema.fields) expect(html).toContain(`<span>${escaped(field.name)}</span>`);
     for (const column of recordedQueryRun.columns) {
-      expect(html).toContain(`<small>${escaped(column.type)}</small>`);
+      expect(html).toContain(`title="${escaped(column.type)}"`);
+      expect(html).toContain(`data-mark="storage.data-type.${column.typeFamily}"`);
     }
     // The grid is keyboard reachable and its first row carries the focus.
     expect(html).toContain('tabindex="0"');

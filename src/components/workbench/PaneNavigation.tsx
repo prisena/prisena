@@ -1003,10 +1003,16 @@ function breadcrumbItems(
     ? page.breadcrumbs
     : [{ label: page.title, ...(page.icon === null ? {} : { icon: page.icon }) }];
   const labels = (trail: readonly { readonly label: string }[]) => trail.map((crumb) => crumb.label);
+  // A link may know only a placeholder title. Once the producer projects the
+  // page, its delivered trail is the same authority used to draw that page
+  // and its descendants, so returning through a crumb must use it too.
   const known = [
-    ...view.overview.document.pages.map((candidate) => ({ id: candidate.id, trail: labels(candidate.breadcrumbs) })),
-    ...Object.values(view.descriptors).map((candidate) => ({ id: candidate.id, trail: labels(candidate.breadcrumbs) })),
-  ];
+    ...view.overview.document.pages,
+    ...Object.values(view.descriptors),
+  ].map((candidate) => ({
+    id: candidate.id,
+    trail: labels(resolveDocumentPage(view, candidate.id)?.breadcrumbs ?? candidate.breadcrumbs),
+  }));
   const landing = landingPageId(view.overview);
   return [...items, ...crumbs.map(({ label, icon }, index): BreadcrumbItem => {
     const trail = labels(crumbs.slice(0, index + 1));

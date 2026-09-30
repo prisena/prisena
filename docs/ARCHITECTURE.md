@@ -189,9 +189,9 @@ output that holds a recording or names that path.
 
 ## Native transport, admission and recovery
 
-The WebView reaches the Host through 49 Tauri commands (phase P7 removed 15 of
-the former 64: the Job poll, the submission lookup and the second payload
-fetch, and twelve commands no WebView path called) and two push paths:
+The WebView reaches the Host through Window-owned Tauri commands (phase P7
+removed the Job poll, the submission lookup, the second payload fetch and
+twelve commands no WebView path called) and two push paths:
 application events (capability directory, settings, Connections, vault,
 native menu and window changes) and one Tauri Channel per dispatched Job. The
 Host watches every dispatched Job itself and pushes `submitted`, `progress`
@@ -266,6 +266,21 @@ DataFusion 55's named peak-memory metrics retain their byte unit; arbitrary
 operator gauges retain their native unit.
 
 ## Workspace, Session and Run lifetime
+
+Quick Look's transient reading is a display-only native child panel on macOS,
+owned by the invoking Window (`src-tauri/src/native_hover.rs`), using AppKit's
+[nonactivating panel](https://developer.apple.com/documentation/appkit/nspanel)
+without keyboard or pointer input. It may extend beyond the owner frame and
+flips at the owning screen's visible edges. The generated `NativeHoverRequest`
+admits show/hide only: at most 12 lines, a kind and each term at most 128 UTF-8
+bytes, a label and each value at most 512 bytes, resolved light/dark appearance,
+and finite CSS-local anchor coordinates from 0 to 65,536, checked again against
+the invoking content view. It grants no source or window-selection authority
+and adds no Tauri permission. One client per WebView coalesces pointer motion
+at 40 ms and serializes commands; picture disposal, pointer/focus exit and
+owner focus loss/destruction dismiss the reading. Failure restores the DOM
+reading, whose portal stays above content and flips at viewport edges. Native
+presentation retains the accessible DOM reading as well.
 
 One owning Prisena Window holds one Workspace and zero or one discovery Root.
 Choosing a different path opens another owner or focuses the existing owner.

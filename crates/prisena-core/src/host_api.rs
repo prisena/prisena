@@ -1390,6 +1390,80 @@ pub struct CredentialVaultChanged {
 // Workspace windows
 // ---------------------------------------------------------------------------
 
+/// A display-only hover reading. `hide` dismisses the caller Window's panel;
+/// this carries no source, Session or native-window authority.
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum NativeHoverRequest {
+    Show { tip: NativeHoverTip },
+    Hide {},
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeHoverTip {
+    #[schemars(length(max = 128))]
+    pub kind: String,
+    #[schemars(length(max = 512))]
+    pub label: String,
+    #[schemars(length(max = 12))]
+    pub lines: Vec<NativeHoverLine>,
+    pub appearance: NativeHoverAppearance,
+    /// CSS pixels from the invoking WebView's top-left, never screen coordinates.
+    pub anchor: NativeHoverAnchor,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeHoverLine {
+    #[schemars(length(max = 128))]
+    pub term: String,
+    #[schemars(length(max = 512))]
+    pub value: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeHoverAnchor {
+    #[schemars(range(min = 0, max = 65536))]
+    pub x: f64,
+    #[schemars(range(min = 0, max = 65536))]
+    pub y: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum NativeHoverAppearance {
+    Light,
+    Dark,
+}
+
+impl NativeHoverRequest {
+    /// Schema character bounds are complemented by UTF-8 byte bounds here.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let Self::Show { tip } = self else {
+            return Ok(());
+        };
+        if tip.kind.len() > 128
+            || tip.label.len() > 512
+            || tip.lines.len() > 12
+            || tip
+                .lines
+                .iter()
+                .any(|line| line.term.len() > 128 || line.value.len() > 512)
+        {
+            return Err("A hover reading exceeds its bounded text or line count");
+        }
+        if [tip.anchor.x, tip.anchor.y]
+            .into_iter()
+            .any(|value| !value.is_finite() || !(0.0..=65536.0).contains(&value))
+        {
+            return Err("A hover anchor must be a finite position inside the WebView");
+        }
+        Ok(())
+    }
+}
+
 /// Printable ASCII correlation only; never authority over a Workspace.
 const FOCUS_REQUEST_ID_PATTERN: &str = r"^[\x21-\x7E]{1,64}$";
 
@@ -1661,6 +1735,50 @@ pub struct PluginPerformanceSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_hover_rejects_unbounded_text_and_invalid_positions_without_source_authority() {
+        let mut tip = NativeHoverTip {
+            kind: "Row Group × Column".to_owned(),
+            label: "5 × is_airport".to_owned(),
+            lines: vec![NativeHoverLine {
+                term: "Bytes".to_owned(),
+                value: "205 B".to_owned(),
+            }],
+            appearance: NativeHoverAppearance::Dark,
+            anchor: NativeHoverAnchor { x: 500.0, y: 300.0 },
+        };
+        assert!(NativeHoverRequest::Hide {}.validate().is_ok());
+        assert!(
+            NativeHoverRequest::Show { tip: tip.clone() }
+                .validate()
+                .is_ok()
+        );
+        tip.label = "数".repeat(171);
+        assert!(
+            NativeHoverRequest::Show { tip: tip.clone() }
+                .validate()
+                .is_err()
+        );
+        tip.label = "column".to_owned();
+        for invalid in [f64::NAN, f64::INFINITY, -1.0, 65537.0] {
+            tip.anchor.x = invalid;
+            assert!(
+                NativeHoverRequest::Show { tip: tip.clone() }
+                    .validate()
+                    .is_err()
+            );
+        }
+        tip.anchor.x = 0.0;
+        tip.lines = vec![tip.lines[0].clone(); 13];
+        assert!(NativeHoverRequest::Show { tip }.validate().is_err());
+        assert!(
+            serde_json::from_value::<NativeHoverRequest>(serde_json::json!({
+                "kind": "hide", "nativeLabel": "another-window",
+            }))
+            .is_err()
+        );
+    }
 
     #[test]
     fn workspace_focus_request_admits_only_bounded_ascii_correlation() {

@@ -1231,7 +1231,7 @@ button.quick-look-layout__segment {
   will-change: transform;
   /* Its own layout and paint: a change of its text never reaches the page. */
   contain: layout paint style;
-  z-index: 90;
+  z-index: 1000;
   pointer-events: none;
   min-width: 200px;
   max-width: 300px;
