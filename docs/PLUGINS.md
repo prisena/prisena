@@ -567,12 +567,37 @@ Runs, Documents and Arrow tables, never a format's pages:
   the page's trail.
   `physical` blocks are drawn only by the Physical entries Tool, offered while
   the page has any. The landing page's `file` blocks are drawn only by the
-  Properties Tool (formerly the File Tool), on every route of the Tab: an
-  identity line (the target kind's
-  label, the file's name, its path, the bound Revision as the way into the
-  Revision page, remote-access tags and the Session's state), then one
-  ledger group per block in ADR-0108's Panel form, side by side in the bottom
-  Panel and one column in a side bar.
+  Properties Tool (formerly the File Tool), on every route of the Tab
+  ([ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)).
+  - **Subject line.** The target's emblem in a box tinted with its level's
+    colour, the target kind's label, the file's name, its path, the bound
+    Revision as the way into the Revision page, remote-access tags, the
+    provenance every group shares (said once rather than on each group) and
+    the Session's state.
+  - **One balanced list.** A `keyValues` or `badges` block is a group, its
+    own listing: its head, then its facts, a 22px row each. In a column a
+    12px gap sets each group apart from the one above it. The list is packed
+    into as many columns of at least 280px as the Tool's width holds, at
+    most 1.6 times that wide (`propertiesLattice.ts`). The packing costs each
+    candidate by its height, the blank under columns that end short of the
+    tallest, its breaks, and any fact a break strands alone or group it
+    breaks twice, so the columns end within a row or two of one another.
+  - **Breaks.** A group breaks across columns only where it must, under a
+    "continued" head. A head never ends a column, a break leaves at least
+    two facts before it, and a group of two facts or fewer never breaks.
+  - **Colour.** Each group is a listing in the colour of the level its icon
+    names, or of its `tone`: a head tinted at 16% with its words in the
+    colour, its rows alternating 7% bands as a page listing's do, and no
+    rules.
+  - **Readings.** A reading sits at its column's end. A share of a declared
+    whole is a 36px gauge in the group's colour before it, the share in
+    words for assistive technology. An identifier (a path, a Revision, a
+    literal) wraps rather than being clipped, and its row grows to hold
+    it.
+  - **Caveats.** A `warnings` block is a note under the list, in the
+    warning grammar, titled by its scope.
+  - **Side bar.** Docked there, the Tool is one column and its path and
+    Revision take their own lines.
 - A read the producer cannot serve now (Function undeclared or not
   requestable) is explained where it would be offered, with no native call.
   A lost Session keeps its delivered pages and windows and offers no read.

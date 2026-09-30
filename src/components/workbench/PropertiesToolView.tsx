@@ -1,51 +1,75 @@
-import type { ReactNode } from "react";
+import { useRef, type CSSProperties, type ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
-import type { DocumentBlock, TargetKind } from "../../types";
+import type { TargetKind } from "../../types";
 import { cx } from "../../shared/classNames";
-import { CoverageChip, ProvenanceChip } from "../primitives/AccountCard";
+import { useObservedSize } from "../../shared/useObservedSize";
+import { ProvenanceChip } from "../primitives/AccountCard";
 import { DrillLink } from "../primitives/DrillLink";
-import { AccountFacts } from "../primitives/StructureLedger";
+import { EvidenceValueView, evidenceShareWords } from "../primitives/StructureLedger";
 import { Tag } from "../primitives/Tag";
-import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
-import type {
-  AccountCoverage,
-  AccountProvenance,
-} from "../primitives/accountEvidence";
-import type { EvidenceRow } from "../primitives/structureEvidence";
+import type { AccountProvenance } from "../primitives/accountEvidence";
+import { evidenceMagnitude, type EvidenceRow } from "../primitives/structureEvidence";
 import { inspectorBusyMessageKey } from "./inspectorBusyLabels";
 import {
   useWorkbenchActions,
   useWorkbenchLayout,
 } from "./WorkbenchProjectionContext";
-import { projectActiveTabTools } from "./activeTabTools";
+import { projectActiveTabTools, type ActivePageBlock } from "./activeTabTools";
 import { lostSessionAllowsRoute } from "./SessionRoute";
+import { balanceLattice, latticeColumnCount, type LatticeSegment } from "./propertiesLattice";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { targetKindLabelKey } from "../../formats/frontend/targetPresentation";
-import { documentEvidenceValue } from "../document/documentValues";
+import { documentDetailText, documentEvidenceValue, documentValueText } from "../document/documentValues";
 import { blockProvenance, documentBlockTitle, documentBlockVisual } from "../document/DocumentRenderer";
 import { boundIcon } from "../document/documentIcons";
 import type { Formatters } from "../../format";
 
+type Translate = ReturnType<typeof useI18n>["t"];
+
+/** One fact of a group: a ledger row, with its reading in words for its tooltip. */
+interface PropertiesFact extends EvidenceRow {
+  readonly text: string;
+  /** The row's own detail line, where it states one. */
+  readonly detail?: string;
+}
+
+/** One block's facts under its title, in the colour of the level it describes. */
+interface PropertiesGroup {
+  readonly key: string;
+  readonly title: string;
+  readonly icon: WorkbenchIconName;
+  readonly tone: OverviewDetailTone;
+  readonly provenance: AccountProvenance;
+  readonly facts: readonly PropertiesFact[];
+}
+
+/** One block's caveats: prose under the list, never squeezed into a row. */
+interface PropertiesNote {
+  readonly key: string;
+  readonly title: string;
+  readonly items: readonly string[];
+}
+
 /**
  * The Properties Tool View (ADR-0158, formerly the File Tool of ADR-0156):
- * the open file's own facts, read-only.
+ * the open file's properties, read-only.
  *
  * The landing page's `file` blocks are stated here and nowhere else — for a
  * Parquet file its Source, Format, Storage, Encoding and indexes, Open account
- * and the Open Attempt's caveats — under one identity line: the file's name,
+ * and the Open Attempt's caveats — under one subject line: the file's name,
  * where it lives, the Revision the Session is bound to (the way into the
  * Revision page, ADR-0109), how it is reached and the Session's state. They
  * are the Session's facts rather than the routed page's, so the Tool states
  * them on every route of the Tab.
  *
- * It keeps ADR-0108's Panel form: a Panel is wide and short, so the accounts
- * drop their frames — the Panel is the frame — and become ledger groups behind
- * their level's edge, each still declaring what it is, how much of it is here
- * and where it came from. The groups lay themselves out by the Tool's own
- * width: side by side in the bottom Panel, one column in a side bar, where
- * the Tool reads like an Inspector.
+ * The groups are one list balanced across the Tool's width (ADR-0158): each
+ * group is its own listing in its level's colour, a gap apart from the one
+ * above it, the list is packed into as many columns as fit, and every column
+ * ends within a row or two of the others. Docked in a side bar it is one
+ * column, where the Tool reads like an Inspector.
  */
 export function PropertiesToolView() {
   const { t, formats } = useI18n();
@@ -82,6 +106,11 @@ export function PropertiesToolView() {
   const openRevision = session.route.root === "revision" || (lost && !lostSessionAllowsRoute(session.tab.kind, revision))
     ? null
     : () => workspaceActions.navigate(session.tab.tabId, revision);
+  const { groups, notes } = propertiesOf(tools.properties.blocks, tools.properties.landingPageId, icon, t, formats);
+  // A provenance every group shares is said once, on the subject line
+  // (ADR-0158); where they differ, each group's head says its own.
+  const provenances = new Set(groups.map((group) => group.provenance));
+  const shared = provenances.size === 1 ? groups[0]!.provenance : null;
 
   return (
     <div className="properties-tool-view" role="region" aria-label={t("propertiesTool.ariaLabel")}>
@@ -105,6 +134,7 @@ export function PropertiesToolView() {
               {remoteAccess.httpWarning ? t("source.httpCleartext") : t("source.remoteGuarded")}
             </Tag>
           )}
+          {shared !== null && <ProvenanceChip provenance={shared} />}
           <Tag tone={session.ui.busy === null ? "positive" : "neutral"}>{stateLabel}</Tag>
         </span>
       </header>
@@ -119,66 +149,218 @@ export function PropertiesToolView() {
         </div>
       )}
 
-      {tools.properties.blocks.length === 0
-        ? <p className="properties-tool__note">{t("propertiesTool.noFacts")}</p>
+      {groups.length === 0 && notes.length === 0
+        ? <p className="properties-tool__none">{t("propertiesTool.noFacts")}</p>
         : (
-          <div className="properties-tool__groups">
-            {tools.properties.blocks.map(({ index, block }) => {
-              const visual = documentBlockVisual(block, icon);
-              const rows = propertiesBlockRows(block, t, formats);
-              return (
-                <PropertiesGroup
-                  key={`${tools.properties.landingPageId}/${index}`}
-                  icon={visual.icon}
-                  tone={visual.tone}
-                  title={propertiesBlockTitle(block, t)}
-                  coverage={{ kind: "complete", retained: rows.length }}
-                  provenance={blockProvenance(block, "decoderNative")}
-                  rows={rows}
-                />
-              );
-            })}
-          </div>
+          <>
+            {groups.length > 0 && <PropertiesList groups={groups} shared={shared} />}
+            <PropertiesNotes notes={notes} />
+          </>
         )}
     </div>
   );
 }
 
 /**
- * One account, stated as a ledger group rather than a card.
- *
- * The head carries exactly what a card header and footer carry — icon, title,
- * coverage, origin — and the body is the same `AccountFacts` table a `facts`
- * card holds.
+ * The groups as one list, balanced over as many columns as the Tool's width
+ * holds (`propertiesLattice.ts`), each group its own listing, a gap apart from
+ * the one above it in its column. A reading that must wrap — an identifier is
+ * never clipped — makes its row, and so its column, a line taller.
  */
-function PropertiesGroup({
-  icon,
-  tone,
-  title,
-  coverage,
-  provenance,
-  rows,
-}: {
-  icon: Parameters<typeof WorkbenchIcon>[0]["name"];
-  tone: OverviewDetailTone;
-  title: string;
-  coverage: AccountCoverage;
-  provenance: AccountProvenance;
-  rows: readonly EvidenceRow[];
+function PropertiesList({ groups, shared }: {
+  groups: readonly PropertiesGroup[];
+  shared: AccountProvenance | null;
 }): ReactNode {
+  const { t } = useI18n();
+  const measured = useRef<HTMLDivElement>(null);
+  const { width } = useObservedSize(measured);
+  const packed = balanceLattice(groups, latticeColumnCount(width));
+  const lattice = { "--properties-columns": String(packed.length) } as CSSProperties;
   return (
-    <section className={cx("properties-tool__group", `is-${tone}`)} aria-label={title}>
-      <div className="properties-tool__head">
-        <span className="properties-tool__icon" aria-hidden="true">
-          <WorkbenchIcon name={icon} />
-        </span>
-        <span className="properties-tool__title">{title}</span>
-        <CoverageChip coverage={coverage} />
-        <ProvenanceChip provenance={provenance} />
-      </div>
-      <AccountFacts label={title} rows={rows} />
+    <div ref={measured} className="properties-tool__list" style={lattice}>
+      {packed.map((column, index) => (
+        <div key={index} className="properties-tool__column">
+          {column.map((segment) => (
+            <PropertiesSegment
+              key={`${segment.group.key}/${segment.continued ? "continued" : "head"}`}
+              segment={segment}
+              shared={shared}
+              continuedLabel={t("propertiesTool.continued")}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One group's stretch of a column: its head, then its facts there. A group
+ * carried on from the column before draws its head again, marked continued;
+ * that head is for the eye, so it is hidden from assistive technology, which
+ * reads the list in order and has just read the group's first facts.
+ */
+function PropertiesSegment({ segment, shared, continuedLabel }: {
+  segment: LatticeSegment<PropertiesGroup>;
+  shared: AccountProvenance | null;
+  continuedLabel: string;
+}): ReactNode {
+  const { group, continued } = segment;
+  const head = (
+    <div className="properties-tool__head" aria-hidden={continued ? true : undefined}>
+      <span className="properties-tool__icon" aria-hidden="true">
+        <WorkbenchIcon name={group.icon} />
+      </span>
+      <span className="properties-tool__title">{group.title}</span>
+      {continued && <span className="properties-tool__continued">{continuedLabel}</span>}
+      {/* A group is its block's rows, always whole, so its coverage draws no
+        * chip (ADR-0157); its provenance is on its head only where the groups'
+        * differ. */}
+      {!continued && shared === null && <ProvenanceChip provenance={group.provenance} />}
+    </div>
+  );
+  const facts = segment.facts.length === 0 ? null : (
+    <dl className="properties-tool__facts" aria-label={continued ? group.title : undefined}>
+      {segment.facts.map(({ fact, index }) => (
+        // Bands alternate by the fact's place in its group, as a page
+        // listing's rows do: the first plain, the second banded. A group
+        // carried on keeps its alternation across the break.
+        <PropertiesFactRow key={index} fact={fact} band={index % 2 === 1} />
+      ))}
+    </dl>
+  );
+  return continued ? (
+    <div className={cx("properties-tool__group", `is-${group.tone}`, "is-continued")}>
+      {head}
+      {facts}
+    </div>
+  ) : (
+    <section className={cx("properties-tool__group", `is-${group.tone}`)} aria-label={group.title}>
+      {head}
+      {facts}
     </section>
   );
+}
+
+/**
+ * One fact: its term, then its reading at the column's end. A share of a
+ * declared whole is a small gauge in the group's colour before the reading,
+ * so readings stay flush with the column's edge; the share stays in words
+ * for assistive technology. A whole is a full, faint gauge.
+ */
+function PropertiesFactRow({ fact, band }: { fact: PropertiesFact; band: boolean }): ReactNode {
+  const { formats, t } = useI18n();
+  const magnitude = evidenceMagnitude(fact.value);
+  // A zero share draws nothing: zero is not tiny, it is absent, and a gauge
+  // for absence reads as a very small presence.
+  const gauged = magnitude !== null && (magnitude.isBasis || magnitude.fraction > 0);
+  const share = magnitude !== null && !magnitude.isBasis && magnitude.fraction > 0
+    ? evidenceShareWords(magnitude, formats, t)
+    : null;
+  const tooltip = fact.detail === undefined ? `${fact.term}: ${fact.text}` : `${fact.term}: ${fact.text} — ${fact.detail}`;
+  return (
+    <div className={cx("properties-tool__fact", `is-rank-${fact.rank ?? "support"}`, band && "is-band")} title={tooltip}>
+      <dt className="properties-tool__term">
+        {fact.icon && (
+          <span className="properties-tool__term-icon" aria-hidden="true">
+            <WorkbenchIcon name={fact.icon} />
+          </span>
+        )}
+        <span className="properties-tool__term-text">{fact.term}</span>
+      </dt>
+      <dd className="properties-tool__value">
+        {gauged && magnitude && (
+          <span className={cx("properties-tool__gauge", magnitude.isBasis && "is-basis")} aria-hidden="true">
+            <span style={{ "--properties-share": String(Math.max(0.04, magnitude.fraction)) } as CSSProperties} />
+          </span>
+        )}
+        <EvidenceValueView value={fact.value} />
+        {share !== null && <span className="visually-hidden">{share}</span>}
+      </dd>
+    </div>
+  );
+}
+
+/** Caveats are prose: under the list, across its width, wrapping. */
+function PropertiesNotes({ notes }: { notes: readonly PropertiesNote[] }): ReactNode {
+  const { t } = useI18n();
+  if (notes.length === 0) return null;
+  return (
+    <ul className="properties-tool__notes" aria-label={t("propertiesTool.caveats")}>
+      {notes.map((note) => (
+        <li key={note.key} className="properties-tool__note">
+          <span className="properties-tool__note-title">{note.title}</span>
+          <ul className="properties-tool__note-items">
+            {note.items.map((item, index) => <li key={index}>{item}</li>)}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The Tool's blocks as groups and notes: facts as themselves, labels as one
+ * fact of chips, caveats as notes. The decoder admits only these three kinds
+ * to the Properties Tool, so there is no other.
+ */
+function propertiesOf(
+  blocks: readonly ActivePageBlock[],
+  pageId: string,
+  targetIcon: WorkbenchIconName,
+  t: Translate,
+  formats: Formatters,
+): { readonly groups: readonly PropertiesGroup[]; readonly notes: readonly PropertiesNote[] } {
+  const groups: PropertiesGroup[] = [];
+  const notes: PropertiesNote[] = [];
+  for (const { index, block } of blocks) {
+    const key = `${pageId}/${index}`;
+    const visual = documentBlockVisual(block, targetIcon);
+    const group = {
+      key,
+      title: documentBlockTitle(block, t),
+      icon: visual.icon,
+      tone: visual.tone,
+      provenance: blockProvenance(block, "decoderNative"),
+    };
+    switch (block.type) {
+      case "keyValues":
+        groups.push({
+          ...group,
+          facts: block.rows.map((row): PropertiesFact => {
+            const icon = boundIcon(row.icon);
+            const detail = documentDetailText(row, formats);
+            return {
+              term: row.label,
+              value: documentEvidenceValue(row.value, t, formats),
+              text: documentValueText(row.value, t, formats),
+              ...(icon === null ? {} : { icon }),
+              ...(row.rank === undefined ? {} : { rank: row.rank }),
+              ...(detail === undefined ? {} : { detail }),
+            };
+          }),
+        });
+        break;
+      case "badges": {
+        const labels = block.items.map((item) => item.label);
+        groups.push({
+          ...group,
+          facts: [{ term: t("document.blockBadges"), value: { kind: "chips", values: labels }, text: labels.join(", ") }],
+        });
+        break;
+      }
+      case "warnings":
+        notes.push({
+          key,
+          title: block.scope === undefined ? t("document.blockWarnings") : t("propertiesTool.caveatsOf", { scope: block.scope }),
+          items: block.items,
+        });
+        break;
+      default:
+        break;
+    }
+  }
+  return { groups, notes };
 }
 
 /** What a target is called: its plugin manifest's `open.label`, else its bare kind. */
@@ -197,53 +379,12 @@ function fileKindLabel(targetKind: TargetKind, t: (key: MessageKey) => string): 
 export const TARGET_IDENTITY_TONE: OverviewDetailTone = "file";
 
 /**
- * One sentence for the Session's state, said the same way on the identity
+ * One sentence for the Session's state, said the same way on the subject
  * line wherever the Tool is docked.
  */
 function sessionStateLabel(
   busy: Parameters<typeof inspectorBusyMessageKey>[0] | null,
-  t: ReturnType<typeof useI18n>["t"],
+  t: Translate,
 ): string {
   return busy === null ? t("propertiesTool.ready") : t(inspectorBusyMessageKey(busy));
-}
-
-/** A block's group title: caveats name the read they belong to. */
-function propertiesBlockTitle(block: DocumentBlock, t: ReturnType<typeof useI18n>["t"]): string {
-  if (block.type === "warnings" && block.scope !== undefined) {
-    return t("propertiesTool.caveatsOf", { scope: block.scope });
-  }
-  return documentBlockTitle(block, t);
-}
-
-/**
- * One `file` block as ledger rows: facts as themselves, labels as chips,
- * caveats one per row. The decoder admits only these three kinds to the
- * Properties Tool, so there is no other.
- */
-function propertiesBlockRows(
-  block: DocumentBlock,
-  t: ReturnType<typeof useI18n>["t"],
-  formats: Formatters,
-): EvidenceRow[] {
-  switch (block.type) {
-    case "keyValues":
-      return block.rows.map((row) => {
-        const icon = boundIcon(row.icon);
-        return {
-          term: row.label,
-          value: documentEvidenceValue(row.value, t, formats),
-          ...(icon === null ? {} : { icon }),
-          ...(row.rank === undefined ? {} : { rank: row.rank }),
-        };
-      });
-    case "badges":
-      return [{ term: t("document.blockBadges"), value: { kind: "chips", values: block.items.map((item) => item.label) } }];
-    case "warnings":
-      return block.items.map((warning, index) => ({
-        term: t("propertiesTool.caveatOrdinal", { ordinal: formats.number(index + 1) }),
-        value: { kind: "text", value: warning },
-      }));
-    default:
-      return [];
-  }
 }

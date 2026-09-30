@@ -1058,7 +1058,8 @@ export const en = {
   "propertiesTool.ready": "Ready",
   "propertiesTool.noFacts": "This file's plugin states no properties for the Properties Tool.",
   "propertiesTool.caveatsOf": "{scope} caveats",
-  "propertiesTool.caveatOrdinal": "Caveat {ordinal}",
+  "propertiesTool.caveats": "Caveats",
+  "propertiesTool.continued": "continued",
 
   "nav.overview": "Overview",
   "nav.query": "Query",

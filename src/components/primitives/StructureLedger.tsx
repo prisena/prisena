@@ -170,7 +170,7 @@ function AccountFactsLine({ rows, label, className }: {
       {rows.map((row) => {
         const magnitude = evidenceMagnitude(row.value);
         const share = magnitude !== null && !magnitude.isBasis && magnitude.fraction > 0
-          ? shareWords(magnitude, formats, t)
+          ? evidenceShareWords(magnitude, formats, t)
           : null;
         return (
           <div key={row.term} className={cx("account-fact", `is-rank-${row.rank ?? "support"}`)}>
@@ -234,7 +234,7 @@ function LedgerMark({
 
   return (
     <>
-      <span className="visually-hidden">{shareWords(magnitude, formats, t)}</span>
+      <span className="visually-hidden">{evidenceShareWords(magnitude, formats, t)}</span>
       <span className="structure-ledger__mark" style={share} aria-hidden="true" />
     </>
   );
@@ -245,7 +245,7 @@ function LedgerMark({
  * announced as "0.0%": the value is there, and a reader told zero would expect
  * nothing. Below the floor the honest reading is a bound, not a rounded figure.
  */
-function shareWords(
+export function evidenceShareWords(
   magnitude: EvidenceMagnitude,
   formats: ReturnType<typeof useI18n>["formats"],
   t: ReturnType<typeof useI18n>["t"],
