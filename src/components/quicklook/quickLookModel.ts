@@ -839,38 +839,6 @@ function axisFold(heads: readonly QuickLookHead[]): QuickLookAxisFold {
   };
 }
 
-export interface QuickLookTwinRow {
-  key: string;
-  head: QuickLookHead;
-  /** One per column head; `null` where the account crossed nothing. */
-  values: (number | null)[];
-  /** The row's own declared total on this metric. */
-  total: number;
-}
-
-/**
- * The same account as values, for the reader the palette fails.
- *
- * Every row the account carries, folded or not: the twin is a reading of the
- * account it was handed, so a folded picture's twin prints the ranges and an
- * un-elided one's prints every member.
- */
-export function twinRows(
-  account: QuickLookAccount,
-  metric: QuickLookMetric,
-): QuickLookTwinRow[] {
-  const cells = cellIndex(account);
-  return account.rows.map((head, row) => ({
-    key: head.key,
-    head,
-    values: account.columns.map((_, column) => {
-      const cell = cells.get(`${row}|${column}`);
-      return cell ? loadValue(cell.load, metric) : null;
-    }),
-    total: loadValue(head.load, metric),
-  }));
-}
-
 // ---------------------------------------------------------------------------
 // The format's own words
 // ---------------------------------------------------------------------------

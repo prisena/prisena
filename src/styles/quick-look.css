@@ -1358,69 +1358,6 @@ button.quick-look-layout__segment {
   background: var(--surface-hover-neutral);
 }
 
-/* ---- the table twin ------------------------------------------------------ */
-
-/*
- * Not optional decoration. Red and green collapse under deuteranopia and
- * protanopia, so for the readers the palette fails this IS the picture — which
- * is why every cell of it is a value and the whole account is here, including
- * the rows the cap holds back.
- */
-.quick-look-twin > summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  color: var(--text-secondary);
-  font-size: var(--font-size-2xs);
-}
-
-.quick-look-twin > summary > span {
-  color: var(--text-muted);
-}
-
-.quick-look-twin[open] > summary {
-  margin-block-end: 6px;
-}
-
-.quick-look-twin__scroll {
-  max-height: 320px;
-  overflow: auto;
-}
-
-.quick-look-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--font-size-2xs);
-}
-
-.quick-look-table th,
-.quick-look-table td {
-  padding: 2px 6px;
-  border-block-end: 1px solid var(--border-row);
-  color: var(--text-secondary);
-  font-weight: 400;
-  text-align: start;
-  white-space: nowrap;
-}
-
-.quick-look-table thead th {
-  position: sticky;
-  inset-block-start: 0;
-  background: var(--surface-table-header);
-  color: var(--text-muted);
-}
-
-.quick-look-table tbody th {
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-}
-
-.quick-look-table .is-number {
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-
 /*
  * The card is the container, not the window (ADR-0087, Phase 11).
  *

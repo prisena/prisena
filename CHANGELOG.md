@@ -175,6 +175,16 @@ interfaces are still experimental.
 
 ### Changed
 
+- The Structure overview no longer draws its "As a table" twin under the
+  picture
+  ([ADR-0159](docs/decisions/0159-drop-the-structure-overviews-table-twin.md)).
+  It restated the picture as a second table of up to 2,048 rows. A reader
+  the palette fails turns on Numbers, which prints every cell's value, and
+  assistive technology reads the grid's cells, which name their row, column
+  and value.
+- In the Properties tool, a gauged reading sits in a box of one width, so the
+  gauges of a column end on one line. A bold lead reading, such as
+  Compressed, had pushed its gauge left of the one under it.
 - The Properties tool follows the page
   ([ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md),
   step 3 of [#544](https://github.com/prisena/prisena/issues/544)). It states

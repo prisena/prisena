@@ -3,6 +3,9 @@
 > [!WARNING]
 > **Partly superseded by [ADR-0156](0156-draw-inspection-documents-as-a-spec-sheet.md) on 2026-09-29:** the metadata lineage ribbon is replaced by the file's layout, its regions in byte order derived from the retained footer, drawn to scale with its references as a tree. The card is titled "Structure overview". The account, its axes, its detail states and the even share stay as below. The replacement lands in stages tracked by [#525](https://github.com/prisena/prisena/issues/525). The body below is preserved verbatim.
 
+> [!WARNING]
+> **Partly superseded by [ADR-0159](0159-drop-the-structure-overviews-table-twin.md) on 2026-09-30:** the table twin is no longer drawn. A reader the palette fails turns on the Numbers control, which prints every cell's value; assistive technology reads the grid's cells, which name their row, column and value. The body below is preserved verbatim.
+
 - **Status:** Accepted 2026-09-04 (proposed 2026-09-02). The owner ran the native smoke step 14 in the Tauri app on `test-data/prisena-demo.parquet` and `test-data/paimon/partitioned_buckets` and confirmed the pictures; frontend and Rust gates were green at the landing commit `798240f`
 - **Relates to:** ADR-0074 (the Outline owns addresses), ADR-0075 (Account Grid),
   ADR-0076 (evidence-depth ordering), ADR-0077 (one most-detailed account per

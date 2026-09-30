@@ -1,5 +1,8 @@
 # ADR-0131: Give every Quick Look picture one grid
 
+> [!WARNING]
+> **Partly superseded by [ADR-0159](0159-drop-the-structure-overviews-table-twin.md) on 2026-09-30:** the table twin is no longer drawn. The grid's cells, which name their row, column and value, and the Numbers control carry its reading. The grid, its virtualized rows and its keyboard below stay. The body below is preserved verbatim.
+
 - **Status:** Accepted and implemented in the working tree on 2026-09-12
   (Phase 13, Package C of `docs/QUICK_LOOK_LANDING_PLAN.md`).
 - **Amends:** ADR-0128's sentence that Paimon owns the matrix presentation

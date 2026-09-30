@@ -316,7 +316,7 @@ describe("the Quick Look card", () => {
     expect(markup).toContain('title="vendor_id"');
     expect(markup).toContain("0–12");
     // The format's own words come from the catalog by the account's enums.
-    expect(markup).toContain("Bytes per cell");
+    expect(markup).toContain(">Bytes</button>");
     expect(markup).toContain(">Values</button>");
     expect(markup).toContain(">Pages</button>");
 
@@ -652,11 +652,12 @@ describe("the Quick Look card", () => {
     expect([...markup.matchAll(/tabindex="0"/g)]).toHaveLength(1);
     expect(markup).toContain('data-roving="true" tabindex="0"');
 
-    // The twin is never virtualized: it is the accessible whole table, and a
-    // windowed twin would leave the reader the palette fails with a window
-    // rather than with the account (Phase 13).
-    const twin = markup.slice(markup.indexOf('class="quick-look-twin"'));
-    expect((twin.match(/<tr>/g) ?? []).length).toBe(2049);
+    // No table twin restates the grid (ADR-0159): each cell names its row,
+    // column and value to assistive technology, the roving keyboard reaches
+    // every row, and Numbers prints every value for a reader the palette
+    // fails.
+    expect(markup).not.toContain("quick-look-twin");
+    expect(markup).not.toContain("As a table");
   });
 
   test("gives the row heads a fixed track, and the corner the gesture that widens it", () => {
@@ -729,17 +730,6 @@ describe("the Quick Look card", () => {
       `Load all ${ROW_GROUPS} × ${COLUMNS}`,
     );
     expect(rowHeads(markup)).toBe(QUICK_LOOK_LIMITS.foldedRows);
-  });
-
-  test("carries every row of the drawn account into the table twin", () => {
-    const folded = render({ folded: state(target) });
-    const twin = folded.slice(folded.indexOf('class="quick-look-twin"'));
-    expect((twin.match(/<tr>/g) ?? []).length).toBe(target.rows.length + 1);
-    expect(twin).toMatch(/<th scope="col"[^>]*>Σ<\/th>/);
-
-    const all = asked(state(whole, { request: ALL }));
-    const wholeTwin = all.slice(all.indexOf('class="quick-look-twin"'));
-    expect((wholeTwin.match(/<tr>/g) ?? []).length).toBe(whole.rows.length + 1);
   });
 
   test("renders no body and the reason when a subject has no picture", () => {
