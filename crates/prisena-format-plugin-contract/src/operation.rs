@@ -96,7 +96,7 @@ pub fn managed_worker_sdk_identity_v2() -> WorkerSdkIdentity {
     WorkerSdkIdentity {
         language: "rust".into(),
         contract_crate: env!("CARGO_PKG_VERSION").into(),
-        rust_toolchain: "1.94.0".into(),
+        rust_toolchain: "1.98.1".into(),
         tonic: "0.14.6".into(),
         prost: "0.14.4".into(),
         tonic_prost: "0.14.6".into(),
@@ -675,7 +675,7 @@ mod tests {
             WorkerSdkIdentity {
                 language: "rust".into(),
                 contract_crate: "0.1.0".into(),
-                rust_toolchain: "1.94.0".into(),
+                rust_toolchain: "1.98.1".into(),
                 tonic: "0.14.6".into(),
                 prost: "0.14.4".into(),
                 tonic_prost: "0.14.6".into(),

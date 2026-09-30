@@ -23,15 +23,15 @@ verified.
 
 ## Development environment
 
-The project builds as a standalone repository. DataFusion `54.1.0` is a
+The project builds as a standalone repository. DataFusion `55.1.0` is a
 published crates.io dependency, and the application `Cargo.lock` at the
 repository root fixes the exact resolved dependency graph.
 
 Required tools:
 
 - macOS 26 or newer and Xcode 26.4 or newer selected by `xcode-select`;
-- Bun 1.4.0;
-- Rust 1.94 or newer and Cargo — `rust-toolchain.toml` selects it for you;
+- Bun 1.4.2;
+- Rust 1.98.1 and Cargo — `rust-toolchain.toml` selects the tested version;
 - Protobuf compiler (`protoc`) that generates the checked gRPC descriptor set
   (33.4 is the reference version; 36.2 is also verified). The build checks
   the descriptor SHA-256 and rejects differing output;

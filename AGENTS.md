@@ -76,7 +76,7 @@ below.
   Callability, read the matching section of `docs/PLUGINS.md`; for build
   selection and the build identity, read `docs/BUILD.md`. The five former
   `FORMAT_PLUGIN_*` guides are archived under `docs/research/` as history.
-- DataFusion is pinned at `54.1.0` (Parquet/Arrow `58.4.0`); the root
+- DataFusion is pinned at `55.1.0` (Parquet/Arrow `59.3.0`); the root
   `Cargo.lock` fixes the exact resolved graph — do not replace it with a local
   path or Git revision without an explicit dependency-policy decision. The
   application currently targets macOS only.
@@ -110,8 +110,9 @@ native lifecycle contracts.
 
 ## Backend conventions
 
-- Rust edition is 2024; the minimum Rust version is 1.94, pinned in
-  `rust-toolchain.toml`. Format with rustfmt and treat every Clippy warning as
+- Rust edition is 2024; the engine's minimum Rust version is 1.94 and the
+  tested toolchain is pinned to 1.98.1 in `rust-toolchain.toml` (ADR-0161).
+  Format with rustfmt and treat every Clippy warning as
   an error. Tauri payload structs use `serde(rename_all = "camelCase")`.
 - Return contextual, actionable errors for user-controlled inputs; do not
   panic on malformed files or SQL. Use blocking workers for synchronous
@@ -130,9 +131,10 @@ native lifecycle contracts.
   Page-header scanning, inline value decoding, and Page Detail parsing behind
   the focused `parquet_inspection` module rather than a generic cross-format
   structure interface.
-- The private Page-header scanner uses the deprecated Parquet 58.4
-  `format::PageHeader` API with `thrift 0.17`, removed in 59; replace and
-  revalidate it on upgrade. Keep the Tauri command facade small; move
+- The private Page-header decoder uses exact `polars-parquet-format 0.1.0`
+  with default features disabled, behind `prisena-parquet/src/page_header.rs`.
+  Preserve its source/allocation bounds and unknown binary-field handling;
+  revalidate them on upgrade (ADR-0161). Keep the Tauri command facade small; move
   substantial parsing or query behavior into focused modules rather than
   growing `lib.rs`.
 - Add or update Rust tests for Workspace bounds, metadata/Page parsing, paging

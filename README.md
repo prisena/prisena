@@ -85,15 +85,16 @@ for why the other formats left the tree.
 ## Requirements
 
 - macOS 26 or newer, with Xcode 26.4 or newer selected by `xcode-select`;
-- Bun 1.4.0, pinned in `package.json`;
-- Rust and Cargo, selected by the pinned `rust-toolchain.toml` (1.94.0);
+- Bun 1.4.2, pinned in `package.json`;
+- Rust and Cargo, selected by the pinned `rust-toolchain.toml` (1.98.1);
 - Protobuf compiler (`protoc`) compatible with the checked Worker descriptor
   set: 33.4 is the reference version and 36.2 is also verified;
 - dependency registry access on the first build, or a populated local cache.
 
-DataFusion `54.1.0` and the application dependency graph are pinned by the
-workspace manifests and root `Cargo.lock`. No separate DataFusion checkout
-is needed. Build caches can occupy several gigabytes under `target/`.
+DataFusion `55.1.0` (Arrow/Parquet `59.3.0`) and the application dependency
+graph are pinned by the workspace manifests and root `Cargo.lock`. No
+separate DataFusion checkout is needed. Build caches can occupy several
+gigabytes under `target/`.
 
 ## Quick start
 

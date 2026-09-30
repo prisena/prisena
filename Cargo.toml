@@ -28,11 +28,11 @@ debug = 1
 [workspace.dependencies]
 # ADR-0003 keeps the engine on the published crates.io release. Define shared
 # engine-facing versions once so the concern crates cannot drift independently.
-datafusion = "54.1.0"
+datafusion = "55.1.0"
 object_store = { version = "=0.13.2", default-features = false, features = ["aws"] }
-arrow-array = "58.4.0"
-arrow-schema = "58.4.0"
-parquet = "58.4.0"
+arrow-array = "59.3.0"
+arrow-schema = "59.3.0"
+parquet = "59.3.0"
 futures-util = "=0.3.33"
 hyper-util = { version = "=0.1.20", features = ["tokio"] }
 prost = "=0.14.4"

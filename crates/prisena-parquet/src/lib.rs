@@ -7,6 +7,7 @@
 mod capture;
 mod column_storage;
 mod inspection;
+mod page_header;
 pub mod quick_look;
 
 pub use capture::ParquetCaptureControl;
@@ -1363,7 +1364,7 @@ fn build_overview(
         uncompressed_bytes =
             uncompressed_bytes.saturating_add(nonnegative(row_group.total_byte_size()));
         for column in row_group.columns() {
-            codecs.insert(format!("{:?}", column.compression()));
+            codecs.insert(format!("{:?}", column.compression_codec()));
             has_column_index |= column.column_index_offset().is_some();
             has_offset_index |= column.offset_index_offset().is_some();
             has_bloom_filter |= column.bloom_filter_offset().is_some();
@@ -1656,7 +1657,7 @@ fn column_chunk_summary(
             descriptor.converted_type(),
             Some(descriptor.physical_type()),
         ),
-        codec: format!("{:?}", column.compression()),
+        codec: format!("{:?}", column.compression_codec()),
         encodings: column
             .encodings()
             .map(|value| format!("{value:?}"))
@@ -2176,48 +2177,25 @@ mod tests {
         assert_eq!(family(LogicalType::Uuid), DataTypeFamily::Text);
         assert_eq!(family(LogicalType::Map), DataTypeFamily::Nested);
         assert_eq!(family(LogicalType::List), DataTypeFamily::Nested);
+        assert_eq!(family(LogicalType::decimal(2, 18)), DataTypeFamily::Number);
         assert_eq!(
-            family(LogicalType::Decimal {
-                scale: 2,
-                precision: 18
-            }),
-            DataTypeFamily::Number
-        );
-        assert_eq!(
-            family(LogicalType::Integer {
-                bit_width: 32,
-                is_signed: false
-            }),
+            family(LogicalType::integer(32, false)),
             DataTypeFamily::Number
         );
         assert_eq!(family(LogicalType::Float16), DataTypeFamily::Number);
         assert_eq!(family(LogicalType::Date), DataTypeFamily::Temporal);
         assert_eq!(
-            family(LogicalType::Time {
-                is_adjusted_to_u_t_c: true,
-                unit: TimeUnit::MILLIS
-            }),
+            family(LogicalType::time(true, TimeUnit::MILLIS)),
             DataTypeFamily::Temporal
         );
         assert_eq!(
-            family(LogicalType::Timestamp {
-                is_adjusted_to_u_t_c: false,
-                unit: TimeUnit::MICROS
-            }),
+            family(LogicalType::timestamp(false, TimeUnit::MICROS)),
             DataTypeFamily::Temporal
         );
         assert_eq!(family(LogicalType::Bson), DataTypeFamily::Binary);
         assert_eq!(family(LogicalType::Unknown), DataTypeFamily::Other);
-        assert_eq!(
-            family(LogicalType::Variant {
-                specification_version: None
-            }),
-            DataTypeFamily::Other
-        );
-        assert_eq!(
-            family(LogicalType::Geometry { crs: None }),
-            DataTypeFamily::Other
-        );
+        assert_eq!(family(LogicalType::variant(None)), DataTypeFamily::Other);
+        assert_eq!(family(LogicalType::geometry(None)), DataTypeFamily::Other);
     }
 
     /// Without a logical type the converted type speaks, family by family.

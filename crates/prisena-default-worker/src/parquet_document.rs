@@ -3831,10 +3831,7 @@ mod tests {
                 cell(columns, row, "column"),
                 &Value::text(format!("#{}", node.leaves.start))
             );
-            assert_eq!(
-                cell(columns, row, "codec"),
-                &codec_value("ZSTD(ZstdLevel(1))")
-            );
+            assert_eq!(cell(columns, row, "codec"), &codec_value("ZSTD"));
             let Value::List { items, .. } = cell(columns, row, "encodings") else {
                 panic!("a leaf lists its encodings");
             };
@@ -4146,7 +4143,7 @@ mod tests {
         );
         assert_eq!(
             fact(&page, "Storage summary", "Codec"),
-            &codec_value("ZSTD(ZstdLevel(1))")
+            &codec_value("ZSTD")
         );
 
         // One row per Row Group, each linking its Row Group and its chunk.
@@ -4209,7 +4206,10 @@ mod tests {
             else {
                 panic!("the last cell opens the Column Chunk");
             };
-            assert_eq!(target, &column_chunk_descriptor(row_group, 10, path));
+            assert_eq!(
+                target.as_ref(),
+                &column_chunk_descriptor(row_group, 10, path)
+            );
             assert_eq!(icon.as_deref(), Some(icon::COLUMN_CHUNK));
             assert_eq!(row[1], Value::bytes(chunk.compressed_bytes));
             assert_eq!(row[4], Value::count(chunk.values));

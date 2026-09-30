@@ -134,7 +134,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .set_max_row_group_row_count(Some(ROWS_PER_GROUP))
         .set_bloom_filter_enabled(true)
         .set_bloom_filter_fpp(0.01)
-        .set_bloom_filter_ndv(10_000)
+        .set_bloom_filter_max_ndv(10_000)
         .set_sorting_columns(Some(vec![SortingColumn {
             column_idx: 1,
             descending: false,

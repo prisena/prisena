@@ -175,6 +175,20 @@ interfaces are still experimental.
 
 ### Changed
 
+- Upgrade the published engine to DataFusion 55.1.0 / Arrow-Parquet 59.3.0,
+  the tested Rust toolchain to 1.98.1 and Bun plus its types to 1.4.2
+  ([ADR-0161](docs/decisions/0161-upgrade-the-published-engine-and-toolchains.md)).
+  Raw Page headers now use an independently pinned, bounded format parser,
+  retaining CRC, statistics and arbitrary forward binary fields after
+  parquet-rs removed its public Thrift types. Metadata states the actual
+  compression codec, writer Bloom filters use the maximum-NDV API and
+  DataFusion's peak-memory metrics retain their byte unit. The tracked
+  fixture and immutable SQLCipher adapter pin remain intact.
+  Rust 1.98's Clippy checks also reduce Document scalar layout through an
+  indirect deferred-page descriptor and shrink remote command errors through
+  an indirect read summary, with unchanged JSON and generated wire types,
+  and remove a JSON-object test's incidental key-order assumption.
+
 - A physical Page reads its Page detail when it opens
   ([ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md),
   step 2 of 2), on its own for a local file and on the page's Read for a

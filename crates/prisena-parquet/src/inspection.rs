@@ -19,7 +19,7 @@ use datafusion::parquet::arrow::arrow_reader::{
     ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReaderBuilder,
 };
 use datafusion::parquet::arrow::async_reader::{AsyncFileReader, ParquetRecordBatchStreamBuilder};
-use datafusion::parquet::basic::Compression;
+use datafusion::parquet::basic::CompressionCodec;
 use datafusion::parquet::column::page::{Page, PageMetadata, PageReader};
 use datafusion::parquet::column::reader::{ColumnReader, get_column_reader};
 use datafusion::parquet::errors::Result as ParquetResult;
@@ -27,13 +27,10 @@ use datafusion::parquet::file::metadata::{ColumnChunkMetaData, ParquetMetaData};
 use datafusion::parquet::file::page_index::offset_index::PageLocation;
 use datafusion::parquet::file::reader::{ChunkReader, Length};
 use datafusion::parquet::file::serialized_reader::SerializedPageReader;
-#[allow(deprecated)]
-use datafusion::parquet::format::{PageHeader, PageType};
-use datafusion::parquet::thrift::TSerializable;
 use futures::future::BoxFuture;
 use futures::{FutureExt, TryStreamExt};
+use polars_parquet_format::{PageHeader, PageType};
 use serde::{Deserialize, Serialize};
-use thrift::protocol::TCompactInputProtocol;
 
 use prisena_model::{CommandResult, DataTypeFamily, ParquetOpenBudget, truncate_chars};
 
@@ -477,7 +474,6 @@ pub fn get_parquet_pages(
 /// at most 64 bytes per section and decoded evidence retains at most 100 Page-
 /// local level/value positions. Page Detail is structure evidence, not an
 /// inline data Preview and not a Query Run.
-#[allow(deprecated)]
 pub fn inspect_parquet_page_detail(
     current: &ParquetSubject,
     row_group: usize,
@@ -521,10 +517,10 @@ pub fn inspect_parquet_page_detail(
     let stored_prefix = read_page_payload_prefix(current, selected)?;
     let header = page_detail_header(selected, &raw_header);
     let v2_values_compressed = header.v2_values_compressed.unwrap_or(true);
-    let compression_applied = chunk.compression() != Compression::UNCOMPRESSED
+    let compression_applied = chunk.compression_codec() != CompressionCodec::UNCOMPRESSED
         && (!matches!(selected.kind, ParquetPageKind::DataPageV2) || v2_values_compressed);
     let storage = PageStorageEvidence {
-        codec: format!("{:?}", chunk.compression()),
+        codec: format!("{:?}", chunk.compression_codec()),
         compression_applied,
         compression_ratio: (selected.compressed_bytes > 0)
             .then_some(selected.uncompressed_bytes as f64 / selected.compressed_bytes as f64),
@@ -565,7 +561,6 @@ pub fn inspect_parquet_page_detail(
 /// Inspect one retained physical Page through a caller-owned guarded random
 /// source. Structural ordinals resolve against the Open-time arena; byte
 /// offsets remain private evidence and are never caller input.
-#[allow(deprecated)]
 pub async fn inspect_parquet_page_detail_from_random_access(
     current: &ParquetSubject,
     reader: Arc<dyn ParquetRandomAccess>,
@@ -622,10 +617,10 @@ pub async fn inspect_parquet_page_detail_from_random_access(
     };
     let header = page_detail_header(selected, &raw_header);
     let v2_values_compressed = header.v2_values_compressed.unwrap_or(true);
-    let compression_applied = chunk.compression() != Compression::UNCOMPRESSED
+    let compression_applied = chunk.compression_codec() != CompressionCodec::UNCOMPRESSED
         && (!matches!(selected.kind, ParquetPageKind::DataPageV2) || v2_values_compressed);
     let storage = PageStorageEvidence {
-        codec: format!("{:?}", chunk.compression()),
+        codec: format!("{:?}", chunk.compression_codec()),
         compression_applied,
         compression_ratio: (selected.compressed_bytes > 0)
             .then_some(selected.uncompressed_bytes as f64 / selected.compressed_bytes as f64),
@@ -664,7 +659,6 @@ pub async fn inspect_parquet_page_detail_from_random_access(
     })
 }
 
-#[allow(deprecated)]
 fn page_detail_header(selected: &ParquetPage, header: &PageHeader) -> PageDetailHeader {
     let mut detail = PageDetailHeader {
         kind: selected.kind,
@@ -734,7 +728,6 @@ fn read_page_payload_prefix(
     Ok(prefix)
 }
 
-#[allow(deprecated)]
 fn page_detail_payload(
     current: &ParquetSubject,
     group: &datafusion::parquet::file::metadata::RowGroupMetaData,
@@ -781,7 +774,6 @@ fn page_detail_payload(
     )
 }
 
-#[allow(deprecated)]
 fn finish_page_detail_payload(
     descriptor: datafusion::parquet::schema::types::ColumnDescPtr,
     selected: &ParquetPage,
@@ -1159,7 +1151,6 @@ fn page_location(page: &ParquetPage) -> CommandResult<PageLocation> {
     })
 }
 
-#[allow(deprecated)]
 fn page_payload_layout(
     page: &Page,
     raw_header: &PageHeader,
@@ -2278,7 +2269,6 @@ fn cached_page_inventory(
     })
 }
 
-#[allow(deprecated)]
 fn scan_column_chunk_pages(
     current: &ParquetSubject,
     capture_file: &CaptureFile,
@@ -2508,7 +2498,6 @@ fn scan_column_chunk_pages(
     Ok((pages, warnings.finish()))
 }
 
-#[allow(deprecated)]
 async fn scan_column_chunk_pages_from_random_access<Reader>(
     current: &ParquetSubject,
     reader: &Reader,
@@ -2752,7 +2741,6 @@ where
         }
     }
 
-    #[allow(deprecated)]
     async fn read_header(
         &mut self,
         offset: u64,
@@ -2862,7 +2850,6 @@ where
     }
 }
 
-#[allow(deprecated)]
 fn decode_page_header_prefix(
     bytes: &[u8],
     offset: u64,
@@ -2873,10 +2860,7 @@ fn decode_page_header_prefix(
         inner: cursor,
         bytes: 0,
     };
-    let decoded = {
-        let mut protocol = TCompactInputProtocol::new(&mut tracked);
-        PageHeader::read_from_in_protocol(&mut protocol)
-    };
+    let decoded = crate::page_header::decode(&mut tracked, max_page_header_bytes);
     let Ok(header) = decoded else {
         return Ok(None);
     };
@@ -2932,7 +2916,6 @@ fn reject_external_column_chunk(
     Ok(())
 }
 
-#[allow(deprecated)]
 fn read_page_header(
     file: &mut (impl Read + Seek),
     offset: u64,
@@ -2974,13 +2957,11 @@ fn read_page_header(
         inner: limited,
         bytes: 0,
     };
-    let mut protocol = TCompactInputProtocol::new(&mut tracked);
-    let header = PageHeader::read_from_in_protocol(&mut protocol).map_err(|error| {
+    let header = crate::page_header::decode(&mut tracked, max_page_header_bytes).map_err(|error| {
         format!(
             "Could not decode Parquet Page header at byte {offset} within the {max_page_header_bytes}-byte header limit: {error}"
         )
     })?;
-    drop(protocol);
     if tracked.bytes == 0 || tracked.bytes > max_page_header_bytes {
         return Err(format!(
             "Parquet Page header at byte {offset} exceeds the {max_page_header_bytes}-byte header limit"
@@ -2989,7 +2970,6 @@ fn read_page_header(
     Ok((tracked.bytes, header))
 }
 
-#[allow(deprecated)]
 async fn read_page_header_from_random_access<Reader>(
     reader: &Reader,
     offset: u64,
@@ -3037,10 +3017,7 @@ where
             inner: cursor,
             bytes: 0,
         };
-        let decoded = {
-            let mut protocol = TCompactInputProtocol::new(&mut tracked);
-            PageHeader::read_from_in_protocol(&mut protocol)
-        };
+        let decoded = crate::page_header::decode(&mut tracked, max_page_header_bytes);
         if let Ok(header) = decoded {
             if tracked.bytes == 0 || tracked.bytes > max_page_header_bytes {
                 return Err(format!(
@@ -3078,7 +3055,6 @@ impl<R: Read> Read for CountingRead<R> {
     }
 }
 
-#[allow(deprecated)]
 fn page_kind(header: &PageHeader) -> ParquetPageKind {
     match header.type_ {
         PageType::DICTIONARY_PAGE => ParquetPageKind::Dictionary,
@@ -3089,7 +3065,6 @@ fn page_kind(header: &PageHeader) -> ParquetPageKind {
     }
 }
 
-#[allow(deprecated)]
 fn page_header_values(
     header: &PageHeader,
     kind: ParquetPageKind,
@@ -3213,9 +3188,8 @@ pub(crate) fn preview_json(preview: &ParquetDataPreview) -> serde_json::Value {
 mod tests {
     use super::*;
 
-    #[allow(deprecated)]
     fn encoded_test_header(statistic_bytes: usize) -> Vec<u8> {
-        use datafusion::parquet::format::{DataPageHeader, Encoding, Statistics};
+        use polars_parquet_format::{DataPageHeader, Encoding, Statistics};
         let statistics = (statistic_bytes > 0).then(|| Statistics {
             max: None,
             min: None,
@@ -3238,11 +3212,91 @@ mod tests {
         );
         let mut bytes = Vec::new();
         header
-            .write_to_out_protocol(&mut thrift::protocol::TCompactOutputProtocol::new(
-                &mut bytes,
-            ))
+            .write_to_out_protocol(
+                &mut polars_parquet_format::thrift::protocol::TCompactOutputProtocol::new(
+                    &mut bytes,
+                ),
+            )
             .expect("encode a native Page header");
         bytes
+    }
+
+    #[test]
+    fn page_header_preserves_raw_crc_and_statistics_exactness() {
+        let mut header =
+            crate::page_header::decode(Cursor::new(encoded_test_header(32)), 65_536).unwrap();
+        header.crc = Some(-1);
+        let mut bytes = Vec::new();
+        header
+            .write_to_out_protocol(
+                &mut polars_parquet_format::thrift::protocol::TCompactOutputProtocol::new(
+                    &mut bytes,
+                ),
+            )
+            .unwrap();
+        let mut source = Cursor::new(&bytes);
+        let (consumed, decoded) =
+            read_page_header(&mut source, 0, bytes.len() as u64, 65_536).unwrap();
+        assert_eq!(consumed, bytes.len() as u64);
+        assert_eq!(decoded.crc, Some(-1));
+        let stats = decoded.data_page_header.unwrap().statistics.unwrap();
+        assert_eq!(stats.is_max_value_exact, Some(true));
+        assert_eq!(stats.max_value.unwrap(), vec![b'x'; 32]);
+    }
+
+    #[test]
+    fn page_header_skips_forward_binary_fields_without_requiring_utf8() {
+        for extension in [
+            vec![0x48, 2, 0xff, 0xfe],          // Unknown field 9: binary.
+            vec![0x4c, 0x18, 2, 0xff, 0xfe, 0], // Nested unknown binary.
+        ] {
+            let mut bytes = encoded_test_header(0);
+            assert_eq!(bytes.pop(), Some(0)); // Replace the outer STOP.
+            bytes.extend(extension);
+            bytes.push(0);
+            let mut source = Cursor::new(&bytes);
+            let (consumed, header) =
+                read_page_header(&mut source, 0, bytes.len() as u64, bytes.len() as u64).unwrap();
+            assert_eq!(consumed, bytes.len() as u64);
+            assert_eq!(page_kind(&header), ParquetPageKind::DataPageV1);
+            assert_eq!(header.data_page_header.unwrap().num_values, 1);
+        }
+    }
+
+    #[test]
+    fn page_header_rejects_hostile_binary_and_collection_allocations() {
+        for extension in [vec![0x48], vec![0x49, 0xfc]] {
+            let mut bytes = encoded_test_header(0);
+            bytes.pop();
+            bytes.extend(extension);
+            // u32::MAX declared bytes / list elements, with no such payload.
+            bytes.extend([0xff, 0xff, 0xff, 0xff, 0x0f, 0]);
+            let mut source = Cursor::new(&bytes);
+            let error = read_page_header(&mut source, 0, bytes.len() as u64, 65_536).unwrap_err();
+            assert!(error.contains("message too long"), "{error}");
+            assert!(source.position() <= bytes.len() as u64);
+        }
+        assert!(crate::page_header::decode(Cursor::new([]), u64::MAX).is_err());
+    }
+
+    #[test]
+    fn page_header_accepts_dense_forward_structs_and_bounds_unknown_nesting() {
+        let mut bytes = encoded_test_header(0);
+        bytes.pop();
+        bytes.extend([0x49, 0xfc, 100]); // Unknown list of 100 empty structs.
+        bytes.extend([0; 100]);
+        bytes.push(0);
+        let mut source = Cursor::new(&bytes);
+        assert!(read_page_header(&mut source, 0, bytes.len() as u64, bytes.len() as u64).is_ok());
+
+        let mut bytes = encoded_test_header(0);
+        bytes.pop();
+        bytes.push(0x4c);
+        bytes.extend([0x1c; 65]);
+        bytes.extend([0; 67]);
+        let mut source = Cursor::new(&bytes);
+        let error = read_page_header(&mut source, 0, bytes.len() as u64, 65_536).unwrap_err();
+        assert!(error.contains("maximum skip depth reached"), "{error}");
     }
 
     struct ObservedHeaderSource {
@@ -3291,7 +3345,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn local_page_header_reads_one_prefix_but_reports_only_consumed_header_bytes() {
         let header = encoded_test_header(0);
         assert!(header.len() < 64);
@@ -3315,7 +3368,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn local_page_header_continues_long_headers_without_rereading_the_prefix() {
         let header = encoded_test_header(256);
         assert!((65..=320).contains(&header.len()));
@@ -3373,7 +3425,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn local_page_header_handles_large_statistics_and_an_interrupted_tail_refill() {
         let header = encoded_test_header(1_024);
         assert!(header.len() > 320);

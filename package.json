@@ -3,7 +3,7 @@
   "description": "A macOS data engineering workbench for Parquet inspection, read-only SQL, and Arrow analysis",
   "private": true,
   "version": "0.0.0",
-  "packageManager": "bun@1.4.0",
+  "packageManager": "bun@1.4.2",
   "type": "module",
   "scripts": {
     "dev": "./run-dev.sh",
@@ -51,7 +51,7 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11",
-    "@types/bun": "^1.4.0",
+    "@types/bun": "1.4.2",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.0",

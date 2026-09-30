@@ -514,7 +514,7 @@ mod parquet_documents {
                 Value::Link {
                     target: LinkTarget::DeferredPage { page },
                     ..
-                } if page.id.starts_with(prefix) => Some(page.clone()),
+                } if page.id.starts_with(prefix) => Some(page.as_ref().clone()),
                 _ => None,
             })
             .unwrap_or_else(|| panic!("{} links a {prefix} page", page.id))

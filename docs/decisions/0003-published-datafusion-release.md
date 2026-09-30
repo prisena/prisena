@@ -6,6 +6,7 @@
 - **Supersedes:** The workspace path-dependency limitation recorded as a
   consequence in ADR-0001
 - **Superseded in part by:** ADR-0005 for the canonical fixture path only
+- **Selected engine release superseded by:** [ADR-0161](0161-upgrade-the-published-engine-and-toolchains.md); the published-release policy remains current
 
 ## Context
 

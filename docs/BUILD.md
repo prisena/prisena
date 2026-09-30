@@ -6,6 +6,12 @@ compiles every selected plugin ([ADR-0155](decisions/0155-simplify-to-one-format
 The Tauri CLI drives development and bundling; Cargo decides freshness. There
 is no staging tree, inventory, package manifest, receipt or artifact hashing.
 
+The tested tools are Bun 1.4.2 (`package.json`) and Rust 1.98.1
+(`rust-toolchain.toml`). The root manifest and lockfile select published
+DataFusion 55.1.0 with Arrow/Parquet 59.3.0; the engine requires Rust 1.94.
+Arrow/Parquet 60 is a separate, incompatible engine migration. See
+[ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md).
+
 ## Commands
 
 | Command | What it does |

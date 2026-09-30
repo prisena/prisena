@@ -58,7 +58,7 @@ fn remote_command_error(
         code,
         retryable,
         message,
-        remote_read_summary: summary,
+        remote_read_summary: summary.map(Box::new),
     }
 }
 
