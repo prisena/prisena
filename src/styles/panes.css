@@ -48,62 +48,73 @@
 .document-tab-drop-target { min-width: 0; }
 .document-tab-drop-target.is-active .pane-tab-bar { background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-header)); box-shadow: inset 0 0 0 1px var(--accent-border); }
 .pane-managed-navigation { min-width: 0; height: 54px; display: grid; grid-template-rows: 32px 22px; overflow: hidden; background: var(--surface-workbench); border-bottom: 1px solid var(--border-editor); }
-/* The strip owns the bar's full 32px and carries the 4px gutters itself, so
- * its 3px scrollbar (upstream `SCROLLBAR_SIZES.default`) lands under the pills
- * instead of moving them. The thumb is transparent at rest and neutral while
- * the bar is hovered — upstream's `ScrollbarVisibility.Auto`. */
-.pane-tab-bar { position: relative; min-width: 0; height: 32px; display: flex; align-items: stretch; padding: 0 0 0 4px; overflow: hidden; background: transparent; transition: background .12s ease, box-shadow .12s ease; }
+/* The active Tab joins the breadcrumb and content surface. Keep the existing
+ * 32px strip + 22px route geometry; the 3px scrollbar remains inside the strip
+ * and its thumb is neutral and visible only while the strip is hovered. */
+.pane-tab-bar { position: relative; min-width: 0; height: 32px; display: flex; align-items: stretch; padding: 0 0 0 4px; overflow: hidden; background: var(--surface-raised); box-shadow: inset 0 -1px var(--border-subtle); transition: background .12s ease, box-shadow .12s ease; }
 .pane-tab-bar__group-handle { flex: 1 1 auto; min-width: 24px; align-self: stretch; cursor: grab; touch-action: none; }
 .pane-tab-bar.is-group-dragging { opacity: .6; }
 .pane-tab-bar.is-group-dragging .pane-tab-bar__group-handle { cursor: grabbing; }
-.pane-local-tabs { box-sizing: border-box; min-width: 0; height: 32px; flex: 0 1 auto; display: flex; align-items: center; padding: 4px 0; overflow-x: auto; overflow-y: hidden; scrollbar-color: transparent transparent; scrollbar-width: thin; }
+.pane-local-tabs { box-sizing: border-box; min-width: 0; height: 32px; flex: 0 1 auto; display: flex; align-items: stretch; padding: 4px 0 0; overflow-x: auto; overflow-y: hidden; scrollbar-color: transparent transparent; scrollbar-width: thin; }
 .pane-local-tabs::-webkit-scrollbar { height: 3px; }
 .pane-local-tabs::-webkit-scrollbar-track { background: transparent; }
 .pane-local-tabs::-webkit-scrollbar-thumb { background: transparent; border-radius: var(--radius-control); }
 .pane-tab-bar:hover .pane-local-tabs { scrollbar-color: var(--surface-selection-neutral) transparent; }
 .pane-tab-bar:hover .pane-local-tabs::-webkit-scrollbar-thumb { background: var(--surface-selection-neutral); }
-/* Tabs are segment chips inside the Pane card, not full-height slabs
- * separated by rules: the chip carries the active identity by itself. The
- * resting label is half the foreground and the active chip carries the one
- * selection fill the rail and the Tool tabs use (1.136.1 `tabs.css`,
- * `modernEditorTab.*`); a hovered active chip takes the hover fill.
- *
- * A chip is as wide as its label while the strip has room and then every chip
- * gives up width evenly down to 80px before the strip scrolls — upstream's
- * `tabSizing: shrink` (`multieditortabscontrol.css`: `min-width: 80px;
- * flex-basis: 0; flex-grow: 1; max-width: fit-content`). */
-.workbench-tab { position: relative; min-width: 80px; max-width: fit-content; height: 24px; margin: 0 4px 0 0; flex: 1 1 0; display: flex; align-items: center; color: color-mix(in srgb, var(--text-primary) 50%, transparent); background: transparent; border: 0; border-radius: var(--radius-control); cursor: grab; user-select: none; }
-.workbench-tab:hover:not(.is-active) { color: var(--list-hover-fg); background: var(--list-hover-bg); }
+/* Inactive Tabs fit their labels, then share the remaining width. Reserve
+ * the strip gutter, group handle and up to three actions before capping a Tab.
+ * The active Tab uses its natural width, including Close, within that budget. */
+.workbench-tab { --tab-width-limit: clamp(80px, calc(100cqi - 120px), 320px); position: relative; min-width: 80px; max-width: fit-content; height: 28px; margin: 0 2px 0 0; flex: 1 1 0; display: flex; align-items: center; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius-inner) var(--radius-inner) 0 0; cursor: grab; user-select: none; }
+.workbench-tab:hover:not(.is-active) { color: var(--text-primary); background: var(--surface-hover-neutral); }
 .workbench-tab:active { cursor: grabbing; }
-.workbench-tab.is-active { z-index: 1; color: var(--list-selection-fg); background: var(--list-inactive-selection-bg); box-shadow: none; }
-.workbench-tab.is-active:hover { background: var(--list-hover-bg); }
+.workbench-tab.is-active,
+.workbench-tab.is-active:hover { z-index: 1; color: var(--text-secondary); background: var(--surface-workbench); border-color: var(--border-subtle); box-shadow: none; }
+.pane-local-tabs .workbench-tab.is-active { min-width: 80px; max-width: var(--tab-width-limit); flex: 0 0 auto; }
+.workspace-column.is-active .workbench-tab.is-active { color: var(--text-heading); border-color: var(--border-strong); }
+.workspace-column:not(.is-active) .workbench-tab.is-active .workbench-tab__name { color: var(--text-muted); }
 .workbench-tab.is-dragging { opacity: .32; }
-.workbench-tab.is-drop-target::before { position: absolute; z-index: 3; inset: 4px auto 4px -1px; width: 2px; border-radius: 2px; background: var(--accent); content: ""; }
-/* Upstream's `tabActionReserveSpace` default: every chip reserves the 28px
- * trailing action column as label padding, so the name ends before the close
- * overlay instead of sliding under it and no fade is needed. */
-.workbench-tab > button:first-child { min-width: 0; height: 100%; flex: 1; display: flex; align-items: center; gap: 4px; padding: 0 28px 0 6px; color: inherit; background: transparent; text-align: left; touch-action: none; }
-.workbench-tab__icon { width: 17px; flex: 0 0 17px; color: var(--text-faint); font:  11px var(--font-mono); text-align: center; }
+.workbench-tab.is-drop-target::before { position: absolute; z-index: 3; inset: 4px auto 4px -1px; width: 2px; border-radius: 2px; background: var(--accent); content: ""; pointer-events: none; }
+/* Reserve the trailing action column so revealing Close never moves the name
+ * or lets it slide underneath the 24px button. The inset ring stays visible
+ * inside the horizontally clipped viewport. */
+.workbench-tab > button:first-child { min-width: 0; height: 100%; flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 28px 0 8px; color: inherit; background: transparent; border-radius: inherit; text-align: left; touch-action: none; }
+.workbench-tab > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.workbench-tab__icon { width: 16px; height: 16px; flex: 0 0 16px; display: grid; place-items: center; color: var(--text-faint); font: 11px var(--font-mono); text-align: center; }
+.workbench-tab__icon .workbench-icon,
+.workbench-tab__close .workbench-icon,
+.pane-tab-bar__actions .workbench-icon { width: 16px; height: 16px; font-size: 16px; line-height: 1; }
 .workbench-tab__icon .workbench-icon--parquet { color: var(--icon-parquet); }
 .workbench-tab__icon .codicon-database { color: var(--generation-marker); }
 .workbench-tab__name { min-width: 0; flex: 1; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.workbench-tab__duplicate { flex: 0 0 auto; color: var(--accent-fg); font:  11px var(--font-mono); }
-.workbench-tab__error { width: 13px; height: 13px; flex: 0 0 13px; display: grid; place-items: center; color: var(--status-danger-fg); background: var(--status-danger-soft); border: 1px solid var(--status-danger-border); border-radius: 50%; font:  11px/1 var(--font-mono); }
-/* The 24px action overlay inside that reserved column (`tabs.css`: `position:
- * absolute; top/right/bottom: 0; margin: 0 spacing-size20; width: 24px`). */
-.workbench-tab__close { position: absolute; top: 0; right: 0; bottom: 0; width: 24px; height: auto; margin: 0 2px; display: grid; place-items: center; padding: 0; color: var(--text-faint); background: transparent; border-radius: var(--radius-control); font: 13px/1 -apple-system, sans-serif; opacity: 0; }
+/* A colliding basename gets room for a useful name fragment before scrolling.
+ * Its secondary path gives up space first; the session ordinal never shrinks. */
+.pane-local-tabs .workbench-tab:has(.workbench-tab__context) { min-width: min(224px, var(--tab-width-limit)); max-width: var(--tab-width-limit); }
+.workbench-tab:has(.workbench-tab__context) .workbench-tab__name { min-width: 100px; flex: 1 1 auto; }
+.workbench-tab__context { min-width: 0; max-width: 96px; flex: 0 6 96px; overflow: hidden; color: var(--text-muted); font-size: 11px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+/* At a narrow split, the filename and its close action take precedence over
+ * the optional path suffix; the full source remains in the Tab tooltip. */
+@container workspace-pane (max-width: 344px) {
+  .workbench-tab .workbench-tab__context { display: none; }
+  .workbench-tab:has(.workbench-tab__context) .workbench-tab__name { min-width: 0; }
+}
+.workbench-tab__duplicate { flex: 0 0 auto; color: var(--accent-fg); font: 11px var(--font-mono); }
+.workbench-tab__error { width: 13px; height: 13px; flex: 0 0 13px; display: grid; place-items: center; color: var(--status-danger-fg); background: var(--status-danger-soft); border: 1px solid var(--status-danger-border); border-radius: 50%; font: 11px/1 var(--font-mono); }
+.workbench-tab__close { position: absolute; top: 50%; right: 0; width: 24px; height: 24px; margin: 0 2px; transform: translateY(-50%); display: grid; place-items: center; padding: 0; color: var(--text-secondary); background: transparent; border-radius: var(--radius-control); font: 13px/1 -apple-system, sans-serif; opacity: 0; }
 .workbench-tab:hover .workbench-tab__close,
 .workbench-tab:focus-within .workbench-tab__close,
 .workbench-tab.is-active .workbench-tab__close { opacity: 1; }
-.workbench-tab__close:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); }
+.workbench-tab__close:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
 .workbench-tab__close:disabled { opacity: .42; cursor: not-allowed; }
-.pane-tab-bar__actions { flex: 0 0 auto; display: flex; align-items: center; padding: 0 5px; }
-.pane-tab-bar__actions button { width: 26px; height: 25px; padding: 0; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); font:  11px var(--font-mono); }
-.pane-tab-bar__actions button:hover { color: var(--text-primary); background: var(--surface-hover); border-color: var(--border-subtle); }
+.pane-tab-bar__actions { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; padding: 0 4px; }
+.pane-tab-bar__actions button { width: 26px; height: 26px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); font: 11px var(--font-mono); }
+.pane-tab-bar__actions button:is(:hover, [data-state="open"]):not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.pane-tab-bar__actions button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pane-tab-overflow { z-index: 1200; min-width: 190px; max-width: 310px; padding: 5px; color: var(--text-primary); background: var(--surface-action); border: 1px solid var(--border-action); border-radius: var(--radius-outer); box-shadow: var(--shadow-popover); }
 .pane-tab-overflow__item { min-width: 0; display: grid; grid-template-columns: 18px minmax(0, 1fr) 16px; align-items: center; gap: 6px; min-height: 28px; padding: 0 7px; color: var(--text-secondary); border-radius: var(--radius-control); font-size: 11px; }
 .pane-tab-overflow__item > span { color: var(--text-faint); font:  11px var(--font-mono); text-align: center; }
-.pane-tab-overflow__item > strong { overflow: hidden; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
+.pane-tab-overflow__item > strong { min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; font-weight: 560; white-space: nowrap; }
+.pane-tab-overflow__name { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.pane-tab-overflow__item .workbench-tab__context { max-width: 72px; flex-basis: 72px; }
 .pane-tab-overflow__item > i { color: var(--accent-fg); font-style: normal; }
 .pane-tab-overflow__item[data-highlighted] { color: var(--text-primary); background: var(--surface-hover); outline: none; }
 .pane-tab-overflow__item.is-active { color: var(--accent-fg); }
@@ -168,7 +179,7 @@
 .inspection-session-workarea { position: relative; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 .inspection-session-workarea > .session-page-scroll { grid-column: 1; grid-row: 1; }
 .inspection-session-outline { min-width: 0; min-height: 0; padding: var(--space-2) 7px 14px; overflow: auto; color: var(--text-secondary); scrollbar-gutter: stable; scrollbar-width: thin; }
-.pane-empty-breadcrumb { height: 24px; background: var(--surface-panel); }
+.pane-empty-breadcrumb { height: 22px; background: var(--surface-workbench); }
 .workspace-tab-drag-overlay { max-width: 230px; display: flex; align-items: center; gap: 7px; padding: 7px 10px; overflow: hidden; color: var(--text-primary); background: var(--surface-action); border: 1px solid var(--border-action); border-radius: var(--radius-control); box-shadow: var(--shadow-popover); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-tab-drag-overlay > .workbench-icon { width: 14px; height: 14px; color: var(--accent-fg); font-size: 14px; }
 .workspace-tab-drag-overlay.is-group { font-weight: 600; box-shadow: var(--shadow-popover), 4px 4px 0 -1px var(--surface-action), 4px 4px 0 var(--border-action); }

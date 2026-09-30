@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   type FocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -69,7 +70,11 @@ import {
   tabBarContextMenuEntries,
   tabContextMenuEntries,
 } from "./workbenchContextMenus";
-import { workbenchTabTitle } from "./workbenchTabPresentation";
+import {
+  workbenchTabContexts,
+  workbenchTabSourcePath,
+  workbenchTabTitle,
+} from "./workbenchTabPresentation";
 
 export const PaneNavigation = memo(function PaneNavigation({
   onNavigate,
@@ -84,6 +89,7 @@ export const PaneNavigation = memo(function PaneNavigation({
     otherPaneId,
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
+  const tabContexts = useMemo(() => workbenchTabContexts(pane.tabs, t), [pane.tabs, t]);
   const session = pane.activeSession;
   const generation = pane.activeGeneration;
   // The strip's own actions act on whichever Tab is active, Session-bound or
@@ -163,6 +169,7 @@ export const PaneNavigation = memo(function PaneNavigation({
             <WorkbenchTab
               key={tab.tabId}
               tab={tab}
+              context={tabContexts.get(tab.tabId)}
               tabs={pane.tabs}
               index={index}
               active={tab.tabId === pane.activeTabId}
@@ -215,7 +222,15 @@ export const PaneNavigation = memo(function PaneNavigation({
                       onSelect={() => workspaceActions.activateTab(pane.id, tab.tabId)}
                     >
                       <span aria-hidden="true"><TabGlyph tab={tab} /></span>
-                      <strong>{title}</strong>
+                      <strong title={[title, workbenchTabSourcePath(tab)].filter(Boolean).join("\n")}>
+                        <span className="pane-tab-overflow__name">{title}</span>
+                        {tabContexts.has(tab.tabId) && (
+                          <span className="workbench-tab__context">{tabContexts.get(tab.tabId)}</span>
+                        )}
+                        {tab.kind === "file" && tab.duplicateOrdinal > 1 && (
+                          <span className="workbench-tab__duplicate">#{tab.duplicateOrdinal}</span>
+                        )}
+                      </strong>
                       {active && <i aria-hidden="true"><WorkbenchIcon name="check" /></i>}
                     </DropdownMenuItem>
                   );
@@ -445,6 +460,7 @@ function GenerationNavigation({ tab }: { tab: GenerationTabBinding }) {
 
 function WorkbenchTab({
   tab,
+  context,
   tabs,
   index,
   active,
@@ -457,6 +473,7 @@ function WorkbenchTab({
   onContextMenu,
 }: {
   tab: WorkspaceTabBinding;
+  context?: string;
   tabs: readonly WorkspaceTabBinding[];
   index: number;
   active: boolean;
@@ -494,7 +511,7 @@ function WorkbenchTab({
     value,
   });
   const tooltip = tab.kind === "opening"
-    ? [title, t(tab.failure !== null ? "workspace.openFailed" : "workspace.openingTab"), tab.failure].filter(Boolean).join("\n")
+    ? [title, tab.target.sourcePath, t(tab.failure !== null ? "workspace.openFailed" : "workspace.openingTab"), tab.failure].filter(Boolean).join("\n")
     : tab.kind === "generation"
     ? [
         title,
@@ -593,6 +610,7 @@ function WorkbenchTab({
                 <span className="visually-hidden">{t("workspace.openingTab")}</span>
               )}
               <span className="workbench-tab__name">{title}</span>
+              {context && <span className="workbench-tab__context">{context}</span>}
               {tab.hasError && (
                 <span
                   className="workbench-tab__error"
