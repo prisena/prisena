@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { WorkspaceWindowEvent, WorkspaceWindowPlatform } from "../editorWindows";
-import type { EditorWindowScreenPoint, EditorWindowTabOffset } from "../generated/wire/types";
+import type { EditorWindowScreenPoint, EditorWindowTabOffset, FocusWorkspaceWindowRequest } from "../generated/wire/types";
 import { validateWorkspaceWindowEvent } from "../generated/wire/validators";
 import { validateWire } from "./wire";
 import { readWorkspaceWindowGeometry } from "./workspaceWindowGeometry";
@@ -35,7 +35,14 @@ export function createNativeWorkspaceWindowPlatform(ownerLabel: string): Workspa
   return {
     ownerLabel,
     read: readWorkspaceWindowGeometry,
-    focus: (nativeLabel) => control("focus_workspace_window", nativeLabel),
+    async focus(nativeLabel, focusRequestId) {
+      const request: FocusWorkspaceWindowRequest = {
+        nativeLabel, focusRequestId: focusRequestId ?? null,
+      };
+      const result = await invoke<unknown>("focus_workspace_window", { request });
+      if (typeof result !== "boolean") throw new Error("Invalid Workspace window focus result");
+      return result;
+    },
     close: (nativeLabel) => control("close_editor_window", nativeLabel),
     async present(nativeLabel, screenPoint, tabOffset) {
       // Native geometry also carries button state, and the gesture lease

@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "Focus one of the caller's native presentations. The optional nonce tags only notifications caused synchronously by this operation.",
+  "properties": {
+    "focusRequestId": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[\\x21-\\x7E]{1,64}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "nativeLabel": {
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "focusRequestId",
+    "nativeLabel"
+  ],
+  "title": "FocusWorkspaceWindowRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

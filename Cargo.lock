@@ -4152,6 +4152,7 @@ name = "prisena"
 version = "0.1.0"
 dependencies = [
  "block2",
+ "dispatch2",
  "getrandom 0.3.4",
  "objc2",
  "objc2-app-kit",

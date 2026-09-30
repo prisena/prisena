@@ -1,6 +1,6 @@
 import { isMessageKey, useI18n, type MessageKey } from "../../i18n";
 import { selectedManifestForPlugin, selectedManifestForTargetKind } from "../../formats/frontend/catalog";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 import type { OpeningPhaseUnits, OpeningTabBinding } from "../../types";
 import {
@@ -17,6 +17,9 @@ import { Spinner } from "../primitives/Spinner";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { metricVisual } from "../document/documentIcons";
+import { navigationScrollKey } from "../../workbench/navigationScroll";
+import { useWorkbenchPane } from "./WorkbenchProjectionContext";
+import { useNavigationScroll } from "./useNavigationScroll";
 
 /**
  * The unit the Open's producing plugin declares its local metadata capture
@@ -42,6 +45,9 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
   onRetry(): void;
 }) {
   const { t, formats } = useI18n();
+  const { scrollMemory } = useWorkbenchPane();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useNavigationScroll(scrollRef, scrollMemory, navigationScrollKey(tab));
   const failed = tab.failure !== null;
   const feedbackKey = !failed && tab.target.targetKind !== null
     ? `feedback:${tab.openRequestId}` : undefined;
@@ -152,6 +158,7 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
 
   return (
     <div
+      ref={scrollRef}
       className={`opening-page session-page-scroll is-flow ${isRemote ? "is-remote" : "is-local"}`}
       data-open-request-id={tab.openRequestId}
       aria-busy={failed ? undefined : true}

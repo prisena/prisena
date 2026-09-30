@@ -1390,6 +1390,35 @@ pub struct CredentialVaultChanged {
 // Workspace windows
 // ---------------------------------------------------------------------------
 
+/// Printable ASCII correlation only; never authority over a Workspace.
+const FOCUS_REQUEST_ID_PATTERN: &str = r"^[\x21-\x7E]{1,64}$";
+
+/// Focus one of the caller's native presentations. The optional nonce tags
+/// only notifications caused synchronously by this operation.
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FocusWorkspaceWindowRequest {
+    #[schemars(regex = "NON_EMPTY_PATTERN")]
+    pub native_label: String,
+    #[serde(default, deserialize_with = "deserialize_focus_request_id")]
+    #[schemars(regex = "FOCUS_REQUEST_ID_PATTERN", length(min = 1, max = 64))]
+    pub focus_request_id: Option<String>,
+}
+
+fn deserialize_focus_request_id<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    let value = Option::<String>::deserialize(deserializer)?;
+    if value.as_ref().is_some_and(|id| {
+        id.is_empty() || id.len() > 64 || !id.bytes().all(|byte| byte.is_ascii_graphic())
+    }) {
+        return Err(serde::de::Error::custom(
+            "A focus request ID must contain 1–64 printable ASCII characters",
+        ));
+    }
+    Ok(value)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkspaceWindowEventKind {
@@ -1404,6 +1433,11 @@ pub struct WorkspaceWindowEvent {
     pub kind: WorkspaceWindowEventKind,
     #[schemars(regex = "NON_EMPTY_PATTERN")]
     pub native_label: String,
+    /// Captured at the synchronous native notification, before event delivery.
+    /// Closed and ordinary user focus notifications never carry a nonce.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(default, regex = "FOCUS_REQUEST_ID_PATTERN", length(min = 1, max = 64))]
+    pub focus_request_id: Option<String>,
 }
 
 /// This Workspace's native presentation rectangles in logical desktop
@@ -1627,6 +1661,47 @@ pub struct PluginPerformanceSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspace_focus_request_admits_only_bounded_ascii_correlation() {
+        for id in [None, Some("navfocus-lifetime-1"), Some("lifetime:2")] {
+            let request = serde_json::json!({ "nativeLabel": "main", "focusRequestId": id });
+            let decoded: FocusWorkspaceWindowRequest = serde_json::from_value(request).unwrap();
+            assert_eq!(decoded.native_label, "main");
+            assert_eq!(decoded.focus_request_id.as_deref(), id);
+        }
+        let omitted: FocusWorkspaceWindowRequest =
+            serde_json::from_value(serde_json::json!({ "nativeLabel": "main" })).unwrap();
+        assert!(omitted.focus_request_id.is_none());
+        let max = "a".repeat(64);
+        assert!(
+            serde_json::from_value::<FocusWorkspaceWindowRequest>(
+                serde_json::json!({ "nativeLabel": "main", "focusRequestId": max })
+            )
+            .is_ok()
+        );
+        for rejected in [
+            "".to_owned(),
+            "a".repeat(65),
+            "中文".to_owned(),
+            "with space".to_owned(),
+            "line\nbreak".to_owned(),
+            "\0".to_owned(),
+        ] {
+            assert!(
+                serde_json::from_value::<FocusWorkspaceWindowRequest>(
+                    serde_json::json!({ "nativeLabel": "main", "focusRequestId": rejected })
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            serde_json::from_value::<FocusWorkspaceWindowRequest>(
+                serde_json::json!({ "nativeLabel": "main", "unexpected": true })
+            )
+            .is_err()
+        );
+    }
 
     fn result_envelope(kind: FormatPayloadKind, payload: &[u8]) -> FormatJobResultEnvelope {
         FormatJobResultEnvelope {

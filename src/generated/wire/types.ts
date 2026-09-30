@@ -1254,6 +1254,7 @@ export interface WireRoots {
     readonly EditorWindowScreenPoint: EditorWindowScreenPoint;
     readonly EditorWindowTabOffset: EditorWindowTabOffset;
     readonly EngineOptionView: EngineOptionView;
+    readonly FocusWorkspaceWindowRequest: FocusWorkspaceWindowRequest;
     readonly FormatCapabilityDirectoryV1: FormatCapabilityDirectoryV1;
     readonly FormatDispatchRequest: FormatDispatchRequest;
     readonly FormatDispatchResponse: FormatDispatchResponse;
@@ -2089,6 +2090,16 @@ export interface EngineOptionView {
  */
 export interface EvidenceProjection {
     readonly windowRows: Uint32Setting;
+}
+/**
+ * Focus one of the caller's native presentations. The optional nonce tags only notifications caused synchronously by this operation.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FocusWorkspaceWindowRequest".
+ */
+export interface FocusWorkspaceWindowRequest {
+    readonly focusRequestId: (string | null);
+    readonly nativeLabel: string;
 }
 export interface FormatCapabilityDirectoryV1 {
     /**
@@ -3442,6 +3453,10 @@ export interface WorkspaceSourceRequest {
  * via the `definition` "WorkspaceWindowEvent".
  */
 export interface WorkspaceWindowEvent {
+    /**
+     * Captured at the synchronous native notification, before event delivery. Closed and ordinary user focus notifications never carry a nonce.
+     */
+    readonly focusRequestId?: string;
     readonly kind: WorkspaceWindowEventKind;
     readonly nativeLabel: string;
 }

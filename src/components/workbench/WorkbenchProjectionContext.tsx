@@ -7,15 +7,13 @@ import {
 } from "react";
 import type {
   InspectorWorkspaceActions,
+  WorkbenchScrollMemory,
   PaneId,
   WorkspacePaneBinding,
 } from "../../types";
 import type { WorkbenchViewId } from "../../workbenchLayout";
 
-export interface WorkbenchScrollMemory {
-  read(key: string): number;
-  write(key: string, value: number): void;
-}
+export type { WorkbenchScrollMemory } from "../../types";
 
 interface WorkbenchLayoutProjection {
   paneMap: ReadonlyMap<PaneId, WorkspacePaneBinding>;

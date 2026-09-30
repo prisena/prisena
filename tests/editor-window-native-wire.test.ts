@@ -154,3 +154,29 @@ test("the same native host keeps menu tear-off positionless and offsetless witho
     command: "present_editor_window", args: { nativeLabel: "prisena-editor-1" },
   }]);
 });
+
+
+test("focus uses its generated nested request and preserves legacy close arguments", async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    __TAURI_INTERNALS__: { async invoke(command: string, args: Record<string, unknown>) {
+      calls.push({ command, args: JSON.parse(JSON.stringify(args)) as Record<string, unknown> });
+      return true;
+    } },
+  } });
+  try {
+    const platform = createNativeWorkspaceWindowPlatform("main");
+    expect(await platform.focus("child", "navfocus-test")).toBe(true);
+    expect(await platform.focus("main")).toBe(true);
+    await platform.close("child");
+    expect(calls).toEqual([
+      { command: "focus_workspace_window", args: { request: { nativeLabel: "child", focusRequestId: "navfocus-test" } } },
+      { command: "focus_workspace_window", args: { request: { nativeLabel: "main", focusRequestId: null } } },
+      { command: "close_editor_window", args: { nativeLabel: "child" } },
+    ]);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});

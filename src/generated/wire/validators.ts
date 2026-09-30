@@ -30280,7 +30280,8 @@ return errors === 0;
 }
 
 export const validateWorkspaceWindowEvent = validate546 as unknown as WireValidator<WorkspaceWindowEvent>;
-const schema235 = {"additionalProperties":false,"properties":{"kind":{"$ref":"#/definitions/WorkspaceWindowEventKind"},"nativeLabel":{"pattern":"^[\\s\\S]+$","type":"string"}},"required":["kind","nativeLabel"],"type":"object"};
+const schema235 = {"additionalProperties":false,"properties":{"focusRequestId":{"maxLength":64,"minLength":1,"pattern":"^[\\x21-\\x7E]{1,64}$","type":"string"},"kind":{"$ref":"#/definitions/WorkspaceWindowEventKind"},"nativeLabel":{"pattern":"^[\\s\\S]+$","type":"string"}},"required":["kind","nativeLabel"],"type":"object"};
+const pattern205 = new RegExp("^[\\x21-\\x7E]{1,64}$", "u");
 const schema236 = {"enum":["focused","closed"],"type":"string"};
 
 function validate547(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -30312,18 +30313,39 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "kind") || (key0 === "nativeLabel"))){
+if(!(((key0 === "focusRequestId") || (key0 === "kind")) || (key0 === "nativeLabel"))){
 validate546.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
 }
 }
 if(_errs1 === errors){
-if(data.kind !== undefined){
+if(data.focusRequestId !== undefined){
+let data0 = data.focusRequestId;
 const _errs2 = errors;
-if(!(validate547(data.kind, {instancePath:instancePath+"/kind",parentData:data,parentDataProperty:"kind",rootData}))){
-vErrors = vErrors === null ? validate547.errors : vErrors.concat(validate547.errors);
-errors = vErrors.length;
+if(errors === _errs2){
+if(typeof data0 === "string"){
+if(data0.length > 64){
+validate546.errors = [wireIssue(instancePath+"/focusRequestId","maxLength",{limit: 64})];
+return false;
+}
+else {
+if(data0.length < 1){
+validate546.errors = [wireIssue(instancePath+"/focusRequestId","minLength",{limit: 1})];
+return false;
+}
+else {
+if(!pattern205.test(data0)){
+validate546.errors = [wireIssue(instancePath+"/focusRequestId","pattern",{pattern: "^[\\x21-\\x7E]{1,64}$"})];
+return false;
+}
+}
+}
+}
+else {
+validate546.errors = [wireIssue(instancePath+"/focusRequestId","type",{type: "string"})];
+return false;
+}
 }
 var valid0 = _errs2 === errors;
 }
@@ -30331,12 +30353,24 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.kind !== undefined){
+const _errs4 = errors;
+if(!(validate547(data.kind, {instancePath:instancePath+"/kind",parentData:data,parentDataProperty:"kind",rootData}))){
+vErrors = vErrors === null ? validate547.errors : vErrors.concat(validate547.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
 if(data.nativeLabel !== undefined){
-let data1 = data.nativeLabel;
-const _errs3 = errors;
-if(errors === _errs3){
-if(typeof data1 === "string"){
-if(!pattern6.test(data1)){
+let data2 = data.nativeLabel;
+const _errs5 = errors;
+if(errors === _errs5){
+if(typeof data2 === "string"){
+if(!pattern6.test(data2)){
 validate546.errors = [wireIssue(instancePath+"/nativeLabel","pattern",{pattern: "^[\\s\\S]+$"})];
 return false;
 }
@@ -30346,10 +30380,11 @@ validate546.errors = [wireIssue(instancePath+"/nativeLabel","type",{type: "strin
 return false;
 }
 }
-var valid0 = _errs3 === errors;
+var valid0 = _errs5 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

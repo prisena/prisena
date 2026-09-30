@@ -10,6 +10,8 @@ import { buttonsNamed } from "./markupQueries";
 import { completeFormatFrontends, driveWorkspaceSources } from "./workspaceFixtures";
 import { OpenAttemptProgress } from "../src/components/workbench/OpenAttemptProgress";
 import { OpenPluginProgress } from "../src/components/workbench/OpenPluginProgress";
+import { WorkbenchPaneProjectionProvider, WorkbenchProjectionProvider } from "../src/components/workbench/WorkbenchProjectionContext";
+import { noopWorkspaceActions } from "./sessionFixtures";
 import { averageOpenDownloadSpeed } from "../src/workbench/openAttemptPresentation";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { projectPaneState, sessionTabReferenceCount } from "../src/workbench/workspaceSelectors";
@@ -64,7 +66,18 @@ function markup(tab: OpeningTabBinding, Page: typeof OpenAttemptProgress = OpenA
   return renderToStaticMarkup(
     <I18nProvider>
       <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
-        <Page tab={tab} onCancel={() => {}} onClose={() => {}} onRetry={() => {}} />
+        <WorkbenchProjectionProvider
+          panes={[{ id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: null }]}
+          activePaneId="pane-1"
+          rootSelectionInFlight={false}
+          runningSessionIds={[]}
+          scrollMemory={{ read: () => 0, write() {} }}
+          actions={noopWorkspaceActions()}
+        >
+          <WorkbenchPaneProjectionProvider paneId="pane-1">
+            <Page tab={tab} onCancel={() => {}} onClose={() => {}} onRetry={() => {}} />
+          </WorkbenchPaneProjectionProvider>
+        </WorkbenchProjectionProvider>
       </FormatFrontendProvider>
     </I18nProvider>,
   );

@@ -95,7 +95,7 @@ export function editorWindowHostFixture({ tabs = ["tab", "other"], nativeSlot = 
   const nativeWindows: WorkspaceWindowPlatform = {
     ownerLabel: "main",
     read() { events.push({ kind: "read" }); return readResult?.() ?? Promise.resolve(geometry); },
-    async focus(id) { events.push({ kind: "focus", id }); },
+    async focus(id) { events.push({ kind: "focus", id }); return true; },
     present(id, pointer) {
       events.push({ kind: "present", id, pointer: pointer && { screenX: pointer.screenX, screenY: pointer.screenY } });
       const shown = presentResult?.() ?? Promise.resolve(true);

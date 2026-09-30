@@ -27,7 +27,7 @@ export type EditorWindowPointer = EditorWindowScreenPoint;
 export interface WorkspaceWindowPlatform {
   ownerLabel: string;
   read(): Promise<WorkspaceWindowGeometry>;
-  focus(nativeLabel: string): Promise<unknown>;
+  focus(nativeLabel: string, focusRequestId?: string): Promise<boolean>;
   close(nativeLabel: string): Promise<unknown>;
   present(
     nativeLabel: string,
@@ -177,12 +177,14 @@ export function createEditorWindowHost({
   const resolving = new Map<string, symbol>();
   let lifetime = 0;
   let publication = 0;
+  let focusRequest = 0;
+  let browserNavigationFocusDepth = 0;
   let nativeReady: Promise<void> | undefined;
   let unlistenNative: (() => void) | undefined;
   let focusedNativeLabel = nativeWindows?.ownerLabel;
   let stopWaiting = () => {};
   let stopped = new Promise<void>((resolve) => { stopWaiting = resolve; });
-  const ownerFocused = () => focus(null);
+  const ownerFocused = () => { if (browserNavigationFocusDepth === 0) focus(null); };
   let previousMark: EditorWindowMark | null = null;
   /**
    * One linear chain per request, so each step is measured against the step
@@ -338,7 +340,7 @@ export function createEditorWindowHost({
       entry.presented = true;
       owner.clearTimeout(entry.timeout);
       announcePresented(entry);
-      entry.focused = () => focus(entry.id);
+      entry.focused = () => { if (browserNavigationFocusDepth === 0) focus(entry.id); };
       entry.window.addEventListener("focus", entry.focused);
       entry.focused();
     }
@@ -518,6 +520,10 @@ export function createEditorWindowHost({
           if (stopping || startedInLifetime !== lifetime) return;
           const target = [...entries].find(([, entry]) => entry.nativeLabel === event.nativeLabel);
           if (event.kind === "focused") {
+            // Native captures this source at the OS notification, before IPC
+            // can delay it. Replay commits through its guarded promise; its
+            // event is never a user visit after commit, cancellation or loss.
+            if (event.focusRequestId != null) return;
             if (event.nativeLabel !== nativeWindows.ownerLabel && !target?.[1].presented && !target?.[1].presenting) return;
             focusedNativeLabel = event.nativeLabel;
             nativeFocus(event.nativeLabel);
@@ -550,6 +556,49 @@ export function createEditorWindowHost({
     },
     nativeLabel(id: string): string | null { return entries.get(id)?.nativeLabel ?? null; },
     activate: nativeFocus,
+    /**
+     * Focus an already-presented Workspace window for navigation. The request
+     * id marks native notifications, while the caller's intent controls whether
+     * the acknowledged presentation may commit. No timer or guessed event
+     * attribution can swallow a subsequent real user focus.
+     */
+    async focusWindow(id: string | null, isCurrent: () => boolean): Promise<boolean> {
+      const requestedInLifetime = lifetime;
+      const request = ++focusRequest;
+      const entry = id === null ? null : entries.get(id);
+      const listener = entry?.listener;
+      const target = id === null ? owner : entry?.window;
+      const label = id === null ? nativeWindows?.ownerLabel : entry?.nativeLabel;
+      const current = () => !stopping && lifetime === requestedInLifetime
+        && focusRequest === request && isCurrent() && target !== undefined && !target.closed
+        && (id === null || (entry !== undefined && entries.get(id) === entry
+          && entry.connected && entry.presented && listener != null && entry.listener === listener
+          && entry.nativeLabel === label));
+      try {
+        if (!target || !current()) return false;
+        if (nativeWindows) {
+          if (!label) return false;
+          if (nativeReady) await nativeReady;
+          if (!current()) return false;
+          // getRandomValues works on the native custom-scheme origin too.
+          // Correlation only, not authority; below the native 64-ASCII bound.
+          const focusRequestId = "navfocus-" + Array.from(crypto.getRandomValues(new Uint32Array(4)),
+            word => word.toString(16).padStart(8, "0")).join("");
+          if (!await nativeWindows.focus(label, focusRequestId)) return false;
+          // A later tear-off uses the last admitted focus, never a stale tagged
+          // notification. No owner navigation is dispatched before commit.
+          if (current()) focusedNativeLabel = label;
+        } else {
+          // Browser focus is best effort. Its synchronous DOM notification is
+          // not a second owner transition before the controller commits.
+          browserNavigationFocusDepth++;
+          try { target.focus(); } finally { browserNavigationFocusDepth--; }
+        }
+        return current();
+      } catch {
+        return false;
+      }
+    },
     move(tabId: string, windowId: string | null) {
       if (stopping || source?.(tabId) === null) return;
       if (windowId !== null && !entries.get(windowId)?.presented) return;

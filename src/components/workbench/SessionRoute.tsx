@@ -24,9 +24,10 @@ import type {
   InspectionSessionBinding
 } from "../../types";
 import {
-  inspectionRouteKey,
   overviewFileRoute
 } from "../../workbench/inspectionRoute";
+import { navigationScrollKey } from "../../workbench/navigationScroll";
+import { useNavigationScroll } from "./useNavigationScroll";
 import { DocumentFileView } from "../document/DocumentFileView";
 import { DocumentWorkbenchReadsScope, type DocumentWorkbenchReads } from "../document/documentWorkbenchReads";
 import { DeferredPlanPane } from "../plan/DeferredPlanPane";
@@ -112,7 +113,7 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
     session.tab.tabId,
     workspaceActions,
   ]);
-  const key = `${session.tab.tabId}:${inspectionRouteKey(session.route)}:page`;
+  const key = navigationScrollKey(session.tab);
   const heightMode = routeHeightMode(session.route);
   const pendingQuery = session.tab.kind === "file" ? session.tab.queryProgress : undefined;
   // The Workbench's reads beside a document page's own (ADR-0156): Query
@@ -173,15 +174,12 @@ function ScrollablePage({
   hidden?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (ref.current && !hidden) ref.current.scrollTop = memory.read(memoryKey);
-  }, [hidden, memory, memoryKey]);
+  useNavigationScroll(ref, memory, memoryKey, hidden);
   return (
     <div
       ref={ref}
       hidden={hidden}
       className={`session-page-scroll is-${heightMode}`}
-      onScroll={(event) => { if (!hidden) memory.write(memoryKey, event.currentTarget.scrollTop); }}
     >
       <div className={`session-page-content is-${heightMode}`}>{children}</div>
     </div>

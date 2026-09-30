@@ -11,9 +11,17 @@ interfaces are still experimental.
 - Workspace-owned navigation history retains at most 50 exact Tab/page
   locations across its main and Editor Windows, preserving forward branches
   during close/layout fallback and resolving Opening identities explicitly.
-  Query/Open completions no longer override a newer browsing intent. The
-  state model is implemented; its controls and cross-window replay/scroll
-  adapter follow separately.
+  Query/Open completions no longer override a newer browsing intent. Titlebar
+  arrows, Control+- / Control+Shift+- and mouse side buttons replay the same
+  reachable targets, with shared bounded main-content scroll memory.
+- Native programmatic focus now carries a bounded request ID captured at the
+  synchronous AppKit notification, so delayed focus reports cannot become new
+  user visits. The focus request/event types are generated from Rust; window
+  ownership checks and Tauri permissions are unchanged. A new neutral
+  `workbench.arrow-right` mark represents Forward, preserving the existing
+  Arrow-batches mark's meaning. The copied native events are delivered on the
+  main serial queue, preventing a close-time Wry re-entry panic. A moved page
+  resumes scroll restoration when native reveal changes its focus intent.
 
 - Connected editor Tabs keep the selected file attached to its page. Colliding
   titles show the shortest distinguishing source context in the Tab and overflow

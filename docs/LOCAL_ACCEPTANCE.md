@@ -107,6 +107,13 @@ backend behavior. The pre-ADR-0155 per-format (Paimon, Iceberg, Delta, Hudi,
 ORC, Avro) acceptance records in `docs/research/` are historical evidence for
 removed code; they do not describe the current tree.
 
+The [Tab/navigation implementation checks](research/navigation-implementation-acceptance-20260930.md)
+record the new automated gates, Browser Mock observations and the final
+scoped native pass on `9e914901`. Cross-window replay, SQL-focus shortcuts,
+branch/close behavior, moved-page scroll and window return passed after two
+native defects were repaired. Physical side-button delivery and the complete
+repeated Preview/Introspect/Generate matrix remain outside this pass.
+
 ## Not accepted
 
 - Code signing, notarization, Gatekeeper acceptance, or any distribution

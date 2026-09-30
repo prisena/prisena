@@ -1,4 +1,11 @@
 export const en = {
+  "navigation.summary": "Summary",
+  "navigation.failed": "Could not finish navigation. The target may no longer be available.",
+  "navigation.history": "Navigation history",
+  "navigation.back": "Back (Control+-)",
+  "navigation.backTo": "Back to {target} (Control+-)",
+  "navigation.forward": "Forward (Control+Shift+-)",
+  "navigation.forwardTo": "Forward to {target} (Control+Shift+-)",
   "surfaceFailure.fileTitle": "This File view could not be displayed",
   "surfaceFailure.runTitle": "This Run view could not be displayed",
   "surfaceFailure.toolTitle": "This Tool view could not be displayed",

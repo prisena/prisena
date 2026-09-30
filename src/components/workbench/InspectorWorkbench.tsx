@@ -1,3 +1,7 @@
+import { NavigationControls } from "./NavigationControls";
+import { useNavigationScroll } from "./useNavigationScroll";
+import { navigationScrollKey } from "../../workbench/navigationScroll";
+import type { WorkbenchNavigation } from "../../types";
 import { FormatProviderScope } from "../../formats/frontend/context";
 import {
   createContext,
@@ -5,11 +9,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import { useI18n } from "../../i18n";
 import { nativeWindowLabel } from "../../api";
@@ -135,7 +141,12 @@ function useOpenConnectionQuickPick(): () => void {
   return value;
 }
 
+const NavigationPresentationContext = createContext<WorkbenchNavigation | null>(null);
+const EMPTY_SCROLL_MEMORY: WorkbenchScrollMemory = { read: () => 0, write() {} };
+
 export function InspectorWorkbench({
+  navigation,
+  scrollMemory = EMPTY_SCROLL_MEMORY,
   auxiliaryWindow = false,
   generatorController,
   workspaceRoot,
@@ -150,11 +161,6 @@ export function InspectorWorkbench({
   workspaceActions,
 }: WorkbenchProps) {
   useNoTextSelectionGuard();
-  const scrollPositions = useRef(new Map<string, number>());
-  const scrollMemory = useMemo<WorkbenchScrollMemory>(() => ({
-    read: (key) => scrollPositions.current.get(key) ?? 0,
-    write: (key, value) => scrollPositions.current.set(key, value),
-  }), []);
   // The one place the public `auxiliaryWindow` input becomes a described role;
   // everything below reads the capabilities rather than the flag.
   const capabilities = useMemo(
@@ -163,6 +169,7 @@ export function InspectorWorkbench({
   );
 
   return (
+    <NavigationPresentationContext.Provider value={navigation ?? null}>
     <WorkbenchProjectionProvider
       panes={panes}
       activePaneId={activePaneId}
@@ -187,6 +194,7 @@ export function InspectorWorkbench({
         </WorkerAvailabilityPanelProvider>
       </ContextMenuProvider>
     </WorkbenchProjectionProvider>
+    </NavigationPresentationContext.Provider>
   );
 }
 
@@ -214,6 +222,7 @@ function InspectorWorkbenchLayout({
     runningSessionIds,
   } = useWorkbenchLayout();
   const workspaceActions = useWorkbenchActions();
+  const navigation = useContext(NavigationPresentationContext);
   // ADR-0121: the Workspace owner runs the one generation controller and every
   // window it presents follows it, so no window has to ask whether it may.
   const generationSnapshot = generator.snapshot;
@@ -452,6 +461,9 @@ function InspectorWorkbenchLayout({
     <div ref={workbenchRef} className="inspector-workbench">
       <AppChrome
         center={(
+          <>
+          <NavigationControls backLabel={navigation?.backLabel ?? null} forwardLabel={navigation?.forwardLabel ?? null}
+            onNavigate={(direction, source) => navigation?.navigate(direction, source)} />
           <CommandCenter
             capabilities={capabilities}
             workspaceRoot={workspaceRoot}
@@ -460,6 +472,7 @@ function InspectorWorkbenchLayout({
             connectionPickerRequest={connectionPickerRequest}
             onToggleExplorer={toggleExplorer}
           />
+          </>
         )}
         actions={(
           <>
@@ -775,6 +788,17 @@ const WorkspacePane = memo(function WorkspacePane() {
   const session = pane.activeSession;
   const generation = pane.activeGeneration;
   const openingTab = pane.tabs.find((tab) => tab.tabId === pane.activeTabId && tab.kind === "opening");
+  const navigation = useContext(NavigationPresentationContext);
+  const focusedIntent = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const request = navigation?.focus;
+    if (!request || request.tabId !== pane.activeTabId || focusedIntent.current === request.intent
+      || navigation.currentIntent() !== request.intent) return;
+    const panel = document.getElementById(inspectionPanelId(request.tabId));
+    if (!panel) return;
+    focusedIntent.current = request.intent;
+    panel.focus({ preventScroll: true });
+  }, [navigation, pane.activeTabId]);
   const targetKey = `pane:${pane.id}`;
   // A Tab may split away from its own Pane once that Pane holds more than one;
   // a whole group can only split against a *different* Pane, since splitting a
@@ -894,6 +918,7 @@ const WorkspacePane = memo(function WorkspacePane() {
           className="inspection-session-surface is-level-file"
           id={inspectionPanelId(openingTab.tabId)}
           role="tabpanel"
+          tabIndex={-1}
           aria-labelledby={inspectionTabId(openingTab.tabId)}
           aria-busy={openingTab.failure === null}
         >
@@ -915,6 +940,7 @@ const WorkspacePane = memo(function WorkspacePane() {
           className={`inspection-session-surface ${inspectionLevelClass(session.route)}`}
           id={inspectionPanelId(session.tab.tabId)}
           role="tabpanel"
+          tabIndex={-1}
           aria-labelledby={inspectionTabId(session.tab.tabId)}
         >
           <div className="inspection-session-workarea">
@@ -926,11 +952,11 @@ const WorkspacePane = memo(function WorkspacePane() {
           className="inspection-session-surface is-level-generation"
           id={inspectionPanelId(generation.tabId)}
           role="tabpanel"
+          tabIndex={-1}
           aria-labelledby={inspectionTabId(generation.tabId)}
         >
           <div className="inspection-session-workarea">
-            <div className="session-page-scroll is-flow">
-              <div className="session-page-content is-flow">
+            <GenerationScrollPage tab={generation}>
                 <WorkbenchSurfaceBoundary surface="generation" resetKey={generation.tabId}>
                   <GenerationPluginPage
                     tab={generation}
@@ -938,8 +964,7 @@ const WorkspacePane = memo(function WorkspacePane() {
                     rootSelectionInFlight={rootSelectionInFlight}
                   />
                 </WorkbenchSurfaceBoundary>
-              </div>
-            </div>
+            </GenerationScrollPage>
           </div>
         </div>
       ) : (
@@ -1043,4 +1068,14 @@ function visibleWorkbenchViews(
 function inspectionLevelClass(route: InspectionRoute) {
   // Every File Route is a page of one Inspection Document.
   return route.root === "file" ? "is-level-file" : `is-level-${route.root}`;
+}
+
+function GenerationScrollPage({ tab, children }: {
+  tab: NonNullable<WorkbenchProps["panes"][number]["activeGeneration"]>;
+  children: ReactNode;
+}) {
+  const { scrollMemory } = useWorkbenchPane();
+  const ref = useRef<HTMLDivElement | null>(null);
+  useNavigationScroll(ref, scrollMemory, navigationScrollKey(tab));
+  return <div ref={ref} className="session-page-scroll is-flow"><div className="session-page-content is-flow">{children}</div></div>;
 }

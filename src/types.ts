@@ -1028,7 +1028,25 @@ export interface InspectorWorkspaceActions {
   setSplitRatio(splitId: string, ratio: number): void;
 }
 
+/** Owner adapters shared by all presentation realms; no native/wire payload. */
+export interface WorkbenchScrollMemory {
+  read(key: string): number;
+  write(key: string, value: number): void;
+  intentVersion?(): number;
+}
+
+export interface WorkbenchNavigation {
+  backLabel: string | null;
+  forwardLabel: string | null;
+  navigate(direction: "back" | "forward", source: "keyboard" | "pointer"): void;
+  currentIntent(): number;
+  focus: { readonly tabId: string; readonly intent: number } | null;
+}
+
 export interface WorkbenchProps {
+  /** Omitted only by standalone/static presentation consumers. */
+  navigation?: WorkbenchNavigation;
+  scrollMemory?: WorkbenchScrollMemory;
   auxiliaryWindow?: boolean;
   /** The Workspace owner's one generation controller; children follow it. */
   generatorController: GeneratorController;
