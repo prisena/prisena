@@ -93,9 +93,13 @@ describe("semantic mark registry", () => {
     for (const name of ["fieldRequired", "fieldOptional", "fieldRepeated"] as const) {
       expect(SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]].colorOwner).toBeNull();
     }
-    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(71);
+    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(72);
     expect(WORKBENCH_ICON_BINDINGS.arrowRight).toBe("workbench.arrow-right");
     expect(WORKBENCH_ICON_BINDINGS.arrowRight).not.toBe(WORKBENCH_ICON_BINDINGS.arrow);
+    // The Properties Tool has its own mark (ADR-0158) rather than the data
+    // file's, because the subject it states is not always a file.
+    expect(WORKBENCH_ICON_BINDINGS.properties).toBe("workbench.properties");
+    expect(SEMANTIC_MARK_BY_ID["workbench.properties"].renditions.standard).toMatchObject({ provider: "codicon", name: "info" });
   });
 
   test("every mark is reachable through a binding or the hand-drawn module", () => {

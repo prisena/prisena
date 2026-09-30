@@ -25,7 +25,7 @@ import {
   revealView,
 } from "./workbenchLayoutFixtures";
 
-const FILE_VIEWS: readonly WorkbenchViewId[] = ["workspaceExplorer", "activeTabOutline", "file", "preview"];
+const FILE_VIEWS: readonly WorkbenchViewId[] = ["workspaceExplorer", "activeTabOutline", "properties", "preview"];
 const BOTTOM_ALIGNMENTS = ["left", "center", "right", "justify"] as const;
 
 /** The Dock over one layout state, projected into the desktop viewport unless a test says otherwise. */
@@ -53,20 +53,20 @@ function renderDock(
 const control = (markup: string, name: string) => openingTag(markup, "aria-label", name);
 
 describe("Workbench Dock host", () => {
-  test("renders only the File Tab's File and Preview Tools with a coherent tablist", () => {
+  test("renders only the File Tab's Properties and Preview Tools with a coherent tablist", () => {
     const markup = renderDock(undefined, { views: FILE_VIEWS });
 
-    expect(markup).toContain('data-workbench-dock-tab-view="file"');
+    expect(markup).toContain('data-workbench-dock-tab-view="properties"');
     expect(markup).toContain('data-workbench-dock-tab-view="preview"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="physicalEntries"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
     expect(control(markup, "Maximize Panel")).not.toContain('disabled=""');
     expect(control(markup, "Maximize Panel")).toContain('aria-pressed="false"');
     expect(markup).toContain(
-      'id="workbench-dock-tab-bottomPanel-file" type="button" role="tab" aria-selected="true" aria-controls="workbench-dock-panel-bottomPanel-file" tabindex="0"',
+      'id="workbench-dock-tab-bottomPanel-properties" type="button" role="tab" aria-selected="true" aria-controls="workbench-dock-panel-bottomPanel-properties" tabindex="0"',
     );
     expect(markup).toContain(
-      'id="workbench-dock-panel-bottomPanel-file" role="tabpanel" aria-labelledby="workbench-dock-tab-bottomPanel-file"',
+      'id="workbench-dock-panel-bottomPanel-properties" role="tabpanel" aria-labelledby="workbench-dock-tab-bottomPanel-properties"',
     );
     expect(markup).toContain("preview-content");
     expect(markup).not.toContain("runResult-content");
@@ -104,7 +104,7 @@ describe("Workbench Dock host", () => {
     expect(previewGroup!.indexOf("Show metadata"))
       .toBeGreaterThan(previewGroup!.indexOf('data-workbench-dock-tab-view="preview"'));
     expect(panel.indexOf("Trailing action"))
-      .toBeGreaterThan(panel.indexOf('data-workbench-dock-tab-view="file"'));
+      .toBeGreaterThan(panel.indexOf('data-workbench-dock-tab-view="properties"'));
   });
 
   test("places a stacked View accessory in that Sidebar header, not the Panel", () => {
@@ -127,7 +127,7 @@ describe("Workbench Dock host", () => {
     const markup = renderDock(undefined, { views: ["workspaceExplorer", "activeTabOutline", "runResult"] });
 
     expect(markup).toContain('data-workbench-dock-tab-view="runResult"');
-    expect(markup).not.toContain('data-workbench-dock-tab-view="file"');
+    expect(markup).not.toContain('data-workbench-dock-tab-view="properties"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="preview"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="physicalEntries"');
     expect(markup).toContain(
@@ -151,13 +151,13 @@ describe("Workbench Dock host", () => {
     expect(projectedInsertionIndexToStateIndex(
       state,
       projectLayout(state, undefined, FILE_VIEWS),
-      "file",
+      "properties",
       "bottomPanel",
       1,
     )).toBe(1);
-    expect(applyLayout(state, { type: "view.reorder", view: "file", toIndex: 1 })).toMatchObject({
+    expect(applyLayout(state, { type: "view.reorder", view: "properties", toIndex: 1 })).toMatchObject({
       regions: {
-        bottomPanel: { views: ["preview", "file", "physicalEntries", "runResult"] },
+        bottomPanel: { views: ["preview", "properties", "physicalEntries", "runResult"] },
       },
     });
   });
@@ -166,10 +166,10 @@ describe("Workbench Dock host", () => {
     const panel = labelled(renderDock(), "Bottom Panel");
 
     expect(panel).toContain('role="tablist"');
-    expect(panel).toContain('aria-label="Move File"');
+    expect(panel).toContain('aria-label="Move Properties"');
     expect(panel).toContain('aria-label="Maximize Panel"');
     expect(panel).toContain('aria-label="Close Panel"');
-    expect(elementWith(panel, "id", "workbench-dock-panel-bottomPanel-file")).not.toContain("<header");
+    expect(elementWith(panel, "id", "workbench-dock-panel-bottomPanel-properties")).not.toContain("<header");
   });
 
   test("mounts a bottom Panel beside the center stack at the Shell grid seam", () => {

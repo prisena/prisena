@@ -93,7 +93,7 @@ import {
 import { StatusBar } from "./StatusBar";
 import { CommandCenter } from "./CommandCenter";
 import { SharedTabOutline } from "./SharedTabOutline";
-import { FileToolView } from "./FileToolView";
+import { PropertiesToolView } from "./PropertiesToolView";
 import { PreviewToolView } from "./PreviewToolView";
 import { PhysicalEntriesToolView } from "./PhysicalEntriesToolView";
 import { RunResultToolView } from "./RunResultToolView";
@@ -297,7 +297,7 @@ function InspectorWorkbenchLayout({
   const applyDockTransition = useCallback((transition: WorkbenchLayoutTransition) => {
     dispatchDockLayout(transition);
   }, []);
-  // A page's File details shows the File Tool through the Dock's own intent.
+  // A page's Properties read shows the Properties Tool through the Dock's own intent.
   const revealTool = useCallback((view: WorkbenchViewId) => {
     applyDockTransition({ type: "view.reveal", view });
   }, [applyDockTransition]);
@@ -576,7 +576,7 @@ function InspectorWorkbenchLayout({
             if (view === "activeTabOutline") {
               return <SharedTabOutline showHeader={false} expanded />;
             }
-            if (view === "file") return <FileToolView />;
+            if (view === "properties") return <PropertiesToolView />;
             if (view === "preview") return <PreviewToolView />;
             if (view === "physicalEntries") return <PhysicalEntriesToolView />;
             if (view === "runResult") return <RunResultToolView />;

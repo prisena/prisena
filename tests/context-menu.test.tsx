@@ -491,7 +491,7 @@ describe("Activity Bar context menu", () => {
 });
 
 describe("Bottom Panel context menu", () => {
-  const available = ["workspaceExplorer", "activeTabOutline", "file", "preview"] as const;
+  const available = ["workspaceExplorer", "activeTabOutline", "properties", "preview"] as const;
 
   function menu(state: WorkbenchLayoutState) {
     const projection = projectLayout(state, undefined, available);
@@ -510,14 +510,14 @@ describe("Bottom Panel context menu", () => {
   test("lists the Panel's views as toggles, then upstream's Panel title actions", () => {
     const { entries, transitions } = menu(createWorkbenchLayout());
     expect(labels(entries)).toEqual([
-      "file", "preview", "—", "Panel Position", "Align Panel", "Maximize Panel", "Close Panel",
+      "properties", "preview", "—", "Panel Position", "Align Panel", "Maximize Panel", "Close Panel",
     ]);
-    expect(action(entries, "panel.view.file").checked).toBe(true);
-    action(entries, "panel.view.file").run();
+    expect(action(entries, "panel.view.properties").checked).toBe(true);
+    action(entries, "panel.view.properties").run();
     action(entries, "panel.toggleMaximized").run();
     action(entries, "panel.close").run();
     expect(transitions).toEqual([
-      { type: "view.toggleCollapsed", view: "file" },
+      { type: "view.toggleCollapsed", view: "properties" },
       { type: "panel.toggleMaximized" },
       { type: "region.toggle", region: "bottomPanel" },
     ]);
@@ -528,8 +528,8 @@ describe("Bottom Panel context menu", () => {
     const { entries } = menu(state);
     expect(action(entries, "panel.view.preview").checked).toBe(false);
     expect(action(entries, "panel.view.preview").enabled).toBe(true);
-    expect(action(entries, "panel.view.file").checked).toBe(true);
-    expect(action(entries, "panel.view.file").enabled).toBe(false);
+    expect(action(entries, "panel.view.properties").checked).toBe(true);
+    expect(action(entries, "panel.view.properties").enabled).toBe(false);
   });
 
   test("checks the current position and alignment and moves through the layout module", () => {

@@ -51,12 +51,13 @@ export interface ActivePhysicalContext extends ActivePageIdentity {
 }
 
 /**
- * The file's own facts: the landing page's blocks the File Tool states
- * instead of the page (ADR-0156). They are the Session's, not the routed
- * page's, so the File Tool states them on every route of the Tab.
+ * What the Properties Tool states: the landing page's `file` blocks, the
+ * file's own facts, which it states instead of the page (ADR-0156,
+ * ADR-0158). They are the Session's, not the routed page's, so the Tool
+ * states them on every route of the Tab.
  */
-export interface ActiveFileContext {
-  readonly kind: "fileFacts";
+export interface ActivePropertiesContext {
+  readonly kind: "properties";
   readonly sessionId: string;
   readonly tabId: string;
   readonly landingPageId: string;
@@ -67,7 +68,7 @@ export type ActiveTabToolsProjection =
   | {
       readonly activeTabKind: "none";
       readonly availableViews: readonly WorkbenchViewId[];
-      readonly file: null;
+      readonly properties: null;
       readonly preview: null;
       readonly physicalEntries: null;
       readonly runResult: null;
@@ -75,7 +76,7 @@ export type ActiveTabToolsProjection =
   | {
       readonly activeTabKind: "file";
       readonly availableViews: readonly WorkbenchViewId[];
-      readonly file: ActiveFileContext;
+      readonly properties: ActivePropertiesContext;
       readonly preview: ActivePreviewContext | null;
       readonly physicalEntries: ActivePhysicalContext | null;
       readonly runResult: null;
@@ -83,7 +84,7 @@ export type ActiveTabToolsProjection =
   | {
       readonly activeTabKind: "run";
       readonly availableViews: readonly WorkbenchViewId[];
-      readonly file: null;
+      readonly properties: null;
       readonly preview: null;
       readonly physicalEntries: null;
       readonly runResult: ActiveRunContext | null;
@@ -96,7 +97,7 @@ const SHELL_VIEWS = [
 
 const FILE_VIEWS = [
   ...SHELL_VIEWS,
-  "file",
+  "properties",
 ] as const satisfies readonly WorkbenchViewId[];
 
 const RUN_VIEWS = [
@@ -133,10 +134,10 @@ function blocksFor(blocks: readonly DocumentBlock[], tool: "file" | "preview" | 
 }
 
 /** The landing page's `file` blocks, whatever page the Tab is routed to. */
-function projectFile(session: InspectionSessionBinding): ActiveFileContext {
+function projectProperties(session: InspectionSessionBinding): ActivePropertiesContext {
   const landing = session.document.overview.document.pages[0]!;
   return {
-    kind: "fileFacts",
+    kind: "properties",
     sessionId: session.tab.sessionId,
     tabId: session.tab.tabId,
     landingPageId: landing.id,
@@ -146,7 +147,7 @@ function projectFile(session: InspectionSessionBinding): ActiveFileContext {
 
 /**
  * Admits Tool Views from the active Tab without moving lifecycle state into
- * the Tool Dock. A File Tab offers the File Tool; the Preview Tool when
+ * the Tool Dock. A File Tab offers the Properties Tool; the Preview Tool when
  * its producer declares data Preview (ADR-0040 keeps it in place on pages
  * with nothing to preview); and the Physical entries Tool only while the
  * page it shows has blocks that Tool presents. A Run Tab offers only its
@@ -160,7 +161,7 @@ export function projectActiveTabTools(
     return {
       activeTabKind: "none",
       availableViews: SHELL_VIEWS,
-      file: null,
+      properties: null,
       preview: null,
       physicalEntries: null,
       runResult: null,
@@ -170,7 +171,7 @@ export function projectActiveTabTools(
     return {
       activeTabKind: "run",
       availableViews: RUN_VIEWS,
-      file: null,
+      properties: null,
       preview: null,
       physicalEntries: null,
       runResult: projectActiveRunContext(session),
@@ -198,7 +199,7 @@ export function projectActiveTabTools(
       ...(previewDeclared ? ["preview" as const] : []),
       ...(physicalEntries ? ["physicalEntries" as const] : []),
     ],
-    file: projectFile(session),
+    properties: projectProperties(session),
     preview,
     physicalEntries,
     runResult: null,

@@ -121,6 +121,16 @@ Decision records:
   complete account drawn from a larger population); a plain complete
   account draws none. The Structure overview draws neither its provenance
   chip nor its reader question. Partly supersedes ADR-0075 and ADR-0156.
+- [ADR-0158: State the routed subject's properties in a Properties tool, as one balanced list](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)
+  — accepted on 2026-09-30 after a throwaway prototype and landing in stages
+  tracked by [#544](https://github.com/prisena/prisena/issues/544). The File
+  tool becomes the Properties tool and states the routed page's subject:
+  `DocumentBlockTool` `file` becomes `properties`, which any page's facts,
+  badges and caveats may name, and a page with none shows the file's. Its
+  groups are one list on a fixed row grid, balanced across as many columns
+  as fit and drawn as listings in their level's colour. Partly supersedes
+  ADR-0156 (decision 2 and the File details read) and ADR-0108 (the Panel
+  form).
 
 ## Format Worker redirect decisions
 

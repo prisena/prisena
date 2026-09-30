@@ -314,7 +314,7 @@ admission and links to listed pages.
 | `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb; each a `label` and an optional `icon` naming its level, so a crumb whose page the Session has not opened still draws that level), optional `tags` (at most 4 scalar values drawn on the page's subject bar beside its title, such as a physical Page's marked kind), optional `kind` (what the page is about, the subject bar's eyebrow, such as `Row group`), optional `actions` (at most 4 `link` values, the reads the page offers from its subject bar, such as Preview data and Introspect), then `blocks` or a `load` operation that projects the whole page later |
 | `PageDescriptor` | A page the document does not list: `id`, `title`, optional `icon` and `kind`, `breadcrumbs` (as a page's) and its `load` operation (retained projection or live read) |
 | `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, optional `rank` — `lead`, the reading a reader reaches for first, or `trace`, one reached for only when something looks wrong — and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, `metrics`, or `flow`: at most 16 rows as the stages of one path, each label a caption over its value, arrows between them, each `detail` a line under the path); `table` (typed columns, each with an optional `tone` — `rowGroup`, `columnChunk`, `page`, `metadata`, `encoded` or `derived` — tinting it as a level's or as metadata, encoded or derived; rows, optional `offset`/`total`, `more`/`previous` operations for the next or previous window, and optional `groups`: compound cells that partition the columns, each a `label` over 1–4 `parts` — a column `id` with optional `before`/`after` words — the first part its first line and the column the group sorts by ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md))); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `bytes` (a stored-byte sample: `hex`, two lowercase digits per byte and at most 1,024 bytes; optional `total`, the stored bytes it is the first of; at most 16 `segments`, each a `label`, `offset`, `length` and `tone` — `structure`, `presence`, `values`, `dictionary` or `opaque` — in order, apart and inside the sample; optional `note`); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings` (with an optional `scope`, the read that produced them, which makes them the page's boundary account); `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload). Every block may name the `icon` of its card, its `tone` when not its icon's level's (`file`, `data`, `schema`, `rowGroup`, `columnChunk`, `page`) and its `provenance` when not its kind's default (`decoderNative`, `observedRead`, `sourceArtifact`) |
-| Block `tool` | Where it appears instead of its page ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md)): `file` (the File Tool, which states the target's own facts; only the landing page's `keyValues`, `badges` and `warnings` blocks may name it), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (the page; default for every other block). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
+| Block `tool` | Where it appears instead of its page ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)): `file` (the Properties Tool, which states the target's own facts; only the landing page's `keyValues`, `badges` and `warnings` blocks may name it), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (the page; default for every other block). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
 | `Value`, tagged `kind` | `text` (optional `mark`), `number` and `bytes` (each with an optional `of`, the whole it is a part of, which the Workbench draws as a share), `duration`, `timestamp`, `boolean`, `path`, `revision`; `coverage` (a share from 0 to 1, a bar and its percentage); `status` (a `label` and `tone`: `positive` or `warning` draw a tag, `neutral` the plain words); `code` (a literal of the source, verbatim in the monospace face, with an optional `note` saying where it comes from); `hex` (stored bytes, at most 1,024, with an optional byte `tone`); `type` (a data type label, its `family` and its `layer`, `physical` or `logical`, which the tag's shape tells apart); `link` (label, a target: `page` by id, `deferredPage` by descriptor, `rows` by operation, and an optional `icon` or `mark`, never both); `compressionRatio` (uncompressed over stored bytes, finite and not negative, read as a factor, `3.21×`, beside its observational band: below one, low, moderate, elevated, high); `sortOrder` (1–16 `keys`, most significant first, each a `column` label, a `direction` — `ascending` or `descending` — and an optional `nulls` — `first` or `last` — drawn as the column beside its direction and null-placement marks, the SQL notation its accessible name); `list` (1–16 scalar `items`, each drawn as itself — a text beside its own mark — and never a list, link, sort order or absent value; an optional `joint`: `flow`, each item becoming the next with an arrow between them, or `dot`, one summary); `absent` with the reason it is not stated |
 | `OperationRef` | `functionId`, one of the plugin's own `<formatId>.<name>` Functions, and a private `request` object |
 | Drawn slots | An `icon` is a Workbench icon name (`ICON_NAME_PATTERN`, camelCase) that `design/icon-system/bindings/workbench.json` binds, such as `rowGroup`; a `mark` is a Semantic Mark ID (`MARK_ID_PATTERN`) of the registry, such as `storage.data-type.number`, `storage.value-encoding.dictionary`, `storage.compression-codec.lz77`, `structure.data-page-v1` or `workbench.field-optional`, which the adapter classified the value into ([Semantic Mark System](SEMANTIC_MARK_SYSTEM.md)). Both are presentation: the decoder checks only their pattern and length, and a name or id this build does not bind draws the kind's default |
@@ -442,7 +442,7 @@ Runs, Documents and Arrow tables, never a format's pages:
   - An account's coverage is a chip only where it falls short of the whole —
     a window, a sample, a reason, a wait, or a complete account drawn from a
     larger population; a plain complete account draws none, on a page or in
-    the File Tool
+    the Properties Tool
     ([ADR-0157](decisions/0157-state-coverage-only-where-it-falls-short.md)).
   - A picture, listing, byte sample or pointer takes the width under a slim
     head.
@@ -494,13 +494,15 @@ Runs, Documents and Arrow tables, never a format's pages:
   page's own data reads the bar
   offers the Workbench's reads, which no document states: **Query**, where
   the build includes Query and the producer's Query Function is requestable
-  now (it opens the Tab's Query page), and **File details**, which shows the
-  File Tool wherever the reader docked it through the Tool Dock's
-  `view.reveal`. The pages the page opens (a physical Page's Introspect)
-  come last, so a physical Page reads Preview data, Query, File details,
-  Introspect. The landing page's bar names the file
-  itself, under the page's `kind` (`Parquet file`), with its remote-access
-  tags; its path and Revision are the File Tool's. A read the producer
+  now (it opens the Tab's Query page), and **Properties**, which shows the
+  Properties Tool wherever the reader docked it through the Tool Dock's
+  `view.reveal`
+  ([ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)).
+  The pages the page opens (a physical Page's Introspect) come last, so a
+  physical Page reads Preview data, Query, Properties, Introspect. The
+  landing page's bar names the file itself, under the page's `kind`
+  (`Parquet file`), with its remote-access tags; its path and Revision are
+  the Properties Tool's. A read the producer
   cannot serve now is drawn disabled with the reason rather than offered, as
   one that waits for the running Query is. On the landing page a `preview`
   rows block whose read the bar already offers leaves no pointer: the bar is
@@ -565,7 +567,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   the page's trail.
   `physical` blocks are drawn only by the Physical entries Tool, offered while
   the page has any. The landing page's `file` blocks are drawn only by the
-  File Tool, on every route of the Tab: an identity line (the target kind's
+  Properties Tool (formerly the File Tool), on every route of the Tab: an
+  identity line (the target kind's
   label, the file's name, its path, the bound Revision as the way into the
   Revision page, remote-access tags and the Session's state), then one
   ledger group per block in ADR-0108's Panel form, side by side in the bottom

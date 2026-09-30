@@ -344,8 +344,9 @@ class DocumentRules {
     if ("title" in block && block.title !== undefined) bytes(block.title, DOCUMENT_BOUNDS.labelBytes, "block title");
     this.glyph(block.icon, undefined, "block");
     const tool = documentBlockTool(block);
-    // A rows block is read into the Preview Tool or on its page; the File
-    // Tool states facts, badges and caveats; nothing else names either.
+    // A rows block is read into the Preview Tool or on its page; the
+    // Properties Tool states facts, badges and caveats; nothing else names
+    // either.
     const admitted = block.type === "rows"
       ? tool === "preview" || tool === "none"
       : tool === "file"
@@ -493,13 +494,13 @@ export function documentBlockTool(block: DocumentBlock): DocumentBlockTool {
 }
 
 /**
- * A page other than the landing page names no `file` block: the File Tool
- * states the target's own facts, and only the landing page states those
- * (ADR-0156).
+ * A page other than the landing page names no `file` block: the Properties
+ * Tool states the target's own facts, and only the landing page states those
+ * (ADR-0156, ADR-0158).
  */
 function offTheLandingPage(page: DocumentPage): void {
   if (page.blocks.some((block) => documentBlockTool(block) === "file")) {
-    fail(`page ${page.id} is not the landing page but names the File Tool`);
+    fail(`page ${page.id} is not the landing page but names the Properties Tool`);
   }
 }
 

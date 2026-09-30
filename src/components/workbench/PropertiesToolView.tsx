@@ -29,7 +29,8 @@ import { boundIcon } from "../document/documentIcons";
 import type { Formatters } from "../../format";
 
 /**
- * The File Tool View (ADR-0156): the open file's own facts, read-only.
+ * The Properties Tool View (ADR-0158, formerly the File Tool of ADR-0156):
+ * the open file's own facts, read-only.
  *
  * The landing page's `file` blocks are stated here and nowhere else — for a
  * Parquet file its Source, Format, Storage, Encoding and indexes, Open account
@@ -46,7 +47,7 @@ import type { Formatters } from "../../format";
  * width: side by side in the bottom Panel, one column in a side bar, where
  * the Tool reads like an Inspector.
  */
-export function FileToolView() {
+export function PropertiesToolView() {
   const { t, formats } = useI18n();
   const formatCapabilities = useFormatCapabilities();
   const workspaceActions = useWorkbenchActions();
@@ -57,12 +58,12 @@ export function FileToolView() {
   if (!session || tools?.activeTabKind !== "file") {
     return (
       <div
-        className="file-tool-view is-empty"
+        className="properties-tool-view is-empty"
         role="status"
-        aria-label={t("fileTool.ariaLabel")}
+        aria-label={t("propertiesTool.ariaLabel")}
       >
-        <strong>{t("fileTool.emptyTitle")}</strong>
-        <p>{t("fileTool.emptyMessage")}</p>
+        <strong>{t("propertiesTool.emptyTitle")}</strong>
+        <p>{t("propertiesTool.emptyMessage")}</p>
       </div>
     );
   }
@@ -83,22 +84,22 @@ export function FileToolView() {
     : () => workspaceActions.navigate(session.tab.tabId, revision);
 
   return (
-    <div className="file-tool-view" role="region" aria-label={t("fileTool.ariaLabel")}>
-      <header className={cx("file-tool__identity", `is-${tone}`)}>
-        <span className="file-tool__emblem" aria-hidden="true">
+    <div className="properties-tool-view" role="region" aria-label={t("propertiesTool.ariaLabel")}>
+      <header className={cx("properties-tool__identity", `is-${tone}`)}>
+        <span className="properties-tool__emblem" aria-hidden="true">
           <WorkbenchIcon name={icon} />
         </span>
         <span className="eyebrow">{fileKindLabel(session.tab.targetKind, t)}</span>
-        <strong className="file-tool__name">{overview.sourceName}</strong>
-        <span className="file-tool__path" title={overview.sourcePath}>{overview.sourcePath}</span>
+        <strong className="properties-tool__name">{overview.sourceName}</strong>
+        <span className="properties-tool__path" title={overview.sourcePath}>{overview.sourcePath}</span>
         {openRevision ? (
-          <DrillLink className="file-tool__revision" aria-label={t("source.openRevision")} onClick={openRevision}>
+          <DrillLink className="properties-tool__revision" aria-label={t("source.openRevision")} onClick={openRevision}>
             {overview.sourceRevision}
           </DrillLink>
         ) : (
-          <span className="file-tool__revision">{overview.sourceRevision}</span>
+          <span className="properties-tool__revision">{overview.sourceRevision}</span>
         )}
-        <span className="file-tool__status">
+        <span className="properties-tool__status">
           {remoteAccess && (
             <Tag tone={remoteAccess.httpWarning ? "warning" : "accent"}>
               {remoteAccess.httpWarning ? t("source.httpCleartext") : t("source.remoteGuarded")}
@@ -118,19 +119,19 @@ export function FileToolView() {
         </div>
       )}
 
-      {tools.file.blocks.length === 0
-        ? <p className="file-tool__note">{t("fileTool.noFacts")}</p>
+      {tools.properties.blocks.length === 0
+        ? <p className="properties-tool__note">{t("propertiesTool.noFacts")}</p>
         : (
-          <div className="file-tool__groups">
-            {tools.file.blocks.map(({ index, block }) => {
+          <div className="properties-tool__groups">
+            {tools.properties.blocks.map(({ index, block }) => {
               const visual = documentBlockVisual(block, icon);
-              const rows = fileBlockRows(block, t, formats);
+              const rows = propertiesBlockRows(block, t, formats);
               return (
-                <FileGroup
-                  key={`${tools.file.landingPageId}/${index}`}
+                <PropertiesGroup
+                  key={`${tools.properties.landingPageId}/${index}`}
                   icon={visual.icon}
                   tone={visual.tone}
-                  title={fileBlockTitle(block, t)}
+                  title={propertiesBlockTitle(block, t)}
                   coverage={{ kind: "complete", retained: rows.length }}
                   provenance={blockProvenance(block, "decoderNative")}
                   rows={rows}
@@ -150,7 +151,7 @@ export function FileToolView() {
  * coverage, origin — and the body is the same `AccountFacts` table a `facts`
  * card holds.
  */
-function FileGroup({
+function PropertiesGroup({
   icon,
   tone,
   title,
@@ -166,12 +167,12 @@ function FileGroup({
   rows: readonly EvidenceRow[];
 }): ReactNode {
   return (
-    <section className={cx("file-tool__group", `is-${tone}`)} aria-label={title}>
-      <div className="file-tool__head">
-        <span className="file-tool__icon" aria-hidden="true">
+    <section className={cx("properties-tool__group", `is-${tone}`)} aria-label={title}>
+      <div className="properties-tool__head">
+        <span className="properties-tool__icon" aria-hidden="true">
           <WorkbenchIcon name={icon} />
         </span>
-        <span className="file-tool__title">{title}</span>
+        <span className="properties-tool__title">{title}</span>
         <CoverageChip coverage={coverage} />
         <ProvenanceChip provenance={provenance} />
       </div>
@@ -183,7 +184,7 @@ function FileGroup({
 /** What a target is called: its plugin manifest's `open.label`, else its bare kind. */
 function fileKindLabel(targetKind: TargetKind, t: (key: MessageKey) => string): string {
   const label = targetKindLabelKey(targetKind);
-  return label === null ? t("fileTool.kind") : t(label);
+  return label === null ? t("propertiesTool.kind") : t(label);
 }
 
 /**
@@ -203,23 +204,23 @@ function sessionStateLabel(
   busy: Parameters<typeof inspectorBusyMessageKey>[0] | null,
   t: ReturnType<typeof useI18n>["t"],
 ): string {
-  return busy === null ? t("fileTool.ready") : t(inspectorBusyMessageKey(busy));
+  return busy === null ? t("propertiesTool.ready") : t(inspectorBusyMessageKey(busy));
 }
 
 /** A block's group title: caveats name the read they belong to. */
-function fileBlockTitle(block: DocumentBlock, t: ReturnType<typeof useI18n>["t"]): string {
+function propertiesBlockTitle(block: DocumentBlock, t: ReturnType<typeof useI18n>["t"]): string {
   if (block.type === "warnings" && block.scope !== undefined) {
-    return t("fileTool.caveatsOf", { scope: block.scope });
+    return t("propertiesTool.caveatsOf", { scope: block.scope });
   }
   return documentBlockTitle(block, t);
 }
 
 /**
  * One `file` block as ledger rows: facts as themselves, labels as chips,
- * caveats one per row. The decoder admits only these three kinds to the File
- * Tool, so there is no other.
+ * caveats one per row. The decoder admits only these three kinds to the
+ * Properties Tool, so there is no other.
  */
-function fileBlockRows(
+function propertiesBlockRows(
   block: DocumentBlock,
   t: ReturnType<typeof useI18n>["t"],
   formats: Formatters,
@@ -239,7 +240,7 @@ function fileBlockRows(
       return [{ term: t("document.blockBadges"), value: { kind: "chips", values: block.items.map((item) => item.label) } }];
     case "warnings":
       return block.items.map((warning, index) => ({
-        term: t("fileTool.caveatOrdinal", { ordinal: formats.number(index + 1) }),
+        term: t("propertiesTool.caveatOrdinal", { ordinal: formats.number(index + 1) }),
         value: { kind: "text", value: warning },
       }));
     default:

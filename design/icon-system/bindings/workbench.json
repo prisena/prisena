@@ -54,6 +54,7 @@
     "plan": "workbench.plan",
     "preview": "workbench.preview",
     "primarySidebar": "workbench.primary-sidebar",
+    "properties": "workbench.properties",
     "query": "workbench.query",
     "range": "workbench.range",
     "refresh": "workbench.refresh",

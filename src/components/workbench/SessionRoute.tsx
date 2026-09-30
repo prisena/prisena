@@ -118,13 +118,13 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
   const pendingQuery = session.tab.kind === "file" ? session.tab.queryProgress : undefined;
   // The Workbench's reads beside a document page's own (ADR-0156): Query
   // where this Tab can query its file now — as the navigation offers it —
-  // and File details, which asks the Dock to show the File Tool.
+  // and Properties, which asks the Dock to show the Properties Tool.
   const revealTool = useWorkbenchToolReveal();
   const queryOffered = BUILD_QUERY && !lost && session.tab.kind === "file"
     && formatActionIsRequestable(formatCapabilities.projectQuery(session.tab.targetKind));
   const workbenchReads = useMemo((): DocumentWorkbenchReads => ({
     openQuery: queryOffered ? () => onNavigate({ root: "query" }) : null,
-    showFileDetails: revealTool !== null && session.tab.kind === "file" ? () => revealTool("file") : null,
+    showProperties: revealTool !== null && session.tab.kind === "file" ? () => revealTool("properties") : null,
   }), [onNavigate, queryOffered, revealTool, session.tab.kind]);
   return (
     <>
