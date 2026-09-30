@@ -76,6 +76,7 @@ export function AccountGridPage({
                 // stays empty rather than printing an invented whole.
                 detail: claim.of ?? "",
                 detailContent: claim.ofContent,
+                badge: claim.badge,
                 action: claim.action,
               }))}
             />

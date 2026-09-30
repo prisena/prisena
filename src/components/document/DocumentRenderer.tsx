@@ -48,7 +48,7 @@ import {
   DocumentLinkWaitScope,
   DocumentPageAction,
   DocumentValueView,
-  documentDetailContent,
+  documentDetailDrawing,
   documentDetailText,
   documentEvidenceValue,
   documentLinkDestination,
@@ -418,7 +418,7 @@ export function documentMetricClaims(
     const visual = metricVisual(row.icon, fallback);
     const value = row.value;
     const detail = documentDetailText(row, formats);
-    const content = documentDetailContent(row, formats);
+    const { caption, badge } = documentDetailDrawing(row, formats);
     return {
       id: `${key}/${position}`,
       icon: visual.icon,
@@ -426,7 +426,8 @@ export function documentMetricClaims(
       label: row.label,
       value: documentValueText(value, t, formats),
       ...(detail === undefined ? {} : { of: detail }),
-      ...(content === undefined ? {} : { ofContent: content }),
+      ...(caption === undefined ? {} : { ofContent: caption }),
+      ...(badge === undefined ? {} : { badge }),
       ...(value.kind === "link" && openLink && (linkWait?.(value.target) ?? null) === null
         ? {
             action: {
@@ -701,6 +702,7 @@ export function DocumentBlockBody({
                 value: claim.value,
                 detail: claim.of ?? "",
                 detailContent: claim.ofContent,
+                badge: claim.badge,
                 action: claim.action,
               }))}
             />

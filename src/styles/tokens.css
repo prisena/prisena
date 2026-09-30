@@ -65,6 +65,10 @@
    * than a full-bleed strip. The lane and the item gap are theme-independent
    * geometry, so they are declared once here beside the other part metrics. */
   --titlebar-height: 35px;
+  /* One box for every title-bar control — the history arrows, the Command
+   * Center and the layout and appearance actions — so they share a centre
+   * line and a height. */
+  --titlebar-control-size: 28px;
   --statusbar-height: 22px;
   --activitybar-width: 36px;
   --activitybar-item-size: 36px;
@@ -139,6 +143,9 @@
   --border-window: #2a2b2c;
   --border-subtle: #2a2b2c;
   --border-strong: #333536;
+  /* The rule that opens a section of a page: the stronger hairline, so
+   * sections read apart where the subtle one vanishes against the page. */
+  --border-section: var(--border-strong);
   --border-row: rgba(64, 64, 64, .6);
   --border-cell: rgba(70, 70, 70, .55);
   --border-definition: rgba(76, 76, 76, .55);
@@ -412,6 +419,7 @@
   --border-window: #f0f1f2;
   --border-subtle: #e4e5e6;
   --border-strong: #d8d8d8;
+  --border-section: var(--border-strong);
   --border-row: rgba(160, 160, 160, .32);
   --border-cell: rgba(160, 160, 160, .38);
   --border-definition: rgba(160, 160, 160, .4);

@@ -316,9 +316,23 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(grid).toMatch(/> \.account-card__footer \{[^}]*grid-area: foot/);
     expect(grid).toMatch(/@container account-grid \([^)]*\) \{[\s\S]*?grid-template-areas: "head foot" "body body"/);
     // One rule between sections, bands inside them: a section opens on the
-    // subtle rule, and a run of lines alternates a faint band.
-    expect(grid).toMatch(/\.account-page__grid > \.account-card:not\(:is\(\.is-body-facts, \.is-body-fields\)\),[^{]*\{[^}]*border-top: 1px solid var\(--border-subtle\)/);
+    // section hairline, and a run of lines alternates a faint band. The
+    // subtle hairline vanished against the page, so sections read as one.
+    expect(grid).toMatch(/\.account-page__grid > \.account-card:not\(:is\(\.is-body-facts, \.is-body-fields\)\),[^{]*\{[^}]*border-top: 1px solid var\(--border-section\)/);
+    expect(grid).toMatch(/\.account-boundary \{[^}]*border-top: 1px solid var\(--border-section\)/);
+    expect(grid).not.toMatch(/border-top: 1px solid var\(--border-subtle\)/);
     expect(grid).toMatch(/:nth-child\(odd of \.account-card:is\(\.is-body-facts, \.is-body-fields\)\)/);
+    // A custom block's account is a section wherever its renderer wraps it:
+    // named as a direct child, the Parquet Quick Look (inside its own
+    // `.quick-look-block`) missed the rule and kept a card's underlined head,
+    // the one section whose line sat under its heading instead of above it.
+    const customAccount = String.raw`\.account-page__grid > \.document-custom \.account-card:not\(\.account-card \.account-card\)`;
+    expect(grid).toMatch(new RegExp(`${customAccount},[^{]*\\{[^}]*border-top: 1px solid var\\(--border-section\\)`));
+    expect(grid).toMatch(new RegExp(`${customAccount}\\):not\\(:is\\(\\.is-body-facts, \\.is-body-fields\\)\\)\\s*> \\.account-card__header \\{\\s*border-bottom: 0;`));
+    expect(grid).not.toContain(".document-custom > .account-card");
+    // Every section ends in the same room before the next rule.
+    expect(grid).toMatch(new RegExp(`${customAccount} \\{[^}]*padding-block: var\\(--space-1\\) var\\(--space-4\\)`));
+    expect(grid).toMatch(/:last-child\s*\) \{[^}]*margin-bottom: var\(--space-4\)/);
 
     // `clip`, never `hidden`. Both keep a flush surface inside the card's
     // edge, but `hidden` makes the card a scroll container, and a Collection's
@@ -336,10 +350,55 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).not.toMatch(/\.kpi-strip \{[^}]*(?:background|border):/);
     expect(styles).toMatch(/\.kpi strong \{[^}]*font-size: var\(--font-size-figure\)/);
     expect(styles).not.toContain("overview-metric__chevron");
+    // A row of figures is one height at any width: every figure is three
+    // one-line rows, stretched to its row, and a caption never wraps into a
+    // fourth line. A ratio's band closes the value's line, or the caption's
+    // where the figure is too narrow for it beside the number.
+    expect(styles).toMatch(/\.kpi-strip \{[^}]*align-items: stretch/);
+    expect(styles).toMatch(/\.kpi small \{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/);
+    expect(styles).toMatch(/\.kpi\.has-badge \{[^}]*container: kpi \/ inline-size;[^}]*"detail detail badge"/);
+    expect(styles).toMatch(/@container kpi \([^)]*\) \{\s*\.kpi\.has-badge \.kpi__reading \{ display: contents; \}/);
     // A page's reads fill two rows down, then the next column.
     expect(styles).toMatch(/\.document-page-actions \{[^}]*grid-auto-flow: column;[^}]*grid-template-rows: repeat\(2, auto\)/);
     // Each read is a link behind its tone's edge, as a row read in a card is.
     expect(styles).toMatch(/\.document-page-action,\s*\.document-action\.is-read \{[^}]*border: 0;[^}]*border-inline-start: 2px solid var\(--page-action-tone\)/);
+  });
+
+  test("keeps every title-bar control on one box and one centre line", () => {
+    // The history arrows were 28px boxes beside a 22px Command Center that sat
+    // at the top of its row, so the two read as misaligned. One token sizes
+    // every title-bar control, and the centre row centres them.
+    expect(styles).toMatch(/\.app-chrome__center \{[^}]*align-items: center/);
+    expect(styles).toMatch(/\.command-center \{[^}]*height: var\(--titlebar-control-size\)/);
+    expect(styles).toMatch(/\.workbench-navigation-controls > button \{[^}]*width: var\(--titlebar-control-size\); height: var\(--titlebar-control-size\)/);
+    expect(styles).toMatch(/\.customize-layout-menu > button \{[^}]*width: var\(--titlebar-control-size\); height: var\(--titlebar-control-size\)/);
+  });
+
+  test("draws choices and lone actions as the editor Tabs are", () => {
+    // Words alone on the page did not read as controls until hovered, and the
+    // Plan's switches each spent accent their own way. One control language
+    // now: a choice's options sit on the Tabs' raised strip and the chosen one
+    // is the page's surface inside the selected Tab's hairline; a group of
+    // actions takes the strip with nothing chosen; a lone action is that
+    // surface and hairline by itself. None of it spends accent at rest.
+    expect(styles).toMatch(/\.segmented-control \{[^}]*background: var\(--surface-raised\)/);
+    expect(styles).toMatch(/\.segmented-control > button:is\(\.is-active, \[aria-pressed="true"\], \[aria-selected="true"\]\) \{[^}]*background: var\(--surface-workbench\);[^}]*border-color: var\(--border-strong\)/);
+    expect(styles).toMatch(/\.control-button \{[^}]*background: var\(--surface-workbench\);[^}]*border: 1px solid var\(--border-strong\)/);
+    const controls = /\.segmented-control|\.control-button|\.quick-look-(?:segmented|expand-columns)|\.document-tree-table__controls|\.plan-(?:phase-tabs|view-tabs|profile-sort|map-control-group|phase-pair__view-control|phase-pair__close|phase-pair__toolbar|pane__phase-pair-button)/;
+    expect(accentRules(controls, /var\(--accent[a-z-]*\)/)).toEqual([]);
+    // Every choice and action group, and every lone action, wears the shared
+    // classes rather than a look of its own.
+    const markup = (name: string) => sourceFiles.find((file) => file.path.endsWith(`/${name}`))?.text ?? "";
+    expect(markup("QuickLookCard.tsx")).toContain('"quick-look-segmented__options segmented-control"');
+    expect(markup("QuickLookCard.tsx")).toContain('"quick-look-expand-columns control-button"');
+    expect(markup("DocumentTreeTable.tsx")).toContain('"document-tree-table__controls segmented-control"');
+    expect(markup("PlanPane.tsx")).toContain('"plan-phase-tabs segmented-control"');
+    expect(markup("PlanPane.tsx")).toContain('"plan-view-tabs segmented-control"');
+    expect(markup("PlanPane.tsx")).toContain('"plan-pane__phase-pair-button control-button"');
+    expect(markup("MetricProfileView.tsx")).toContain('"plan-profile-sort segmented-control"');
+    expect(markup("PlanMapControls.tsx").match(/plan-map-control-group[^"]* segmented-control"/g)).toHaveLength(2);
+    expect(markup("PlanComparePane.tsx")).toContain('"plan-phase-pair__view-control segmented-control"');
+    expect(markup("PlanComparePane.tsx").match(/className="(?:plan-phase-pair__close )?control-button"/g)).toHaveLength(4);
   });
 
   test("enforces the card honesty laws in the shell rather than per format", () => {

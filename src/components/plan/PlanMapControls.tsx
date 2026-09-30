@@ -101,7 +101,7 @@ export function PlanMapControls({
         ><WorkbenchIcon name="arrowDown" /></button>
       </div>
 
-      <div className="plan-map-control-group" role="group" aria-label={t("plan.mapBranchVisibility")}>
+      <div className="plan-map-control-group segmented-control" role="group" aria-label={t("plan.mapBranchVisibility")}>
         <button
           type="button"
           disabled={!foldable || !hasBranches}
@@ -118,7 +118,7 @@ export function PlanMapControls({
         ><ExpandGlyph /><span>{t("plan.mapExpandAllShort")}</span></button>
       </div>
 
-      <div className="plan-map-control-group plan-map-scale" role="group" aria-label={t("plan.mapScaleGroup")}>
+      <div className="plan-map-control-group plan-map-scale segmented-control" role="group" aria-label={t("plan.mapScaleGroup")}>
         <button
           type="button"
           disabled={scale <= PLAN_MAP_MINIMUM_SCALE}

@@ -227,7 +227,7 @@ function PopulatedPlanPane({
           <button
             ref={compareButtonRef}
             type="button"
-            className="plan-pane__phase-pair-button"
+            className="plan-pane__phase-pair-button control-button"
             disabled={artifacts.length < 2}
             title={artifacts.length < 2 ? t("plan.compareUnavailable") : undefined}
             onClick={() => setMode("phasePair")}
@@ -250,7 +250,7 @@ function PopulatedPlanPane({
       >
       <div className="plan-pane__toolbar">
         <div
-          className="plan-phase-tabs"
+          className="plan-phase-tabs segmented-control"
           role="tablist"
           aria-label={t("plan.phaseSelectorAria")}
         >
@@ -280,7 +280,7 @@ function PopulatedPlanPane({
         </div>
         <div className="plan-pane__view-controls">
           <div
-            className="plan-view-tabs"
+            className="plan-view-tabs segmented-control"
             role="toolbar"
             aria-label={t("plan.viewSelectorAria")}
           >

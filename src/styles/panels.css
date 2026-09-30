@@ -41,6 +41,32 @@
 .tag--positive { color: var(--status-success-fg); background: var(--status-success-soft); border-color: var(--status-success-border); }
 .tag--accent { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
 .tag--warning { color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); }
+/*
+ * Controls drawn as the editor Tabs are (`.workbench-tab` in panes.css).
+ *
+ * A choice among a few options sits on the raised strip the Tabs sit on, and
+ * the chosen option is the page's own surface inside the selected Tab's
+ * hairline, so what can be chosen and what is chosen both read at rest. A
+ * group of actions takes the same strip with nothing chosen. A lone action is
+ * that surface and hairline by itself. Neutral throughout: accent stays on
+ * focus. A caller's own rule sizes and places its control; these own how it
+ * looks, so one control never drifts from the next.
+ */
+.segmented-control { display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: var(--surface-raised); border: 0; border-radius: var(--radius-inner); }
+.segmented-control > button { min-height: 22px; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); padding: 0 9px; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); font-size: var(--font-size-xs); white-space: nowrap; }
+.segmented-control > button:hover:not(:disabled, .is-active, [aria-pressed="true"], [aria-selected="true"]) { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.segmented-control > button:is(.is-active, [aria-pressed="true"], [aria-selected="true"]) { color: var(--text-heading); background: var(--surface-workbench); border-color: var(--border-strong); }
+.segmented-control > button:disabled { color: var(--text-faint); cursor: default; }
+.segmented-control > button:focus-visible,
+.control-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.control-button { min-height: 26px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; color: var(--text-secondary); background: var(--surface-workbench); border: 1px solid var(--border-strong); border-radius: var(--radius-inner); font-size: var(--font-size-xs); white-space: nowrap; }
+.control-button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.control-button:disabled { color: var(--text-faint); border-color: var(--border-subtle); cursor: default; }
+.control-button > svg,
+.control-button > .workbench-icon { width: 13px; height: 13px; flex: 0 0 auto; font-size: 13px; }
+@media (forced-colors: active) {
+  .segmented-control > button:is(.is-active, [aria-pressed="true"], [aria-selected="true"]) { outline: 1px solid Highlight; }
+}
 .overview-panel { display: grid; gap: 18px; }
 /*
  * A metric strip is a row of figures (ADR-0156): each reading is its label
@@ -49,9 +75,13 @@
  * figures share the width in columns of at least 140px, so four sit on one
  * line in a Pane beside both side bars and two by two in a narrow one; with
  * no fill or frame there is no empty cell for a short last row to leave.
+ *
+ * Every figure is three one-line rows — label, value, caption — so the
+ * figures of a row are one height at any width and their edges end together;
+ * the stretch keeps that true for a figure that states no caption.
  */
-.kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); align-items: start; gap: 14px 24px; }
-.kpi { --kpi-tone: var(--text-muted); position: relative; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon label" "value value" "detail detail"; align-items: center; gap: 2px 6px; padding-inline-start: 10px; border-inline-start: 2px solid var(--kpi-tone); }
+.kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); align-items: stretch; gap: 14px 12px; }
+.kpi { --kpi-tone: var(--text-muted); position: relative; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon label" "value value" "detail detail"; align-content: start; align-items: center; gap: 2px 6px; padding-inline-start: 10px; border-inline-start: 2px solid var(--kpi-tone); }
 
 /* A figure that is also its own way in. The control is an overlay rather than
  * the figure itself, so the figure stays a plain grid child with the strip's
@@ -59,8 +89,8 @@
  * every link on the page is: no box, no chevron. */
 .overview-metric__open { position: absolute; inset: 0; padding: 0; background: transparent; border: 0; border-radius: var(--radius-control); cursor: pointer; }
 .overview-metric__open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
-.kpi.is-actionable > strong { text-decoration-line: underline; text-decoration-color: color-mix(in srgb, var(--kpi-tone) 50%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
-.kpi.is-actionable:hover > strong { color: color-mix(in srgb, var(--kpi-tone) 80%, var(--text-primary)); text-decoration-color: var(--kpi-tone); }
+.kpi.is-actionable strong { text-decoration-line: underline; text-decoration-color: color-mix(in srgb, var(--kpi-tone) 50%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
+.kpi.is-actionable:hover strong { color: color-mix(in srgb, var(--kpi-tone) 80%, var(--text-primary)); text-decoration-color: var(--kpi-tone); }
 .kpi.is-data { --kpi-tone: var(--semantic-data); }
 .kpi.is-row-group { --kpi-tone: var(--level-row-group); }
 .kpi.is-schema { --kpi-tone: var(--level-schema); }
@@ -73,15 +103,35 @@
 .kpi__icon { grid-area: icon; display: inline-flex; color: var(--kpi-tone); }
 .kpi__icon > .workbench-icon { width: 13px; height: 13px; display: block; font-size: 13px; line-height: 13px; }
 .kpi__label { grid-area: label; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--font-size-2xs); font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
+/* The value's line: the number, then the badge that qualifies it. A badge
+ * that cannot fit beside a long number wraps under it rather than cut it. */
+.kpi__reading { grid-area: value; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; }
 /* The number keeps its room under the underline an actionable figure draws:
  * the padding holds the line inside the box that clips a long reading, and
  * the margin gives the space back. */
 .kpi strong { grid-area: value; justify-self: start; min-width: 0; max-width: 100%; margin-top: 3px; margin-bottom: -4px; padding-bottom: 4px; overflow: hidden; color: var(--text-primary); font-size: var(--font-size-figure); font-weight: 640; font-variant-numeric: tabular-nums; letter-spacing: -.01em; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.kpi__badge { grid-area: badge; display: inline-flex; flex: 0 0 auto; }
 /* A caption in the reading's own face: the detail is words about the number,
- * not a literal of the source, so it is not set as code. It wraps rather than
- * hide a ratio behind an ellipsis. */
-.kpi small { grid-area: detail; min-width: 0; color: var(--text-muted); font-size: var(--font-size-2xs); font-variant-numeric: tabular-nums; line-height: 1.35; }
+ * not a literal of the source, so it is not set as code. It keeps one line —
+ * a line tall enough for a ratio's band — and its words give way to an
+ * ellipsis before a band does; the whole caption is the tooltip and the
+ * accessible name. */
+.kpi small { grid-area: detail; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-2xs); font-variant-numeric: tabular-nums; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .overview-metric__compression-detail > .compression-ratio-indicator { display: inline-flex; margin-inline-start: 4px; vertical-align: -1px; }
+/* A band in a figure sits in an 18px line, beside the number or at the end
+ * of the caption. It is tinted without the table's outline, as the spec
+ * sheet's chips are, and a little tighter, so it fits beside a number. */
+.kpi .compression-ratio-indicator { height: 18px; gap: 4px; padding: 0 4px; border: 0; line-height: 18px; }
+/* A figure with a badge answers to its own width: where the number and the
+ * band cannot share the value's line, the band closes the caption's line and
+ * the caption's words give way first. 141px holds a three-figure reading and
+ * its unit (`1.21 GiB`) beside a two-decimal band; a longer reading wraps its
+ * band under it rather than cut the number, and the row's stretch keeps its
+ * figures one height. */
+.kpi.has-badge { container: kpi / inline-size; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon label label" "value value value" "detail detail badge"; }
+@container kpi (max-width: 141px) {
+  .kpi.has-badge .kpi__reading { display: contents; }
+}
 /* A compression ratio's band: an observational range, never a health state,
  * so its colours are the ratio tokens and not status semantics. */
 .compression-ratio-indicator { --compression-ratio-color: var(--ratio-low); min-width: 0; display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; padding: 2px 5px; color: var(--compression-ratio-color); background: color-mix(in srgb, var(--compression-ratio-color) 9%, transparent); border: 1px solid color-mix(in srgb, var(--compression-ratio-color) 25%, transparent); border-radius: var(--radius-outer); font:  11px/1.25 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -14,22 +14,10 @@
 .plan-phase-pair__header > div:first-child { min-width: 0; }
 .plan-phase-pair__header p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-phase-pair__header-actions { flex: 0 0 auto; display: flex; align-items: center; gap: var(--space-2); }
+/* Lone actions: the shared `.control-button` (panels.css) draws them. */
 .plan-phase-pair__close,
-.plan-phase-pair__toolbar > button {
-  min-height: 27px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 9px;
-  color: var(--text-secondary);
-  background: var(--surface-raised);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  font-size: 11px;
-}
+.plan-phase-pair__toolbar > button { gap: 4px; padding: 0 9px; }
 .plan-phase-pair__toolbar > button > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
-.plan-phase-pair__close:hover,
-.plan-phase-pair__toolbar > button:hover { color: var(--text-primary); background: var(--surface-hover); border-color: var(--border-strong); }
 .plan-phase-pair__policy {
   min-width: 0;
   display: grid;
@@ -156,11 +144,9 @@
   border-bottom: 1px solid var(--border-subtle);
   font-size: 11px;
 }
-.plan-phase-pair__view-control { margin-left: auto; display: flex; padding: 2px; background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
-.plan-phase-pair__view-control button { min-width: 48px; height: 25px; padding: 0 8px; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); font-size: 11px; }
-.plan-phase-pair__view-control button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); }
-.plan-phase-pair__view-control button.is-active { color: var(--accent-fg); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-border); }
-.plan-phase-pair__view-control button:disabled { color: var(--text-faint); text-decoration: line-through; }
+.plan-phase-pair__view-control { margin-left: auto; display: flex; }
+.plan-phase-pair__view-control button { min-width: 48px; }
+.plan-phase-pair__view-control button:disabled { text-decoration: line-through; }
 .plan-phase-pair__toolbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-phase-pair__canvas {
   min-width: 0;

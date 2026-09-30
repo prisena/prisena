@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DocumentRenderer, documentBlockVisual, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
 import { DocumentWorkbenchReadsScope, type DocumentWorkbenchReads } from "../src/components/document/documentWorkbenchReads";
 import { boundIcon, boundMark, cardVisual, crumbVisual, metricVisual } from "../src/components/document/documentIcons";
+import { documentDetailDrawing } from "../src/components/document/documentValues";
 import { compressionRatioBand } from "../src/components/primitives/StorageEvidenceSemantics";
 import {
   DOCUMENT_BOUNDS,
@@ -18,6 +19,7 @@ import { SEMANTIC_MARK_BY_ID, SEMANTIC_MARKS, WORKBENCH_ICON_BINDINGS } from "..
 import { I18nProvider } from "../src/i18n";
 import type {
   DocumentBlock,
+  DocumentKeyValueRow,
   DocumentOutlineNode,
   DocumentOverview,
   DocumentPage,
@@ -221,6 +223,46 @@ describe("resolving a drawn slot", () => {
   });
 });
 
+describe("drawing a figure's caption", () => {
+  const formats = createFormatters("en");
+  const row = (detailParts: DocumentKeyValueRow["detailParts"]): DocumentKeyValueRow => ({
+    label: "Compressed",
+    value: { kind: "bytes", value: 1_000 },
+    detailParts,
+  });
+  const markup = (element: ReactNode) => renderToStaticMarkup(<>{element}</>);
+
+  test("moves a closing ratio beside the number with the words that only joined it", () => {
+    const drawing = documentDetailDrawing(row([
+      { kind: "text", value: "of " },
+      { kind: "bytes", value: 2_048 },
+      { kind: "text", value: " uncompressed" },
+      { kind: "text", value: " · " },
+      { kind: "compressionRatio", value: 2.05 },
+    ]), formats);
+    expect(markup(drawing.caption)).toBe('<span class="overview-metric__compression-detail"><span>of 2.00 KiB uncompressed</span></span>');
+    expect(markup(drawing.badge)).toContain(">2.05×</span>");
+    expect(markup(drawing.badge)).toContain("compression-ratio-indicator--moderate");
+  });
+
+  test("keeps a ratio inside the words where it does not close them", () => {
+    const drawing = documentDetailDrawing(row([
+      { kind: "compressionRatio", value: 3.5 },
+      { kind: "text", value: " · of " },
+      { kind: "bytes", value: 4_096 },
+    ]), formats);
+    expect(drawing.badge).toBeUndefined();
+    const caption = markup(drawing.caption);
+    expect(caption).toContain(">3.50×</span>");
+    expect(caption).toContain("<span> · of 4.00 KiB</span>");
+  });
+
+  test("leaves words alone to the figure's text", () => {
+    expect(documentDetailDrawing(row([{ kind: "number", value: 16.3 }, { kind: "text", value: "% of values" }]), formats)).toEqual({});
+    expect(documentDetailDrawing(row(undefined), formats)).toEqual({});
+  });
+});
+
 describe("the Document renderer draws what a document names", () => {
   test("the recorded Parquet Overview opens with the file's metric strip, each tile with its icon and tone", () => {
     const opened: string[] = [];
@@ -254,6 +296,18 @@ describe("the Document renderer draws what a document names", () => {
     expect(strip).toContain(`<span class="visually-hidden">${detail}</span>`);
     expect(strip).toContain(`compression-ratio-indicator compression-ratio-indicator--${compressionRatioBand(ratio.value)}`);
     expect(strip).toContain(`>${formats.factor(ratio.value)}</span>`);
+    // The ratio closes the caption, so its band is the figure's badge after
+    // the number, and the caption keeps one line of words without the ` · `
+    // that only joined them to it.
+    const tile = strip.slice(strip.indexOf("overview-metric is-file"));
+    expect(tile).toContain("has-badge");
+    expect(tile).toMatch(/class="kpi__reading"><strong[^>]*>[^<]+<\/strong><span class="kpi__badge" aria-hidden="true"><span class="compression-ratio-indicator/);
+    expect(tile).toContain(`<span>of ${formats.bytes(uncompressed.value)} uncompressed</span>`);
+    expect(tile.slice(tile.indexOf("<small"))).not.toContain("compression-ratio-indicator");
+    // A figure with no ratio keeps its caption as written and no badge.
+    const rows = strip.slice(strip.indexOf("overview-metric is-data"), strip.indexOf("overview-metric is-row-group"));
+    expect(rows).not.toContain("kpi__badge");
+    expect(rows).toContain('<small title="declared logical rows">declared logical rows</small>');
     // The file's own facts are the File Tool's (ADR-0156): the page draws
     // none of them, and each keeps the icon it names for its group there —
     // Source the data file, Format the target, Encoding and indexes the

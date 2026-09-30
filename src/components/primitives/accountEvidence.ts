@@ -295,5 +295,11 @@ export interface AccountClaim {
    * is only ever the picture beside them.
    */
   ofContent?: ReactElement;
+  /**
+   * A reading that qualifies the value, drawn after it on the value's line: a
+   * compression ratio's band that closes `of`. `of` still states it in words,
+   * so the badge is only the picture.
+   */
+  badge?: ReactElement;
   action?: { label: string; onActivate(): void };
 }

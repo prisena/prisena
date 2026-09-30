@@ -295,7 +295,7 @@ export function MetricProfileView({
           <strong>{scaleHeadline(frame.scale, t)}</strong>
           <span>{scaleDescription}</span>
         </div>
-        <div className="plan-profile-sort" role="group" aria-label={t("plan.profileSortAria")}>
+        <div className="plan-profile-sort segmented-control" role="group" aria-label={t("plan.profileSortAria")}>
           <button
             type="button"
             className={frame.sort === "planOrder" ? "is-active" : ""}
