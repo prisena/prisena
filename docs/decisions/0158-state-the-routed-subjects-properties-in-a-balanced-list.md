@@ -48,7 +48,9 @@ A throwaway prototype on the real Workbench compared four layouts:
 
 The owner chose the balanced list. In a second round they asked for it to
 follow the page's design language and to tell kinds of facts apart by
-colour.
+colour. Reviewing the first implementation, they asked for a clear gap
+between groups: stacked edge to edge, the groups of a column read as one long
+table.
 
 The owner's first word for the tool was "Details". It collides with the
 Parquet adapter's "Page detail", the title and crumb of the Introspect page.
@@ -98,16 +100,19 @@ software uses.
      with nothing of its own says that its properties are in the Properties
      Tool. How such a page should look is a later question.
 3. **The balanced list.**
-   - **One list.** Every group's head and facts are one list on a fixed row
-     grid, read down and then across. It is balanced over as many columns as
-     fit, so the columns end within a row or two of one another.
+   - **One list.** The groups are one list, read down and then across. It
+     is balanced over as many columns as fit, so the columns end within a row
+     or two of one another.
+   - **Separate groups.** Each group is its own listing: a head, then its
+     facts, one row each. A gap sets it apart from the group above it in its
+     column.
    - **Breaks.** A group breaks across columns only where it must, and then
      under a "continued" head. A head never ends a column, and a short group
      never breaks.
    - **Colour.** Each group is drawn as a listing in its level's colour. Its
-     head is tinted in that colour, with its words in it. Its rows are in
-     lighter bands of the same colour, keyed by the grid's row so that they
-     run straight across the panel. There are no rules.
+     head is tinted in that colour, with its words in it. Its rows alternate
+     lighter bands of the same colour, as a page listing's rows do. There are
+     no rules.
    - **Shares.** A share of a declared whole is a small gauge in the group's
      colour, set before its reading. The share stays in words for assistive
      technology.
@@ -149,6 +154,10 @@ software uses.
   boxes.
 - **Stating the facts on the page and in the Tool.** ADR-0156 settled that no
   layer repeats another.
+- **Groups edge to edge on one row grid.** The first implementation set every
+  head and fact on one grid of rows shared by all the columns, so that the
+  bands ran straight across the panel. Without a gap, a column's groups read
+  as one long table.
 - **Names.** "Details" collides with "Page detail". "Info" is free, but less
   plain for a list of facts.
 

@@ -127,10 +127,10 @@ Decision records:
   tool becomes the Properties tool and states the routed page's subject:
   `DocumentBlockTool` `file` becomes `properties`, which any page's facts,
   badges and caveats may name, and a page with none shows the file's. Its
-  groups are one list on a fixed row grid, balanced across as many columns
-  as fit and drawn as listings in their level's colour. Partly supersedes
-  ADR-0156 (decision 2 and the File details read) and ADR-0108 (the Panel
-  form).
+  groups are one list balanced across as many columns as fit, each its own
+  listing in its level's colour, set apart from the next by a gap. Partly
+  supersedes ADR-0156 (decision 2 and the File details read) and ADR-0108
+  (the Panel form).
 
 ## Format Worker redirect decisions
 
