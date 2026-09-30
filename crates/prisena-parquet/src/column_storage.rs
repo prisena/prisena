@@ -342,6 +342,6 @@ mod tests {
             .find(|leaf| leaf.path.starts_with("route_segments."))
             .expect("the demo holds a list");
         assert_eq!(element.levels.max_repetition_level, 1);
-        assert_eq!(element.codec(), Some("ZSTD(ZstdLevel(1))"));
+        assert_eq!(element.codec(), Some("ZSTD"));
     }
 }

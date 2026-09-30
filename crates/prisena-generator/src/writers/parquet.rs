@@ -43,7 +43,7 @@ pub(crate) fn properties(context: &Context<'_>) -> WriterProperties {
         BloomColumns::All => {
             builder = builder
                 .set_bloom_filter_enabled(true)
-                .set_bloom_filter_ndv(u64::from(options.row_group_rows))
+                .set_bloom_filter_max_ndv(u64::from(options.row_group_rows))
                 .set_bloom_filter_fpp(options.bloom_fpp);
         }
         BloomColumns::Keys => {
@@ -51,7 +51,10 @@ pub(crate) fn properties(context: &Context<'_>) -> WriterProperties {
                 let column = ColumnPath::from(*name);
                 builder = builder
                     .set_column_bloom_filter_enabled(column.clone(), true)
-                    .set_column_bloom_filter_ndv(column.clone(), u64::from(options.row_group_rows))
+                    .set_column_bloom_filter_max_ndv(
+                        column.clone(),
+                        u64::from(options.row_group_rows),
+                    )
                     .set_column_bloom_filter_fpp(column, options.bloom_fpp);
             }
         }

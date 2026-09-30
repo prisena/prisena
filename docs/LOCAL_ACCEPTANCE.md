@@ -1,6 +1,6 @@
 # Local Acceptance
 
-Last reconciled: 2026-09-28. Acceptance binds to a Git commit, not a receipt
+Last reconciled: 2026-09-30. Acceptance binds to a Git commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
@@ -114,6 +114,15 @@ scoped native pass on `9e914901`. Cross-window replay, SQL-focus shortcuts,
 branch/close behavior, moved-page scroll and window return passed after two
 native defects were repaired. Physical side-button delivery and the complete
 repeated Preview/Introspect/Generate matrix remain outside this pass.
+
+The [2026-09-30 dependency/toolchain upgrade checks](research/dependency-toolchain-upgrade-20260930.md#implementation-and-verification--2026-09-30)
+record the DataFusion 55.1 / Arrow-Parquet 59.3 working-tree gates and a fresh
+native debug smoke against `9388550f` plus the upgrade diff. Open, V2 Page
+detail, paged Preview, Query/Plans/Arrow, Query failure/cancellation and
+Generate/reopen/query passed. Generation cancellation and Window close during
+writing left no published partial batch or staging directory. The report
+identifies its isolated temporary app, compiler/linker notes and omissions;
+it is not release-bundle or distribution acceptance.
 
 ## Not accepted
 

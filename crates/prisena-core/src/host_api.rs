@@ -1265,7 +1265,7 @@ pub struct RemoteCommandError {
     pub retryable: bool,
     pub message: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub remote_read_summary: Option<RemoteReadSummary>,
+    pub remote_read_summary: Option<Box<RemoteReadSummary>>,
 }
 
 /// The reply of `discover_buckets`.
@@ -1853,8 +1853,11 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            serde_json::to_vec(&request.private_payload).unwrap(),
-            br#"{"limit":50,"offset":0}"#
+            serde_json::from_slice::<serde_json::Value>(
+                &serde_json::to_vec(&request.private_payload).unwrap()
+            )
+            .unwrap(),
+            serde_json::json!({ "limit": 50, "offset": 0 })
         );
         for payload in [serde_json::json!("{}"), serde_json::json!([1])] {
             assert!(

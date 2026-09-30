@@ -11,7 +11,8 @@ Decision records:
   [ADR-0010](docs/decisions/0010-revision-bound-inspection-sessions.md)
 - [ADR-0003: Depend on published DataFusion releases](docs/decisions/0003-published-datafusion-release.md)
   — its published-release policy remains current, while ADR-0039 supersedes
-  the pre-workspace manifest and lockfile locations
+  the pre-workspace manifest and lockfile locations and ADR-0161 upgrades
+  the selected engine release
 - [ADR-0004: Use Prisena as the product name](docs/decisions/0004-prisena-product-name.md)
 - [ADR-0005: Align the technical identity with Prisena](docs/decisions/0005-prisena-technical-identity.md)
 - [ADR-0006: Keep brand exploration in GitHub Issues](docs/decisions/0006-brand-exploration-in-github-issues.md)
@@ -104,6 +105,11 @@ Decision records:
   through ADR-0086 and ADR-0090 by removing their formats; leaves ADR-0147,
   ADR-0149, ADR-0152 and ADR-0153 unchanged. Its decision 8 sets the record
   policy below. The [plugin guide](docs/PLUGINS.md) is the current contract.
+
+- [ADR-0161: Upgrade the published engine and toolchains](docs/decisions/0161-upgrade-the-published-engine-and-toolchains.md)
+  — published DataFusion 55.1.0 / Arrow-Parquet 59.3.0, tested Rust 1.98.1,
+  Bun 1.4.2 and an independently bounded raw Page-header parser. Partly
+  supersedes ADR-0003's selected release and preserves its source policy.
 
 ## Current File view presentation
 

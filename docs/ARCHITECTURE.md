@@ -128,12 +128,24 @@ receipts.
 dependencies from the Host's own dependency graph on both macOS targets.
 `bun run default-worker:check` verifies the Worker's feature surface and each
 per-selection build. The root [Cargo manifest](../Cargo.toml) selects
-published DataFusion `54.1.0` (Parquet/Arrow `58.4.0`); the root
+published DataFusion `55.1.0` (Parquet/Arrow `59.3.0`); the root
 [lockfile](../Cargo.lock) fixes the resolved graph. The credential-vault
 native pin ([ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md))
 is a deliberate dependency policy with its own validation gate. Frontend
 libraries supply presentation mechanics; Code-OSS remains a behavioral
 reference, not an imported Workbench owner.
+
+The Parquet leaf decodes raw Page headers through its private `page_header`
+module and exact `polars-parquet-format 0.1.0` (default features disabled;
+no Polars engine). The existing `parquet.pageHeaderBytes` source ceiling is
+independent of the decoder's cumulative allocation-accounting ceiling:
+`pageHeaderBytes × (size_of::<usize>() + size_of::<i16>()) + size_of::<i16>()`,
+or 655,362 bytes for the default 64 KiB header bound on arm64. Unknown-field
+skip depth is 64. Unknown binary extensions are skipped without UTF-8
+validation. Actual metadata-source delivery includes bounded read-ahead;
+`headerBytes` counts only parser consumption. Metadata names the stored
+compression codec without inventing a writer compression level. See
+[ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md).
 
 ## Types across the WebView boundary
 
@@ -248,6 +260,10 @@ same framing. The frontend renders every Run with one shared presentation
 Plugins never see SQL and define no private Run type. Exact bounds and header
 fields are documented in the plugin guide's
 [payloads](PLUGINS.md#payloads-across-the-boundary) section.
+
+Plan metrics come from the exact executed and drained physical-plan `Arc`.
+DataFusion 55's named peak-memory metrics retain their byte unit; arbitrary
+operator gauges retain their native unit.
 
 ## Workspace, Session and Run lifetime
 

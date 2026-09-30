@@ -14,7 +14,7 @@ pub(crate) fn decode_hex(value: &str) -> Option<Vec<u8>> {
         return None;
     }
     let mut bytes = Vec::with_capacity(value.len() / 2);
-    for pair in value.as_bytes().chunks_exact(2) {
+    for pair in value.as_bytes().as_chunks::<2>().0 {
         bytes.push((nibble(pair[0])? << 4) | nibble(pair[1])?);
     }
     Some(bytes)

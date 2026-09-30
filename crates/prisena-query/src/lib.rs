@@ -848,7 +848,7 @@ fn metric_value(value: &MetricValue) -> (String, PlanMetricUnit) {
         }
         MetricValue::OutputBatches(count) => (count.value().to_string(), PlanMetricUnit::Count),
         MetricValue::SpilledRows(count) => (count.value().to_string(), PlanMetricUnit::Rows),
-        MetricValue::CurrentMemoryUsage(gauge) => {
+        MetricValue::CurrentMemoryUsage(gauge) | MetricValue::PeakMemoryUsage { gauge, .. } => {
             (gauge.value().to_string(), PlanMetricUnit::Bytes)
         }
         MetricValue::Count { count, .. } => (count.value().to_string(), PlanMetricUnit::Count),
@@ -990,6 +990,28 @@ mod tests {
     use datafusion::prelude::ParquetReadOptions;
 
     use super::*;
+
+    #[test]
+    fn peak_memory_metrics_keep_the_engines_byte_unit() {
+        use datafusion::physical_plan::metrics::Gauge;
+
+        let gauge = Gauge::new();
+        gauge.set(4_096);
+        assert_eq!(
+            metric_value(&MetricValue::PeakMemoryUsage {
+                name: "peak_mem_used".into(),
+                gauge: gauge.clone(),
+            }),
+            ("4096".into(), PlanMetricUnit::Bytes)
+        );
+        assert_eq!(
+            metric_value(&MetricValue::Gauge {
+                name: "custom_gauge".into(),
+                gauge,
+            }),
+            ("4096".into(), PlanMetricUnit::Native)
+        );
+    }
 
     async fn execute_scalar(sql: &str) -> ExecutionRunOutput {
         let context = SessionContext::new();

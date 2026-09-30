@@ -25,7 +25,7 @@ use serde::Serialize;
 pub const CSV_CONTRACT_ID: &str = "csv-standard-v1";
 
 /// Delimiters the contract detects, in tie-breaking order.
-pub const DELIMITER_CANDIDATES: [u8; 4] = [b',', b'\t', b';', b'|'];
+pub const DELIMITER_CANDIDATES: [u8; 4] = *b",\t;|";
 /// Bytes of the source prefix the delimiter is detected from.
 pub const DIALECT_SAMPLE_BYTES: usize = 64 * 1024;
 /// Records of that prefix the delimiter is detected from.

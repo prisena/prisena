@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "DataFusion planning, execution, Plan evidence, and Arrow batch summaries"
 authors = ["Prisena contributors"]
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.94"
 
 [dependencies]
 prisena-model = { path = "../prisena-model", features = ["arrow"] }

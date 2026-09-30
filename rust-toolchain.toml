@@ -1,12 +1,10 @@
-# The minimum supported toolchain, pinned so a build does not depend on
+# The tested toolchain, pinned so a build does not depend on
 # whichever toolchain a contributor happens to have set as their default.
 #
-# 1.94 was introduced as a floor by the Paimon dependency that ADR-0155 removed
-# on 2026-09-26. The workspace still compiles with this pin and every crate's
-# `rust-version` is 1.91 or 1.94, so the pin stays as the tested toolchain.
-# Raising this floor is fine. Lowering it needs a full workspace build, test
-# and Clippy pass on Apple Silicon to prove it.
+# DataFusion 55 requires Rust 1.94. Use the stable 1.98.1 patch release,
+# which fixes the 1.98.0 vtable miscompilation. See the dependency upgrade
+# decision (ADR-0161) for the declared floors and compatibility policy.
 [toolchain]
-channel = "1.94.0"
+channel = "1.98.1"
 profile = "minimal"
 components = ["rustfmt", "clippy"]

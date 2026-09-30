@@ -1225,7 +1225,7 @@ pub enum LinkTarget {
         page_id: String,
     },
     /// A page the document does not list.
-    DeferredPage { page: PageDescriptor },
+    DeferredPage { page: Box<PageDescriptor> },
     /// One window of a live read, read into the File Tab's Preview Tool.
     Rows { operation: OperationRef },
 }
@@ -1636,7 +1636,9 @@ impl LinkTarget {
     }
 
     pub fn deferred(page: PageDescriptor) -> Self {
-        Self::DeferredPage { page }
+        Self::DeferredPage {
+            page: Box::new(page),
+        }
     }
 
     pub fn rows(operation: OperationRef) -> Self {
