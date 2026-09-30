@@ -115,11 +115,15 @@ export function quickLookRowHeadTrack(openedOut: boolean): number {
  * row-head track has two widths since the corner cell began opening it out,
  * and a density computed against the narrow one would print a second register
  * in cells that no longer have the width for it.
+ *
+ * `floor` is the template's own (`quickLookColumnTracks`): the cell floor, or
+ * `QUICK_LOOK_LEAD_TRACK` when the reader asked for numbers.
  */
 export function quickLookCellTrack(
   width: number,
   columns: number,
   rowHeadWidth: number,
+  floor: number = QUICK_LOOK_COLUMN_FLOOR,
 ): number {
   if (columns <= 0) return 0;
   const gaps = QUICK_LOOK_ROW_GAP * (columns + 1);
@@ -127,7 +131,7 @@ export function quickLookCellTrack(
     - rowHeadWidth
     - QUICK_LOOK_MARGIN_TRACK.max
     - gaps;
-  return Math.max(QUICK_LOOK_COLUMN_FLOOR, free / columns);
+  return Math.max(floor, free / columns);
 }
 
 /**
@@ -142,8 +146,9 @@ export function quickLookDensity(
   width: number,
   columns: number,
   rowHeadWidth: number,
+  floor: number = QUICK_LOOK_COLUMN_FLOOR,
 ): QuickLookDensity {
-  const track = quickLookCellTrack(width, columns, rowHeadWidth);
+  const track = quickLookCellTrack(width, columns, rowHeadWidth, floor);
   if (track >= QUICK_LOOK_WIDE_TRACK) return "wide";
   return track >= QUICK_LOOK_LEAD_TRACK ? "compact" : "bare";
 }

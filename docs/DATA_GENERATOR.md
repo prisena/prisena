@@ -51,8 +51,11 @@ Each owner Window accepts at most one unfinished generation. Different Windows
 can generate concurrently under their producing Workers' admission limits. The
 accepted attempt opens a **generation Tab** in the active Pane, titled by the
 new folder's name (ADR-0092). The Tab is an Account Grid page: its identity
-band names the folder and destination and carries the Prepare → Generate →
-Finalize → Published rail; its claims band states scale, tables, format and
+band names the folder and destination, with the page's action bar on the
+name's line, and carries the Prepare → Generate → Finalize → Published rail
+across its width; the action bar is drawn as every page's actions are, one
+row of separate buttons of one width. Its claims band states scale, tables,
+format and
 finished outputs; a Progress account shows the current table, rows written and
 finished-output count while the walk is on; the frozen writer configuration is
 always shown. No percentage or ETA is calculated from an estimated population.

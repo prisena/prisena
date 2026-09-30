@@ -9,6 +9,7 @@ import { WorkbenchIcon, type WorkbenchIconName } from "./WorkbenchIcon";
 import { cx } from "../../shared/classNames";
 import {
   coverageDeclaredItems,
+  coverageStated,
   coverageTone,
   type AccountBodyKind,
   type AccountCoverage,
@@ -23,9 +24,11 @@ import type { OverviewDetailTone } from "./OverviewDetailCard";
  * The header is not decoration. A card that states its coverage is a *declared*
  * evidence scope, which is what earns it a frame at all — the flattening rule
  * this grammar amends bans undeclared route frames, not declared ones. So
- * `coverage` is required and cannot be styled away, while `provenance` is
- * required on evidence but omitted on landing and entry-point cards, whose job
- * is to route rather than to report.
+ * `coverage` is required and cannot be styled away — a complete account simply
+ * states nothing on screen, and every shortfall is a chip (ADR-0157) — while
+ * `provenance` is required on evidence but omitted on landing and entry-point
+ * cards, whose job is to route rather than to report, and on the Structure
+ * overview, whose picture is the account's own derivation (ADR-0157).
  */
 
 /**
@@ -152,7 +155,10 @@ export function AccountCard({
   /** The reader question this account answers. Optional onboarding copy. */
   question?: string;
   coverage: AccountCoverage;
-  /** Omitted on landing and entry-point cards, which report nothing. */
+  /**
+   * Omitted on landing and entry-point cards, which report nothing, and on
+   * the Structure overview (ADR-0157).
+   */
   provenance?: AccountProvenance;
   /**
    * Subject-scoped operations on this card's own evidence, e.g. the Introspect
@@ -162,7 +168,7 @@ export function AccountCard({
   /**
    * Where this account continues. A destination is a chevron, the same mark a
    * ledger row and a claim use, because it is the same promise — and because a
-   * header carrying a sentence-long button crowds out the title and the
+   * header carrying a sentence-long button crowds out the title and any
    * coverage chip, which are the two things a card exists to state.
    */
   drill?: { label: string; onActivate(): void };
@@ -262,8 +268,13 @@ export function AccountCard({
   );
 }
 
+/**
+ * An account's coverage, where it has something to say (ADR-0157): every state
+ * short of the whole is a chip, and a complete account draws none.
+ */
 export function CoverageChip({ coverage }: { coverage: AccountCoverage }) {
   const { t, formats } = useI18n();
+  if (!coverageStated(coverage)) return null;
   return (
     <span
       className={cx(

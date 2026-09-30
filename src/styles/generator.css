@@ -96,6 +96,13 @@
  * frame, like the actions beside it: it states where the walk is, which the
  * phase tag alone cannot say for a walk that stopped early. */
 .generation-page__identity { flex: 1; min-width: 0; display: grid; gap: var(--space-2); }
+/* The batch's controls share the name's line, and the walk runs the bar's
+ * whole width under both, so a row of controls never squeezes the walk onto
+ * a second line. */
+.generation-page .account-page__identity { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.generation-page .account-page__identity > .generation-page__identity { display: contents; }
+.generation-page .account-page__identity > .account-page__actions { grid-row: 1; grid-column: 2; }
+.generation-page .account-page__identity .generation-flow { grid-column: 1 / -1; }
 .generation-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .generation-flow__step { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-faint); font-size: 11px; font-weight: 650; }
 .generation-flow__step + .generation-flow__step::before { width: 26px; height: 1px; margin: 0 8px; content: ""; background: var(--border-strong); }
@@ -112,7 +119,11 @@
 .generation-flow.is-complete .generation-flow__step.is-done { color: var(--status-success-fg); }
 .generation-flow.is-complete .generation-flow__marker { color: var(--status-success-fg); background: var(--status-success-soft); border-color: var(--status-success-border); }
 .generation-flow.is-complete .generation-flow__step + .generation-flow__step::before { background: var(--status-success-border); }
-.generation-page .account-page__actions .account-action .spinner { width: 11px; height: 11px; }
+/* The batch's controls are the page's actions (`.control-row` in
+ * panels.css). A new batch starts another generation, so its icon takes
+ * the generation's tone; cancelling and revealing read nothing and stay
+ * neutral. */
+.generation-page__action.is-new-batch > .workbench-icon { color: var(--generation-marker); }
 
 /* The published batch, one row per exact target. The shared structure ledger
  * sizes three evidence columns; this six-column listing needs its own widths

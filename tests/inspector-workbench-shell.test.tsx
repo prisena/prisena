@@ -598,7 +598,12 @@ describe("Inspector Workbench shell", () => {
     const markup = renderOne(session("session-single-file-query", { root: "query" }));
     const binding = labelled(markup, `Table data represents the current file ${mockOverview.sourceName}`);
 
-    expect(markup).toContain('role="heading" aria-level="2">Single-file query</span>');
+    // A plain heading over the query box: the editor is the whole page, so
+    // there is nothing to fold it into and no disclosure beside its title.
+    const header = markup.slice(markup.indexOf("query-editor-panel"), markup.indexOf('class="query-source-binding"'));
+    expect(header).toContain("<h2>Single-file query</h2>");
+    expect(header).not.toContain("data-panel-disclosure");
+    expect(header).not.toContain("aria-expanded");
     expect(binding).toContain('role="note"');
     expect(binding).toContain("Table binding");
     expect(binding).toContain("<code>data</code>");
@@ -700,7 +705,8 @@ describe("Inspector Workbench shell", () => {
     // The collection is its page's widest account and takes the row.
     expect(openingTag(markup, "aria-label", "Column Chunks")).toMatch(/^<article [^>]*\bis-wide\b/);
     expect(markup).toContain('role="table" aria-label="Column Chunks"');
-    expect(markup).toContain(">complete · 15</span>");
+    // All fifteen are on screen: a complete account draws no coverage chip.
+    expect(labelled(markup, "Column Chunks")).not.toContain("account-chip--coverage");
     // Related columns share one two-line cell under one head (ADR-0156),
     // and a head sorts the window by its first line's value.
     for (const head of ["Column", "Stored", "Range", "Index"]) {
@@ -804,7 +810,7 @@ describe("Inspector Workbench shell", () => {
   test("offers the Workbench's Query and File details from a page's subject bar", () => {
     const reads = (markup: string) => {
       const editor = editorOf(markup);
-      const group = elementWith(editor, "class", "document-page-actions");
+      const group = elementWith(editor, "class", "document-page-actions control-row");
       return [...group.matchAll(/class="document-page-action__label">([^<]+)</g)].map((match) => match[1]);
     };
     // The route hands the page its Query, as the navigation offers it, and

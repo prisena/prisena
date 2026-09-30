@@ -113,44 +113,44 @@ export function GenerationTabPage({
     ...(snapshot.error ? [snapshot.error.message] : []),
   ];
 
+  // The batch's controls are the page's actions, drawn as every page's actions
+  // are: one row of buttons of one width at the bar's end.
   const actions = live ? (
-    <>
+    <span className="generation-page__actions control-row">
       {active && (
         <button
           type="button"
-          className="account-action generation-page__action"
+          className="generation-page__action"
           disabled={busy || snapshot.phase === "canceling"}
           onClick={() => void controller.cancel()}
         >
-          <span className="account-action__icon" aria-hidden="true">
-            {snapshot.phase === "canceling" ? <Spinner /> : <WorkbenchIcon name="close" />}
-          </span>
-          <span className="account-action__label">{t("generator.cancel")}</span>
+          {snapshot.phase === "canceling" ? <Spinner /> : <WorkbenchIcon name="close" />}
+          <span>{t("generator.cancel")}</span>
         </button>
       )}
       {snapshot.phase === "completed" && (
         <button
           type="button"
-          className="account-action generation-page__action"
+          className="generation-page__action"
           disabled={busy}
           onClick={() => void controller.useOutput(null)}
         >
-          <span className="account-action__icon" aria-hidden="true"><WorkbenchIcon name="folderOpen" /></span>
-          <span className="account-action__label">{t("generator.reveal")}</span>
+          <WorkbenchIcon name="folderOpen" />
+          <span>{t("generator.reveal")}</span>
         </button>
       )}
       {!active && (
         <button
           type="button"
-          className="account-action generation-page__action is-primary"
+          className="generation-page__action is-new-batch"
           disabled={busy}
           onClick={controller.newBatch}
         >
-          <span className="account-action__icon" aria-hidden="true"><WorkbenchIcon name="generator" /></span>
-          <span className="account-action__label">{t("generator.newBatch")}</span>
+          <WorkbenchIcon name="generator" />
+          <span>{t("generator.newBatch")}</span>
         </button>
       )}
-    </>
+    </span>
   ) : null;
 
   return (

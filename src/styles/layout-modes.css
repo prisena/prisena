@@ -7,11 +7,14 @@
 .run-empty-state p { max-width: 390px; margin: 0; line-height: 1.5; }
 .run-empty-state button { height: 29px; padding: 0 10px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; }
 
-.data-action-button { min-width: 142px; height: 30px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; color: var(--semantic-data-fg); background: var(--semantic-data-soft); border: 1px solid var(--semantic-data-border); border-radius: var(--radius-inner); font-size: 11px; font-weight: 680; }
-.data-action-button:hover:not(:disabled) { color: var(--semantic-data-fg); background: color-mix(in srgb, var(--semantic-data-soft) 68%, var(--surface-hover)); border-color: var(--semantic-data); }
-
+/* The Query page's Run is the page's one action (`.control-row`,
+ * panels.css): the row draws it as a control button, and only its icon takes
+ * the data tone, as a data read's does. Its box keeps the room of its idle
+ * words, so a Run that starts does not shrink under the pointer as they turn
+ * to "Running…". */
+.data-action-button { min-width: 7.5rem; }
 .data-action-button > .workbench-icon,
-.data-action-button > svg { width: 13px; height: 13px; flex: 0 0 auto; font-size: 13px; }
+.data-action-button > svg { color: var(--semantic-data); }
 .data-action-button > svg path { fill: currentColor; stroke: none; }
 .data-tool-view.is-preview { display: grid; grid-template-rows: minmax(0, 1fr); }
 /* The default is a seam: warnings sit flush at the foot of a Panel body or a
@@ -104,19 +107,18 @@
    * whatever its label says. */
   .pane-local-tabs .workbench-tab { min-width: 64px; }
   .session-navigation { grid-column: auto; grid-row: auto; }
-  .data-action-button { min-width: 132px; }
 }
 
 
 @container workspace-pane (max-width: 500px) {
   .session-revision-badge { display: none; }
   .query-source-binding__target small { display: none; }
-  .data-action-button { min-width: 30px; width: 30px; padding: 0; overflow: hidden; white-space: nowrap; gap: 0; }
-  /* Clipped rather than `display: none`, which took the button's accessible
-   * name with the label and left a screen reader announcing "button". */
-  .data-action-button > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .data-action-button > .workbench-icon,
-  .data-action-button > svg { color: var(--semantic-data-fg); }
+  /* A page's actions keep their icons, each in a box of one width. The words
+   * are clipped rather than `display: none`, which took the button's
+   * accessible name with the label and left a screen reader announcing
+   * "button"; the tooltip still says what each does. */
+  .control-row > button { min-width: 0; padding: 0 6px; }
+  .control-row > button > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 @media (max-width: 1180px) {

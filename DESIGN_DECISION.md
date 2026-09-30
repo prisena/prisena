@@ -113,7 +113,14 @@ Decision records:
   beside their own reads. Tables may declare compound column groups. The
   Quick Look, titled Structure overview, draws the file's layout in place of
   the lineage ribbon. Partly supersedes ADR-0075 (the card grid), ADR-0087
-  (the ribbon) and ADR-0108 (what the Evidence Tool states).
+  (the ribbon) and ADR-0108 (what the Evidence Tool states). Its mandatory
+  coverage chip is refined by ADR-0157.
+- [ADR-0157: State an account's coverage only where it falls short, and draw the Structure overview without a footer](docs/decisions/0157-state-coverage-only-where-it-falls-short.md)
+  — accepted on 2026-09-30. Every account still declares its coverage, but
+  only a shortfall draws a chip (a window, a sample, a reason, a wait, or a
+  complete account drawn from a larger population); a plain complete
+  account draws none. The Structure overview draws neither its provenance
+  chip nor its reader question. Partly supersedes ADR-0075 and ADR-0156.
 
 ## Format Worker redirect decisions
 

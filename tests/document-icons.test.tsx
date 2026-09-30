@@ -457,12 +457,13 @@ describe("the Document renderer draws what a document names", () => {
     const reads = (workbench: DocumentWorkbenchReads) => {
       const html = render(mockOverview, page, { openLink: () => {}, canRead: () => true },
         (node) => <DocumentWorkbenchReadsScope reads={workbench}>{node}</DocumentWorkbenchReadsScope>);
-      const group = html.slice(html.indexOf('class="document-page-actions"'), html.indexOf("</span></div>", html.indexOf('class="document-page-actions"')));
+      const opening = 'class="document-page-actions control-row"';
+      const group = html.slice(html.indexOf(opening), html.indexOf("</span></div>", html.indexOf(opening)));
       return [...group.matchAll(/<button type="button" class="document-page-action (is-[a-z-]+)"[^>]*>[\s\S]*?class="document-page-action__label">([^<]+)</g)]
         .map((match) => `${match[2]} (${match[1]})`);
     };
-    // Down the first column and then the next (ADR-0156): Preview data,
-    // Query, File details, Introspect — each in the tone of what it reads.
+    // In one row, in the order a reader reaches for them (ADR-0156): Preview
+    // data, Query, File details, Introspect — each in the tone of what it reads.
     expect(reads({ openQuery: () => {}, showFileDetails: () => {} })).toEqual([
       "Preview data (is-data)", "Query (is-data)", "File details (is-file)", "Introspect (is-page)",
     ]);

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  QUICK_LOOK_LEAD_TRACK,
   QUICK_LOOK_ROW,
   QUICK_LOOK_ROW_OVERSCAN,
   QUICK_LOOK_VISIBLE_ROWS,
@@ -15,7 +16,9 @@ import {
   QUICK_LOOK_COLUMN_EXPANDED_CAP,
   QUICK_LOOK_COLUMN_FLOOR,
   QUICK_LOOK_ROW_HEAD_TRACK,
+  quickLookColumnTracks,
 } from "../src/components/quicklook/quickLookModel";
+import { head, load } from "./quickLookFixtures";
 
 /**
  * The grid's own arithmetic (ADR-0087, Phase 13).
@@ -119,6 +122,23 @@ describe("the density a column track earns", () => {
   test("a track never narrows past the floor a fill needs to be a mark", () => {
     expect(quickLookCellTrack(300, 48, narrow)).toBe(QUICK_LOOK_COLUMN_FLOOR);
     expect(quickLookCellTrack(1200, 0, narrow)).toBe(0);
+  });
+
+  test("asking for numbers raises every column to the width a number needs", () => {
+    // Forty-eight columns at a 1,200px card are bare, and a card that has not
+    // been measured is bare too. With numbers asked for, the template's floor
+    // is the lead track, so every cell carries its value and the picture
+    // scrolls sideways instead of printing an ellipsis per cell.
+    expect(quickLookCellTrack(300, 48, narrow, QUICK_LOOK_LEAD_TRACK)).toBe(QUICK_LOOK_LEAD_TRACK);
+    expect(quickLookDensity(1200, 48, narrow, QUICK_LOOK_LEAD_TRACK)).toBe("compact");
+    expect(quickLookDensity(0, 12, narrow, QUICK_LOOK_LEAD_TRACK)).toBe("compact");
+    // A card wide enough for the second register still earns it.
+    expect(quickLookDensity(1200, 4, narrow, QUICK_LOOK_LEAD_TRACK)).toBe("wide");
+    const columns = [head("a", "a", load(1, 1, 1)), head("b", "b", load(1, 1, 1))];
+    expect(quickLookColumnTracks(columns, new Set(), "120px", QUICK_LOOK_LEAD_TRACK))
+      .toContain(`repeat(2, minmax(${QUICK_LOOK_LEAD_TRACK}px, 1fr))`);
+    expect(quickLookColumnTracks(columns, new Set(), "120px"))
+      .toContain(`repeat(2, minmax(${QUICK_LOOK_COLUMN_FLOOR}px, 1fr))`);
   });
 
   test("the density is measured against the row-head track the reader chose", () => {

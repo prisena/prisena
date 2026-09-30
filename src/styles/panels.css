@@ -14,6 +14,10 @@
 .panel__collapse-copy { min-width: 0; display: grid; gap: 3px; }
 .panel__collapse-title { color: var(--text-heading); font-size: var(--font-size-base); font-weight: 650; }
 .panel__collapse-subtitle { overflow: hidden; color: var(--text-muted); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
+/* A panel that cannot fold names its body with a plain heading: the same two
+ * lines a folding one draws beside its chevron, on the body's own edge. */
+.panel__heading { min-width: 0; display: grid; gap: 3px; }
+.panel__heading > p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel.is-collapsed > .panel__header { border-bottom: 0; }
 .panel__collapsible-body[hidden],
 .panel__body[hidden] { display: none !important; }
@@ -48,7 +52,8 @@
  * the chosen option is the page's own surface inside the selected Tab's
  * hairline, so what can be chosen and what is chosen both read at rest. A
  * group of actions takes the same strip with nothing chosen. A lone action is
- * that surface and hairline by itself. Neutral throughout: accent stays on
+ * that surface and hairline by itself, and a page's actions are a row of lone
+ * actions (`.control-row`). Neutral throughout: accent stays on
  * focus. A caller's own rule sizes and places its control; these own how it
  * looks, so one control never drifts from the next.
  */
@@ -58,12 +63,34 @@
 .segmented-control > button:is(.is-active, [aria-pressed="true"], [aria-selected="true"]) { color: var(--text-heading); background: var(--surface-workbench); border-color: var(--border-strong); }
 .segmented-control > button:disabled { color: var(--text-faint); cursor: default; }
 .segmented-control > button:focus-visible,
-.control-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.control-button { min-height: 26px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; color: var(--text-secondary); background: var(--surface-workbench); border: 1px solid var(--border-strong); border-radius: var(--radius-inner); font-size: var(--font-size-xs); white-space: nowrap; }
-.control-button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
-.control-button:disabled { color: var(--text-faint); border-color: var(--border-subtle); cursor: default; }
+.control-button:focus-visible,
+.control-row > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.control-button,
+.control-row > button { min-height: 26px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; color: var(--text-secondary); background: var(--surface-workbench); border: 1px solid var(--border-strong); border-radius: var(--radius-inner); font-size: var(--font-size-xs); white-space: nowrap; }
+.control-button:hover:not(:disabled),
+.control-row > button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.control-button:disabled,
+.control-row > button:disabled { color: var(--text-faint); border-color: var(--border-subtle); cursor: default; }
 .control-button > svg,
-.control-button > .workbench-icon { width: 13px; height: 13px; flex: 0 0 auto; font-size: 13px; }
+.control-button > .workbench-icon,
+.control-row > button > svg,
+.control-row > button > .workbench-icon { width: 13px; height: 13px; flex: 0 0 auto; font-size: 13px; }
+/*
+ * A page's actions, at the end of its header — a document page's reads, the
+ * Query page's Run, a generation's controls — are a row of lone actions. Each
+ * is a control button of its own, apart from the next, so every button reads
+ * as one; and every one is as wide as the widest, so the row reads as a set
+ * and each page's actions are drawn as the next page's are. The row trims
+ * the buttons' inner room, which only the widest's words use, so a physical
+ * Page's four reads keep one line beside both side bars. An icon takes the
+ * tone of what its action reads, set by the caller; the words stay neutral,
+ * and a busy action is not drawn as an unavailable one. Below a 500px Pane
+ * each keeps its icon and clips its words (layout-modes.css).
+ */
+.control-row { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.control-row > button { padding: 0 8px; }
+.control-row > button:disabled > :is(.workbench-icon, svg) { color: inherit; }
+.control-row > button[aria-busy="true"] { color: var(--text-secondary); border-color: var(--border-strong); }
 @media (forced-colors: active) {
   .segmented-control > button:is(.is-active, [aria-pressed="true"], [aria-selected="true"]) { outline: 1px solid Highlight; }
 }

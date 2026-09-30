@@ -343,7 +343,7 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(grid).not.toMatch(/\.account-card \{[^}]*overflow: hidden/);
   });
 
-  test("states readings as figures and a page's reads as links (ADR-0156)", () => {
+  test("states readings as figures and a page's reads as actions (ADR-0156)", () => {
     // A figure is its level's edge, not a tile: no fill, no frame, no chevron.
     expect(styles).toMatch(/\.kpi \{[^}]*border-inline-start: 2px solid var\(--kpi-tone\)/);
     expect(styles).not.toMatch(/\.kpi \{[^}]*background:/);
@@ -358,10 +358,15 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(/\.kpi small \{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/);
     expect(styles).toMatch(/\.kpi\.has-badge \{[^}]*container: kpi \/ inline-size;[^}]*"detail detail badge"/);
     expect(styles).toMatch(/@container kpi \([^)]*\) \{\s*\.kpi\.has-badge \.kpi__reading \{ display: contents; \}/);
-    // A page's reads fill two rows down, then the next column.
-    expect(styles).toMatch(/\.document-page-actions \{[^}]*grid-auto-flow: column;[^}]*grid-template-rows: repeat\(2, auto\)/);
-    // Each read is a link behind its tone's edge, as a row read in a card is.
-    expect(styles).toMatch(/\.document-page-action,\s*\.document-action\.is-read \{[^}]*border: 0;[^}]*border-inline-start: 2px solid var\(--page-action-tone\)/);
+    // A page's reads are its actions, one uniform group on the controls'
+    // strip. Drawn behind an edge of their own they read as one more row of
+    // figures, on edges that never met the figures' below; only the icon
+    // keeps the tone of what it reads.
+    expect(styles).toMatch(/\.document-page-action > \.workbench-icon \{[^}]*color: var\(--page-action-tone\)/);
+    expect(rules.filter((rule) => /\.document-page-action\b/.test(rule.selector)
+      && /border(?:-inline-start)?:|text-decoration/.test(rule.declarations))).toEqual([]);
+    // A read inside a section stays a link behind its tone's edge.
+    expect(styles).toMatch(/\.document-action\.is-read \{[^}]*border: 0;[^}]*border-inline-start: 2px solid var\(--page-action-tone\)/);
   });
 
   test("keeps every title-bar control on one box and one centre line", () => {
@@ -380,11 +385,12 @@ describe("VS Code-shaped Shell visual contract", () => {
     // now: a choice's options sit on the Tabs' raised strip and the chosen one
     // is the page's surface inside the selected Tab's hairline; a group of
     // actions takes the strip with nothing chosen; a lone action is that
-    // surface and hairline by itself. None of it spends accent at rest.
+    // surface and hairline by itself, and a page's actions are a row of lone
+    // actions. None of it spends accent at rest.
     expect(styles).toMatch(/\.segmented-control \{[^}]*background: var\(--surface-raised\)/);
     expect(styles).toMatch(/\.segmented-control > button:is\(\.is-active, \[aria-pressed="true"\], \[aria-selected="true"\]\) \{[^}]*background: var\(--surface-workbench\);[^}]*border-color: var\(--border-strong\)/);
-    expect(styles).toMatch(/\.control-button \{[^}]*background: var\(--surface-workbench\);[^}]*border: 1px solid var\(--border-strong\)/);
-    const controls = /\.segmented-control|\.control-button|\.quick-look-(?:segmented|expand-columns)|\.document-tree-table__controls|\.plan-(?:phase-tabs|view-tabs|profile-sort|map-control-group|phase-pair__view-control|phase-pair__close|phase-pair__toolbar|pane__phase-pair-button)/;
+    expect(styles).toMatch(/\.control-button,\s*\.control-row > button \{[^}]*background: var\(--surface-workbench\);[^}]*border: 1px solid var\(--border-strong\)/);
+    const controls = /\.segmented-control|\.control-button|\.control-row|\.quick-look-(?:segmented|expand-columns)|\.document-tree-table__controls|\.document-page-actions?\b|\.data-action-button|\.generation-page__actions?\b|\.plan-(?:phase-tabs|view-tabs|profile-sort|map-control-group|phase-pair__view-control|phase-pair__close|phase-pair__toolbar|pane__phase-pair-button)/;
     expect(accentRules(controls, /var\(--accent[a-z-]*\)/)).toEqual([]);
     // Every choice and action group, and every lone action, wears the shared
     // classes rather than a look of its own.
@@ -392,6 +398,9 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(markup("QuickLookCard.tsx")).toContain('"quick-look-segmented__options segmented-control"');
     expect(markup("QuickLookCard.tsx")).toContain('"quick-look-expand-columns control-button"');
     expect(markup("DocumentTreeTable.tsx")).toContain('"document-tree-table__controls segmented-control"');
+    expect(markup("DocumentRenderer.tsx")).toContain('"document-page-actions control-row"');
+    expect(markup("QueryViews.tsx")).toContain('"query-editor-actions control-row"');
+    expect(markup("GenerationTabPage.tsx")).toContain('"generation-page__actions control-row"');
     expect(markup("PlanPane.tsx")).toContain('"plan-phase-tabs segmented-control"');
     expect(markup("PlanPane.tsx")).toContain('"plan-view-tabs segmented-control"');
     expect(markup("PlanPane.tsx")).toContain('"plan-pane__phase-pair-button control-button"');
@@ -399,6 +408,27 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(markup("PlanMapControls.tsx").match(/plan-map-control-group[^"]* segmented-control"/g)).toHaveLength(2);
     expect(markup("PlanComparePane.tsx")).toContain('"plan-phase-pair__view-control segmented-control"');
     expect(markup("PlanComparePane.tsx").match(/className="(?:plan-phase-pair__close )?control-button"/g)).toHaveLength(4);
+  });
+
+  test("draws every page's actions as one row of separate buttons of one width", () => {
+    // A document page's reads, the Query page's Run and a generation's
+    // controls had three looks: edged links, a tinted data button and framed
+    // card buttons with an accent primary. Joined on one strip, no button
+    // could be told from the next. They are now a row of lone actions, each a
+    // control button of its own, apart from the next and as wide as the widest.
+    expect(styles).toMatch(/\.control-row \{[^}]*display: inline-grid;[^}]*grid-auto-flow: column;[^}]*grid-auto-columns: 1fr;[^}]*gap: [1-9]/);
+    expect(styles).not.toMatch(/\.control-row \{[^}]*background:/);
+    // None of them keeps a look of its own: only an icon's tone is theirs.
+    const own = /\.data-action-button|\.generation-page__action\b|\.document-page-action\b/;
+    expect(rules.filter((rule) => own.test(rule.selector)
+      && /(?:^|;)\s*(?:background|border|height|font-weight)\s*:/.test(rule.declarations))).toEqual([]);
+    // Under a 500px Pane each keeps its icon and clips its words, which stay
+    // its accessible name, rather than `display: none`, which took the name.
+    const narrow = [...styles.matchAll(/@container workspace-pane \(max-width: 500px\) \{([\s\S]*?)\n\}/g)]
+      .map((block) => block[1]);
+    expect(narrow.filter((block) =>
+      /\.control-row > button > span:last-child \{[^}]*position: absolute;[^}]*clip-path: inset\(50%\)/.test(block),
+    )).toHaveLength(1);
   });
 
   test("enforces the card honesty laws in the shell rather than per format", () => {
