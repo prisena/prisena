@@ -305,7 +305,11 @@
 /* A share of a declared whole: a gauge in the group's colour before the
  * reading, the share filled in its track, the Structure overview's bars at
  * the size of a row. A whole is a full, faint gauge. */
-.properties-tool-view .properties-tool__gauge { position: relative; display: inline-block; width: 36px; height: 4px; margin-inline-end: var(--space-2); overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--properties-tone) 20%, transparent); vertical-align: 2px; }
+.properties-tool-view .properties-tool__value.is-gauged { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+/* One width for every gauged reading, wider than any size or share a Tool
+ * states ("1,023.9 KiB" in bold), so the gauges before them end on one line. */
+.properties-tool-view .properties-tool__reading { flex: 0 0 auto; min-width: 6.5em; text-align: right; }
+.properties-tool-view .properties-tool__gauge { position: relative; flex: 0 0 auto; width: 36px; height: 4px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--properties-tone) 20%, transparent); }
 .properties-tool-view .properties-tool__gauge > span { position: absolute; inset-block: 0; inset-inline-start: 0; width: calc(100% * var(--properties-share, 1)); border-radius: 2px; background: var(--properties-tone); }
 .properties-tool-view .properties-tool__gauge.is-basis > span { opacity: .4; }
 

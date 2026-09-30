@@ -131,6 +131,11 @@ Decision records:
   listing in its level's colour, set apart from the next by a gap. Partly
   supersedes ADR-0156 (decision 2 and the File details read) and ADR-0108
   (the Panel form).
+- [ADR-0159: Drop the Structure overview's table twin](docs/decisions/0159-drop-the-structure-overviews-table-twin.md)
+  — accepted on 2026-09-30. The picture's "As a table" twin is gone: a reader
+  the palette fails turns on Numbers, and assistive technology reads the
+  grid's cells, which name their row, column and value. Partly supersedes
+  ADR-0087 and ADR-0131.
 
 ## Format Worker redirect decisions
 

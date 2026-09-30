@@ -306,6 +306,11 @@ function PropertiesSegment({ segment, shared, continuedLabel }: {
  * declared whole is a small gauge in the group's colour before the reading,
  * so readings stay flush with the column's edge; the share stays in words
  * for assistive technology. A whole is a full, faint gauge.
+ *
+ * A gauged reading sits in a box of one width, so every gauge in a column
+ * ends in the same place whatever the reading's length or weight: a lead
+ * reading is bold and wider, and a gauge set against the words alone moved
+ * with them.
  */
 function PropertiesFactRow({ fact, band }: { fact: PropertiesFact; band: boolean }): ReactNode {
   const { formats, t } = useI18n();
@@ -327,15 +332,19 @@ function PropertiesFactRow({ fact, band }: { fact: PropertiesFact; band: boolean
         )}
         <span className="properties-tool__term-text">{fact.term}</span>
       </dt>
-      <dd className="properties-tool__value">
-        {gauged && magnitude && (
+      {gauged && magnitude ? (
+        <dd className="properties-tool__value is-gauged">
           <span className={cx("properties-tool__gauge", magnitude.isBasis && "is-basis")} aria-hidden="true">
             <span style={{ "--properties-share": String(Math.max(0.04, magnitude.fraction)) } as CSSProperties} />
           </span>
-        )}
-        <EvidenceValueView value={fact.value} />
-        {share !== null && <span className="visually-hidden">{share}</span>}
-      </dd>
+          <span className="properties-tool__reading"><EvidenceValueView value={fact.value} /></span>
+          {share !== null && <span className="visually-hidden">{share}</span>}
+        </dd>
+      ) : (
+        <dd className="properties-tool__value">
+          <EvidenceValueView value={fact.value} />
+        </dd>
+      )}
     </div>
   );
 }

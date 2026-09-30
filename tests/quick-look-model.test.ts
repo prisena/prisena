@@ -35,7 +35,6 @@ import {
   share,
   subjectLabel,
   sumLoads,
-  twinRows,
 } from "../src/components/quicklook/quickLookModel";
 import type { QuickLookAccount } from "../src/components/quicklook/quickLookTypes";
 import { cell, formats, head, load, pictureAccount, t } from "./quickLookFixtures";
@@ -488,29 +487,6 @@ describe("the Quick Look fold and twin", () => {
     expect(all.all.bytes).toBe(bytes);
     expect(folded.rows).toHaveLength(2);
     expect(folded.all.bytes).toBe(bytes);
-  });
-
-  test("carries every row of the account it was handed into the twin", () => {
-    const drawn = account({
-      rows: [
-        ...account().rows,
-        head("row:2", "#2", load(7, 7, 1)),
-      ],
-      // Row 2 crosses nothing, so its cells are absences rather than zeros.
-      cells: account().cells,
-    });
-
-    const twin = twinRows(drawn, "bytes");
-    expect(twin).toHaveLength(3);
-    expect(twin[0].values).toEqual([200, 100]);
-    expect(twin[0].total).toBe(300);
-    // A crossing the account never made is not a zero, and the twin prints the
-    // difference rather than filling it in.
-    expect(twin[2].values).toEqual([null, null]);
-    expect(twin[2].total).toBe(7);
-
-    expect(twinRows(drawn, "leaves")[0].values).toEqual([2, 1]);
-    expect(twinRows(drawn, "records")[1].values).toEqual([5, 5]);
   });
 });
 

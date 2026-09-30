@@ -99,7 +99,6 @@ import {
   sharePosition,
   spanFactor,
   subjectLabel,
-  twinRows,
 } from "./quickLookModel";
 import {
   createTipStore,
@@ -1163,7 +1162,6 @@ export function QuickLookPicture({
           : drill}
         identityLabel={identityLabel}
       />
-      <PictureTwin account={account} metric={metric} measured={measured} t={t} formats={formats} />
 
       <PictureTip
         store={tipStore}
@@ -1785,70 +1783,6 @@ const ColumnTotalLine = memo(function ColumnTotalLine({
         {shareLine(column.load, crossings, even, metric, t, formats).value}
       </span>
     </button>
-  );
-});
-
-/**
- * The table twin: the same account as values, for the reader the palette
- * fails. It is memoised on the account and the metric, because a hover
- * re-renders the picture and the twin is the largest thing in it.
- */
-const PictureTwin = memo(function PictureTwin({
-  account,
-  metric,
-  measured,
-  t,
-  formats,
-}: {
-  account: QuickLookAccount;
-  metric: QuickLookMetric;
-  measured: string;
-  t: QuickLookTranslate;
-  formats: Formatters;
-}) {
-  return (
-    <details className="quick-look-twin">
-      <summary>
-        {t("quickLook.asTable")}
-        <span>
-          {t("quickLook.asTableSummary", {
-            rows: formats.number(account.rows.length),
-            columns: formats.number(account.columns.length),
-            metric: measured,
-          })}
-        </span>
-      </summary>
-      <div className="quick-look-twin__scroll">
-        <table className="quick-look-table">
-          <thead>
-            <tr>
-              <th scope="col">{t(axisKey(account.rowKind))}</th>
-              {account.columns.map((column) => (
-                <th key={column.key} scope="col" className="is-number" title={column.label}>
-                  {column.short}
-                </th>
-              ))}
-              <th scope="col" className="is-number">{t("quickLook.sum")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {twinRows(account, metric).map((row) => (
-              <tr key={row.key}>
-                <th scope="row" title={row.head.label}>{row.head.label}</th>
-                {row.values.map((value, columnIndex) => (
-                  <td key={account.columns[columnIndex]?.key ?? columnIndex} className="is-number">
-                    {value === null
-                      ? t("common.nullValue")
-                      : formatMetric(formats, metric, value)}
-                  </td>
-                ))}
-                <td className="is-number">{formatMetric(formats, metric, row.total)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
   );
 });
 

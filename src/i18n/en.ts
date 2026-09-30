@@ -1683,8 +1683,6 @@ export const en = {
 
   // The twin. The picture is the reading; this is the same account as values,
   // for a reader the palette fails and for anyone checking a cell.
-  "quickLook.asTable": "As a table",
-  "quickLook.asTableSummary": "{rows} × {columns} · {metric} per cell",
 
   // The same leaf and record words as a control's label rather than as a word
   // inside a sentence. Separate keys rather than a capitalisation applied in
@@ -1776,5 +1774,4 @@ export const en = {
   "quickLook.selectionEmpty": "Click a cell or a head to pin its reading here; hover or focus reads the same thing without pinning.",
   "quickLook.selectionClear": "Clear the pinned reading",
   "quickLook.open": "Open",
-  "quickLook.sum": "Σ",
 } as const;
