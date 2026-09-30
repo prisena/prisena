@@ -574,25 +574,26 @@ Runs, Documents and Arrow tables, never a format's pages:
     Revision as the way into the Revision page, remote-access tags, the
     provenance every group shares (said once rather than on each group) and
     the Session's state.
-  - **One balanced list.** A `keyValues` or `badges` block is a group: its
-    head, then its facts, each one row of one grid. The list is packed into
-    as many columns of at least 280px as the Tool's width holds, at most
-    1.6 times that wide (`propertiesLattice.ts`). The packing costs each
-    candidate by its height, how far its columns' feet disagree, its breaks
-    and any single fact stranded by one, so the columns end within a row or
-    two of one another.
+  - **One balanced list.** A `keyValues` or `badges` block is a group, its
+    own listing: its head, then its facts, a 22px row each. In a column a
+    12px gap sets each group apart from the one above it. The list is packed
+    into as many columns of at least 280px as the Tool's width holds, at
+    most 1.6 times that wide (`propertiesLattice.ts`). The packing costs each
+    candidate by its height, the blank under columns that end short of the
+    tallest, its breaks, and any fact a break strands alone or group it
+    breaks twice, so the columns end within a row or two of one another.
   - **Breaks.** A group breaks across columns only where it must, under a
     "continued" head. A head never ends a column, a break leaves at least
     two facts before it, and a group of two facts or fewer never breaks.
   - **Colour.** Each group is a listing in the colour of the level its icon
     names, or of its `tone`: a head tinted at 16% with its words in the
-    colour, rows banded at 7% by the grid's row, so bands run straight
-    across the list, and no rules.
+    colour, its rows alternating 7% bands as a page listing's do, and no
+    rules.
   - **Readings.** A reading sits at its column's end. A share of a declared
     whole is a 36px gauge in the group's colour before it, the share in
     words for assistive technology. An identifier (a path, a Revision, a
-    literal) wraps rather than being clipped, and its row grows in every
-    column.
+    literal) wraps rather than being clipped, and its row grows to hold
+    it.
   - **Caveats.** A `warnings` block is a note under the list, in the
     warning grammar, titled by its scope.
   - **Side bar.** Docked there, the Tool is one column and its path and

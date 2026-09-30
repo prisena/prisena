@@ -29,14 +29,6 @@ import type { Formatters } from "../../format";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
-/**
- * The narrowest a column of the list may be, and the gap between columns —
- * the sheet's `--properties-column-gap`, `--space-4`. A column is never wider
- * than 1.6 times the narrowest, so a term stays within reach of its reading.
- */
-const COLUMN_MINIMUM = 280;
-const COLUMN_GAP = 16;
-
 /** One fact of a group: a ledger row, with its reading in words for its tooltip. */
 interface PropertiesFact extends EvidenceRow {
   readonly text: string;
@@ -74,10 +66,10 @@ interface PropertiesNote {
  * them on every route of the Tab.
  *
  * The groups are one list balanced across the Tool's width (ADR-0158): each
- * group is drawn as a listing in its level's colour, the list is packed into
- * as many columns as fit, and every column ends within a row or two of the
- * others. Docked in a side bar it is one column, where the Tool reads like an
- * Inspector.
+ * group is its own listing in its level's colour, a gap apart from the one
+ * above it, the list is packed into as many columns as fit, and every column
+ * ends within a row or two of the others. Docked in a side bar it is one
+ * column, where the Tool reads like an Inspector.
  */
 export function PropertiesToolView() {
   const { t, formats } = useI18n();
@@ -171,15 +163,9 @@ export function PropertiesToolView() {
 
 /**
  * The groups as one list, balanced over as many columns as the Tool's width
- * holds (`propertiesLattice.ts`).
- *
- * Every head and every fact is one row of one grid, and each column, each
- * group and each group's facts lay their rows on that grid (`subgrid`). So a
- * row is as tall in every column: a reading that must wrap — an identifier is
- * never clipped — makes its row taller across the list, and the columns
- * still end together. A row's band is keyed by the grid's row rather than the
- * group's, so the bands run straight across the list; only their colour
- * changes where a column holds another group.
+ * holds (`propertiesLattice.ts`), each group its own listing, a gap apart from
+ * the one above it in its column. A reading that must wrap — an identifier is
+ * never clipped — makes its row, and so its column, a line taller.
  */
 function PropertiesList({ groups, shared }: {
   groups: readonly PropertiesGroup[];
@@ -188,16 +174,8 @@ function PropertiesList({ groups, shared }: {
   const { t } = useI18n();
   const measured = useRef<HTMLDivElement>(null);
   const { width } = useObservedSize(measured);
-  const columns = latticeColumnCount(width, COLUMN_MINIMUM, COLUMN_GAP);
-  const packed = balanceLattice(groups, columns);
-  const rows = packed.reduce((most, column) => Math.max(
-    most,
-    column.reduce((height, segment) => height + 1 + segment.facts.length, 0),
-  ), 1);
-  const lattice = {
-    "--properties-columns": String(packed.length),
-    "--properties-rows": String(rows),
-  } as CSSProperties;
+  const packed = balanceLattice(groups, latticeColumnCount(width));
+  const lattice = { "--properties-columns": String(packed.length) } as CSSProperties;
   return (
     <div ref={measured} className="properties-tool__list" style={lattice}>
       {packed.map((column, index) => (
@@ -227,8 +205,7 @@ function PropertiesSegment({ segment, shared, continuedLabel }: {
   shared: AccountProvenance | null;
   continuedLabel: string;
 }): ReactNode {
-  const { group, continued, row } = segment;
-  const span = { gridRow: `span ${1 + segment.facts.length}` };
+  const { group, continued } = segment;
   const head = (
     <div className="properties-tool__head" aria-hidden={continued ? true : undefined}>
       <span className="properties-tool__icon" aria-hidden="true">
@@ -243,26 +220,22 @@ function PropertiesSegment({ segment, shared, continuedLabel }: {
     </div>
   );
   const facts = segment.facts.length === 0 ? null : (
-    <dl
-      className="properties-tool__facts"
-      style={{ gridRow: `span ${segment.facts.length}` }}
-      aria-label={continued ? group.title : undefined}
-    >
-      {segment.facts.map(({ fact, index }, at) => (
-        // The head sits on `row`; its facts on the rows under it. The first
-        // row of a column is a head, so the first fact under it is plain, as
-        // the first row of a page's listing is.
-        <PropertiesFactRow key={index} fact={fact} band={(row + 1 + at) % 2 === 0} />
+    <dl className="properties-tool__facts" aria-label={continued ? group.title : undefined}>
+      {segment.facts.map(({ fact, index }) => (
+        // Bands alternate by the fact's place in its group, as a page
+        // listing's rows do: the first plain, the second banded. A group
+        // carried on keeps its alternation across the break.
+        <PropertiesFactRow key={index} fact={fact} band={index % 2 === 1} />
       ))}
     </dl>
   );
   return continued ? (
-    <div className={cx("properties-tool__group", `is-${group.tone}`, "is-continued")} style={span}>
+    <div className={cx("properties-tool__group", `is-${group.tone}`, "is-continued")}>
       {head}
       {facts}
     </div>
   ) : (
-    <section className={cx("properties-tool__group", `is-${group.tone}`)} style={span} aria-label={group.title}>
+    <section className={cx("properties-tool__group", `is-${group.tone}`)} aria-label={group.title}>
       {head}
       {facts}
     </section>

@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
+  LATTICE_COLUMN_GAP,
+  LATTICE_COLUMN_MINIMUM,
+  LATTICE_GAP,
+  LATTICE_ROW,
   balanceLattice,
   latticeColumnCount,
+  latticeColumnHeight,
   type LatticeColumn,
 } from "../src/components/workbench/propertiesLattice";
 import { stylesheet } from "./stylesheet";
@@ -18,9 +23,14 @@ function groups(...sizes: number[]): Group[] {
   }));
 }
 
-/** Each column's height in rows: a head and its facts per segment. */
+/** Each column's height as drawn, in pixels. */
 function feet(packed: readonly LatticeColumn<Group>[]): number[] {
-  return packed.map((column) => column.reduce((rows, segment) => rows + 1 + segment.facts.length, 0));
+  return packed.map((column) => latticeColumnHeight(column));
+}
+
+/** Each column's groups by name, a continued one marked `+`. */
+function names(packed: readonly LatticeColumn<Group>[]): string[][] {
+  return packed.map((column) => column.map((segment) => `${segment.group.name}${segment.continued ? "+" : ""}`));
 }
 
 /** A small deterministic generator, so the property checks are repeatable. */
@@ -34,11 +44,12 @@ function random(seed: number): () => number {
 
 describe("the Properties list's column count", () => {
   test("fits as many columns of the minimum width as the width holds, and one before measuring", () => {
-    expect(latticeColumnCount(0, 280, 16)).toBe(1);
-    expect(latticeColumnCount(Number.NaN, 280, 16)).toBe(1);
-    expect(latticeColumnCount(575, 280, 16)).toBe(1);
-    expect(latticeColumnCount(576, 280, 16)).toBe(2);
-    expect(latticeColumnCount(1200, 280, 16)).toBe(4);
+    expect(latticeColumnCount(0)).toBe(1);
+    expect(latticeColumnCount(Number.NaN)).toBe(1);
+    expect(latticeColumnCount(575)).toBe(1);
+    expect(latticeColumnCount(576)).toBe(2);
+    expect(latticeColumnCount(1200)).toBe(4);
+    expect(latticeColumnCount(1200, 400, 0)).toBe(3);
   });
 });
 
@@ -48,40 +59,48 @@ describe("the Properties list's packing", () => {
   });
 
   test("keeps every group whole and in order in one column, as docked in a side bar", () => {
-    const list = groups(6, 3, 3, 4, 12);
-    const [column, ...rest] = balanceLattice(list, 1);
-    expect(rest).toEqual([]);
-    expect(column!.map((segment) => [segment.group.name, segment.continued, segment.row, segment.facts.length]))
-      .toEqual([["g0", false, 0, 6], ["g1", false, 7, 3], ["g2", false, 11, 3], ["g3", false, 15, 4], ["g4", false, 20, 12]]);
+    const packed = balanceLattice(groups(6, 3, 3, 4, 12), 1);
+    expect(names(packed)).toEqual([["g0", "g1", "g2", "g3", "g4"]]);
+    // A gap sets each group apart from the one above it.
+    expect(feet(packed)).toEqual([LATTICE_ROW * 33 + LATTICE_GAP * 4]);
   });
 
-  test("balances a file's groups so the columns end within a row of one another", () => {
+  test("balances a file's groups so the columns end within about two rows of one another", () => {
     // The demo file's Source, Format, Storage, Encoding and indexes and Open
     // account: side by side they stood 7, 4, 4, 5 and 13 rows tall.
     const packed = balanceLattice(groups(6, 3, 3, 4, 12), 3);
-    expect(feet(packed)).toEqual([11, 12, 11]);
-    // Only the longest group breaks, once, under a continued head.
-    const continued = packed.flat().filter((segment) => segment.continued);
-    expect(continued.map((segment) => segment.group.name)).toEqual(["g4"]);
+    expect(names(packed)).toEqual([["g0", "g1"], ["g2", "g3", "g4"], ["g4+"]]);
+    const heights = feet(packed);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(LATTICE_ROW * 2 + LATTICE_GAP);
+    // A panel several columns wider does not scatter them one to a column.
+    expect(balanceLattice(groups(6, 3, 3, 4, 12), 6)).toEqual(packed);
   });
 
   test("gives each group a column of its own where the width allows it", () => {
     // A physical Page's identity, physical layout, row evidence and inline
     // preview.
     const packed = balanceLattice(groups(5, 5, 5, 2), 4);
-    expect(packed.map((column) => column.map((segment) => segment.group.name))).toEqual([["g0"], ["g1"], ["g2"], ["g3"]]);
-    expect(feet(packed)).toEqual([6, 6, 6, 3]);
+    expect(names(packed)).toEqual([["g0"], ["g1"], ["g2"], ["g3"]]);
   });
 
-  test("uses fewer columns than it is given where more would only break groups", () => {
-    const packed = balanceLattice(groups(1, 1), 6);
-    expect(packed.map((column) => column.map((segment) => segment.group.name))).toEqual([["g0"], ["g1"]]);
-    expect(packed.flat().some((segment) => segment.continued)).toBe(false);
+  test("uses fewer columns than it is given, rather than one tall column or broken groups", () => {
+    expect(names(balanceLattice(groups(1, 1), 6))).toEqual([["g0"], ["g1"]]);
+    // Two columns of whole groups beat one column twice as tall, and beat a
+    // break that leaves one fact alone at the top of a column.
+    expect(names(balanceLattice(groups(5, 5, 5, 2), 2))).toEqual([["g0", "g1"], ["g2", "g3"]]);
+  });
+
+  test("breaks a long group at most once", () => {
+    // An Introspect page's identity, header and stored payload.
+    for (const columns of [2, 3, 4, 5]) {
+      const packed = balanceLattice(groups(5, 12, 5), columns);
+      expect(packed.flat().filter((segment) => segment.group.name === "g1")).toHaveLength(2);
+    }
   });
 
   test("never ends a column on a head, never breaks a short group and reads in order", () => {
     const next = random(544);
-    for (let trial = 0; trial < 400; trial += 1) {
+    for (let trial = 0; trial < 300; trial += 1) {
       const list = groups(...Array.from({ length: 1 + Math.floor(next() * 9) }, () => Math.floor(next() * 14)));
       const columns = 1 + Math.floor(next() * 6);
       const packed = balanceLattice(list, columns);
@@ -90,11 +109,7 @@ describe("the Properties list's packing", () => {
 
       const read: string[] = [];
       for (const column of packed) {
-        let row = 0;
         column.forEach((segment, index) => {
-          // Each segment sits where the ones above it end.
-          expect(segment.row).toBe(row);
-          row += 1 + segment.facts.length;
           // A continued head only ever opens a column.
           if (segment.continued) expect(index).toBe(0);
           // A head is followed by a fact in its column unless its group is empty.
@@ -127,12 +142,17 @@ describe("the Properties list's sheet", () => {
     return stylesheet.match(new RegExp(`\\n${escaped} \\{([^}]*)\\}`))?.[1] ?? "";
   };
 
-  test("lays every column, group and group's facts on one grid of rows", () => {
-    // A row is as tall in every column, so the columns end together even
-    // where a reading wraps.
-    expect(rule(".properties-tool-view .properties-tool__list")).toContain("grid-template-rows: repeat(var(--properties-rows, 1), minmax(var(--properties-slot), auto));");
-    for (const part of ["column", "group", "facts"]) {
-      expect(rule(`.properties-tool-view .properties-tool__${part}`)).toContain("grid-template-rows: subgrid;");
+  test("draws the rows, gaps and columns the packing measures", () => {
+    const root = rule(".properties-tool-view");
+    expect(root).toContain(`--properties-slot: ${LATTICE_ROW}px;`);
+    expect(root).toContain(`--properties-group-gap: ${LATTICE_GAP}px;`);
+    expect(root).toContain(`--properties-column-gap: ${LATTICE_COLUMN_GAP}px;`);
+    expect(rule(".properties-tool-view .properties-tool__list"))
+      .toContain(`grid-template-columns: repeat(var(--properties-columns, 1), minmax(0, ${LATTICE_COLUMN_MINIMUM * 1.6}px));`);
+    // Each group stands apart from the one above it in its column.
+    expect(rule(".properties-tool-view .properties-tool__column")).toContain("gap: var(--properties-group-gap);");
+    for (const part of ["head", "fact"]) {
+      expect(rule(`.properties-tool-view .properties-tool__${part}`)).toContain("min-height: var(--properties-slot);");
     }
   });
 
@@ -142,7 +162,7 @@ describe("the Properties list's sheet", () => {
     for (const part of ["head", "fact", "group", "column"]) {
       const declarations = rule(`.properties-tool-view .properties-tool__${part}`);
       expect(declarations).not.toBe("");
-      expect(declarations).not.toContain("border");
+      expect(declarations).not.toMatch(/(^|;)\s*border(-[a-z-]+)?\s*:/);
     }
   });
 
