@@ -175,6 +175,31 @@ interfaces are still experimental.
 
 ### Changed
 
+- The Properties tool draws its groups as one list balanced across its
+  width
+  ([ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md),
+  step 2 of [#544](https://github.com/prisena/prisena/issues/544)), where they
+  stood side by side at 78–274 px of different heights.
+  - **One list.** Every head and fact is one row of one grid, packed into as
+    many columns as fit so the columns end within a row or two of one
+    another. The demo file's five groups pack into three columns of 11, 12
+    and 11 rows in the bottom Panel.
+  - **Breaks.** A group breaks across columns only where it must, under a
+    "continued" head.
+  - **Colour.** Each group is a listing in its level's colour: a tinted head
+    with its words in the colour, rows in lighter bands of it keyed by the
+    grid's row, no rules.
+  - **Subject line.** It uses the subject bar's grammar: the emblem sits in a
+    box tinted with the level's colour.
+  - **Shares.** A share of a declared whole is a small gauge in the group's
+    colour before the reading, instead of a hairline across the row.
+  - **Provenance.** One every group shares (`decoder native`) is said once,
+    on the subject line, rather than on every group.
+  - **Caveats.** The Open Attempt's caveats are a note under the list,
+    instead of a group of numbered "Caveat" rows.
+  - **Identifiers.** A path or other identifier still wraps rather than being
+    clipped, and its row grows across the list so the columns stay level.
+  - **Side bar.** Docked there, the Tool is one column.
 - The File tool is now **Properties**
   ([ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md),
   step 1 of [#544](https://github.com/prisena/prisena/issues/544)). Its tab,

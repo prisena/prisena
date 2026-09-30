@@ -562,14 +562,33 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
 
     // The Properties Tool states the landing page's `file` blocks on the Query
-    // route too (ADR-0156), in the Panel form (ADR-0108): one identity line
-    // about the file, then one ledger group per block, each declaring its
-    // coverage and its origin the way an account does.
-    const groups = ["Source", "Format", "Storage", "Encoding and indexes", "Open account", "Open Attempt caveats"];
+    // route too (ADR-0156), as one balanced list (ADR-0158): one subject line
+    // about the file, then one group per facts block, each a listing in its
+    // level's colour, and the caveats as notes under the list.
+    const groups = ["Source", "Format", "Storage", "Encoding and indexes", "Open account"];
     expect(file.match(/<section [^>]*aria-label="([^"]+)"/g)?.map((section) => section.replace(/^.*aria-label="|"$/g, "")))
       .toEqual(groups);
-    expect(file.match(/account-chip--provenance/g) ?? []).toHaveLength(groups.length);
-    expect(labelled(file, "Open Attempt caveats")).toContain("Caveat 1");
+    expect(elementWith(file, "aria-label", "Source")).toContain('class="properties-tool__group is-data"');
+    expect(elementWith(file, "aria-label", "Format")).toContain('class="properties-tool__group is-file"');
+    expect(elementWith(file, "aria-label", "Storage")).toContain('class="properties-tool__group is-data"');
+    expect(elementWith(file, "aria-label", "Encoding and indexes")).toContain('class="properties-tool__group is-column"');
+    // Before the Tool measures its width the list is one column, so no group
+    // breaks and every group's facts follow its head in reading order.
+    expect(file).toContain("--properties-columns:1");
+    expect(file).not.toContain("is-continued");
+    // Every group rests on the decoder's own account, so that is said once,
+    // on the subject line, rather than on every head.
+    expect(file.match(/account-chip--provenance/g) ?? []).toHaveLength(1);
+    expect(elementWith(file, "class", "properties-tool__identity is-file")).toContain("account-chip--provenance");
+    // Caveats are prose under the list, not a group of numbered facts.
+    const notes = labelled(file, "Caveats");
+    expect(notes).toContain('<span class="properties-tool__note-title">Open Attempt caveats</span>');
+    expect(notes).not.toContain("Caveat 1");
+    // A share of a declared whole is a gauge in the group's colour before its
+    // reading, with the share in words for assistive technology.
+    const [compressed] = elements(labelled(file, "Storage"), (tag) => tag.includes(' title="Compressed: '));
+    expect(compressed).toContain('class="properties-tool__gauge"');
+    expect(compressed).toMatch(/class="visually-hidden">[0-9.]+% of the declared total</);
     // Its values keep the page's grammar: a codec is a tag after its
     // Compression Codec mark, its label whole.
     expect(labelled(file, "Encoding and indexes")).toContain('data-color-owner="storage.compression-codec"');
