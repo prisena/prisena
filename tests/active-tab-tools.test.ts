@@ -35,39 +35,39 @@ describe("active Tab Tool availability", () => {
     expect(projectActiveTabTools(null)).toEqual({
       activeTabKind: "none",
       availableViews: ["workspaceExplorer", "activeTabOutline"],
-      file: null,
+      properties: null,
       preview: null,
       physicalEntries: null,
       runResult: null,
     });
   });
 
-  test("a File Tab offers the File Tool and the fixed Preview Tool, the File Tool stating the landing page's file blocks", () => {
+  test("a File Tab offers the Properties Tool and the fixed Preview Tool, the Properties Tool stating the landing page's file blocks", () => {
     const tools = projectActiveTabTools(sessionBinding());
     expect(tools.activeTabKind).toBe("file");
-    expect(tools.availableViews).toEqual(["workspaceExplorer", "activeTabOutline", "file", "preview"]);
+    expect(tools.availableViews).toEqual(["workspaceExplorer", "activeTabOutline", "properties", "preview"]);
     if (tools.activeTabKind !== "file") throw new Error("Expected File Tools");
-    // The landing page's `file` blocks are the File Tool's (ADR-0156).
+    // The landing page's `file` blocks are the Properties Tool's (ADR-0156, ADR-0158).
     const landing = mockOverview.document.pages[0]!;
     const fileBlocks = landing.blocks.flatMap((block, index) => block.tool === "file" ? [index] : []);
     expect(fileBlocks.length).toBeGreaterThan(0);
-    expect(tools.file.blocks.map(({ index }) => index)).toEqual(fileBlocks);
+    expect(tools.properties.blocks.map(({ index }) => index)).toEqual(fileBlocks);
     // The landing page's file-scope rows are the Preview Tool's to read.
     expect(tools.preview?.blocks.map(({ block }) => block.type)).toEqual(["rows"]);
     expect(tools.preview?.slot).toBeNull();
     expect(tools.physicalEntries).toBeNull();
   });
 
-  test("the File Tool states the file's facts on every route of the Tab", () => {
+  test("the Properties Tool states the file's facts on every route of the Tab", () => {
     const onSchema = projectActiveTabTools(sessionBinding({ route: route("schema") }));
     const onQuery = projectActiveTabTools(sessionBinding({ route: { root: "query" } }));
     const onLanding = projectActiveTabTools(sessionBinding());
     if (onSchema.activeTabKind !== "file" || onQuery.activeTabKind !== "file" || onLanding.activeTabKind !== "file") {
       throw new Error("Expected File Tools");
     }
-    expect(onSchema.file.blocks).toEqual(onLanding.file.blocks);
-    expect(onQuery.file.blocks).toEqual(onLanding.file.blocks);
-    expect(onQuery.availableViews).toContain("file");
+    expect(onSchema.properties.blocks).toEqual(onLanding.properties.blocks);
+    expect(onQuery.properties.blocks).toEqual(onLanding.properties.blocks);
+    expect(onQuery.availableViews).toContain("properties");
   });
 
   test("the Preview slot belongs only to the page it was read from", () => {

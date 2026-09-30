@@ -318,7 +318,8 @@ describe("Inspector Workbench shell", () => {
       .toContain(`title="Search ${mockOverview.sourceName} (⌘P) — Overview"`);
     // The landing page is the file's own: a subject bar naming the file, its
     // figures, and the Structure overview its custom block draws. The file's
-    // facts and the Open Attempt's caveats are the File Tool's (ADR-0156), and
+    // facts and the Open Attempt's caveats are the Properties Tool's (ADR-0156,
+    // ADR-0158), and
     // its rows are the subject bar's Preview data, so no other account and no
     // boundary is drawn here.
     const editor = editorOf(markup);
@@ -546,21 +547,21 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Run result rows"');
   });
 
-  test("keeps Run navigation out of a File Tab, whose File Tool states the file on every route", () => {
+  test("keeps Run navigation out of a File Tab, whose Properties Tool states the file on every route", () => {
     const markup = renderOne(session("session-with-prior-run", { root: "query" }, mockQueryRun));
     const outline = outlineOf(markup);
-    const file = toolOf(markup, "file");
+    const file = toolOf(markup, "properties");
 
     expect(outline).not.toContain("Latest Run");
     expect(outline).not.toContain(">Run</span>");
     expect(outline).not.toContain("Summary");
     expect(outline).not.toContain("Plans");
     expect(toolOf(markup, "preview")).toContain("No preview open");
-    expect(markup).toContain('data-workbench-dock-tab-view="file"');
+    expect(markup).toContain('data-workbench-dock-tab-view="properties"');
     expect(markup).toContain('data-workbench-dock-tab-view="preview"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
 
-    // The File Tool states the landing page's `file` blocks on the Query
+    // The Properties Tool states the landing page's `file` blocks on the Query
     // route too (ADR-0156), in the Panel form (ADR-0108): one identity line
     // about the file, then one ledger group per block, each declaring its
     // coverage and its origin the way an account does.
@@ -582,11 +583,11 @@ describe("Inspector Workbench shell", () => {
     expect(file).not.toContain("overview-metric");
   });
 
-  test("names the file, where it lives and the Revision it is bound to on the File Tool's identity line", () => {
-    const file = toolOf(renderOne(session("session-without-run", { root: "query" })), "file");
-    const identity = elementWith(file, "class", "file-tool__identity is-file");
+  test("names the file, where it lives and the Revision it is bound to on the Properties Tool's identity line", () => {
+    const file = toolOf(renderOne(session("session-without-run", { root: "query" })), "properties");
+    const identity = elementWith(file, "class", "properties-tool__identity is-file");
     expect(identity).toContain('<span class="eyebrow">Parquet file</span>');
-    expect(identity).toContain(`<strong class="file-tool__name">${mockOverview.sourceName}</strong>`);
+    expect(identity).toContain(`<strong class="properties-tool__name">${mockOverview.sourceName}</strong>`);
     expect(identity).toContain(`title="${mockOverview.sourcePath}"`);
     // The hash is the way to the Revision page (ADR-0109).
     expect(identity).toContain('aria-label="Open Revision"');
@@ -807,28 +808,29 @@ describe("Inspector Workbench shell", () => {
     expect(pageMarkup).toContain('aria-label="Open Page #1 detail"');
   });
 
-  test("offers the Workbench's Query and File details from a page's subject bar", () => {
+  test("offers the Workbench's Query and Properties from a page's subject bar", () => {
     const reads = (markup: string) => {
       const editor = editorOf(markup);
       const group = elementWith(editor, "class", "document-page-actions control-row");
       return [...group.matchAll(/class="document-page-action__label">([^<]+)</g)].map((match) => match[1]);
     };
     // The route hands the page its Query, as the navigation offers it, and
-    // File details, which asks the Dock to show the File Tool (ADR-0156).
-    expect(reads(renderOne(session("session-reads", page())))).toEqual(["Preview data", "Query", "File details"]);
-    // A producer that cannot serve Query leaves only the File Tool's way in.
+    // Properties, which asks the Dock to show the Properties Tool (ADR-0156,
+    // ADR-0158).
+    expect(reads(renderOne(session("session-reads", page())))).toEqual(["Preview data", "Query", "Properties"]);
+    // A producer that cannot serve Query leaves only the Properties Tool's way in.
     const formats = createReducedFormatFrontendsForTest({ declared: REDUCED_OPEN_ONLY });
-    expect(reads(renderOne(session("session-reads-reduced", page()), { formats }))).toEqual(["Preview data", "File details"]);
+    expect(reads(renderOne(session("session-reads-reduced", page()), { formats }))).toEqual(["Preview data", "Properties"]);
   });
 
   test("keeps a custom block's own renderer on the landing page", () => {
     const markup = renderOne(session("session-quick-look", page()));
     const editor = editorOf(markup);
     // The Quick Look block is drawn by the producer's renderer, inside the
-    // one Document page; the file's facts beside it are the File Tool's.
+    // one Document page; the file's facts beside it are the Properties Tool's.
     expect(editor).toContain('data-custom-kind="parquet.quick-look" data-page-id="overview"');
     expect(editor).not.toContain('aria-label="Source"');
-    expect(toolOf(markup, "file")).toContain('aria-label="Source"');
+    expect(toolOf(markup, "properties")).toContain('aria-label="Source"');
   });
 
   test("gates managed Query without changing Run", () => {
@@ -1256,14 +1258,14 @@ describe("Explorer indentation and open-path highlighting", () => {
 });
 
 describe("the Source Revision drill", () => {
-  test("makes the File Tool's hash the way to the Revision page", () => {
-    // ADR-0109, drawn by the File Tool since ADR-0156: the landing page's bar
-    // names the file, and its address — the path and the Revision — is the
-    // File Tool's. Inside the shell the hash is a control, because the shell
+  test("makes the Properties Tool's hash the way to the Revision page", () => {
+    // ADR-0109, drawn by the File Tool since ADR-0156 and by the Properties
+    // Tool since ADR-0158: the landing page's bar names the file, and its
+    // address — the path and the Revision — is the Properties Tool's. Inside the shell the hash is a control, because the shell
     // is the one host that can say where it leads.
     const markup = renderOne(session("session-1", page()));
     expect(editorOf(markup)).not.toContain(mockOverview.sourceRevision);
-    const file = toolOf(markup, "file");
+    const file = toolOf(markup, "properties");
     expect(labelled(file, "Open Revision")).toStartWith("<button");
     expect(file).toContain(mockOverview.sourceRevision);
   });

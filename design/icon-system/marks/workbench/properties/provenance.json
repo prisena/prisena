@@ -1,0 +1,8 @@
+{
+  "seedNote": "Codicon \"info\" from @vscode/codicons 0.0.46-28 (artwork CC BY 4.0), admitted for the Properties Tool, which states the facts of what the page shows (ADR-0158). It replaces the File Tool's borrowed data-file mark, which named a file even where the subject is not one.",
+  "decisions": [
+    "ADR-0032",
+    "ADR-0105",
+    "ADR-0158"
+  ]
+}

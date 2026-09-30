@@ -3,6 +3,9 @@
 > [!WARNING]
 > **Partly superseded by [ADR-0156](0156-draw-inspection-documents-as-a-spec-sheet.md) on 2026-09-29:** the Evidence Tool View becomes the File Tool View. It states the target's identity line and the landing page's `file` blocks, not the active Tab's Session, routed-page blocks or Latest successful Run. Its Panel form below stays. The change lands in stages tracked by [#525](https://github.com/prisena/prisena/issues/525). The body below is preserved verbatim.
 
+> [!WARNING]
+> **Partly superseded by [ADR-0158](0158-state-the-routed-subjects-properties-in-a-balanced-list.md) on 2026-09-30:** the File Tool View becomes the Properties Tool View, which states the routed page's subject. Its Panel form below, groups side by side each under its own head and chips, gives way to one list balanced across columns, and a provenance every group shares is stated once. The change lands in stages tracked by [#544](https://github.com/prisena/prisena/issues/544). The body below is preserved verbatim.
+
 - **Status:** Accepted by the repository owner through UI review on 2026-09-06
 - **Amends:** ADR-0035's presentation of the Evidence active-context projection
 - **Preserves:** ADR-0040's availability rule (Evidence for a File Tab, Run

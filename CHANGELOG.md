@@ -175,6 +175,16 @@ interfaces are still experimental.
 
 ### Changed
 
+- The File tool is now **Properties**
+  ([ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md),
+  step 1 of [#544](https://github.com/prisena/prisena/issues/544)). Its tab,
+  its view id (`properties`) and the page read beside Query ("File details")
+  are renamed, and the Tool has its own mark, `workbench.properties` (the
+  Codicon `info`), where it borrowed the data file's. "Details" was not used
+  because the Parquet adapter already names a Page's Introspect page "Page
+  detail". The Tool still states the file's facts on every route; stating
+  the routed page's subject, and balancing its groups into even columns,
+  follow in the next steps.
 - An account's coverage is a chip only where it falls short of the whole
   ([ADR-0157](docs/decisions/0157-state-coverage-only-where-it-falls-short.md)).
   A window, a sample, a reason, a wait, or a complete account drawn from a

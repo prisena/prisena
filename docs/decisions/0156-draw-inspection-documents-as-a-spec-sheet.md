@@ -3,6 +3,9 @@
 > [!WARNING]
 > **Partly superseded by [ADR-0157](0157-state-coverage-only-where-it-falls-short.md) on 2026-09-30:** decision 1's "mandatory coverage chip" is drawn only where the coverage falls short of the whole, and the Structure overview draws no provenance chip. The body below is preserved verbatim.
 
+> [!WARNING]
+> **Partly superseded by [ADR-0158](0158-state-the-routed-subjects-properties-in-a-balanced-list.md) on 2026-09-30:** decision 2's File tool becomes the Properties tool (view id `properties`), and decision 3's "File details" read becomes "Properties". The tool states the routed page's subject: `DocumentBlockTool` `file` becomes `properties`, which any page's facts, badges and caveats may name. Its groups are one list balanced across columns, drawn as listings in their level's colour, instead of ADR-0108's Panel form. The change lands in stages tracked by [#544](https://github.com/prisena/prisena/issues/544). The body below is preserved verbatim.
+
 - **Status:** Accepted on 2026-09-29 by the repository owner after six rounds
   of throwaway prototypes. Execution is staged in five pull requests tracked
   by [#525](https://github.com/prisena/prisena/issues/525); each lands its

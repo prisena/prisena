@@ -1,5 +1,14 @@
 # Semantic Mark System
 
+**2026-09-30 Properties Tool:** `workbench.properties` is the Properties
+Tool's mark ([ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)).
+The Shell binds it as `properties`; the Tool Dock draws it on the Tool's tab
+and the document page's Properties read beside its label. Its provider is
+the already pinned Codicon `info`; it has no Color Owner. It replaces the
+File Tool's borrowed `structure.data-file`, which named a file even where
+the Tool's subject is not one; that mark's own meaning is unchanged. The
+counts below include it.
+
 **2026-09-29 navigation controls:** `workbench.arrow-right` is the neutral
 Forward mark for the next reachable location in Workspace history. The Shell
 binds it as `arrowRight` and `NavigationControls` draws it beside the existing
@@ -29,10 +38,10 @@ adds seven Data Type family colours, renders their compact glyphs at 16px, and
 admits three neutral field-cardinality companions. The current counts below
 include that owner-requested change.
 
-**Status: specification, recorded 2026-09-05; counts updated 2026-09-29.** The
+**Status: specification, recorded 2026-09-05; counts updated 2026-09-30.** The
 registry, compiler, drift check, specimen catalog and the four admitted
 namespaces are implemented and gate-green; every mark the application draws —
-103 of them, including the navigation mark above, after [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+104 of them, including the Properties and navigation marks above, after [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 tombstoned 47 format-specific marks with the formats they served on
 2026-09-26 and its phase P5 admitted `target.csv-file` when CSV returned (its
 phase P8's removal of 33 more was reversed the same day, above) — comes from
@@ -97,7 +106,7 @@ reserves records for irreversible choices).
 | `target` | 2 | 4 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106 |
 | `structure` | 10 | 10 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111 |
 | `storage` | 20 | 80 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | Data Type per family; encoding/codec per sub-namespace (9 tokens) | ADR-0101, ADR-0104, ADR-0107 |
-| `workbench` | 71 (61 pinned Codicons, 10 authored, 5 variants) | 76 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
+| `workbench` | 72 (62 pinned Codicons, 10 authored, 5 variants) | 77 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
 
 [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 (2026-09-26) removed every format but Parquet. `target.apache-avro`,
@@ -325,7 +334,7 @@ strings (ADR-0098). Three binding files carry that classification:
   table `as const` and the adapter derives its name type from it, so a name
   exists exactly when the registry binds it. ADR-0155 removed the Paimon-only
   `partition` and `bucket` names with their format; `bindings/workbench.json`
-  binds 71 names today. An Inspection Document names Workbench icons by these
+  binds 72 names today. An Inspection Document names Workbench icons by these
   names, and the Workbench draws a name it does not bind as the kind's default.
 
 `drawnFor` on a mark and the bindings state the same fact twice, and the
@@ -410,7 +419,7 @@ registry.
   whose `standard` rendition it draws: an authored drawing for the two targets
   (Parquet and the CSV file), Row Group, Column Chunk, the data file and the
   five Parquet Page kinds; a provider rendition — a `<span>` carrying the
-  pinned Codicon — for the other 61 Shell names. ADR-0155 tombstoned the
+  pinned Codicon — for the other 62 Shell names. ADR-0155 tombstoned the
   manifest/snapshot marks and the nine ORC Stream kinds that the other seven
   formats' Outlines used. Every call site still passes a name. A hand-edited
   catalog with no `standard` rendition draws a bare document, deliberately

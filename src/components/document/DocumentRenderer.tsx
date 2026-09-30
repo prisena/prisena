@@ -266,7 +266,7 @@ export function DocumentRenderer({
       );
     }
     page.blocks.forEach((block, index) => {
-      // The file's own facts are the File Tool's, not the page's (ADR-0156).
+      // The file's own facts are the Properties Tool's, not the page's (ADR-0156, ADR-0158).
       if (documentBlockTool(block) === "file") return;
       if (landing && pageActionReads(pageActions, block)) return;
       if (documentBlockIsStrip(block)) {
@@ -296,7 +296,7 @@ export function DocumentRenderer({
     });
   }
   // The page's reads, in the order a reader reaches for them (ADR-0156): its
-  // own data reads, then the Workbench's Query and File details, then the
+  // own data reads, then the Workbench's Query and Properties, then the
   // pages it opens. They are the page's actions, one row of buttons of one
   // width, so the order in the DOM is the order on screen.
   const pageRead = (action: DocumentValue, index: number): ReactNode[] => action.kind !== "link" ? [] : [
@@ -309,9 +309,9 @@ export function DocumentRenderer({
       <WorkbenchPageRead key="query" tone="data" icon="query" label={t("document.readQuery")}
         description={t("document.readQueryDescription")} onActivate={workbench.openQuery} />,
     ] : []),
-    ...(workbench?.showFileDetails ? [
-      <WorkbenchPageRead key="file-details" tone="file" icon="dataFile" label={t("document.readFileDetails")}
-        description={t("document.readFileDetailsDescription")} onActivate={workbench.showFileDetails} />,
+    ...(workbench?.showProperties ? [
+      <WorkbenchPageRead key="properties" tone="file" icon="properties" label={t("document.readProperties")}
+        description={t("document.readPropertiesDescription")} onActivate={workbench.showProperties} />,
     ] : []),
     ...pageActions.flatMap((action, index) => action.kind === "link" && action.target.kind !== "rows" ? pageRead(action, index) : []),
   ];

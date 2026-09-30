@@ -1,7 +1,7 @@
 export type WorkbenchViewId =
   | "workspaceExplorer"
   | "activeTabOutline"
-  | "file"
+  | "properties"
   | "preview"
   | "physicalEntries"
   | "runResult";
@@ -185,8 +185,8 @@ export function createWorkbenchLayout(): WorkbenchLayoutState {
         requestedSize: 360,
       },
       bottomPanel: {
-        views: ["file", "preview", "physicalEntries", "runResult"],
-        activeViewId: "file",
+        views: ["properties", "preview", "physicalEntries", "runResult"],
+        activeViewId: "properties",
         visible: true,
         requestedSize: 220,
       },
@@ -622,7 +622,7 @@ const WORKBENCH_REGION_IDS = [
 export const WORKBENCH_VIEW_IDS = [
   "workspaceExplorer",
   "activeTabOutline",
-  "file",
+  "properties",
   "preview",
   "physicalEntries",
   "runResult",
@@ -897,7 +897,7 @@ function validateWorkbenchLayoutState(
   const assignments: Record<WorkbenchViewId, number> = {
     workspaceExplorer: 0,
     activeTabOutline: 0,
-    file: 0,
+    properties: 0,
     preview: 0,
     physicalEntries: 0,
     runResult: 0,

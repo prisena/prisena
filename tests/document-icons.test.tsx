@@ -308,10 +308,10 @@ describe("the Document renderer draws what a document names", () => {
     const rows = strip.slice(strip.indexOf("overview-metric is-data"), strip.indexOf("overview-metric is-row-group"));
     expect(rows).not.toContain("kpi__badge");
     expect(rows).toContain('<small title="declared logical rows">declared logical rows</small>');
-    // The file's own facts are the File Tool's (ADR-0156): the page draws
-    // none of them, and each keeps the icon it names for its group there —
-    // Source the data file, Format the target, Encoding and indexes the
-    // Column Chunk.
+    // The file's own facts are the Properties Tool's (ADR-0156, ADR-0158):
+    // the page draws none of them, and each keeps the icon it names for its
+    // group there — Source the data file, Format the target, Encoding and
+    // indexes the Column Chunk.
     const landing = mockOverview.document.pages[0]!;
     const groupIcon = (title: string) => {
       const block = landing.blocks.find((candidate) => candidate.type === "keyValues" && candidate.title === title);
@@ -452,7 +452,7 @@ describe("the Document renderer draws what a document names", () => {
     expect(html).toContain(">Introspect</span></button>");
   });
 
-  test("the Workbench's Query and File details sit between a page's data reads and the pages it opens", () => {
+  test("the Workbench's Query and Properties sit between a page's data reads and the pages it opens", () => {
     const page = recordedPage(parquetDocument, PARQUET_PAGES.page001, "page:0:0:1");
     const reads = (workbench: DocumentWorkbenchReads) => {
       const html = render(mockOverview, page, { openLink: () => {}, canRead: () => true },
@@ -463,15 +463,15 @@ describe("the Document renderer draws what a document names", () => {
         .map((match) => `${match[2]} (${match[1]})`);
     };
     // In one row, in the order a reader reaches for them (ADR-0156): Preview
-    // data, Query, File details, Introspect — each in the tone of what it reads.
-    expect(reads({ openQuery: () => {}, showFileDetails: () => {} })).toEqual([
-      "Preview data (is-data)", "Query (is-data)", "File details (is-file)", "Introspect (is-page)",
+    // data, Query, Properties, Introspect — each in the tone of what it reads.
+    expect(reads({ openQuery: () => {}, showProperties: () => {} })).toEqual([
+      "Preview data (is-data)", "Query (is-data)", "Properties (is-file)", "Introspect (is-page)",
     ]);
-    // A Tab that cannot query its file offers no Query; a host with no Dock no File details.
-    expect(reads({ openQuery: null, showFileDetails: () => {} })).toEqual([
-      "Preview data (is-data)", "File details (is-file)", "Introspect (is-page)",
+    // A Tab that cannot query its file offers no Query; a host with no Dock no Properties.
+    expect(reads({ openQuery: null, showProperties: () => {} })).toEqual([
+      "Preview data (is-data)", "Properties (is-file)", "Introspect (is-page)",
     ]);
-    expect(reads({ openQuery: null, showFileDetails: null })).toEqual(["Preview data (is-data)", "Introspect (is-page)"]);
+    expect(reads({ openQuery: null, showProperties: null })).toEqual(["Preview data (is-data)", "Introspect (is-page)"]);
   });
 
   test("a name or id this build does not bind draws the kind's default and never throws", () => {

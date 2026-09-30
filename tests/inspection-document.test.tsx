@@ -469,23 +469,23 @@ describe("Inspection Document decoding", () => {
       .toThrow('must be "prisena-open-document-v1" at /schemaVersion');
   });
 
-  test("admits the File Tool only for the landing page's facts, badges and caveats", () => {
+  test("admits the Properties Tool only for the landing page's facts, badges and caveats", () => {
     const facts = { type: "keyValues", title: "Source", tool: "file", rows: [{ label: "Size", value: { kind: "bytes", value: 47 } }] };
     const onLanding = (block: Json) => decodeInspectionDocument(documentJson([pageJson("landing", [block])])).pages[0]!.blocks[0]!;
     // Key-value blocks are the page's unless they name a Tool (ADR-0156).
     expect(documentBlockTool(decodeDocumentBlock({ type: "keyValues", rows: [] }))).toBe("none");
     expect(documentBlockTool(onLanding(facts))).toBe("file");
     expect(onLanding({ type: "warnings", items: ["w"], scope: "Open Attempt", tool: "file" })).toMatchObject({ tool: "file" });
-    // A listing or a picture is never the File Tool's.
+    // A listing or a picture is never the Properties Tool's.
     expect(() => decodeDocumentBlock({ type: "table", tool: "file", columns: [{ id: "n", label: "n", kind: "number" }], rows: [] }))
       .toThrow("table block may not name the file Tool");
     // Only the landing page states the file's facts; a later page, or a
     // projection (the Open delivers the landing page), may not.
     expect(decodeInspectionDocument(documentJson([pageJson("landing", [facts]), pageJson("later")])).pages).toHaveLength(2);
     expect(() => decodeInspectionDocument(documentJson([pageJson("landing"), pageJson("later", [facts])])))
-      .toThrow("page later is not the landing page but names the File Tool");
+      .toThrow("page later is not the landing page but names the Properties Tool");
     expect(() => decodeDocumentPage({ schemaVersion: "prisena-document-page-v1", page: pageJson("later", [facts]) }, "later"))
-      .toThrow("page later is not the landing page but names the File Tool");
+      .toThrow("page later is not the landing page but names the Properties Tool");
   });
 
   test("holds a composed detail to its parts, its words' bound and never beside plain words", () => {

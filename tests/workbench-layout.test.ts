@@ -41,8 +41,8 @@ describe("Workbench Layout", () => {
           requestedSize: 360,
         },
         bottomPanel: {
-          views: ["file", "preview", "physicalEntries", "runResult"],
-          activeViewId: "file",
+          views: ["properties", "preview", "physicalEntries", "runResult"],
+          activeViewId: "properties",
           visible: true,
           requestedSize: 220,
         },
@@ -105,7 +105,7 @@ describe("Workbench Layout", () => {
     const fileProjection = projectLayout(
       state,
       undefined,
-      ["workspaceExplorer", "activeTabOutline", "file", "preview"],
+      ["workspaceExplorer", "activeTabOutline", "properties", "preview"],
     );
     const runProjection = projectLayout(
       state,
@@ -118,7 +118,7 @@ describe("Workbench Layout", () => {
       [
         "workspaceExplorer",
         "activeTabOutline",
-        "file",
+        "properties",
         "preview",
         "physicalEntries",
       ],
@@ -129,9 +129,9 @@ describe("Workbench Layout", () => {
       panelCanMaximize: true,
       regions: {
         bottomPanel: {
-          activeViewId: "file",
+          activeViewId: "properties",
           views: [
-            { id: "file", collapsed: false },
+            { id: "properties", collapsed: false },
             { id: "preview", collapsed: false },
           ],
         },
@@ -151,7 +151,7 @@ describe("Workbench Layout", () => {
       regions: {
         bottomPanel: {
           views: [
-            { id: "file", collapsed: false },
+            { id: "properties", collapsed: false },
             { id: "preview", collapsed: false },
             { id: "physicalEntries", collapsed: false },
           ],
@@ -159,8 +159,8 @@ describe("Workbench Layout", () => {
       },
     });
     expect(state.regions.bottomPanel).toEqual({
-      views: ["file", "preview", "physicalEntries", "runResult"],
-      activeViewId: "file",
+      views: ["properties", "preview", "physicalEntries", "runResult"],
+      activeViewId: "properties",
       visible: true,
       requestedSize: 220,
     });
@@ -249,7 +249,7 @@ describe("Workbench Layout", () => {
     const fileProjection = projectLayout(
       previewActive,
       undefined,
-      ["workspaceExplorer", "activeTabOutline", "file", "preview"],
+      ["workspaceExplorer", "activeTabOutline", "properties", "preview"],
     );
     const runProjection = projectLayout(
       previewActive,
@@ -376,12 +376,12 @@ describe("Workbench Layout", () => {
   });
 
   test("moves and reorders Views without creating domain ownership", () => {
-    const moved = applyLayout(createWorkbenchLayout(), moveView("file", "secondarySidebar", 0));
+    const moved = applyLayout(createWorkbenchLayout(), moveView("properties", "secondarySidebar", 0));
     expect(moved).toMatchObject({
       regions: {
         secondarySidebar: {
-          views: ["file", "activeTabOutline"],
-          activeViewId: "file",
+          views: ["properties", "activeTabOutline"],
+          activeViewId: "properties",
           visible: true,
         },
         bottomPanel: {
@@ -395,8 +395,8 @@ describe("Workbench Layout", () => {
     expect(applyLayout(moved, { type: "view.reorder", view: "activeTabOutline", toIndex: 0 })).toMatchObject({
       regions: {
         secondarySidebar: {
-          views: ["activeTabOutline", "file"],
-          activeViewId: "file",
+          views: ["activeTabOutline", "properties"],
+          activeViewId: "properties",
         },
       },
     });
@@ -407,7 +407,7 @@ describe("Workbench Layout", () => {
     expect(moved).toMatchObject({
       regions: {
         bottomPanel: {
-          views: ["file", "preview", "physicalEntries", "runResult", "activeTabOutline"],
+          views: ["properties", "preview", "physicalEntries", "runResult", "activeTabOutline"],
           activeViewId: "activeTabOutline",
         },
         secondarySidebar: {
@@ -418,8 +418,8 @@ describe("Workbench Layout", () => {
       },
     });
 
-    expect(applyLayout(moved, revealView("file"))).toMatchObject({
-      regions: { bottomPanel: { activeViewId: "file", visible: true } },
+    expect(applyLayout(moved, revealView("properties"))).toMatchObject({
+      regions: { bottomPanel: { activeViewId: "properties", visible: true } },
     });
   });
 
@@ -433,7 +433,7 @@ describe("Workbench Layout", () => {
       collapsedViews: ["workspaceExplorer"],
       regions: {
         bottomPanel: {
-          views: ["file", "preview", "physicalEntries", "runResult", "workspaceExplorer"],
+          views: ["properties", "preview", "physicalEntries", "runResult", "workspaceExplorer"],
           activeViewId: "runResult",
           visible: true,
         },
@@ -727,8 +727,8 @@ describe("Workbench Layout", () => {
       regions: { ...base.regions, primarySidebar: { ...base.regions.primarySidebar, ...patch } },
     });
     const malformed: readonly WorkbenchLayoutState[] = [
-      withPrimary({ views: ["workspaceExplorer", "file"] }),
-      withPrimary({ activeViewId: "file" }),
+      withPrimary({ views: ["workspaceExplorer", "properties"] }),
+      withPrimary({ activeViewId: "properties" }),
       withPrimary({ requestedSize: Number.NaN }),
       {
         ...base,
@@ -740,7 +740,7 @@ describe("Workbench Layout", () => {
           },
         },
       },
-      { ...base, collapsedViews: ["file", "file"] },
+      { ...base, collapsedViews: ["properties", "properties"] },
       {
         ...base,
         panelAlignment: "stretch",

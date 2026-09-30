@@ -2,17 +2,17 @@ import { createContext, useContext, type ReactNode } from "react";
 
 /**
  * The Workbench's own reads beside a page's (ADR-0156): Query, where the Tab
- * can query its file, and File details, which shows the File Tool. A plugin's
- * document never states them — they are the Workbench's, the same on every
- * page — so the route that owns navigation and the Dock hands them to the
- * renderer here. Outside such a host (a test, a Tool, a detached renderer) a
+ * can query its file, and Properties, which shows the Properties Tool
+ * (ADR-0158). A plugin's document never states them — they are the
+ * Workbench's, the same on every page — so the route that owns navigation and
+ * the Dock hands them to the renderer here. Outside such a host (a test, a Tool, a detached renderer) a
  * page offers only its own reads.
  */
 export interface DocumentWorkbenchReads {
   /** Opens the Tab's Query page; `null` where the Tab cannot query its file now. */
   readonly openQuery: (() => void) | null;
-  /** Shows the File Tool wherever the reader docked it; `null` without a Dock. */
-  readonly showFileDetails: (() => void) | null;
+  /** Shows the Properties Tool wherever the reader docked it; `null` without a Dock. */
+  readonly showProperties: (() => void) | null;
 }
 
 const DocumentWorkbenchReadsContext = createContext<DocumentWorkbenchReads | null>(null);
