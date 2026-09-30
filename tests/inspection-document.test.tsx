@@ -1018,10 +1018,9 @@ describe("the Document renderer", () => {
     expect(html).toContain(t("document.customUnknown", { kind: "csv.unknown" }));
     expect(html).not.toContain("thing");
     expect(html).toContain(`<output data-block="${SESSION_ID}/all/7">gauge 7</output>`);
-    // A block a Tool presents leaves a pointer here instead of itself.
-    expect(html).toContain(en["document.inPreviewTool"]);
-    expect(html).toContain(`>${en["document.previewRead"]}</span></button>`);
-    expect(html).toContain(en["document.inPhysicalTool"]);
+    // Blocks a Tool owns leave no duplicate pointer or reading on the page.
+    expect(html).not.toContain(en["document.inPreviewTool"]);
+    expect(html).not.toContain(en["document.inPhysicalTool"]);
     expect(html).not.toContain(">Entries<");
     // A lost Session keeps its evidence and offers no continuation or link.
     const lost = renderPage({ pageId: "all", documentView: view({ overview }), renderers: { "csv.gauge": gauge } });
@@ -1029,7 +1028,7 @@ describe("the Document renderer", () => {
     expect(lost).toContain('class="document-link is-inert"');
   });
 
-  test("orders a page's cards by the depth of what they state, pointers last", () => {
+  test("orders a page's cards by the depth of what they state, omitting Tool blocks", () => {
     const blocks: Json[] = [
       { type: "code", title: "Raw header", language: "text", text: "PAR1" },
       { type: "rows", title: "Rows here", operation: { functionId: "csv.preview", request: {} } },
@@ -1041,12 +1040,11 @@ describe("the Document renderer", () => {
     const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("mixed", blocks)]));
     const html = renderPage({ pageId: "mixed", documentView: view({ overview }), actions: readActions() });
     const at = (title: string) => html.indexOf(`aria-label="${title}"`);
-    // Conclusions, then fields, collections and raw text; the Preview pointer
-    // states where its rows went and so sorts to the foot.
+    // Conclusions, then fields, collections and raw text.
     expect(at("Facts")).toBeLessThan(at("Nesting"));
     expect(at("Nesting")).toBeLessThan(at("Members"));
     expect(at("Members")).toBeLessThan(at("Raw header"));
-    expect(at("Raw header")).toBeLessThan(at("Rows here"));
+    expect(at("Rows here")).toBe(-1);
     // Several accounts: no wide table takes the pane as its page's only one.
     expect(html).not.toContain('class="virtual-table is-fill"');
   });

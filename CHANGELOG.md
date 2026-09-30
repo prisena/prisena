@@ -6,6 +6,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Inspection pages omit Preview, Physical entries and Properties pointer
+  sections and repeated native-decoder footers. A physical Page offers its
+  Physical entries Tool from the subject bar. Preview and Physical entries
+  share the Document's flat sections, banded tables and marked type labels.
+- Breadcrumbs return through the producer's projected trail when an opening
+  descriptor used a placeholder name. Selected stored bytes also highlight
+  their ASCII character, and actionable overview figures keep a pointer cursor
+  over their numbers.
+- Quick Look hover readings use a bounded, nonactivating macOS child panel
+  above the owning window, able to extend beyond its frame. Browser readings
+  sit above content and flip at viewport edges. Native updates coalesce;
+  dismissal, route disposal and owner focus loss clear the reading.
+
 ### Added
 
 - Workspace-owned navigation history retains at most 50 exact Tab/page

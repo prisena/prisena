@@ -707,6 +707,27 @@ describe("Inspector Workbench shell", () => {
     expect(walked.some((button) => button.includes(">vendor_id<"))).toBe(true);
   });
 
+  test("returns through a projected column's trail when its opening descriptor used a placeholder title", () => {
+    const current = withPage(session("session-projected-trail", page("page:0:0:1")),
+      "page:0:0:1", PARQUET_PAGES.page001);
+    withPage(current, "column-chunk:0:0", PARQUET_PAGES.columnChunk00);
+    const descriptor = current.document.descriptors["column-chunk:0:0"]!;
+    current.document = {
+      ...current.document,
+      descriptors: {
+        ...current.document.descriptors,
+        [descriptor.id]: {
+          ...descriptor,
+          title: "Column Chunk #0",
+          breadcrumbs: [...descriptor.breadcrumbs.slice(0, -1), { label: "Column Chunk #0", icon: "columnChunk" }],
+        },
+      },
+    };
+    const breadcrumbs = breadcrumbsOf(renderOne(current));
+    expect(elements(breadcrumbs, (tag) => tag.startsWith("<button"))
+      .some((button) => button.includes(">vendor_id<"))).toBe(true);
+  });
+
   test("leaves Workbench-owned Revision and Run breadcrumbs interactive", () => {
     const formats = createReducedFormatFrontendsForTest({ declared: REDUCED_OPEN_ONLY });
     for (const current of [
@@ -769,11 +790,9 @@ describe("Inspector Workbench shell", () => {
       const markup = renderOne(current);
       const editor = editorOf(markup);
       const previewTool = toolOf(markup, "preview");
-      // A page below the file keeps a pointer card; the landing page's
-      // subject bar reads the same rows, so it draws none (ADR-0156). The
-      // rows themselves are the Tool's either way.
-      if (pageId === "overview") expect(editor).not.toContain("read into the Preview Tool on request");
-      else expect(editor).toContain("read into the Preview Tool on request");
+      // The subject bar offers Preview; its rows and empty state belong only
+      // to the Tool, with no duplicate pointer section on any page.
+      expect(editor).not.toContain("read into the Preview Tool on request");
       expect(editor).not.toContain('role="grid"');
       expect(previewTool).toContain("Preview this page");
       expect(readButtons(previewTool)).toHaveLength(1);
@@ -904,8 +923,7 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain('aria-label="Sort current window by Page row"');
     expect(previewTool).toContain('aria-label="Sort current window by vendor_id"');
     expect(previewTool).toContain('aria-label="Close preview"');
-    // The page states where its rows went instead of drawing them.
-    expect(editorOf(markup)).toContain("shown in the Preview Tool");
+    expect(editorOf(markup)).not.toContain("shown in the Preview Tool");
   });
 
   test("completes a Page's own page with its detail, with physical entries in their Tool", () => {
@@ -931,8 +949,9 @@ describe("Inspector Workbench shell", () => {
     // Nothing is left to read, and nothing is called Introspect.
     expect(editor).not.toContain("Detail from the source");
     expect(buttonsNamed(editor, "Introspect")).toHaveLength(0);
-    // Decoded entries are physical evidence: the page points at their Tool.
-    expect(editor).toContain("shown in the Physical entries Tool");
+    // The subject bar opens the Tool without duplicating its blocks.
+    expect(editor).not.toContain("shown in the Physical entries Tool");
+    expect(buttonsNamed(editor, "Physical entries")).toHaveLength(1);
     expect(markup).toContain('data-workbench-dock-tab-view="physicalEntries"');
     expect(physicalTool).toContain("Decoded physical entries");
     expect(physicalTool).toContain("Page #1");

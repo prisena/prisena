@@ -79,6 +79,13 @@ inputs.
 
 ## Historical evidence
 
+The [inspection UI verification](research/inspection-ui-acceptance-20261001.md)
+records the ten annotated presentation changes against `4abd6f69` plus their
+working-tree diff. Native Open, Dictionary/Data Page detail, breadcrumb
+return, Preview paging, Physical entries, byte selection, Query and the
+nonactivating hover panel passed in an isolated debug app. The report separates
+Browser Mock layout checks, native observations and untested cases.
+
 The [2026-09-28 build and startup check](research/build-startup-acceptance-20260928.md)
 records fresh default-Parquet release-bundle Open, Preview paging, Query,
 Plans/Arrow and Generate/reopen/readback observations against `6e41c02c`
@@ -140,8 +147,6 @@ it is not release-bundle or distribution acceptance.
   development CSV plugin (implemented in phase P5a; Browser Mock evidence
   only).
 - A release latency/memory budget or a constant-footprint guarantee.
-- Native acceptance of a Page reading its Page detail as it opens
-  (ADR-0160); Browser Mock and unit evidence only so far.
 
 ## Evidence and scope rules
 

@@ -503,7 +503,7 @@ describe("the Document renderer draws what a document names", () => {
     expect(reads({ openQuery: null, showProperties: null })).toEqual(["Preview data (is-data)", "Row Group (is-row-group)"]);
   });
 
-  test("a page whose facts all went to the Properties Tool says where they are", () => {
+  test("a page whose facts all went to the Properties Tool draws no pointer section", () => {
     // ADR-0158: a page's facts about its subject are the Tool's. A page with
     // nothing else of its own does not draw an empty body.
     const factsOnly: DocumentPage = {
@@ -519,9 +519,8 @@ describe("the Document renderer draws what a document names", () => {
     };
     const html = render(mockOverview, factsOnly);
     expect(html).not.toContain('aria-label="Identity"');
-    const card = elementWith(html, "aria-label", "Facts only");
-    expect(card).toStartWith("<article");
-    expect(card).toContain("its facts are in the Properties Tool");
+    expect(html).not.toContain("<article");
+    expect(html).not.toContain("its facts are in the Properties Tool");
     // A page that keeps anything of its own says nothing of the sort.
     const withListing: DocumentPage = {
       ...factsOnly,

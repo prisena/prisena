@@ -2,6 +2,7 @@ import { useI18n } from "../../i18n";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { ContextRail } from "../primitives/ContextRail";
+import { AccountGridPage } from "../primitives/AccountGridPage";
 import { DocumentBlockBody, documentBlockTitle } from "../document/DocumentRenderer";
 import { DocumentScopeTrail } from "../document/DocumentRowsGrid";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
@@ -31,7 +32,7 @@ export function PhysicalEntriesToolView() {
         <ContextRail
           ariaLabel={t("physical.ariaLabel")}
           icon="preview"
-          title={t("physical.title")}
+          title={context.pageTitle}
           sourceName={context.sourceName}
           facts={[
             {
@@ -42,7 +43,6 @@ export function PhysicalEntriesToolView() {
                 // The entries' page, then its trail, each level under its own icon.
                 content: (
                   <span className="preview-scope">
-                    <span className="preview-scope__title">{context.pageTitle}</span>
                     <DocumentScopeTrail sourceName={context.sourceName} sourceIcon="dataFile"
                       scope={context.pageCrumbs.length > 0 ? context.pageCrumbs : [{ label: context.pageTitle }]}
                       label={t("preview.scope")} />
@@ -54,7 +54,7 @@ export function PhysicalEntriesToolView() {
           ]}
         />
       )}>
-        <div className="data-tool-view__grid data-tool-view__blocks">
+        <AccountGridPage className="physical-entries-sheet data-tool-view__blocks">
           {context.blocks.map(({ index, block }) => (
             <DocumentBlockBody
               key={`${context.pageId}/${index}`}
@@ -71,7 +71,7 @@ export function PhysicalEntriesToolView() {
               targetIcon={targetIcon}
             />
           ))}
-        </div>
+        </AccountGridPage>
       </FileDataToolFrame>
     </div>
   );

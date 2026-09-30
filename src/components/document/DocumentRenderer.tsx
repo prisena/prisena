@@ -7,7 +7,6 @@ import type {
   DocumentBlockTone,
   DocumentLinkTarget,
   DocumentOperationRef,
-  DocumentPreviewSlot,
   DocumentReadRefusal,
   DocumentRowsState,
   DocumentRowsWindow,
@@ -17,7 +16,7 @@ import type {
   DocumentTreeNode,
   DocumentValue,
 } from "../../types";
-import { documentRowsKey, sameOperation } from "../../workbench/documentState";
+import { documentRowsKey } from "../../workbench/documentState";
 import { DETACHED_PAGE_POINTER, type DocumentPagePointer } from "../../workbench/documentPointer";
 import type { Formatters } from "../../format";
 import { AccountCard } from "../primitives/AccountCard";
@@ -71,7 +70,7 @@ import {
  * page it names or reads
  * its rows into the Preview Tool; a table that is a window of a longer
  * population steps through the plugin's own `more` and `previous`. A block a
- * Tool presents instead of the page leaves a pointer here, and a `custom`
+ * Tool presents is omitted from the page, and a `custom`
  * block draws only through the renderer its producer declares. Loading,
  * failure, absence, "not read yet" and "waits for the running Query" always
  * say which they are: a live read the Session's own Query holds back is
@@ -278,10 +277,9 @@ export function DocumentRenderer({
       );
     }
     page.blocks.forEach((block, index) => {
-      // The page's own facts about its subject are the Properties Tool's, not
-      // the page's (ADR-0158).
-      if (documentBlockTool(block) === "properties") return;
-      if (landing && pageActionReads(pageActions, block)) return;
+      // Tools own these blocks. Their entry points are in the subject bar;
+      // repeating them as empty sections adds no evidence to the page.
+      if (documentBlockTool(block) !== "none") return;
       if (documentBlockIsStrip(block)) {
         claims.push(...documentMetricClaims(`${page.id}/${index}`, block, t, formats, actions.openLink, pageTitle, linkWait));
         return;
@@ -298,7 +296,6 @@ export function DocumentRenderer({
           index={index}
           block={block}
           rows={view.rows[documentRowsKey(page.id, index)] ?? null}
-          preview={view.preview}
           busy={state?.status === "loading" && state.detail !== true}
           actions={actions}
           renderers={renderers}
@@ -307,15 +304,6 @@ export function DocumentRenderer({
         />,
       );
     });
-    // A page whose only blocks were facts about its subject has nothing left
-    // of its own to draw, and says where its facts went (ADR-0158).
-    if (accounts.length === 0 && claims.length === 0 && boundaries.length === 0
-      && page.blocks.some((block) => documentBlockTool(block) === "properties")) {
-      accounts.push(
-        <AccountCard key="in-properties" id="document-in-properties" icon={pageVisual.icon} tone={pageVisual.tone}
-          title={page.title} bodyKind="none" coverage={{ kind: "notApplicable", reason: t("document.pageInProperties") }} />,
-      );
-    }
   }
   // The page's reads, in the order a reader reaches for them (ADR-0156): its
   // own data reads, then the Workbench's Query and Properties, then the
@@ -327,6 +315,10 @@ export function DocumentRenderer({
   ];
   const reads = [
     ...pageActions.flatMap((action, index) => action.kind === "link" && action.target.kind === "rows" ? pageRead(action, index) : []),
+    ...(workbench?.showPhysicalEntries && page?.blocks.some((block) => documentBlockTool(block) === "physical") ? [
+      <WorkbenchPageRead key="physical" tone="page" icon="pageData" label={t("physical.title")}
+        description={t("document.readPhysicalDescription")} onActivate={workbench.showPhysicalEntries} />,
+    ] : []),
     ...(workbench?.openQuery ? [
       <WorkbenchPageRead key="query" tone="data" icon="query" label={t("document.readQuery")}
         description={t("document.readQueryDescription")} onActivate={workbench.openQuery} />,
@@ -385,18 +377,6 @@ function WorkbenchPageRead({ tone, icon, label, description, onActivate }: {
       <span className="document-page-action__label">{label}</span>
     </button>
   );
-}
-
-/**
- * Whether the page's own reads reach the rows a `preview` block names. On the
- * landing page such a block leaves no pointer: the subject bar's read is the
- * way to those rows (ADR-0156). The block still names what the Preview Tool
- * reads and the columns a Query knows.
- */
-function pageActionReads(pageActions: readonly DocumentValue[], block: DocumentBlock): boolean {
-  if (block.type !== "rows" || documentBlockTool(block) !== "preview") return false;
-  return pageActions.some((action) => action.kind === "link" && action.target.kind === "rows"
-    && sameOperation(action.target.operation, block.operation));
 }
 
 /** A page's own icon when it names none: a document page. */
@@ -664,12 +644,11 @@ export function documentBlockTitle(block: DocumentBlock, t: ReturnType<typeof us
  * The body a block's account has on its page, which places it in the page's
  * descent like every other Account Grid account (ADR-0076): conclusions, the
  * listings behind them, the bytes behind those, then footnotes. A block a Tool
- * presents instead leaves a pointer that states where it went, and a custom
+ * presents instead leaves no section here, and a custom
  * block is its producer's own picture.
  */
 export function documentBlockBodyKind(block: DocumentBlock): AccountBodyKind {
-  const tool = documentBlockTool(block);
-  if (tool === "physical" || (tool === "preview" && block.type === "rows")) return "none";
+  if (documentBlockTool(block) !== "none") return "none";
   switch (block.type) {
     case "keyValues":
     case "badges":
@@ -696,7 +675,6 @@ export function DocumentBlockCard({
   index,
   block,
   rows,
-  preview,
   busy,
   actions,
   renderers,
@@ -709,7 +687,6 @@ export function DocumentBlockCard({
   index: number;
   block: DocumentBlock;
   rows: DocumentRowsState | null;
-  preview: DocumentPreviewSlot | null;
   /** The page is being projected again; its tables wait for the next window. */
   busy: boolean;
   actions: DocumentPageActions;
@@ -719,23 +696,7 @@ export function DocumentBlockCard({
 }) {
   const { t } = useI18n();
   const title = documentBlockTitle(block, t);
-  const tool = documentBlockTool(block);
-  if (tool === "preview" && block.type === "rows") {
-    const shown = preview !== null && preview.pageId === pageId && sameOperation(preview.operation, block.operation);
-    return (
-      <PreviewPointerCard id={id} title={title} block={block} shown={shown}
-        onRead={actions.readPreview && offers(actions, block.operation) ? () => actions.readPreview?.(index) : undefined}
-        refused={refuses(actions, block.operation)} wait={waits(actions, block.operation)}
-        visual={documentBlockVisual(block, targetIcon)} />
-    );
-  }
-  if (tool === "physical") {
-    const pointer = cardVisual(block.icon, { icon: "preview", tone: "data" });
-    return (
-      <AccountCard id={id} icon={pointer.icon} tone={pointer.tone} title={title} bodyKind="none"
-        coverage={{ kind: "notApplicable", reason: t("document.inPhysicalTool") }} />
-    );
-  }
+  if (documentBlockTool(block) !== "none") return null;
   return <DocumentBlockBody id={id} title={title} pageId={pageId} index={index} block={block} rows={rows}
     busy={busy} actions={actions} renderers={renderers} blockKey={blockKey} targetIcon={targetIcon} />;
 }
@@ -909,6 +870,12 @@ export function DocumentBlockBody({
   }
 }
 
+// Tools use the same depth order and window sizing as a Document page.
+DocumentBlockBody.accountBody = (props: unknown): AccountBodyKind => {
+  const block = (props as { readonly block?: DocumentBlock } | null)?.block;
+  return block === undefined ? "none" : documentBlockBodyKind({ ...block, tool: "none" });
+};
+
 /**
  * A key-value row's icon beside its term, its detail as the term's
  * description, and its rank: the fact a reader reaches for first, or only
@@ -985,7 +952,7 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
       width: documentColumnWidth(column.label, block.rows.map((row) => row[position]), t, formats,
         position === 0 ? 320 : column.kind === "list" ? 360 : 280),
       minWidth: 72,
-      maxWidth: 480,
+      maxWidth: block.tool === "physical" && position === block.columns.length - 1 ? 1600 : 480,
       grow: position === block.columns.length - 1 ? 1 : undefined,
       align: magnitudeKind(column.kind) ? "end" : undefined,
       sortValue: (row) => documentValueSortKey(row.cells[position]!),
@@ -1104,46 +1071,6 @@ function RowsHint({ block }: { block: RowsBlock }): ReactNode {
         </ul>
       )}
     </>
-  );
-}
-
-/** Where a `preview` rows block went: the Preview Tool reads it on request. */
-function PreviewPointerCard({ id, title, block, shown, onRead, refused, wait, visual }: {
-  id: string;
-  title: string;
-  block: RowsBlock;
-  shown: boolean;
-  onRead?: () => void;
-  /** The producer cannot serve this read now. */
-  refused: boolean;
-  /** The read waits for the Session's running Query. */
-  wait: DocumentReadRefusal | null;
-  visual: DocumentVisual<OverviewDetailTone>;
-}) {
-  const { t } = useI18n();
-  const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
-  return (
-    <AccountCard id={id} icon={visual.icon} tone={visual.tone} title={title} bodyKind="none"
-      coverage={refused
-        ? { kind: "unavailable", reason: t("document.readUnavailableShort") }
-        : waitCopy !== null
-          ? { kind: "onDemand", reason: t(waitCopy.short) }
-          : { kind: "onDemand", reason: t(shown ? "document.inPreviewToolShown" : "document.inPreviewTool") }}>
-      <div className="document-state" role="status">
-        <RowsHint block={block} />
-        {refused && <p>{t("document.readUnavailable")}</p>}
-        {waitCopy !== null && <p>{t(waitCopy.full)}</p>}
-        {onRead && (
-          <button type="button" className="document-action is-read" onClick={onRead}
-            disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
-            <WorkbenchIcon name="preview" />
-            <span className="document-action__label">
-              {t(shown ? "document.previewReadAgain" : "document.previewRead")}
-            </span>
-          </button>
-        )}
-      </div>
-    </AccountCard>
   );
 }
 

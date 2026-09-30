@@ -1529,6 +1529,7 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
     Box::new(tauri::generate_handler![
         crate::plugin_performance::plugin_performance_mode,
         crate::plugin_performance::submit_plugin_performance_snapshot,
+        crate::native_hover::update_native_hover,
         format_plugin_runtime::read_format_capability_directory,
         format_plugin_runtime::retry_format_capability_entry,
         dispatch_format_operation,
@@ -1617,6 +1618,7 @@ pub fn run() {
         .on_menu_event(|app, event| dispatch_menu(app, event.id().as_ref()))
         .on_window_event(move |window, event| {
             let app = window.app_handle();
+            crate::native_hover::observe_window_event(app, window.label(), event);
             let directory = app.state::<editor_windows::EditorWindowDirectory>();
             editor_windows::observe_window_event(app, &directory, window.label(), event);
             if matches!(event, tauri::WindowEvent::Destroyed)

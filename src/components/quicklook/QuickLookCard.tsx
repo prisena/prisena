@@ -2,6 +2,7 @@ import {
   memo,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -14,6 +15,8 @@ import {
   type MouseEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { isTauri } from "../../api/realm";
+import { nativeHover } from "../../api/nativeHover";
 import type { Formatters } from "../../format";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
@@ -105,6 +108,7 @@ import {
   headsOf,
   placeQuickLookRings,
   tipTransform,
+  hoverPosition,
   type TipStore,
 } from "./quickLookPointer";
 import { useRestedQuickLookHover } from "./useRestedQuickLookHover";
@@ -677,7 +681,11 @@ export function QuickLookPicture({
   const placeTip = (x: number, y: number) => {
     tipPosition.current = { x, y };
     const element = tipRef.current;
-    if (element !== null) element.style.transform = tipTransform(x, y);
+    if (isTauri() && nativeHover.getSnapshot()) nativeHover.move(tipStore, x, y);
+    if (element !== null) {
+      const placed = hoverPosition(x, y, element.offsetWidth, element.offsetHeight, window.innerWidth, window.innerHeight);
+      element.style.transform = tipTransform(placed.x, placed.y);
+    }
   };
 
   // The live ring under the pointer, drawn by the overlays rather than by a
@@ -1828,8 +1836,31 @@ const PictureTip = memo(function PictureTip({
 }) {
   const key = useSyncExternalStore(store.subscribe, store.get, store.get);
   const node = key === null ? null : nodes.get(key) ?? null;
+  const nativeAvailable = useSyncExternalStore(nativeHover.subscribe, nativeHover.getSnapshot, nativeHover.getSnapshot);
+  const native = isTauri() && nativeAvailable;
+  const lines = useMemo(() => node === null ? [] : nodeLines(node, metric, even, t, formats), [node, metric, even, t, formats]);
+  useLayoutEffect(() => {
+    if (node === null) return;
+    if (native) {
+      const show = () => nativeHover.show(store, {
+        kind: node.kind, label: node.label, lines,
+        appearance: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
+        anchor: position.current,
+      });
+      show();
+      const appearance = new MutationObserver(show);
+      appearance.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      const hide = () => { nativeHover.hide(store); store.set(null); };
+      window.addEventListener("blur", hide);
+      return () => { appearance.disconnect(); window.removeEventListener("blur", hide); nativeHover.hide(store); };
+    }
+    const element = elementRef.current;
+    if (element !== null) {
+      const placed = hoverPosition(position.current.x, position.current.y, element.offsetWidth, element.offsetHeight, window.innerWidth, window.innerHeight);
+      element.style.transform = tipTransform(placed.x, placed.y);
+    }
+  }, [node, lines, native, store, position, elementRef]);
   if (node === null) return null;
-  const lines = nodeLines(node, metric, even, t, formats);
   // Rendered under `document.body`, not inside the card: the card is a size
   // container (`container-type`), which makes it the containing block of a
   // fixed-position descendant, so a tip inside it would lay the whole card —
@@ -1838,7 +1869,7 @@ const PictureTip = memo(function PictureTip({
   const tip = (
     <div
       ref={elementRef}
-      className="quick-look-tip"
+      className={native ? "visually-hidden" : "quick-look-tip"}
       style={{ transform: tipTransform(position.current.x, position.current.y) }}
       role="status"
     >

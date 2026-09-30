@@ -824,6 +824,19 @@ export type LocalOpenSourceResponse = ({
  */
 export type LocalPickKind = ("file" | "directory");
 export type LocalSourceSelectionKind = ("standaloneFile" | "tableRoot");
+export type NativeHoverAppearance = ("light" | "dark");
+/**
+ * A display-only hover reading. `hide` dismisses the caller Window's panel; this carries no source, Session or native-window authority.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "NativeHoverRequest".
+ */
+export type NativeHoverRequest = ({
+    readonly kind: "show";
+    readonly tip: NativeHoverTip;
+} | {
+    readonly kind: "hide";
+});
 /**
  * Which new operation `resolve_new_plugin_operation` chooses a plugin for.
  *
@@ -1270,6 +1283,7 @@ export interface WireRoots {
     readonly LocalOpenSourceResponse: LocalOpenSourceResponse;
     readonly LocalPluginDefaultView: LocalPluginDefaultView;
     readonly MountedRootCheckResponse: MountedRootCheckResponse;
+    readonly NativeHoverRequest: NativeHoverRequest;
     readonly NativeMenuEventTarget: NativeMenuEventTarget;
     readonly NewPluginOperationKind: NewPluginOperationKind;
     readonly NewPluginOperationSelection: NewPluginOperationSelection;
@@ -2383,6 +2397,27 @@ export interface MountedRootProjection {
     readonly mountId: string;
     readonly prefix: string;
     readonly regionBinding: RegionBinding;
+}
+export interface NativeHoverAnchor {
+    readonly x: number;
+    readonly y: number;
+}
+export interface NativeHoverLine {
+    readonly term: string;
+    readonly value: string;
+}
+export interface NativeHoverTip {
+    /**
+     * CSS pixels from the invoking WebView's top-left, never screen coordinates.
+     */
+    readonly anchor: NativeHoverAnchor;
+    readonly appearance: NativeHoverAppearance;
+    readonly kind: string;
+    readonly label: string;
+    /**
+     * @maxItems 12
+     */
+    readonly lines: readonly NativeHoverLine[];
 }
 /**
  * The payload of a native menu event: the Editor Window that asked, when an Editor Window rather than the owner was focused.

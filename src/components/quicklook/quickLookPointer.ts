@@ -29,6 +29,16 @@ export function tipTransform(x: number, y: number): string {
   return `translate3d(${x}px, ${y}px, 0)`;
 }
 
+/** A DOM hover stays above content and flips at the browser viewport edge. */
+export function hoverPosition(x: number, y: number, width: number, height: number, viewportWidth: number, viewportHeight: number) {
+  const left = x + 14 + width > viewportWidth - 8 ? x - width - 14 : x + 14;
+  const top = y + 16 + height > viewportHeight - 8 ? y - height - 16 : y + 16;
+  return {
+    x: Math.max(8, Math.min(left, viewportWidth - width - 8)),
+    y: Math.max(8, Math.min(top, viewportHeight - height - 8)),
+  };
+}
+
 /**
  * The node under the pointer, kept outside React's tree so that only the tip
  * subscribes to it: a pointer crossing a cell re-renders the tip and nothing

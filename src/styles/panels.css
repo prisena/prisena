@@ -114,7 +114,7 @@
  * the figure itself, so the figure stays a plain grid child with the strip's
  * own list semantics, and its number is underlined in its level's colour as
  * every link on the page is: no box, no chevron. */
-.overview-metric__open { position: absolute; inset: 0; padding: 0; background: transparent; border: 0; border-radius: var(--radius-control); cursor: pointer; }
+.kpi.is-actionable > .overview-metric__open { position: absolute; z-index: 1; inset: 0; padding: 0; background: transparent; border: 0; border-radius: var(--radius-control); cursor: pointer; }
 .overview-metric__open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .kpi.is-actionable strong { text-decoration-line: underline; text-decoration-color: color-mix(in srgb, var(--kpi-tone) 50%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
 .kpi.is-actionable:hover strong { color: color-mix(in srgb, var(--kpi-tone) 80%, var(--text-primary)); text-decoration-color: var(--kpi-tone); }
