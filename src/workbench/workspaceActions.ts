@@ -8,6 +8,8 @@ import type {
   GenerationSnapshot,
   InspectionRoute,
   InspectorErrorCategory,
+  NavigationLocation,
+  NavigationOrigin,
   PaneId,
   QueryRun,
   OpeningTarget,
@@ -30,7 +32,10 @@ export type InspectorWorkspaceAction =
   /** One Tab into an existing window of this Workspace; `null` is the main one. */
   | { type: "editor-window/move-tab"; tabId: string; windowId: string | null }
   /** Which window the reader is in, so a new Tab lands where they are looking. */
-  | { type: "editor-window/focus"; windowId: string | null }
+  | { type: "editor-window/focus"; windowId: string | null; navigationOrigin?: NavigationOrigin }
+  | { type: "navigation/replay-started"; targetIndex: number; target: NavigationLocation }
+  | { type: "navigation/replay-committed"; intent: number }
+  | { type: "navigation/replay-aborted"; intent: number }
   /*
    * Every `workspace/open-*` action names its request. Root discovery used to
    * share these three by leaving the id off, which made
@@ -56,6 +61,8 @@ export type InspectorWorkspaceAction =
       openRequestId: string;
       accepted: boolean;
     }
+  /** A successful Open matched an existing File; resolve the placeholder atomically. */
+  | { type: "workspace/open-resolved-existing"; openRequestId: string; targetTabId: string }
   | { type: "workspace/open-cancelled"; openRequestId: string }
   | { type: "workspace/open-failed"; error: string; openRequestId: string }
   | { type: "workspace-root/selection-started" }
@@ -151,9 +158,9 @@ export type InspectorWorkspaceAction =
       type: "workspace-entry/recognition-succeeded";
       batch: WorkspaceEntryRecognitionBatch;
     }
-  | { type: "pane/activate"; paneId: PaneId }
-  | { type: "tab/activate"; paneId: PaneId; tabId: string }
-  | { type: "tab/navigate"; sourceTabId: string; route: InspectionRoute }
+  | { type: "pane/activate"; paneId: PaneId; navigationOrigin?: NavigationOrigin }
+  | { type: "tab/activate"; paneId: PaneId; tabId: string; navigationOrigin?: NavigationOrigin }
+  | { type: "tab/navigate"; sourceTabId: string; route: InspectionRoute; navigationOrigin?: NavigationOrigin }
   /**
    * Show a generation in a Pane (ADR-0092). A Tab already showing the same job
    * is activated instead of duplicated, so one job is one Tab.

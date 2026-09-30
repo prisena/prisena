@@ -8,6 +8,13 @@ interfaces are still experimental.
 
 ### Added
 
+- Workspace-owned navigation history retains at most 50 exact Tab/page
+  locations across its main and Editor Windows, preserving forward branches
+  during close/layout fallback and resolving Opening identities explicitly.
+  Query/Open completions no longer override a newer browsing intent. The
+  state model is implemented; its controls and cross-window replay/scroll
+  adapter follow separately.
+
 - Connected editor Tabs keep the selected file attached to its page. Colliding
   titles show the shortest distinguishing source context in the Tab and overflow
   menu, while source names, revisions and duplicate-Session ordinals retain

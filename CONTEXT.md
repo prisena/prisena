@@ -558,6 +558,10 @@ _Avoid_: structure Tab, Global destination, Node Reference, visit history
 One Run Tab's current presentation path through Summary, Plans, optional Query Scan Account, Results, or Arrow Batch evidence for that Tab's exact Execution Run snapshot.
 _Avoid_: Latest Run pointer, File Route, Run history
 
+**Navigation History**:
+The Workspace-owned chronology of visits to existing Tabs and their presentation pages. It spans the main window and its Editor Windows, preserves exact Session and Run identity, and grants no new source or execution authority.
+_Avoid_: Tab order, Tab MRU, Structural Breadcrumb, SQL undo history, operation replay
+
 **Structural Breadcrumb**:
 The rendering of the active File Tab's page trail, as the Inspection Document states it, or of the active Run Tab's Run Route ancestors; an entry naming a page the Session knows is a way back to it. It expresses the current hierarchy, not the order in which destinations were visited.
 _Avoid_: Browser history, canonical native ancestry

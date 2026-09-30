@@ -78,7 +78,9 @@ owner. Closing or refreshing the Root leaves open work intact.
 
 A failed or canceled Query remains an attempt on its File Tab and leaves the
 previous Latest successful Run intact. Each successful execution creates its own
-Run Tab; later Queries do not rewrite older Run evidence. Every plugin's Run
+Run Tab; later Queries do not rewrite older Run evidence. Completion
+selects the new Run only if no newer navigation superseded the initiating
+browsing intent. Every plugin's Run
 uses the shared Run pages; a Run offers Plans and Arrow only when its own
 evidence retained them.
 

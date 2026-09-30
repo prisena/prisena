@@ -30,7 +30,7 @@ function deferred<T>() {
 }
 afterEach(() => { mock.restore(); });
 
-test("queries the exact resolved file after an active-Tab change, retaining drafts and older Runs", async () => {
+test("queries the exact resolved file after an active-Tab change without stealing the newer selection", async () => {
   const state = opened(withRun(opened(createInspectorWorkspaceState(), "source")), "other");
   const olderRun = runs(state)[0];
   const h = harness(state);
@@ -47,8 +47,9 @@ test("queries the exact resolved file after an active-Tab change, retaining draf
   expect(runs(h.state())).toHaveLength(2);
   expect(h.state().tabs[olderRun.id]).toBe(olderRun);
   const active = h.state().tabs[h.state().panes[h.state().activePaneId].activeTabId!];
-  expect(active.kind).toBe("run");
-  if (active.kind === "run") expect(active.run.sql).toBe("SELECT * FROM data");
+  expect(active.id).toBe("other");
+  expect(active.kind).toBe("file");
+  expect(runs(h.state()).find(tab => tab.run.runId === "new-run")?.run.sql).toBe(SELECT_ALL_SQL);
   expect(h.state().sessions.source.queryDraft).toBe("SELECT count(*) FROM data -- source");
   expect(Object.keys(h.state().openAttempts)).toEqual([]);
 });

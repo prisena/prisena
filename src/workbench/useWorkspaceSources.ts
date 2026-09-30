@@ -477,12 +477,8 @@ export function useWorkspaceSources({
         );
         const currentPaneId = target ? findTabPaneId(current, target.tabId) : null;
         if (target && currentPaneId) {
-          if (activeTab?.kind === "opening" && activeTab.openRequestId === openRequestId
-            && current.activePaneId === targetPaneId && !current.openAttempts[openRequestId]?.closeRequested) {
-            dispatch({ type: "tab/activate", paneId: currentPaneId, tabId: target.tabId });
-          }
-          dispatch({ type: "workspace/open-cancelled", openRequestId });
-          if (shouldQuery) await queryOpenedEntry(target.sessionId, target.tabId);
+          const resolved = dispatch({ type: "workspace/open-resolved-existing", openRequestId, targetTabId: target.tabId });
+          if (resolved && shouldQuery) await queryOpenedEntry(target.sessionId, target.tabId);
           return;
         }
         if (shouldQuery) {
@@ -710,7 +706,7 @@ export function useWorkspaceSources({
     retryTabRef.current = tabId;
     try {
       if (workspaceRef.current.panes[paneId]) {
-        dispatch({ type: "pane/activate", paneId });
+        dispatch({ type: "pane/activate", paneId, navigationOrigin: "automatic" });
       }
       switch (replay.kind) {
         case "workspaceEntry":

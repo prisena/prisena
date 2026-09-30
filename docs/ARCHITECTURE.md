@@ -286,6 +286,37 @@ owner teardown, including after the last Session reference. Zero Workbench
 counters are not zero native result bytes; [retention measurements](research/parquet-plugin-sdk-acceptance-20260926.md#retention-resource-observations-and-s06-decision)
 record the existing long-lived-owner cost without claiming constant memory.
 
+### Navigation history model
+
+`navigationHistory.ts` owns a bounded sequence of at most 50 locations,
+including the current anchor. `workspaceNavigation.ts` projects exact Tab,
+Session/Run and Route identities from the owner state and reconciles them
+through the Workspace reducer. There is one sequence across the main window
+and its Editor Windows, no persistence, and no source paths, descriptors,
+payloads or extra Session references in its entries.
+
+Explicit visits merge consecutive duplicates and clear the forward branch
+only when they reach a different location. Close and layout fallback reconcile
+the current anchor without appending a visit or discarding the forward branch.
+Permanently removed Tabs/pages are pruned; closing and lost-route refusals are
+kept but unavailable. Focusing an empty main window preserves history for
+Tabs still held by its Editor Windows. An unknown page must never be replayed
+as the landing page by route normalization.
+
+Opening publication maps a visited placeholder to the exact File it opened or
+focused, including the atomic existing-Session resolution and Retry paths.
+Mapping does not renew the Open's original display intent after later user
+navigation. Query success activates its new Run only while that original
+intent is still current; background success still publishes a Run, and failure
+or cancellation preserves a newer File Route. Returning to the same place does
+not revive an older display intent.
+
+The reducer exposes a fenced begin/commit/abort replay transaction for the
+subsequent presentation adapter. At this stage the history model and completion
+rules are implemented; titlebar/keyboard/mouse controls, awaited cross-window
+focus and shared scroll restoration are not yet connected. Their agreed
+behavior is [the navigation decision](https://github.com/prisena/prisena/issues/538).
+
 ### Editor Tab presentation
 
 Each Pane's 32px Tab strip sits above its 22px Structural Breadcrumb. The

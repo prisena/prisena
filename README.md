@@ -123,7 +123,8 @@ Worker binary ends up.
    ```
 
 4. Inspect the new Run's Plans, Results, and Arrow views. A later query
-   creates a new Run without replacing an older open Run.
+   creates a new Run without replacing an older open Run. If you navigate away
+   while it runs, completion leaves your newer browsing position in place.
 5. To create sample files, choose **Data generator**, select TPC-H tables and
    Parquet settings, then choose a local output folder. Open the published
    files directly from the completed generation.
