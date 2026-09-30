@@ -39,6 +39,7 @@ import {
   type LayoutTreeNode,
 } from "./quickLookFileLayout";
 import {
+  QUICK_LOOK_LEAD_TRACK,
   QUICK_LOOK_ROW,
   QUICK_LOOK_ROW_GAP,
   QUICK_LOOK_VISIBLE_ROWS,
@@ -80,6 +81,7 @@ import {
   quickLookInfoParagraphs,
   quickLookMaxima,
   type QuickLookMetric,
+  type QuickLookNumbers,
   type QuickLookReadingLine,
   type QuickLookReveal,
   type QuickLookSpan,
@@ -87,6 +89,7 @@ import {
   type QuickLookTranslate,
   quickLookColumnTracks,
   QUICK_LOOK_METRICS,
+  QUICK_LOOK_NUMBERS,
   QUICK_LOOK_SPANS,
   rampSignature,
   readQuickLookRamp,
@@ -183,12 +186,15 @@ export function QuickLookCard({
   const state = drawnQuickLookState({ folded, all, expanded });
   const account = state?.data ?? null;
   const coverage = cardCoverage(state, t, formats);
-  // The two controls above the picture, owned here rather than by the picture
+  // The controls above the picture, owned here rather than by the picture
   // (ADR-0087, Phase 11): the ⓘ in the card's header states what 1× is and
   // where the ramp's ends are for the choice on screen, and it can only state
   // that choice if the choice sits above both of them.
   const [metric, setMetric] = useState<QuickLookMetric>("bytes");
   const [span, setSpan] = useState<QuickLookSpan>("4x");
+  // Whether every cell prints its number, which the reader asks for beside the
+  // other two: off, the colour is the reading and the picture fits its card.
+  const [numbers, setNumbers] = useState<QuickLookNumbers>("off");
   // A picture needs two axes to cross. An account that is `complete` with no
   // rows is not a failure and not a bug — it is a subject whose structure is
   // empty — so it states its coverage and draws nothing.
@@ -217,6 +223,9 @@ export function QuickLookCard({
     [drawable, account, metric, span, t, formats],
   );
 
+  // No footer (ADR-0157): the picture is the account's own derivation, which
+  // its ⓘ explains, so a provenance chip and a reader question under it only
+  // repeated what the picture already is.
   return (
     <AccountCard
       id="quick-look"
@@ -225,11 +234,7 @@ export function QuickLookCard({
       title={t("quickLook.title")}
       bodyKind="picture"
       wide={wide}
-      question={t(drawable || coverage.kind === "pending"
-        ? "quickLook.question"
-        : "quickLook.questionAbsent")}
       coverage={coverage}
-      provenance="accountDerived"
       actions={info === null ? undefined : <QuickLookInfo paragraphs={info} />}
     >
       {drawable && account !== null
@@ -249,6 +254,8 @@ export function QuickLookCard({
             onMetric={setMetric}
             span={span}
             onSpan={setSpan}
+            numbers={numbers}
+            onNumbers={setNumbers}
           />
         )
         : layout === null
@@ -260,8 +267,7 @@ export function QuickLookCard({
              * in the header above. The layout is the one reading that survives
              * such a refusal, so it is drawn rather than dropped with the
              * crossing. A card with neither still renders no body at all,
-             * which is what keeps `resolvedBodyKind` and the provenance chip
-             * honest. */
+             * which is what keeps `resolvedBodyKind` honest. */
             <div className="quick-look is-layout-only">
               <QuickLookLayout layout={layout} highlighted={hoverKey} rowGroupOf={NO_ROW_GROUP} />
             </div>
@@ -404,6 +410,9 @@ export interface QuickLookPictureProps {
   /** Where the ramp's ends are, on the same terms. */
   span: QuickLookSpan;
   onSpan(span: QuickLookSpan): void;
+  /** Whether every cell prints its number, on the same terms. */
+  numbers: QuickLookNumbers;
+  onNumbers(numbers: QuickLookNumbers): void;
 }
 
 /**
@@ -434,6 +443,8 @@ export function QuickLookPicture({
   onMetric,
   span,
   onSpan,
+  numbers,
+  onNumbers,
 }: QuickLookPictureProps) {
   const { t, formats } = useI18n();
   const [pinned, setPinned] = useState<string | null>(null);
@@ -520,9 +531,13 @@ export function QuickLookPicture({
   // The row-head track is one of two fixed widths and never the content-sized
   // `minmax` an unvirtualized picture could afford.
   const rowHeadWidth = quickLookRowHeadTrack(rowHeadsOpen);
+  // A cell that prints its number needs the width the number takes; below it a
+  // cell prints an ellipsis, so asking for numbers raises every column's floor
+  // to that width and a picture of many columns scrolls sideways instead.
+  const columnFloor = numbers === "on" ? QUICK_LOOK_LEAD_TRACK : undefined;
   const columnTracks = useMemo(
-    () => quickLookColumnTracks(account.columns, expandedColumns, `${rowHeadWidth}px`),
-    [account.columns, expandedColumns, rowHeadWidth],
+    () => quickLookColumnTracks(account.columns, expandedColumns, `${rowHeadWidth}px`, columnFloor),
+    [account.columns, expandedColumns, rowHeadWidth, columnFloor],
   );
   const allColumnsExpanded = expandableColumns.size > 0
     && [...expandableColumns].every((key) => expandedColumns.has(key));
@@ -603,7 +618,7 @@ export function QuickLookPicture({
   // and a stop the virtualizer had elided would leave the document entirely.
   const view = quickLookRowWindow(rows.length, scrollTop, place?.row ?? null);
   const visible = rows.slice(view.from, view.to);
-  const density = quickLookDensity(width, account.columns.length, rowHeadWidth);
+  const density = quickLookDensity(width, account.columns.length, rowHeadWidth, columnFloor);
   // Where the one tab stop is. Until the reader moves it, it is the first row
   // they can see, so tabbing into a picture scrolled to row 900 lands there
   // rather than at the top of an account they scrolled past.
@@ -915,6 +930,13 @@ export function QuickLookPicture({
           })}
           onChange={onSpan}
         />
+        <Segmented<QuickLookNumbers>
+          label={t("quickLook.numbers")}
+          value={numbers}
+          options={QUICK_LOOK_NUMBERS}
+          render={(option) => t(option === "on" ? "quickLook.numbersOn" : "quickLook.numbersOff")}
+          onChange={onNumbers}
+        />
         {expandableColumns.size > 0 && (
           // No `aria-expanded`: this button controls no disclosure of its own,
           // it retitles every column head beside it. Its label already names
@@ -989,6 +1011,7 @@ export function QuickLookPicture({
           aria-rowcount={rows.length + 1}
           aria-colcount={account.columns.length + 2}
           data-density={density}
+          data-numbers={numbers}
         >
           <div className="quick-look-line is-head" role="row" aria-rowindex={1}>
             {/* The corner is the row heads' own gesture, built as a column head

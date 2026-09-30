@@ -930,16 +930,17 @@ button.quick-look-layout__segment {
   white-space: nowrap;
 }
 
-/* A compact track carries the leading reading whole — `80.3 KiB` fits a 66px
+/* A cell prints its number only where the reader asked for numbers, and then
+ * every column is at least the compact track (`QUICK_LOOK_LEAD_TRACK`): a
+ * compact track carries the leading reading whole — `80.3 KiB` fits a 66px
  * cell — and a wide one earns the step up. */
-.quick-look-grid[data-density="compact"] .quick-look-cell__lead,
-.quick-look-grid[data-density="wide"] .quick-look-cell__lead {
+.quick-look-grid[data-numbers="on"]:is([data-density="compact"], [data-density="wide"]) .quick-look-cell__lead {
   display: block;
   font: 500 var(--font-size-2xs) / 14px var(--font-mono);
   letter-spacing: -0.01em;
 }
 
-.quick-look-grid[data-density="wide"] .quick-look-cell__lead {
+.quick-look-grid[data-numbers="on"][data-density="wide"] .quick-look-cell__lead {
   font-size: var(--font-size-sm);
 }
 

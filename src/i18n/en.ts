@@ -1489,8 +1489,6 @@ export const en = {
   // different rows of this table. Head labels are never here — a column path is
   // evidence, and evidence is not translated.
   "quickLook.title": "Structure overview",
-  "quickLook.question": "Where does this subject's stored weight sit inside its own structure?",
-  "quickLook.questionAbsent": "Why does this subject have no picture?",
 
   // The two axes, as the format's own words. Singular names one head; plural
   // names the axis and the fold strip's offer.
@@ -1721,6 +1719,10 @@ export const en = {
   "quickLook.spanBy": "Range",
   "quickLook.spanMark": "{factor}×",
   "quickLook.spanDescribe": "Red at {factor}× the even share or more, green at 1/{factor} of it or less",
+  // Whether every cell prints its number beside its colour.
+  "quickLook.numbers": "Numbers",
+  "quickLook.numbersOff": "Off",
+  "quickLook.numbersOn": "On",
   "quickLook.metricAbsent": "No {metric} are declared at this layer, so every cell draws empty.",
 
   // The picture's own frame: the corner names which axis runs which way, the

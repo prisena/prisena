@@ -3,6 +3,9 @@
 > [!WARNING]
 > **Partly superseded by [ADR-0156](0156-draw-inspection-documents-as-a-spec-sheet.md) on 2026-09-29:** the card grid is drawn as a spec sheet. Accounts sit in one column; a facts account is one line with its provenance at the line's end; the four-row floor and the stretch are gone; the claims band is figures. The grammar below stays: one account per block with its coverage chip and provenance, the depth order, the honesty law, the boundary account and the exempt surfaces. The body below is preserved verbatim.
 
+> [!WARNING]
+> **Partly superseded by [ADR-0157](0157-state-coverage-only-where-it-falls-short.md) on 2026-09-30:** the coverage chip is no longer mandatory on screen. Every account still declares its coverage, but only a coverage that falls short of the whole (a window, a sample, a reason, a wait, or a complete account drawn from a larger population) draws a chip; a plain complete account draws none. The Structure overview draws no provenance chip. The body below is preserved verbatim.
+
 > **Source-location maintenance, 2026-09-22:** The disposable route below was
 > retired. Its [design record](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/unified-middle-page/README.md)
 > and [selection evaluation](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/unified-middle-page/EVALUATION.md)

@@ -325,9 +325,15 @@ describe("the Quick Look card", () => {
     expect(markup).toContain("--quick-look-ink:");
     expect(markup).toContain("linear-gradient(to right, #2e9848 0.0%");
 
-    // A picture that reports a reading names its origin.
-    expect(markup).toContain(">account derived</span>");
-    expect(markup).toContain("complete · ");
+    // No footer (ADR-0157): the picture is the account's own derivation, which
+    // its ⓘ explains, and a complete account states no coverage chip.
+    expect(markup).not.toContain("account-card__footer");
+    expect(markup).not.toContain("account derived");
+    expect(markup).not.toContain("account-chip--coverage");
+    // Numbers are the reader's to ask for, beside the other two choices, and
+    // off until they do: a cell's value is its tip's and its label's.
+    expect(labelled(markup, "Numbers")).toContain('aria-pressed="true">Off</button>');
+    expect(markup).toContain('data-numbers="off"');
   });
 
   test("states what one colour means: the even share per crossing, and the range around it", () => {
@@ -744,7 +750,8 @@ describe("the Quick Look card", () => {
     expect(markup).not.toContain("account-card__body");
     expect(markup).not.toContain("account derived");
     expect(markup).not.toContain('role="grid"');
-    expect(markup).toContain("Why does this subject have no picture?");
+    // The reason is the whole of it: no footer repeats the question.
+    expect(markup).not.toContain("account-card__footer");
   });
 
   test("states a bound that was reached with the axis and both numbers", () => {
@@ -780,7 +787,7 @@ describe("the Quick Look card", () => {
     expect(markup).not.toContain('role="grid"');
     expect(markup).not.toContain("Column total");
     expect(markup).not.toContain('aria-label="About this picture"');
-    expect(markup).toContain("Why does this subject have no picture?");
+    expect(markup).not.toContain("account-card__footer");
   });
 
   test("reads a request in flight and a failed one as the card's own states", () => {

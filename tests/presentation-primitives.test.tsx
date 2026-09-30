@@ -219,6 +219,17 @@ describe("the identity bar's actions", () => {
     expect(rule(".account-subject")).toContain("min-width: min(100%, 11rem);");
   });
 
+  test("starts wrapped actions on the page's text edge", () => {
+    // A bar too narrow for the name and the page's actions wraps them under
+    // the name. Pushed to the end of their own line they hung off the right,
+    // on no edge anything else keeps; beside a subject they take no margin,
+    // so they start under the emblem, on the figures' edge.
+    const block = (selector: string) =>
+      stylesheet.match(new RegExp(`\\n${selector.replace(/[.+]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
+    expect(block(".account-page__actions")).toContain("margin-inline-start: auto;");
+    expect(block(".account-subject + .account-page__actions")).toContain("margin-inline-start: 0;");
+  });
+
   test("wraps a long coverage inside a spec line's label column", () => {
     // A canceled batch's `not applicable · No output batch was published.`
     // ran past the line's 236px label column into its facts: native
@@ -234,5 +245,22 @@ describe("the identity bar's actions", () => {
     const chip = shell(<CoverageChip coverage={{ kind: "onDemand", reason: "admitted by Page Introspect" }} />);
     expect(chip).toContain("admitted by Page Introspect");
     expect(chip).not.toContain("<button");
+  });
+
+  test("states coverage only where it falls short (ADR-0157)", () => {
+    // Complete is what an account is unless it says otherwise, so a complete
+    // account draws no chip — on a card or anywhere else the chip is used.
+    expect(shell(<CoverageChip coverage={{ kind: "complete", retained: 888 }} />)).toBe("");
+    expect(shell(card("whole", "facts", <p>facts</p>))).not.toContain("account-chip--coverage");
+    // Every shortfall still states itself, and so does a complete account
+    // drawn from a larger population: it keeps less than exists.
+    expect(shell(<CoverageChip coverage={{ kind: "complete", retained: 12, of: 20 }} />))
+      .toContain("12 of 20 retained");
+    expect(shell(<CoverageChip coverage={{ kind: "window", offset: 0, limit: 50, total: 2048 }} />))
+      .toContain("account-chip--coverage");
+    expect(shell(<CoverageChip coverage={{ kind: "sample", sampledBytes: 64, totalBytes: 1024, truncated: true }} />))
+      .toContain("account-chip--coverage");
+    expect(shell(<CoverageChip coverage={{ kind: "notApplicable", reason: "flat" }} />)).toContain("flat");
+    expect(shell(<CoverageChip coverage={{ kind: "pending" }} />)).toContain("account-chip--coverage");
   });
 });

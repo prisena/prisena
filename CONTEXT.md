@@ -591,7 +591,7 @@ A target file's bytes in order as its retained footer declares them: the leading
 _Avoid_: ribbon, lineage, byte map, hex map
 
 **Picture**:
-An account card whose body is a reading drawn as a matrix, not a listing; depth 1 in the Account Grid, one per page, first. It is an account like any other, with a coverage chip and a provenance, and it is not a second navigator: the Tab Outline remains the address owner.
+An account card whose body is a reading drawn as a matrix, not a listing; depth 1 in the Account Grid, one per page, first. It is an account like any other, declaring its coverage (a chip only where the coverage falls short), and it is not a second navigator: the Tab Outline remains the address owner. It draws no provenance chip: the picture is the account's own derivation (ADR-0157).
 _Avoid_: chart, visualization, dashboard
 
 **Detail**:

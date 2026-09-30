@@ -84,6 +84,21 @@ export type CoverageTone =
   | "warning"
   | "danger";
 
+/**
+ * Whether a coverage state is stated on screen (ADR-0157).
+ *
+ * A state that falls short of the whole — a window, a sample, a reason, a
+ * wait — always states itself, which is what the card honesty law needs. A
+ * complete account states nothing: complete is what an account is unless it
+ * says otherwise, and `complete · 888` on every section was a count a reader
+ * could do nothing with. A complete account drawn from a larger population
+ * still states it, because it keeps less than exists.
+ */
+export function coverageStated(coverage: AccountCoverage): boolean {
+  return coverage.kind !== "complete"
+    || (coverage.of !== undefined && coverage.of !== coverage.retained);
+}
+
 export function coverageTone(coverage: AccountCoverage): CoverageTone {
   switch (coverage.kind) {
     case "complete":

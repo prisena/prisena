@@ -1,5 +1,8 @@
 # ADR-0156: Draw Inspection Documents as a spec sheet, with a File tool, compound rows and the file's layout
 
+> [!WARNING]
+> **Partly superseded by [ADR-0157](0157-state-coverage-only-where-it-falls-short.md) on 2026-09-30:** decision 1's "mandatory coverage chip" is drawn only where the coverage falls short of the whole, and the Structure overview draws no provenance chip. The body below is preserved verbatim.
+
 - **Status:** Accepted on 2026-09-29 by the repository owner after six rounds
   of throwaway prototypes. Execution is staged in five pull requests tracked
   by [#525](https://github.com/prisena/prisena/issues/525); each lands its

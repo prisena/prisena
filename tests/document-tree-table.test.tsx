@@ -309,7 +309,9 @@ describe("the Document renderer draws a tree-table", () => {
     expect(html).toMatch(/<button type="button"><svg[^>]*>.*?<\/svg><span>Collapse all<\/span><\/button>/);
     // The header stays above the scrolling rows: it is outside the viewport.
     expect(html.indexOf('class="virtual-table__header"')).toBeLessThan(html.indexOf('class="virtual-table__viewport"'));
-    expect(html).toContain('class="account-chip account-chip--coverage is-settled"');
+    // Every row it holds is on screen, so its coverage is complete and draws
+    // no chip (ADR-0157).
+    expect(html).not.toContain("account-chip--coverage");
   });
 
   test("opens only the groups its expansion names, states a bound total, and offers a continuation it can serve", () => {

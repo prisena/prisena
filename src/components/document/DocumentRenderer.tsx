@@ -297,8 +297,8 @@ export function DocumentRenderer({
   }
   // The page's reads, in the order a reader reaches for them (ADR-0156): its
   // own data reads, then the Workbench's Query and File details, then the
-  // pages it opens. The group lays them down and then across, in at most two
-  // rows, so the order in the DOM is the order on screen.
+  // pages it opens. They are the page's actions, one row of buttons of one
+  // width, so the order in the DOM is the order on screen.
   const pageRead = (action: DocumentValue, index: number): ReactNode[] => action.kind !== "link" ? [] : [
     <DocumentPageAction key={`${index}:${action.label}`} label={action.label} target={action.target}
       icon={action.icon} openLink={actions.openLink} refused={linkRefused(actions, action.target)} />,
@@ -319,7 +319,7 @@ export function DocumentRenderer({
     <DocumentLinkWaitScope value={linkWait}>
       <AccountGridPage className="document-page" identity={identity} claims={claims}
         actions={reads.length === 0 ? undefined : (
-          <span className="document-page-actions" role="group" aria-label={t("document.pageActions")}>
+          <span className="document-page-actions control-row" role="group" aria-label={t("document.pageActions")}>
             {reads}
           </span>
         )}
@@ -343,8 +343,9 @@ export function documentBlockIsBoundary(block: DocumentBlock): block is ScopedWa
 
 /**
  * One of the Workbench's reads beside a page's own (ADR-0156): drawn as the
- * page's reads are — a link in the tone of what it reads, behind its edge —
- * and named by the verb it shows, with where it leads as its description.
+ * page's reads are — a button in the bar's row, its icon in the tone of
+ * what it reads — and named by the verb it shows, with where it leads as its
+ * description.
  */
 function WorkbenchPageRead({ tone, icon, label, description, onActivate }: {
   tone: "data" | "file";

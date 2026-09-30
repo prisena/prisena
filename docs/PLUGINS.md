@@ -348,7 +348,11 @@ state the uncompressed size and ratio) and the Quick Look `custom` block
 target's matrix: at most 512 byte regions derived from the retained footer,
 a longer file's Row Groups folded into ranges, and a footer whose
 declarations overlap or pass the end of the file drawing no layout and
-saying why), whose Source, Format, Storage, Encoding and
+saying why; above the matrix the reader chooses what colours it (Colour
+by), how far the ramp reaches (Range) and whether every cell prints its
+number (Numbers), which widens every column to the number's width so a
+picture of many columns scrolls sideways; the card has no footer, ADR-0157),
+whose Source, Format, Storage, Encoding and
 indexes, Open account and Open Attempt caveats are `file` blocks, a
 Schema column catalog with field pages (below),
 Row Groups → Row Group → Column Chunk → Page, Page detail as an explicit live
@@ -435,6 +439,11 @@ Runs, Documents and Arrow tables, never a format's pages:
   - A facts account is one spec line: its head (icon, title, coverage), its
     facts as name–value pairs across the width, then its provenance. Below
     820px of page width the head and provenance sit over the facts.
+  - An account's coverage is a chip only where it falls short of the whole —
+    a window, a sample, a reason, a wait, or a complete account drawn from a
+    larger population; a plain complete account draws none, on a page or in
+    the File Tool
+    ([ADR-0157](decisions/0157-state-coverage-only-where-it-falls-short.md)).
   - A picture, listing, byte sample or pointer takes the width under a slim
     head.
   - One rule opens each section and each run of lines, above its head, and
@@ -481,7 +490,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   `warnings` block is the page's boundary account at its foot; a page's
   `kind` is its subject bar's eyebrow (else the descriptor's), left out when
   it only repeats the title, its `tags` sit on the title's line, and its
-  `actions` are links on the bar. After the page's own data reads the bar
+  `actions` are the `link` values the bar offers as its reads. After the
+  page's own data reads the bar
   offers the Workbench's reads, which no document states: **Query**, where
   the build includes Query and the producer's Query Function is requestable
   now (it opens the Tab's Query page), and **File details**, which shows the
@@ -496,9 +506,17 @@ Runs, Documents and Arrow tables, never a format's pages:
   rows block whose read the bar already offers leaves no pointer: the bar is
   the way to those rows, and the block still names what the Preview Tool
   reads and the columns Query completion knows. Each is named by the verb it shows,
-  described by where it leads, and drawn behind a 2px edge in the colour of
-  what it reads: the data tone for rows, the level's tone for a page. They sit
-  in at most two rows that fill down and then to the right. The crumbs above
+  described by where it leads, and drawn as the page's actions are on every
+  page (the Query page's Run, a generation's controls): one row at the bar's
+  end of separate control buttons (`.control-row`), each apart from the next
+  and every one the width of the widest, its icon in the colour of what it
+  reads — the data tone for rows, the level's tone for a page — and its words
+  neutral, with no edge of its own, so the reads never pass for a row of
+  figures. Where the bar cannot hold the name beside them, they wrap under
+  the name and start on the page's text edge; under a 500px Pane each keeps
+  its icon and clips its words, which stay its accessible name. A read inside
+  a section (a pointer's, or a rows account's) stays a link behind a 2px edge
+  in the colour of what it reads. The crumbs above
   the bar are the page's address; the bar does not repeat them. A spec line's
   facts wrap between pairs, and a reading wraps inside itself rather than
   eliding. On a page a listing is drawn in its level's colour: a tinted head,

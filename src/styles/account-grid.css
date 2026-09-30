@@ -225,6 +225,14 @@
   margin-inline-start: auto;
 }
 
+/* Beside a subject, whose `flex: 1` already carries them to the bar's end,
+ * the controls take no margin of their own: where the bar wraps them under
+ * the name, they start on the page's text edge, under the emblem, rather
+ * than hang from the right of a line of their own. */
+.account-subject + .account-page__actions {
+  margin-inline-start: 0;
+}
+
 /* ---- claims band -------------------------------------------------------- */
 
 /* The figures sit under the bar on the page's edge, with a section's room

@@ -75,6 +75,7 @@ export function Panel({
   className = "",
   surface,
   presentation = "island",
+  collapsible = true,
 }: {
   title: string;
   subtitle?: string;
@@ -84,6 +85,12 @@ export function Panel({
   className?: string;
   surface?: "metadata" | "data";
   presentation?: "island" | "editorSection";
+  /**
+   * Whether the reader can fold the body away. A surface that is the whole
+   * of its page — the Query editor, whose title only names the box under it —
+   * has nothing to fold into, so its title is a plain heading.
+   */
+  collapsible?: boolean;
 }) {
   const { t } = useI18n();
   const disclosure = usePanelDisclosure();
@@ -112,18 +119,30 @@ export function Panel({
       presentation === "editorSection" && "panel--editor-section",
       className,
     )}>
-      <CollapsiblePanelHeader
-        title={title}
-        subtitle={subtitle}
-        actions={headerActions}
-        bodyId={disclosure.bodyId}
-        expanded={disclosure.expanded}
-        onToggle={disclosure.toggle}
-      />
+      {collapsible
+        ? (
+          <CollapsiblePanelHeader
+            title={title}
+            subtitle={subtitle}
+            actions={headerActions}
+            bodyId={disclosure.bodyId}
+            expanded={disclosure.expanded}
+            onToggle={disclosure.toggle}
+          />
+        )
+        : (
+          <div className="panel__header">
+            <div className="panel__heading">
+              <h2>{title}</h2>
+              {subtitle && <p>{subtitle}</p>}
+            </div>
+            {headerActions && <div className="panel__actions">{headerActions}</div>}
+          </div>
+        )}
       <div
         id={disclosure.bodyId}
-        className="panel__collapsible-body panel__body"
-        hidden={!disclosure.expanded}
+        className={collapsible ? "panel__collapsible-body panel__body" : "panel__body"}
+        hidden={collapsible && !disclosure.expanded}
       >
         {children}
       </div>

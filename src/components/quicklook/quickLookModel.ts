@@ -61,8 +61,16 @@ export type QuickLookMetric = "bytes" | "records" | "leaves";
  */
 export type QuickLookSpan = "2x" | "4x" | "8x";
 
+/**
+ * Whether every cell prints its number. Off, the colour is the reading and the
+ * picture fits its card; on, each cell prints the chosen metric's value and
+ * takes the width that needs, so a picture of many columns scrolls sideways.
+ */
+export type QuickLookNumbers = "off" | "on";
+
 export const QUICK_LOOK_METRICS: readonly QuickLookMetric[] = ["bytes", "records", "leaves"];
 export const QUICK_LOOK_SPANS: readonly QuickLookSpan[] = ["2x", "4x", "8x"];
+export const QUICK_LOOK_NUMBERS: readonly QuickLookNumbers[] = ["off", "on"];
 
 export function spanDoublings(span: QuickLookSpan): number {
   return span === "2x" ? 1 : span === "4x" ? 2 : 3;
@@ -140,13 +148,19 @@ const QUICK_LOOK_ROW_HEAD_MINMAX =
  * by the drawn row heads changes width as different rows are drawn, which moves
  * every column under a reader who is only scrolling. Such a picture states a
  * width; every other caller keeps the content-sized default.
+ *
+ * `floor` is a compact column's narrowest width: the cell floor by default,
+ * and the width a cell prints its number in when the reader asked for
+ * numbers, which is what makes a picture of many columns scroll sideways
+ * rather than print an ellipsis per cell.
  */
 export function quickLookColumnTracks(
   columns: readonly QuickLookHead[],
   expanded: ReadonlySet<string>,
   rowHeadTrack: string = QUICK_LOOK_ROW_HEAD_MINMAX,
+  floor: number = QUICK_LOOK_COLUMN_FLOOR,
 ): string {
-  const compact = `minmax(${QUICK_LOOK_COLUMN_FLOOR}px, 1fr)`;
+  const compact = `minmax(${floor}px, 1fr)`;
   const anyExpanded = columns.some((column) => expanded.has(columnNodeKey(column)));
   const body = anyExpanded
     ? columns

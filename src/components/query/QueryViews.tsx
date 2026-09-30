@@ -51,14 +51,18 @@ export function QueryEditor({
       subtitle={t("query.subtitle")}
       className="query-editor-panel"
       presentation="editorSection"
+      collapsible={false}
       actions={
-        <DataActionButton
-          kind="run"
-          busy={running}
-          disabled={disabled || !sql.trim()}
-          title={blockedReason ?? undefined}
-          onInvoke={() => void onRun(sql)}
-        />
+        // The page's one action, drawn as every page's actions are.
+        <span className="query-editor-actions control-row">
+          <DataActionButton
+            kind="run"
+            busy={running}
+            disabled={disabled || !sql.trim()}
+            title={blockedReason ?? undefined}
+            onInvoke={() => void onRun(sql)}
+          />
+        </span>
       }
     >
       <div

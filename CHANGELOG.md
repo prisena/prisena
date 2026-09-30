@@ -175,6 +175,59 @@ interfaces are still experimental.
 
 ### Changed
 
+- An account's coverage is a chip only where it falls short of the whole
+  ([ADR-0157](docs/decisions/0157-state-coverage-only-where-it-falls-short.md)).
+  A window, a sample, a reason, a wait, or a complete account drawn from a
+  larger population (`12 of 20 retained`) keeps its chip. A plain complete
+  account draws none: `complete · 888` on the Structure overview,
+  `complete · 5` on each spec line and `complete · 6` on each File Tool
+  group are gone, so the chips that remain are the ones that say something.
+  Every account still declares its coverage, and the card honesty law is
+  unchanged.
+- The Structure overview drops its footer, the `account derived` chip and
+  the reader question under the picture (ADR-0157). Beside Colour by and
+  Range it offers **Numbers** (Off by default). On, every cell prints the
+  chosen metric's value, and every column widens to the width a value
+  needs (64px), so a picture of many columns scrolls sideways rather than
+  printing an ellipsis per cell. Off, the colour is the reading and the
+  picture fits its card, as before at the default width; a cell no longer
+  prints its value on its own where a wide card left room for it.
+- The Query page's title is a plain heading over the query box. It no
+  longer folds, so it has no disclosure chevron, and the title starts on
+  the query box's own edge.
+
+- Every page's header actions share one design: a document page's reads
+  (Preview data, Query, File details and a physical Page's Introspect), the
+  Query page's Run & Observe, and a generation's Cancel generation, Reveal in
+  Finder and New batch. They are one row at the end of the header of
+  separate control buttons (`.control-row`), each drawn as the Structure
+  overview's Expand all columns is (the page's surface inside a hairline)
+  and set 6px apart, so every button reads on its own; a strip that joined
+  them hid where one button ended and the next began. Every button in a row
+  is as wide as the widest. Only its icon takes a tone: the tone of what it
+  reads, or the generation's for New batch. Its words stay neutral, a busy
+  Run is not drawn as an unavailable one, and nothing spends accent at rest.
+  - **Reads.** The reads had been drawn as the figures under them are, each
+    behind a 2px edge in its tone with its words underlined, in two columns.
+    They read as one more row of figures, and their edges fell between the
+    figures' edges below. One row instead of two leaves the header 15px
+    shorter where the name and the reads share the bar. Where the bar cannot
+    hold both, as in the minimum window with both side bars open, the reads
+    wrap under the name and start on the page's text edge, under the emblem
+    and on the first figure's edge, instead of hanging from the right. A
+    read inside a section (Read into Preview, Read rows) keeps its link
+    behind a tone edge.
+  - **Run & Observe.** It had been a 30px data-tinted button with a frame of
+    its own. It is now the Query page's one action in the row, and its box
+    keeps the room of its idle words, so it does not shrink to "Running…".
+  - **A generation's controls.** They had been framed card buttons, with New
+    batch in accent. They sit on the name's line, and the Prepare → Generate
+    → Finalize → Published rail runs the bar's width under them, so the
+    wider row of equal buttons does not push the rail onto a second line.
+  - **Narrow Panes.** Under a 500px Pane each action keeps its icon and
+    clips its words, as the Run already did. The words stay its accessible
+    name.
+
 - A presentation pass for separation, alignment and controls on every
   Account Grid page, the Plan page and the title bar. Sections stay unframed
   (ADR-0156 removed each section's frame); what changed is the rule between
