@@ -66,18 +66,26 @@ function withoutEntries<Value>(
 // Pages
 // ---------------------------------------------------------------------------
 
-/** A page projection starts; the page it replaces stays visible meanwhile. */
+/**
+ * A page projection starts; the page it replaces stays visible meanwhile.
+ * With `completes`, the read is the page's detail read (ADR-0160) and
+ * `completes` the page drawn now: its projection, or the page its document
+ * lists whole.
+ */
 export function startPage(
   state: DocumentSessionState,
   pageId: string,
   requestId: string,
+  completes?: DocumentPage,
 ): DocumentSessionState {
   const current = state.pages[pageId];
   if (current?.status === "loading") return state;
-  const page = current?.page ?? null;
+  const page = current?.page ?? completes ?? null;
   return Object.freeze({
     ...state,
-    pages: withEntry(state.pages, pageId, Object.freeze({ status: "loading", requestId, page })),
+    pages: withEntry(state.pages, pageId, Object.freeze({
+      status: "loading", requestId, page, ...(completes === undefined ? {} : { detail: true }),
+    })),
   });
 }
 
@@ -108,7 +116,12 @@ export function failPage(
   return Object.freeze({
     ...state,
     pages: withEntry(state.pages, pageId, Object.freeze({
-      status: "failed", requestId, error, page: current.page, ...(refusal === undefined ? {} : { refusal }),
+      status: "failed",
+      requestId,
+      error,
+      page: current.page,
+      ...(refusal === undefined ? {} : { refusal }),
+      ...(current.detail ? { detail: true } : {}),
     })),
   });
 }

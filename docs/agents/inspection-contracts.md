@@ -185,7 +185,10 @@ registry, or detached window.
   a File Tab exposes Evidence and, when its producer declares data Preview,
   Preview; a page carrying `physical` blocks additionally exposes Physical
   entries; and a Run Tab exposes only Run Result. Navigating to a page whose
-  projection has not been read changes no Tool availability. Starting a
+  projection has not been read changes no Tool availability. A page's detail
+  read (ADR-0160) runs once a File Tab shows its projection, on its own for
+  a local source and on the page's Read for a remote one; the projection, and
+  the Tools it admits, stay until the page it returns replaces them. Starting a
   Preview read activates Preview in its current region before that window
   advances through loading to a terminal state; dismissal clears only the File
   Tab's window and never reveals Latest Run as a fallback. Run Result

@@ -1,5 +1,8 @@
 # ADR-0043: Separate Physical entries from Preview
 
+> [!WARNING]
+> **Partly superseded by [ADR-0160](0160-read-a-pages-detail-when-it-opens.md) on 2026-09-30:** selecting a physical Page now starts its bounded Page Detail read, on its own for a local source and on the page's Read for a remote one. The Physical entries Tool stays. The change lands in two stages. The body below is preserved verbatim.
+
 - **Status:** Accepted and implemented; 435 frontend tests with 2,457
   assertions, 71 locked Rust workspace tests, the production build, rustfmt,
   workspace all-target Clippy with warnings denied, and focused Browser Mock

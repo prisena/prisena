@@ -240,6 +240,9 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     loadDocumentPage(pageId, paging) {
       return io.loadDocumentPage(sessionId, pageId, paging);
     },
+    readPageDetail(pageId) {
+      return io.readPageDetail(sessionId, pageId);
+    },
     openDocumentLink(fromPageId, target, label) {
       io.openDocumentLink(sessionId, tabId, fromPageId, target, label);
     },

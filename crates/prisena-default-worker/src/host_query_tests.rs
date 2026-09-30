@@ -1096,10 +1096,11 @@ impl DocumentRecorder<'_> {
         });
     }
 
-    /// Record one page and what it leads to: its rows windows, the next
-    /// window of its tables, the first two deferred pages each table and
-    /// tree links, the first two rows of each tree-table and its first group,
-    /// every deferred page its facts link, and a few rows links.
+    /// Record one page and what it leads to: its detail read and the page
+    /// that completes, its rows windows, the next window of its tables, the
+    /// first two deferred pages each table and tree links, the first two rows
+    /// of each tree-table and its first group, every deferred page its facts
+    /// link, and a few rows links.
     fn page(&mut self, page: &prisena_model::document::Page) {
         use prisena_model::document::{Block, LinkTarget, TreeNode, Value};
         fn tree_links<'a>(node: &'a TreeNode, found: &mut Vec<&'a Value>) {
@@ -1107,6 +1108,18 @@ impl DocumentRecorder<'_> {
             node.children
                 .iter()
                 .for_each(|child| tree_links(child, found));
+        }
+        // A detail read (ADR-0160) returns this same page, completed and
+        // naming no detail read of its own.
+        if let Some(detail) = &page.detail
+            && let Some(value) = self.project(detail)
+        {
+            let result: prisena_model::document::DocumentPageResultV1 =
+                serde_json::from_value(value).unwrap();
+            result.validate().unwrap();
+            assert_eq!(result.page.id, page.id);
+            assert!(result.page.detail.is_none());
+            self.page(&result.page);
         }
         let mut follow = Vec::new();
         for block in &page.blocks {

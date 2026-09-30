@@ -254,7 +254,7 @@ decoding them (it checks only that a JSON payload is JSON).
 | Payload | Produced by | Contract |
 | --- | --- | --- |
 | Open result | the plugin's `open` operation | JSON `prisena-open-document-v1`: `overview` (Session id, source name, path and Revision, size, modification time, warnings) and `document` |
-| Page | the operation a page's `load`, a descriptor or a table's `more`/`previous` names: a retained projection, or a live read the reader opened | JSON `prisena-document-page-v1`: the whole page, under the id asked for |
+| Page | the operation a page's `load`, a descriptor or a table's `more`/`previous` names: a retained projection, or a live read the reader opened; or a page's `detail` read, which the Workbench runs when it shows the page | JSON `prisena-document-page-v1`: the whole page, under the id asked for |
 | Outline listing | the retained projection an outline node's `more` names | JSON `prisena-document-outline-v1`: at most 1,024 child nodes and an optional `more` |
 | Custom block account | a retained projection the producer's renderer names | the plugin's private JSON, decoded only by that renderer |
 | Rows window | the live read a `rows` block or link names, requested as `{request, offset, limit}` (limit 1–100) | tabular frame with header `prisena-document-rows-v1` |
@@ -311,7 +311,7 @@ admission and links to listed pages.
 | --- | --- |
 | `InspectionDocumentV1` | `schemaVersion` `prisena-inspection-document-v1`, `title`, `outline`, `pages`; the first page is the landing page |
 | `OutlineNode` | `id`, `label`, optional `icon`, then `pageId` (a listed page) or `deferredPage` (a `PageDescriptor`), never both, or neither for a grouping node (a lazily listed node never names `pageId`); optional `count`, `children` and `more` (a retained projection listing further children) |
-| `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb; each a `label` and an optional `icon` naming its level, so a crumb whose page the Session has not opened still draws that level), optional `tags` (at most 4 scalar values drawn on the page's subject bar beside its title, such as a physical Page's marked kind), optional `kind` (what the page is about, the subject bar's eyebrow, such as `Row group`), optional `actions` (at most 4 `link` values, the reads the page offers from its subject bar, such as Preview data and Introspect), then `blocks` or a `load` operation that projects the whole page later |
+| `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb; each a `label` and an optional `icon` naming its level, so a crumb whose page the Session has not opened still draws that level), optional `tags` (at most 4 scalar values drawn on the page's subject bar beside its title, such as a physical Page's marked kind), optional `kind` (what the page is about, the subject bar's eyebrow, such as `Row group`), optional `actions` (at most 4 `link` values, the reads the page offers from its subject bar, such as Preview data and Introspect), then `blocks` or a `load` operation that projects the whole page later; a page with `blocks` may name a `detail` operation, its detail read ([ADR-0160](decisions/0160-read-a-pages-detail-when-it-opens.md)): a live read returning the same page whole, completed with what only the source holds, which names no `detail` of its own |
 | `PageDescriptor` | A page the document does not list: `id`, `title`, optional `icon` and `kind`, `breadcrumbs` (as a page's) and its `load` operation (retained projection or live read) |
 | `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, optional `rank` — `lead`, the reading a reader reaches for first, or `trace`, one reached for only when something looks wrong — and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, `metrics`, or `flow`: at most 16 rows as the stages of one path, each label a caption over its value, arrows between them, each `detail` a line under the path); `table` (typed columns, each with an optional `tone` — `rowGroup`, `columnChunk`, `page`, `metadata`, `encoded` or `derived` — tinting it as a level's or as metadata, encoded or derived; rows, optional `offset`/`total`, `more`/`previous` operations for the next or previous window, and optional `groups`: compound cells that partition the columns, each a `label` over 1–4 `parts` — a column `id` with optional `before`/`after` words — the first part its first line and the column the group sorts by ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md))); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `bytes` (a stored-byte sample: `hex`, two lowercase digits per byte and at most 1,024 bytes; optional `total`, the stored bytes it is the first of; at most 16 `segments`, each a `label`, `offset`, `length` and `tone` — `structure`, `presence`, `values`, `dictionary` or `opaque` — in order, apart and inside the sample; optional `note`); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings` (with an optional `scope`, the read that produced them, which makes them the page's boundary account); `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload). Every block may name the `icon` of its card, its `tone` when not its icon's level's (`file`, `data`, `schema`, `rowGroup`, `columnChunk`, `page`) and its `provenance` when not its kind's default (`decoderNative`, `observedRead`, `sourceArtifact`) |
 | Block `tool` | Where it appears instead of its page ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)): `properties` (the Properties Tool, which states the page's own facts about its subject — the landing page's are the target's; any page's `keyValues`, `badges` and `warnings` blocks may name it, no other kind), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (the page; default for every other block). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
@@ -538,19 +538,34 @@ Runs, Documents and Arrow tables, never a format's pages:
   value, arrows between them, and the stages' details under the path.
 - Navigation projects a page only when its `load` is a retained projection. A
   live read runs only from an explicit reader action (the link that opens the
-  page, its Read, a Read rows action) and does not start while the Session's
-  own Query holds its Worker lane: every live-read action (Read rows, Read into
-  Preview, a live page's Read, a table's paging when it is a live read, a
-  `rows` link and a link to an undelivered live page such as Introspect) is
-  then drawn disabled with "Waits for the running Query on this Session", on
-  the page and in the Preview Tool, while retained projections still run. A
-  read that still arrives is refused without a native call and never dropped:
-  its block, page or Preview window records the typed refusal (`queryRunning`)
+  page, its Read, a Read rows action), except a page's detail read, and does
+  not start while the Session's own Query holds its Worker lane: every
+  live-read action (Read rows, Read into Preview, a live page's Read, a
+  detail read's Read, a table's paging when it is a live read, a `rows` link
+  and a link to an undelivered live page such as Introspect) is then drawn
+  disabled with "Waits for the running Query on this Session", on the page
+  and in the Preview Tool, while retained projections still run. A read that
+  still arrives is refused without a native call and never dropped: its
+  block, page or Preview window records the typed refusal (`queryRunning`)
   and says it was not read, and a custom renderer's `rows` read rejects with
   an error whose `refusal` is `queryRunning` (the Workbench's
   `DocumentReadRefusedError`, which a plugin module recognizes by that field,
   not by import). Once the Query ends a refusal is moot and the read is
   offered again. A failure keeps its reason and a Retry.
+- A page's detail read
+  ([ADR-0160](decisions/0160-read-a-pages-detail-when-it-opens.md)) runs
+  once a File Tab shows its projection: on its own when the Session reads a
+  local source, and on the page's Read ("Read detail") when it reads a
+  remote one, since structure navigation there performs no network I/O. A
+  detail read that is a retained projection runs on its own on any source.
+  One the Session's Query refused runs when the page is next shown; a failed
+  one waits for its Retry; a page the reader left before its projection
+  landed reads nothing until it is shown again. The projection stays drawn,
+  and its facts stay in the Properties Tool, while the read runs and if it
+  fails; one "Detail from the source" card says it is reading, failed, waits
+  for the Query or runs on Read. The page the read returns replaces the
+  projection. It returns one fixed page, so a page with a detail read keeps
+  its tables whole rather than paged.
 - A `rows` block with `tool: "none"` reads windows of 50 rows on its card,
   held by the File Tab (at most eight). A `preview` block leaves a pointer and
   reads into the fixed Preview Tool, as a `rows` link does; the Preview window
@@ -726,7 +741,8 @@ listing and custom-block projection a bounded crawl reaches, the first
 50-row window of every `rows` block it meets (and of up to four `rows`
 links) and, with Query, one Query frame, named by `index.json` (the Rust
 `BrowserMockDocumentIndexV1`) with each recorded Function's operation class,
-so a live read waits for the same explicit action. Only Vite's dev server and
+so a live read waits for the same explicit action. A page's detail read is
+recorded with the page it completes. Only Vite's dev server and
 the `bun test` preload serve them (under `/__prisena-mock/`);
 `scripts/check-dist-assets.ts` fails a build that carries one
 ([Building Prisena](BUILD.md#browser-mock-recordings)). A plugin

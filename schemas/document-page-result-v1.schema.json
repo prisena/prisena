@@ -1159,6 +1159,14 @@
           "maxItems": 8,
           "type": "array"
         },
+        "detail": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentOperationRef"
+            }
+          ],
+          "description": "The page's detail read (ADR-0160): a live read returning this same page whole, completed with what only the source holds, such as a physical Page's decoded payload. The Workbench runs it when it shows the page and draws the page it returns in this one's place. A deferred page names none, and neither does the page a detail read returns."
+        },
         "icon": {
           "description": "The page's Workbench icon: its subject bar, its crumb and, unless its outline node names another, its Outline row.",
           "maxLength": 64,

@@ -72,15 +72,18 @@ Decision records:
 - [ADR-0043: Separate Physical entries from Preview](docs/decisions/0043-separate-physical-entries-from-preview.md)
   — gives decoded physical positions their own explicit-activation Tool View,
   shares only File-data presentation preferences, and keeps binary inspection
-  bounded to the already-retained Page payload sample
+  bounded to the already-retained Page payload sample; ADR-0160 reads Page
+  Detail when a Page is shown
 - [ADR-0044: Move physical Page introspection into the Editor](docs/decisions/0044-move-page-introspection-into-the-editor.md)
   — historically replaced ADR-0043's sixth Tool identity with a typed Page
   Introspect Editor child; its placement and hierarchy are superseded by
-  ADR-0045 while its explicit-load and bounded-evidence decisions remain
+  ADR-0045 and its explicit load by ADR-0160, while its bounded-evidence
+  decisions remain
 - [ADR-0045: Keep Page Detail inline and restore Physical entries](docs/decisions/0045-keep-page-detail-inline-and-restore-physical-entries.md)
   — keeps Introspect as an explicit command on the ordinary Page Route, expands
   structural Page Detail inline, restores decoded Physical entries beside
-  Preview, and addresses Stored payload directly beneath Page
+  Preview, and addresses Stored payload directly beneath Page; ADR-0160
+  replaces the command with the read a Page makes when it is shown
 - [ADR-0046: Let the Bottom Panel use the viewport](docs/decisions/0046-let-the-bottom-panel-use-the-viewport.md)
   — removes the fixed state-level height ceiling, keeps normal rendered size
   within the current viewport with a reachable Editor restore strip, and lets
@@ -136,6 +139,16 @@ Decision records:
   the palette fails turns on Numbers, and assistive technology reads the
   grid's cells, which name their row, column and value. Partly supersedes
   ADR-0087 and ADR-0131.
+- [ADR-0160: Read a page's detail when it opens](docs/decisions/0160-read-a-pages-detail-when-it-opens.md)
+  — accepted on 2026-09-30 and landing in two stages. A projected page may
+  name a detail read (`DocumentPage.detail`), a live read returning the same
+  page completed with what only the source holds. The Workbench runs it when
+  it shows the page: on its own for a local source, on the page's Read for a
+  remote one. The projection stays drawn while it reads and if it fails. A
+  physical Parquet Page reads its Page Detail this way, and the Introspect
+  action and the separate Page detail page go. Partly supersedes ADR-0043,
+  ADR-0044, ADR-0045 (the explicit Introspect admission), ADR-0075 and
+  ADR-0158 (the Introspect page).
 
 ## Format Worker redirect decisions
 

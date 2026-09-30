@@ -45,6 +45,7 @@ import type {
   DocumentBlock,
   DocumentOverview,
   DocumentPage,
+  DocumentPageState,
   DocumentRowsState,
   DocumentRowsWindow,
   DocumentSessionView,
@@ -85,6 +86,7 @@ import {
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
+import { mockRemoteSourceAccess } from "../src/mockData";
 import { csvDocument } from "./documentFixtures";
 import { directoryWire, implementationWire, pluginWorkerWire } from "./formatCapabilityFixtures";
 import { idleGeneratorController } from "./generationFixtures";
@@ -310,6 +312,22 @@ describe("Inspection Document decoding", () => {
     }, "schema")).toThrow("still deferred");
     expect(() => decodeDocumentPage({ ...clone(recordedSchemaPage), schemaVersion: "prisena-document-page-v2" }, "schema"))
       .toThrow('must be "prisena-document-page-v1" at /schemaVersion');
+  });
+
+  test("admits one detail read on a projected page, never on a deferred one or the page it returns", () => {
+    const detail = { functionId: "csv.preview", request: { rows: 1 } };
+    const naming = { ...clone(recordedSchemaPage), page: { ...object(recordedSchemaPage.page), detail } };
+    expect(decodeDocumentPage(naming, "schema").detail).toEqual(detail);
+    // The page a detail read returns is complete (ADR-0160).
+    expect(() => decodeDocumentPage(naming, "schema", null, { detail: true })).toThrow("names another");
+    expect(decodeDocumentPage(recordedSchemaPage, "schema", null, { detail: true }).detail).toBeUndefined();
+    expect(() => decodeInspectionDocument(documentJson([
+      pageJson("home"),
+      pageJson("later", [], { load: { functionId: "csv.schema", request: {} }, detail }),
+    ]))).toThrow("deferred page later names a detail read");
+    expect(() => decodeDocumentPage({
+      ...naming, page: { ...naming.page, detail: { functionId: "csv.preview", request: { text: "x".repeat(DOCUMENT_BOUNDS.requestBytes) } } },
+    }, "schema")).toThrow("page detail read request exceeds its bound");
   });
 
   test("refuses an undeclared field at every level", () => {
@@ -1033,6 +1051,73 @@ describe("the Document renderer", () => {
     expect(html).not.toContain('class="virtual-table is-fill"');
   });
 
+  test("draws what a page's detail read has not brought yet on its own card, over the projection it completes", () => {
+    const projected: DocumentPage = { ...decodeDocumentPage(recordedSchemaPage, "schema"), detail: SAMPLE_OPERATION };
+    const at = (state: DocumentPageState, overview = csvOverview) => view({ overview, pages: { schema: state } });
+    const detailButton = (html: string) => html.match(
+      new RegExp(`<button[^>]*class="document-action"[^>]*>(?:(?!</button>)[\\s\\S])*${en["document.detailRead"]}</button>`),
+    )?.[0] ?? "";
+    let reads = 0;
+    const asking: DocumentPageActions = { ...readActions(), readDetail: () => { reads += 1; } };
+
+    // Reading: the projection stays drawn, and nothing of it is busy.
+    const reading = renderPage({
+      pageId: "schema", actions: asking,
+      documentView: at({ status: "loading", requestId: "d1", page: projected, detail: true }),
+    });
+    expect(reading).toContain(en["document.detailTitle"]);
+    expect(reading).toContain(escaped(en["document.detailReading"]));
+    expect(reading).toContain("Inferred type");
+    expect(reading).not.toContain(escaped(en["document.pageLoading"]));
+    expect(detailButton(reading)).toBe("");
+
+    // Failed: its error and its own Retry, never a table window's failure.
+    const failed = renderPage({
+      pageId: "schema", actions: asking,
+      documentView: at({ status: "failed", requestId: "d1", error: "The source changed", page: projected, detail: true }),
+    });
+    expect(failed).toContain("The source changed");
+    expect(failed).toContain(en["document.detailFailed"]);
+    expect(failed).toContain('data-account-action="retry"');
+    expect(failed).not.toContain(escaped(en["document.windowFailed"]));
+    expect(failed).toContain("Inferred type");
+
+    // Not read on a remote source: offered, and why it waits to be asked.
+    const remote = renderPage({
+      pageId: "schema", actions: asking,
+      documentView: at({ status: "loaded", page: projected }, { ...csvOverview, sourceAccess: mockRemoteSourceAccess }),
+    });
+    expect(remote).toContain(escaped(en["document.detailRemote"]));
+    expect(detailButton(remote)).not.toBe("");
+    expect(detailButton(remote)).not.toContain("disabled");
+    expect(renderPage({ pageId: "schema", actions: asking, documentView: at({ status: "loaded", page: projected }) }))
+      .toContain(escaped(en["document.detailOnOpen"]));
+
+    // Refused while the Query runs: says so, its Read disabled with the reason.
+    const refusedState: DocumentPageState = {
+      status: "failed", requestId: "d1", error: "This read waits for the running Query on this Session",
+      page: projected, refusal: "queryRunning", detail: true,
+    };
+    const waiting = renderPage({ pageId: "schema", actions: { ...asking, waitFor: () => "queryRunning" }, documentView: at(refusedState) });
+    expect(waiting).toContain(escaped(en["document.readRefused"]));
+    expect(detailButton(waiting)).toContain('disabled=""');
+    expect(waiting).not.toContain(escaped(en["document.windowRefused"]));
+    expect(waiting).not.toContain('role="alert"');
+
+    // A Session that can no longer read offers nothing.
+    const lost = renderPage({ pageId: "schema", documentView: at({ status: "loaded", page: projected }) });
+    expect(lost).toContain(escaped(en["document.pageNotReadable"]));
+    expect(detailButton(lost)).toBe("");
+
+    // Completed, the page draws no card of it.
+    const done = renderPage({
+      pageId: "schema", actions: asking,
+      documentView: at({ status: "loaded", page: decodeDocumentPage(recordedSchemaPage, "schema") }),
+    });
+    expect(done).not.toContain(en["document.detailTitle"]);
+    expect(reads).toBe(0);
+  });
+
   test("says a page declares no blocks rather than drawing nothing", () => {
     const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("empty")]));
     expect(renderPage({ pageId: "empty", documentView: view({ overview }) })).toContain(en["document.pageEmpty"]);
@@ -1066,6 +1151,20 @@ describe("the Workbench's Document state transitions", () => {
     expect(paging.pages.schema).toEqual({ status: "loading", requestId: "p2", page });
     const failed = failPage(paging, "schema", "p2", "refused");
     expect(failed.pages.schema).toEqual({ status: "failed", requestId: "p2", error: "refused", page });
+  });
+
+  test("run a detail read over the page drawn now, which stays drawn while it reads and if it fails", () => {
+    // A page its document lists whole is drawn from the document.
+    expect(startPage(EMPTY_DOCUMENT_SESSION, "schema", "d0", page).pages.schema)
+      .toEqual({ status: "loading", requestId: "d0", page, detail: true });
+    const loaded = finishPage(startPage(EMPTY_DOCUMENT_SESSION, "schema", "p1"), "schema", "p1", page);
+    const reading = startPage(loaded, "schema", "d1", page);
+    expect(reading.pages.schema).toEqual({ status: "loading", requestId: "d1", page, detail: true });
+    const failed = failPage(reading, "schema", "d1", "The source changed");
+    expect(failed.pages.schema).toEqual({ status: "failed", requestId: "d1", error: "The source changed", page, detail: true });
+    // The page it returns replaces the projection whole.
+    const completed = finishPage(startPage(failed, "schema", "d2", page), "schema", "d2", page);
+    expect(completed.pages.schema).toEqual({ status: "loaded", page });
   });
 
   test("keep a File Tab's last window while the next one is read, within the Tab's bound", () => {

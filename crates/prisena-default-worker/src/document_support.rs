@@ -388,6 +388,7 @@ mod tests {
                 provenance: None,
             }],
             load: None,
+            detail: None,
             kind: None,
             actions: Vec::new(),
         }

@@ -488,7 +488,13 @@ export interface DocumentRowsWindow {
 export type DocumentReadRefusal = "queryRunning";
 
 export type DocumentPageState =
-  | { readonly status: "loading"; readonly requestId: string; readonly page: DocumentPage | null }
+  | {
+      readonly status: "loading";
+      readonly requestId: string;
+      readonly page: DocumentPage | null;
+      /** The read is the page's detail read (ADR-0160); `page` is the projection it completes. */
+      readonly detail?: true;
+    }
   | { readonly status: "loaded"; readonly page: DocumentPage }
   | {
       readonly status: "failed";
@@ -497,6 +503,8 @@ export type DocumentPageState =
       readonly page: DocumentPage | null;
       /** The read was refused before it reached the Worker, and why. */
       readonly refusal?: DocumentReadRefusal;
+      /** The read that failed was the page's detail read; `page` stays as projected. */
+      readonly detail?: true;
     };
 
 /** The lazily listed children of one outline node, as far as the reader asked. */
@@ -587,6 +595,8 @@ export interface SessionActions {
     pageId: string,
     paging?: { readonly blockIndex: number; readonly direction: "more" | "previous" },
   ): Promise<void>;
+  /** Run the detail read a projected page names (ADR-0160): its Read, or its Retry. */
+  readPageDetail(pageId: string): Promise<void>;
   /** Follow one link from a page: open a page, or read a rows link into the Preview Tool. */
   openDocumentLink(fromPageId: string, target: DocumentLinkTarget, label: string): void;
   /** Read one window of an inline `rows` block into this File Tab. */

@@ -84,6 +84,8 @@ import {
 export interface DocumentPageActions {
   /** Project the page (its Retry, or the explicit read of a page that reads the source). */
   readonly readPage?: () => void;
+  /** Run the detail read the projected page names (ADR-0160): its Read, or its Retry. */
+  readonly readDetail?: () => void;
   /**
    * Whether the producer can serve one operation now. Present exactly when
    * the Session can read; an operation it refuses is explained, not offered.
@@ -238,7 +240,15 @@ export function DocumentRenderer({
         pageIcon={pageVisual.icon} />,
     );
   } else {
-    if (state?.status === "failed" && state.refusal === undefined) {
+    // A detail read that has not completed the page says so on its own card.
+    const windowRead = state?.status !== "failed" || state.detail !== true;
+    if (page.detail !== undefined) {
+      accounts.push(
+        <DetailReadCard key="detail" operation={page.detail} state={state} actions={actions}
+          pageIcon={pageVisual.icon} remote={overview.sourceAccess?.kind === "remote"} />,
+      );
+    }
+    if (state?.status === "failed" && state.refusal === undefined && windowRead) {
       // The blocks below are the window this page last delivered.
       accounts.push(
         <AccountCard key="window-failure" id="document-window-failure" icon="error" tone="page"
@@ -249,7 +259,8 @@ export function DocumentRenderer({
           </p>
         </AccountCard>,
       );
-    } else if (state?.status === "failed" && state.refusal !== undefined && waits(actions, resolved.load) !== null) {
+    } else if (state?.status === "failed" && state.refusal !== undefined && windowRead
+      && waits(actions, resolved.load) !== null) {
       // Refused while the Query runs; once it ends the page is simply as delivered.
       const copy = documentReadRefusalCopy(state.refusal);
       accounts.push(
@@ -288,7 +299,7 @@ export function DocumentRenderer({
           block={block}
           rows={view.rows[documentRowsKey(page.id, index)] ?? null}
           preview={view.preview}
-          busy={state?.status === "loading"}
+          busy={state?.status === "loading" && state.detail !== true}
           actions={actions}
           renderers={renderers}
           blockKey={`${sessionKey}/${page.id}/${index}`}
@@ -511,6 +522,72 @@ function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
             disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
             <WorkbenchIcon name={pageIcon} />
             {t("document.pageRead")}
+          </button>
+        )}
+      </div>
+    </AccountCard>
+  );
+}
+
+/**
+ * What a page's detail read (ADR-0160) has not brought yet, on the page it
+ * completes: reading, failed, waiting for the Session's running Query, or not
+ * read — on a remote source only when the reader asks, as navigation there
+ * performs no network I/O.
+ */
+function DetailReadCard({ operation, state, actions, pageIcon, remote }: {
+  operation: DocumentOperationRef;
+  state: ResolvedDocumentPage["state"];
+  actions: DocumentPageActions;
+  pageIcon: WorkbenchIconName;
+  remote: boolean;
+}) {
+  const { t } = useI18n();
+  const title = t("document.detailTitle");
+  if (state?.status === "loading" && state.detail === true) {
+    return (
+      <AccountCard id="document-detail" icon={pageIcon} tone="page" title={title}
+        bodyKind="facts" coverage={{ kind: "pending" }} wide>
+        <div className="document-state" role="status" aria-busy="true">
+          <Spinner /> <span>{t("document.detailReading")}</span>
+        </div>
+      </AccountCard>
+    );
+  }
+  if (state?.status === "failed" && state.detail === true && state.refusal === undefined) {
+    return (
+      <AccountCard id="document-detail" icon="error" tone="page" title={title}
+        bodyKind="facts" coverage={{ kind: "unavailable", reason: t("document.detailFailed") }} wide>
+        <div className="document-state is-failed" role="alert">
+          <p className="document-state__evidence">{state.error}</p>
+          {actions.readDetail && (
+            <AccountAction kind="retry" label={t("document.retry")} onInvoke={actions.readDetail} />
+          )}
+        </div>
+      </AccountCard>
+    );
+  }
+  const refused = refuses(actions, operation);
+  const wait = waits(actions, operation);
+  const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
+  // A refusal is moot once the Query ends: the detail is then simply not read.
+  const refusal = state?.status === "failed" && state.detail === true && wait !== null ? state.refusal ?? null : null;
+  const unread = remote ? "document.detailRemote" : "document.detailOnOpen";
+  return (
+    <AccountCard id="document-detail" icon={pageIcon} tone="page" title={title} bodyKind="facts" wide
+      coverage={refused
+        ? { kind: "unavailable", reason: t("document.readUnavailableShort") }
+        : waitCopy !== null
+          ? { kind: "onDemand", reason: t(waitCopy.short) }
+          : { kind: "onDemand", reason: t(unread) }}>
+      <div className="document-state" role="status">
+        <p>{t(actions.readDetail ? unread : refused ? "document.readUnavailable" : "document.pageNotReadable")}</p>
+        {waitCopy !== null && <p>{t(refusal !== null ? "document.readRefused" : waitCopy.full)}</p>}
+        {actions.readDetail && (
+          <button type="button" className="document-action" onClick={actions.readDetail}
+            disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
+            <WorkbenchIcon name={pageIcon} />
+            {t("document.detailRead")}
           </button>
         )}
       </div>

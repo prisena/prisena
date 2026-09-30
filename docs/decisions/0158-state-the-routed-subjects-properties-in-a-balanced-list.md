@@ -1,5 +1,8 @@
 # ADR-0158: State the routed subject's properties in a Properties tool, as one balanced list
 
+> [!WARNING]
+> **Partly superseded by [ADR-0160](0160-read-a-pages-detail-when-it-opens.md) on 2026-09-30:** the Parquet adapter has no Introspect page. A physical Page's detail read completes its own page, whose properties include the Page Detail's facts, and the Page keeps no Page detail pointer. The change lands in two stages. The body below is preserved verbatim.
+
 - **Status:** Accepted on 2026-09-30 by the repository owner after a throwaway
   prototype of four layouts and a second round on the chosen one. Execution
   is staged in three pull requests tracked by
