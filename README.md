@@ -29,9 +29,9 @@ through the generic Inspection Document path with no frontend code of its own
   draws the file's bytes to scale, region by region as its footer declares
   them, and visualizes structure and load distribution. Drill into a Row Group or column and preview a bounded window
   of its data.
-- **Inspect physical details.** A Page's explicit Introspect link opens its
-  Page detail: bounded decoded-position evidence and a retained sample of
-  stored bytes.
+- **Inspect physical details.** Opening a Page of a local file reads its
+  Page detail onto its page: bounded decoded-position evidence and a retained
+  sample of stored bytes. A remote file's Page reads it when you ask.
 - **Query with SQL.** Apache DataFusion executes read-only queries against the
   open file as `data`. Each successful query gets its own Run with plans,
   metrics, results, and Arrow batch summaries.
@@ -48,7 +48,8 @@ through the generic Inspection Document path with no frontend code of its own
   reruns a Query.
 
 Opened data stays read-only. File structure is captured at Open; Preview and
-Introspect perform explicit, bounded reads. Query results retain a bounded
+a Page's detail perform bounded reads, Preview only when you ask and a Page's
+detail when a local Page opens. Query results retain a bounded
 window while reporting totals from the completed execution.
 
 ## Saved credentials
@@ -115,8 +116,8 @@ Worker binary ends up.
    Parquet files from Explorer.
 2. Use Outline, the structural Breadcrumb and the links on each page to move
    through Schema, Row Groups, Column Chunks, and Pages. Read a page's rows
-   into the **Preview** Tool, or follow a Page's **Introspect** link for its
-   physical evidence.
+   into the **Preview** Tool; a Page shows its physical evidence as it opens,
+   with its decoded entries in the **Physical entries** Tool.
 3. Open **Query** and run SQL against `data`:
 
    ```sql

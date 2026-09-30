@@ -3,9 +3,9 @@
 //! Everything the plugin shows about one Session is published as document
 //! pages built here from the evidence the leaf crate retains at Open; the
 //! adapter (`parquet_adapter.rs`) routes each Function to one of these
-//! builders. Nothing here reads a source: every page but Page detail is
-//! projected from the retained arena with zero source I/O, and Page detail is
-//! built from the bounded evidence its explicit live read returned.
+//! builders. Nothing here reads a source: every page is projected from the
+//! retained arena with zero source I/O, and a physical Page's page is
+//! completed from the bounded evidence its detail read (ADR-0160) returned.
 //!
 //! The pages and the Functions that return them:
 //!
@@ -17,8 +17,7 @@
 //! | Row Groups | `row-groups` | `parquet.row-groups {offset, limit}` |
 //! | Row Group | `row-group:<k>` | `parquet.column-chunks {rowGroup, offset, limit}` |
 //! | Column Chunk | `column-chunk:<k>:<c>` | `parquet.pages {rowGroup, column, offset, limit}` |
-//! | Page | `page:<k>:<c>:<p>` | `parquet.pages {rowGroup, column, page}` |
-//! | Page detail | `page-detail:<k>:<c>:<p>` | the live read `parquet.page-introspect {rowGroup, column, page}` |
+//! | Page | `page:<k>:<c>:<p>` | `parquet.pages {rowGroup, column, page}`, completed by its detail read, the live read `parquet.page-introspect {rowGroup, column, page}` |
 //!
 //! Only the first four are listed in the document; the rest are reached
 //! through [`LinkTarget::DeferredPage`] links and lazily listed Outline
@@ -29,9 +28,9 @@
 //! Every page speaks the Semantic Mark Registry's grammar the Parquet pages
 //! had before the Inspection Document (ADR-0075, ADR-0104, ADR-0107,
 //! ADR-0111): each level has its Workbench icon (the file `parquet`, Row
-//! Group `rowGroup`, Column Chunk `columnChunk`, Page `page`, Page detail
-//! `pageData`, schema `schema`) on its pages, crumbs, Outline rows, cards and
-//! the links that open it; the Overview and Row Groups pages open with the
+//! Group `rowGroup`, Column Chunk `columnChunk`, Page `page`, schema
+//! `schema`) on its pages, crumbs, Outline rows, cards and the links that
+//! open it; the Overview and Row Groups pages open with the
 //! file's metric strip; a type label carries its Data Type family's mark, a
 //! codec or encoding token its storage mark, a Page kind its Structure mark
 //! (and a physical Page's subject bar its kind as a tag) and a repetition its
@@ -96,7 +95,6 @@ mod icon {
     pub(super) const PREVIEW: &str = "preview";
     pub(super) const EVIDENCE: &str = "evidence";
     pub(super) const NAVIGATE: &str = "navigate";
-    pub(super) const INTROSPECT: &str = "introspect";
     pub(super) const TAB_GROUP: &str = "tabGroup";
     pub(super) const OUTLINE: &str = "outline";
     pub(super) const FIELD_REQUIRED: &str = "fieldRequired";
@@ -113,7 +111,6 @@ mod kind {
     pub(super) const ROW_GROUP: &str = "Row group";
     pub(super) const COLUMN_CHUNK: &str = "Column chunk";
     pub(super) const PHYSICAL_PAGE: &str = "Physical Page";
-    pub(super) const PAGE_DETAIL: &str = "Page Introspect";
 }
 
 /// The Semantic Mark of the Page's stored payload.
@@ -501,10 +498,6 @@ pub(crate) fn physical_page_id(row_group: usize, column: usize, page: usize) -> 
     format!("page:{row_group}:{column}:{page}")
 }
 
-pub(crate) fn page_detail_id(row_group: usize, column: usize, page: usize) -> String {
-    format!("page-detail:{row_group}:{column}:{page}")
-}
-
 fn row_group_title(row_group: usize) -> String {
     format!("Row Group #{row_group}")
 }
@@ -596,29 +589,6 @@ pub(crate) fn physical_page_descriptor(
             json!({ "rowGroup": row_group, "column": column, "page": page }),
         ),
         kind: Some(kind::PHYSICAL_PAGE.into()),
-    }
-}
-
-pub(crate) fn page_detail_descriptor(
-    row_group: usize,
-    column: usize,
-    path: &str,
-    page: usize,
-    page_kind_of: ParquetPageKind,
-) -> PageDescriptor {
-    let mut breadcrumbs = column_chunk_crumbs(row_group, path);
-    breadcrumbs.push(page_crumb(page, page_kind_of));
-    breadcrumbs.push(crumb("Detail", icon::PAGE_DATA));
-    PageDescriptor {
-        id: page_detail_id(row_group, column, page),
-        title: format!("{} detail", page_title(page)),
-        icon: Some(icon::PAGE_DATA.into()),
-        breadcrumbs,
-        load: operation(
-            "parquet.page-introspect",
-            json!({ "rowGroup": row_group, "column": column, "page": page }),
-        ),
-        kind: Some(kind::PAGE_DETAIL.into()),
     }
 }
 
@@ -2710,55 +2680,86 @@ pub(crate) fn page_outline(
 // Page
 // ---------------------------------------------------------------------------
 
-/// The Page page `parquet.pages {rowGroup, column, page}` projects: the
-/// physical Page's retained facts, its rows when it holds logical rows, and
-/// the explicit way to Introspect it. Opening this page reads nothing.
-pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Page {
+/// The live read that completes a Page's page with its Page Detail
+/// (ADR-0160): the Page's header read again, its stored payload and its
+/// decoded positions.
+fn page_detail_read(row_group: usize, column: usize, page: usize) -> OperationRef {
+    operation(
+        "parquet.page-introspect",
+        json!({ "rowGroup": row_group, "column": column, "page": page }),
+    )
+}
+
+/// The Page page. Its retained projection, `parquet.pages {rowGroup, column,
+/// page}`, reads nothing: it states the physical Page's retained facts and
+/// its rows when it holds logical rows, and names the Page's detail read
+/// (ADR-0160). That read, `parquet.page-introspect`, returns the page whole
+/// with `detail`: the decoded header's and storage's facts join the Page's,
+/// each stated once, and the page gains the stored byte sample, the value
+/// provenance, the codec-decoded payload layout and the decoded physical
+/// entries, which the Physical entries Tool presents.
+pub(crate) fn physical_page_page(
+    chunk: &ColumnChunk,
+    page: &ParquetPage,
+    detail: Option<&ParquetPageDetail>,
+) -> Page {
     let (row_group, column_ordinal) = (chunk.row_group, chunk.ordinal);
     let path = chunk.path.as_str();
+    let header = detail.map(|detail| &detail.header);
+    let mut identity = vec![key("Column path", Value::path(text_of(path))).lead()];
+    if let Some(detail) = detail {
+        identity.push(key(
+            "Physical type",
+            physical_type(&detail.physical_type, detail.physical_type_family),
+        ));
+    }
+    identity.extend([
+        key("Physical ordinal", count(page.ordinal)),
+        key(
+            "Data Page ordinal",
+            optional_count(page.data_page_ordinal, "not applicable"),
+        ),
+        key("Page kind", page_kind_value(page.kind)),
+        key(
+            "Encoding",
+            page.encoding
+                .as_deref()
+                .map_or_else(|| Value::absent("not reported"), encoding_value),
+        ),
+    ]);
+    if let Some(sorted) = header.and_then(|header| header.dictionary_sorted) {
+        identity.push(key("Dictionary sorted", yes_no(sorted)));
+    }
+    let mut layout = vec![
+        key("Header bytes", Value::bytes(page.header_bytes)),
+        key(
+            "Compressed size",
+            Value::bytes_of(page.compressed_bytes, page.uncompressed_bytes),
+        )
+        .lead(),
+        key(
+            "Uncompressed size",
+            Value::bytes_of(page.uncompressed_bytes, page.uncompressed_bytes),
+        ),
+        key(
+            "Compression ratio",
+            ratio(page.uncompressed_bytes, page.compressed_bytes),
+        ),
+        key("File offset", Value::bytes(page.offset)).trace(),
+    ];
+    if let Some(crc) = header.and_then(|header| header.crc) {
+        layout.push(key("Declared CRC", Value::code(crc.to_string())).trace());
+    }
     let mut blocks = vec![
         location(row_group, Some((column_ordinal, path))),
-        properties(
-            "Page identity",
-            icon::PAGE,
-            vec![
-                key("Column path", Value::path(text_of(path))).lead(),
-                key("Physical ordinal", count(page.ordinal)),
-                key(
-                    "Data Page ordinal",
-                    optional_count(page.data_page_ordinal, "not applicable"),
-                ),
-                key("Page kind", page_kind_value(page.kind)),
-                key(
-                    "Encoding",
-                    page.encoding
-                        .as_deref()
-                        .map_or_else(|| Value::absent("not reported"), encoding_value),
-                ),
-            ],
-        ),
-        properties(
-            "Physical layout",
-            icon::DATA_FILE,
-            vec![
-                key("Header bytes", Value::bytes(page.header_bytes)),
-                key(
-                    "Compressed size",
-                    Value::bytes_of(page.compressed_bytes, page.uncompressed_bytes),
-                )
-                .lead(),
-                key(
-                    "Uncompressed size",
-                    Value::bytes_of(page.uncompressed_bytes, page.uncompressed_bytes),
-                ),
-                key(
-                    "Compression ratio",
-                    ratio(page.uncompressed_bytes, page.compressed_bytes),
-                ),
-                key("File offset", Value::bytes(page.offset)).trace(),
-            ],
-        )
-        .with_tone(BlockTone::File),
+        properties("Page identity", icon::PAGE, identity),
+        properties("Physical layout", icon::DATA_FILE, layout).with_tone(BlockTone::File),
+    ];
+    if let Some(detail) = detail {
+        blocks.push(stored_payload_facts(detail));
+        blocks.push(levels(detail));
+    }
+    blocks.extend([
         properties(
             "Row evidence",
             icon::RESULTS,
@@ -2802,35 +2803,13 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
                 ),
             ],
         ),
-        facts(
-            "Page detail",
-            icon::INTROSPECT,
-            vec![
-                key(
-                    "Introspect",
-                    deferred(
-                        "Introspect this Page (reads its header and a bounded payload sample)",
-                        page_detail_descriptor(
-                            row_group,
-                            column_ordinal,
-                            path,
-                            page.ordinal,
-                            page.kind,
-                        ),
-                    ),
-                ),
-                key(
-                    "Reads",
-                    Value::text(
-                        "the Page header, at most 64 stored bytes and at most 100 decoded positions",
-                    ),
-                ),
-            ],
-        ),
-    ];
+    ]);
+    if let Some(detail) = detail {
+        blocks.extend(page_detail_blocks(detail));
+    }
     let scope = json!({ "kind": "page", "rowGroup": row_group, "column": column_ordinal, "page": page.ordinal });
-    // The Page's own reads, offered from its subject bar: its rows, when it
-    // holds logical rows, and its Introspect.
+    // The Page's own read, offered from its subject bar: its rows, when it
+    // holds logical rows.
     let mut actions = Vec::new();
     if page.preview_available {
         blocks.push(preview_rows(
@@ -2840,23 +2819,19 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
         ));
         actions.push(preview_action(scope));
     }
-    actions.push(Value::icon_link(
-        "Introspect",
-        LinkTarget::deferred(page_detail_descriptor(
-            row_group,
-            column_ordinal,
-            path,
-            page.ordinal,
-            page.kind,
-        )),
-        icon::INTROSPECT,
-    ));
+    // What the detail read could not settle is the page's boundary.
+    if let Some(detail) = detail {
+        blocks.extend(scoped_warnings(&detail.warnings, Some("Page detail")));
+    }
     // The subject bar's eyebrow says what the page is about, a physical Page
     // (the descriptor's kind), and its tag which kind of Page, after its mark;
     // the kind as the eyebrow too printed it twice on one bar.
     Page {
         tags: vec![page_kind_value(page.kind)],
         actions,
+        detail: detail
+            .is_none()
+            .then(|| page_detail_read(row_group, column_ordinal, page.ordinal)),
         ..described_page(
             physical_page_descriptor(row_group, column_ordinal, path, page.ordinal, page.kind),
             blocks,
@@ -2988,57 +2963,72 @@ fn yes_no(value: bool) -> Value {
     Value::text(if value { "Yes" } else { "No" })
 }
 
-/// The Page detail page the live read `parquet.page-introspect` returns: the
-/// decoded header, storage, value provenance, the stored byte sample, the
-/// codec-decoded payload layout and the decoded physical entries, which the
-/// Physical entries Tool presents. Decoded positions are physical entries,
-/// never logical rows.
-pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
-    let (row_group, column_ordinal, ordinal) = (detail.row_group, detail.column, detail.page);
-    let header = &detail.header;
+/// How the Page's payload is stored: its codec, whether it was applied and
+/// the bounded sample of it the page draws.
+fn stored_payload_facts(detail: &ParquetPageDetail) -> Block {
     let storage = &detail.storage;
-    let path = detail.column_path.as_str();
-    let mut header_rows = vec![
-        key("Page kind", page_kind_value(header.kind)),
-        key("File offset", Value::bytes(header.file_offset)).lead(),
-        key("Header bytes", Value::bytes(header.header_bytes)),
-        key("Compressed size", Value::bytes(header.compressed_bytes)),
-        key("Uncompressed size", Value::bytes(header.uncompressed_bytes)),
+    let mut rows = vec![
+        key("Codec", codec_value(&storage.codec)).lead(),
+        key("Compression applied", yes_no(storage.compression_applied)),
     ];
-    let encoding = |label: &str, value: &Option<String>, rows: &mut Vec<KeyValueRow>| {
-        if let Some(value) = value {
-            rows.push(key(label, encoding_value(value)));
-        }
-    };
-    encoding("Value encoding", &header.value_encoding, &mut header_rows);
-    encoding(
-        "Repetition-level encoding",
-        &header.repetition_level_encoding,
-        &mut header_rows,
-    );
-    encoding(
-        "Definition-level encoding",
-        &header.definition_level_encoding,
-        &mut header_rows,
-    );
-    for (label, value) in [
-        ("Values", header.num_values),
-        ("Rows", header.num_rows),
-        ("Nulls", header.num_nulls),
+    if let Some(compressed) = detail.header.v2_values_compressed {
+        rows.push(key("V2 values compressed", yes_no(compressed)));
+    }
+    rows.extend([
+        key("Sampled bytes", byte_count(storage.sampled_bytes)),
+        key(
+            "Payload sample",
+            Value::marked(
+                if storage.sample_truncated {
+                    "Bounded prefix only"
+                } else {
+                    "Complete retained sample"
+                },
+                STORED_PAYLOAD_MARK,
+            ),
+        )
+        .trace(),
+    ]);
+    properties("Stored payload", icon::DATA_FILE, rows).with_tone(BlockTone::File)
+}
+
+/// How the Page's values nest and which are present: its column's maximum
+/// levels, and the encodings of the level streams its header declares.
+fn levels(detail: &ParquetPageDetail) -> Block {
+    let header = &detail.header;
+    let mut rows = vec![
+        key(
+            "Maximum repetition level",
+            count(detail.max_repetition_level.max(0) as u64),
+        ),
+        key(
+            "Maximum definition level",
+            count(detail.max_definition_level.max(0) as u64),
+        ),
+    ];
+    for (label, encoding) in [
+        (
+            "Repetition-level encoding",
+            &header.repetition_level_encoding,
+        ),
+        (
+            "Definition-level encoding",
+            &header.definition_level_encoding,
+        ),
     ] {
-        if let Some(value) = value {
-            header_rows.push(key(label, count(value)));
+        if let Some(encoding) = encoding {
+            rows.push(key(label, encoding_value(encoding)));
         }
     }
-    if let Some(sorted) = header.dictionary_sorted {
-        header_rows.push(key("Dictionary sorted", yes_no(sorted)));
-    }
-    if let Some(compressed) = header.v2_values_compressed {
-        header_rows.push(key("V2 values compressed", yes_no(compressed)));
-    }
-    if let Some(crc) = header.crc {
-        header_rows.push(key("Declared CRC", Value::code(crc.to_string())).trace());
-    }
+    properties("Levels", icon::SCHEMA, rows)
+}
+
+/// What the Page's detail read adds to its page: the stored byte sample,
+/// the value provenance, the codec-decoded payload layout and the decoded
+/// physical entries, which the Physical entries Tool presents. Decoded
+/// positions are physical entries, never logical rows.
+fn page_detail_blocks(detail: &ParquetPageDetail) -> Vec<Block> {
+    let header = &detail.header;
     let not_reported = |value: &Option<String>| {
         value
             .as_deref()
@@ -3074,59 +3064,6 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
     ));
 
     let mut blocks = vec![
-        location(row_group, Some((column_ordinal, path))),
-        properties(
-            "Page identity and levels",
-            icon::PAGE,
-            vec![
-                key("Column path", Value::path(text_of(path))).lead(),
-                key(
-                    "Physical type",
-                    physical_type(&detail.physical_type, detail.physical_type_family),
-                ),
-                key("Physical ordinal", count(ordinal)),
-                key(
-                    "Maximum repetition level",
-                    count(detail.max_repetition_level.max(0) as u64),
-                )
-                .trace(),
-                key(
-                    "Maximum definition level",
-                    count(detail.max_definition_level.max(0) as u64),
-                )
-                .trace(),
-            ],
-        ),
-        properties("Page header", icon::PAGE_DATA, header_rows),
-        properties(
-            "Stored payload",
-            icon::DATA_FILE,
-            vec![
-                key("Codec", codec_value(&storage.codec)).lead(),
-                key("Compression applied", yes_no(storage.compression_applied)),
-                key(
-                    "Compression ratio",
-                    storage.compression_ratio.map_or_else(
-                        || Value::absent("nothing stored"),
-                        |value| Value::compression_ratio((value * 100.0).round() / 100.0),
-                    ),
-                ),
-                key("Sampled bytes", byte_count(storage.sampled_bytes)),
-                key(
-                    "Payload sample",
-                    Value::marked(
-                        if storage.sample_truncated {
-                            "Bounded prefix only"
-                        } else {
-                            "Complete retained sample"
-                        },
-                        STORED_PAYLOAD_MARK,
-                    ),
-                )
-                .trace(),
-            ],
-        )
-        .with_tone(BlockTone::File),
         stored_payload(detail),
         Block::KeyValues {
             title: Some("Physical value provenance".into()),
@@ -3338,15 +3275,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
             });
         }
     }
-    // What the Introspect read could not settle is the page's boundary.
-    blocks.extend(scoped_warnings(&detail.warnings, Some("Page Introspect")));
-    Page {
-        tags: vec![page_kind_value(header.kind)],
-        ..described_page(
-            page_detail_descriptor(row_group, column_ordinal, path, ordinal, header.kind),
-            blocks,
-        )
-    }
+    blocks
 }
 
 #[cfg(test)]
@@ -3570,7 +3499,7 @@ mod tests {
             .iter()
             .find(|page| page.preview_available)
             .unwrap();
-        let physical = whole(physical_page_page(chunk, data));
+        let physical = whole(physical_page_page(chunk, data, None));
         assert_eq!(
             properties_of(&physical),
             [
@@ -3580,22 +3509,48 @@ mod tests {
                 "Inline data preview"
             ]
         );
-        let detail = whole(page_detail_page(
-            &inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap(),
-        ));
+        // Its detail read (ADR-0160) completes the same page: the Page
+        // Detail's facts join the Page's, each stated once.
+        let detail = inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap();
+        let completed = whole(physical_page_page(chunk, data, Some(&detail)));
         assert_eq!(
-            properties_of(&detail),
-            ["Page identity and levels", "Page header", "Stored payload"]
+            properties_of(&completed),
+            [
+                "Page identity",
+                "Physical layout",
+                "Stored payload",
+                "Levels",
+                "Row evidence",
+                "Inline data preview"
+            ]
         );
+        let stated = completed
+            .blocks
+            .iter()
+            .filter(|block| block.tool() == BlockTool::Properties)
+            .flat_map(|block| match block {
+                Block::KeyValues { rows, .. } => rows.iter().map(|row| row.label.clone()).collect(),
+                _ => Vec::new(),
+            })
+            .collect::<Vec<_>>();
+        let once = stated.iter().collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(once.len(), stated.len(), "{stated:?}");
+        for fact in [
+            "Physical type",
+            "Maximum definition level",
+            "Codec",
+            "Sampled bytes",
+        ] {
+            assert!(stated.iter().any(|label| label == fact), "{fact}");
+        }
 
         assert_eq!(
             properties_of(&field_page(&subject, &overview, "vendor_id")),
             ["Declaration", "Storage summary"]
         );
 
-        // Where the subject sits stays with the page, as its way up, and so
-        // does the way into a Page's Introspect.
-        for page in [&column_chunk, &physical, &detail] {
+        // Where the subject sits stays with the page, as its way up.
+        for page in [&column_chunk, &physical, &completed] {
             let location = page
                 .blocks
                 .iter()
@@ -3603,12 +3558,6 @@ mod tests {
                 .unwrap();
             assert_eq!(location.tool(), BlockTool::None);
         }
-        let introspect = physical
-            .blocks
-            .iter()
-            .find(|block| block.icon() == Some(icon::INTROSPECT))
-            .unwrap();
-        assert_eq!(introspect.tool(), BlockTool::None);
     }
 
     /// The page's one tree-table: its columns and rows.
@@ -4555,14 +4504,33 @@ mod tests {
             .unwrap();
 
         for physical in &pages.items {
-            let page = whole(physical_page_page(&chunk, physical));
+            let page = whole(physical_page_page(&chunk, physical, None));
             assert_eq!(page.id, physical_page_id(0, 0, physical.ordinal));
             // The subject bar names the Page's kind after its Structure mark,
             // under an eyebrow that says the page is a physical Page.
             assert_eq!(page.tags, [page_kind_value(physical.kind)]);
             assert_eq!(page.kind.as_deref(), Some(kind::PHYSICAL_PAGE));
-            let introspect = deferred_ids(&page);
-            assert!(introspect.contains(&page_detail_id(0, 0, physical.ordinal)));
+            // It names its detail read (ADR-0160), and no page or action
+            // for it.
+            assert_eq!(
+                page.detail,
+                Some(operation(
+                    "parquet.page-introspect",
+                    json!({ "rowGroup": 0, "column": 0, "page": physical.ordinal }),
+                ))
+            );
+            assert!(
+                deferred_ids(&page)
+                    .iter()
+                    .all(|id| !id.starts_with("page-detail:"))
+            );
+            assert!(page.actions.iter().all(|action| matches!(
+                action,
+                Value::Link {
+                    target: LinkTarget::Rows { .. },
+                    ..
+                }
+            )));
             let rows = page
                 .blocks
                 .iter()
@@ -4663,8 +4631,9 @@ mod tests {
     }
 
     #[test]
-    fn page_detail_presents_decoded_entries_in_the_physical_tool() {
+    fn a_pages_detail_read_completes_its_page_with_the_decoded_entries() {
         let (subject, _) = demo();
+        let chunk = get_column_chunks(&subject, 0, 0, 1).unwrap().items[0].clone();
         let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
         let data = pages
             .items
@@ -4672,12 +4641,14 @@ mod tests {
             .find(|page| page.preview_available)
             .expect("the demo Column Chunk has a Data Page");
         let detail = inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap();
-        let page = whole(page_detail_page(&detail));
-        assert_eq!(page.id, page_detail_id(0, 0, data.ordinal));
-        assert_eq!(
-            page.breadcrumbs.last().unwrap(),
-            &Breadcrumb::with_icon("Detail", "pageData")
-        );
+        let retained = whole(physical_page_page(&chunk, data, None));
+        let page = whole(physical_page_page(&chunk, data, Some(&detail)));
+        // The same page, whole, which names no further detail read.
+        assert_eq!(page.id, physical_page_id(0, 0, data.ordinal));
+        assert_eq!(page.breadcrumbs, retained.breadcrumbs);
+        assert_eq!(page.kind, retained.kind);
+        assert_eq!(page.actions, retained.actions);
+        assert_eq!(page.detail, None);
         // The subject bar names the Page's kind after its Structure mark.
         assert_eq!(page.tags, [page_kind_value(detail.header.kind)]);
         assert!(matches!(
@@ -4693,11 +4664,16 @@ mod tests {
             !physical.is_empty(),
             "decoded entries are physical-tool blocks"
         );
-        assert!(
+        // Decoded positions are physical entries: the Page's logical rows
+        // stay its one rows block.
+        let rows = |page: &Page| {
             page.blocks
                 .iter()
-                .all(|block| !matches!(block, Block::Rows { .. }))
-        );
+                .filter(|block| matches!(block, Block::Rows { .. }))
+                .count()
+        };
+        assert_eq!(rows(&page), 1);
+        assert_eq!(rows(&page), rows(&retained));
         let Some(Block::Bytes {
             hex,
             total,
@@ -4954,7 +4930,7 @@ mod tests {
         );
         glyphs.outline(&page_nodes);
         for physical in &pages.items {
-            let page = whole(physical_page_page(chunk, physical));
+            let page = whole(physical_page_page(chunk, physical, None));
             assert_eq!(page.icon.as_deref(), Some(icon::PAGE));
             glyphs.page(&page);
         }
@@ -4963,10 +4939,12 @@ mod tests {
             .iter()
             .find(|page| page.preview_available)
             .unwrap();
-        let detail = whole(page_detail_page(
-            &inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap(),
+        let detail = whole(physical_page_page(
+            chunk,
+            data,
+            Some(&inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap()),
         ));
-        assert_eq!(detail.icon.as_deref(), Some(icon::PAGE_DATA));
+        assert_eq!(detail.icon.as_deref(), Some(icon::PAGE));
         assert!(
             serde_json::to_string(&detail)
                 .unwrap()
@@ -5207,7 +5185,7 @@ mod tests {
             .find(|block| block.icon() == Some(icon::PAGE))
             .expect("the Column Chunk page lists its Pages");
         assert_eq!(column_ids(physical)[6..8], ["compressed", "uncompressed"]);
-        let page = whole(physical_page_page(chunk, &pages.items[0]));
+        let page = whole(physical_page_page(chunk, &pages.items[0], None));
         assert_eq!(
             fact_labels(&page, "Physical layout")[1..4],
             ["Compressed size", "Uncompressed size", "Compression ratio"]

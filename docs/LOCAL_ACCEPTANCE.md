@@ -52,7 +52,8 @@ completed run. Use the real native app, not the Browser Mock.
 3. Choose **Open File…** and open `test-data/prisena-demo.parquet` (or another
    Parquet file). Confirm source identity, Revision, schema/counts and
    producer; browse Overview, Schema, Row Groups, Column Chunks and Pages
-   through Outline and Breadcrumb; exercise Preview and explicit Introspect.
+   through Outline and Breadcrumb; exercise Preview, and open a Page to see
+   its Page detail read as it opens (ADR-0160).
 4. Open **Query** and run `SELECT COUNT(*) FROM data;` against the open file.
    Confirm success opens a new immutable Run Tab with Summary, Plans, Results
    and Arrow evidence, and that a failing statement leaves the prior Run
@@ -130,6 +131,8 @@ repeated Preview/Introspect/Generate matrix remain outside this pass.
   development CSV plugin (implemented in phase P5a; Browser Mock evidence
   only).
 - A release latency/memory budget or a constant-footprint guarantee.
+- Native acceptance of a Page reading its Page detail as it opens
+  (ADR-0160); Browser Mock and unit evidence only so far.
 
 ## Evidence and scope rules
 

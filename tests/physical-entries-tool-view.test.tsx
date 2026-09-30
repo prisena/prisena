@@ -13,8 +13,9 @@ import { englishMarkup } from "./markupQueries";
 import { noopWorkspaceActions, sessionBinding } from "./sessionFixtures";
 
 const fixedCapabilityStore = createFixedFormatCapabilityStore(createCompleteFormatFrontendsForTest());
-const detail = recordedPage(parquetDocument, PARQUET_PAGES.pageDetail001, "page-detail:0:0:1");
-const descriptor = { id: detail.id, title: detail.title, breadcrumbs: detail.breadcrumbs, load: PARQUET_PAGES.pageDetail001 };
+// Page #1 as its detail read (ADR-0160) completes it.
+const detail = recordedPage(parquetDocument, PARQUET_PAGES.page001Detail, "page:0:0:1");
+const descriptor = { id: detail.id, title: detail.title, breadcrumbs: detail.breadcrumbs, load: PARQUET_PAGES.page001 };
 const detailRoute = { root: "file" as const, file: { kind: "parquetFile" as const, page: { page: "document" as const, pageId: detail.id } } };
 
 function renderPhysicalEntries(session: InspectionSessionBinding): string {
@@ -60,12 +61,13 @@ describe("PhysicalEntriesToolView", () => {
     expect(trail).toContain('class="preview-scope-trail__segment is-row-group"');
     expect(trail).toContain('class="preview-scope-trail__segment is-column-chunk"');
     expect(trail).toContain('class="preview-scope-trail__segment is-page"');
-    expect(detail.breadcrumbs.at(-1)).toEqual({ label: "Detail", icon: "pageData" });
+    expect(detail.breadcrumbs.at(-1)).toEqual({ label: "Page #1 · Data Page V2", icon: "page" });
     // The recorded decoded entries, verbatim, and nothing the page itself shows.
     expect(content).toContain("Decoded physical entries");
     expect(content).toContain("Physical value ordinal");
     expect(content).toContain("Decoded physical value");
-    expect(content).not.toContain("Page header");
+    expect(content).not.toContain("On-disk Page payload");
+    expect(content).not.toContain("Stored payload");
   });
 
   test("draws nothing on a page with no physical blocks, or before the page is read", () => {

@@ -161,7 +161,7 @@ export function AccountCard({
    */
   provenance?: AccountProvenance;
   /**
-   * Subject-scoped operations on this card's own evidence, e.g. the Introspect
+   * Subject-scoped operations on this card's own evidence, e.g. the read
    * that admits it. Not a way out: a destination is `drill`.
    */
   actions?: ReactNode;

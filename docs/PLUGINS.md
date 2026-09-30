@@ -311,7 +311,7 @@ admission and links to listed pages.
 | --- | --- |
 | `InspectionDocumentV1` | `schemaVersion` `prisena-inspection-document-v1`, `title`, `outline`, `pages`; the first page is the landing page |
 | `OutlineNode` | `id`, `label`, optional `icon`, then `pageId` (a listed page) or `deferredPage` (a `PageDescriptor`), never both, or neither for a grouping node (a lazily listed node never names `pageId`); optional `count`, `children` and `more` (a retained projection listing further children) |
-| `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb; each a `label` and an optional `icon` naming its level, so a crumb whose page the Session has not opened still draws that level), optional `tags` (at most 4 scalar values drawn on the page's subject bar beside its title, such as a physical Page's marked kind), optional `kind` (what the page is about, the subject bar's eyebrow, such as `Row group`), optional `actions` (at most 4 `link` values, the reads the page offers from its subject bar, such as Preview data and Introspect), then `blocks` or a `load` operation that projects the whole page later; a page with `blocks` may name a `detail` operation, its detail read ([ADR-0160](decisions/0160-read-a-pages-detail-when-it-opens.md)): a live read returning the same page whole, completed with what only the source holds, which names no `detail` of its own |
+| `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb; each a `label` and an optional `icon` naming its level, so a crumb whose page the Session has not opened still draws that level), optional `tags` (at most 4 scalar values drawn on the page's subject bar beside its title, such as a physical Page's marked kind), optional `kind` (what the page is about, the subject bar's eyebrow, such as `Row group`), optional `actions` (at most 4 `link` values, the reads the page offers from its subject bar, such as Preview data), then `blocks` or a `load` operation that projects the whole page later; a page with `blocks` may name a `detail` operation, its detail read ([ADR-0160](decisions/0160-read-a-pages-detail-when-it-opens.md)): a live read returning the same page whole, completed with what only the source holds, which names no `detail` of its own |
 | `PageDescriptor` | A page the document does not list: `id`, `title`, optional `icon` and `kind`, `breadcrumbs` (as a page's) and its `load` operation (retained projection or live read) |
 | `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, optional `rank` — `lead`, the reading a reader reaches for first, or `trace`, one reached for only when something looks wrong — and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, `metrics`, or `flow`: at most 16 rows as the stages of one path, each label a caption over its value, arrows between them, each `detail` a line under the path); `table` (typed columns, each with an optional `tone` — `rowGroup`, `columnChunk`, `page`, `metadata`, `encoded` or `derived` — tinting it as a level's or as metadata, encoded or derived; rows, optional `offset`/`total`, `more`/`previous` operations for the next or previous window, and optional `groups`: compound cells that partition the columns, each a `label` over 1–4 `parts` — a column `id` with optional `before`/`after` words — the first part its first line and the column the group sorts by ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md))); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `bytes` (a stored-byte sample: `hex`, two lowercase digits per byte and at most 1,024 bytes; optional `total`, the stored bytes it is the first of; at most 16 `segments`, each a `label`, `offset`, `length` and `tone` — `structure`, `presence`, `values`, `dictionary` or `opaque` — in order, apart and inside the sample; optional `note`); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings` (with an optional `scope`, the read that produced them, which makes them the page's boundary account); `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload). Every block may name the `icon` of its card, its `tone` when not its icon's level's (`file`, `data`, `schema`, `rowGroup`, `columnChunk`, `page`) and its `provenance` when not its kind's default (`decoderNative`, `observedRead`, `sourceArtifact`) |
 | Block `tool` | Where it appears instead of its page ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)): `properties` (the Properties Tool, which states the page's own facts about its subject — the landing page's are the target's; any page's `keyValues`, `badges` and `warnings` blocks may name it, no other kind), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (the page; default for every other block). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
@@ -355,32 +355,40 @@ picture of many columns scrolls sideways; the card has no footer, ADR-0157),
 whose Source, Format, Storage, Encoding and
 indexes, Open account and Open Attempt caveats are `properties` blocks, a
 Schema column catalog with field pages (below),
-Row Groups → Row Group → Column Chunk → Page, Page detail as an explicit live
-read, lazily listed outline children, and rows windows that state their scope
-(a Row Group, its Column Chunk by path and its Page, or a schema field) and
+Row Groups → Row Group → Column Chunk → Page, each physical Page completed
+by its Page detail read (below), lazily listed outline children, and rows
+windows that state their scope (a Row Group, its Column Chunk by path and its
+Page, or a schema field) and
 whose annotations name what their scope does not fix (a row's Row Group
 `rowGroup`, each ordinal a target naming its Row Group's page; a Column
 Chunk's Page `page`, the row's position in the chunk `columnChunkRow` and its
 Page row `range`); an absent annotation means no trustworthy Page-to-row
 mapping, never a guessed one, and a Page that holds no rows (a Dictionary
 Page) is `unavailable`, never an empty window. Each page states its `kind` and
-offers its reads from its subject bar (Preview data, and on a physical Page
-Introspect); facts carry their `lead`/`trace` ranks, stored bytes their share
+offers its reads from its subject bar (Preview data); facts carry their `lead`/`trace` ranks, stored bytes their share
 of the uncompressed bytes, index and Bloom filter coverage its bar, an index
 the Session holds a positive `Loaded` tag, and the Column Chunks table each
-chunk's physical type flowing into its logical type. Page detail states the
-stored payload as a `bytes` sample tinted by the codec-decoded section each
-byte belongs to (one opaque range when a codec compressed it), each section's
-first bytes as tinted `hex`, the value's decoding path as a `flow` (level
-streams, the value stream, the physical type it decodes to), and its decoded
-entries' capture with a warning for each bound reached.
+chunk's physical type flowing into its logical type. A physical Page's
+retained projection names its detail read, the live read
+`parquet.page-introspect`
+([ADR-0160](decisions/0160-read-a-pages-detail-when-it-opens.md)), which
+returns the Page's page completed with its Page detail: the header's and
+storage's facts join the Page's properties, each stated once (the physical
+type, the levels and their encodings, a dictionary's sort flag, the declared
+CRC, the codec and the sample); the page gains the stored payload as a
+`bytes` sample tinted by the codec-decoded section each byte belongs to (one
+opaque range when a codec compressed it), each section's first bytes as
+tinted `hex`, the value's decoding path as a `flow` (level streams, the value
+stream, the physical type it decodes to), and its decoded entries' capture
+with a warning for each bound reached, in the Physical entries Tool. There is
+no Page detail page and no Introspect action.
 Both draw in the registry's grammar: each level's icon on its pages, crumbs,
 Outline rows, cards and the links that open it (the Parquet file `parquet`,
-`schema`, `rowGroup`, `columnChunk`, `page`, Page detail `pageData`; the CSV
-file `csvFile`), a type label marked with its Data Type family
+`schema`, `rowGroup`, `columnChunk`, `page`, a Page's payload `pageData`;
+the CSV file `csvFile`), a type label marked with its Data Type family
 (`DataTypeFamily::mark_id`), a codec or encoding token with its storage mark
 (`prisena_model::storage_mark`), a Page kind with its Structure mark (and as
-the physical Page's and Page detail's subject-bar tag) and a repetition with
+the physical Page's subject-bar tag) and a repetition with
 its cardinality companion. Its Row Groups, Column Chunks, Physical Pages, Storage across Row Groups
 and payload layout tables declare compound `groups` (a Row Group and its
 rows; a stored size of its uncompressed size, its ratio and codec; a range's
@@ -498,8 +506,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   Properties Tool wherever the reader docked it through the Tool Dock's
   `view.reveal`
   ([ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)).
-  The pages the page opens (a physical Page's Introspect) come last, so a
-  physical Page reads Preview data, Query, Properties, Introspect. The
+  The pages the page opens come last, so a physical Page reads Preview
+  data, Query, Properties. The
   landing page's bar names the file itself, under the page's `kind`
   (`Parquet file`), with its remote-access tags; its path and Revision are
   the Properties Tool's. A read the producer
@@ -542,7 +550,7 @@ Runs, Documents and Arrow tables, never a format's pages:
   not start while the Session's own Query holds its Worker lane: every
   live-read action (Read rows, Read into Preview, a live page's Read, a
   detail read's Read, a table's paging when it is a live read, a `rows` link
-  and a link to an undelivered live page such as Introspect) is then drawn
+  and a link to an undelivered live page) is then drawn
   disabled with "Waits for the running Query on this Session", on the page
   and in the Preview Tool, while retained projections still run. A read that
   still arrives is refused without a native call and never dropped: its
@@ -589,10 +597,10 @@ Runs, Documents and Arrow tables, never a format's pages:
   the file's on the landing page; a Row Group's structure, physical layout
   and auxiliary structures; a Column Chunk's identity and encoding,
   statistics and indexes and physical layout; a physical Page's identity,
-  physical layout, row evidence and inline preview; its Introspect page's
-  identity and levels, header and stored payload; a schema field's
+  physical layout, row evidence and inline preview, joined once its detail
+  read has run by its stored payload and levels (ADR-0160); a schema field's
   declaration and storage summary. Figures, flows, listings, pictures, byte
-  samples, rows and pointers (Location, Page detail) stay on the page.
+  samples, rows and pointers (Location) stay on the page.
   - **Subject.** A route whose page states no properties of its own (Schema,
     Row Groups, Revision, Query) states the file's and says so. While the
     routed page is still being read the Tool says that, rather than stating
@@ -1042,7 +1050,7 @@ registry binding, and how the renderer draws and falls back;
 `tests/wire-validators.test.ts` holds
 every recorded payload to its generated validator;
 `tests/inspection-session-io.test.ts` walks the recorded Parquet document from
-Open to Page detail and rows, counting every read; `tests/format-operation-api.test.ts`
+Open to a Page completed by its detail read and rows, counting every read; `tests/format-operation-api.test.ts`
 and `tests/native-inspector-api.test.ts` cover the Job client over a
 Channel-emulating host fake. On the Rust side, the host, runtime and contract
 crates unit-test description admission, Hello refusals, launch and Retry
@@ -1050,7 +1058,7 @@ rules; `src-tauri/src/job_events.rs` drives the watch over the lifecycle test
 Worker (event order, uncertain and fenced dispatch, retirement past the
 ceiling, unacknowledged results held); and `host_query_tests.rs` drives the
 real Parquet and CSV adapters through the Host API over an in-process gRPC
-runtime, from Open to Page detail, rows windows and Query frames, and with
+runtime, from Open to a Page's detail read, rows windows and Query frames, and with
 `query-test-controls` the test controls (`default-worker:check` runs both
 feature sets):
 

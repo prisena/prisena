@@ -1722,7 +1722,7 @@ export interface DocumentOverviewV1 {
  */
 export interface DocumentPage {
     /**
-     * The reads the page offers from its subject bar, each a link drawn as a data action with its icon, such as reading the page's rows into the Preview Tool or opening its Introspect page. Links only.
+     * The reads the page offers from its subject bar, each a link drawn as a data action with its icon, such as reading the page's rows into the Preview Tool or opening another page. Links only.
      *
      * @maxItems 4
      */

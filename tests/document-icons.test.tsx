@@ -436,8 +436,9 @@ describe("the Document renderer draws what a document names", () => {
     for (const glyph of html.match(/<span class="document-glyph"[^>]*>/g) ?? []) expect(glyph).toContain('aria-hidden="true"');
   });
 
-  test("a Page detail draws its stored bytes by section, its value provenance as a path and its reads as actions", () => {
-    const page = recordedPage(parquetDocument, PARQUET_PAGES.pageDetail001, "page-detail:0:0:1");
+  test("a Page's detail draws its stored bytes by section and its value provenance as a path", () => {
+    // Page #1 as its detail read (ADR-0160) completes it.
+    const page = recordedPage(parquetDocument, PARQUET_PAGES.page001Detail, "page:0:0:1");
     const html = render(mockOverview, page, { openLink: () => {} });
     // The stored sample, byte by byte against the stored size, in a wide card.
     const viewer = openingTag(html, "class", "document-bytes");
@@ -461,19 +462,25 @@ describe("the Document renderer draws what a document names", () => {
     const page = recordedPage(parquetDocument, PARQUET_PAGES.page001, "page:0:0:1");
     const html = render(mockOverview, page, { openLink: () => {}, canRead: () => true });
     const actions = html.match(/<button type="button" class="document-page-action[^"]*"[^>]*>/g) ?? [];
-    expect(actions).toHaveLength(2);
+    expect(actions).toHaveLength(1);
     // Named by the verb it shows; where it leads describes it.
     expect(actions[0]).toContain('class="document-page-action is-data"');
     expect(actions[0]).toContain('aria-description="Read Preview data into the Preview Tool"');
-    expect(actions[1]).toContain('class="document-page-action is-page"');
-    expect(actions[1]).toContain('aria-description="Open Page #1 detail"');
     for (const action of actions) expect(action).not.toContain("aria-label=");
     expect(html).toContain(">Preview data</span></button>");
-    expect(html).toContain(">Introspect</span></button>");
+    // The Page reads its detail when it is shown (ADR-0160): nothing offers
+    // an Introspect.
+    expect(html).not.toContain(">Introspect</span></button>");
   });
 
   test("the Workbench's Query and Properties sit between a page's data reads and the pages it opens", () => {
-    const page = recordedPage(parquetDocument, PARQUET_PAGES.page001, "page:0:0:1");
+    const recorded = recordedPage(parquetDocument, PARQUET_PAGES.page001, "page:0:0:1");
+    // A way on to another page, as a page may offer from its subject bar:
+    // here its Location's way up to its Row Group.
+    const location = recorded.blocks.find((block) => block.type === "keyValues" && block.title === "Location");
+    const up = location?.type === "keyValues" ? location.rows[0]!.value : null;
+    if (up?.kind !== "link") throw new Error("A Page's Location leads up to its Row Group");
+    const page = { ...recorded, actions: [...(recorded.actions ?? []), { ...up, label: "Row Group" }] };
     const reads = (workbench: DocumentWorkbenchReads) => {
       const html = render(mockOverview, page, { openLink: () => {}, canRead: () => true },
         (node) => <DocumentWorkbenchReadsScope reads={workbench}>{node}</DocumentWorkbenchReadsScope>);
@@ -483,17 +490,17 @@ describe("the Document renderer draws what a document names", () => {
         .map((match) => `${match[2]} (${match[1]})`);
     };
     // In one row, in the order a reader reaches for them (ADR-0156): Preview
-    // data, Query, Properties, Introspect — each in the tone of what it reads,
-    // Properties in the page's own, since it reads the page's subject
-    // (ADR-0158).
+    // data, Query, Properties, then the pages it opens — each in the tone of
+    // what it reads, Properties in the page's own, since it reads the page's
+    // subject (ADR-0158).
     expect(reads({ openQuery: () => {}, showProperties: () => {} })).toEqual([
-      "Preview data (is-data)", "Query (is-data)", "Properties (is-page)", "Introspect (is-page)",
+      "Preview data (is-data)", "Query (is-data)", "Properties (is-page)", "Row Group (is-row-group)",
     ]);
     // A Tab that cannot query its file offers no Query; a host with no Dock no Properties.
     expect(reads({ openQuery: null, showProperties: () => {} })).toEqual([
-      "Preview data (is-data)", "Properties (is-page)", "Introspect (is-page)",
+      "Preview data (is-data)", "Properties (is-page)", "Row Group (is-row-group)",
     ]);
-    expect(reads({ openQuery: null, showProperties: null })).toEqual(["Preview data (is-data)", "Introspect (is-page)"]);
+    expect(reads({ openQuery: null, showProperties: null })).toEqual(["Preview data (is-data)", "Row Group (is-row-group)"]);
   });
 
   test("a page whose facts all went to the Properties Tool says where they are", () => {

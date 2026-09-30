@@ -310,7 +310,7 @@ describe("format frontend registry", () => {
   test("every File Route of a document is owned by its producer's Open", () => {
     // A page's own read is named by its descriptor's operation, not by its
     // route: the route only needs the Session's Open to be requestable.
-    for (const pageId of ["overview", "schema", "row-groups", "page-detail:0:0:1"]) {
+    for (const pageId of ["overview", "schema", "row-groups", "page:0:0:1"]) {
       expect(projectParquet(complete, pageId)).toEqual({
         targetKind: "parquetFile",
         required: { functionId: "parquet.open", callability: READY },

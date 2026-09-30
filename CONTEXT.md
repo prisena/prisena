@@ -231,15 +231,15 @@ The Page-scoped form of Preview: a bounded decoded logical-row window shown only
 _Avoid_: Page dump, encoded values, Page Detail, file offset
 
 **Page Detail**:
-A fixed-budget structural evidence snapshot bound to one exact revision-scoped physical Parquet Page, presented as its own deferred Page detail page after Introspect. It describes the Page header, retained on-disk payload sample, encoded stream layout, and bounded Page-local level/value positions, the latter in the Physical entries Tool; it is neither Preview nor logical rows.
+A fixed-budget structural evidence snapshot bound to one exact revision-scoped physical Parquet Page, read as the Page page's Detail Read (ADR-0160) and presented on that page. It describes the Page header, retained on-disk payload sample, encoded stream layout, and bounded Page-local level/value positions, the latter in the Physical entries Tool; it is neither Preview nor logical rows.
 _Avoid_: Preview, raw file access, complete Page export, logical rows
 
 **Introspect**:
-The explicit reader action on one exact format-native physical subject that opens its matching bounded Detail as a page: in Parquet, the link on a Page that opens its Page detail, whose projection is a live read performed only then. A plugin declares such a link or none; navigation alone never performs it, and it is not a Preview mode.
-_Avoid_: Detail Tab, eager physical load, Preview mode
+The bounded live read of one exact format-native physical subject's Detail: in Parquet, `parquet.page-introspect`, a physical Page's Detail Read. Since ADR-0160 it is no reader action: the Page's page runs it when shown (on its own for a local source, on the page's Read for a remote one). It is not a Preview mode.
+_Avoid_: Detail Tab, Introspect button, Preview mode
 
 **Physical entries**:
-The contextual Tool presenting the current page's `physical` blocks: bounded format-native physical entries an explicit read committed, such as Parquet's decoded Page positions. It has a lifecycle separate from Preview and introduces no shared entry evidence model beyond the document's blocks.
+The contextual Tool presenting the current page's `physical` blocks: bounded format-native physical entries a read committed, such as the decoded positions a Parquet Page's Detail Read returns. It has a lifecycle separate from Preview and introduces no shared entry evidence model beyond the document's blocks.
 _Avoid_: Preview mode, universal physical entry, logical rows
 
 **Stored payload**:
@@ -627,7 +627,7 @@ The File-Tab-only read-only projection of that Tab's single logical-row Preview 
 _Avoid_: combined Results Tool, Run result, Preview owner
 
 **Physical entries Tool View**:
-The File-Tab-only Tool identity that projects the explicit native variant of bounded entries from matching Detail started by Introspect: decoded positions for a Parquet Page. It is contextual to that exact physical subject and separate from Preview. Preview and Physical entries share application-session presentation preferences for the metadata rail's visibility and width and for whether their tables include structural/provenance metadata columns. Hiding table metadata columns does not hide, resize, or remove the rail; hiding the rail leaves a restore action in the Tool's current region.
+The File-Tab-only Tool identity that projects the native variant of bounded entries from the matching Detail a page's Detail Read returned: decoded positions for a Parquet Page. It is contextual to that exact physical subject and separate from Preview. Preview and Physical entries share application-session presentation preferences for the metadata rail's visibility and width and for whether their tables include structural/provenance metadata columns. Hiding table metadata columns does not hide, resize, or remove the rail; hiding the rail leaves a restore action in the Tool's current region.
 _Avoid_: Preview mode, Detail owner, universal entry model, logical rows
 
 **Run Result Tool View**:

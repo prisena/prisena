@@ -73,7 +73,7 @@ export function transitionFileDataToolPresentation(
 /**
  * Owns the application-session render preferences shared by the File-owned
  * Preview and Physical entries Tool Views: the metadata rail's geometry. It
- * never owns evidence, route identity, Tool placement, Introspect lifecycle,
+ * never owns evidence, route identity, Tool placement, a read's lifecycle,
  * or persistence.
  */
 export function FileDataToolPresentationProvider({

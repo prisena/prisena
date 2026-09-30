@@ -357,9 +357,11 @@ those job-bound credentials and performs the object-body network reads:
   RSS or network-use limit.
 - Successful remote Open must consume ADR-0050 through ADR-0052's complete
   Structure Snapshot and atomic Session Publication Point. Later structure
-  navigation performs no network I/O. Preview, Page Detail, query, and
-  separate-target Open remain Live Source Reads and can become unavailable
-  without invalidating retained evidence.
+  navigation performs no network I/O: a remote Page reads its Page Detail
+  only on the page's Read, while a local Page reads it when shown
+  (ADR-0160). Preview, Page Detail, query, and separate-target Open remain
+  Live Source Reads and can become unavailable without invalidating retained
+  evidence.
 - The native settings document uses strict limits, optimistic concurrency,
   owner-only files, a lifetime OS lock, atomic committed mirrors, explicit
   recovery, and non-authorizing cleanup/deletion tombstones. Corrupt,

@@ -375,14 +375,13 @@ menu retain it. No source path is resolved or read to construct the label.
 
 Open publishes only after required capture and validation complete. Retained
 structure pages, outline listings and Quick Look projections do not reread a
-source; navigation projects only those. Rows windows and a live page such as
-Parquet's Page detail remain bounded live reads, run only from the reader's
-explicit action; merely navigating to a Page does not load its physical detail.
-A projected page may name a detail read (ADR-0160), a bounded live read that
-completes it: the Workbench runs it when a File Tab shows the page on a local
-source, and only on the page's Read on a remote one, so remote structure
-navigation still performs no network I/O; the retained projection stays
-drawn if it fails.
+source; navigation projects only those. Rows windows and a live page remain
+bounded live reads, run only from the reader's explicit action. A projected
+page may name a detail read (ADR-0160), a bounded live read that completes
+it: the Workbench runs it when a File Tab shows the page on a local source,
+and only on the page's Read on a remote one, so remote structure navigation
+still performs no network I/O; the retained projection stays drawn if it
+fails. A physical Parquet Page reads its Page detail this way.
 The Page detail's stored-payload hexdump re-presents an already-retained
 prefix, not an arbitrary byte-range reader. A Parquet Session folds every leaf
 column's storage across its Row Groups (bytes, values, nulls, codecs,

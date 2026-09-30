@@ -22,8 +22,8 @@ use prisena_generator::{GenerationSpec, generate_parquet};
 use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget, RemoteReadBudgetPolicy};
 use prisena_parquet::quick_look::{QuickLookRequest, quick_look_account};
 use prisena_parquet::{
-    ColumnChunk, LeafColumnStorage, ParquetOverview, ParquetPreviewScope, ParquetSubject,
-    RemoteParquetOverviewProvenance, RowGroup, ensure_unchanged, get_column_chunks,
+    ColumnChunk, LeafColumnStorage, ParquetOverview, ParquetPage, ParquetPreviewScope,
+    ParquetSubject, RemoteParquetOverviewProvenance, RowGroup, ensure_unchanged, get_column_chunks,
     get_parquet_pages, get_row_groups, inspect_parquet_file_from_random_access,
     inspect_parquet_file_with_control, inspect_parquet_page_detail_from_random_access,
     leaf_column_storage, parquet_arrow_schema, preview_parquet_data_from_random_access,
@@ -37,9 +37,9 @@ use crate::document_support::{
 };
 use crate::parquet_document::{
     LeafChunkWindow, OpenAccount, WINDOW_ROWS, column_chunk_outline, column_chunk_page,
-    document_overview, open_document, page_detail_page, page_outline, physical_page_page,
-    preview_scope, row_group_outline, row_group_page, row_groups_page, schema_field_page,
-    schema_outline, schema_page,
+    document_overview, open_document, page_outline, physical_page_page, preview_scope,
+    row_group_outline, row_group_page, row_groups_page, schema_field_page, schema_outline,
+    schema_page,
 };
 use crate::parquet_plugin_support::{
     PARQUET_FILE, WorkerCaptureControl, encode_preview_rows, parquet_operation, resolve_open_budget,
@@ -246,20 +246,9 @@ impl DefaultFormatAdapter for ParquetAdapter {
                 let chunk = column_chunk(&session.subject, page.row_group, page.column)?;
                 match (page.page, page.outline) {
                     (Some(ordinal), false) => {
-                        let window = get_parquet_pages(
-                            &session.subject,
-                            page.row_group,
-                            page.column,
-                            ordinal,
-                            1,
-                        )
-                        .map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?;
-                        let physical = window
-                            .items
-                            .iter()
-                            .find(|item| item.ordinal == ordinal)
-                            .ok_or_else(|| AdapterFailure::new("invalidProjection", "page"))?;
-                        encode_document_page(physical_page_page(&chunk, physical))?
+                        let physical =
+                            retained_page(&session.subject, page.row_group, page.column, ordinal)?;
+                        encode_document_page(physical_page_page(&chunk, &physical, None))?
                     }
                     (None, outline) => {
                         let window = get_parquet_pages(
@@ -548,6 +537,14 @@ impl ParquetAdapter {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let session = self.session_for_job(job)?;
+        // The Page's retained facts, which the read completes (ADR-0160).
+        let chunk = column_chunk(&session.subject, request.row_group, request.column)?;
+        let physical = retained_page(
+            &session.subject,
+            request.row_group,
+            request.column,
+            request.page,
+        )?;
         let reader = prepare_reader(
             job.source.clone(),
             job.credential.take(),
@@ -566,7 +563,11 @@ impl ParquetAdapter {
             ))
             .map_err(|_| reader.failure_or("pageIntrospectionFailed", "parquet"))?;
         runtime.block_on(reader.validate_final())?;
-        Ok(result(encode_document_page(page_detail_page(&detail))?))
+        Ok(result(encode_document_page(physical_page_page(
+            &chunk,
+            &physical,
+            Some(&detail),
+        ))?))
     }
 
     #[cfg(feature = "generate")]
@@ -1015,6 +1016,24 @@ fn leaf_chunks(
         total,
         items,
     })
+}
+
+/// The one retained physical Page the Session's arena holds.
+fn retained_page(
+    subject: &ParquetSubject,
+    row_group: usize,
+    column: usize,
+    ordinal: usize,
+) -> Result<ParquetPage, AdapterFailure> {
+    get_parquet_pages(subject, row_group, column, ordinal, 1)
+        .ok()
+        .and_then(|window| {
+            window
+                .items
+                .into_iter()
+                .find(|page| page.ordinal == ordinal)
+        })
+        .ok_or_else(|| AdapterFailure::new("invalidProjection", "page"))
 }
 
 /// The one retained Column Chunk the Session's arena holds.

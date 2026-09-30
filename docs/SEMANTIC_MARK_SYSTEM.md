@@ -287,7 +287,7 @@ strings (ADR-0098). Three binding files carry that classification:
   rather than by an Adapter (ADR-0111), so no native kind claims it. The
   Parquet adapter names a Page kind's mark by id on the kind's text
   (`structure.data-page-v1` and its four siblings), the stored payload's on
-  the Page detail's payload sample, and the Schema catalog's leaf mark
+  a Page's payload sample, and the Schema catalog's leaf mark
   (`structure.symbol-field`, bound to `parquet.SchemaField`) on a leaf's name,
   a group's name taking the Schema's own `workbench.schema` as the Outline's
   schema rows do; both draw in the Schema level's tone. ADR-0155 tombstoned the 47

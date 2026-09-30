@@ -247,7 +247,7 @@ describe("awaited replay", () => {
     expect(h.committed.mock.calls[0][2]).toBe("pointer");
   });
 
-  test("the actual retained-data seam projects metadata once and never replays live reads or a failed-page Retry", async () => {
+  test("the actual retained-data seam projects metadata once and never replays a live page's read or a failed-page Retry", async () => {
     const calls: string[] = [];
     const read = spyOn(inspectorApi, "readDocumentOperation").mockImplementation(async (_session: string, operation: DocumentOperationRef) => {
       calls.push(operation.functionId);
@@ -257,11 +257,11 @@ describe("awaited replay", () => {
     const query = spyOn(inspectorApi, "runQuery");
     let state = opened(createInspectorWorkspaceState(), "A", producer);
     state = reduce(state, { type: "document/descriptor-recorded", sessionId: "A", descriptor: {
-      id: "page-detail:0:0:1", title: "Page detail", breadcrumbs: [], load: PARQUET_PAGES.pageDetail001,
+      id: "live:0:0:1", title: "A live page", breadcrumbs: [], load: PARQUET_PAGES.page001Detail,
     } });
     state = opened(state, "B");
     const schema: NavigationLocation = { kind: "file", tabId: "A", sessionId: "A", route: parquetPageRoute("schema") };
-    const live: NavigationLocation = { kind: "file", tabId: "A", sessionId: "A", route: parquetPageRoute("page-detail:0:0:1") };
+    const live: NavigationLocation = { kind: "file", tabId: "A", sessionId: "A", route: parquetPageRoute("live:0:0:1") };
     const h = harness(history(state, [live, schema, location(state, "B")]));
     const io = createInspectionSessionIO({ workspaceRef: h.ref, dispatch: h.dispatch, formatFunctions: complete });
     const controller = createNavigationController({
@@ -273,15 +273,15 @@ describe("awaited replay", () => {
     expect(h.ref.current.sessions.A.document.pages.schema?.status).toBe("loaded");
     await controller("back", "pointer", null);
     expect(calls).toEqual(["parquet.schema"]);
-    expect(h.ref.current.sessions.A.document.pages["page-detail:0:0:1"]).toBeUndefined();
+    expect(h.ref.current.sessions.A.document.pages["live:0:0:1"]).toBeUndefined();
     // A failed live page stays failed on return; replay does not press Read/Retry.
-    h.dispatch({ type: "document/page-started", sessionId: "A", pageId: "page-detail:0:0:1", requestId: "failed-read" });
-    h.dispatch({ type: "document/page-failed", sessionId: "A", pageId: "page-detail:0:0:1", requestId: "failed-read", error: "failed" });
+    h.dispatch({ type: "document/page-started", sessionId: "A", pageId: "live:0:0:1", requestId: "failed-read" });
+    h.dispatch({ type: "document/page-failed", sessionId: "A", pageId: "live:0:0:1", requestId: "failed-read", error: "failed" });
     await controller("forward", "pointer", null);
     await controller("back", "pointer", null);
     expect(read).toHaveBeenCalledTimes(1);
     expect(rows).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
-    expect(h.ref.current.sessions.A.document.pages["page-detail:0:0:1"]?.status).toBe("failed");
+    expect(h.ref.current.sessions.A.document.pages["live:0:0:1"]?.status).toBe("failed");
   });
 });

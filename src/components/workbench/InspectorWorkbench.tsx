@@ -440,20 +440,9 @@ function InspectorWorkbenchLayout({
     previousPreviewRevealKey.current = previewRevealKey;
     applyDockTransition({ type: "view.reveal", view: "preview" });
   }, [applyDockTransition, previewRevealKey]);
-  const physicalEntries = activeTabTools.activeTabKind === "file"
-    ? activeTabTools.physicalEntries
-    : null;
-  // A page that hands blocks to the Physical entries Tool reveals it once.
-  const physicalRevealKey = physicalEntries
-    ? `${physicalEntries.tabId}:${physicalEntries.pageId}`
-    : null;
-  const previousPhysicalRevealKey = useRef<string | null>(null);
-  useEffect(() => {
-    if (physicalRevealKey === null) return;
-    if (previousPhysicalRevealKey.current === physicalRevealKey) return;
-    previousPhysicalRevealKey.current = physicalRevealKey;
-    applyDockTransition({ type: "view.reveal", view: "physicalEntries" });
-  }, [applyDockTransition, physicalRevealKey]);
+  // A page that hands blocks to the Physical entries Tool offers it without
+  // revealing it: a Page reads its detail as it is shown (ADR-0160), and
+  // showing a page is no reader's intent to switch Tools.
 
   return (
     <PlanInspectorProjectionProvider>
