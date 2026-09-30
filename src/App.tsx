@@ -1,3 +1,6 @@
+import { createNavigationController, navigationChoiceLabel, nextNavigationChoice } from "./workbench/navigationController";
+import { createNavigationScrollMemory } from "./workbench/navigationScroll";
+import type { WorkbenchNavigation } from "./types";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isTauri, nativeWindowLabel, type BrowserMockSeed } from "./api";
 import { createNativeWorkspaceWindowPlatform } from "./api/workspaceWindowPlatform";
@@ -91,6 +94,9 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     detach: (tabId, windowId) => dispatch({ type: "editor-window/detach", tabId, windowId }),
     restore: (windowId) => { dispatch({ type: "editor-window/return", windowId }); },
     moveTab: (tabId, windowId) => { dispatch({ type: "editor-window/move-tab", tabId, windowId }); },
+    // The window adapter filters explicitly tagged programmatic focus. Every
+    // remaining report is an actual user/legacy focus, even if its destination
+    // happens to match a pending replay; never guess origin from current state.
     focus: (windowId) => { dispatch({ type: "editor-window/focus", windowId }); },
     reportError: () => reportWindowError.current(),
     source: (tabId) => editorTabPlacement(workspaceRef.current, tabId),
@@ -119,6 +125,33 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     lifetimes,
   });
   const initializeSession = io.initializeSession;
+  const capabilitiesRef = useRef(formatCapabilities);
+  capabilitiesRef.current = formatCapabilities;
+  const ioRef = useRef(io);
+  ioRef.current = io;
+  const [navigationFocus, setNavigationFocus] = useState<WorkbenchNavigation["focus"]>(null);
+  const navigationController = useMemo(() => createNavigationController({
+    getState: () => workspaceRef.current,
+    getCapabilities: () => capabilitiesRef.current,
+    dispatch,
+    focusWindow: (id, current) => editorWindows.focusWindow(id, current),
+    ensureRouteData: (sessionId, route) => ioRef.current.ensureRouteData(sessionId, route),
+    committed: (target, intent, source) => setNavigationFocus(source === "keyboard" ? { tabId: target.tabId, intent } : null),
+    failed: () => { dispatch({ type: "workspace/set-error", error: t("navigation.failed") }); },
+  }), [dispatch, editorWindows, t, workspaceRef]);
+  const scrollMemory = useMemo(() => createNavigationScrollMemory(
+    () => workspaceRef.current.navigation.history.entries,
+    () => workspaceRef.current.navigation.intentVersion,
+  ), [workspaceRef]);
+  useEffect(() => { scrollMemory.intentVersion(); }, [scrollMemory, workspace.navigation.history]);
+  const navigationForWindow = useCallback((windowId: string | null): WorkbenchNavigation => ({
+    backLabel: navigationChoiceLabel(workspace, nextNavigationChoice(workspace, "back", formatCapabilities), t),
+    forwardLabel: navigationChoiceLabel(workspace, nextNavigationChoice(workspace, "forward", formatCapabilities), t),
+    navigate: (direction, source) => { void navigationController(direction, source, windowId); },
+    currentIntent: () => workspaceRef.current.navigation.intentVersion,
+    focus: navigationFocus,
+  }), [formatCapabilities, navigationController, navigationFocus, t, workspace, workspaceRef]);
+
   const {
     loadWorkspaceEntries,
     pickWorkspaceRoot,
@@ -335,6 +368,8 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
 
   const workbenchProps = useMemo<WorkbenchProps>(() => ({
     browserPreview: browser,
+    navigation: navigationForWindow(null),
+    scrollMemory,
     generatorController,
     workspaceRoot,
     panes,
@@ -346,6 +381,8 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     errorCategory: workspace.errorCategory,
     workspaceActions,
   }), [
+    navigationForWindow,
+    scrollMemory,
     generatorController,
     panes,
     workspace.error,
@@ -394,6 +431,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
       const view = projectEditorWindowState(workspace, id);
       return {
         ...workbenchProps,
+        navigation: navigationForWindow(id),
         workspaceRoot: null,
         panes: held.project(view),
         layout: view.layout,
@@ -401,7 +439,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
         workspaceActions: held.actions,
       };
     });
-  }, [editorWindows, makeSessionActions, workbenchProps, workspace, workspaceActions]);
+  }, [editorWindows, makeSessionActions, navigationForWindow, workbenchProps, workspace, workspaceActions]);
 
   return (
     <div className="app-root">

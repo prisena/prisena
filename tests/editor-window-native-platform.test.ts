@@ -24,7 +24,7 @@ function fixture(overrides: Partial<WorkspaceWindowPlatform> = {}) {
   };
   const platform: WorkspaceWindowPlatform = {
     ownerLabel: "main", read: async () => geometry,
-    focus: async (label) => { calls.push(`native-focus:${label}`); },
+    focus: async (label) => { calls.push(`native-focus:${label}`); return true; },
     close: async (label) => { calls.push(`native-close:${label}`); },
     present: async (label, pointer, tabOffset) => {
       shown.push({
@@ -223,4 +223,158 @@ test("native mouse-button state refuses a held drag", async () => {
   await held.host.moveAtPointer("tab");
   expect(held.calls).toEqual([]);
   held.stop();
+});
+
+
+test("navigation focus awaits native acknowledgement without changing Workspace selection", async () => {
+  let resolve!: (value: boolean) => void;
+  const focused: string[] = [];
+  const f = fixture({ focus: (label) => {
+    focused.push(label);
+    return new Promise((done) => { resolve = done; });
+  } });
+  await f.host.open("tab");
+  await f.show();
+  f.calls.length = 0;
+  const pending = f.host.focusWindow("editor-1", () => true);
+  await Promise.resolve();
+  expect(focused).toEqual(["prisena-editor-1"]);
+  expect(f.calls).toEqual([]);
+  resolve(true);
+  expect(await pending).toBe(true);
+  expect(f.calls).toEqual([]);
+  f.stop();
+});
+
+test("navigation focus returns native false and rejection without its own error report", async () => {
+  for (const focus of [async () => false, async () => { throw new Error("Native focus failed"); }]) {
+    const f = fixture({ focus });
+    f.calls.length = 0;
+    expect(await f.host.focusWindow(null, () => true)).toBe(false);
+    expect(f.calls).toEqual([]);
+    f.stop();
+  }
+});
+
+test("navigation cannot focus a connected hidden spare or a disconnected native child", async () => {
+  let present!: (value: boolean) => void;
+  const f = fixture({ present: () => new Promise((done) => { present = done; }) });
+  await f.host.open("tab");
+  const disconnect = f.connectChild();
+  f.calls.length = 0;
+  expect(await f.host.focusWindow("editor-1", () => true)).toBe(false);
+  present(true);
+  await Promise.resolve();
+  f.calls.length = 0;
+  disconnect();
+  expect(await f.host.focusWindow("editor-1", () => true)).toBe(false);
+  expect(f.calls).toEqual([]);
+  f.stop();
+});
+
+test("obsolete intent and a later focus request cannot complete an earlier replay", async () => {
+  const resolves: Array<(value: boolean) => void> = [];
+  const f = fixture({ focus: () => new Promise((done) => { resolves.push(done); }) });
+  let current = true;
+  const abandoned = f.host.focusWindow(null, () => current);
+  await Promise.resolve(); await Promise.resolve();
+  current = false;
+  resolves[0](true);
+  expect(await abandoned).toBe(false);
+  const older = f.host.focusWindow(null, () => true);
+  await Promise.resolve();
+  const newer = f.host.focusWindow(null, () => true);
+  await Promise.resolve();
+  resolves[1](true);
+  expect(await older).toBe(false);
+  resolves[2](true);
+  expect(await newer).toBe(true);
+  expect(f.calls).toEqual([]);
+  f.stop();
+});
+
+test("disconnect, close and host restart revoke an in-flight native focus acknowledgement", async () => {
+  for (const invalidation of ["disconnect", "close", "restart"] as const) {
+    let resolve!: (value: boolean) => void;
+    const f = fixture({ focus: () => new Promise((done) => { resolve = done; }) });
+    await f.host.open("tab");
+    await f.show();
+    const disconnect = f.connectChild();
+    const pending = f.host.focusWindow("editor-1", () => true);
+    await Promise.resolve();
+    let stopAgain: (() => void) | undefined;
+    if (invalidation === "disconnect") disconnect();
+    if (invalidation === "close") f.fire({ kind: "closed", nativeLabel: "prisena-editor-1" });
+    if (invalidation === "restart") { f.stop(); stopAgain = f.host.start(); }
+    f.calls.length = 0;
+    resolve(true);
+    expect(await pending).toBe(false);
+    expect(f.calls).toEqual([]);
+    (stopAgain ?? f.stop)();
+  }
+});
+
+test("tagged native focus notifications never become owner visits, even after acknowledgement", async () => {
+  let resolve!: (value: boolean) => void;
+  let requestId: string | undefined;
+  const f = fixture({ focus: (_label, id) => { requestId = id; return new Promise((done) => { resolve = done; }); } });
+  await f.host.open("tab");
+  await f.show();
+  f.calls.length = 0;
+  const pending = f.host.focusWindow("editor-1", () => true);
+  await Promise.resolve();
+  expect(requestId).toMatch(/^navfocus-[a-f0-9]{32}$/);
+  f.fire({ kind: "focused", nativeLabel: "prisena-editor-1", focusRequestId: requestId });
+  expect(f.calls).toEqual([]);
+  resolve(true);
+  expect(await pending).toBe(true);
+  // No finite acknowledgement window: an arbitrarily late tagged event is
+  // still programmatic; an untagged real user focus remains visible at once.
+  f.fire({ kind: "focused", nativeLabel: "prisena-editor-1", focusRequestId: requestId });
+  expect(f.calls).toEqual([]);
+  f.fire({ kind: "focused", nativeLabel: "main" });
+  f.fire({ kind: "focused", nativeLabel: "prisena-editor-1" });
+  expect(f.calls).toEqual(["active:main", "active:editor-1"]);
+  f.stop();
+});
+
+test("history focus ids are unique and legacy presentation focus remains untagged", async () => {
+  const requests: Array<{ label: string; requestId?: string }> = [];
+  const f = fixture({ focus: async (label, requestId) => { requests.push({ label, requestId }); return true; } });
+  await f.host.focusWindow(null, () => true);
+  await f.host.focusWindow(null, () => true);
+  expect(requests).toHaveLength(2);
+  expect(requests[0].requestId).not.toBe(requests[1].requestId);
+  expect(requests.every(request => request.requestId !== undefined && request.requestId.length <= 64)).toBe(true);
+  await f.host.open("tab");
+  await f.show();
+  f.host.move("tab", null);
+  expect(requests.at(-1)).toEqual({ label: "main", requestId: undefined });
+  f.stop();
+});
+
+
+test("an intent revoked while native listeners start issues no late focus command", async () => {
+  let ready!: (stop: () => void) => void;
+  const f = fixture({ listen: () => new Promise((done) => { ready = done; }) });
+  let current = true;
+  const pending = f.host.focusWindow(null, () => current);
+  current = false;
+  ready(() => {});
+  expect(await pending).toBe(false);
+  expect(f.calls).toEqual([]);
+  f.stop();
+});
+
+test("reconnecting a child cannot validate an earlier document's focus acknowledgement", async () => {
+  let resolve!: (value: boolean) => void;
+  const f = fixture({ focus: () => new Promise((done) => { resolve = done; }) });
+  await f.host.open("tab");
+  await f.show();
+  const pending = f.host.focusWindow("editor-1", () => true);
+  await Promise.resolve();
+  f.connectChild();
+  resolve(true);
+  expect(await pending).toBe(false);
+  f.stop();
 });

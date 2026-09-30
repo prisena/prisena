@@ -9,8 +9,8 @@
 
 use crate::workspace_webview::workspace_webview_builder;
 use prisena_core::host_api::{
-    EditorWindowScreenPoint, EditorWindowTabOffset, WorkspacePointer, WorkspaceWindowEvent,
-    WorkspaceWindowEventKind, WorkspaceWindowGeometry, WorkspaceWindowRect,
+    EditorWindowScreenPoint, EditorWindowTabOffset, FocusWorkspaceWindowRequest, WorkspacePointer,
+    WorkspaceWindowEvent, WorkspaceWindowEventKind, WorkspaceWindowGeometry, WorkspaceWindowRect,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -225,6 +225,7 @@ pub(crate) fn owner_window_builder<'a, R: Runtime>(
                                     native_child,
                                 );
                             }
+                            install_native_focus_observer(&window, native_child);
                             Some(())
                         })();
                         if prepared.is_none() {
@@ -294,12 +295,109 @@ pub(crate) fn prepare_owner_window<R: Runtime>(window: &WebviewWindow<R>) -> tau
                 // keeps the Window alive for the duration of the callback.
                 let native = unsafe { &*pointer.cast::<objc2_app_kit::NSWindow>() };
                 crate::native_window_management::prepare_independent_window(native);
+                install_native_focus_observer(&native_window, native);
             }
         })?;
     }
     #[cfg(not(target_os = "macos"))]
     let _ = window;
     Ok(())
+}
+
+// Tao 0.35 queues WindowEvent::Focused after windowDidBecomeKey returns.
+// Observe the AppKit notification itself so origin is captured synchronously
+// with show/set_focus; nil NSOperationQueue executes on the posting thread.
+#[cfg(target_os = "macos")]
+struct NativeFocusObserver(
+    objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_foundation::NSObjectProtocol>>,
+);
+
+#[cfg(target_os = "macos")]
+impl Drop for NativeFocusObserver {
+    fn drop(&mut self) {
+        // Safety: the opaque token came from this notification center and is
+        // stored/released only on the AppKit main thread.
+        let observer: &objc2::runtime::AnyObject = (*self.0).as_ref();
+        unsafe {
+            objc2_foundation::NSNotificationCenter::defaultCenter().removeObserver(observer);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+thread_local! {
+    static NATIVE_FOCUS_OBSERVERS: std::cell::RefCell<BTreeMap<String, NativeFocusObserver>> =
+        const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+#[cfg(target_os = "macos")]
+fn install_native_focus_observer<R: Runtime>(
+    window: &WebviewWindow<R>,
+    native: &objc2_app_kit::NSWindow,
+) {
+    if objc2::MainThreadMarker::new().is_none() {
+        return;
+    }
+    let app = window.app_handle().clone();
+    let directory = app.state::<EditorWindowDirectory>().inner().clone();
+    let label = window.label().to_owned();
+    if lock(&directory.native_focus_observers).contains(&label) {
+        return;
+    }
+    let notification_label = label.clone();
+    let notification_directory = directory.clone();
+    let callback = block2::RcBlock::new(
+        move |_: std::ptr::NonNull<objc2_foundation::NSNotification>| {
+            notification_directory.emit_workspace_window_event(
+                &app,
+                &notification_label,
+                WorkspaceWindowEventKind::Focused,
+            );
+        },
+    );
+    // Safety: native is this live NSWindow on the main thread. A nil queue
+    // invokes the sendable captured AppHandle/directory block synchronously.
+    let token = unsafe {
+        objc2_foundation::NSNotificationCenter::defaultCenter()
+            .addObserverForName_object_queue_usingBlock(
+                Some(objc2_app_kit::NSWindowDidBecomeKeyNotification),
+                Some(native),
+                None,
+                &callback,
+            )
+    };
+    NATIVE_FOCUS_OBSERVERS.with(|observers| {
+        observers
+            .borrow_mut()
+            .insert(label.clone(), NativeFocusObserver(token));
+    });
+    lock(&directory.native_focus_observers).insert(label.clone());
+    // An owner's initial show can precede observer installation. Keep native
+    // menu routing truthful without inventing a new user navigation event.
+    if native.isKeyWindow() && !directory.is_warm_editor_window(&label) {
+        *lock(&directory.focused_native_window) = Some(label);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn remove_native_focus_observer<R: Runtime>(
+    app: &AppHandle<R>,
+    directory: &EditorWindowDirectory,
+    label: &str,
+) {
+    let label = label.to_owned();
+    let directory = directory.clone();
+    let remove = move || {
+        NATIVE_FOCUS_OBSERVERS.with(|observers| {
+            observers.borrow_mut().remove(&label);
+        });
+        lock(&directory.native_focus_observers).remove(&label);
+    };
+    if objc2::MainThreadMarker::new().is_some() {
+        remove();
+    } else {
+        let _ = app.run_on_main_thread(remove);
+    }
 }
 
 /// Which Editor Windows belong to which Workspace owner, which of them are
@@ -312,7 +410,38 @@ pub(crate) struct EditorWindowDirectory {
     closing_editor_windows: Arc<Mutex<BTreeSet<String>>>,
     closing_owners: Arc<Mutex<BTreeSet<String>>>,
     focused_native_window: Arc<Mutex<Option<String>>>,
+    programmatic_focus: Arc<Mutex<BTreeMap<String, Vec<ProgrammaticFocus>>>>,
+    next_focus_scope: Arc<AtomicU64>,
+    #[cfg(target_os = "macos")]
+    native_focus_observers: Arc<Mutex<BTreeSet<String>>>,
     next_window_sequence: Arc<AtomicU64>,
+}
+
+#[derive(Clone, Debug)]
+struct ProgrammaticFocus {
+    scope: u64,
+    owner: String,
+    request_id: Option<String>,
+}
+
+/// No lock spans an AppKit call: its notification can re-enter the directory.
+/// Drop removes precisely this scope on success, Result error, or unwind.
+struct ProgrammaticFocusScope {
+    directory: EditorWindowDirectory,
+    native_label: String,
+    scope: u64,
+}
+
+impl Drop for ProgrammaticFocusScope {
+    fn drop(&mut self) {
+        let mut scopes = lock(&self.directory.programmatic_focus);
+        if let Some(entries) = scopes.get_mut(&self.native_label) {
+            entries.retain(|entry| entry.scope != self.scope);
+            if entries.is_empty() {
+                scopes.remove(&self.native_label);
+            }
+        }
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -322,6 +451,47 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl EditorWindowDirectory {
+    fn programmatic_focus_scope(
+        &self,
+        owner: &str,
+        native_label: &str,
+        request_id: Option<String>,
+    ) -> Option<ProgrammaticFocusScope> {
+        if !self.can_manage_window(owner, native_label, true) {
+            return None;
+        }
+        let scope = self.next_focus_scope.fetch_add(1, Ordering::AcqRel) + 1;
+        lock(&self.programmatic_focus)
+            .entry(native_label.to_owned())
+            .or_default()
+            .push(ProgrammaticFocus {
+                scope,
+                owner: owner.to_owned(),
+                request_id,
+            });
+        Some(ProgrammaticFocusScope {
+            directory: self.clone(),
+            native_label: native_label.to_owned(),
+            scope,
+        })
+    }
+
+    fn focus_request_id(
+        &self,
+        owner: &str,
+        native_label: &str,
+        kind: WorkspaceWindowEventKind,
+    ) -> Option<String> {
+        if kind != WorkspaceWindowEventKind::Focused {
+            return None;
+        }
+        lock(&self.programmatic_focus)
+            .get(native_label)
+            .and_then(|entries| entries.last())
+            .filter(|entry| entry.owner == owner)
+            .and_then(|entry| entry.request_id.clone())
+    }
+
     fn next_native_window_label(&self) -> u64 {
         self.next_window_sequence.fetch_add(1, Ordering::AcqRel) + 1
     }
@@ -426,6 +596,27 @@ impl EditorWindowDirectory {
         native_label: &str,
         kind: WorkspaceWindowEventKind,
     ) {
+        self.schedule_workspace_window_event(app, native_label, kind, |deliver| {
+            // AppKit can report key-window focus inside Wry's close/focus
+            // mutation. Inline emission re-enters its borrowed window map.
+            // run_on_main_thread may run inline, so use the FIFO main queue.
+            #[cfg(target_os = "macos")]
+            if objc2::MainThreadMarker::new().is_some() {
+                dispatch2::DispatchQueue::main().exec_async(deliver);
+                return;
+            }
+            // Off-main emission already goes through Wry's event proxy.
+            deliver();
+        });
+    }
+
+    fn schedule_workspace_window_event<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        native_label: &str,
+        kind: WorkspaceWindowEventKind,
+        schedule: impl FnOnce(Box<dyn FnOnce() + Send>),
+    ) {
         if matches!(kind, WorkspaceWindowEventKind::Focused)
             && self.is_warm_editor_window(native_label)
         {
@@ -449,14 +640,18 @@ impl EditorWindowDirectory {
                 WorkspaceWindowEventKind::Closed => {}
             }
         }
-        let _ = app.emit_to(
-            owner,
-            "prisena:workspace-window-event",
-            WorkspaceWindowEvent {
-                kind,
-                native_label: native_label.to_owned(),
-            },
-        );
+        // Copy the origin while the synchronous native notification is in the
+        // focus operation's dynamic scope; later WebView delivery owns the copy.
+        let focus_request_id = self.focus_request_id(&owner, native_label, kind);
+        let event = WorkspaceWindowEvent {
+            kind,
+            native_label: native_label.to_owned(),
+            focus_request_id,
+        };
+        let app = app.clone();
+        schedule(Box::new(move || {
+            let _ = app.emit_to(owner, "prisena:workspace-window-event", event);
+        }));
     }
 
     #[cfg(target_os = "macos")]
@@ -773,24 +968,72 @@ pub(crate) async fn present_editor_window<R: Runtime>(
 /// Focus the native presentation belonging to this Workspace. A hidden spare
 /// can be shown only through the explicit retained-Tab presentation handshake.
 #[tauri::command]
-pub(crate) fn focus_workspace_window<R: Runtime>(
+pub(crate) async fn focus_workspace_window<R: Runtime>(
     owner_window: WebviewWindow<R>,
     directory: tauri::State<'_, EditorWindowDirectory>,
-    native_label: String,
+    request: FocusWorkspaceWindowRequest,
 ) -> Result<bool, String> {
     let owner_label = owner_label(&owner_window)?;
-    if !directory.can_manage_window(&owner_label, &native_label, true) {
+    if !directory.can_manage_window(&owner_label, &request.native_label, true) {
         return Ok(false);
     }
-    let Some(window) = owner_window.app_handle().get_webview_window(&native_label) else {
-        return Ok(false);
-    };
-    window
-        .unminimize()
-        .and_then(|()| window.show())
-        .and_then(|()| window.set_focus())
-        .map_err(|_| "Could not focus this Workspace's window".to_owned())?;
-    Ok(true)
+    let app = owner_window.app_handle().clone();
+    let directory = directory.inner().clone();
+    let (send, receive) = tokio::sync::oneshot::channel();
+    owner_window
+        .run_on_main_thread(move || {
+            let result = (|| {
+                if !directory.can_manage_window(&owner_label, &request.native_label, true) {
+                    return Ok(false);
+                }
+                let Some(window) = app.get_webview_window(&request.native_label) else {
+                    return Ok(false);
+                };
+                let failure = || "Could not focus this Workspace's window".to_owned();
+                #[cfg(target_os = "macos")]
+                {
+                    // This application supports macOS. A correlated focus must use
+                    // the synchronous AppKit observer; Tauri's Focused event is queued.
+                    let _main_thread = objc2::MainThreadMarker::new().ok_or_else(failure)?;
+                    if !lock(&directory.native_focus_observers).contains(&request.native_label) {
+                        let pointer = window.ns_window().map_err(|_| failure())?;
+                        if pointer.is_null() {
+                            return Err(failure());
+                        }
+                        // Safety: Tauri retains this NSWindow throughout the AppKit callback.
+                        let native = unsafe { &*pointer.cast::<objc2_app_kit::NSWindow>() };
+                        install_native_focus_observer(&window, native);
+                    }
+                    if !lock(&directory.native_focus_observers).contains(&request.native_label) {
+                        return Err(failure());
+                    }
+                }
+                #[cfg(not(target_os = "macos"))]
+                if request.focus_request_id.is_some() {
+                    return Err(
+                        "Correlated native focus is not available on this platform".to_owned()
+                    );
+                }
+                let Some(_scope) = directory.programmatic_focus_scope(
+                    &owner_label,
+                    &request.native_label,
+                    request.focus_request_id,
+                ) else {
+                    return Ok(false);
+                };
+                window
+                    .unminimize()
+                    .and_then(|()| window.show())
+                    .and_then(|()| window.set_focus())
+                    .map_err(|_| failure())?;
+                Ok(true)
+            })();
+            let _ = send.send(result);
+        })
+        .map_err(|_| "Could not schedule focus for this Workspace's window".to_owned())?;
+    receive
+        .await
+        .map_err(|_| "Could not focus this Workspace's window".to_owned())?
 }
 
 /// The owner has already returned or withdrawn the Tab projection. Destroy
@@ -830,9 +1073,17 @@ pub(crate) fn observe_window_event<R: Runtime>(
 ) {
     match event {
         tauri::WindowEvent::Focused(true) => {
+            // A native observer already emitted this focus with its exact
+            // origin. Tao's delayed duplicate must never become a fresh visit.
+            #[cfg(target_os = "macos")]
+            if lock(&directory.native_focus_observers).contains(label) {
+                return;
+            }
             directory.emit_workspace_window_event(app, label, WorkspaceWindowEventKind::Focused);
         }
         tauri::WindowEvent::Destroyed => {
+            #[cfg(target_os = "macos")]
+            remove_native_focus_observer(app, directory, label);
             if is_editor_window_label(label) {
                 directory.emit_workspace_window_event(app, label, WorkspaceWindowEventKind::Closed);
                 directory.forget_editor_window(label);
@@ -991,6 +1242,204 @@ mod tests {
     }
 
     #[test]
+    fn focus_origin_is_scoped_to_the_registered_owner_and_target() {
+        let directory = EditorWindowDirectory::default();
+        directory.register_editor_window("prisena-editor-1".into(), "main".into());
+        directory.register_editor_window("prisena-editor-2".into(), "other".into());
+        assert!(
+            directory
+                .programmatic_focus_scope("main", "prisena-editor-2", Some("foreign".into()),)
+                .is_none()
+        );
+        assert!(
+            directory
+                .focus_request_id(
+                    "main",
+                    "prisena-editor-1",
+                    WorkspaceWindowEventKind::Focused
+                )
+                .is_none()
+        );
+        {
+            let _scope = directory
+                .programmatic_focus_scope(
+                    "main",
+                    "prisena-editor-1",
+                    Some("navfocus-request-1".into()),
+                )
+                .unwrap();
+            assert_eq!(
+                directory
+                    .focus_request_id(
+                        "main",
+                        "prisena-editor-1",
+                        WorkspaceWindowEventKind::Focused
+                    )
+                    .as_deref(),
+                Some("navfocus-request-1")
+            );
+            assert!(
+                directory
+                    .focus_request_id(
+                        "other",
+                        "prisena-editor-1",
+                        WorkspaceWindowEventKind::Focused
+                    )
+                    .is_none()
+            );
+            assert!(
+                directory
+                    .focus_request_id("main", "main", WorkspaceWindowEventKind::Focused)
+                    .is_none()
+            );
+            assert!(
+                directory
+                    .focus_request_id("main", "prisena-editor-1", WorkspaceWindowEventKind::Closed)
+                    .is_none()
+            );
+        }
+        assert!(
+            directory
+                .focus_request_id(
+                    "main",
+                    "prisena-editor-1",
+                    WorkspaceWindowEventKind::Focused
+                )
+                .is_none()
+        );
+        assert!(lock(&directory.programmatic_focus).is_empty());
+    }
+
+    #[test]
+    fn repeated_and_nested_native_focus_scopes_keep_their_own_origin() {
+        let directory = EditorWindowDirectory::default();
+        let focused = WorkspaceWindowEventKind::Focused;
+        for request in ["navfocus-first", "navfocus-second"] {
+            let outer = directory
+                .programmatic_focus_scope("main", "main", Some(request.into()))
+                .unwrap();
+            assert_eq!(
+                directory
+                    .focus_request_id("main", "main", focused)
+                    .as_deref(),
+                Some(request)
+            );
+            {
+                let _legacy = directory
+                    .programmatic_focus_scope("main", "main", None)
+                    .unwrap();
+                assert!(
+                    directory
+                        .focus_request_id("main", "main", focused)
+                        .is_none()
+                );
+            }
+            assert_eq!(
+                directory
+                    .focus_request_id("main", "main", focused)
+                    .as_deref(),
+                Some(request)
+            );
+            drop(outer);
+            assert!(
+                directory
+                    .focus_request_id("main", "main", focused)
+                    .is_none()
+            );
+        }
+        assert!(lock(&directory.programmatic_focus).is_empty());
+    }
+
+    #[test]
+    fn native_focus_errors_and_unwind_cannot_tag_a_later_user_focus() {
+        let directory = EditorWindowDirectory::default();
+        let failed = (|| -> Result<(), &'static str> {
+            let _scope = directory
+                .programmatic_focus_scope("main", "main", Some("failed".into()))
+                .unwrap();
+            Err("native focus failed")?;
+            Ok(())
+        })();
+        assert!(failed.is_err());
+        assert!(
+            directory
+                .focus_request_id("main", "main", WorkspaceWindowEventKind::Focused)
+                .is_none()
+        );
+        let panicked = std::panic::catch_unwind(|| {
+            let _scope = directory
+                .programmatic_focus_scope("main", "main", Some("unwinding".into()))
+                .unwrap();
+            panic!("native focus operation unwound");
+        });
+        assert!(panicked.is_err());
+        assert!(lock(&directory.programmatic_focus).is_empty());
+        assert!(
+            directory
+                .focus_request_id("main", "main", WorkspaceWindowEventKind::Focused)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn deferred_focus_delivery_keeps_capture_order_and_origin_after_scope_retirement() {
+        use tauri::Listener;
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let directory = EditorWindowDirectory::default();
+        lock(&directory.editor_windows).insert("prisena-editor-1".into(), "main".into());
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        let owner = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let observed = events.clone();
+        owner.listen("prisena:workspace-window-event", move |event| {
+            lock(&observed).push(event.payload().to_owned());
+        });
+        let mut queued: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
+        {
+            let _scope = directory
+                .programmatic_focus_scope(
+                    "main",
+                    "prisena-editor-1",
+                    Some("deferred-origin".into()),
+                )
+                .unwrap();
+            directory.schedule_workspace_window_event(
+                app.handle(),
+                "prisena-editor-1",
+                WorkspaceWindowEventKind::Focused,
+                |deliver| queued.push(deliver),
+            );
+        }
+        directory.schedule_workspace_window_event(
+            app.handle(),
+            "main",
+            WorkspaceWindowEventKind::Focused,
+            |deliver| queued.push(deliver),
+        );
+        directory.schedule_workspace_window_event(
+            app.handle(),
+            "prisena-editor-1",
+            WorkspaceWindowEventKind::Closed,
+            |deliver| queued.push(deliver),
+        );
+        directory.forget_editor_window("prisena-editor-1");
+        assert!(lock(&events).is_empty());
+        for deliver in queued {
+            deliver();
+        }
+        assert_eq!(
+            lock(&events).as_slice(),
+            [
+                r#"{"kind":"focused","nativeLabel":"prisena-editor-1","focusRequestId":"deferred-origin"}"#,
+                r#"{"kind":"focused","nativeLabel":"main"}"#,
+                r#"{"kind":"closed","nativeLabel":"prisena-editor-1"}"#,
+            ]
+        );
+    }
+
+    #[test]
     fn native_window_events_reach_only_the_logical_workspace_owner() {
         use tauri::Listener;
         use tauri::test::{mock_builder, mock_context, noop_assets};
@@ -1018,10 +1467,26 @@ mod tests {
             "prisena-editor-1",
             WorkspaceWindowEventKind::Focused,
         );
+        {
+            let _scope = directory
+                .programmatic_focus_scope("main", "prisena-editor-1", Some("navfocus-copy".into()))
+                .unwrap();
+            directory.emit_workspace_window_event(
+                app.handle(),
+                "prisena-editor-1",
+                WorkspaceWindowEventKind::Focused,
+            );
+            // Closure never carries an origin, even while a focus is active.
+            directory.emit_workspace_window_event(
+                app.handle(),
+                "prisena-editor-1",
+                WorkspaceWindowEventKind::Closed,
+            );
+        }
         directory.emit_workspace_window_event(
             app.handle(),
             "prisena-editor-1",
-            WorkspaceWindowEventKind::Closed,
+            WorkspaceWindowEventKind::Focused,
         );
         directory.forget_editor_window("prisena-editor-1");
         directory.emit_workspace_window_event(
@@ -1033,7 +1498,9 @@ mod tests {
             lock(&events).as_slice(),
             [
                 r#"{"kind":"focused","nativeLabel":"prisena-editor-1"}"#,
+                r#"{"kind":"focused","nativeLabel":"prisena-editor-1","focusRequestId":"navfocus-copy"}"#,
                 r#"{"kind":"closed","nativeLabel":"prisena-editor-1"}"#,
+                r#"{"kind":"focused","nativeLabel":"prisena-editor-1"}"#,
             ]
         );
         assert!(lock(&foreign_events).is_empty());

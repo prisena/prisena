@@ -41,6 +41,11 @@ through the generic Inspection Document path with no frontend code of its own
 - **Keep investigations organized.** Open multiple files, arrange Tabs in
   split Panes or Editor Windows, and keep each file's revision and query
   results independent.
+- **Return to your investigation.** Back/Forward follows Tab and page visits
+  across one Workspace's windows and restores the latest page scroll position.
+  Use the titlebar arrows, Control+- / Control+Shift+- or mouse side buttons.
+  History is limited to 50 positions and never reopens a closed source or
+  reruns a Query.
 
 Opened data stays read-only. File structure is captured at Open; Preview and
 Introspect perform explicit, bounded reads. Query results retain a bounded

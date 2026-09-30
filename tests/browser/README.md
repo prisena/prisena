@@ -38,3 +38,13 @@ WKWebView application acceptance. React boundaries do not isolate a frontend
 dead loop, event-handler error, asynchronous rejection or error in shared state
 projection outside the boundary. The boundary itself performs only presentation
 retry; mounted plugin loaders retain their normal correlation/cache rules.
+
+## Navigation scroll across window reveal
+
+Open `/tests/browser/navigation-scroll.html` on the local development server.
+The report must have `data-result="passed"` and six `PASS` lines. This fixture
+mounts the production scroll hook with real React and ResizeObserver: a hidden
+page keeps its saved 305px offset, then a newer owner focus intent reveals the
+same mounted page. It also checks route retirement and retaining a reader's
+latest offset through later focus. This is client lifecycle evidence; native
+Editor Window movement is checked separately in the dated acceptance report.

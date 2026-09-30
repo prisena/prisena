@@ -148,8 +148,8 @@ contract crate. Each derives `schemars::JsonSchema` and states its bounds next
 to its fields: lengths, list sizes, integer ranges (64-bit counts capped at
 2^53 − 1), patterns and constant `schemaVersion` strings.
 
-`crates/prisena-schemas` registers the 67 root types (43 the frontend
-receives, 24 it sends) and exports them as `schemas/<root>.schema.json`
+`crates/prisena-schemas` registers the 68 root types (43 the frontend
+receives, 25 it sends) and exports them as `schemas/<root>.schema.json`
 (draft-07; closed objects; tagged enums as `oneOf`; a field Rust always
 serializes is required and, for an `Option`, nullable, while a field Rust skips
 when absent is optional and never `null`). `scripts/generate-types.ts` renders
@@ -311,11 +311,50 @@ intent is still current; background success still publishes a Run, and failure
 or cancellation preserves a newer File Route. Returning to the same place does
 not revive an older display intent.
 
-The reducer exposes a fenced begin/commit/abort replay transaction for the
-subsequent presentation adapter. At this stage the history model and completion
-rules are implemented; titlebar/keyboard/mouse controls, awaited cross-window
-focus and shared scroll restoration are not yet connected. Their agreed
-behavior is [the navigation decision](https://github.com/prisena/prisena/issues/538).
+`navigationController.ts` projects the same reachable targets for the buttons
+and execution. It begins a fenced replay, awaits the target's current window,
+rechecks identity, capability and intent, then atomically commits the exact
+Tab/Route and cursor. Only the existing retained-projection loader may follow;
+replay never invokes an Open, live page/Preview read, Query or Generate.
+Keyboard replay focuses the target panel without moving a SQL caret; pointer
+replay keeps control focus. Titlebar arrows, Control+- / Control+Shift+- and
+mouse side buttons use the same owner operation. IME, handled events and open
+modal/menu/popover surfaces take priority.
+
+The owner shares `navigationScroll.ts` memory with all its window projections:
+at most 50 unique keys still referenced by history, and only finite nonnegative
+main-content offsets. It remembers the latest offset for a Tab/page, not each
+visit's full screen. `useNavigationScroll` uses actual resize notifications to
+restore after delayed layout; new input or intent cancels the restore and
+reader input saves the current position even if no scroll event follows.
+If a native focus intent changes while the same moved page remains mounted,
+the new projection reattaches restoration from its latest shared offset.
+Closed/evicted keys cannot be revived by late callbacks. Table internals, SQL
+selection, Preview and Tool layout remain outside this memory.
+
+Native focus keeps the existing Workspace ownership and hidden-spare guards.
+The existing `focus_workspace_window` command accepts generated
+`FocusWorkspaceWindowRequest` under `request`, with `nativeLabel` and nullable
+`focusRequestId` (1–64 printable ASCII characters when present). On the AppKit
+main thread, the synchronous `NSWindowDidBecomeKeyNotification` observer
+captures that origin inside the focus operation's scope; the outgoing
+`WorkspaceWindowEvent` optionally includes the copied ID. Delivery from the
+main thread is queued asynchronously on its serial dispatch queue, preserving
+capture order and avoiding re-entry into Wry's borrowed window map when AppKit
+reports focus during window closure. The copy outlives its dynamic scope;
+no later delivery reads the current focus request. Ordinary focus and
+Closed events have no ID. Installed observers replace duplicate delayed Tao
+Focused reports and are removed at window destruction. The renderer ignores
+programmatic reports regardless of arrival order; only its current replay may
+commit selection. It does not infer origin from a pending target or timeout,
+and native realms do not also treat DOM focus as another owner report.
+Legacy focus requests use a null ID and retain their behavior. The new field
+is presentation correlation, not authority; permissions and owner-derived
+window validation are unchanged.
+
+The rules implement [the navigation decision](https://github.com/prisena/prisena/issues/538).
+Fresh native acceptance, including any blocked cases, is recorded separately
+in [the implementation checks](research/navigation-implementation-acceptance-20260930.md).
 
 ### Editor Tab presentation
 

@@ -51,7 +51,7 @@ function fixture(blocked = false, nativeGeometry?: Pick<WorkspaceWindowPlatform,
     reportError() { calls.push("error"); },
     nativeWindows: nativeGeometry && {
       ...nativeGeometry,
-      focus: async (label) => { (label === nativeGeometry.ownerLabel ? owner : child).focus(); },
+      focus: async (label) => { (label === nativeGeometry.ownerLabel ? owner : child).focus(); return true; },
       close: async () => { child.close(); },
       present: async () => true,
       listen: async () => () => {},
@@ -260,5 +260,77 @@ test("a child names its own native window, and that name goes away with the chil
   f.bridge.connect("editor-1", f.childWindow, () => {}, { nativeLabel: "prisena-editor-3" });
   f.bridge.returnToMain("editor-1", f.childWindow);
   expect(f.host.nativeLabel("editor-1")).toBeNull();
+  f.stop();
+});
+
+
+test("navigation focus admits live Browser Mock windows without synthesizing Workspace focus", async () => {
+  const f = fixture();
+  await f.host.open("tab");
+  f.bridge.connect("editor-1", f.childWindow, () => {});
+  f.calls.length = 0;
+  expect(await f.host.focusWindow("editor-1", () => true)).toBe(true);
+  expect(await f.host.focusWindow(null, () => true)).toBe(true);
+  expect(f.calls).toEqual(["focus:child", "focus:owner"]);
+  f.stop();
+});
+
+test("navigation focus refuses unknown, disconnected, closed and obsolete Browser targets", async () => {
+  const f = fixture();
+  await f.host.open("tab");
+  expect(await f.host.focusWindow("editor-1", () => true)).toBe(false);
+  const disconnect = f.bridge.connect("editor-1", f.childWindow, () => {});
+  f.calls.length = 0;
+  expect(await f.host.focusWindow("editor-9", () => true)).toBe(false);
+  expect(await f.host.focusWindow("editor-1", () => false)).toBe(false);
+  disconnect();
+  expect(await f.host.focusWindow("editor-1", () => true)).toBe(false);
+  f.bridge.connect("editor-1", f.childWindow, () => {});
+  f.child.closed = true;
+  expect(await f.host.focusWindow("editor-1", () => true)).toBe(false);
+  expect(f.calls).toEqual([]);
+  f.stop();
+  expect(await f.host.focusWindow(null, () => true)).toBe(false);
+});
+
+test("a refused Browser focus is left to the replay controller to report", async () => {
+  const f = fixture();
+  await f.host.open("tab");
+  f.bridge.connect("editor-1", f.childWindow, () => {});
+  f.child.focus = () => { throw new Error("Browser denied focus"); };
+  f.calls.length = 0;
+  expect(await f.host.focusWindow("editor-1", () => true)).toBe(false);
+  expect(f.calls).toEqual([]);
+  f.stop();
+});
+
+
+test("Browser navigation focus suppresses only its own synchronous DOM feedback", async () => {
+  const f = fixture();
+  await f.host.open("tab");
+  f.bridge.connect("editor-1", f.childWindow, () => {});
+  f.calls.length = 0;
+  f.child.focus = () => f.child.raise("focus");
+  f.owner.focus = () => f.owner.raise("focus");
+  expect(await f.host.focusWindow("editor-1", () => true)).toBe(true);
+  expect(await f.host.focusWindow(null, () => true)).toBe(true);
+  expect(f.calls).toEqual([]);
+  f.child.raise("focus");
+  f.owner.raise("focus");
+  expect(f.calls).toEqual(["focused:editor-1", "focused:main"]);
+  f.stop();
+});
+
+test("native realms do not treat DOM focus as a second owner focus source", async () => {
+  const f = fixture(false, { ownerLabel: "main", read: async () => ({
+    ownerNativeLabel: "main", pointer: { screenX: 0, screenY: 0, primaryButtonDown: false }, windows: [],
+  }) });
+  await f.host.open("tab");
+  f.bridge.connect("editor-1", f.childWindow, () => {}, { nativeLabel: "prisena-editor-1" });
+  await Promise.resolve();
+  f.calls.length = 0;
+  f.child.raise("focus");
+  f.owner.raise("focus");
+  expect(f.calls).toEqual([]);
   f.stop();
 });

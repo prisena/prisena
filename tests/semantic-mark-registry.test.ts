@@ -93,7 +93,9 @@ describe("semantic mark registry", () => {
     for (const name of ["fieldRequired", "fieldOptional", "fieldRepeated"] as const) {
       expect(SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]].colorOwner).toBeNull();
     }
-    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(70);
+    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(71);
+    expect(WORKBENCH_ICON_BINDINGS.arrowRight).toBe("workbench.arrow-right");
+    expect(WORKBENCH_ICON_BINDINGS.arrowRight).not.toBe(WORKBENCH_ICON_BINDINGS.arrow);
   });
 
   test("every mark is reachable through a binding or the hand-drawn module", () => {

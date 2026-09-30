@@ -12,6 +12,13 @@
   },
   "description": "A Workspace presentation window was focused or closed.",
   "properties": {
+    "focusRequestId": {
+      "description": "Captured at the synchronous native notification, before event delivery. Closed and ordinary user focus notifications never carry a nonce.",
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[\\x21-\\x7E]{1,64}$",
+      "type": "string"
+    },
     "kind": {
       "$ref": "#/definitions/WorkspaceWindowEventKind"
     },

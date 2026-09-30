@@ -115,3 +115,12 @@
 .customize-layout-popover__footer { display: flex; justify-content: flex-end; margin-top: 10px; padding: 8px 7px 1px; border-top: 1px solid var(--border-subtle); }
 .customize-layout-popover__reset { min-height: 27px; padding: 0 8px; color: var(--accent-fg); background: transparent; border-radius: var(--radius-control); font-size: var(--font-size-xs); font-weight: 650; }
 .customize-layout-popover__reset:hover { color: var(--text-primary); background: var(--surface-hover); }
+
+/* Workspace history controls are part of the draggable title bar, with their
+ * own no-drag hit region. Their glyphs use the neutral Shell optical size. */
+.workbench-navigation-controls { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; -webkit-app-region: no-drag; }
+.workbench-navigation-controls > button { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); }
+.workbench-navigation-controls > button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.workbench-navigation-controls > button:disabled { color: var(--text-faint); opacity: .5; cursor: default; }
+.workbench-navigation-controls > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.workbench-navigation-controls .workbench-icon { width: 16px; height: 16px; font-size: 16px; line-height: 1; }

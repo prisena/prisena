@@ -98,6 +98,14 @@ layout operation: it does not reread the source, create a Session or rerun SQL.
 An Editor Window presents its existing owner's work; it is not another Workspace.
 Closing it returns its work through the existing owner lifecycle.
 
+Back/Forward shares at most 50 Tab/page positions across that Workspace's
+windows. It follows existing Tabs to their current window, skips unavailable
+locations and restores the latest main-content scroll position. It neither
+reopens sources nor replays Query, Generate, Preview or live detail reads.
+Controls, keyboard shortcuts and mouse side buttons share one owner controller;
+the [acceptance report](research/navigation-implementation-acceptance-20260930.md)
+distinguishes tested behavior from outstanding native cases.
+
 Six fixed Tool Views project the active context:
 
 - Explorer discovers sources; Outline projects the active Tab's bounded address tree.
