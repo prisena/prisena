@@ -20,6 +20,7 @@ import type {
   WorkspaceRoot,
   WorkspaceOpenAttempt,
   WorkspaceSplitNode,
+  WorkspaceNavigationState,
 } from "../types";
 import type { DocumentSessionState } from "./documentState";
 
@@ -184,6 +185,8 @@ export interface WorkspaceRootState {
 }
 
 export interface InspectorWorkspaceState {
+  /** Bounded presentation history; never another Session reference. */
+  navigation: WorkspaceNavigationState;
   /** One Root at a time: opening a folder replaces whichever one is open. */
   workspaceRoot: WorkspaceRootState | null;
   sessions: Record<string, InspectionSessionState>;

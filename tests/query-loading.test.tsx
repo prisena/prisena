@@ -69,12 +69,13 @@ test("completion removes loading state and creates one immutable Run while failu
   const run = Object.values(completed.tabs).find(tab => tab.kind === "run");
   if (!run) throw Error("Missing Run");
   expect(run).not.toHaveProperty('queryProgress');
-  const running = reduce(completed, start);
+  const queryPage = reduce(completed, { type: "tab/navigate", sourceTabId: "source", route: { root: "query" } });
+  const running = reduce(queryPage, start);
   expect(running.tabs[run.id]).toBe(run);
-    const failed = reduce(running, { type: "run/failed", sessionId: "source", tabId: "source", error: "Query failed" });
-    expect(failed.tabs.source).not.toHaveProperty('queryProgress');
-    if (failed.tabs.source.kind !== "file") throw Error("Missing File Tab");
-    expect(failed.tabs.source.route).toEqual({ root: "query" });
+  const failed = reduce(running, { type: "run/failed", sessionId: "source", tabId: "source", error: "Query failed" });
+  expect(failed.tabs.source).not.toHaveProperty('queryProgress');
+  if (failed.tabs.source.kind !== "file") throw Error("Missing File Tab");
+  expect(failed.tabs.source.route).toEqual({ root: "query" });
   expect(failed.tabs[run.id]).toBe(run);
   expect(failed.sessions.source.error).toBe("Query failed");
   expect(failed.sessions.source.latestRun).toBe(mockQueryRun);

@@ -78,6 +78,19 @@ import {
   synchronizeNativeWorkspaceRoot,
 } from "./workspaceRootReducer";
 import { generationIsActive } from "../generator/generationModel";
+import {
+  EMPTY_WORKSPACE_NAVIGATION,
+  abortWorkspaceNavigationReplay,
+  beginWorkspaceNavigationReplay,
+  commitWorkspaceNavigationReplay,
+  navigationOriginIsCurrent,
+  openMayPresent,
+  pendingWorkspaceNavigationReplay,
+  queryMayPresent,
+  reconcileWorkspaceNavigation,
+  workspaceNavigationTarget,
+} from "./workspaceNavigation";
+
 
 const INITIAL_PANE_ID = "pane-1";
 
@@ -90,6 +103,7 @@ export function createInspectorWorkspaceState(
   initialRun?: QueryRun,
 ): InspectorWorkspaceState {
   const empty: InspectorWorkspaceState = {
+    navigation: EMPTY_WORKSPACE_NAVIGATION,
     workspaceRoot: null,
     sessions: {},
     tabs: {},
@@ -115,7 +129,7 @@ export function createInspectorWorkspaceState(
   };
   if (!initialOverview) return empty;
 
-  const opened = openSession(empty, {
+  const opened = inspectorWorkspaceReducer(empty, {
     type: "session/opened",
     placement: "current",
     session: {
@@ -137,7 +151,24 @@ export function inspectorWorkspaceReducer(
   state: InspectorWorkspaceState,
   action: InspectorWorkspaceAction,
 ): InspectorWorkspaceState {
-  return rememberEditorFocus(reduceInspectorWorkspace(state, action));
+  if (!navigationOriginIsCurrent(state, action)) return state;
+  if (action.type === "navigation/replay-started") {
+    return beginWorkspaceNavigationReplay(state, action.targetIndex, action.target);
+  }
+  if (action.type === "navigation/replay-aborted") return abortWorkspaceNavigationReplay(state, action.intent);
+  if (action.type === "navigation/replay-committed") {
+    const replay = pendingWorkspaceNavigationReplay(state, action.intent);
+    if (!replay) return state;
+    const target = workspaceNavigationTarget(state, replay.target);
+    if (target.status !== "ready") return state;
+    const activated = replay.target.kind === "file" || replay.target.kind === "run"
+      ? navigateWorkspaceTab(state, replay.target.tabId, replay.target.route)
+      : activateWorkspaceTab(state, target.paneId, replay.target.tabId);
+    const committed = commitWorkspaceNavigationReplay(rememberEditorFocus(activated), action.intent);
+    return committed.navigation.pendingReplay === null ? committed : state;
+  }
+  const next = rememberEditorFocus(reduceInspectorWorkspace(state, action));
+  return reconcileWorkspaceNavigation(state, next, action);
 }
 
 function reduceInspectorWorkspace(
@@ -145,6 +176,10 @@ function reduceInspectorWorkspace(
   action: InspectorWorkspaceAction,
 ): InspectorWorkspaceState {
   switch (action.type) {
+    case "navigation/replay-started":
+    case "navigation/replay-committed":
+    case "navigation/replay-aborted":
+      return state;
     case "document/page-started":
     case "document/page-loaded":
     case "document/page-failed":
@@ -245,6 +280,19 @@ function reduceInspectorWorkspace(
       return { ...state, openAttempts: { ...state.openAttempts, [action.openRequestId]: {
         ...attempt, cancelRequest: action.accepted ? "accepted" : "rejected",
       } } };
+    }
+    case "workspace/open-resolved-existing": {
+      const request = state.openAttempts[action.openRequestId];
+      const opening = currentOpeningTab(state, action.openRequestId);
+      const target = state.tabs[action.targetTabId];
+      const paneId = target ? findTabPaneId(state, target.id) : null;
+      if (!request || !opening || target?.kind !== "file" || paneId === null
+        || !state.sessions[target.sessionId] || tabSessionClosing(state, target.id)) return state;
+      const present = request.cancelRequest === "idle" && !request.closeRequested
+        && openMayPresent(state, action.openRequestId)
+        && state.panes[state.activePaneId]?.activeTabId === opening.id;
+      const ended = closeWorkspaceTab(finishOpenRequest(state, action.openRequestId), opening.id);
+      return present ? activateWorkspaceTab(ended, paneId, target.id) : ended;
     }
     case "workspace/open-cancelled": {
       if (!state.openAttempts[action.openRequestId]) return state;
@@ -402,7 +450,7 @@ function reduceInspectorWorkspace(
         }),
       );
       return createRunTab(clearQueryProgress(updated, action.tabId), action.sessionId, action.query,
-        true, action.tabId);
+        queryMayPresent(state, action.tabId), action.tabId);
     }
     case "run/failed":
       if (!state.runningSessionIds.includes(action.sessionId)
@@ -415,7 +463,7 @@ function reduceInspectorWorkspace(
           error: action.error,
           errorCategory: "query",
         }),
-      ), action.tabId, (tab) => tab.kind === "file"
+      ), action.tabId, (tab) => tab.kind === "file" && queryMayPresent(state, action.tabId)
         ? { ...tab, preview: null, route: { root: "query" } }
         : tab), action.tabId);
     case "run/canceled":
@@ -424,7 +472,7 @@ function reduceInspectorWorkspace(
         withoutRunningQuery(state, action.sessionId),
         action.sessionId,
         (session) => ({ ...session, error: "Query canceled.", errorCategory: "query" }),
-      ), action.tabId, (tab) => tab.kind === "file"
+      ), action.tabId, (tab) => tab.kind === "file" && queryMayPresent(state, action.tabId)
         ? { ...tab, preview: null, route: { root: "query" } }
         : tab), action.tabId);
     case "tab/move":
@@ -589,7 +637,8 @@ function openSession(
   state: InspectorWorkspaceState,
   action: Extract<InspectorWorkspaceAction, { type: "session/opened" }>,
 ): InspectorWorkspaceState {
-  if (action.openRequestId && !state.openAttempts[action.openRequestId]) return state;
+  if (action.openRequestId && (!state.openAttempts[action.openRequestId]
+    || !currentOpeningTab(state, action.openRequestId))) return state;
   const sessionId = action.session.overview.sessionId;
   if (!sessionId || state.sessions[sessionId]) {
     // Publication that names a Session this Workspace already holds ends the

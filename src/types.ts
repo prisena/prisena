@@ -759,6 +759,42 @@ export interface InspectionSessionReference {
 export type FileTabRoute = Exclude<InspectionRoute, { root: "run" }>;
 export type RunTabRoute = Extract<InspectionRoute, { root: "run" }>;
 
+/** A visited presentation identity, with no resource ownership or source authority. */
+export type NavigationLocation =
+  | { readonly kind: "file"; readonly tabId: string; readonly sessionId: string; readonly route: FileTabRoute }
+  | { readonly kind: "run"; readonly tabId: string; readonly sessionId: string; readonly runId: string; readonly route: RunTabRoute }
+  | { readonly kind: "opening"; readonly tabId: string }
+  | { readonly kind: "generation"; readonly tabId: string; readonly jobId: string };
+
+export interface NavigationHistory {
+  readonly entries: readonly NavigationLocation[];
+  /** Current or last valid anchor; -1 when the Workspace retains no positions. */
+  readonly cursor: number;
+}
+
+/** Programmatic focus reports identify the replay which requested them. */
+export type NavigationOrigin = "automatic" | { readonly replayIntent: number };
+
+export interface NavigationReplay {
+  readonly intent: number;
+  readonly targetIndex: number;
+  readonly target: NavigationLocation;
+}
+
+/** In-memory state owned once by a Workspace, including its Editor Windows. */
+export interface WorkspaceNavigationState {
+  readonly history: NavigationHistory;
+  readonly intentVersion: number;
+  readonly pendingReplay: NavigationReplay | null;
+  readonly openIntents: Readonly<Record<string, number>>;
+  readonly queryIntents: Readonly<Record<string, {
+    readonly intent: number;
+    readonly attemptId: string | undefined;
+    readonly presented: boolean;
+  }>>;
+}
+
+
 /** Accepted query input and a Window-local monotonic clock, not engine progress. */
 export interface QueryExecutionProgress {
   /** The submitted statement, independent of later edits to the SQL draft. */
