@@ -2763,6 +2763,69 @@ impl Workbench {
         state.jobs.get(job_id).map(|job| job.route.worker.clone())
     }
 
+    /// Time allowed to cancel and reconcile an unobservable Job. The Job's
+    /// drain budget is frozen at admission; two maximum control calls allow
+    /// for cancellation and a final observation even if settings change.
+    /// This is an observation deadline, not a hard real-time kill timer.
+    pub fn job_observation_recovery_budget(
+        &self,
+        job_id: &str,
+        worker: &WorkerPresentationBinding,
+    ) -> Result<Duration, SelectedHostError> {
+        self.ensure_open()?;
+        let state = lock(&self.state)?;
+        let job = state
+            .jobs
+            .get(job_id)
+            .filter(|job| &job.route.worker == worker)
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job-epoch")
+            })?;
+        ensure_source_not_revoked(job.source.as_ref(), &state.revoked_connection_revisions)?;
+        Ok(Duration::from_secs(
+            job.job_policy.cancel_drain_seconds
+                + 2 * prisena_format_plugin_contract::MAX_CONTROL_TIMEOUT_SECONDS,
+        ))
+    }
+
+    /// Close the actual lanes of precisely the unobservable Job's epoch.
+    /// The supervisor observes that loss and reaps the process before Retry.
+    /// A stale watch cannot affect a different epoch. A terminal result
+    /// already observed by another caller is returned instead; `None` means
+    /// the actual connection was fenced.
+    pub fn fence_unobservable_job_worker(
+        &self,
+        job_id: &str,
+        worker: &WorkerPresentationBinding,
+    ) -> Result<Option<SubmissionSnapshot>, SelectedHostError> {
+        self.ensure_open()?;
+        let state = lock(&self.state)?;
+        let job = state
+            .jobs
+            .get(job_id)
+            .filter(|job| &job.route.worker == worker)
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job-epoch")
+            })?;
+        ensure_source_not_revoked(job.source.as_ref(), &state.revoked_connection_revisions)?;
+        if let Some(snapshot) = job
+            .last_snapshot
+            .as_ref()
+            .filter(|snapshot| snapshot_is_terminal(snapshot))
+        {
+            let mut snapshot = snapshot.clone();
+            snapshot.job = Some(JobReference {
+                job_id: Some(job_id.into()),
+            });
+            return Ok(Some(snapshot));
+        }
+        // This local socket close performs no RPC or Workbench callback.
+        // Keep it atomic with the terminal check so a concurrent completed
+        // poll cannot install a known terminal between that check and fence.
+        job.route.connection.abort();
+        Ok(None)
+    }
+
     /// The Worker binding of one prepared submission whose Job is not known
     /// yet (an uncertain dispatch).
     pub fn submission_worker(&self, sequence: u64) -> Option<WorkerPresentationBinding> {
@@ -2998,17 +3061,48 @@ impl Workbench {
     }
 
     pub fn cancel_job(&self, job_id: &str) -> Result<AckDisposition, SelectedHostError> {
+        self.cancel_known_job(job_id, None)
+    }
+
+    /// Idempotent cancellation of an observed Job during read recovery.
+    /// Unlike ordinary cancellation, a control timeout keeps this exact
+    /// epoch live until observation recovery reconciles or fences it.
+    pub fn cancel_job_for_observation_recovery(
+        &self,
+        job_id: &str,
+        worker: &WorkerPresentationBinding,
+    ) -> Result<AckDisposition, SelectedHostError> {
+        self.ensure_open()?;
+        self.cancel_known_job(job_id, Some(worker))
+    }
+
+    fn cancel_known_job(
+        &self,
+        job_id: &str,
+        recovery_worker: Option<&WorkerPresentationBinding>,
+    ) -> Result<AckDisposition, SelectedHostError> {
         let record = lock(&self.state)?
             .jobs
             .get(job_id)
             .cloned()
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
-        let disposition = record.route.connection.cancel_job(
-            None,
-            Some(JobReference {
-                job_id: Some(record.worker_job_id.clone()),
-            }),
-        )?;
+        if recovery_worker.is_some_and(|worker| worker != &record.route.worker) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "job-epoch",
+            ));
+        }
+        let reference = JobReference {
+            job_id: Some(record.worker_job_id.clone()),
+        };
+        let disposition = if recovery_worker.is_some() {
+            record
+                .route
+                .connection
+                .cancel_job_for_observation_recovery(reference)?
+        } else {
+            record.route.connection.cancel_job(None, Some(reference))?
+        };
         if disposition == AckDisposition::Fenced && record.generation.is_some() {
             let mut state = lock(&self.state)?;
             if let Some(job) = state.jobs.get_mut(job_id) {
@@ -6422,6 +6516,62 @@ mod tests {
         let _ = new_worker.shutdown();
         let _ = old_runtime.join();
         let _ = new_runtime.join();
+    }
+
+    #[test]
+    fn observation_recovery_of_a_revoked_source_does_not_fence_its_shared_worker() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (worker, runtime) = connected_worker("worker-observation-revoke", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-observation-revoke".into(),
+                "epoch-observation-revoke".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(registry));
+        let workbench = process
+            .create_workbench("window-observation-revoke")
+            .unwrap();
+        let (authority, revision) = bound_remote_source();
+        workbench
+            .accept_remote_source(
+                "lifecycle.open",
+                "open-observation-revoke",
+                authority,
+                RemoteSourceSelection::Object {
+                    relative_key: "data.parquet".into(),
+                },
+            )
+            .unwrap();
+        let sequence = workbench
+            .prepare_job(
+                "lifecycle.open",
+                &FormatJobTarget::Opening {
+                    open_request_id: "open-observation-revoke".into(),
+                },
+                PrivateFormatPayload::new(Vec::new()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap();
+        let job = workbench.submit_prepared(sequence).unwrap().job_id.unwrap();
+        let binding = workbench.job_worker(&job).unwrap();
+        workbench.revoke_connection_revision(&revision).unwrap();
+        let outcome = workbench.fence_unobservable_job_worker(&job, &binding);
+        let still_live = worker.is_live();
+        workbench.fence();
+        let _ = workbench.shutdown();
+        let _ = worker.shutdown();
+        let _ = runtime.join();
+        assert_eq!(
+            outcome.unwrap_err().code,
+            SelectedHostErrorCode::PermissionDenied
+        );
+        assert!(
+            still_live,
+            "source revocation must not kill unrelated Window Jobs"
+        );
     }
 
     #[test]

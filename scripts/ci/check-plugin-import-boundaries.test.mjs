@@ -140,6 +140,88 @@ test('a new plugin cannot sidestep its scoped context through raw APIs or Workbe
   }
 });
 
+test('a plugin cannot import the bare Tauri invoke API', () => {
+  const f = fixture();
+  try {
+    f.write('src/formats/frontend/second.ts',
+      'import { invoke } from "@tauri-apps/api/core"; export const frontend = { invoke };\n');
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), [
+      'second: src/formats/frontend/second.ts imports raw native API @tauri-apps/api/core',
+    ]);
+  } finally { f.close(); }
+});
+
+test('Tauri packages stay outside plugin implementations across static import forms', () => {
+  const f = fixture();
+  try {
+    const cases = [
+      ['@tauri-apps/api', 'import * as native from "@tauri-apps/api";'],
+      ['@tauri-apps/api/event', 'export { listen } from "@tauri-apps/api/event";'],
+      ['@tauri-apps/api/core', 'const native = import("@tauri-apps/api/core");'],
+      ['@tauri-apps/api/core', 'const native = import("@tauri-apps/api/core", { with: { type: "json" } });'],
+      ['@tauri-apps/api/core', 'const native = require("@tauri-apps/api/core");'],
+      ['@tauri-apps/api/core', 'import native = require("@tauri-apps/api/core");'],
+      ['@tauri-apps/api/core', 'import type { Channel } from "@tauri-apps/api/core";'],
+      ['@tauri-apps/api/core', 'export type { Channel } from "@tauri-apps/api/core";'],
+      ['@tauri-apps/api/core', 'type Native = typeof import("@tauri-apps/api/core");'],
+      ['@tauri-apps/plugin-fs', 'export * from "@tauri-apps/plugin-fs";'],
+      ['@tauri-apps/plugin-shell', 'const shell = import("@tauri-apps/plugin-shell");'],
+      ['@tauri-apps/plugin-dialog', 'const dialog = require("@tauri-apps/plugin-dialog");'],
+      ['@tauri-apps/plugin-fs/watch', 'import "@tauri-apps/plugin-fs/watch";'],
+    ];
+    for (const [specifier, source] of cases) {
+      f.write('src/formats/generator/parquet.ts', source);
+      assert.deepEqual(inspectPluginImportBoundaries(f.root), [
+        `parquet: src/formats/generator/parquet.ts imports raw native API ${specifier}`,
+      ], source);
+    }
+    f.write('src/formats/generator/parquet.ts', `
+      import { useState } from 'react';
+      import { jsx } from 'react/jsx-runtime';
+      import { tableFromIPC } from 'apache-arrow';
+      export const generator = { useState, jsx, tableFromIPC };
+    `);
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
+  } finally { f.close(); }
+});
+
+test('shared presentation barrels cannot forward native access to a plugin', () => {
+  const f = fixture();
+  try {
+    f.write('src/formats/frontend/second.ts',
+      'export { invoke } from "../../components/primitives/bridge";\n');
+    f.write('src/components/primitives/bridge.ts', 'export { invoke } from "./nativeBridge";\n');
+    f.write('src/components/primitives/nativeBridge.ts', `
+      export { invoke } from '@tauri-apps/api/core';
+      export * from './bridge';
+    `);
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), [
+      'second: src/components/primitives/nativeBridge.ts imports raw native API @tauri-apps/api/core',
+    ]);
+
+    f.write('src/api/formatOperation.ts', 'export const invoke = () => null;\n');
+    f.write('src/components/primitives/nativeBridge.ts',
+      'export { invoke } from "../../api/formatOperation";\n');
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), [
+      'second: src/components/primitives/nativeBridge.ts imports raw native API src/api/formatOperation.ts',
+    ]);
+
+    // Shared host presentation can own native affordances. Checking a
+    // plugin's allowed components must not audit every host dependency.
+    f.write('src/formats/frontend/second.ts',
+      'export { Widget } from "../../components/primitives/nativeBridge";\n');
+    f.write('src/components/primitives/nativeBridge.ts', `
+      import { nativeHover } from '../../api/nativeHover';
+      export const Widget = () => { nativeHover.show(); return null; };
+    `);
+    f.write('src/api/nativeHover.ts', `
+      import { invoke } from '@tauri-apps/api/core';
+      export const nativeHover = { show: () => invoke('update_native_hover') };
+    `);
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
+  } finally { f.close(); }
+});
+
 test('Generator options cannot alias another plugin frontend or its components', () => {
   const f = fixture();
   try {

@@ -6,6 +6,20 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A transient known-Job observation timeout keeps the Channel and cancellation
+  route alive. Persistent timeouts cancel the original Job without replay;
+  unresolved recovery closes only its original Worker epoch after a bounded
+  allowance, preserving real terminal results already observed elsewhere
+  (ADR-0162). Unknown-submission and credential-supply behavior are unchanged.
+- Whole-page Document replacement drops inline rows slots whose operation
+  moved, changed or disappeared, including pending replies, across every File
+  Tab of the Session. Same-operation paging and the independent Preview slot
+  remain intact; newly decoded blocks remount local presentation state instead
+  of inheriting the previous block's state at that position.
+- The plugin import gate rejects direct Tauri API/plugin package access across
+  imports, re-exports, type imports and literal dynamic imports, including
+  forwarding through shared presentation barrels. Ordinary React/Arrow imports
+  and host-owned native presentation helpers remain supported.
 - Decision navigation separates current constraints from obsolete history:
   61 superseded or removed-subject ADRs move to `docs/decisions-archive/`
   unchanged, with explicit reasons and successors. `DESIGN_DECISION.md`

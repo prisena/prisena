@@ -987,10 +987,28 @@ impl WorkerConnection {
         Ok(disposition)
     }
 
+    /// Cancel the same known Job after observation timeouts. A missing
+    /// response is reconciled by the caller's bounded recovery watch.
+    pub fn cancel_job_for_observation_recovery(
+        &self,
+        job: JobReference,
+    ) -> Result<AckDisposition, WorkerConnectionError> {
+        self.cancel_job_request(None, Some(job), true)
+    }
+
     pub fn cancel_job(
         &self,
         submission: Option<SubmissionReference>,
         job: Option<JobReference>,
+    ) -> Result<AckDisposition, WorkerConnectionError> {
+        self.cancel_job_request(submission, job, false)
+    }
+
+    fn cancel_job_request(
+        &self,
+        submission: Option<SubmissionReference>,
+        job: Option<JobReference>,
+        preserve_control_timeout: bool,
     ) -> Result<AckDisposition, WorkerConnectionError> {
         let timeout = self.control_timeout()?;
         if submission.is_none() && job.is_none()
@@ -1021,6 +1039,9 @@ impl WorkerConnection {
             async move { client.cancel_job(request).await }
         });
         let acknowledgement = match acknowledgement {
+            Err(WorkerConnectionError::ControlTimeout) if preserve_control_timeout => {
+                return Err(WorkerConnectionError::ControlTimeout);
+            }
             Err(
                 error @ (WorkerConnectionError::InvalidRequest
                 | WorkerConnectionError::Conflict
@@ -2309,7 +2330,192 @@ fn streams_are_distinct(left: &StdUnixStream, right: &StdUnixStream) -> io::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prisena_format_plugin_contract::grpc_wire::{
+        LaneHelloReply, LaneWatchEvent, ShutdownReply,
+        control_lane_server::{ControlLane, ControlLaneServer},
+    };
     use prisena_format_plugin_contract::{PlatformIdentity, lifecycle_test_operation_catalog_v1};
+
+    #[derive(Clone, Default)]
+    struct DelayedCancelServer {
+        requests: Arc<Mutex<Vec<CancelJobRequest>>>,
+        canceled: Arc<Mutex<BTreeSet<String>>>,
+        submissions: Arc<AtomicU64>,
+    }
+
+    // Only cancellation is under test. The real tonic server still decodes
+    // requests and handles HTTP/2 deadlines over an inherited Unix stream.
+    macro_rules! cancel_server {
+        ($($method:ident($request:ty) -> $reply:ty),* $(,)?) => {
+            #[tonic::async_trait]
+            impl ControlLane for DelayedCancelServer {
+                type WatchLaneStream = tokio_stream::Empty<Result<LaneWatchEvent, Status>>;
+
+                async fn watch_lane(
+                    &self,
+                    _: tonic::Request<WatchLaneRequest>,
+                ) -> Result<tonic::Response<Self::WatchLaneStream>, Status> {
+                    Err(Status::unimplemented("not used by cancellation"))
+                }
+
+                async fn cancel_job(
+                    &self,
+                    request: tonic::Request<CancelJobRequest>,
+                ) -> Result<tonic::Response<ControlAck>, Status> {
+                    let request = request.into_inner();
+                    let job = request.job.as_ref().and_then(|job| job.job_id.clone())
+                        .ok_or_else(|| Status::invalid_argument("known Job required"))?;
+                    self.requests.lock().unwrap().push(request);
+                    let first = self.canceled.lock().unwrap().insert(job);
+                    if first {
+                        // Apply the cancel, then lose its acknowledgement to
+                        // the caller's one-second control-call deadline.
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                    }
+                    Ok(tonic::Response::new(ControlAck {
+                        disposition: if first { AckDisposition::Fenced } else { AckDisposition::AlreadyApplied } as i32,
+                        state_revision: None,
+                    }))
+                }
+
+                async fn submit_job(
+                    &self,
+                    _: tonic::Request<SubmitJobRequest>,
+                ) -> Result<tonic::Response<SubmitJobReply>, Status> {
+                    self.submissions.fetch_add(1, Ordering::SeqCst);
+                    Err(Status::unimplemented("recovery must not submit"))
+                }
+
+                $(async fn $method(
+                    &self,
+                    _: tonic::Request<$request>,
+                ) -> Result<tonic::Response<$reply>, Status> {
+                    Err(Status::unimplemented("not used by cancellation"))
+                })*
+            }
+        };
+    }
+
+    cancel_server! {
+        hello(LaneHelloRequest) -> LaneHelloReply,
+        lookup_submission(LookupSubmissionRequest) -> SubmissionSnapshot,
+        retire_submissions(RetireSubmissionsRequest) -> ControlAck,
+        poll_jobs(PollJobsRequest) -> PollJobsReply,
+        supply_credentials(SupplyCredentialsRequest) -> ControlAck,
+        acknowledge_result(ResultReference) -> ControlAck,
+        discard_result(ResultReference) -> ControlAck,
+        release_session(ReleaseSessionRequest) -> ControlAck,
+        release_owner(ReleaseOwnerRequest) -> ControlAck,
+        revoke_connection_revision(RevokeConnectionRevisionRequest) -> ControlAck,
+        apply_admission_policy(ApplyAdmissionPolicyRequest) -> ApplyAdmissionPolicyReply,
+        shutdown(ShutdownRequest) -> ShutdownReply,
+    }
+
+    fn delayed_cancel_connection() -> (WorkerConnection, Arc<DelayedCancelServer>) {
+        let runtime = Arc::new(
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap(),
+        );
+        let (host, worker) = StdUnixStream::pair().unwrap();
+        host.set_nonblocking(true).unwrap();
+        worker.set_nonblocking(true).unwrap();
+        let host_abort = host.try_clone().unwrap();
+        let server = Arc::new(DelayedCancelServer::default());
+        let service = server.as_ref().clone();
+        let counts = Arc::new(ConnectorCounts::default());
+        let connector_counts = Arc::clone(&counts);
+        let channel = runtime.block_on(async move {
+            let worker = UnixStream::from_std(worker).unwrap();
+            tokio::spawn(async move {
+                tonic::transport::Server::builder()
+                    .add_service(ControlLaneServer::new(service))
+                    .serve_with_incoming(tokio_stream::iter([Ok::<_, io::Error>(worker)]))
+                    .await
+                    .unwrap();
+            });
+            inherited_channel(host, connector_counts, Duration::from_secs(2))
+                .await
+                .unwrap()
+        });
+        let settings = WorkerJobSettingsV1 {
+            control_timeout_seconds: 1,
+            ..WorkerJobSettingsV1::default()
+        };
+        let connection = WorkerConnection {
+            inner: Arc::new(ConnectionInner {
+                runtime,
+                control: Mutex::new(ControlLaneClient::new(channel.clone())),
+                bulk: Mutex::new(BulkLaneClient::new(channel)),
+                declarations: BTreeMap::new(),
+                inspection_target_kinds: Vec::new(),
+                live: AtomicBool::new(true),
+                closing: AtomicBool::new(false),
+                control_connector: counts,
+                bulk_connector: Arc::new(ConnectorCounts::default()),
+                call_context: CallContext::default(),
+                control_abort: Mutex::new(Some(host_abort)),
+                bulk_abort: Mutex::new(None),
+                monitor_stop: CancellationToken::new(),
+                next_transfer: AtomicU64::new(1),
+                retirement_watermark: AtomicU64::new(0),
+                unretired_submissions: MAX_UNRETIRED_SUBMISSIONS,
+                submissions: Mutex::new(BTreeMap::new()),
+                policies: Mutex::new(HostPolicyState {
+                    settings,
+                    revision: 0,
+                    acknowledged_settings: settings,
+                    acknowledged_revision: 0,
+                    maximum_accepted_cancel_drain_seconds: 0,
+                }),
+            }),
+        };
+        (connection, server)
+    }
+
+    #[test]
+    fn observation_recovery_cancel_timeout_keeps_the_lane_and_retries_only_the_same_job() {
+        let (connection, server) = delayed_cancel_connection();
+        let job = JobReference {
+            job_id: Some("known-job".into()),
+        };
+        assert_eq!(
+            connection.cancel_job_for_observation_recovery(job.clone()),
+            Err(WorkerConnectionError::ControlTimeout)
+        );
+        assert!(connection.is_live());
+        assert_eq!(
+            connection.cancel_job_for_observation_recovery(job.clone()),
+            Ok(AckDisposition::AlreadyApplied)
+        );
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(
+            requests
+                .iter()
+                .all(|request| request.job.as_ref() == Some(&job) && request.submission.is_none())
+        );
+        assert_eq!(server.submissions.load(Ordering::SeqCst), 0);
+        connection.abort();
+    }
+
+    #[test]
+    fn ordinary_cancel_timeout_keeps_its_existing_epoch_failure_semantics() {
+        let (connection, server) = delayed_cancel_connection();
+        assert_eq!(
+            connection.cancel_job(
+                None,
+                Some(JobReference {
+                    job_id: Some("known-job".into())
+                })
+            ),
+            Err(WorkerConnectionError::WorkerLost)
+        );
+        assert!(!connection.is_live());
+        assert_eq!(server.requests.lock().unwrap().len(), 1);
+    }
 
     #[tokio::test]
     async fn counted_io_records_completed_reads_and_writes() {

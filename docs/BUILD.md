@@ -150,6 +150,14 @@ that crate's `Cargo.toml`, `build.rs`, `src/` and `proto/` in sorted order,
 never times or absolute paths. Host and Worker both compile it as `BUILD_ID`,
 beside `WORKER_PROTOCOL_VERSION`.
 
+This is the identity of the contract sources, not of the whole application or
+the Worker executable. Adapter/model/runtime-only changes, dependency lockfile
+changes and feature flags such as `query-test-controls` do not by themselves
+change it. Development commands build the Worker for the selected configuration
+before launching the Host; Cargo freshness and paired bundle construction own
+implementation freshness. Directly running old artifacts does not gain that
+guarantee merely because their contract identities match.
+
 At application start the Host runs `prisena-default-worker --describe` once
 (empty environment, `/` as working directory, 1 MiB output, 10 s). It prints
 `{buildId, protocolVersion, plugins: [{id, formatId, providerId, targetKind,

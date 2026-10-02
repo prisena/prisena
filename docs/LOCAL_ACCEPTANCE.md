@@ -79,6 +79,14 @@ inputs.
 
 ## Historical evidence
 
+The [2026-10-02 plugin reliability verification](research/plugin-reliability-acceptance-20261002.md)
+records phase-1 automated gates and a fresh isolated native debug pass against
+`495c8098` plus the working-tree repair. Open, Page detail replacement, real
+Preview paging, Query success/failure/cancel, Worker loss/Retry/Reopen,
+delivered Run preservation and Generate/reopen/query/cancel/Window-close
+passed. PollJobs/cancel-ack timeout recovery is fault-injection unit evidence,
+not native timeout injection; the report states the remaining limits.
+
 The [inspection UI verification](research/inspection-ui-acceptance-20261001.md)
 records the ten annotated presentation changes against `4abd6f69` plus their
 working-tree diff. Native Open, Dictionary/Data Page detail, breadcrumb

@@ -55,6 +55,11 @@ const rawNativeApiModules = new Set([
   'src/api/generatorApi.ts',
 ]);
 
+function isRawNativePackage(specifier) {
+  return specifier === '@tauri-apps/api' || specifier.startsWith('@tauri-apps/api/')
+    || /^@tauri-apps\/plugin-[^/]+(?:\/|$)/.test(specifier);
+}
+
 
 function repositoryPath(root, file) {
   const path = relative(root, file).split(sep).join('/');
@@ -80,7 +85,7 @@ export function staticModuleSpecifiers(source, file = 'plugin.ts') {
       && ts.isStringLiteralLike(node.moduleReference.expression)) {
       imports.add(node.moduleReference.expression.text);
     }
-    if (ts.isCallExpression(node) && node.arguments.length === 1
+    if (ts.isCallExpression(node) && node.arguments.length > 0
       && ts.isStringLiteralLike(node.arguments[0])
       && (node.expression.kind === ts.SyntaxKind.ImportKeyword
         || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
@@ -122,6 +127,11 @@ function isPluginImplementation(path, pluginId) {
       || path.startsWith(`src/components/${pluginId}/`));
 }
 
+function isSharedPresentationSource(path) {
+  const directory = path.match(/^src\/components\/([^/]+)\//)?.[1];
+  return sharedComponentDirectories.has(directory) || sharedWorkbenchComponents.has(path);
+}
+
 /** Every declared plugin that contributes a frontend module or Generator options, in identity order. */
 function frontendPlugins(root) {
   const directory = join(root, 'plugins/formats');
@@ -146,22 +156,40 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
 
   function inspect(file, pluginId, seen) {
     const sourcePath = repositoryPath(root, file);
-    if (!isPluginImplementation(sourcePath, pluginId) || seen.has(sourcePath)) return;
+    const implementation = isPluginImplementation(sourcePath, pluginId);
+    if ((!implementation && !isSharedPresentationSource(sourcePath)) || seen.has(sourcePath)) return;
     seen.add(sourcePath);
-    const priorOwner = owners.get(sourcePath);
-    if (priorOwner && priorOwner !== pluginId) {
-      issues.push(`${pluginId}: ${sourcePath} is private to ${priorOwner}`);
-      return;
+    if (implementation) {
+      const priorOwner = owners.get(sourcePath);
+      if (priorOwner && priorOwner !== pluginId) {
+        issues.push(`${pluginId}: ${sourcePath} is private to ${priorOwner}`);
+        return;
+      }
+      owners.set(sourcePath, pluginId);
     }
-    owners.set(sourcePath, pluginId);
     const source = readFileSync(file, 'utf8');
     for (const specifier of staticModuleSpecifiers(source, file)) {
+      if (isRawNativePackage(specifier)) {
+        issues.push(`${pluginId}: ${sourcePath} imports raw native API ${specifier}`);
+        continue;
+      }
       const target = resolveLocalSource(root, file, specifier);
       if (target === null) continue;
       const targetPath = repositoryPath(root, target);
       // Styles and bitmap/vector resources are owned by the bundle audit, not
       // by this TypeScript dependency rule.
       if (!sourceExtensions.some(extension => targetPath.endsWith(extension))) continue;
+      if (rawNativeApiModules.has(targetPath)) {
+        issues.push(`${pluginId}: ${sourcePath} imports raw native API ${targetPath}`);
+        continue;
+      }
+      if (!implementation) {
+        // Follow only the already allowed presentation directories to catch
+        // native API forwarding. Their host-owned dependencies (for example
+        // native hover) remain outside this plugin-interface check.
+        if (isSharedPresentationSource(targetPath)) inspect(target, pluginId, seen);
+        continue;
+      }
       const catalogOwner = targetPath.match(/^src\/i18n\/plugins\/([^/.]+)(?:\/|\.)/)?.[1];
       if (catalogOwner && catalogOwner !== pluginId) {
         issues.push(`${pluginId}: ${sourcePath} imports unowned message catalog ${targetPath}`);
@@ -175,15 +203,15 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
         issues.push(`${pluginId}: ${sourcePath} imports unscoped Workbench ${targetPath}`);
         continue;
       }
-      if (rawNativeApiModules.has(targetPath)) {
-        issues.push(`${pluginId}: ${sourcePath} imports raw native API ${targetPath}`);
-        continue;
-      }
       const componentDirectory = targetPath.match(/^src\/components\/([^/]+)\//)?.[1];
       if (componentDirectory && !sharedComponentDirectories.has(componentDirectory)
         && !sharedWorkbenchComponents.has(targetPath)
         && componentDirectory !== pluginId) {
         issues.push(`${pluginId}: ${sourcePath} imports unowned component ${targetPath}`);
+        continue;
+      }
+      if (isSharedPresentationSource(targetPath)) {
+        inspect(target, pluginId, seen);
         continue;
       }
       if (!isPluginImplementation(targetPath, pluginId)) continue;

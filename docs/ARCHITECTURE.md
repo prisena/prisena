@@ -86,7 +86,12 @@ The Workbench owns the Document state (`src/workbench/documentState.ts`): each
 Session's projected pages, deferred-page descriptors (at most 128) and outline
 listings (at most 4,096 nodes), and each File Tab's route, inline rows windows
 (at most eight) and one page-local Preview window, every completion fenced by
-its request id. The page a reader points at in a Tab
+its request id. A whole-page replacement retains an inline rows slot only when
+the same operation still owns its position; changed, moved or removed slots
+are dropped in every File Tab of that Session, fencing their late replies.
+Newly decoded blocks remount local presentation state, while unchanged block
+objects retain it during ordinary renders and Editor Window projection.
+The independent Preview slot remains bound to its operation. The page a reader points at in a Tab
 (`src/workbench/documentPointer.ts`), which the Outline and a custom block's
 picture share, is presentation outside that state: a subscribable value per
 Tab on screen, never persisted, never reduced and never a read.
@@ -206,6 +211,12 @@ commands. The event vocabulary, the watch, the framing and submission
 retirement are specified in the plugin guide's
 [Jobs and events](PLUGINS.md#jobs-and-events) and
 [results](PLUGINS.md#results-acknowledgement-and-retirement) sections.
+
+Known-Job observation timeouts retain the watch and cancellation route. Three
+consecutive timeouts trigger idempotent cancellation of the original Job;
+only exhausted bounded recovery fences its actual old epoch. The watch never
+turns one transient read failure into a fabricated Worker outcome or replays
+the operation ([ADR-0162](decisions/0162-recover-known-job-observation-timeouts.md)).
 
 Host and Worker communicate through two tonic/prost gRPC connections over
 private inherited connected Unix streams. The control connection handles

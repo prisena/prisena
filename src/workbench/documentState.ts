@@ -166,6 +166,31 @@ export function sameOperation(left: DocumentOperationRef, right: DocumentOperati
   return left.functionId === right.functionId && canonicalJson(left.request) === canonicalJson(right.request);
 }
 
+/**
+ * A whole-page reply may replace or move an inline rows block. Keep a Tab's
+ * window (including an in-flight read) only where the same operation still
+ * owns that position. Dropping a pending slot also fences its late reply.
+ * Other pages and the independently operation-bound Preview slot are untouched.
+ */
+export function retainRowsForPage(
+  rows: Readonly<Record<string, DocumentRowsState>>,
+  previous: DocumentPage | undefined,
+  page: DocumentPage,
+): Readonly<Record<string, DocumentRowsState>> {
+  const prefix = `${page.id}/`;
+  const dropped = new Set<string>();
+  for (const key of Object.keys(rows)) {
+    if (!key.startsWith(prefix)) continue;
+    const index = Number(key.slice(prefix.length));
+    const before = previous?.blocks[index];
+    const after = page.blocks[index];
+    if (before?.type !== "rows" || after?.type !== "rows"
+      || before.tool !== "none" || after.tool !== "none"
+      || !sameOperation(before.operation, after.operation)) dropped.add(key);
+  }
+  return dropped.size === 0 ? rows : withoutEntries(rows, dropped);
+}
+
 function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
   if (typeof value === "object" && value !== null) {

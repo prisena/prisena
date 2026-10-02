@@ -36,11 +36,15 @@ use prisena_core::{
 };
 use prisena_format_plugin_host::contract::grpc_wire::{JobState, SubmissionSnapshot};
 use tauri::ipc::Channel;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 
 /// How often the Host reads a connection's watched Jobs; a Job that joins a
 /// watch is read at once.
 pub(crate) const JOB_EVENT_INTERVAL: Duration = Duration::from_millis(150);
+
+/// One timeout may be a delayed read. Three consecutive timeouts justify
+/// canceling that same Job, without treating an observation as its outcome.
+const POLL_TIMEOUTS_BEFORE_CANCEL: u8 = 3;
 
 /// The WebView's end of one dispatch: the Job's ordered events.
 pub(crate) type JobEventChannel = Channel<FormatJobEvent>;
@@ -65,7 +69,14 @@ impl JobCredentials for crate::connection_runtime::ApplicationRegistryState {
 #[derive(Clone, Default)]
 pub(crate) struct JobEventHub {
     inner: Arc<Mutex<HubState>>,
+    #[cfg(test)]
+    read_override: Option<Arc<TestRead>>,
+    #[cfg(test)]
+    clock_override: Option<Arc<dyn Fn() -> Instant + Send + Sync>>,
 }
+
+#[cfg(test)]
+type TestRead = dyn Fn(WatchBatch, &WorkerPresentationBinding) -> Vec<(u64, Reading)> + Send + Sync;
 
 #[derive(Default)]
 struct HubState {
@@ -87,6 +98,34 @@ struct WatchedJob {
     last_progress: Option<FormatJobEvent>,
     started: Option<Instant>,
     readings: u64,
+    poll_timeouts: u8,
+    recovery: Option<ObservationRecovery>,
+}
+
+struct ObservationRecovery {
+    deadline: Instant,
+    cancel_acknowledged: bool,
+    /// Dropping the watch or observing its terminal stops the watchdog.
+    _watchdog_cancel: oneshot::Sender<()>,
+}
+
+enum RecoveryAction {
+    Cancel,
+    Fence,
+}
+
+struct RecoveryTask {
+    watch: u64,
+    job_id: String,
+    workbench: Arc<Workbench>,
+    action: RecoveryAction,
+    deadline: Instant,
+    watchdog: Option<oneshot::Receiver<()>>,
+}
+
+enum WatchTask {
+    Credentials(Box<CredentialTask>),
+    Recovery(RecoveryTask),
 }
 
 #[derive(Clone)]
@@ -188,6 +227,8 @@ impl JobEventHub {
             last_progress: None,
             started: crate::plugin_performance::started(),
             readings: 0,
+            poll_timeouts: 0,
+            recovery: None,
         });
         // A running watch reads the new Job at once; a new one starts by reading.
         if !start {
@@ -217,13 +258,31 @@ impl JobEventHub {
                 return;
             };
             let reader = worker.clone();
-            let readings = tauri::async_runtime::spawn_blocking(move || read(batch, &reader))
-                .await
-                .unwrap_or_default();
+            #[cfg(test)]
+            let read_override = self.read_override.clone();
+            let readings = tauri::async_runtime::spawn_blocking(move || {
+                #[cfg(test)]
+                if let Some(read_override) = read_override {
+                    return read_override(batch, &reader);
+                }
+                read(batch, &reader)
+            })
+            .await
+            .unwrap_or_default();
             let tasks = self.apply(&worker, readings);
+            let mut recoveries = tokio::task::JoinSet::new();
             for task in tasks {
-                self.answer_credentials(&worker, task).await;
+                match task {
+                    WatchTask::Credentials(task) => self.answer_credentials(&worker, *task).await,
+                    WatchTask::Recovery(task) => {
+                        let hub = self.clone();
+                        let worker = worker.clone();
+                        recoveries
+                            .spawn(async move { hub.recover_observation(&worker, task).await });
+                    }
+                }
             }
+            while recoveries.join_next().await.is_some() {}
             if self.retire_if_idle(&worker) {
                 return;
             }
@@ -268,7 +327,7 @@ impl JobEventHub {
         &self,
         worker: &WorkerPresentationBinding,
         readings: Vec<(u64, Reading)>,
-    ) -> Vec<CredentialTask> {
+    ) -> Vec<WatchTask> {
         let mut deliveries = Vec::new();
         let mut tasks = Vec::new();
         {
@@ -284,15 +343,45 @@ impl JobEventHub {
                 };
                 let job = &mut watch.jobs[position];
                 job.readings += 1;
-                let (events, pending) = job.observe(reading);
+                #[cfg(test)]
+                let now = self
+                    .clock_override
+                    .as_ref()
+                    .map_or_else(Instant::now, |clock| clock());
+                #[cfg(not(test))]
+                let now = Instant::now();
+                let recovery = job.recovery_action(&reading, worker, now);
+                let (events, pending) = match recovery {
+                    Ok(recovery) => {
+                        if let Some(mut task) = recovery {
+                            if let Some(stop) = task.watchdog.take() {
+                                self.start_recovery_watchdog(
+                                    worker.clone(),
+                                    task.watch,
+                                    task.deadline,
+                                    stop,
+                                );
+                            }
+                            tasks.push(WatchTask::Recovery(task));
+                        }
+                        job.observe(reading)
+                    }
+                    Err(error) => {
+                        let job_id = match &job.target {
+                            WatchTarget::Job(job_id) => Some(job_id.clone()),
+                            WatchTarget::Submission(_) => None,
+                        };
+                        (vec![host_failure(job_id, &error)], None)
+                    }
+                };
                 if let Some((job_id, pending)) = pending {
-                    tasks.push(CredentialTask {
+                    tasks.push(WatchTask::Credentials(Box::new(CredentialTask {
                         watch: id,
                         job_id,
                         workbench: Arc::clone(&job.workbench),
                         credentials: Arc::clone(&job.credentials),
                         pending,
-                    });
+                    })));
                 }
                 let terminal = events.last().is_some_and(FormatJobEvent::is_terminal);
                 if terminal {
@@ -310,6 +399,123 @@ impl JobEventHub {
             }
         }
         tasks
+    }
+
+    /// Independent of the batching loop, credential waits and cancellation
+    /// RPCs. It holds no Window after its watch is gone, and a stale timer
+    /// can act only on the original watch id, epoch and recovery deadline.
+    fn start_recovery_watchdog(
+        &self,
+        worker: WorkerPresentationBinding,
+        watch_id: u64,
+        deadline: Instant,
+        stop: oneshot::Receiver<()>,
+    ) {
+        let weak = Arc::downgrade(&self.inner);
+        tauri::async_runtime::spawn(async move {
+            tokio::select! {
+                biased;
+                _ = stop => return,
+                _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {},
+            }
+            let Some(inner) = weak.upgrade() else { return };
+            let task = inner.lock().ok().and_then(|state| {
+                let job = state
+                    .connections
+                    .get(&worker)?
+                    .jobs
+                    .iter()
+                    .find(|job| job.id == watch_id)?;
+                if job.recovery.as_ref()?.deadline != deadline {
+                    return None;
+                }
+                let WatchTarget::Job(job_id) = &job.target else {
+                    return None;
+                };
+                Some(RecoveryTask {
+                    watch: watch_id,
+                    job_id: job_id.clone(),
+                    workbench: Arc::clone(&job.workbench),
+                    action: RecoveryAction::Fence,
+                    deadline,
+                    watchdog: None,
+                })
+            });
+            if let Some(task) = task {
+                let hub = JobEventHub {
+                    inner,
+                    #[cfg(test)]
+                    read_override: None,
+                    #[cfg(test)]
+                    clock_override: None,
+                };
+                hub.recover_observation(&worker, task).await;
+            }
+        });
+    }
+
+    async fn recover_observation(&self, worker: &WorkerPresentationBinding, task: RecoveryTask) {
+        let workbench = Arc::clone(&task.workbench);
+        let job_id = task.job_id.clone();
+        let expected = worker.clone();
+        match task.action {
+            RecoveryAction::Cancel => {
+                let outcome = tauri::async_runtime::spawn_blocking(move || {
+                    workbench.cancel_job_for_observation_recovery(&job_id, &expected)
+                })
+                .await;
+                if matches!(outcome, Ok(Ok(_)))
+                    && let Ok(mut state) = self.inner.lock()
+                    && let Some(job) = state
+                        .connections
+                        .get_mut(worker)
+                        .and_then(|watch| watch.jobs.iter_mut().find(|job| job.id == task.watch))
+                    && let Some(recovery) = &mut job.recovery
+                {
+                    recovery.cancel_acknowledged = true;
+                }
+                // A timed-out cancel may already have applied. Retry only
+                // this idempotent cancel, keep polling, and retain the same
+                // absolute recovery deadline until a real terminal reading.
+            }
+            RecoveryAction::Fence => {
+                let inner = Arc::clone(&self.inner);
+                let watch_id = task.watch;
+                let deadline = task.deadline;
+                let outcome = tauri::async_runtime::spawn_blocking(move || {
+                    let state = inner.lock().ok()?;
+                    let watched = state
+                        .connections
+                        .get(&expected)?
+                        .jobs
+                        .iter()
+                        .find(|job| job.id == watch_id)?;
+                    if watched.recovery.as_ref()?.deadline != deadline {
+                        return None;
+                    }
+                    // Keep this watch stable through the local fence; no RPC
+                    // is performed here. Workbench also checks the exact
+                    // route and any terminal another caller already read.
+                    Some(workbench.fence_unobservable_job_worker(&job_id, &expected))
+                })
+                .await;
+                let event = match outcome {
+                    Ok(Some(Ok(Some(snapshot)))) => Some(reading_event(&task.job_id, &snapshot)),
+                    Ok(Some(Ok(None))) => Some(host_failure(
+                        Some(task.job_id),
+                        &SelectedHostError::new(
+                            SelectedHostErrorCode::WorkerEpochFailed,
+                            "job-observation-deadline",
+                        ),
+                    )),
+                    Ok(Some(Err(error))) => Some(host_failure(Some(task.job_id), &error)),
+                    Ok(None) | Err(_) => None,
+                };
+                if let Some(event) = event {
+                    self.finish_watch(worker, task.watch, event);
+                }
+            }
+        }
     }
 
     /// Resolve one credential request and supply the outcome to the Worker.
@@ -331,11 +537,11 @@ impl JobEventHub {
             ))
         });
         if let Err(error) = supplied {
-            self.fail_watch(worker, task.watch, host_failure(Some(task.job_id), &error));
+            self.finish_watch(worker, task.watch, host_failure(Some(task.job_id), &error));
         }
     }
 
-    fn fail_watch(&self, worker: &WorkerPresentationBinding, id: u64, event: FormatJobEvent) {
+    fn finish_watch(&self, worker: &WorkerPresentationBinding, id: u64, event: FormatJobEvent) {
         let job = self.inner.lock().ok().and_then(|mut state| {
             let watch = state.connections.get_mut(worker)?;
             let position = watch.jobs.iter().position(|job| job.id == id)?;
@@ -349,6 +555,63 @@ impl JobEventHub {
 }
 
 impl WatchedJob {
+    fn recovery_action(
+        &mut self,
+        reading: &Reading,
+        worker: &WorkerPresentationBinding,
+        now: Instant,
+    ) -> Result<Option<RecoveryTask>, SelectedHostError> {
+        let Reading::Job { job_id, polled } = reading else {
+            return Ok(None);
+        };
+        match &polled.reading {
+            Err(error) if poll_timed_out(error) => {
+                self.poll_timeouts = self.poll_timeouts.saturating_add(1);
+            }
+            Ok(Some(snapshot)) if polled.credentials.is_ok() => {
+                self.poll_timeouts = 0;
+                if matches!(
+                    JobState::try_from(snapshot.state),
+                    Ok(JobState::Succeeded | JobState::Failed | JobState::Canceled)
+                ) {
+                    self.recovery = None;
+                    return Ok(None);
+                }
+            }
+            _ => return Ok(None),
+        }
+        let mut watchdog = None;
+        if self.recovery.is_none() && self.poll_timeouts >= POLL_TIMEOUTS_BEFORE_CANCEL {
+            let (stop, stopped) = oneshot::channel();
+            watchdog = Some(stopped);
+            self.recovery = Some(ObservationRecovery {
+                deadline: now
+                    + self
+                        .workbench
+                        .job_observation_recovery_budget(job_id, worker)?,
+                cancel_acknowledged: false,
+                _watchdog_cancel: stop,
+            });
+        }
+        let action = match &self.recovery {
+            Some(recovery) if now >= recovery.deadline => RecoveryAction::Fence,
+            Some(recovery) if !recovery.cancel_acknowledged => RecoveryAction::Cancel,
+            _ => return Ok(None),
+        };
+        Ok(Some(RecoveryTask {
+            watch: self.id,
+            job_id: job_id.clone(),
+            workbench: Arc::clone(&self.workbench),
+            action,
+            deadline: self
+                .recovery
+                .as_ref()
+                .expect("recovery action has a deadline")
+                .deadline,
+            watchdog,
+        }))
+    }
+
     /// The events one reading asks for, and a credential request to answer.
     fn observe(
         &mut self,
@@ -359,6 +622,7 @@ impl WatchedJob {
     ) {
         match reading {
             Reading::Job { job_id, polled } => match (polled.reading, polled.credentials) {
+                (Err(error), _) if poll_timed_out(&error) => (Vec::new(), None),
                 (Err(error), _) | (Ok(Some(_)), Err(error)) => {
                     (vec![host_failure(Some(job_id), &error)], None)
                 }
@@ -432,6 +696,10 @@ impl WatchedJob {
             outcome,
         );
     }
+}
+
+fn poll_timed_out(error: &SelectedHostError) -> bool {
+    error.code == SelectedHostErrorCode::OperationInFlight && error.subject == "worker-deadline"
 }
 
 /// Retire what has settled for one Window on one Worker connection epoch:
@@ -715,6 +983,435 @@ mod tests {
             middle.windows(2).all(|pair| pair[0] != pair[1]),
             "a repeated reading was pushed again: {events:?}"
         );
+    }
+
+    /// Lose the RPC response before Workbench observes a snapshot. The
+    /// Worker remains connected and its Job continues independently.
+    fn timed_out_readings(batch: WatchBatch) -> Vec<(u64, Reading)> {
+        batch
+            .into_iter()
+            .map(|(id, _, target)| {
+                let error =
+                    prisena_format_plugin_host::WorkerConnectionError::ControlTimeout.into();
+                let reading = match target {
+                    WatchTarget::Job(job_id) => Reading::Job {
+                        job_id,
+                        polled: Box::new(PolledJob {
+                            reading: Err(error),
+                            credentials: Ok(None),
+                        }),
+                    },
+                    WatchTarget::Submission(sequence) => Reading::Submission {
+                        sequence,
+                        lookup: Box::new(Err(error)),
+                    },
+                };
+                (id, reading)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn recovery_uses_an_already_observed_terminal_without_fencing_its_worker() {
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+        let worker = TestWorker::start("epoch-events-known-terminal");
+        let (_process, workbench) = worker.workbench("window-events-known-terminal");
+        let sequence = prepare_open(
+            &workbench,
+            "open-known-terminal",
+            r#"{"holdUntilCanceled":true}"#,
+        );
+        let dispatched = submit(&workbench, sequence);
+        let job_id = dispatched.job_id.clone().unwrap();
+        let reader_workbench = Arc::clone(&workbench);
+        let reader_job = job_id.clone();
+        let reads = AtomicUsize::new(0);
+        let elapsed = Arc::new(AtomicU64::new(0));
+        let read_elapsed = Arc::clone(&elapsed);
+        let started = Instant::now();
+        let hub = JobEventHub {
+            read_override: Some(Arc::new(move |batch, _worker| {
+                if reads.fetch_add(1, Ordering::SeqCst) >= 3 {
+                    let snapshot = reader_workbench.poll_job(&reader_job).unwrap().unwrap();
+                    if JobState::try_from(snapshot.state) == Ok(JobState::Canceled) {
+                        read_elapsed.store(151, Ordering::SeqCst);
+                    }
+                }
+                timed_out_readings(batch)
+            })),
+            clock_override: Some(Arc::new(move || {
+                started + Duration::from_secs(elapsed.load(Ordering::SeqCst))
+            })),
+            ..JobEventHub::default()
+        };
+        let events = watch(&hub, &workbench, &dispatched);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let events = wait_until(&events, |events| {
+            terminal(events) || Instant::now() >= deadline
+        });
+        assert_eq!(
+            events.last().unwrap(),
+            &serde_json::json!({"kind":"canceled", "jobId":job_id})
+        );
+        assert!(
+            worker.connection.is_live(),
+            "a proven terminal Job did not need an epoch fence"
+        );
+    }
+
+    #[test]
+    fn recovery_deadline_fences_the_actual_epoch_before_a_terminal_failure() {
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+        let worker = TestWorker::start("epoch-events-recovery-deadline");
+        let (_process, workbench) = worker.workbench("window-events-recovery-deadline");
+        let sequence = prepare_open(
+            &workbench,
+            "open-recovery-deadline",
+            r#"{"holdUntilCanceled":true}"#,
+        );
+        let dispatched = submit(&workbench, sequence);
+        let job_id = dispatched.job_id.clone().unwrap();
+        let binding = workbench.job_worker(&job_id).unwrap();
+        assert_eq!(
+            workbench
+                .job_observation_recovery_budget(&job_id, &binding)
+                .unwrap(),
+            Duration::from_secs(150)
+        );
+        let mut different_epoch = binding.clone();
+        different_epoch.epoch_reference.push_str("-different");
+        assert!(
+            workbench
+                .fence_unobservable_job_worker(&job_id, &different_epoch)
+                .is_err()
+        );
+        assert!(
+            worker.connection.is_live(),
+            "a stale epoch identity closed a live connection"
+        );
+        let reads = AtomicUsize::new(0);
+        let elapsed = Arc::new(AtomicU64::new(0));
+        let read_elapsed = Arc::clone(&elapsed);
+        let started = Instant::now();
+        let hub = JobEventHub {
+            read_override: Some(Arc::new(move |batch, _worker| {
+                if reads.fetch_add(1, Ordering::SeqCst) >= 3 {
+                    read_elapsed.store(151, Ordering::SeqCst);
+                }
+                timed_out_readings(batch)
+            })),
+            clock_override: Some(Arc::new(move || {
+                started + Duration::from_secs(elapsed.load(Ordering::SeqCst))
+            })),
+            ..JobEventHub::default()
+        };
+        let events = wait_until(&watch(&hub, &workbench, &dispatched), terminal);
+        assert_eq!(
+            events.last().unwrap(),
+            &serde_json::json!({
+                "kind":"failed", "jobId":job_id, "code":"workerEpochFailed", "subject":"job-observation-deadline"
+            })
+        );
+        assert!(
+            !worker.connection.is_live(),
+            "the terminal event must follow an actual connection fence"
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event["kind"] == "submitted")
+                .count(),
+            1
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event["kind"] == "failed")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn recovery_watchdog_does_not_wait_for_a_blocked_poll_batch() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let worker = TestWorker::start("epoch-events-watchdog");
+        let (_process, workbench) = worker.workbench("window-events-watchdog");
+        let sequence = prepare_open(&workbench, "open-watchdog", r#"{"holdUntilCanceled":true}"#);
+        let dispatched = submit(&workbench, sequence);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&reads);
+        let (resume, resumed) = std::sync::mpsc::channel();
+        let resumed = Mutex::new(resumed);
+        // Freeze the recovery clock so its normal 150 s budget expires in
+        // 600 ms of wall time, while the fourth blocking poll is still held.
+        let recovery_now = Instant::now() - Duration::from_millis(149_400);
+        let hub = JobEventHub {
+            read_override: Some(Arc::new(move |batch, _worker| {
+                if observed.fetch_add(1, Ordering::SeqCst) == 3 {
+                    let _ = resumed.lock().unwrap().recv_timeout(Duration::from_secs(3));
+                }
+                timed_out_readings(batch)
+            })),
+            clock_override: Some(Arc::new(move || recovery_now)),
+            ..JobEventHub::default()
+        };
+        let events = watch(&hub, &workbench, &dispatched);
+        let limit = Instant::now() + Duration::from_secs(2);
+        let observed = wait_until(&events, |events| {
+            terminal(events) || Instant::now() >= limit
+        });
+        let _ = resume.send(());
+        assert!(reads.load(Ordering::SeqCst) >= 4);
+        assert!(
+            terminal(&observed),
+            "the watchdog waited for the blocked batch: {observed:?}"
+        );
+        assert_eq!(observed.last().unwrap()["code"], "workerEpochFailed");
+        assert!(!worker.connection.is_live());
+    }
+
+    #[test]
+    fn a_successful_poll_resets_consecutive_timeouts_without_canceling_the_job() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let worker = TestWorker::start("epoch-events-intermittent-timeout");
+        let (_process, workbench) = worker.workbench("window-events-intermittent-timeout");
+        let reads = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&reads);
+        let hub = JobEventHub {
+            read_override: Some(Arc::new(move |batch, worker| {
+                if observed.fetch_add(1, Ordering::SeqCst).is_multiple_of(2) {
+                    timed_out_readings(batch)
+                } else {
+                    read(batch, worker)
+                }
+            })),
+            ..JobEventHub::default()
+        };
+        let sequence = prepare_open(
+            &workbench,
+            "open-intermittent-timeout",
+            r#"{"holdUntilCanceled":true}"#,
+        );
+        let dispatched = submit(&workbench, sequence);
+        let job_id = dispatched.job_id.clone().unwrap();
+        let events = watch(&hub, &workbench, &dispatched);
+        let seen = wait_until(&events, |events| {
+            reads.load(Ordering::SeqCst) >= 7 || terminal(events)
+        });
+        assert!(
+            !terminal(&seen),
+            "separated timeouts must not accumulate: {seen:?}"
+        );
+        assert_eq!(
+            JobState::try_from(workbench.poll_job(&job_id).unwrap().unwrap().state),
+            Ok(JobState::Running)
+        );
+        workbench.cancel_job(&job_id).unwrap();
+        let events = wait_until(&events, terminal);
+        assert_eq!(events.last().unwrap()["kind"], "canceled");
+        assert!(worker.connection.is_live());
+    }
+
+    #[test]
+    fn repeated_poll_timeouts_cancel_only_the_original_job_and_wait_for_its_terminal() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let worker = TestWorker::start("epoch-events-repeated-timeout");
+        let (process, workbench) = worker.workbench("window-events-repeated-timeout");
+        let peer = Arc::new(
+            process
+                .create_workbench("window-events-timeout-peer")
+                .unwrap(),
+        );
+        let peer_sequence =
+            prepare_open(&peer, "open-timeout-peer", r#"{"holdUntilCanceled":true}"#);
+        let peer_job = submit(&peer, peer_sequence).job_id.unwrap();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&reads);
+        let watchdog_at = Instant::now() + Duration::from_millis(1500);
+        let recovery_now = watchdog_at - Duration::from_secs(150);
+        let hub = JobEventHub {
+            read_override: Some(Arc::new(move |batch, worker| {
+                let ordinal = observed.fetch_add(1, Ordering::SeqCst);
+                if ordinal < 3 {
+                    timed_out_readings(batch)
+                } else {
+                    read(batch, worker)
+                }
+            })),
+            clock_override: Some(Arc::new(move || recovery_now)),
+            ..JobEventHub::default()
+        };
+        let sequence = prepare_open(
+            &workbench,
+            "open-repeated-timeout",
+            r#"{"holdUntilCanceled":true}"#,
+        );
+        let dispatched = submit(&workbench, sequence);
+        let job_id = dispatched.job_id.clone().unwrap();
+        let events = watch(&hub, &workbench, &dispatched);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let events = wait_until(&events, |events| {
+            terminal(events) || Instant::now() >= deadline
+        });
+        assert_eq!(
+            events.last().unwrap(),
+            &serde_json::json!({"kind":"canceled", "jobId":job_id}),
+            "persistent observation timeouts did not cancel and settle the original Job"
+        );
+        assert!(
+            worker.connection.is_live(),
+            "ordinary recovery killed the shared Worker"
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event["kind"] == "submitted")
+                .count(),
+            1
+        );
+        assert_progress_between(&events, &job_id);
+        // A late watchdog must not fence the shared epoch after the first
+        // Job's real terminal removed its watch.
+        while Instant::now() < watchdog_at + Duration::from_millis(50) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(worker.connection.is_live());
+        assert_eq!(
+            JobState::try_from(peer.poll_job(&peer_job).unwrap().unwrap().state),
+            Ok(JobState::Running)
+        );
+        peer.cancel_job(&peer_job).unwrap();
+    }
+
+    #[test]
+    fn epoch_loss_still_finishes_the_watch_without_a_recovery_delay() {
+        let worker = TestWorker::start("epoch-events-observed-loss");
+        let (_process, workbench) = worker.workbench("window-events-observed-loss");
+        let sequence = prepare_open(&workbench, "open-observed-loss", r#"{"holdMillis":500}"#);
+        let dispatched = submit(&workbench, sequence);
+        worker.connection.abort();
+        let events = wait_until(
+            &watch(&JobEventHub::default(), &workbench, &dispatched),
+            terminal,
+        );
+        assert_eq!(events.last().unwrap()["code"], "workerEpochFailed");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event["kind"] == "failed")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn submission_lookup_and_credential_read_timeouts_keep_their_existing_terminal_policy() {
+        for unknown_submission in [false, true] {
+            let epoch = format!("epoch-events-outside-recovery-{unknown_submission}");
+            let worker = TestWorker::start(&epoch);
+            let (_process, workbench) = worker.workbench(&format!("window-{epoch}"));
+            let sequence = prepare_open(
+                &workbench,
+                "open-outside-recovery",
+                r#"{"holdUntilCanceled":true}"#,
+            );
+            let mut dispatched = submit(&workbench, sequence);
+            let job_id = dispatched.job_id.clone().unwrap();
+            if unknown_submission {
+                dispatched.job_id = None;
+                dispatched.disposition = FormatDispatchDisposition::Uncertain;
+            }
+            let hub = JobEventHub {
+                read_override: Some(Arc::new(move |batch, worker| {
+                    if unknown_submission {
+                        return timed_out_readings(batch);
+                    }
+                    let mut readings = read(batch, worker);
+                    for (_, reading) in &mut readings {
+                        if let Reading::Job { polled, .. } = reading {
+                            polled.credentials = Err(
+                                prisena_format_plugin_host::WorkerConnectionError::ControlTimeout
+                                    .into(),
+                            );
+                        }
+                    }
+                    readings
+                })),
+                ..JobEventHub::default()
+            };
+            let events = wait_until(&watch(&hub, &workbench, &dispatched), terminal);
+            assert_eq!(events.last().unwrap()["code"], "operationInFlight");
+            assert!(worker.connection.is_live());
+            workbench.cancel_job(&job_id).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_transient_poll_timeout_preserves_the_watch_and_the_original_jobs_cancel() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let worker = TestWorker::start("epoch-events-timeout-recovery");
+        let (_process, workbench) = worker.workbench("window-events-timeout-recovery");
+        let reads = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&reads);
+        let (resume, resumed) = std::sync::mpsc::channel();
+        let resumed = Mutex::new(resumed);
+        let hub = JobEventHub {
+            read_override: Some(Arc::new(move |batch, worker| {
+                let ordinal = observed.fetch_add(1, Ordering::SeqCst);
+                if ordinal == 1 {
+                    resumed
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(5))
+                        .unwrap();
+                }
+                if ordinal == 0 {
+                    timed_out_readings(batch)
+                } else {
+                    read(batch, worker)
+                }
+            })),
+            ..JobEventHub::default()
+        };
+        let sequence = prepare_open(
+            &workbench,
+            "open-timeout-recovery",
+            r#"{"holdUntilCanceled":true}"#,
+        );
+        let dispatched = submit(&workbench, sequence);
+        let job_id = dispatched.job_id.clone().unwrap();
+        let events = watch(&hub, &workbench, &dispatched);
+        let observed = wait_until(&events, |events| {
+            reads.load(Ordering::SeqCst) >= 2 || terminal(events)
+        });
+        assert!(
+            !terminal(&observed),
+            "a read timeout ended a live Job: {observed:?}"
+        );
+        assert!(worker.connection.is_live());
+        assert_eq!(hub.watched(), 1);
+        workbench.cancel_job(&job_id).unwrap();
+        resume.send(()).unwrap();
+        let events = wait_until(&events, terminal);
+        assert_eq!(
+            events.last().unwrap(),
+            &serde_json::json!({"kind":"canceled", "jobId":job_id})
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event["kind"] == "submitted")
+                .count(),
+            1
+        );
+        assert_progress_between(&events, &job_id);
     }
 
     #[test]
