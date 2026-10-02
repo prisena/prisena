@@ -2,6 +2,7 @@ import type { FormatCapabilities } from "../../formats/frontend";
 import {
   documentBlockTool,
   documentPageIdOfRoute,
+  landingPageId,
   resolveDocumentPage,
   type ResolvedDocumentPage,
 } from "../../formats/frontend/documentModel";
@@ -32,6 +33,11 @@ interface ActivePageIdentity {
   readonly sourceRevision: string;
   readonly pageId: string;
   readonly pageTitle: string;
+  /**
+   * The name the page's subject bar gives it: the file's name on the landing
+   * page, else the page's title — so a Tool names the subject as the page does.
+   */
+  readonly subjectName: string;
   /** The page's trail, each crumb with its level's icon. */
   readonly pageCrumbs: readonly DocumentBreadcrumb[];
 }
@@ -143,6 +149,8 @@ function activePage(session: InspectionSessionBinding): {
       sourceRevision: session.tab.sourceRevision,
       pageId,
       pageTitle: resolved.title,
+      // The same rule as the page's subject bar (DocumentRenderer).
+      subjectName: pageId === landingPageId(view.overview) ? view.overview.sourceName : resolved.title,
       pageCrumbs: resolved.breadcrumbs,
     },
     blocks: resolved.page?.blocks ?? [],

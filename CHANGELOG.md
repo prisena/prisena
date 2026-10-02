@@ -6,6 +6,38 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Tables scroll in one body that owns both axes, so the vertical scrollbar
+  stays on the table's visible edge however wide its columns run; the header
+  is sticky inside it and moves with the rows. A table sized to its window
+  puts its sideways scrollbar below its rows instead of taking a row's
+  height, columns within a few pixels of fitting give the pixels back instead
+  of drawing a scrollbar for them, and the last column's resize handle no
+  longer adds sideways scroll. Focus in a table with frozen columns scrolls
+  clear of them, and a press on a scrolled, unfocused grid selects the row
+  under the pointer instead of jumping to the active row. A number column's
+  head ends where its numbers end, its sort mark leading the words; every
+  other sort mark sits beside its words. A long Arrow column name ends in an
+  ellipsis. "No rows" centres in the visible body. An empty Panel's note fills
+  the Panel, and Preview scope chips mix their tint into transparent so they
+  read over the rail's bands in dark mode.
+- Panel Tool Tabs open one continuous workbench page. Loaded Preview,
+  Physical entries and Run Result keep their subject and controls at the top
+  of the context rail beside data that fills the work area height. The subject
+  speaks the Document's identity grammar: a tinted emblem, the Tool's kind as
+  an eyebrow and the subject's name, the same whichever read opened the Tool;
+  Run Result is named by its Run. Metadata choices are one segmented group;
+  hiding metadata leaves a compact strip beside the data. Rail facts read as
+  the Document's fact lines: muted terms, values that wrap instead of eliding,
+  one row rhythm and faint bands. Run Result shows its whole SQL after its
+  facts and no longer draws an accent "Bounded result window" tag. Physical
+  entries scroll to their last row, and their listing carries no column fills,
+  as on the page. Narrow stacks size their context to its readings and scroll
+  as one page, however short the Dock. Refused and failed windows use the
+  page's typography. Properties shares the page's margins in the Panel, names
+  its subject with a heading, and keeps the Side Bar's surface when docked
+  there. Empty and ready pages keep their
+  subject header, and loading stays inside the page; keyboard focus remains
+  visible.
 - Inspection pages omit Preview, Physical entries and Properties pointer
   sections and repeated native-decoder footers. A physical Page offers its
   Physical entries Tool from the subject bar. Preview and Physical entries

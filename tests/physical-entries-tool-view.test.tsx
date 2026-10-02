@@ -54,7 +54,15 @@ describe("PhysicalEntriesToolView", () => {
     const contentStart = markup.indexOf('class="data-tool-frame__content"');
     const rail = markup.slice(railStart, contentStart);
     const content = markup.slice(contentStart);
-    expect(rail).toContain("Physical entries");
+    // The subject in the Document's grammar, in the Page level's tone: the
+    // Tool's kind over the page's own name.
+    expect(rail).toContain('class="tool-page__subject is-page"');
+    expect(rail).toContain('<span class="eyebrow">Physical entries</span>');
+    expect(rail).toContain('<h2 title="Page #1">Page #1</h2>');
+    // One toggle needs no group around it; the rail names itself apart from the region.
+    expect(rail).not.toContain('role="group"');
+    expect(rail).toContain('aria-label="Physical entries context"');
+    expect(markup).toContain('role="region" aria-label="Physical entries of this page"');
     // The page is the scope, named by its trail, each level under its own icon.
     const trail = rail.slice(rail.indexOf('class="preview-scope-trail"'));
     for (const crumb of detail.breadcrumbs) expect(trail).toContain(`title="${crumb.label}"`);

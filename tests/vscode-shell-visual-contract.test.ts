@@ -200,13 +200,13 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(workspaceExplorer).toContain(
       '"--explorer-indent": `${Math.min(5, Math.max(0, depth)) * 8}px`',
     );
-    // One owner per axis in a VirtualTable.
-    expect(styles).toMatch(
-      /\.virtual-table__horizontal \{[^}]*overflow-x: auto;[^}]*overflow-y: hidden/,
-    );
-    expect(styles).toMatch(
-      /\.virtual-table__viewport \{[^}]*overflow-x: hidden;[^}]*overflow-y: auto/,
-    );
+    // One scroll owner in a VirtualTable: the body scrolls both axes, so its
+    // vertical scrollbar stays on the visible edge however wide the columns
+    // run, and the header is sticky inside it, moving with the rows natively.
+    expect(styles).toMatch(/\.virtual-table__viewport \{[^}]*overflow: auto/);
+    expect(styles).toMatch(/\.virtual-table__header \{[^}]*position: sticky;[^}]*top: 0/);
+    expect(styles).not.toMatch(/\.virtual-table__horizontal \{/);
+    expect(styles).not.toMatch(/\.virtual-table__header-clip/);
     // The Tab strip scrolls, and its scrollbar is revealed rather than removed.
     expect(styles).toMatch(/\.pane-local-tabs \{[^}]*overflow-x: auto/);
     expect(styles.match(/\.pane-local-tabs \{[^}]+\}/)?.[0] ?? "")

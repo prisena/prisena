@@ -4,6 +4,7 @@ import { RunResultContextRail } from "../run/RunResultContextRail";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { projectActiveRunContext } from "./activeRunContext";
 import { DataToolFrame } from "./DataToolFrame";
+import { ToolPage } from "./ToolPage";
 
 /** Read-only projection of exactly the immutable result bound to a Run Tab. */
 export function RunResultToolView() {
@@ -14,9 +15,13 @@ export function RunResultToolView() {
 
   if (!context) {
     return (
-      <div className="data-tool-view is-empty" aria-label={t("runResult.ariaLabel")}>
-        <strong>{t("runResult.emptyTitle")}</strong>
-        <p>{t("runResult.emptyMessage")}</p>
+      <div className="data-tool-view" role="region" aria-label={t("runResult.ariaLabel")}>
+        <ToolPage icon="results" title={t("shell.runResultView")}>
+          <div className="tool-page__empty">
+            <strong>{t("runResult.emptyTitle")}</strong>
+            <p>{t("runResult.emptyMessage")}</p>
+          </div>
+        </ToolPage>
       </div>
     );
   }
@@ -27,24 +32,31 @@ export function RunResultToolView() {
   const onScrollTopChange = (next: number) => scrollMemory.write(scrollKey, next);
   // Every plugin's Run presents the same way: its rail and its Arrow rows.
   return (
-    <div className="data-tool-view" aria-label={t("runResult.ariaLabel")}>
-      <DataToolFrame
-        resizeLabel={t("dataTool.resizeContext")}
-        rail={<RunResultContextRail sourceName={context.sourceName} query={run} />}
-      >
-        <div className="data-tool-view__grid">
-          <ArrowGrid
-            key={`${context.tabId}:${run.runId}`}
-            ariaLabel={t("results.ariaLabel")}
-            table={run.table}
-            columns={run.columns}
-            cellCharacterLimit={run.coverage.cellCharacterLimit}
-            height="fill"
-            scrollTop={scrollTop}
-            onScrollTopChange={onScrollTopChange}
-          />
-        </div>
-      </DataToolFrame>
+    <div className="data-tool-view" role="region" aria-label={t("runResult.ariaLabel")}>
+      {/* The Run is the subject, named as the Run page names it; the source it
+        * read is stated here because the rail has no scope trail to state it. */}
+      <ToolPage icon="results" kind={t("shell.runResultView")} title={run.runId} source={context.sourceName}>
+        {(header) => (
+          <DataToolFrame
+            railHeader={header}
+            resizeLabel={t("dataTool.resizeContext")}
+            rail={<RunResultContextRail query={run} />}
+          >
+            <div className="data-tool-view__grid">
+              <ArrowGrid
+                key={`${context.tabId}:${run.runId}`}
+                ariaLabel={t("results.ariaLabel")}
+                table={run.table}
+                columns={run.columns}
+                cellCharacterLimit={run.coverage.cellCharacterLimit}
+                height="fill"
+                scrollTop={scrollTop}
+                onScrollTopChange={onScrollTopChange}
+              />
+            </div>
+          </DataToolFrame>
+        )}
+      </ToolPage>
     </div>
   );
 }

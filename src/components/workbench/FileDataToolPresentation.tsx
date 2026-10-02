@@ -8,12 +8,13 @@ import {
 import { useI18n } from "../../i18n";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { DataToolFrame } from "./DataToolFrame";
+import { ToolPage } from "./ToolPage";
 
 const DEFAULT_METADATA_WIDTH = 280;
 export type FileDataToolViewId = "preview" | "physicalEntries";
 
 function metadataControlId(
-  control: "columns" | "hide" | "restore",
+  control: "columns" | "toggle",
   view: FileDataToolViewId,
 ) {
   return `file-data-tool-metadata-${control}-${view}`;
@@ -36,6 +37,12 @@ export interface FileDataToolPresentationState {
   readonly metadataColumnsVisible: boolean;
   readonly metadataWidth: number;
 }
+
+const INITIAL_PRESENTATION: FileDataToolPresentationState = {
+  metadataVisible: true,
+  metadataColumnsVisible: true,
+  metadataWidth: DEFAULT_METADATA_WIDTH,
+};
 
 export type FileDataToolPresentationTransition =
   | { readonly type: "metadata.visibility.set"; readonly visible: boolean }
@@ -78,14 +85,13 @@ export function transitionFileDataToolPresentation(
  */
 export function FileDataToolPresentationProvider({
   children,
+  initial = INITIAL_PRESENTATION,
 }: {
   children: ReactNode;
+  /** The preferences a new application session starts from. */
+  initial?: FileDataToolPresentationState;
 }) {
-  const [state, dispatch] = useReducer(transitionFileDataToolPresentation, {
-    metadataVisible: true,
-    metadataColumnsVisible: true,
-    metadataWidth: DEFAULT_METADATA_WIDTH,
-  });
+  const [state, dispatch] = useReducer(transitionFileDataToolPresentation, initial);
   const value = useMemo<FileDataToolPresentation>(() => ({
     ...state,
     setMetadataVisible: (visible) => dispatch({
@@ -109,106 +115,94 @@ export function FileDataToolPresentationProvider({
   );
 }
 
-/** Controlled frame shared by the File-owned Preview and Physical entries. */
+/**
+ * Controlled frame shared by the File-owned Preview and Physical entries.
+ *
+ * The metadata choices are one segmented group (`.segmented-control`), the
+ * middle page's own vocabulary for what can be chosen and what is chosen.
+ * Each toggle keeps one name and states its choice with `aria-pressed`; only
+ * its tooltip names the action a click would take. It keeps its id across
+ * the move between the rail and the compact strip, so focus follows it.
+ */
 export function FileDataToolFrame({
   view,
+  kind,
+  title,
+  dismiss,
   rail,
   children,
 }: {
   view: FileDataToolViewId;
+  kind: string;
+  title: string;
+  dismiss?: ReactNode;
   rail: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useI18n();
   const presentation = useFileDataToolPresentation();
-  const hidePanelLabel = t("dataTool.hideMetadata");
+  const metadataLabel = t("dataTool.metadata");
+  const metadataTitle = t(presentation.metadataVisible ? "dataTool.hideMetadata" : "dataTool.showMetadata");
   const columnsLabel = t("dataTool.metadataColumns");
   const columnsTitle = t(presentation.metadataColumnsVisible
     ? "dataTool.hideMetadataColumns"
     : "dataTool.showMetadataColumns");
   return (
-    <DataToolFrame
-      rail={(
-        <div className="file-data-tool-metadata-rail">
-          <div className="file-data-tool-metadata-rail__toolbar">
-            <strong>
-              <WorkbenchIcon name="secondarySidebar" />
-              <span>{t("dataTool.metadata")}</span>
-            </strong>
-            <button
-              id={metadataControlId("hide", view)}
-              type="button"
-              className="file-data-tool-metadata-toggle is-rail"
-              aria-label={hidePanelLabel}
-              title={hidePanelLabel}
-              onClick={() => {
-                presentation.setMetadataVisible(false);
-                scheduleFileDataToolFocus(metadataControlId("restore", view));
-              }}
-            >
-              <WorkbenchIcon name="secondarySidebar" />
-            </button>
-            {view === "preview" && <button
-              id={metadataControlId("columns", view)}
-              type="button"
-              className="file-data-tool-metadata-columns-toggle"
-              aria-pressed={presentation.metadataColumnsVisible}
-              aria-label={columnsLabel}
-              title={columnsTitle}
-              onClick={() => presentation.setMetadataColumnsVisible(
-                !presentation.metadataColumnsVisible,
-              )}
-            >
-              <WorkbenchIcon name="columnChunk" />
-              <span>{columnsLabel}</span>
-              <span className="file-data-tool-metadata-columns-toggle__state" aria-hidden="true">
-                {presentation.metadataColumnsVisible && <WorkbenchIcon name="check" />}
-              </span>
-            </button>}
-          </div>
-          <div className="file-data-tool-metadata-rail__body">{rail}</div>
+    <ToolPage
+      icon={view === "preview" ? "preview" : "introspect"}
+      tone={view === "preview" ? "data" : "page"}
+      kind={kind}
+      title={title}
+      dismiss={dismiss}
+      actions={(
+        <div className="segmented-control" {...(view === "preview"
+          ? { role: "group", "aria-label": t("dataTool.metadataDisplay") }
+          : {})}>
+          <button
+            id={metadataControlId("toggle", view)}
+            type="button"
+            className="file-data-tool-metadata-toggle"
+            aria-label={metadataLabel}
+            aria-pressed={presentation.metadataVisible}
+            title={metadataTitle}
+            onClick={() => {
+              presentation.setMetadataVisible(!presentation.metadataVisible);
+              scheduleFileDataToolFocus(metadataControlId("toggle", view));
+            }}
+          >
+            <WorkbenchIcon name="secondarySidebar" />
+            <span>{metadataLabel}</span>
+          </button>
+          {view === "preview" && <button
+            id={metadataControlId("columns", view)}
+            type="button"
+            className="file-data-tool-metadata-columns-toggle"
+            aria-pressed={presentation.metadataColumnsVisible}
+            aria-label={columnsLabel}
+            title={columnsTitle}
+            onClick={() => presentation.setMetadataColumnsVisible(
+              !presentation.metadataColumnsVisible,
+            )}
+          >
+            <WorkbenchIcon name="columnChunk" />
+            <span>{columnsLabel}</span>
+          </button>}
         </div>
       )}
-      railVisible={presentation.metadataVisible}
-      requestedRailWidth={presentation.metadataWidth}
-      onRailWidthChange={presentation.resizeMetadata}
-      resizeLabel={t("dataTool.resizeContext")}
     >
-      {children}
-    </DataToolFrame>
-  );
-}
-
-/** Restore only while hidden, without reserving space when expanded. */
-export function FileDataToolMetadataToggle({
-  view,
-  placement = "header",
-  active = true,
-}: {
-  view: FileDataToolViewId;
-  placement?: "tab" | "header";
-  active?: boolean;
-}) {
-  const { t } = useI18n();
-  const presentation = useFileDataToolPresentation();
-  if (presentation.metadataVisible) return null;
-  const label = t("dataTool.showMetadata");
-  return (
-    <button
-      id={metadataControlId("restore", view)}
-      type="button"
-      className={`file-data-tool-metadata-toggle is-${placement === "tab" ? "tab" : "restore"}`}
-      tabIndex={active ? 0 : -1}
-      aria-label={label}
-      title={label}
-      onClick={() => {
-        presentation.setMetadataVisible(true);
-        scheduleFileDataToolFocus(metadataControlId("columns", view));
-      }}
-    >
-      <WorkbenchIcon name="secondarySidebar" />
-      {placement === "header" && <span>{label}</span>}
-    </button>
+      {(header) => (
+        <DataToolFrame
+          railHeader={header}
+          rail={rail}
+          railVisible={presentation.metadataVisible}
+          requestedRailWidth={presentation.metadataWidth}
+          onRailWidthChange={presentation.resizeMetadata}
+          resizeLabel={t("dataTool.resizeContext")}
+        >
+          {children}
+        </DataToolFrame>
+      )}
+    </ToolPage>
   );
 }
 

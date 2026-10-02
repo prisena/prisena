@@ -3,12 +3,14 @@ import type { QueryRun } from "../../types";
 import { ContextRail } from "../primitives/ContextRail";
 import { Tag } from "../primitives/Tag";
 
-export function RunResultContextRail({
-  sourceName, query,
-}: {
-  sourceName: string;
-  query: QueryRun;
-}) {
+/**
+ * What the Run Result's rows are: how much of the result was captured, and
+ * which bound held it back, then the statement that produced it. The Run is
+ * the Tool page's subject, so the rail does not name it again; a capture that
+ * falls short says so in its facts, and a complete one states no bound
+ * (ADR-0157).
+ */
+export function RunResultContextRail({ query }: { query: QueryRun }) {
   const { formats, t } = useI18n();
   const targetBinding = query.targetBinding;
   const remoteAccess = targetBinding?.sourceAccess?.kind === "remote"
@@ -18,14 +20,7 @@ export function RunResultContextRail({
   return (
     <ContextRail
       ariaLabel={t("runResult.context")}
-      icon="results"
-      title={t("evidence.runSnapshot")}
-      sourceName={sourceName}
       facts={[
-        {
-          label: t("run.summaryTitle"),
-          value: { kind: "code", value: query.runId },
-        },
         {
           label: t("run.rows"),
           value: {
@@ -76,7 +71,7 @@ export function RunResultContextRail({
         },
         ...(targetBinding
           ? [{
-              label: t("workspace.targetRevision"),
+              label: t("evidence.revision"),
               value: { kind: "code" as const, value: targetBinding.sourceRevision },
             }]
           : []),
@@ -132,16 +127,13 @@ export function RunResultContextRail({
           : []),
       ]}
       sql={{ label: t("runResult.queryText"), text: query.sql }}
-      badge={(
+      badge={remoteAccess?.httpWarning ? (
         <div className="data-tool-view__context-badges">
-          {remoteAccess?.httpWarning && (
-            <span data-run-http-warning="true">
-              <Tag tone="warning">{t("source.httpCleartext")}</Tag>
-            </span>
-          )}
-          <Tag tone="accent">{t("results.boundedPreview")}</Tag>
+          <span data-run-http-warning="true">
+            <Tag tone="warning">{t("source.httpCleartext")}</Tag>
+          </span>
         </div>
-      )}
+      ) : undefined}
     />
   );
 }

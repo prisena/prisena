@@ -141,7 +141,7 @@ export function PropertiesToolView() {
           <WorkbenchIcon name={subjectVisual.icon} />
         </span>
         <span className="eyebrow">{subjectKind}</span>
-        <strong className="properties-tool__name" title={subjectName}>{subjectName}</strong>
+        <h2 className="properties-tool__name" title={subjectName}>{subjectName}</h2>
         {properties.isFile ? (
           <>
             <span className="properties-tool__path" title={overview.sourcePath}>{overview.sourcePath}</span>

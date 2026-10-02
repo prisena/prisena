@@ -50,8 +50,6 @@ interface WorkbenchDockHostProps {
   editor: ReactNode;
   renderView(view: WorkbenchViewId): ReactNode;
   viewResetKey?(view: WorkbenchViewId): string;
-  renderPanelTabActions?(view: WorkbenchViewId, active: boolean): ReactNode;
-  renderStackedViewActions?(view: WorkbenchViewId): ReactNode;
   renderViewActions?(view: WorkbenchViewId): ReactNode;
   onTransition(transition: WorkbenchLayoutTransition): void;
 }
@@ -148,8 +146,6 @@ export function WorkbenchDockHost({
   editor,
   renderView,
   viewResetKey,
-  renderPanelTabActions,
-  renderStackedViewActions,
   renderViewActions,
   onTransition,
 }: WorkbenchDockHostProps) {
@@ -224,8 +220,6 @@ export function WorkbenchDockHost({
       dropIndex={dropPlacement?.region === "bottomPanel" ? dropPlacement.index : null}
       renderView={renderView}
       viewResetKey={viewResetKey}
-      renderPanelTabActions={renderPanelTabActions}
-      renderStackedViewActions={renderStackedViewActions}
       renderViewActions={renderViewActions}
       onTransition={dispatchTransition}
       onBeginPanelDrag={(event) => beginPanelPositionDrag(
@@ -303,8 +297,6 @@ export function WorkbenchDockHost({
           dropIndex={dropPlacement?.region === "primarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
           viewResetKey={viewResetKey}
-          renderPanelTabActions={renderPanelTabActions}
-          renderStackedViewActions={renderStackedViewActions}
           renderViewActions={renderViewActions}
           onTransition={dispatchTransition}
           onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
@@ -356,8 +348,6 @@ export function WorkbenchDockHost({
           dropIndex={dropPlacement?.region === "secondarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
           viewResetKey={viewResetKey}
-          renderPanelTabActions={renderPanelTabActions}
-          renderStackedViewActions={renderStackedViewActions}
           renderViewActions={renderViewActions}
           onTransition={dispatchTransition}
           onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
@@ -463,8 +453,6 @@ function DockRegion({
   dropIndex,
   renderView,
   viewResetKey,
-  renderPanelTabActions,
-  renderStackedViewActions,
   renderViewActions,
   onTransition,
   onBeginDrag,
@@ -475,8 +463,6 @@ function DockRegion({
   dropIndex: number | null;
   renderView(view: WorkbenchViewId): ReactNode;
   viewResetKey?(view: WorkbenchViewId): string;
-  renderPanelTabActions?(view: WorkbenchViewId, active: boolean): ReactNode;
-  renderStackedViewActions?(view: WorkbenchViewId): ReactNode;
   renderViewActions?(view: WorkbenchViewId): ReactNode;
   onTransition(transition: WorkbenchLayoutTransition): void;
   onBeginDrag(
@@ -525,6 +511,7 @@ function DockRegion({
         "workbench-dock-region",
         `is-${region}`,
         tabbed ? "is-tabbed" : "is-stacked",
+        visibleViews.length === 0 && "is-empty",
         dropIndex !== null && "is-drop-target",
       )}
       aria-label={t(REGION_META[region].label)}
@@ -594,16 +581,6 @@ function DockRegion({
                   <WorkbenchIcon name={VIEW_META[view].icon} />
                   <span>{t(VIEW_META[view].title)}</span>
                 </button>
-                {renderPanelTabActions && (
-                  <div
-                    className="workbench-dock-tab__actions"
-                    role="presentation"
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={() => onTransition({ type: "view.reveal", view })}
-                  >
-                    {renderPanelTabActions(view, activeView === view)}
-                  </div>
-                )}
               </div>
               </Fragment>
             ))}
@@ -703,14 +680,7 @@ function DockRegion({
                 orderLength={views.length}
                 collapsed={!tabbed && collapsed}
                 hidden={tabbed && activeView !== view}
-                actions={tabbed
-                  ? renderViewActions?.(view)
-                  : (
-                      <>
-                        {renderStackedViewActions?.(view)}
-                        {renderViewActions?.(view)}
-                      </>
-                    )}
+                actions={renderViewActions?.(view)}
                 onTransition={onTransition}
                 onBeginDrag={onBeginDrag}
               >

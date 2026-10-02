@@ -422,7 +422,8 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Structural path"');
     expect(markup).toContain(">Plans</span>");
     expect(markup).toContain(">Run</span>");
-    expect(markup).toContain("This Run snapshot");
+    // The Run Result Tool names the Run as its subject, under the Tool's kind.
+    expect(toolOf(markup, "runResult")).toContain('<span class="eyebrow">Run Result</span>');
     expect(markup).not.toContain("Latest successful Run");
     expect(markup).not.toContain(">File</button>");
     expect(markup).not.toContain(">Query</button>");
@@ -488,9 +489,10 @@ describe("Inspector Workbench shell", () => {
     const markup = renderOne(session("session-results", { root: "run", page: "results" }, { ...mockQueryRun, sql: fullSql }));
     const runResultTool = toolOf(markup, "runResult");
     expect(runResultTool).toContain('class="virtual-table is-fill"');
-    expect(runResultTool).toContain("This Run snapshot");
+    expect(runResultTool).toContain(`<h2 title="${mockQueryRun.runId}">${mockQueryRun.runId}</h2>`);
     expect(runResultTool).toContain("Run result context");
-    expect(runResultTool).toContain(mockQueryRun.runId);
+    // The rail does not name the Run again; it states the capture.
+    expect(labelled(runResultTool, "Run result context")).not.toContain(mockQueryRun.runId);
     // The complete SQL scrolls in its own keyboard-reachable region, highlighted.
     const sql = labelled(runResultTool, "SQL");
     expect(sql).toContain('role="region"');
@@ -606,7 +608,7 @@ describe("Inspector Workbench shell", () => {
     const file = toolOf(renderOne(session("session-without-run", { root: "query" })), "properties");
     const identity = elementWith(file, "class", "properties-tool__identity is-file");
     expect(identity).toContain('<span class="eyebrow">Parquet file</span>');
-    expect(identity).toContain(`<strong class="properties-tool__name" title="${mockOverview.sourceName}">${mockOverview.sourceName}</strong>`);
+    expect(identity).toContain(`<h2 class="properties-tool__name" title="${mockOverview.sourceName}">${mockOverview.sourceName}</h2>`);
     // The Query root states no properties of its own, so the file's stand in.
     expect(identity).toContain("This page states no properties of its own; these are the file&#x27;s.");
     expect(identity).toContain(`title="${mockOverview.sourcePath}"`);
@@ -885,7 +887,7 @@ describe("Inspector Workbench shell", () => {
 
     const runMarkup = renderOne(session("reduced-run", { root: "run", page: "summary" }, mockQueryRun), { formats });
     expect(runMarkup).not.toContain("data-callability=");
-    expect(runMarkup).toContain("This Run snapshot");
+    expect(toolOf(runMarkup, "runResult")).toContain(`<h2 title="${mockQueryRun.runId}">`);
   });
 
   test("drills from a Column Chunk into its physical Pages", () => {
@@ -917,7 +919,13 @@ describe("Inspector Workbench shell", () => {
     // The window is the Tool's: its scope, bounds, notes and provenance
     // columns are the plugin's own words, and positions are not rows.
     expect(labelled(previewTool, "Data preview")).toContain("Data preview");
-    expect(previewRail).toContain("Logical rows of this Page");
+    // The subject is the page whose window this is, whichever read opened it;
+    // the window's own title heads its scope trail in the rail.
+    const subject = elementWith(previewTool, "class", "tool-page__subject is-data");
+    expect(subject).toContain('<span class="eyebrow">Data preview</span>');
+    expect(subject).toContain("Page #1");
+    expect(subject).not.toContain("Logical rows of this Page");
+    expect(previewRail).toContain('<span class="preview-scope__title">Logical rows of this Page</span>');
     expect(previewRail).toContain("Page-to-row mapping from the Parquet Offset Index.");
     expect(previewRail).toContain(mockOverview.sourceRevision);
     expect(previewTool).toContain('aria-label="Sort current window by Page row"');
@@ -939,7 +947,7 @@ describe("Inspector Workbench shell", () => {
     expect(editor).not.toContain('aria-label="Page header"');
     const subject = elementWith(properties, "class", "properties-tool__identity is-page");
     expect(subject).toContain('<span class="eyebrow">Physical Page</span>');
-    expect(subject).toContain(">Page #1</strong>");
+    expect(subject).toContain(">Page #1</h2>");
     expect(textOf(labelled(subject, "Where it sits"))).toContain("Row Group #0");
     expect(subject).not.toContain(mockOverview.sourcePath);
     expect(properties.match(/<section [^>]*aria-label="([^"]+)"/g)?.map((section) => section.replace(/^.*aria-label="|"$/g, "")))
@@ -1003,8 +1011,8 @@ describe("a Run's evidence projection", () => {
   test("keeps target evidence in the Bottom Tool instead of duplicating it in Summary", () => {
     const markup = renderOne(session("session-run", { root: "run", page: "summary" }, mockQueryRun));
 
-    expect(editorOf(markup)).not.toContain("Target revision");
-    expect(markup).toContain("This Run snapshot");
+    expect(editorOf(markup)).not.toContain("Target Revision");
+    expect(toolOf(markup, "runResult")).toContain("Target Revision");
     expect(markup).toContain(mockQueryRun.runId);
     expect(markup).toContain(mockOverview.sourceRevision);
   });
@@ -1015,7 +1023,7 @@ describe("a Run's evidence projection", () => {
       targetBinding: null,
     }));
 
-    expect(toolOf(markup, "runResult")).not.toContain("Target revision");
+    expect(toolOf(markup, "runResult")).not.toContain("Target Revision");
   });
 
   test("keeps remote provenance and the cleartext warning on the immutable Run projection", () => {

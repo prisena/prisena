@@ -180,15 +180,6 @@
 
 .document-rows__notes.is-rail { display: grid; gap: var(--space-1); padding: 0; }
 
-/* Blocks a Tool presents instead of its page, stacked in the Tool's body. */
-.data-tool-view__blocks {
-  display: grid;
-  align-content: start;
-  gap: var(--space-3);
-  overflow: auto;
-  padding: var(--space-3);
-}
-.data-tool-view__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 /* The Quick Look renderer's wrapper takes the row its wide picture spans. */
 .quick-look-block { display: grid; grid-column: 1 / -1; }
@@ -366,16 +357,21 @@
 .preview-scope-trail__list { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 3px 2px; margin: 0; padding: 0; list-style: none; }
 .preview-scope-trail__part { min-width: 0; display: inline-flex; align-items: center; gap: 2px; }
 .preview-scope-trail__part > .workbench-icon { width: 11px; height: 11px; flex: 0 0 auto; color: var(--text-faint); font-size: 11px; }
-.preview-scope-trail__segment { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
+.preview-scope-trail__segment { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border-radius: var(--radius-control); }
 .preview-scope-trail__segment > .workbench-icon { width: 12px; height: 12px; flex: 0 0 auto; font-size: 12px; }
 .preview-scope-trail__segment > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.preview-scope-trail__segment.is-file { color: var(--text-secondary); background: var(--surface-code); }
-.preview-scope-trail__segment.is-data { color: var(--semantic-data); background: color-mix(in srgb, var(--semantic-data) 7%, var(--surface-panel)); }
-.preview-scope-trail__segment.is-data-file { color: var(--level-data-file); background: color-mix(in srgb, var(--level-data-file) 7%, var(--surface-panel)); }
-.preview-scope-trail__segment.is-schema { color: var(--type-text); background: color-mix(in srgb, var(--type-text) 7%, var(--surface-panel)); }
-.preview-scope-trail__segment.is-row-group { color: var(--level-row-group); background: color-mix(in srgb, var(--level-row-group) 7%, var(--surface-panel)); }
-.preview-scope-trail__segment.is-column-chunk { color: var(--level-column-chunk); background: color-mix(in srgb, var(--level-column-chunk) 7%, var(--surface-panel)); }
-.preview-scope-trail__segment.is-page { color: var(--level-page); background: color-mix(in srgb, var(--level-page) 7%, var(--surface-panel)); }
+/* Each level's tint is mixed into transparent, so a chip reads the same on
+ * the page and over a rail's band in either scheme; the source file is a
+ * faint neutral, never an opaque box darker than the band it sits on. */
+.preview-scope-trail__segment.is-file { color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.preview-scope-trail__segment.is-data { color: var(--semantic-data); background: color-mix(in srgb, var(--semantic-data) 9%, transparent); }
+.preview-scope-trail__segment.is-data-file { color: var(--level-data-file); background: color-mix(in srgb, var(--level-data-file) 9%, transparent); }
+.preview-scope-trail__segment.is-schema { color: var(--type-text); background: color-mix(in srgb, var(--type-text) 9%, transparent); }
+.preview-scope-trail__segment.is-row-group { color: var(--level-row-group); background: color-mix(in srgb, var(--level-row-group) 9%, transparent); }
+/* The Column Chunk tone is the lightest level: its words take a little of the
+ * text colour so they clear 4.5:1 over a rail's band. */
+.preview-scope-trail__segment.is-column-chunk { color: color-mix(in srgb, var(--level-column-chunk) 85%, var(--text-primary)); background: color-mix(in srgb, var(--level-column-chunk) 9%, transparent); }
+.preview-scope-trail__segment.is-page { color: var(--level-page); background: color-mix(in srgb, var(--level-page) 9%, transparent); }
 @container structural-scope (max-width: 220px) {
   .preview-scope-trail__list { display: grid; justify-items: start; gap: 4px; }
   .preview-scope-trail__part { width: 100%; display: grid; grid-template-columns: 11px minmax(0, 1fr); align-items: center; }
@@ -383,6 +379,7 @@
   .preview-scope-trail__part[data-scope-depth="1"] { padding-inline-start: 8px; }
   .preview-scope-trail__part[data-scope-depth="2"] { padding-inline-start: 16px; }
   .preview-scope-trail__part[data-scope-depth="3"] { padding-inline-start: 24px; }
+  .preview-scope-trail__part[data-scope-depth="4"] { padding-inline-start: 32px; }
   .preview-scope-trail__segment { justify-self: start; }
 }
 

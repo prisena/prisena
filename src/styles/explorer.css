@@ -165,6 +165,7 @@
 .shared-tab-outline > div { min-width: 0; min-height: 0; overflow: hidden; }
 .shared-tab-outline__tree { height: 100%; background: transparent; border: 0; }
 .shared-tab-outline.is-content-only { width: 100%; height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); border: 0; }
+.workbench-dock-region.is-tabbed .shared-tab-outline { background: var(--surface-workbench); }
 .shared-tab-outline.is-content-only.is-expanded { height: 100%; }
 .shared-tab-outline.is-content-only > div { height: 100%; }
 .shared-tab-outline.is-content-only > div.has-plan-inspector { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
@@ -215,7 +216,7 @@
 .properties-tool-view .properties-tool__emblem { width: 22px; height: 22px; flex: 0 0 auto; display: grid; place-items: center; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--properties-tone) 36%, transparent); border-radius: var(--radius-control); background: color-mix(in srgb, var(--properties-tone) 11%, transparent); color: var(--properties-tone); }
 .properties-tool-view .properties-tool__emblem > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
 .properties-tool-view .properties-tool__identity > .eyebrow { flex: 0 0 auto; }
-.properties-tool-view .properties-tool__name { min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--text-heading); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.properties-tool-view .properties-tool__name { min-width: 0; flex: 0 1 auto; margin: 0; overflow: hidden; line-height: inherit; color: var(--text-heading); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .properties-tool-view .properties-tool__path { min-width: 0; flex: 1 1 160px; overflow: hidden; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--font-size-2xs); text-overflow: ellipsis; white-space: nowrap; }
 /* The hash is a drill (ADR-0109), and the drill grammar is written for a
  * table cell: full width and a chevron pushed to the far edge. Here it is an
@@ -326,91 +327,4 @@
 .properties-tool-view.is-empty { place-content: center; justify-items: center; gap: 7px; padding: 20px; text-align: center; }
 .properties-tool-view.is-empty strong { color: var(--text-primary); font-size: 13px; }
 .properties-tool-view.is-empty p { max-width: 360px; margin: 0; color: var(--text-muted); line-height: 1.5; }
-.data-tool-view { width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; color: var(--text-secondary); background: var(--surface-tool); container-name: data-tool; container-type: inline-size; }
-.data-tool-view__frame { width: 100%; height: 100%; min-width: 0; min-height: 0; box-sizing: border-box; padding: 4px; overflow: hidden; background: transparent; }
-.data-tool-frame { display: grid; grid-template-columns: var(--data-tool-rail-width, 280px) 7px minmax(0, 1fr); }
-.data-tool-frame.is-rail-hidden { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-.data-tool-frame__rail,
-.data-tool-frame__content { min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--card-border); border-radius: var(--radius-inner); }
-.data-tool-frame__rail { background: color-mix(in srgb, var(--semantic-data) 3%, var(--surface-table-header)); }
-.data-tool-frame__content { background: var(--surface-workbench); }
-/* File Tools share the Document's open sections instead of nested boxes. */
-.data-tool-view:is(.is-preview, .is-physical-entries) .data-tool-view__frame { padding: 0; }
-.data-tool-view:is(.is-preview, .is-physical-entries) :is(.data-tool-frame__rail, .data-tool-frame__content) { border: 0; border-radius: 0; }
-.data-tool-view:is(.is-preview, .is-physical-entries) .data-tool-frame__rail { background: var(--surface-workbench); }
-.data-tool-view:is(.is-preview, .is-physical-entries) .data-tool-frame__separator { border-inline-start: 1px solid var(--border-subtle); }
-.data-tool-frame__separator { z-index: 2; min-width: 0; min-height: 0; display: grid; place-items: center; padding: 0; cursor: col-resize; touch-action: none; background: transparent; outline: 0; }
-.data-tool-frame__separator > span { width: 2px; height: 20px; background: var(--text-faint); border-radius: 2px; opacity: .55; }
-.data-tool-frame__separator:hover > span,
-.data-tool-frame__separator:focus-visible > span { height: 28px; background: var(--accent); opacity: 1; }
-.file-data-tool-metadata-rail { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: max-content minmax(0, 1fr); overflow: hidden; }
-.file-data-tool-metadata-rail__toolbar { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 3px 8px 7px; background: color-mix(in srgb, var(--semantic-data) 5%, var(--surface-table-header)); border-bottom: 1px solid var(--border-subtle); }
-.file-data-tool-metadata-rail__toolbar > .file-data-tool-metadata-toggle { grid-column: 2; grid-row: 1; }
-.file-data-tool-metadata-rail__toolbar > strong { min-width: 0; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; color: var(--text-secondary); font-size: 11px; font-weight: 650; }
-.file-data-tool-metadata-rail__toolbar > strong > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-data-tool-metadata-rail__toolbar .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; font-size: 13px; }
-.file-data-tool-metadata-rail__body { min-width: 0; min-height: 0; overflow: hidden; }
-.file-data-tool-metadata-rail__body > * { width: 100%; height: 100%; min-height: 0; }
-.file-data-tool-metadata-toggle { min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); font-size: 11px; }
-.file-data-tool-metadata-toggle:hover { color: var(--text-primary); background: var(--surface-hover-neutral); }
-.file-data-tool-metadata-toggle > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; font-size: 13px; }
-.file-data-tool-metadata-toggle.is-rail { height: 23px; padding: 0 6px; }
-.file-data-tool-metadata-toggle.is-rail > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-data-tool-metadata-columns-toggle { grid-column: 1 / -1; grid-row: 2; min-width: 0; height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; overflow: hidden; color: var(--text-primary); background: var(--surface-action); border: 1px solid var(--border-strong); border-radius: var(--radius-control); font-size: 11px; font-weight: 600; white-space: nowrap; }
-.file-data-tool-metadata-columns-toggle:hover { background: var(--surface-hover-neutral); }
-.file-data-tool-metadata-columns-toggle[aria-pressed="true"] { color: color-mix(in srgb, var(--semantic-metadata) 80%, var(--text-primary)); background: color-mix(in srgb, var(--semantic-metadata) 9%, var(--surface-workbench)); border-color: color-mix(in srgb, var(--semantic-metadata) 25%, var(--border-subtle)); }
-.file-data-tool-metadata-columns-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.file-data-tool-metadata-columns-toggle__state { width: 16px; height: 16px; flex: 0 0 16px; display: grid; place-items: center; margin-left: auto; border: 1px solid currentColor; border-radius: 3px; }
-.workbench-tool-view__actions > .file-data-tool-metadata-toggle.is-restore { width: auto; min-width: 22px; max-width: none; padding: 0 6px; }
-.file-data-tool-metadata-toggle.is-restore > span { white-space: nowrap; }
-.file-data-tool-metadata-toggle.is-tab { width: 22px; height: 22px; padding: 0; color: inherit; }
-@container tool-view-header (max-width: 320px) {
-  .workbench-tool-view__actions > .file-data-tool-metadata-toggle.is-restore > span { display: none; }
-  .workbench-tool-view__actions > .file-data-tool-metadata-toggle.is-restore { width: 24px; padding: 0; }
-}
-/* A Tool View can move into either Sidebar, or the Panel itself can dock to a
- * side. At those widths a fixed context rail would consume the whole surface,
- * so preserve both cards by stacking them. Bottom Panel layouts stay
- * side-by-side and retain the adjustable rail. */
-@container data-tool (max-width: 460px) {
-  .data-tool-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(104px, .38fr) minmax(0, 1fr); gap: 4px; }
-  .data-tool-frame__separator { display: none; }
-}
-.data-tool-view__context { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: max-content max-content max-content max-content; align-content: start; overflow: auto; padding: 10px; background: transparent; }
-.data-tool-view__context > header { min-width: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 9px; padding-bottom: 9px; border-bottom: 1px solid var(--border-subtle); }
-.data-tool-view__context-icon { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; color: var(--semantic-data-fg); background: var(--semantic-data-soft); border: 1px solid var(--semantic-data-border); border-radius: var(--radius-control); }
-.data-tool-view__context-icon > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
-.data-tool-view__context header > div { min-width: 0; display: grid; gap: 2px; }
-.data-tool-view__context header strong { overflow: hidden; color: var(--text-primary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.data-tool-view__context header div > span { overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.data-tool-view__context dl { min-width: 0; display: grid; margin: 5px 0 0; }
-.data-tool-view__context dl > div { min-width: 0; display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border-subtle); }
-.data-tool-view__context dt { color: var(--text-faint); font-size: 11px; }
-.data-tool-view__context dd { min-width: 0; margin: 0; overflow: hidden; color: var(--text-secondary); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.data-tool-view.is-preview .data-tool-view__context dd { overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
-.data-tool-view__context code { color: var(--text-code); font: 11px/1.45 var(--font-mono); }
-.data-tool-view__sql { min-width: 0; min-height: 0; display: grid; align-content: start; gap: 5px; padding: 8px 0; }
-.data-tool-view__sql > span { color: var(--text-faint); font-size: 11px; }
-.data-tool-view__sql-scroll { min-width: 0; min-height: 84px; max-width: 100%; max-height: 168px; margin: 0; padding: 7px 8px; overflow: auto; color: var(--text-code); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font: 11px/1.45 var(--font-mono); scrollbar-gutter: stable; white-space: pre; }
-.data-tool-view__context-dismiss { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
-.data-tool-view__context-dismiss:hover { color: var(--text-primary); background: var(--surface-hover); }
-.data-tool-view__context-dismiss > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
-.data-tool-view__context-navigation { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 7px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
-.data-tool-view__context-navigation > .pager { min-width: 0; justify-self: end; }
-.data-tool-view__context-actions { display: flex; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
-.data-tool-view__context-actions > .data-action-button { width: 100%; justify-content: center; }
-.data-tool-view__context > .tag { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.data-tool-view__context-badges { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; justify-self: start; }
-.data-tool-view__grid { width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
-.data-tool-view.is-empty { place-content: center; justify-items: center; grid-template-rows: none; gap: 7px; padding: 20px; text-align: center; }
-.data-tool-view.is-empty strong { color: var(--text-primary); font-size: 13px; }
-.data-tool-view.is-empty p { max-width: 420px; margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
-.data-tool-view.is-empty > .data-action-button { margin-top: 5px; }
-.preview-tool-surface { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
-.preview-tool-surface__state { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 18px; color: var(--text-muted); font-size: 11px; }
-.preview-tool-surface__state.is-error { flex-direction: column; color: var(--status-danger-fg); background: var(--status-danger-soft); }
-.preview-tool-surface__state:not(.is-error) { flex-direction: column; }
-.preview-tool-surface.is-waiting { grid-template-rows: auto minmax(0, 1fr); }
-.preview-tool-surface__wait { margin: 0; padding: 6px 10px; color: var(--text-secondary); font-size: 11px; }
-.preview-tool-surface__state .preview-tool-surface__wait { padding: 0; }
 .workspace-split { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; overflow: hidden; background: transparent; }

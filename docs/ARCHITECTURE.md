@@ -402,6 +402,70 @@ ordinals are unchanged. Context gives space to the filename as the strip
 narrows; very narrow Panes omit the inline suffix while the tooltip and overflow
 menu retain it. No source path is resolved or read to construct the label.
 
+### Panel Tool Tab presentation
+
+The Bottom Panel retains its 32px strip. Each 28px Tool Tab has rounded top
+corners; the selected Tab shares the Tool's workbench surface and meets its
+content without a bottom border or gap. One seam remains under the inactive
+area, and keyboard focus has its own inset ring. A Panel docked to either
+side uses the same presentation.
+
+`ToolPage` contains Preview, Physical entries and Run Result on that continuous
+neutral surface. Its subject uses the Document's identity grammar
+(`AccountSubjectBar`): a 30px emblem tinted in the Tool's tone (data for
+Preview and Run Result, the Page level for Physical entries), the Tool's kind
+as an eyebrow, and the subject's name as an `h2`. The name is the one the
+page's subject bar gives: the file's name on its landing page, else the page's
+title; for Run Result, the Run's id. It never depends on which read opened
+the Tool. A source line follows only where nothing else states the source:
+Run Result and the empty or ready states. A kind or source the name already
+says is omitted.
+
+Loaded data Tools place that subject and their controls at the top of the left
+context rail, with no global header row above the work area. The right Arrow
+table or physical accounts use the full work area height. These split pages
+have a 10px top inset and no bottom inset; the rail's text sits on the
+Document's 15px edge, and its fact bands reach 6px past it. The work area's
+text starts 12px from the seam, matching the rail's trailing room. Physical
+accounts scroll inside the work area, so the deepest account's whole window
+stays reachable. One resize separator divides context from content.
+
+The rail's facts are a two-column ledger: muted terms in a column sized to
+their words up to 36% of the rail, then values at reading size that wrap
+rather than elide, in rows at least 24px high with alternating faint bands.
+Run Result states its capture, bounds, duration and Revision, then its whole
+SQL statement, wrapped. The metadata choices are a segmented strip, grouped as
+"Metadata display" where Preview adds Metadata columns; each toggle keeps one
+accessible name and states its choice with `aria-pressed`. Below a 270px rail
+they keep one line as icons. Preview Close sits beside the name. When metadata
+is hidden, a 40px strip keeps the emblem, Close where present, the Metadata
+toggle and, in Preview, Metadata columns as icons; the context and separator
+disappear, and the strip remains beside the data at narrow widths. In
+Physical entries a value set from the start after a number set to the end
+takes a 24px gutter, so the two never read as one figure.
+
+Empty and ready `ToolPage` surfaces retain the full-width subject header, a
+12px bottom inset and a 10px gap below the header. A refused or failed window
+is stated in the work area in the same typography; only a failure takes the
+danger colour. In the Panel, Properties takes the same 10px top and 15px side
+margins and keeps its one-line Panel subject (a 22px emblem, its kind and an
+`h2` name) above its balanced list; docked in a Side Bar it keeps the Side
+Bar's surface and margins. Loading remains on the page's surface, with no
+raised popup or nested frame.
+
+A short page scrolls so its header, controls and evidence remain reachable.
+At Tool widths up to 460px, a visible context rail stacks above the content:
+the context takes the height its readings need, the work area at least 260px,
+and the stack is not stretched to the page, so the page itself scrolls rather
+than a box inside it, in the Panel and in a Side Bar alike. The separator is
+hidden; one section rule divides the two, and Physical entries uses its first
+account's own section rule. Without a seam the work area's text shares the
+rail's 15px edge, and bands and the table reach 6px past it on both sides. A hidden rail without a header leaves one content
+track; one with a header retains the compact strip. This is internal
+presentation, not a new Dock size bound. `ToolPage` owns no evidence, reads or
+lifecycle state, and the fixed Tool Dock Layout interface continues to own
+placement, visibility and dimensions.
+
 ## Evidence and source/output authority
 
 Open publishes only after required capture and validation complete. Retained

@@ -19,6 +19,8 @@ import {
 import {
   nextVirtualRowIndex,
   orderVirtualRows,
+  resolveColumnWidths,
+  type ColumnWidthInput,
   type VirtualHierarchicalSort,
   type VirtualRowKey,
   type VirtualSortDirection,
@@ -151,7 +153,10 @@ export function VirtualTable<T>({
   const tableId = useId().replaceAll(":", "");
   const tableRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
-  const horizontalRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  // Set while a pointer is pressed inside the table, so the focus that press
+  // brings does not scroll the active row back into view under the pointer.
+  const pointerFocusRef = useRef(false);
   const resizeRef = useRef<ResizeGesture | null>(null);
   const columnContractRef = useRef<VirtualColumnContract[]>([]);
   const fillsContainer = height === "fill";
@@ -162,18 +167,37 @@ export function VirtualTable<T>({
       height: typeof height === "number" ? height : TABLE_HEIGHT.virtual,
     },
   }).height;
-  const availableWidth = useObservedSize(horizontalRef).width;
+  // The body's own width, inside its vertical scrollbar, so columns that grow
+  // to fill it never push a sideways scroll of the scrollbar's width.
+  const availableWidth = useObservedSize(viewportRef).width;
+  // One scroller owns both axes, so both its scrollbars sit on the table's
+  // visible edges however wide the columns run; the header is sticky inside
+  // it and moves with the rows natively. Two measurements follow from that:
+  // the header's own height, which the rows sit below, and — for a sized body
+  // — its sideways scrollbar, added below the rows rather than taken out of
+  // them so a window drawn whole never grows a vertical scroll.
+  const [chrome, setChrome] = useState({ header: 0, sidewaysBar: 0 });
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const header = headerRef.current?.offsetHeight ?? 0;
+    const sidewaysBar = fillsContainer ? 0 : viewport.offsetHeight - viewport.clientHeight;
+    if (header !== chrome.header || sidewaysBar !== chrome.sidewaysBar) setChrome({ header, sidewaysBar });
+  });
+  // The rows' own height: a sized body's is its `height`; a filling body's is
+  // what its header leaves.
+  const rowsHeight = fillsContainer ? Math.max(rowHeight, viewportHeight - chrome.header) : viewportHeight;
   const scrollTop = internalScrollTop;
   // Frozen cells follow the sideways scroll through one custom property, so
   // scrolling re-renders nothing.
   useEffect(() => {
-    const horizontal = horizontalRef.current;
+    const viewport = viewportRef.current;
     const table = tableRef.current;
-    if (frozenColumns <= 0 || !horizontal || !table) return;
-    const follow = () => table.style.setProperty("--virtual-table-scroll-left", `${horizontal.scrollLeft}px`);
+    if (frozenColumns <= 0 || !viewport || !table) return;
+    const follow = () => table.style.setProperty("--virtual-table-scroll-left", `${viewport.scrollLeft}px`);
     follow();
-    horizontal.addEventListener("scroll", follow, { passive: true });
-    return () => horizontal.removeEventListener("scroll", follow);
+    viewport.addEventListener("scroll", follow, { passive: true });
+    return () => viewport.removeEventListener("scroll", follow);
   }, [frozenColumns]);
   const frozen = (position: number) => position < frozenColumns;
   useEffect(() => {
@@ -210,7 +234,7 @@ export function VirtualTable<T>({
   }, [restoredScrollTop]);
   const overscan = VIRTUAL_TABLE_OVERSCAN;
   const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
-  const visibleCount = Math.ceil(viewportHeight / rowHeight) + overscan * 2;
+  const visibleCount = Math.ceil(rowsHeight / rowHeight) + overscan * 2;
   const activeSortColumn = sort
     ? columns.find((column) => column.key === sort.key && column.sortValue)
     : undefined;
@@ -230,10 +254,11 @@ export function VirtualTable<T>({
     [orderedRows, start, end],
   );
   const widths = useMemo(
-    () => resolveColumnWidths(columns, manualWidths, availableWidth),
+    () => resolveColumnWidths(columnWidthInputs(columns, manualWidths), availableWidth),
     [availableWidth, columns, manualWidths],
   );
   const template = widths.items.map((column) => `${column.width}px`).join(" ");
+  const frozenWidth = widths.items.slice(0, frozenColumns).reduce((sum, column) => sum + column.width, 0);
   const activeIndexHintRef = useRef(0);
   const requestedActiveIndex = activeRowKey === null
     ? -1
@@ -279,7 +304,8 @@ export function VirtualTable<T>({
 
   const materializeRow = (index: number) => {
     const viewport = viewportRef.current;
-    const measuredHeight = viewport?.clientHeight || viewportHeight;
+    // What the rows can show: the body below its sticky header.
+    const measuredHeight = viewport ? viewport.clientHeight - chrome.header : rowsHeight;
     const rowTop = index * rowHeight;
     const rowBottom = rowTop + rowHeight;
     const nextScrollTop = rowTop < scrollTop
@@ -364,8 +390,15 @@ export function VirtualTable<T>({
       aria-rowcount={rows.length + 1}
       aria-activedescendant={onSelect ? activeRowId : undefined}
       tabIndex={onSelect ? 0 : undefined}
+      onPointerDownCapture={() => { pointerFocusRef.current = true; }}
+      onPointerUpCapture={() => { pointerFocusRef.current = false; }}
+      onPointerCancelCapture={() => { pointerFocusRef.current = false; }}
       onFocus={(event) => {
         if (!onSelect || event.target !== event.currentTarget || activeIndex < 0) return;
+        // A press focuses the table on its way to a click, which selects the
+        // row it lands on; scrolling the old active row into view first moved
+        // the rows out from under the pointer and the click was lost.
+        if (pointerFocusRef.current) return;
         materializeRow(activeIndex);
       }}
       onKeyDown={(event) => {
@@ -389,7 +422,7 @@ export function VirtualTable<T>({
           activeIndex,
           event.key,
           orderedRows.length,
-          Math.max(1, Math.floor(viewportHeight / rowHeight)),
+          Math.max(1, Math.floor(rowsHeight / rowHeight)),
         );
         if (nextIndex === null) return;
         event.preventDefault();
@@ -397,12 +430,28 @@ export function VirtualTable<T>({
         activateRow(nextIndex);
       }}
     >
-      <div className="virtual-table__horizontal" ref={horizontalRef}>
+      <div
+        className="virtual-table__viewport"
+        ref={viewportRef}
+        style={{
+          height: typeof height === "number" ? height + chrome.header + chrome.sidewaysBar : undefined,
+          // Native scrolling (a focused control or link) clears the sticky
+          // header; what clears the frozen columns is each unfrozen cell's
+          // own margin (table.css), since padding here would cover them too.
+          ...(chrome.header > 0 ? { scrollPaddingTop: chrome.header } : {}),
+          ...(frozenWidth > 0 ? { "--virtual-table-frozen-width": `${frozenWidth}px` } : {}),
+        }}
+        onScroll={(event) => {
+          const next = event.currentTarget.scrollTop;
+          setInternalScrollTop(next);
+          onScrollTopChange?.(next);
+        }}
+      >
         <div
           className="virtual-table__content"
           style={{ minWidth: widths.total, width: widths.total }}
         >
-          <div className="virtual-table__header" role="row" style={{ gridTemplateColumns: template }}>
+          <div className="virtual-table__header" role="row" aria-rowindex={1} ref={headerRef} style={{ gridTemplateColumns: template }}>
             {columns.map((column, position) => {
               const isActiveSort = sort?.key === column.key && Boolean(column.sortValue);
               const sortDirection = isActiveSort ? sort.direction : undefined;
@@ -480,78 +529,71 @@ export function VirtualTable<T>({
               );
             })}
           </div>
-          <div
-            className="virtual-table__viewport"
-            ref={viewportRef}
-            style={{ height: fillsContainer ? undefined : height }}
-            onScroll={(event) => {
-              const next = event.currentTarget.scrollTop;
-              setInternalScrollTop(next);
-              onScrollTopChange?.(next);
-            }}
-          >
-            {rows.length === 0 ? (
-              <div className="empty-table">{emptyLabel ?? t("table.noRows")}</div>
-            ) : (
-              <div className="virtual-table__spacer" style={{ height: rows.length * rowHeight }}>
-                {visible.map(({ row, sourceIndex }, relativeIndex) => {
-                  const index = start + relativeIndex;
-                  const key = rowKey(row, sourceIndex);
-                  const tree = treeRow?.(row);
-                  return (
-                    <div
-                      id={`${tableId}-row-${index}`}
-                      className={cx(
-                        "virtual-table__row",
-                        // The band follows the row's place in the table, not
-                        // its place among the rows drawn: the slice starts
-                        // wherever the scroll puts it, and a stripe keyed on
-                        // `:nth-child` swapped every band when it started odd.
-                        index % 2 === 1 && "is-alternate",
-                        selectedKey === key && "is-selected",
-                        resolvedActiveKey === key && "is-focused",
-                      )}
-                      role="row"
-                      aria-rowindex={index + 2}
-                      aria-level={tree?.level}
-                      aria-expanded={tree?.expanded}
-                      aria-selected={selectedKey !== undefined && selectedKey !== null
-                        ? selectedKey === key
-                        : undefined}
-                      key={key}
-                      onClick={(event) => {
-                        if (!onSelect || isInteractiveDescendant(event.currentTarget, event.target)) return;
-                        activateRow(index);
-                        onSelect(row);
-                        tableRef.current?.focus({ preventScroll: true });
-                      }}
-                      style={{
-                        gridTemplateColumns: template,
-                        height: rowHeight,
-                        transform: `translateY(${index * rowHeight}px)`,
-                      }}
-                    >
-                      {columns.map((column, position) => (
-                        <div
-                          className={cx(
-                            "virtual-table__cell",
-                            column.align === "end" && "is-number",
-                            column.tone && `is-tone-${column.tone}`,
-                            frozen(position) && "is-frozen",
-                          )}
-                          data-column-tone={column.tone}
-                          role={onSelect ? "gridcell" : "cell"}
-                          key={column.key}
-                        >
-                          {column.render(row, sourceIndex)}
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          {rows.length === 0 ? (
+            // Centred in the visible body, not across columns that may run
+            // past it.
+            <div className="empty-table" style={availableWidth > 0 ? { width: availableWidth } : undefined}>
+              {emptyLabel ?? t("table.noRows")}
+            </div>
+          ) : (
+            <div className="virtual-table__spacer" style={{ height: rows.length * rowHeight }}>
+              {visible.map(({ row, sourceIndex }, relativeIndex) => {
+                const index = start + relativeIndex;
+                const key = rowKey(row, sourceIndex);
+                const tree = treeRow?.(row);
+                return (
+                  <div
+                    id={`${tableId}-row-${index}`}
+                    className={cx(
+                      "virtual-table__row",
+                      // The band follows the row's place in the table, not
+                      // its place among the rows drawn: the slice starts
+                      // wherever the scroll puts it, and a stripe keyed on
+                      // `:nth-child` swapped every band when it started odd.
+                      index % 2 === 1 && "is-alternate",
+                      selectedKey === key && "is-selected",
+                      resolvedActiveKey === key && "is-focused",
+                    )}
+                    role="row"
+                    aria-rowindex={index + 2}
+                    aria-level={tree?.level}
+                    aria-expanded={tree?.expanded}
+                    aria-selected={selectedKey !== undefined && selectedKey !== null
+                      ? selectedKey === key
+                      : undefined}
+                    key={key}
+                    onClick={(event) => {
+                      if (!onSelect || isInteractiveDescendant(event.currentTarget, event.target)) return;
+                      activateRow(index);
+                      onSelect(row);
+                      tableRef.current?.focus({ preventScroll: true });
+                    }}
+                    style={{
+                      gridTemplateColumns: template,
+                      height: rowHeight,
+                      transform: `translateY(${index * rowHeight}px)`,
+                    }}
+                  >
+                    {columns.map((column, position) => (
+                      <div
+                        className={cx(
+                          "virtual-table__cell",
+                          column.align === "end" && "is-number",
+                          column.tone && `is-tone-${column.tone}`,
+                          frozen(position) && "is-frozen",
+                        )}
+                        data-column-tone={column.tone}
+                        role={onSelect ? "gridcell" : "cell"}
+                        key={column.key}
+                      >
+                        {column.render(row, sourceIndex)}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
       {/* The window's own controls, on the edge the reader's eye already ends
@@ -675,45 +717,21 @@ function columnBounds<T>(column: VirtualColumn<T>) {
   return { initial, min, max };
 }
 
-function resolveColumnWidths<T>(
-  columns: VirtualColumn<T>[],
+function columnWidthInputs<T>(
+  columns: readonly VirtualColumn<T>[],
   manualWidths: Record<string, number>,
-  availableWidth: number,
-) {
-  const items = columns.map((column) => {
+): ColumnWidthInput[] {
+  return columns.map((column) => {
     const bounds = columnBounds(column);
-    const manuallySized = manualWidths[column.key] !== undefined;
     return {
       key: column.key,
-      width: Math.max(manualWidths[column.key] ?? bounds.initial, bounds.min),
+      initial: bounds.initial,
+      min: bounds.min,
       max: bounds.max,
-      grow: manuallySized ? 0 : Math.max(0, column.grow ?? 0),
+      grow: column.grow ?? 0,
+      ...(manualWidths[column.key] !== undefined ? { manual: manualWidths[column.key] } : {}),
     };
   });
-  let remaining = Math.max(
-    0,
-    availableWidth - items.reduce((sum, item) => sum + item.width, 0),
-  );
-  let candidates = items.filter((item) => item.grow > 0 && item.width < item.max);
-  while (remaining > 0.5 && candidates.length > 0) {
-    const totalWeight = candidates.reduce((sum, item) => sum + item.grow, 0);
-    let consumed = 0;
-    for (const item of candidates) {
-      const share = remaining * (item.grow / totalWeight);
-      const addition = Math.min(share, item.max - item.width);
-      item.width += addition;
-      consumed += addition;
-    }
-    if (consumed < 0.5) break;
-    remaining -= consumed;
-    candidates = candidates.filter((item) => item.width < item.max - 0.5);
-  }
-  const byKey = Object.fromEntries(items.map((item) => [item.key, item.width]));
-  return {
-    items,
-    byKey,
-    total: items.reduce((sum, item) => sum + item.width, 0),
-  };
 }
 
 interface VirtualLinesProps {

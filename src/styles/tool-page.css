@@ -1,0 +1,201 @@
+/* A Tool is a page opened by its Tab. The neutral surface reaches from the
+ * selected Tab through the subject and the margins around its components.
+ * Colour belongs to evidence inside the page, never to a second page frame.
+ * This file owns the whole Tool page — its subject, its context rail, the
+ * seam and the work area — so no rule here exists to undo another file's. */
+.tool-page {
+  /* The page's one text edge, the Document's own (`.account-page`). */
+  --tool-page-inset: 15px;
+  /* How far a fact band reaches past the text it holds. The Document's bands
+   * run outside its text edge; a rail's do the same, on a smaller page. */
+  --tool-page-band-bleed: 6px;
+  /* The work area's text edge from the seam, matched by the rail's own
+   * trailing room, so both sides of the seam sit the same distance off it. */
+  --tool-page-seam-inset: 12px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto minmax(96px, 1fr);
+  gap: 10px;
+  padding: 10px var(--tool-page-inset) 12px;
+  overflow: auto;
+  background: var(--surface-workbench);
+  container: tool-page / inline-size;
+}
+/* A split page gives its leading inset to the rail, whose bands use it. */
+.tool-page.is-split-page {
+  grid-template-rows: minmax(96px, 1fr);
+  gap: 0;
+  padding-block-end: 0;
+  padding-inline-start: calc(var(--tool-page-inset) - var(--tool-page-band-bleed));
+}
+.tool-page__content { min-width: 0; min-height: 96px; display: grid; grid-template-rows: minmax(0, 1fr); }
+
+/* ---- subject ----------------------------------------------------------------
+ * The Document's identity grammar (`AccountSubjectBar`): an emblem in a box
+ * tinted with the Tool's tone, the Tool's kind as an eyebrow, the subject's
+ * name as the heading. A source line follows only where nothing else on the
+ * page states it. */
+.tool-page__header { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.tool-page__subject { --tool-page-tone: var(--semantic-data); min-width: 0; flex: 1 1 240px; display: flex; align-items: center; gap: var(--space-2); }
+.tool-page__subject.is-page { --tool-page-tone: var(--level-page); }
+.tool-page__emblem { width: 30px; height: 30px; flex: 0 0 auto; box-sizing: border-box; display: grid; place-items: center; color: var(--tool-page-tone); background: color-mix(in srgb, var(--tool-page-tone) 11%, transparent); border: 1px solid color-mix(in srgb, var(--tool-page-tone) 36%, transparent); border-radius: var(--radius-inner); }
+.tool-page__emblem > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
+.tool-page__copy { min-width: 0; flex: 1 1 auto; display: grid; gap: 1px; }
+.tool-page__copy > .eyebrow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-page__copy > h2 { min-width: 0; margin: 0; overflow: hidden; color: var(--text-heading); font-size: var(--font-size-lg); font-weight: 720; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.tool-page__source { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-2xs); text-overflow: ellipsis; white-space: nowrap; }
+.tool-page__dismiss { width: 26px; height: 26px; flex: 0 0 auto; align-self: flex-start; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border: 0; border-radius: var(--radius-control); }
+.tool-page__dismiss:hover { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.tool-page__dismiss:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tool-page__dismiss > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+/* The page's choices are the shared segmented strip (`.segmented-control`):
+ * what can be chosen and what is chosen both read at rest. Only an icon keeps
+ * the tone of what it names. */
+.tool-page__actions { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tool-page__actions > .segmented-control { max-width: 100%; flex-wrap: nowrap; }
+.tool-page__actions .segmented-control > button > .workbench-icon { width: 13px; height: 13px; flex: 0 0 auto; font-size: 13px; }
+/* These are independent toggles, not one exclusive choice, so a pressed one
+ * still answers the pointer. */
+.tool-page__actions .segmented-control > button[aria-pressed="true"]:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.file-data-tool-metadata-columns-toggle > .workbench-icon { color: var(--semantic-metadata); }
+
+/* ---- the frame: context rail, seam, work area --------------------------- */
+.data-tool-view { width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; color: var(--text-secondary); background: var(--surface-workbench); container: data-tool / inline-size; }
+.data-tool-frame { width: 100%; height: 100%; min-width: 0; min-height: 0; box-sizing: border-box; display: grid; grid-template-columns: var(--data-tool-rail-width, 280px) 7px minmax(0, 1fr); overflow: hidden; }
+.data-tool-frame.is-rail-hidden { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.data-tool-frame__rail,
+.data-tool-frame__content { min-width: 0; min-height: 0; overflow: hidden; }
+/* Subject and configuration live in the left column. The right-hand data
+ * component owns the whole work-area height, without a toolbar track above it. */
+.data-tool-frame.has-rail-header > .data-tool-frame__rail { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--space-2); container: data-tool-rail / inline-size; }
+.data-tool-frame.has-rail-header > .data-tool-frame__rail > .tool-page__header { display: grid; align-content: start; gap: var(--space-2); padding-inline: var(--tool-page-band-bleed) var(--tool-page-seam-inset); }
+.data-tool-frame__rail-body { min-width: 0; min-height: 0; overflow: hidden; }
+.data-tool-frame__rail-body > .data-tool-view__context { height: 100%; }
+/* One resize seam separates context from rows or physical evidence; the Dock
+ * owns the perimeter. */
+.data-tool-frame__separator { position: relative; z-index: 2; min-width: 0; min-height: 0; display: grid; place-items: center; padding: 0; cursor: col-resize; touch-action: none; background: var(--surface-workbench); outline: 0; }
+.data-tool-frame__separator::before { position: absolute; inset-block: 0; inset-inline-start: calc(50% - .5px); width: 1px; background: var(--border-subtle); content: ""; pointer-events: none; }
+.data-tool-frame__separator > span { position: relative; width: 2px; height: 20px; background: var(--text-faint); border-radius: 2px; opacity: .55; }
+.data-tool-frame__separator:hover > span,
+.data-tool-frame__separator:focus-visible > span { height: 28px; background: var(--accent); opacity: 1; }
+
+/* Hidden metadata leaves a compact strip: the emblem, then each control as its
+ * icon. Words stay with assistive technology through each control's name. */
+.data-tool-frame.is-rail-hidden.has-rail-header { grid-template-columns: 40px minmax(0, 1fr); }
+.data-tool-frame__controls { min-width: 0; min-height: 0; overflow: auto; padding-inline-start: var(--tool-page-band-bleed); }
+.data-tool-frame__controls > .tool-page__header { display: grid; justify-items: center; gap: var(--space-2); padding: 0; }
+.data-tool-frame__controls .tool-page__subject { display: grid; justify-items: center; gap: var(--space-2); }
+.data-tool-frame__controls .tool-page__copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.data-tool-frame__controls .tool-page__dismiss { align-self: auto; }
+.data-tool-frame__controls .segmented-control { flex-direction: column; flex-wrap: nowrap; }
+.data-tool-frame__controls .segmented-control > button { width: 22px; padding: 0; }
+.data-tool-frame__controls .segmented-control > button > span:not(.workbench-icon) { display: none; }
+/* A rail near its narrowest keeps its choices on one line as icons, as the
+ * compact strip does; each keeps its name. */
+@container data-tool-rail (max-width: 270px) {
+  .tool-page__actions .segmented-control > button { width: 26px; padding: 0; }
+  .tool-page__actions .segmented-control > button > span:not(.workbench-icon) { display: none; }
+}
+
+/* ---- the context rail --------------------------------------------------------
+ * The rail states its readings as the Document's fact lines do: a muted term
+ * that takes its words, a value at reading size that wraps rather than elides,
+ * one row rhythm, and faint alternating bands instead of rules. */
+.data-tool-view__context { width: 100%; height: 100%; min-width: 0; min-height: 0; box-sizing: border-box; display: grid; grid-auto-rows: max-content; align-content: start; overflow: auto; padding: 0 var(--tool-page-seam-inset) 0 var(--tool-page-band-bleed); background: transparent; }
+.data-tool-view__context dl { min-width: 0; display: grid; grid-template-columns: fit-content(36%) minmax(0, 1fr); column-gap: 10px; margin: 0 calc(-1 * var(--tool-page-band-bleed)); }
+.data-tool-view__context dl > div { grid-column: 1 / -1; min-width: 0; min-height: 24px; box-sizing: border-box; display: grid; grid-template-columns: subgrid; align-items: baseline; padding: 4px var(--tool-page-band-bleed); }
+.data-tool-view__context dl > div:nth-child(odd) { background: color-mix(in srgb, var(--text-primary) 3.5%, transparent); }
+.data-tool-view__context dt { min-width: 0; color: var(--text-muted); font-size: var(--font-size-2xs); line-height: 16px; }
+.data-tool-view__context dd { min-width: 0; margin: 0; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; line-height: 16px; overflow-wrap: anywhere; }
+.data-tool-view__context dd .document-link { white-space: normal; text-align: inherit; }
+.data-tool-view__context code { color: var(--text-code); font: var(--font-size-2xs)/16px var(--font-mono); }
+/* Mono's taller ascent would raise a code value's line by a pixel. */
+.data-tool-view__context dd code { vertical-align: top; }
+/* The statement wraps, so the rail shows all of it up to a reading height. */
+.data-tool-view__sql { min-width: 0; display: grid; align-content: start; gap: var(--space-1); padding-block-start: 10px; }
+.data-tool-view__sql > span { color: var(--text-muted); font-size: var(--font-size-2xs); }
+.data-tool-view__sql-scroll { min-width: 0; max-width: 100%; max-height: 240px; margin: 0; padding: 6px var(--space-2); overflow: auto; color: var(--text-code); background: var(--surface-code); border: 0; border-radius: var(--radius-control); font: var(--font-size-2xs)/1.5 var(--font-mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.data-tool-view__sql-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The window's origin and its Pager share one line while they fit. */
+.data-tool-view__context-navigation { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-2); padding-block-end: var(--space-2); }
+.data-tool-view__context-navigation > .pager { min-width: 0; margin-inline-start: auto; }
+.data-tool-view__context-badges { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; justify-self: start; padding-block-start: var(--space-2); }
+
+/* ---- the work area ---------------------------------------------------------- */
+.data-tool-view__grid { width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+/* The table's first column starts its words on the seam inset, as the
+ * physical accounts beside it do. */
+.data-tool-view__grid .virtual-table__cell:first-child > :is(.virtual-table__header-label, .virtual-table__sort-button),
+.data-tool-view__grid .virtual-table__row > .virtual-table__cell:first-child { padding-inline-start: var(--tool-page-seam-inset); }
+/* Blocks a Tool presents instead of its page. They scroll inside the work
+ * area as a page scrolls in its Pane, so the deepest account's whole window
+ * stays reachable (ADR-0079). */
+.data-tool-view__blocks { --page-inset: var(--tool-page-seam-inset); height: 100%; min-height: 0; box-sizing: border-box; overflow: auto; padding: 0; scrollbar-gutter: stable; }
+.data-tool-view__blocks .account-page__grid { gap: 0; }
+/* A value set from the start after a number set to the end gets a wider
+ * gutter, so the two never read as one figure ("0 1"). */
+.data-tool-view__blocks .virtual-table__row > .virtual-table__cell.is-number + .virtual-table__cell:not(.is-number),
+.data-tool-view__blocks .virtual-table__cell--header.is-number + .virtual-table__cell--header:not(.is-number) > :is(.virtual-table__header-label, .virtual-table__sort-button) { padding-inline-start: var(--space-6); }
+.data-tool-view__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* ---- empty, ready and reading states ---------------------------------------- */
+.tool-page__empty { min-width: 0; min-height: 96px; display: grid; place-content: safe center; justify-items: center; gap: 7px; overflow: auto; color: var(--text-muted); text-align: center; }
+.tool-page__empty > strong { color: var(--text-heading); font-size: var(--font-size-base); }
+.tool-page__empty > p { max-width: 420px; margin: 0; font-size: var(--font-size-sm); line-height: 1.5; }
+.tool-page__empty .data-tool-view__actions { justify-content: center; padding: 0; }
+/* A window that was refused or failed is stated in the work area with the
+ * page's own typography; only a failure takes the danger colour. */
+.preview-tool-surface { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+.preview-tool-surface.is-waiting { grid-template-rows: auto minmax(0, 1fr); }
+.preview-tool-surface__state { width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: var(--space-5); color: var(--text-muted); font-size: var(--font-size-sm); line-height: 1.5; text-align: center; }
+.preview-tool-surface__state > strong { color: var(--text-heading); font-size: var(--font-size-base); }
+.preview-tool-surface__state.is-error { color: var(--status-danger-fg); background: var(--status-danger-soft); }
+.preview-tool-surface__state.is-error > strong { color: inherit; }
+.preview-tool-surface__wait { margin: 0; padding: 6px var(--tool-page-seam-inset); color: var(--text-secondary); font-size: var(--font-size-sm); }
+.preview-tool-surface__state .preview-tool-surface__wait { padding: 0; }
+/* Reading is a state of the contained work area, on the same page surface. */
+.tool-page .workbench-loading-state { padding: var(--space-3); background: transparent; }
+.tool-page .workbench-loading-state__card { width: min(340px, 100%); padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+.tool-page .workbench-loading-state__heading { grid-template-columns: 24px minmax(0, 1fr); }
+.tool-page .workbench-loading-state__spinner { width: 24px; height: 24px; background: transparent; border: 0; }
+.tool-page .workbench-loading-state__skeleton { display: none; }
+
+/* ---- neighbours in the Panel ----------------------------------------------------
+ * Properties already has its subject bar and balanced list, and the Explorer
+ * and Outline their trees. In the Panel they borrow the page's margin and
+ * surface; docked in a Side Bar they keep the Side Bar's own. */
+.workbench-dock-region.is-tabbed .properties-tool-view { gap: var(--space-3); padding: 10px 15px 12px; background: var(--surface-workbench); }
+.workbench-dock-region.is-tabbed .properties-tool-view .properties-tool__identity { padding-bottom: var(--space-1); border: 0; }
+.workbench-tool-view.is-panel-view:is(.is-workspaceExplorer, .is-activeTabOutline) > .workbench-tool-view__body { padding: 10px 15px 12px; background: var(--surface-workbench); }
+
+/* ---- narrow Tools ------------------------------------------------------------
+ * A narrow Tool stacks its context above its work area. The context takes the
+ * height its readings need and the work area at least 260px, and the page —
+ * not a box inside it — scrolls when the Dock is shorter, the way a Document
+ * page scrolls in its Pane. One section rule divides the two. */
+@container data-tool (max-width: 460px) {
+  /* With no seam the work area shares the rail's text edge, and the page's
+   * trailing inset matches its leading one, so bands and the table reach 6px
+   * past the text on both sides. */
+  .tool-page.is-split-page { padding-inline-end: calc(var(--tool-page-inset) - var(--tool-page-band-bleed)); }
+  /* Not stretched to the page: the stack is as tall as its context plus the
+   * work area's floor, never shorter, and the page scrolls past that. */
+  .data-tool-frame:not(.is-rail-hidden) { --tool-page-seam-inset: var(--tool-page-band-bleed); align-self: start; height: auto; min-height: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(260px, 1fr); }
+  .data-tool-frame__separator { display: none; }
+  .data-tool-frame:not(.is-rail-hidden) > .data-tool-frame__rail,
+  .data-tool-frame:not(.is-rail-hidden) .data-tool-frame__rail-body { overflow: visible; }
+  .data-tool-frame:not(.is-rail-hidden) .data-tool-view__context { height: auto; overflow: visible; padding-block-end: 10px; }
+  /* The work area sizes to its track, never to its rows. */
+  .data-tool-frame:not(.is-rail-hidden) > .data-tool-frame__content { contain: size; border-block-start: 1px solid var(--border-section); }
+  /* Physical accounts open on their own section rule; it is the seam. */
+  .data-tool-frame:not(.is-rail-hidden) > .data-tool-frame__content:has(> .data-tool-view__blocks) { border-block-start: 0; }
+  .data-tool-view__blocks .account-fact { flex-wrap: wrap; row-gap: 2px; }
+  .data-tool-view__blocks .account-fact__value { flex-basis: 100%; }
+}
+@container tool-page (max-width: 420px) {
+  .tool-page__subject { flex-basis: 100%; }
+}

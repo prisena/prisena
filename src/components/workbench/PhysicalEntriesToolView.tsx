@@ -27,13 +27,10 @@ export function PhysicalEntriesToolView() {
   if (!context || !session) return null;
   const targetIcon = targetKindIcon(session.tab.targetKind);
   return (
-    <div className="data-tool-view is-physical-entries" aria-label={t("physical.ariaLabel")}>
-      <FileDataToolFrame view="physicalEntries" rail={(
+    <div className="data-tool-view is-physical-entries" role="region" aria-label={t("physical.ariaLabel")}>
+      <FileDataToolFrame view="physicalEntries" kind={t("shell.physicalEntriesView")} title={context.subjectName} rail={(
         <ContextRail
-          ariaLabel={t("physical.ariaLabel")}
-          icon="preview"
-          title={context.pageTitle}
-          sourceName={context.sourceName}
+          ariaLabel={t("physical.context")}
           facts={[
             {
               label: t("preview.scope"),

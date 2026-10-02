@@ -157,3 +157,82 @@ function compareSortValues(
   }
   return direction === "ascending" ? compared : -compared;
 }
+
+export interface ColumnWidthInput {
+  readonly key: string;
+  readonly initial: number;
+  readonly min: number;
+  readonly max: number;
+  readonly grow: number;
+  /** A width the reader set by hand; such a column neither grows nor gives way. */
+  readonly manual?: number;
+}
+
+export interface ResolvedColumnWidth {
+  key: string;
+  width: number;
+}
+
+/**
+ * How far past its body a table's columns may run before it scrolls sideways
+ * rather than giving the pixels back: about one scrollbar's width. A whole
+ * scrollbar for a pixel or two of travel was the one thing on the table that
+ * moved nothing.
+ */
+export const NEAR_FIT_TOLERANCE = 8;
+
+/**
+ * Column widths for a body of `availableWidth`. Growing columns share the
+ * spare width in whole pixels; a near fit takes its few pixels back from the
+ * columns sized automatically, never below their minimum and never from a
+ * column the reader sized. Anything wider scrolls.
+ */
+export function resolveColumnWidths(
+  columns: readonly ColumnWidthInput[],
+  availableWidth: number,
+): { items: ResolvedColumnWidth[]; byKey: Record<string, number>; total: number } {
+  const items = columns.map((column) => ({
+    key: column.key,
+    width: Math.max(column.manual ?? column.initial, column.min),
+    min: column.min,
+    max: column.max,
+    grow: column.manual !== undefined ? 0 : Math.max(0, column.grow),
+    manual: column.manual !== undefined,
+  }));
+  let remaining = Math.max(0, availableWidth - items.reduce((sum, item) => sum + item.width, 0));
+  let candidates = items.filter((item) => item.grow > 0 && item.width < item.max);
+  while (remaining > 0.5 && candidates.length > 0) {
+    const totalWeight = candidates.reduce((sum, item) => sum + item.grow, 0);
+    let consumed = 0;
+    for (const item of candidates) {
+      const addition = Math.min(remaining * (item.grow / totalWeight), item.max - item.width);
+      item.width += addition;
+      consumed += addition;
+    }
+    if (consumed < 0.5) break;
+    remaining -= consumed;
+    candidates = candidates.filter((item) => item.width < item.max - 0.5);
+  }
+  // Whole pixels: a fractional total rounds the body's scroll width up past
+  // its client width.
+  for (const item of items) if (item.grow > 0) item.width = Math.floor(item.width);
+  let excess = items.reduce((sum, item) => sum + item.width, 0) - availableWidth;
+  if (availableWidth > 0 && excess > 0 && excess <= NEAR_FIT_TOLERANCE) {
+    const automatic = items.filter((item) => !item.manual);
+    const givers = [...automatic.filter((item) => item.grow > 0), ...automatic.filter((item) => item.grow === 0).reverse()];
+    for (const item of givers) {
+      const give = Math.min(excess, item.width - item.min);
+      if (give > 0) {
+        item.width -= give;
+        excess -= give;
+      }
+      if (excess <= 0) break;
+    }
+  }
+  const resolved = items.map(({ key, width }) => ({ key, width }));
+  return {
+    items: resolved,
+    byKey: Object.fromEntries(resolved.map((item) => [item.key, item.width])),
+    total: resolved.reduce((sum, item) => sum + item.width, 0),
+  };
+}

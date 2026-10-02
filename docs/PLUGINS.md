@@ -542,8 +542,13 @@ Runs, Documents and Arrow tables, never a format's pages:
   a quieter second line with their words (`of 34 KiB`, `500 rows`), the words
   left out beside an absent value, which states its reason alone. Rows are a
   fixed two-line height, so the table stays virtualised; a group sorts by its
-  first part and is set against the end edge when that is a magnitude. A toned column keeps its tone in
-  its head's words; in a Tool, the column's cells are tinted too. A `bytes` block is one wide account whose coverage chip reads the sample
+  first part and is set against the end edge when that is a magnitude. A
+  column set against the end edge ends its head's words on the same edge, its
+  sort mark leading them; every other head's sort mark follows its words. A
+  toned column keeps its tone in its head's words; in a Tool, only an Arrow
+  window's metadata columns tint their cells too. Every table scrolls in one
+  body that owns both axes, so its vertical scrollbar stays on the visible
+  edge however wide the columns run; the head is sticky inside it. A `bytes` block is one wide account whose coverage chip reads the sample
   against its total: offsets, hexadecimal and ASCII in rows of sixteen, each
   byte of a named range in the range's tone, a legend and the note above, and
   one selected byte highlighted in both hexadecimal and ASCII (arrow keys
@@ -586,19 +591,48 @@ Runs, Documents and Arrow tables, never a format's pages:
   Preview Tool, as a `rows` link does, and draws no pointer section on the
   page; the Preview window
   is page-local and its annotations are metadata columns, never data, each
-  headed by its level's icon and tinted in its tone. The Preview Tool's rail
-  names the window's title over its scope trail (the source, then each scope
+  headed by its level's icon and tinted in its tone. Each data Tool names its
+  subject in the Document's identity grammar: an emblem in the Tool's tone,
+  the Tool's kind as an eyebrow ("Data preview", "Physical entries", "Run
+  Result") and the name the page's subject bar gives (the file's name on its
+  landing page, else the page's title; the Run's id for Run Result), whichever
+  read opened the Tool. The Preview Tool's rail heads its scope with the
+  window's own title, then states the scope trail (the source, then each scope
   crumb under its level's icon and tone) and, for a one-column window, the
   column and its type after its Data Type family mark, the pages an
   annotation's values name ("Row Groups in this window", each a way into its
   page), a byte-bounded window's Capture as a warning tag and its warnings
   behind their own disclosure; in the grid, an annotation value that names a
   page opens it. A scope the plugin marks `unavailable` is a tile stating its
-  reason under its code. The Physical entries Tool's rail names its page over
-  the page's trail. Its content uses the same spec-sheet accounts and depth
-  order as the Document. Preview and Physical entries have open sections
-  instead of nested frames; their tables share the Document's tinted headers
-  and alternating bands, with metadata columns retaining their level tint.
+  reason under its code. The Physical entries Tool's rail states the page's
+  trail. Its content uses the same spec-sheet accounts and depth order as the
+  Document, and scrolls inside the Tool so the whole window stays reachable.
+  Preview, Physical entries and Run Result share one contained `ToolPage`
+  inside the Dock's outer frame, continuing the selected Tab's workbench
+  surface around its context and evidence. A loaded Tool's subject and
+  controls head the context rail, leaving the right Arrow table or physical
+  accounts the full work area height. The metadata choices are one segmented
+  strip whose toggles keep their names and state their choice with
+  `aria-pressed`; hiding metadata leaves a compact strip with the emblem,
+  Preview Close where present, the Metadata toggle and, in Preview, Metadata
+  columns, beside the data without a context separator. The rail's facts read as the Document's fact lines do:
+  muted terms, values that wrap rather than elide, one row rhythm and
+  alternating faint bands; Run Result's SQL wraps in full after its facts, and
+  SQL code and scope chips retain tint without outlines; a chip's tint is
+  mixed into transparent, so it reads over a band in either scheme. A capture that falls
+  short says so in its facts; a complete one states no bound
+  ([ADR-0157](decisions/0157-state-coverage-only-where-it-falls-short.md)).
+  Empty and ready pages retain their full-width header; loading remains inside
+  the same page, with no raised popup. In the Panel, Properties follows the
+  same margins. Short pages scroll and narrow layouts stack a visible context
+  rail above the content within the page
+  ([presentation dimensions](ARCHITECTURE.md#panel-tool-tab-presentation));
+  Tool ownership and Dock bounds remain unchanged. An empty Dock has no inner
+  dashed frame, and its note fills the region rather than the Tab strip's
+  track; keyboard focus remains visible. The tables share the
+  Document's tinted headers and alternating bands; only an Arrow window's
+  metadata columns keep their level tint, and the physical listings carry no
+  column fills, as on the page.
   Arrow column headers keep the native type label after its family mark.
   `physical` blocks are drawn only by the Physical entries Tool, offered while
   the page has any, and leave no pointer section on the page. A page's
