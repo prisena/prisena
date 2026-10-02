@@ -150,6 +150,14 @@ that crate's `Cargo.toml`, `build.rs`, `src/` and `proto/` in sorted order,
 never times or absolute paths. Host and Worker both compile it as `BUILD_ID`,
 beside `WORKER_PROTOCOL_VERSION`.
 
+Operation diagnostics ([ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md))
+extend the protobuf failure message and generated WebView error types. A proto
+change must preserve the descriptor check in this build script: regenerate with
+the reference protoc 33.4, review its updated `EXPECTED_DESCRIPTOR_SHA256`, then
+run `bun run wire:write`. Contract-source changes update `BUILD_ID`; rebuild the
+Host and Worker together. The additive diagnostic fields retain protocol v2
+and introduce no separate plugin version negotiation.
+
 This is the identity of the contract sources, not of the whole application or
 the Worker executable. Adapter/model/runtime-only changes, dependency lockfile
 changes and feature flags such as `query-test-controls` do not by themselves

@@ -1,0 +1,107 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "OperationDiagnosticV1": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]+$",
+          "type": "string"
+        },
+        "stage": {
+          "$ref": "#/definitions/OperationFailureStage"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "message",
+        "stage",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "OperationFailureStage": {
+      "enum": [
+        "planning",
+        "execution",
+        "projection"
+      ],
+      "type": "string"
+    },
+    "OperationFailureV1": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[\\u0020-\\u007e]+$",
+          "type": "string"
+        },
+        "detailOmitted": {
+          "type": "boolean"
+        },
+        "diagnostic": {
+          "$ref": "#/definitions/OperationDiagnosticV1"
+        },
+        "subject": {
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[\\u0020-\\u007e]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "detailOmitted",
+        "subject"
+      ],
+      "type": "object"
+    },
+    "SelectedHostErrorCode": {
+      "enum": [
+        "invalidIdentity",
+        "invalidCatalog",
+        "duplicateWorker",
+        "duplicateOperation",
+        "unknownWorker",
+        "unknownOperation",
+        "ownerMismatch",
+        "invalidAuthority",
+        "requestConflict",
+        "referenceNotFound",
+        "invalidState",
+        "permissionDenied",
+        "payloadTooLarge",
+        "capacityExceeded",
+        "operationInFlight",
+        "operationCancelled",
+        "workerFailure",
+        "workerEpochFailed"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "code": {
+      "$ref": "#/definitions/SelectedHostErrorCode"
+    },
+    "operationFailure": {
+      "$ref": "#/definitions/OperationFailureV1"
+    },
+    "subject": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "subject"
+  ],
+  "title": "SelectedHostError",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

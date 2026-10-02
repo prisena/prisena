@@ -285,6 +285,10 @@ pub enum FormatJobEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
         subject: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        diagnostic: Option<prisena_format_plugin_host::contract::OperationDiagnosticV1>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        detail_omitted: bool,
     },
     #[serde(rename_all = "camelCase")]
     Canceled {
@@ -1931,6 +1935,8 @@ mod tests {
                 job_id: None,
                 code: "unseen".into(),
                 subject: Some("submission".into()),
+                diagnostic: None,
+                detail_omitted: false,
             },
             FormatJobEvent::Canceled {
                 job_id: Some("job-2".into()),

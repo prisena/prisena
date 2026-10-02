@@ -68,6 +68,8 @@ pub enum SelectedHostErrorCode {
 pub struct SelectedHostError {
     pub code: SelectedHostErrorCode,
     pub subject: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_failure: Option<prisena_format_plugin_contract::OperationFailureV1>,
 }
 
 impl SelectedHostError {
@@ -76,6 +78,20 @@ impl SelectedHostError {
         Self {
             code,
             subject: safe_subject(subject),
+            operation_failure: None,
+        }
+    }
+}
+
+impl From<prisena_format_plugin_host::RetainedProjectionError> for SelectedHostError {
+    fn from(error: prisena_format_plugin_host::RetainedProjectionError) -> Self {
+        match error {
+            prisena_format_plugin_host::RetainedProjectionError::Transport(error) => error.into(),
+            prisena_format_plugin_host::RetainedProjectionError::Operation(failure) => {
+                let mut error = Self::new(SelectedHostErrorCode::InvalidState, "worker-state");
+                error.operation_failure = Some(failure);
+                error
+            }
         }
     }
 }
@@ -140,8 +156,9 @@ impl PrivateFormatPayload {
     }
 }
 
-/// The Worker's fixed bound on one `PollJobs` page.
-pub const MAX_POLLED_JOBS: usize = 256;
+/// Internal Host batches reserve room for bounded failure diagnostics; the
+/// Worker protocol separately admits requests of up to 256 Jobs.
+pub const MAX_POLLED_JOBS: usize = prisena_format_plugin_contract::HOST_DIAGNOSTIC_POLL_BATCH;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -4698,6 +4715,7 @@ fn generation_worker_loss_snapshot(
         snapshot.failure = Some(JobFailure {
             code: Some("workerLost".into()),
             subject: Some("workerEpoch".into()),
+            ..Default::default()
         });
         snapshot.generation_output_disposition = if publication_fenced {
             WireGenerationOutputDisposition::NotPublished as i32

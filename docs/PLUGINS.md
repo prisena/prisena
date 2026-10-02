@@ -199,7 +199,8 @@ remain reusable.
   Query Run or a `rows` window), and the fetching client names which.
 - Progress is one latest snapshot (phase at most 64 ASCII bytes); failure code
   and subject are at most 96 ASCII bytes, and invalid text is replaced, not
-  truncated.
+  truncated. Optional [operation diagnostics](#operation-failures) have a
+  separate 2 KiB UTF-8 bound and explicit truncation/omission.
 - An Open publishes its Session only after complete capture and validation;
   a failed or canceled Open publishes nothing. The Worker admits published
   Sessions and retained bytes under each Open's frozen policy
@@ -218,8 +219,10 @@ retained rows). The shared executor (`query_engine.rs`) decodes the closed
 executes and fully drains one physical plan with cancellation, keeps terminal
 metrics from that exact plan, and encodes the Run frame within the Job's
 row, cell and byte bounds. Planning refusals fail `queryPlanningFailed`,
-engine failures `queryExecutionFailed` or the recorded source failure. Plugins
-never see SQL and define no Run type.
+engine failures `queryExecutionFailed` or the recorded source failure. Typed
+SQL-parser and schema planning errors may include the bounded public detail
+described below; other engine failures retain their fixed code. Plugins never
+see SQL and define no Run type.
 
 A build configuration with `testControls: true` that compiles Query also
 compiles the Worker feature `query-test-controls`: a statement beginning with
@@ -930,14 +933,14 @@ The Host then pushes, in order:
 | `submitted {jobId, submissionSequence}` | Once the Host knows the Job |
 | `progress {jobId, state, phase?, completed?, total?, generation counters}` | Whenever a nonterminal reading differs from the last one pushed |
 | `completed {jobId}` | The Job succeeded; its result is ready to fetch |
-| `failed {jobId?, code, subject?}` | The Worker's code and subject, or the Host's own when it can no longer follow the Job (lost epoch, closed Window, fenced source) |
+| `failed {jobId?, code, subject?, diagnostic?, detailOmitted?}` | The Worker's failure and optional bounded public detail, or the Host's own failure when it can no longer follow the Job |
 | `canceled {jobId?}` | The Job, or a submission fenced before its Job existed, was canceled |
 
 Exactly one terminal event ends the stream; a dispatch refused without a Job
 pushes nothing. The watch (`src-tauri/src/job_events.rs`) runs one task per
 Worker connection epoch: it reads a joining Job at once, then every 150 ms
-reads all watched Jobs with one batched `PollJobs` per Window (in pages of at
-most 256 ids), answers credential requests, and pushes changed readings. An
+reads watched Jobs with batched `PollJobs` per Window (at most eight ids per
+Host batch), answers credential requests, and pushes changed readings. An
 `uncertain` dispatch is resolved by submission lookup: `submitted` when the
 Worker knows the Job, otherwise `failed` (`unseen`, `retired`) or `canceled`
 (fenced); a submission the Worker never saw is fenced so a late copy cannot
@@ -946,6 +949,45 @@ run. It never resubmits. Cancellation is `cancel_format_job` for a named Job and
 own terminal event. `src/api/formatOperation.ts` is the one client
 (`runFormatJob`): it validates every event and its order, resolves on
 `completed` and rejects on `failed` or `canceled` with the Host's code.
+
+### Operation failures
+
+[ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md) adds public
+detail without changing the meaning of existing failure codes or source fences.
+`OperationFailureV1` carries `code`, `subject`, optional `diagnostic` and
+`detailOmitted`. A diagnostic has a closed `stage` (`planning`, `execution`,
+`projection`), `message` and `truncated`. Its message is at most 2 KiB of UTF-8;
+truncation ends at a character boundary. Controls other than tab, CR and LF
+refuse detail. Omitted detail and present detail cannot coexist.
+
+Current Query detail comes only from typed DataFusion SQL-parser or SchemaError
+leaves. The producer unwraps at most 16 Context/Diagnostic/Shared wrappers or
+singleton collections, excluding wrapper prose and backtraces. It forwards no
+arbitrary Plan, Execution, Internal, IO, object-store or External error string.
+Unclassified planning errors and execution errors retain the existing fixed
+code; the source guard's recorded failure still takes precedence. Engine text
+is not translated. There is no structured SQL span or editor-range contract.
+
+A retained projection preserves the adapter's failure in marked protobuf gRPC
+status details. The Host validates it before adding `operationFailure` to the
+existing `SelectedHostError`; the outer code/subject remain compatible.
+Unmarked status text is not domain evidence. Malformed marked failures fence
+the connection on either the initial RPC or stream; invalid Job diagnostics
+are rejected by polling/lookup admission and also fence. A valid domain refusal
+does not fence the Worker. Both the failed event and the command-error envelope
+use Rust-generated frontend validators plus UTF-8/coherence checks.
+
+The protocol still admits up to 256 requested Jobs per poll. Before sending,
+the Worker measures the entire protobuf reply against 64 KiB and removes later
+diagnostic detail first, setting `detailOmitted`, until it fits. It does not
+discard snapshots or their code/subject to make room. If the base reply remains
+oversized, it returns fixed `ResourceExhausted`; large successful envelopes
+are not fragmented. The Host's batches of eight leave room for maximum bounded
+failure snapshots but do not promise that every possible base response fits.
+The UI marks truncation and omission explicitly; performance logs carry no
+diagnostic message. See [verification](research/plugin-operation-diagnostics-acceptance-20261003.md).
+
+### Observation timeout recovery
 
 A named Job's control-call timeout is an observation failure, not a Worker
 terminal state. The watch retains its Channel and cancellation route through

@@ -830,6 +830,13 @@ fn reading_event(job_id: &str, snapshot: &SubmissionSnapshot) -> FormatJobEvent 
                     .and_then(|failure| failure.code.clone())
                     .unwrap_or_else(|| "unspecified".to_owned()),
                 subject: failure.and_then(|failure| failure.subject.clone()),
+                diagnostic: failure
+                    .and_then(|failure| {
+                        prisena_format_plugin_host::contract::OperationFailureV1::from_wire(failure)
+                            .ok()
+                    })
+                    .and_then(|failure| failure.diagnostic),
+                detail_omitted: failure.is_some_and(|failure| failure.detail_omitted),
             };
         }
         Ok(JobState::Queued) => FormatJobProgressState::Queued,
@@ -872,6 +879,12 @@ fn unsubmitted_event(snapshot: &SubmissionSnapshot) -> FormatJobEvent {
         job_id: None,
         code: code.unwrap_or_else(|| "unspecified".to_owned()),
         subject: failure.and_then(|failure| failure.subject.clone()),
+        diagnostic: failure
+            .and_then(|failure| {
+                prisena_format_plugin_host::contract::OperationFailureV1::from_wire(failure).ok()
+            })
+            .and_then(|failure| failure.diagnostic),
+        detail_omitted: failure.is_some_and(|failure| failure.detail_omitted),
     }
 }
 
@@ -884,6 +897,8 @@ fn host_failure(job_id: Option<String>, error: &SelectedHostError) -> FormatJobE
             .and_then(|code| code.as_str().map(str::to_owned))
             .unwrap_or_else(|| "unspecified".to_owned()),
         subject: (!error.subject.is_empty()).then(|| error.subject.clone()),
+        diagnostic: None,
+        detail_omitted: false,
     }
 }
 
@@ -1449,6 +1464,41 @@ mod tests {
         }
         // The result stays claimable after its events: the Job is delivered, not consumed.
         assert!(workbench.fetch_result(&job_id).unwrap().is_some());
+    }
+
+    #[test]
+    fn terminal_reading_preserves_public_diagnostic_and_explicit_omission() {
+        use prisena_format_plugin_host::contract::{
+            OperationDiagnosticV1, OperationFailureStage, OperationFailureV1,
+        };
+        let mut failure = OperationFailureV1 {
+            code: "queryPlanningFailed".into(),
+            subject: "sql".into(),
+            diagnostic: OperationDiagnosticV1::public_message(
+                OperationFailureStage::Planning,
+                "No field named missing_column.",
+            ),
+            detail_omitted: false,
+        }
+        .to_wire();
+        let snapshot = |failure| SubmissionSnapshot {
+            state: JobState::Failed as i32,
+            failure: Some(failure),
+            ..Default::default()
+        };
+        let event =
+            serde_json::to_value(reading_event("job-1", &snapshot(failure.clone()))).unwrap();
+        assert_eq!(event["code"], "queryPlanningFailed");
+        assert_eq!(
+            event["diagnostic"]["message"],
+            "No field named missing_column."
+        );
+        assert_eq!(event["diagnostic"]["stage"], "planning");
+        failure.diagnostic = None;
+        failure.detail_omitted = true;
+        let event = serde_json::to_value(reading_event("job-1", &snapshot(failure))).unwrap();
+        assert_eq!(event["detailOmitted"], true);
+        assert!(event.get("diagnostic").is_none());
     }
 
     #[test]

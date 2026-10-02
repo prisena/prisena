@@ -1,5 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { en } from "../i18n/en";
 import type {
+  OperationDiagnosticV1,
   FormatAckDisposition,
   FormatDispatchRequest,
   FormatDispatchResponse,
@@ -21,6 +23,7 @@ import type {
   SelectedGenerationDestination,
 } from "../generated/wire/types";
 import {
+  validateSelectedHostError,
   validateFormatDispatchResponse,
   validateFormatJobEvent,
   validateFormatJobReceipt,
@@ -164,20 +167,37 @@ export class FormatJobFailure extends Error {
   readonly state: FormatJobState;
   readonly code: string | null;
   readonly subject: string | null;
-  constructor(jobId: string, state: FormatJobState, code: string | null, subject: string | null = null) {
+  readonly diagnostic: OperationDiagnosticV1 | undefined;
+  readonly detailOmitted: boolean;
+  constructor(jobId: string, state: FormatJobState, code: string | null, subject: string | null = null,
+    diagnostic?: OperationDiagnosticV1, detailOmitted = false) {
     super(
       state === "canceled"
         ? "The Worker Job was canceled"
         : code === null
           ? "The Worker Job failed"
-          : `The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`,
+          : failureMessage(`The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`, diagnostic, detailOmitted),
     );
     this.name = "FormatJobFailure";
     this.jobId = jobId;
     this.state = state;
     this.code = code;
     this.subject = subject;
+    this.diagnostic = diagnostic;
+    this.detailOmitted = detailOmitted;
   }
+}
+
+const MAX_OPERATION_DIAGNOSTIC_BYTES = 2 * 1024;
+function checkDiagnostic(diagnostic: OperationDiagnosticV1 | undefined, omitted: boolean | undefined): void {
+  if (diagnostic && (omitted || utf8ByteLength(diagnostic.message) > MAX_OPERATION_DIAGNOSTIC_BYTES)) {
+    throw new WireValidationError("Operation failure", "diagnostic disagrees with its byte bound or omission");
+  }
+}
+function failureMessage(summary: string, diagnostic?: OperationDiagnosticV1, omitted = false): string {
+  return diagnostic
+    ? `${summary}\n${diagnostic.message}${diagnostic.truncated ? `\n${en["operationFailure.diagnosticTruncated"]}` : ""}`
+    : omitted ? `${summary}\n${en["operationFailure.detailOmitted"]}` : summary;
 }
 
 /**
@@ -192,16 +212,19 @@ export function formatHostErrorMessage(error: unknown): string {
       ? error.message
       : null;
   if (text === null) return "The native command failed";
-  if (text.startsWith("{")) {
+  if (text.trimStart().startsWith("{")) {
     try {
-      const parsed = JSON.parse(text) as Record<string, unknown>;
-      if (typeof parsed.code === "string") {
-        return typeof parsed.subject === "string"
-          ? `${parsed.code} (${parsed.subject})`
-          : parsed.code;
-      }
+      const parsed = validateWire(JSON.parse(text), validateSelectedHostError, "Host error", {
+        check: (value) => { if (value.operationFailure) checkDiagnostic(value.operationFailure.diagnostic, value.operationFailure.detailOmitted); },
+      });
+      const failure = parsed.operationFailure;
+      return failure
+        ? failureMessage(`${failure.code} (${failure.subject})`, failure.diagnostic, failure.detailOmitted)
+        : `${parsed.code} (${parsed.subject})`;
     } catch {
-      // Not a host envelope; fall through with the raw text.
+      // An invalid structured failure is not evidence; do not echo arbitrary
+      // rejected JSON or bypass the generated diagnostic bounds here.
+      return en["operationFailure.invalidNativeError"];
     }
   }
   return text;
@@ -734,7 +757,7 @@ async function followFormatJob(
         requireJob(event.jobId);
         const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "failed", failureCode: event.code });
         record(reading);
-        finish(reading, new FormatJobFailure(follow.jobId ?? "", "failed", event.code, event.subject ?? null));
+        finish(reading, new FormatJobFailure(follow.jobId ?? "", "failed", event.code, event.subject ?? null, event.diagnostic, event.detailOmitted));
         return;
       }
       case "canceled": {
@@ -873,7 +896,9 @@ function dispatchResponse(raw: unknown): FormatDispatchResponse {
 }
 
 function jobEvent(raw: unknown): FormatJobEvent {
-  return validateWire(raw, validateFormatJobEvent, "Job event");
+  return validateWire(raw, validateFormatJobEvent, "Job event", {
+    check: (event) => { if (event.kind === "failed") checkDiagnostic(event.diagnostic, event.detailOmitted); },
+  });
 }
 
 function receipt(raw: unknown): FormatJobReceipt {

@@ -265,6 +265,7 @@ pub struct AdapterResult {
 pub struct AdapterFailure {
     pub code: String,
     pub subject: String,
+    pub diagnostic: Option<prisena_format_plugin_contract::OperationDiagnosticV1>,
 }
 
 impl AdapterFailure {
@@ -272,6 +273,24 @@ impl AdapterFailure {
         Self {
             code: safe_value(code, MAX_FAILURE_VALUE_BYTES),
             subject: safe_value(subject, MAX_FAILURE_VALUE_BYTES),
+            diagnostic: None,
+        }
+    }
+
+    pub fn with_diagnostic(
+        mut self,
+        diagnostic: Option<prisena_format_plugin_contract::OperationDiagnosticV1>,
+    ) -> Self {
+        self.diagnostic = diagnostic.filter(|value| value.is_valid());
+        self
+    }
+
+    fn into_operation_failure(self) -> prisena_format_plugin_contract::OperationFailureV1 {
+        prisena_format_plugin_contract::OperationFailureV1 {
+            code: self.code,
+            subject: self.subject,
+            diagnostic: self.diagnostic,
+            detail_omitted: false,
         }
     }
 
@@ -1392,7 +1411,7 @@ impl JobRuntime {
             .filter_map(|job_id| state.jobs.get(job_id))
             .map(|job| job.snapshot(&self.context))
             .collect();
-        Ok(PollJobsReply { jobs })
+        prisena_format_plugin_contract::bound_poll_diagnostics(PollJobsReply { jobs })
     }
 
     pub(crate) fn retire(&self, request: RetireSubmissionsRequest) -> Result<ControlAck, Status> {
@@ -2933,10 +2952,7 @@ impl JobRuntime {
         }
         flush_pending_progress(job, Instant::now());
         job.state = JobState::Failed;
-        job.failure = Some(JobFailure {
-            code: Some(failure.code),
-            subject: Some(failure.subject),
-        });
+        job.failure = Some(failure.into_operation_failure().to_wire());
         job.terminal_at = Some(Instant::now());
         state.result_reserved_bytes = state
             .result_reserved_bytes
@@ -3923,6 +3939,7 @@ fn unseen_snapshot(submission: SubmissionReference, reason: &str) -> SubmissionS
         failure: Some(JobFailure {
             code: Some(reason.into()),
             subject: Some("submission".into()),
+            ..Default::default()
         }),
         result: None,
         credential_request: None,
@@ -3957,7 +3974,7 @@ fn resource_usage(
 }
 
 fn adapter_status(failure: AdapterFailure) -> Status {
-    Status::failed_precondition(format!("{}:{}", failure.code, failure.subject))
+    failure.into_operation_failure().into_status()
 }
 
 fn required_id<'a>(value: &'a Option<String>, subject: &str) -> Result<&'a str, Status> {

@@ -1714,3 +1714,56 @@ mod csv_documents {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }
+
+#[cfg(feature = "plugin-parquet")]
+#[test]
+fn planning_diagnostic_survives_the_real_host_protocol() {
+    let hosted = HostedPlugin::start("parquet");
+    let session = hosted.open_demo();
+    let refused = hosted.submit_query(&session, "SELECT missing_column FROM data");
+    let snapshot = hosted.wait_terminal(&refused);
+    assert_eq!(state(&snapshot), JobState::Failed);
+    let failure = snapshot.failure.unwrap();
+    assert_eq!(failure.code.as_deref(), Some("queryPlanningFailed"));
+    assert_eq!(failure.subject.as_deref(), Some("sql"));
+    let diagnostic = failure
+        .diagnostic
+        .expect("a schema refusal must carry its public diagnostic");
+    assert!(diagnostic.message.contains("missing_column"));
+    assert_eq!(diagnostic.stage, 1);
+    assert!(!failure.detail_omitted);
+    let refused = hosted.submit_query(&session, "SELECT (");
+    let failure = hosted.wait_terminal(&refused).failure.unwrap();
+    assert_eq!(failure.code.as_deref(), Some("queryPlanningFailed"));
+    assert!(failure.diagnostic.unwrap().message.contains("Expected"));
+}
+
+#[cfg(feature = "plugin-parquet")]
+#[test]
+fn projection_domain_failure_survives_the_real_host_protocol() {
+    let hosted = HostedPlugin::start("parquet");
+    let session = hosted.open_demo();
+    let error = hosted
+        .workbench
+        .project_retained(
+            "parquet.schema.v1",
+            &session,
+            PrivateFormatPayload::new(br#"{"fieldPath":"not.a.real.field"}"#.to_vec()).unwrap(),
+        )
+        .unwrap_err();
+    assert_eq!(
+        error.code,
+        prisena_core::SelectedHostErrorCode::InvalidState
+    );
+    assert_eq!(error.subject, "worker-state");
+    let domain = error
+        .operation_failure
+        .expect("the adapter refusal must survive the projection transport");
+    assert_eq!(domain.code, "invalidProjection");
+    assert_eq!(domain.subject, "schema-field");
+    assert!(domain.diagnostic.is_none());
+    assert!(!domain.detail_omitted);
+    // A domain refusal does not fence the Session's Worker.
+    let page = hosted.project("parquet.schema.v1", &session, b"{}");
+    assert_eq!(page["schemaVersion"], "prisena-document-page-v1");
+}
