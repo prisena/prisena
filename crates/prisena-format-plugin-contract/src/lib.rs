@@ -6,12 +6,14 @@
 //! these declarations as an admitted snapshot. [`BUILD_ID`] is computed from
 //! this crate's own sources by its build script (ADR-0155).
 
+mod failure;
 mod generation;
 pub mod grpc;
 mod job_policy;
 mod operation;
 mod query;
 
+pub use failure::*;
 pub use generation::*;
 pub use grpc::wire as grpc_wire;
 pub use job_policy::*;

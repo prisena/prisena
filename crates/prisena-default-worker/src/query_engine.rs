@@ -106,7 +106,7 @@ impl DataFusionSettings {
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum QueryFailure {
     /// Parsing, analysis, planning or the read-only admission guard refused it.
-    Planning(String),
+    Planning(Option<prisena_format_plugin_contract::OperationDiagnosticV1>),
     Execution(String),
 }
 
@@ -223,7 +223,9 @@ async fn execute_table_query(
             table.guard.validate_after_execution().await?;
             Ok(output)
         }
-        Err(QueryFailure::Planning(_)) => Err(AdapterFailure::new("queryPlanningFailed", "sql")),
+        Err(QueryFailure::Planning(diagnostic)) => {
+            Err(AdapterFailure::new("queryPlanningFailed", "sql").with_diagnostic(diagnostic))
+        }
         Err(QueryFailure::Execution(_)) => Err(table
             .guard
             .explain_failure("queryExecutionFailed", "datafusion")),
@@ -252,9 +254,7 @@ pub(crate) async fn execute_query_async(
     let dataframe = context
         .sql_with_options(sql, options)
         .await
-        .map_err(|error| {
-            QueryFailure::Planning(format!("Read-only Query planning failed: {error}"))
-        })?;
+        .map_err(|error| QueryFailure::Planning(public_planning_diagnostic(&error)))?;
     let observed_engine_options = observe_engine_options(&context);
     let cooperation = if settings.enforce_batch_size_in_joins {
         ExecutionCooperation::CrossJoins
@@ -274,6 +274,39 @@ pub(crate) async fn execute_query_async(
         execution,
         observed_engine_options,
     })
+}
+
+/// Only parser/schema leaves describe SQL and schema already visible to the
+/// caller. Never forward arbitrary Plan strings, Context text, backtraces,
+/// IO, object-store or External errors. In particular a diagnostic wrapper's
+/// prose is not an authorization to expose its underlying failure.
+fn public_planning_diagnostic(
+    error: &datafusion::common::DataFusionError,
+) -> Option<prisena_format_plugin_contract::OperationDiagnosticV1> {
+    use datafusion::common::DataFusionError;
+    use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
+    let mut error = error;
+    for _ in 0..16 {
+        let message = match error {
+            DataFusionError::SQL(source, _) => source.to_string(),
+            DataFusionError::SchemaError(source, _) => source.to_string(),
+            DataFusionError::Context(_, source) | DataFusionError::Diagnostic(_, source) => {
+                error = source;
+                continue;
+            }
+            DataFusionError::Shared(source) => {
+                error = source;
+                continue;
+            }
+            DataFusionError::Collection(sources) if sources.len() == 1 => {
+                error = &sources[0];
+                continue;
+            }
+            _ => return None,
+        };
+        return OperationDiagnosticV1::public_message(OperationFailureStage::Planning, &message);
+    }
+    None
 }
 
 /// The facts one Query frame restates besides the execution itself.
@@ -613,6 +646,38 @@ mod tests {
     }
 
     #[test]
+    fn planning_diagnostics_never_expose_external_io_context_or_backtraces() {
+        use datafusion::common::{Column, DataFusionError, SchemaError};
+        let secret = "https://user:password@private.example/key";
+        for error in [
+            DataFusionError::External(Box::new(std::io::Error::other(secret))),
+            DataFusionError::IoError(std::io::Error::other(secret)),
+            DataFusionError::Plan(secret.into()),
+            DataFusionError::Execution(secret.into()),
+            DataFusionError::Internal(secret.into()),
+        ] {
+            assert!(
+                public_planning_diagnostic(&DataFusionError::Context(
+                    secret.into(),
+                    Box::new(error)
+                ))
+                .is_none()
+            );
+        }
+        let safe = DataFusionError::SchemaError(
+            Box::new(SchemaError::FieldNotFound {
+                field: Box::new(Column::from_name("missing")),
+                valid_fields: vec![],
+            }),
+            Box::new(Some(secret.into())),
+        );
+        let wrapped = DataFusionError::Context(secret.into(), Box::new(safe));
+        let detail = public_planning_diagnostic(&wrapped).unwrap();
+        assert!(detail.message.contains("missing"));
+        assert!(!detail.message.contains(secret));
+    }
+
+    #[test]
     fn executes_one_physical_plan_and_observes_the_complete_engine_configuration() {
         let output = execute(
             numbers(3),
@@ -657,7 +722,7 @@ mod tests {
                 Err(failure) => failure,
             };
             assert!(
-                matches!(failure, QueryFailure::Planning(ref message) if message.contains("Read-only Query planning failed")),
+                matches!(failure, QueryFailure::Planning(_)),
                 "{sql}: {failure:?}"
             );
         }

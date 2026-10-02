@@ -65,6 +65,46 @@ function jobResult(payload: Uint8Array, fields: Record<string, unknown> = {}, ki
 }
 
 describe("Worker Job protocol primitives", () => {
+  test("a failed Query exposes its bounded planning evidence without replacing the stable code", async () => {
+    const { transport } = scripted({ dispatch_format_query: (args) => {
+      pushLater(args, [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+        { kind: "failed", jobId: "job-1", code: "queryPlanningFailed", subject: "sql",
+          diagnostic: { stage: "planning", message: "No field named missing_column.", truncated: false } }]);
+      return { disposition: "accepted", jobId: "job-1", submissionSequence: 1 };
+    } });
+    const { factory } = testChannel();
+    await expect(runFormatJob(events => dispatchFormatQuery("parquet.query.v1", "session-1", { sql: "SELECT missing_column FROM data" }, events, transport),
+      { channel: factory })).rejects.toThrow("No field named missing_column.");
+  });
+
+  test("retained projection failures preserve the domain failure instead of only its transport category", () => {
+    expect(formatHostErrorMessage(JSON.stringify({ code: "invalidState", subject: "worker-state",
+      operationFailure: { code: "pageNotRetained", subject: "page", detailOmitted: false } })))
+      .toBe("pageNotRetained (page)");
+  });
+
+  test("diagnostic omission and truncation remain explicit and engine words stay verbatim", () => {
+    const diagnostic = { stage: "planning" as const, message: "未知字段 <literal>", truncated: true };
+    const failure = new FormatJobFailure("job-1", "failed", "queryPlanningFailed", "sql", diagnostic);
+    expect(failure.code).toBe("queryPlanningFailed");
+    expect(failure.subject).toBe("sql");
+    expect(failure.message).toContain("未知字段 <literal>");
+    expect(failure.message).toContain("Diagnostic truncated");
+    expect(new FormatJobFailure("job-1", "failed", "queryPlanningFailed", "sql", undefined, true).message)
+      .toContain("Diagnostic detail omitted");
+  });
+
+  test.each([
+    { diagnostic: { stage: "planning", message: "界".repeat(700), truncated: false } },
+    { diagnostic: { stage: "planning", message: "bad\u0000detail", truncated: false } },
+    { diagnostic: { stage: "planning", message: "detail", truncated: false }, detailOmitted: true },
+    { diagnostic: { stage: "privateEngineStage", message: "detail", truncated: false } },
+  ])("rejects malformed structured diagnostics without echoing their payload", (extra) => {
+    expect(formatHostErrorMessage(JSON.stringify({ code: "invalidState", subject: "worker-state",
+      operationFailure: { code: "invalidProjection", subject: "page", detailOmitted: false, ...extra } })))
+      .toBe("The native command returned an invalid error");
+  });
+
   test("a failed Job's sentence keeps the host's fixed code and subject", () => {
     const failure = new FormatJobFailure("job-3", "failed", "unrecognizedFailure", "source");
     expect(failure.message).toBe("The Worker Job failed: unrecognizedFailure (source)");

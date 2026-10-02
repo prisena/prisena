@@ -79,6 +79,11 @@ inputs.
 
 ## Historical evidence
 
+The [2026-10-03 operation diagnostics verification](research/plugin-operation-diagnostics-acceptance-20261003.md)
+records bounded SQL error delivery through the native app, continued Query and
+projection/Preview operation after domain failures, and separate protocol-fault
+unit coverage. It does not extend remote or distribution acceptance.
+
 The [2026-10-03 result ownership verification](research/plugin-result-ownership-acceptance-20261003.md)
 records phase-2a checks against `d1c2a5b4` plus the working-tree changes. Native
 Open/Preview/Query, delivered Runs after File close and Worker loss, detached

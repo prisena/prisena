@@ -69,6 +69,7 @@ pub fn roots() -> Vec<Root> {
         Root::input::<RetainedProjectionRequest>(),
         Root::output::<FormatDispatchResponse>(),
         Root::output::<FormatJobEvent>(),
+        Root::output::<prisena_core::SelectedHostError>(),
         Root::output::<FormatJobResultEnvelope>(),
         Root::output::<FormatJobReceipt>(),
         Root::output::<RetainedProjectionEnvelope>(),

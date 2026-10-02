@@ -218,6 +218,16 @@ only exhausted bounded recovery fences its actual old epoch. The watch never
 turns one transient read failure into a fabricated Worker outcome or replays
 the operation ([ADR-0162](decisions/0162-recover-known-job-observation-timeouts.md)).
 
+Operation failures preserve stable code/subject and optional public diagnostics
+under [ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md).
+The contract crate owns the bounded diagnostic and projection status envelope;
+the shared Query executor classifies safe SQL/schema leaves, and Host admission
+validates them before the generated WebView boundary. Host polling uses batches
+of eight; Worker replies omit detail explicitly to enforce 64 KiB, or refuse
+an oversized base response. This does not fragment large result references or
+add SQL spans. The [plugin guide](PLUGINS.md#operation-failures) owns the exact
+whitelist, bounds and protocol-failure behavior.
+
 Host and Worker communicate through two tonic/prost gRPC connections over
 private inherited connected Unix streams. The control connection handles
 admission, state, cancellation, revocation, release, policy and shutdown. The

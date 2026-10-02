@@ -752,6 +752,8 @@ export type FormatJobEvent = ({
     readonly kind: "completed";
 } | {
     readonly code: string;
+    readonly detailOmitted?: boolean;
+    readonly diagnostic?: OperationDiagnosticV1;
     readonly jobId?: string;
     readonly kind: "failed";
     readonly subject?: string;
@@ -852,6 +854,7 @@ export type NewPluginOperationKind = ("open" | "generate");
  */
 export type OpenRootDisposition = ("focusOrOpen" | "newWindow");
 export type OperationClassV1 = ("open" | "retainedProjection" | "liveRead" | "engineExecution" | "generation" | "control");
+export type OperationFailureStage = ("planning" | "execution" | "projection");
 /**
  * The reply of the generation directory picker.
  *
@@ -1186,6 +1189,7 @@ export type SelectedGenerationDestination = ({
     readonly directoryId: string;
     readonly kind: "selected";
 });
+export type SelectedHostErrorCode = ("invalidIdentity" | "invalidCatalog" | "duplicateWorker" | "duplicateOperation" | "unknownWorker" | "unknownOperation" | "ownerMismatch" | "invalidAuthority" | "requestConflict" | "referenceNotFound" | "invalidState" | "permissionDenied" | "payloadTooLarge" | "capacityExceeded" | "operationInFlight" | "operationCancelled" | "workerFailure" | "workerEpochFailed");
 export type SessionPresentationState = ("live" | "lost");
 /**
  * One admitted group of application-wide settings.
@@ -1306,6 +1310,7 @@ export interface WireRoots {
     readonly RetainedProjectionEnvelope: RetainedProjectionEnvelope;
     readonly RetainedProjectionRequest: RetainedProjectionRequest;
     readonly RetryFormatCapabilityEntryRequest: RetryFormatCapabilityEntryRequest;
+    readonly SelectedHostError: SelectedHostError;
     readonly SessionPresentationResponse: SessionPresentationResponse;
     readonly SessionSourceReopenRequest: SessionSourceReopenRequest;
     readonly WorkspaceEntryPage: WorkspaceEntryPage;
@@ -2494,6 +2499,17 @@ export interface OperationContractIdentity {
     readonly protobufDescriptorSha256: string;
     readonly semanticRevisionsSha256: string;
 }
+export interface OperationDiagnosticV1 {
+    readonly message: string;
+    readonly stage: OperationFailureStage;
+    readonly truncated: boolean;
+}
+export interface OperationFailureV1 {
+    readonly code: string;
+    readonly detailOmitted: boolean;
+    readonly diagnostic?: OperationDiagnosticV1;
+    readonly subject: string;
+}
 export interface PlanArtifact {
     readonly artifactId: string;
     readonly availability: ArtifactAvailability;
@@ -3243,6 +3259,11 @@ export interface RunMetric {
     readonly scope: PlanMetricScope;
     readonly unit: PlanMetricUnit;
     readonly value: string;
+}
+export interface SelectedHostError {
+    readonly code: SelectedHostErrorCode;
+    readonly operationFailure?: OperationFailureV1;
+    readonly subject: string;
 }
 /**
  * The reply of `read_session_presentation`.

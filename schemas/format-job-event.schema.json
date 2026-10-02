@@ -10,6 +10,37 @@
         "canceling"
       ],
       "type": "string"
+    },
+    "OperationDiagnosticV1": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]+$",
+          "type": "string"
+        },
+        "stage": {
+          "$ref": "#/definitions/OperationFailureStage"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "message",
+        "stage",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "OperationFailureStage": {
+      "enum": [
+        "planning",
+        "execution",
+        "projection"
+      ],
+      "type": "string"
     }
   },
   "description": "One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. A dispatch whose submission the Host resolved without a Job ends with a terminal event that names no Job. Progress counters are exact decimals.",
@@ -134,6 +165,12 @@
           "maxLength": 256,
           "pattern": "^[^\\u0000]+$",
           "type": "string"
+        },
+        "detailOmitted": {
+          "type": "boolean"
+        },
+        "diagnostic": {
+          "$ref": "#/definitions/OperationDiagnosticV1"
         },
         "jobId": {
           "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",

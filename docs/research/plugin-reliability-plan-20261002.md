@@ -16,8 +16,8 @@ target, CI workflow, plugin package, dependency pin or Tauri permission is requi
 | Phase | Scope | Exit condition | Status |
 | --- | --- | --- | --- |
 | 1 | Document block state, raw native import gate, known-Job observation timeout recovery | Regression tests fail before repair and pass after; frontend/Rust gates and native smoke documented | Merged in [#555](https://github.com/prisena/prisena/pull/555), `d1c2a5b4`; [verification](plugin-reliability-acceptance-20261002.md) |
-| 2a | Delivered-result accounting and lifetime | Acknowledgement transfers payload ownership; bounded exact receipt reconciliation; repeated Preview/Query claims do not accumulate Host payloads | Verified; [ADR-0163](../decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md), [acceptance](plugin-result-ownership-acceptance-20261003.md); PR pending |
-| 2b | Bounded operation diagnostics | Safe planning errors and projection domain failures reach the UI; whole-response control-lane bounds remain enforced | Planned |
+| 2a | Delivered-result accounting and lifetime | Acknowledgement transfers payload ownership; bounded exact receipt reconciliation; repeated Preview/Query claims do not accumulate Host payloads | Merged in [#556](https://github.com/prisena/prisena/pull/556), `d3b7201e`; [ADR-0163](../decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md), [acceptance](plugin-result-ownership-acceptance-20261003.md) |
+| 2b | Bounded operation diagnostics | Safe planning errors and projection domain failures reach the UI; control replies omit detail or refuse an oversized base | Verified; PR pending. [ADR-0164](../decisions/0164-preserve-bounded-operation-diagnostics.md), [acceptance](plugin-operation-diagnostics-acceptance-20261003.md) |
 | 3 | Bounded Document construction and operation authoring | Two existing adapters consume focused shared mechanisms; valid operation fixtures prove handler coverage; no new declaration authority | Planned |
 | 4 | Build-flavor pairing and performance experiments | Mixed default/development behavior matrix; measured projection, query-executor and poll-lag costs before changing their implementation | Planned |
 
@@ -101,10 +101,12 @@ Worker loss must not erase delivered immutable evidence. Do not silently add
 eviction, a disk cache, or a new process memory guarantee. Record any changed
 cross-process release contract before shipping it.
 
-For diagnostics, preserve bounded domain failures (code, stage, safe actionable
-detail, optional SQL location) across both Jobs and projections while keeping
-transport errors separate. Define sensitive-data handling and generated Rust
-wire types before adding frontend presentation.
+Phase 2b implements the diagnostic contract in ADR-0164: typed SQL/schema
+planning detail, preserved projection domain identity and explicit response
+omission. Structured SQL spans are deferred. Its eight-Job Host batches do not
+change the protocol's 256-Job request limit or promise that every base response
+fits 64 KiB; oversized bases remain `ResourceExhausted`. Phase 4 must measure
+the extra control-call cost before changing that batch policy.
 
 ## Phase 3 and 4 decision gates
 

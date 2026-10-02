@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Query failures can show bounded, verbatim SQL-parser/schema diagnostics;
+  retained projections preserve their adapter code and subject. Unclassified
+  engine and IO errors keep fixed codes. Diagnostic text is limited to 2 KiB
+  of UTF-8, with explicit truncation or omission. Host polling batches eight
+  Jobs; the Worker enforces the 64 KiB response ceiling and refuses an oversized
+  base reply. Malformed diagnostic envelopes fence their actual connection;
+  valid domain refusals leave it usable. No structured SQL span is added
+  ([ADR-0164](docs/decisions/0164-preserve-bounded-operation-diagnostics.md)).
 - Acknowledgement transfers a decoded Job result to the Workbench and releases
   the Host's raw copy, including successive Preview windows. A bounded receipt
   cache reconciles lost replies after submission retirement without recreating

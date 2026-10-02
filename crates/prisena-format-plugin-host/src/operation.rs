@@ -168,6 +168,25 @@ pub enum WorkerConnectionError {
     WorkerLost,
 }
 
+/// A retained projection can fail in its domain without losing its transport.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RetainedProjectionError {
+    Transport(WorkerConnectionError),
+    Operation(prisena_format_plugin_contract::OperationFailureV1),
+}
+impl From<WorkerConnectionError> for RetainedProjectionError {
+    fn from(error: WorkerConnectionError) -> Self {
+        Self::Transport(error)
+    }
+}
+fn map_projection_status(status: Status) -> RetainedProjectionError {
+    match prisena_format_plugin_contract::OperationFailureV1::from_status(&status) {
+        Some(Ok(failure)) => RetainedProjectionError::Operation(failure),
+        Some(Err(_)) => WorkerConnectionError::ProtocolFailure.into(),
+        None => map_bulk_status(status).into(),
+    }
+}
+
 impl FrozenHostJobPolicy {
     pub fn new(
         document_revision: u64,
@@ -1472,7 +1491,7 @@ impl WorkerConnection {
         operation_key: &str,
         session_id: String,
         private_request: Vec<u8>,
-    ) -> Result<Vec<u8>, WorkerConnectionError> {
+    ) -> Result<Vec<u8>, RetainedProjectionError> {
         let declaration = self
             .inner
             .declarations
@@ -1480,7 +1499,7 @@ impl WorkerConnection {
             .cloned()
             .ok_or(WorkerConnectionError::InvalidRequest)?;
         if private_request.len() > declaration.max_request_bytes as usize {
-            return Err(WorkerConnectionError::CapacityExceeded);
+            return Err(WorkerConnectionError::CapacityExceeded.into());
         }
         let staged_input = if private_request.len() > INLINE_PRIVATE_JSON_BYTES {
             let input_transfer_id = format!(
@@ -1499,7 +1518,7 @@ impl WorkerConnection {
         );
         let transfer_timeout = self.transfer_timeout()?;
         let deadline = Instant::now() + transfer_timeout;
-        let mut stream = self.bulk_rpc(transfer_timeout, |mut client, timeout| {
+        let mut stream = self.projection_rpc(transfer_timeout, |mut client, timeout| {
             let mut request = tonic::Request::new(ProjectRetainedRequest {
                 context: Some(self.inner.call_context.clone()),
                 session: Some(SessionReference {
@@ -1526,21 +1545,21 @@ impl WorkerConnection {
                 .runtime
                 .block_on(async { tokio::time::timeout(remaining, stream.message()).await })
                 .map_err(|_| WorkerConnectionError::TransferTimeout)?
-                .map_err(map_bulk_status)?;
+                .map_err(|status| self.projection_status(status))?;
             let Some(projected) = projected else {
                 break;
             };
             let Some(chunk) = projected.transfer else {
                 self.fail_protocol();
-                return Err(WorkerConnectionError::ProtocolFailure);
+                return Err(WorkerConnectionError::ProtocolFailure.into());
             };
             if chunk.transfer_id.as_deref() != Some(transfer_id.as_str()) {
                 self.fail_protocol();
-                return Err(WorkerConnectionError::ProtocolFailure);
+                return Err(WorkerConnectionError::ProtocolFailure.into());
             }
             if validator.observe(&chunk, &self.inner.call_context).is_err() {
                 self.fail_protocol();
-                return Err(WorkerConnectionError::ProtocolFailure);
+                return Err(WorkerConnectionError::ProtocolFailure.into());
             }
             if bytes
                 .len()
@@ -1548,13 +1567,13 @@ impl WorkerConnection {
                 .is_none_or(|length| length > declaration.max_response_bytes as usize)
             {
                 self.fail_protocol();
-                return Err(WorkerConnectionError::ProtocolFailure);
+                return Err(WorkerConnectionError::ProtocolFailure.into());
             }
             bytes.extend_from_slice(&chunk.payload);
         }
         if validator.finish().is_err() {
             self.fail_protocol();
-            return Err(WorkerConnectionError::ProtocolFailure);
+            return Err(WorkerConnectionError::ProtocolFailure.into());
         }
         Ok(bytes)
     }
@@ -1793,6 +1812,43 @@ impl WorkerConnection {
             .block_on(async { tokio::time::timeout(timeout, build(client, timeout)).await })
             .map_err(|_| WorkerConnectionError::TransferTimeout)?
             .map_err(map_bulk_status)
+            .map(tonic::Response::into_inner)
+    }
+
+    fn projection_status(&self, status: Status) -> RetainedProjectionError {
+        let error = map_projection_status(status);
+        if matches!(
+            error,
+            RetainedProjectionError::Transport(WorkerConnectionError::ProtocolFailure)
+        ) {
+            self.fail_protocol();
+        }
+        error
+    }
+
+    fn projection_rpc<T, F, Fut>(
+        &self,
+        timeout: Duration,
+        build: F,
+    ) -> Result<T, RetainedProjectionError>
+    where
+        F: FnOnce(BulkLaneClient<Channel>, Duration) -> Fut,
+        Fut: Future<Output = Result<tonic::Response<T>, Status>>,
+    {
+        if !self.is_live() {
+            return Err(WorkerConnectionError::WorkerLost.into());
+        }
+        let client = self
+            .inner
+            .bulk
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .clone();
+        self.inner
+            .runtime
+            .block_on(async { tokio::time::timeout(timeout, build(client, timeout)).await })
+            .map_err(|_| WorkerConnectionError::TransferTimeout)?
+            .map_err(|status| self.projection_status(status))
             .map(tonic::Response::into_inner)
     }
 
@@ -2174,6 +2230,11 @@ fn valid_submission_snapshot(
     context: &CallContext,
     allow_unseen: bool,
 ) -> bool {
+    if snapshot.failure.as_ref().is_some_and(|failure| {
+        prisena_format_plugin_contract::OperationFailureV1::from_wire(failure).is_err()
+    }) {
+        return false;
+    }
     let Some(submission) = snapshot.submission.as_ref() else {
         return false;
     };
@@ -2331,7 +2392,8 @@ fn streams_are_distinct(left: &StdUnixStream, right: &StdUnixStream) -> io::Resu
 mod tests {
     use super::*;
     use prisena_format_plugin_contract::grpc_wire::{
-        LaneHelloReply, LaneWatchEvent, ShutdownReply,
+        LaneHelloReply, LaneWatchEvent, ProjectionChunk, ShutdownReply, TransferReceipt,
+        bulk_lane_server::{BulkLane, BulkLaneServer},
         control_lane_server::{ControlLane, ControlLaneServer},
     };
     use prisena_format_plugin_contract::{PlatformIdentity, lifecycle_test_operation_catalog_v1};
@@ -2341,6 +2403,8 @@ mod tests {
         requests: Arc<Mutex<Vec<CancelJobRequest>>>,
         canceled: Arc<Mutex<BTreeSet<String>>>,
         submissions: Arc<AtomicU64>,
+        projection_failure: Arc<Mutex<Option<Status>>>,
+        projection_failure_in_stream: Arc<AtomicBool>,
     }
 
     // Only cancellation is under test. The real tonic server still decodes
@@ -2411,6 +2475,51 @@ mod tests {
         shutdown(ShutdownRequest) -> ShutdownReply,
     }
 
+    #[tonic::async_trait]
+    impl BulkLane for DelayedCancelServer {
+        type WatchLaneStream = tokio_stream::Empty<Result<LaneWatchEvent, Status>>;
+        type FetchResultStream = tokio_stream::Empty<Result<TransferChunk, Status>>;
+        type ProjectRetainedStream =
+            Pin<Box<dyn tokio_stream::Stream<Item = Result<ProjectionChunk, Status>> + Send>>;
+        async fn hello(
+            &self,
+            _: tonic::Request<LaneHelloRequest>,
+        ) -> Result<tonic::Response<LaneHelloReply>, Status> {
+            Err(Status::unimplemented("unused"))
+        }
+        async fn watch_lane(
+            &self,
+            _: tonic::Request<WatchLaneRequest>,
+        ) -> Result<tonic::Response<Self::WatchLaneStream>, Status> {
+            Err(Status::unimplemented("unused"))
+        }
+        async fn stage_input(
+            &self,
+            _: tonic::Request<tonic::Streaming<TransferChunk>>,
+        ) -> Result<tonic::Response<TransferReceipt>, Status> {
+            Err(Status::unimplemented("unused"))
+        }
+        async fn fetch_result(
+            &self,
+            _: tonic::Request<FetchResultRequest>,
+        ) -> Result<tonic::Response<Self::FetchResultStream>, Status> {
+            Err(Status::unimplemented("unused"))
+        }
+        async fn project_retained(
+            &self,
+            _: tonic::Request<ProjectRetainedRequest>,
+        ) -> Result<tonic::Response<Self::ProjectRetainedStream>, Status> {
+            let error = self.projection_failure.lock().unwrap().clone().unwrap();
+            if self.projection_failure_in_stream.load(Ordering::SeqCst) {
+                Ok(tonic::Response::new(Box::pin(tokio_stream::iter([Err(
+                    error,
+                )]))))
+            } else {
+                Err(error)
+            }
+        }
+    }
+
     fn delayed_cancel_connection() -> (WorkerConnection, Arc<DelayedCancelServer>) {
         let runtime = Arc::new(
             tokio::runtime::Builder::new_multi_thread()
@@ -2431,7 +2540,8 @@ mod tests {
             let worker = UnixStream::from_std(worker).unwrap();
             tokio::spawn(async move {
                 tonic::transport::Server::builder()
-                    .add_service(ControlLaneServer::new(service))
+                    .add_service(ControlLaneServer::new(service.clone()))
+                    .add_service(BulkLaneServer::new(service))
                     .serve_with_incoming(tokio_stream::iter([Ok::<_, io::Error>(worker)]))
                     .await
                     .unwrap();
@@ -2473,6 +2583,97 @@ mod tests {
             }),
         };
         (connection, server)
+    }
+
+    #[test]
+    fn malformed_projection_failure_fences_its_real_connection_on_both_reply_paths() {
+        for trailing in [false, true] {
+            let (mut connection, server) = delayed_cancel_connection();
+            let declaration = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+                operating_system: std::env::consts::OS.into(),
+                architecture: std::env::consts::ARCH.into(),
+            })
+            .operations
+            .into_iter()
+            .find(|v| v.class == OperationClassV1::RetainedProjection)
+            .unwrap();
+            let operation = declaration.operation_key.clone();
+            Arc::get_mut(&mut connection.inner)
+                .unwrap()
+                .declarations
+                .insert(operation.clone(), declaration);
+            server
+                .projection_failure_in_stream
+                .store(trailing, Ordering::SeqCst);
+            *server.projection_failure.lock().unwrap() = Some(Status::with_details(
+                Code::FailedPrecondition,
+                prisena_format_plugin_contract::OPERATION_FAILURE_STATUS,
+                vec![0xff].into(),
+            ));
+            assert_eq!(
+                connection.project_retained(&operation, "session-1".into(), b"{}".to_vec()),
+                Err(RetainedProjectionError::Transport(
+                    WorkerConnectionError::ProtocolFailure
+                ))
+            );
+            assert!(
+                !connection.is_live(),
+                "malformed domain failure left its transport alive (trailing={trailing})"
+            );
+        }
+    }
+
+    #[test]
+    fn submission_failure_diagnostics_are_validated_including_unnamed_lookup_replies() {
+        use prisena_format_plugin_contract::{
+            OperationDiagnosticV1, OperationFailureStage, OperationFailureV1,
+        };
+        let failure = OperationFailureV1 {
+            code: "queryPlanningFailed".into(),
+            subject: "sql".into(),
+            diagnostic: OperationDiagnosticV1::public_message(
+                OperationFailureStage::Planning,
+                "No field named missing.",
+            ),
+            detail_omitted: false,
+        }
+        .to_wire();
+        let snapshot = SubmissionSnapshot {
+            submission: Some(SubmissionReference {
+                sequence: 1,
+                envelope_sha256: vec![0; 32],
+            }),
+            job: Some(JobReference {
+                job_id: Some("job-1".into()),
+            }),
+            state: JobState::Failed as i32,
+            failure: Some(failure.clone()),
+            ..Default::default()
+        };
+        let context = CallContext::default();
+        assert!(valid_submission_snapshot(&snapshot, &context, false));
+        for kind in 0..4 {
+            let mut malformed = failure.clone();
+            match kind {
+                0 => malformed.diagnostic.as_mut().unwrap().stage = 99,
+                1 => malformed.diagnostic.as_mut().unwrap().message = "bad\0text".into(),
+                2 => malformed.diagnostic.as_mut().unwrap().message = "x".repeat(2049),
+                _ => malformed.detail_omitted = true,
+            }
+            let mut reply = snapshot.clone();
+            reply.failure = Some(malformed);
+            assert!(
+                !valid_submission_snapshot(&reply, &context, false),
+                "accepted malformed diagnostic {kind}"
+            );
+            reply.job = None;
+            reply.state = JobState::Unspecified as i32;
+            reply.failure.as_mut().unwrap().code = Some("unseen".into());
+            assert!(
+                !valid_submission_snapshot(&reply, &context, true),
+                "lookup accepted malformed diagnostic {kind}"
+            );
+        }
     }
 
     #[test]

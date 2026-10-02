@@ -1333,9 +1333,10 @@ mod tests {
         let tree = tempfile::tempdir().unwrap();
         let missing = tree.path().join("prisena-default-worker");
         let supervisor = supervisor_for(&missing, vec![plugin_description("parquet")], BUILD_ID);
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let captured = Arc::clone(&events);
-        supervisor.set_directory_listener(move |event| captured.lock().unwrap().push(event));
+        let (published, events) = std::sync::mpsc::channel();
+        supervisor.set_directory_listener(move |event| {
+            let _ = published.send(event);
+        });
 
         assert_eq!(
             request_open(&supervisor).unwrap_err().code,
@@ -1349,8 +1350,18 @@ mod tests {
             failed.diagnostics[0].code,
             StartupAdmissionDiagnosticCode::WorkerLaunchFailed
         );
-        // Starting and Failed were each published.
-        assert!(events.lock().unwrap().len() >= 2);
+        // State is committed before its invalidation is emitted outside the
+        // state lock. Wait for actual delivery, not merely the Failed state.
+        let starting = events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("Starting invalidation");
+        let failed_event = events
+            .recv_timeout(Duration::from_secs(2))
+            .expect("Failed invalidation");
+        assert!(
+            starting.revision.parse::<u64>().unwrap()
+                < failed_event.revision.parse::<u64>().unwrap()
+        );
         // A failed entry never starts from an ordinary request.
         assert_eq!(
             request_open(&supervisor).unwrap_err().code,

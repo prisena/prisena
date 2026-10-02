@@ -101,6 +101,17 @@ unclaimed orphan Sessions. Fixed wire/parser bounds remain mandatory even when
 Settings change the admitted Job/result policy. Policy snapshots and reports
 contain no secrets.
 
+Operation diagnostics follow an explicit producer whitelist
+([ADR-0164](docs/decisions/0164-preserve-bounded-operation-diagnostics.md)).
+Only typed SQL-parser/schema planning leaves currently contribute text, which
+may name user SQL tokens or fields of the selected source. Context prose,
+backtraces and arbitrary Plan, Execution, Internal, IO, object-store or External
+strings are excluded. The 2 KiB UTF-8 bound is not a redactor or permission to
+forward another error family. Diagnostic text is displayed as text, remains
+untranslated and is excluded from opt-in performance records. Invalid marked
+projection envelopes or Job diagnostics fence the actual connection; legitimate
+domain refusals do not. No structured SQL span is exposed.
+
 The Host checks native Window ownership, exact epochs and bounded results. It
 does not independently audit Worker retention or enforce a cross-Worker
 structure-account ledger. Reported retained use is not RSS or verified total
@@ -483,6 +494,11 @@ a sandbox for hostile files or hostile SQL.
   to the Workbench; the Host's receipt cache is bounded separately by count,
   accounted bytes and age. Retained Sessions, unclaimed results, decoded Runs,
   caches, rendered views and allocator behavior still contribute memory.
+- Diagnostic omission enforces the existing 64 KiB control-response ceiling;
+  it does not guarantee every base snapshot fits. The Host polls eight Jobs per
+  batch, while the protocol accepts 256; if removing all detail still cannot
+  fit a reply, the Worker returns `ResourceExhausted`. Oversized successful
+  result-reference envelopes still need a separate transport design.
 - Twin Canvas can render two bounded Raw Artifacts or Projections at once. It
   does not increase IPC data, but WebView memory and rendering work remain
   dependent on both captured Artifacts.

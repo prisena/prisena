@@ -1,4 +1,7 @@
 export const en = {
+  "operationFailure.diagnosticTruncated": "[Diagnostic truncated]",
+  "operationFailure.detailOmitted": "[Diagnostic detail omitted to fit the response limit]",
+  "operationFailure.invalidNativeError": "The native command returned an invalid error",
   "navigation.summary": "Summary",
   "navigation.failed": "Could not finish navigation. The target may no longer be available.",
   "navigation.history": "Navigation history",

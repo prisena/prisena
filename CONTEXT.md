@@ -438,6 +438,10 @@ _Avoid_: poll result, Job snapshot, progress history, Availability Stream
 The immutable non-secret settings and policy selected when the native host accepts a request, retained through its eventual Worker Job and result lifetime. It is separate from fresh credentials resolved at execution readiness and from the current shared admission policy that controls available capacity.
 _Avoid_: Credential Generation, mutable settings lookup, whole application settings dump, host resource ledger
 
+**Operation Diagnostic**:
+Optional, bounded public evidence explaining a Worker operation's failure alongside its stable code and subject. Its classified stage and explicit truncation or omission distinguish available explanation from the failure outcome; it grants no source authority and does not expose an arbitrary underlying error chain.
+_Avoid_: raw engine exception, transport failure, performance log, SQL editor range
+
 **Job Result**:
 The bounded immutable terminal payload of one Worker Job, whose available, claimed, discarded or expired delivery state is separate from execution outcome. A Query result retains only its declared window despite complete execution; an unclaimed Open result owns cleanup of its already-published orphan Session.
 _Avoid_: complete query dataset, Structure arena, progress history, latest mutable Run
