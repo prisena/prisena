@@ -20,7 +20,7 @@ target, CI workflow, plugin package, dependency pin or Tauri permission is requi
 | 2b | Bounded operation diagnostics | Safe planning errors and projection domain failures reach the UI; control replies omit detail or refuse an oversized base | Merged in [#557](https://github.com/prisena/prisena/pull/557), `f0ef1fc4`; [ADR-0164](../decisions/0164-preserve-bounded-operation-diagnostics.md), [acceptance](plugin-operation-diagnostics-acceptance-20261003.md) |
 | 3a | Bounded Document construction | Parquet and CSV share UTF-8 and ordered-prefix row collectors without moving format semantics | Draft [#558](https://github.com/prisena/prisena/pull/558); automated checks passed, native follow-up pending macOS unlock. [Verification](plugin-authoring-verification-20261003.md) |
 | 3b | Operation authoring conformance | Valid operation fixtures prove compiled handler coverage; no new declaration authority | Verified in [#559](https://github.com/prisena/prisena/pull/559), stacked on #558. [Verification](plugin-authoring-verification-20261003.md) |
-| 4 | Build-flavor pairing and performance experiments | Mixed default/development behavior matrix; measured projection, query-executor and poll-lag costs before changing their implementation | Measurements and integrated quick verification complete; PR pending. [Report and raw samples](plugin-runtime-probes-20261002.md) |
+| 4 | Build-flavor pairing and performance experiments | Mixed default/development behavior matrix; measured projection, query-executor and poll-lag costs before changing their implementation | Verified in [#560](https://github.com/prisena/prisena/pull/560), stacked on #559. [Report and raw samples](plugin-runtime-probes-20261002.md) |
 
 ## Phase 1 design
 
@@ -158,3 +158,13 @@ measure multi-Job/multi-Window control-call cost. A build behavior profile is a
 separate release requirement and would need an ADR and actual spawned-binary
 pairing tests. Projection scheduling and protocol redesign have no demonstrated
 failure here that warrants changing them in this implementation series.
+
+
+## Delivery checkpoint
+
+PRs #555, #556 and #557 are merged. #558 is a draft with all automated checks
+passed; its updated native Worker is ready, but macOS locked before the helper
+Schema/Preview smoke could start. #559 and #560 are reviewable stacked PRs with
+all relevant automated checks complete. Complete that native follow-up after
+unlocking, then merge #558 and rebase/retarget and merge #559, followed by #560.
+The earlier native records are not substituted for this outstanding check.
