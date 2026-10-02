@@ -14,8 +14,10 @@ interfaces are still experimental.
   of drawing a scrollbar for them, and the last column's resize handle no
   longer adds sideways scroll. Focus in a table with frozen columns scrolls
   clear of them, and a press on a scrolled, unfocused grid selects the row
-  under the pointer instead of jumping to the active row. A number column's
-  head ends where its numbers end, its sort mark leading the words; every
+  under the pointer instead of jumping to the active row. Releasing or
+  canceling the press outside the table, or leaving its window, clears that
+  focus suppression so keyboard re-entry restores the active row. A number
+  column's head ends where its numbers end, its sort mark leading the words; every
   other sort mark sits beside its words. A long Arrow column name ends in an
   ellipsis. "No rows" centres in the visible body. An empty Panel's note fills
   the Panel, and Preview scope chips mix their tint into transparent so they

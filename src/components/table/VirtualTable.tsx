@@ -188,6 +188,22 @@ export function VirtualTable<T>({
   // what its header leaves.
   const rowsHeight = fillsContainer ? Math.max(rowHeight, viewportHeight - chrome.header) : viewportHeight;
   const scrollTop = internalScrollTop;
+  useEffect(() => {
+    const owner = tableRef.current?.ownerDocument;
+    if (!owner) return;
+    const release = () => { pointerFocusRef.current = false; };
+    // A press can end outside the table or in a control that stops bubbling.
+    // Use this table's document so detached editor windows also clear it.
+    owner.addEventListener("pointerup", release, true);
+    owner.addEventListener("pointercancel", release, true);
+    owner.defaultView?.addEventListener("blur", release);
+    return () => {
+      owner.removeEventListener("pointerup", release, true);
+      owner.removeEventListener("pointercancel", release, true);
+      owner.defaultView?.removeEventListener("blur", release);
+      release();
+    };
+  }, []);
   // Frozen cells follow the sideways scroll through one custom property, so
   // scrolling re-renders nothing.
   useEffect(() => {
@@ -391,8 +407,6 @@ export function VirtualTable<T>({
       aria-activedescendant={onSelect ? activeRowId : undefined}
       tabIndex={onSelect ? 0 : undefined}
       onPointerDownCapture={() => { pointerFocusRef.current = true; }}
-      onPointerUpCapture={() => { pointerFocusRef.current = false; }}
-      onPointerCancelCapture={() => { pointerFocusRef.current = false; }}
       onFocus={(event) => {
         if (!onSelect || event.target !== event.currentTarget || activeIndex < 0) return;
         // A press focuses the table on its way to a click, which selects the

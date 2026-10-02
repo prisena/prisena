@@ -48,3 +48,14 @@ page keeps its saved 305px offset, then a newer owner focus intent reveals the
 same mounted page. It also checks route retirement and retaining a reader's
 latest offset through later focus. This is client lifecycle evidence; native
 Editor Window movement is checked separately in the dated acceptance report.
+
+## Virtual table pointer and keyboard focus
+
+Open `/tests/browser/virtual-table-focus.html` on the local development server.
+The report must have `data-result="passed"` and nine `PASS` lines. It mounts
+the production VirtualTable in React StrictMode, scrolls its active row out
+of the rendered window, and checks keyboard focus restoration after a pointer
+release or cancellation outside the table (including stopped bubbling) and
+after window blur. It also checks that pointer focus on a scrolled table does
+not move the pressed row and that the following click selects that row.
+This is a real client DOM regression, not native WKWebView acceptance.
