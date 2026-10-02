@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Parquet and development CSV share the Document UTF-8 truncation and bounded
+  JSON row collector. The collector preserves an ordered prefix within row and
+  encoded-byte limits; format cleaning, coverage and tree-depth rules stay in
+  their adapters. Tiny text bounds never exceed the requested byte allowance.
+
 - Query failures can show bounded, verbatim SQL-parser/schema diagnostics;
   retained projections preserve their adapter code and subject. Unclassified
   engine and IO errors keep fixed codes. Diagnostic text is limited to 2 KiB

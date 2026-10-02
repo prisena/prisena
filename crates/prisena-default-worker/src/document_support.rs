@@ -32,6 +32,73 @@ pub(crate) const MAX_ROWS_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
 /// Top-level string and binary cells of a `rows` window are cut to this.
 pub(crate) const ROWS_CELL_CHARACTERS: usize = 4_096;
 
+/// Truncate source text at a UTF-8 boundary, marking a cut with an ellipsis.
+/// Cleaning control characters or supplying an empty label belongs to the
+/// adapter; this helper changes only the encoded byte length. A truncated
+/// value is empty when even its ellipsis cannot fit.
+pub(crate) fn bounded_utf8(value: &str, maximum: usize) -> String {
+    if value.len() <= maximum {
+        return value.to_owned();
+    }
+    let Some(mut end) = maximum.checked_sub('…'.len_utf8()) else {
+        return String::new();
+    };
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &value[..end])
+}
+
+/// An ordered prefix of JSON table rows within both count and encoded-byte
+/// bounds. Count one separator byte per row, as the adapters' page budgets
+/// do; the enclosing page and its array delimiters need their own allowance.
+/// Format-specific coverage, warnings and tree-depth rules stay in adapters.
+pub(crate) struct BoundedJsonRows<T> {
+    rows: Vec<T>,
+    bytes: usize,
+    maximum_rows: usize,
+    maximum_bytes: usize,
+    stopped: bool,
+}
+
+impl<T: serde::Serialize> BoundedJsonRows<T> {
+    pub(crate) fn new(maximum_rows: usize, maximum_bytes: usize) -> Self {
+        Self {
+            rows: Vec::new(),
+            bytes: 0,
+            maximum_rows,
+            maximum_bytes,
+            stopped: false,
+        }
+    }
+
+    pub(crate) fn is_full(&self) -> bool {
+        self.stopped || self.rows.len() >= self.maximum_rows
+    }
+
+    pub(crate) fn try_push(&mut self, row: T) -> bool {
+        if self.is_full() {
+            return false;
+        }
+        let Some(bytes) = serde_json::to_vec(&row)
+            .ok()
+            .and_then(|encoded| encoded.len().checked_add(1))
+            .and_then(|size| self.bytes.checked_add(size))
+            .filter(|bytes| *bytes <= self.maximum_bytes)
+        else {
+            self.stopped = true;
+            return false;
+        };
+        self.bytes = bytes;
+        self.rows.push(row);
+        true
+    }
+
+    pub(crate) fn into_rows(self) -> Vec<T> {
+        self.rows
+    }
+}
+
 fn invalid(error: DocumentError) -> AdapterFailure {
     AdapterFailure::new("invalidDocument", error.code)
 }
@@ -371,6 +438,69 @@ mod tests {
 
     use super::*;
     use crate::tabular_frame::decode_frame;
+
+    #[test]
+    fn text_limits_preserve_utf8_evidence_and_fit_even_below_an_ellipsis() {
+        assert_eq!(bounded_utf8("a\n\té", 5), "a\n\té");
+        assert_eq!(bounded_utf8("abcdef", 5), "ab…");
+        assert_eq!(bounded_utf8("ééé", 5), "é…");
+        assert_eq!(bounded_utf8("🦀🦀", 7), "🦀…");
+        for maximum in 0..3 {
+            assert_eq!(bounded_utf8("abcdef", maximum), "");
+        }
+        assert_eq!(bounded_utf8("", 0), "");
+        assert_eq!(bounded_utf8("a", 1), "a");
+    }
+
+    #[test]
+    fn json_rows_stop_at_the_first_shortfall_even_if_a_later_row_would_fit() {
+        let mut rows = BoundedJsonRows::new(4, 10);
+        assert!(rows.try_push("ab"));
+        assert!(!rows.try_push("too large"));
+        assert!(!rows.try_push("c"));
+        assert!(rows.is_full());
+        assert_eq!(rows.into_rows(), ["ab"]);
+    }
+
+    #[test]
+    fn json_rows_count_encoded_utf8_escapes_and_separators_at_the_exact_byte_bound() {
+        let mut rows = BoundedJsonRows::new(3, 10);
+        // Each JSON string encodes to four bytes, plus its reserved separator.
+        assert!(rows.try_push("\""));
+        assert!(rows.try_push("é"));
+        assert!(!rows.try_push(""));
+        assert_eq!(rows.into_rows(), ["\"", "é"]);
+    }
+
+    #[test]
+    fn json_rows_respect_count_and_zero_bounds_without_reordering() {
+        let mut rows = BoundedJsonRows::new(2, usize::MAX);
+        assert!(rows.try_push(3));
+        assert!(rows.try_push(1));
+        assert!(rows.is_full());
+        assert!(!rows.try_push(2));
+        assert_eq!(rows.into_rows(), [3, 1]);
+        for (count, bytes) in [(0, 10), (10, 0)] {
+            let mut rows = BoundedJsonRows::new(count, bytes);
+            assert!(!rows.try_push(1));
+            assert!(rows.is_full());
+            assert!(rows.into_rows().is_empty());
+        }
+    }
+
+    #[test]
+    fn json_rows_stop_when_a_row_cannot_be_serialized() {
+        struct Refused;
+        impl serde::Serialize for Refused {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("fixture row cannot be encoded"))
+            }
+        }
+        let mut rows = BoundedJsonRows::new(10, usize::MAX);
+        assert!(!rows.try_push(Refused));
+        assert!(rows.is_full());
+        assert!(rows.into_rows().is_empty());
+    }
 
     fn page(id: &str) -> Page {
         Page {

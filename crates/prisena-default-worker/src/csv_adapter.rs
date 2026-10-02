@@ -61,8 +61,8 @@ use crate::adapter::{
 };
 use crate::catalog::{AdapterContribution, PrivateProfileKind};
 use crate::document_support::{
-    RowsWindow, decode_rows_request, encode_document_page, encode_open_document, encode_rows_frame,
-    operation_of,
+    BoundedJsonRows, RowsWindow, bounded_utf8, decode_rows_request, encode_document_page,
+    encode_open_document, encode_rows_frame, operation_of,
 };
 use crate::plugin_support::{
     OperationScope, decode, function, production_operation, profile, query_revision,
@@ -497,14 +497,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
 /// Header text as a document text value: cut at a character boundary to the
 /// text bound, marking a cut with an ellipsis.
 fn text_value(value: &str) -> Value {
-    if value.len() <= MAX_TEXT_BYTES {
-        return Value::text(value);
-    }
-    let mut end = MAX_TEXT_BYTES - '…'.len_utf8();
-    while !value.is_char_boundary(end) {
-        end -= 1;
-    }
-    Value::text(format!("{}…", &value[..end]))
+    Value::text(bounded_utf8(value, MAX_TEXT_BYTES))
 }
 
 /// The Schema page `csv.schema` projects from the retained Session: the
@@ -524,8 +517,7 @@ fn schema_page(session: &CsvSession) -> Page {
         .iter()
         .filter(|column| column.nullable)
         .count();
-    let mut rows = Vec::new();
-    let mut bytes = 0_usize;
+    let mut rows = BoundedJsonRows::new(MAX_TABLE_ROWS, COLUMNS_BUDGET_BYTES);
     for (index, column) in session.columns.iter().take(MAX_TABLE_ROWS).enumerate() {
         let row = TreeTableRow {
             id: format!("c{index}"),
@@ -552,13 +544,11 @@ fn schema_page(session: &CsvSession) -> Page {
                 .into(),
             ),
         };
-        let size = serde_json::to_vec(&row).map_or(usize::MAX, |encoded| encoded.len() + 1);
-        if bytes.saturating_add(size) > COLUMNS_BUDGET_BYTES {
+        if !rows.try_push(row) {
             break;
         }
-        bytes += size;
-        rows.push(row);
     }
+    let rows = rows.into_rows();
     let column = |id: &str, label: &str, kind| TableColumn {
         id: id.into(),
         label: label.into(),
