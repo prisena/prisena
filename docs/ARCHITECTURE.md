@@ -574,3 +574,14 @@ they covered is rechecked natively after each phase that changes bridge or
 backend behavior — acceptance now binds to a Git commit, not a receipt.
 [Domain glossary](../CONTEXT.md) and [decision records](decisions/) define the
 vocabulary and policy history.
+
+## Measured plugin follow-ups
+
+The [runtime experiments](research/plugin-runtime-probes-20261002.md) compare
+fixed-plan Query executors, actual retained projections, the JobEventHub watch
+and default/development catalog pairing. They are debug, in-process evidence
+with raw samples and reproducible ignored unit probes. Production still uses
+its existing per-Job runtime and polling/lifecycle rules. A runtime choice needs
+release-profile guarded-provider, multi-Window, RSS and complete Job-drain
+verification; a build behavior profile needs a separate admission decision and
+spawned-process tests. The measurements alone change neither contract.

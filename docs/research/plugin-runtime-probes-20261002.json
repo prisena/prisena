@@ -1,0 +1,675 @@
+{
+  "schemaVersion": 1,
+  "startedAtUtc": "2026-10-02T15:57:11.418741+00:00",
+  "baseCommit": "d1c2a5b47b6dfe81796a1e37834c870c051c403d",
+  "harnessSha256": "f17884be541072cd0da70de5002f2f4087f0465da46491ec9cb423accf9099c3",
+  "machine": {
+    "os": "Darwin",
+    "release": "27.0.0",
+    "architecture": "arm64",
+    "logicalCpuCount": 12
+  },
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "profile": "test debug (unoptimized)",
+  "quick": false,
+  "limitations": [
+    "in-process tests, not spawned Worker or WKWebView measurements",
+    "RSS not measured",
+    "OS page cache not flushed",
+    "background machine load not controlled"
+  ],
+  "probes": [
+    {
+      "kind": "query_executor",
+      "schemaVersion": 1,
+      "profile": "test debug (unoptimized)",
+      "rows": 262144,
+      "partitions": 4,
+      "warmup_rounds": 1,
+      "datafusion_version": "55.1.0",
+      "results": [
+        {
+          "workload": "cpu_aggregate",
+          "executor_threads": 1,
+          "samples_ms": [
+            545.807333,
+            550.833709,
+            561.924084,
+            554.292875,
+            543.014083
+          ],
+          "planned_physical_sha256": "7048136c511208ee6b6644880dec673ad05003699d278d7d0e64a88978741b0b",
+          "correctness": "independent expected values and same-execution metrics",
+          "samples_ms_summary": {
+            "n": 5,
+            "median": 550.833709,
+            "min": 543.014083,
+            "max": 561.924084
+          }
+        },
+        {
+          "workload": "cpu_aggregate",
+          "executor_threads": 2,
+          "samples_ms": [
+            275.877292,
+            278.471584,
+            278.99345800000003,
+            276.606458,
+            277.351292
+          ],
+          "planned_physical_sha256": "7048136c511208ee6b6644880dec673ad05003699d278d7d0e64a88978741b0b",
+          "correctness": "independent expected values and same-execution metrics",
+          "samples_ms_summary": {
+            "n": 5,
+            "median": 277.351292,
+            "min": 275.877292,
+            "max": 278.99345800000003
+          }
+        },
+        {
+          "workload": "cpu_aggregate",
+          "executor_threads": 4,
+          "samples_ms": [
+            149.580584,
+            146.089666,
+            146.884084,
+            147.778916,
+            146.817916
+          ],
+          "planned_physical_sha256": "7048136c511208ee6b6644880dec673ad05003699d278d7d0e64a88978741b0b",
+          "correctness": "independent expected values and same-execution metrics",
+          "samples_ms_summary": {
+            "n": 5,
+            "median": 146.884084,
+            "min": 146.089666,
+            "max": 149.580584
+          }
+        },
+        {
+          "workload": "hash_join",
+          "executor_threads": 1,
+          "samples_ms": [
+            80.47087499999999,
+            80.734292,
+            83.81420800000001,
+            79.046041,
+            79.560417
+          ],
+          "planned_physical_sha256": "0649a352403947074cd67147223197c0f165d643dd5feb870d177fcebbcaf7e7",
+          "correctness": "independent expected values and same-execution metrics",
+          "samples_ms_summary": {
+            "n": 5,
+            "median": 80.47087499999999,
+            "min": 79.046041,
+            "max": 83.81420800000001
+          }
+        },
+        {
+          "workload": "hash_join",
+          "executor_threads": 2,
+          "samples_ms": [
+            45.681416000000006,
+            47.027041,
+            47.267125,
+            47.227292,
+            46.117
+          ],
+          "planned_physical_sha256": "0649a352403947074cd67147223197c0f165d643dd5feb870d177fcebbcaf7e7",
+          "correctness": "independent expected values and same-execution metrics",
+          "samples_ms_summary": {
+            "n": 5,
+            "median": 47.027041,
+            "min": 45.681416000000006,
+            "max": 47.267125
+          }
+        },
+        {
+          "workload": "hash_join",
+          "executor_threads": 4,
+          "samples_ms": [
+            36.091125000000005,
+            34.496375,
+            35.561,
+            34.02375,
+            33.742291
+          ],
+          "planned_physical_sha256": "0649a352403947074cd67147223197c0f165d643dd5feb870d177fcebbcaf7e7",
+          "correctness": "independent expected values and same-execution metrics",
+          "samples_ms_summary": {
+            "n": 5,
+            "median": 34.496375,
+            "min": 33.742291,
+            "max": 36.091125000000005
+          }
+        },
+        {
+          "workload": "parquet_scan_warm_os_cache",
+          "executor_threads": 1,
+          "samples_ms": [
+            22.885417,
+            23.339916,
+            22.215542000000003,
+            23.333416,
+            22.342708
+          ],
+          "planned_physical_sha256": "052626d8fd2282ee561c589546d45f5c306f48fe65d589833a2047e9ad8949b7",
+          "correctness": "independent expected values and same-execution metrics",
+          "samples_ms_summary": {
+            "n": 5,
+            "median": 22.885417,
+            "min": 22.215542000000003,
+            "max": 23.339916
+          }
+        },
+        {
+          "workload": "parquet_scan_warm_os_cache",
+          "executor_threads": 2,
+          "samples_ms": [
+            15.887624999999998,
+            16.588874999999998,
+            15.163499999999999,
+            16.118000000000002,
+            16.013208000000002
+          ],
+          "planned_physical_sha256": "052626d8fd2282ee561c589546d45f5c306f48fe65d589833a2047e9ad8949b7",
+          "correctness": "independent expected values and same-execution metrics",
+          "samples_ms_summary": {
+            "n": 5,
+            "median": 16.013208000000002,
+            "min": 15.163499999999999,
+            "max": 16.588874999999998
+          }
+        },
+        {
+          "workload": "parquet_scan_warm_os_cache",
+          "executor_threads": 4,
+          "samples_ms": [
+            13.475084,
+            13.228458999999999,
+            14.526000000000002,
+            15.32325,
+            14.522625000000001
+          ],
+          "planned_physical_sha256": "052626d8fd2282ee561c589546d45f5c306f48fe65d589833a2047e9ad8949b7",
+          "correctness": "independent expected values and same-execution metrics",
+          "samples_ms_summary": {
+            "n": 5,
+            "median": 14.522625000000001,
+            "min": 13.228458999999999,
+            "max": 15.32325
+          }
+        }
+      ],
+      "cancellation": [
+        {
+          "executor_threads": 1,
+          "signal_after_ms": 50,
+          "signal_to_future_drop_ms": [
+            48.23725,
+            49.251166999999995,
+            48.394583,
+            55.307833,
+            48.091834
+          ],
+          "signal_to_runtime_drop_ms": [
+            48.271791,
+            49.280792,
+            48.422875,
+            55.356457999999996,
+            48.135584
+          ],
+          "scope": "whole Query future including planning; external thread signal, production-style biased select",
+          "signal_to_future_drop_ms_summary": {
+            "n": 5,
+            "median": 48.394583,
+            "min": 48.091834,
+            "max": 55.307833
+          },
+          "signal_to_runtime_drop_ms_summary": {
+            "n": 5,
+            "median": 48.422875,
+            "min": 48.135584,
+            "max": 55.356457999999996
+          }
+        },
+        {
+          "executor_threads": 2,
+          "signal_after_ms": 50,
+          "signal_to_future_drop_ms": [
+            0.1905,
+            0.143208,
+            0.23766600000000002,
+            0.201417,
+            0.217667
+          ],
+          "signal_to_runtime_drop_ms": [
+            12.196250000000001,
+            9.537749999999999,
+            8.213750000000001,
+            7.234624999999999,
+            7.4915
+          ],
+          "scope": "whole Query future including planning; external thread signal, production-style biased select",
+          "signal_to_future_drop_ms_summary": {
+            "n": 5,
+            "median": 0.201417,
+            "min": 0.143208,
+            "max": 0.23766600000000002
+          },
+          "signal_to_runtime_drop_ms_summary": {
+            "n": 5,
+            "median": 8.213750000000001,
+            "min": 7.234624999999999,
+            "max": 12.196250000000001
+          }
+        },
+        {
+          "executor_threads": 4,
+          "signal_after_ms": 50,
+          "signal_to_future_drop_ms": [
+            0.126666,
+            0.286375,
+            0.20650000000000002,
+            0.15975,
+            0.388125
+          ],
+          "signal_to_runtime_drop_ms": [
+            14.307500000000001,
+            10.680042,
+            10.867834,
+            9.491792,
+            10.921834
+          ],
+          "scope": "whole Query future including planning; external thread signal, production-style biased select",
+          "signal_to_future_drop_ms_summary": {
+            "n": 5,
+            "median": 0.20650000000000002,
+            "min": 0.126666,
+            "max": 0.388125
+          },
+          "signal_to_runtime_drop_ms_summary": {
+            "n": 5,
+            "median": 10.867834,
+            "min": 9.491792,
+            "max": 14.307500000000001
+          }
+        }
+      ],
+      "rss": "not measured",
+      "scan_fixture_bytes": 9088979,
+      "scope": "execute_query_async context/planning/drain/evidence; fresh Tokio runtime creation and frame encoding excluded",
+      "sources": "four-partition MemTable for CPU/join; generated Parquet ListingTable for warm-cache scan, not the plugin guarded-reader/Host path"
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "retained_projection",
+      "scope": "Host API + in-process Worker gRPC + private JSON decode; first projection has a fresh Session",
+      "profile": "test debug (unoptimized)",
+      "records": [
+        {
+          "fixture": "canonical",
+          "fixture_bytes": 346300,
+          "row_groups": 12,
+          "leaf_columns": 15,
+          "source_rows": 6000,
+          "open_ms": [
+            30.128375,
+            29.184917000000002,
+            29.265333000000002,
+            29.190041,
+            29.813208
+          ],
+          "first_projection_ms": [
+            5.943041,
+            5.875042,
+            6.154875,
+            6.038792,
+            6.005166
+          ],
+          "warm_projection_ms": [
+            5.993,
+            6.120417000000001,
+            6.063917,
+            5.863,
+            6.093083,
+            5.995792,
+            5.894,
+            6.0517080000000005,
+            6.1312500000000005,
+            6.077208,
+            5.884708,
+            5.930000000000001,
+            6.115416000000001,
+            5.958291999999999,
+            5.91125,
+            5.79925,
+            5.888791,
+            6.067792,
+            5.983083000000001,
+            5.975042,
+            5.961250000000001,
+            6.256625,
+            6.176792000000001,
+            5.98775,
+            5.988958,
+            5.997541,
+            6.160667,
+            5.84425,
+            6.1053749999999996,
+            6.127333,
+            6.005791,
+            5.949125,
+            6.065958,
+            5.908708000000001,
+            6.064459
+          ],
+          "four_simultaneous_first_ms": [
+            [
+              7.803042,
+              7.713666,
+              7.407666,
+              7.463834
+            ],
+            [
+              6.97275,
+              7.103667,
+              7.211375,
+              6.859417
+            ],
+            [
+              7.191542,
+              6.8365,
+              7.12975,
+              7.34825
+            ]
+          ],
+          "open_ms_summary": {
+            "n": 5,
+            "median": 29.265333000000002,
+            "min": 29.184917000000002,
+            "max": 30.128375
+          },
+          "first_projection_ms_summary": {
+            "n": 5,
+            "median": 6.005166,
+            "min": 5.875042,
+            "max": 6.154875
+          },
+          "warm_projection_ms_summary": {
+            "n": 35,
+            "median": 5.995792,
+            "min": 5.79925,
+            "max": 6.256625
+          }
+        },
+        {
+          "fixture": "wide",
+          "fixture_bytes": 15569909,
+          "row_groups": 1024,
+          "leaf_columns": 32,
+          "source_rows": 32768,
+          "open_ms": [
+            1964.3589590000001,
+            1935.502625,
+            1943.1897500000002,
+            1939.7733339999997,
+            1931.2585
+          ],
+          "first_projection_ms": [
+            12.363667,
+            12.310916,
+            12.34475,
+            12.603625000000001,
+            12.189125
+          ],
+          "warm_projection_ms": [
+            9.320959,
+            8.6905,
+            8.670709,
+            8.47725,
+            9.332,
+            8.6525,
+            9.033625,
+            8.817,
+            8.753416,
+            9.089458,
+            8.891207999999999,
+            9.186166,
+            8.753375,
+            8.808292,
+            8.842125,
+            9.056541,
+            8.891375,
+            8.703416,
+            8.482959,
+            8.834042,
+            9.326208000000001,
+            9.283334,
+            9.101208,
+            8.879333999999998,
+            9.066084,
+            8.696792,
+            8.920041999999999,
+            8.886625,
+            8.736708,
+            8.975042,
+            9.004417,
+            8.818583,
+            8.724625,
+            8.606584,
+            8.882584000000001
+          ],
+          "four_simultaneous_first_ms": [
+            [
+              14.61875,
+              14.7965,
+              14.831916,
+              14.20375
+            ],
+            [
+              15.277875,
+              14.568332999999999,
+              15.025167000000001,
+              15.292958
+            ],
+            [
+              14.860875,
+              14.942041,
+              14.434084,
+              15.115708
+            ]
+          ],
+          "open_ms_summary": {
+            "n": 5,
+            "median": 1939.7733339999997,
+            "min": 1931.2585,
+            "max": 1964.3589590000001
+          },
+          "first_projection_ms_summary": {
+            "n": 5,
+            "median": 12.34475,
+            "min": 12.189125,
+            "max": 12.603625000000001
+          },
+          "warm_projection_ms_summary": {
+            "n": 35,
+            "median": 8.879333999999998,
+            "min": 8.47725,
+            "max": 9.332
+          }
+        }
+      ],
+      "rss": "not measured",
+      "os_page_cache": "not flushed"
+    },
+    {
+      "clock": "monotonic Instant recorded in adapter return and Channel callback",
+      "includes": "runtime finalization + batched PollJobs scheduling/RPC + Channel delivery; not pure poll-only or WebView rendering",
+      "kind": "watch_lag",
+      "poll_interval_ms": 150,
+      "samples": [
+        {
+          "adapter_return_to_channel_ms": 144.895208,
+          "requested_hold_ms": 10,
+          "round": 0
+        },
+        {
+          "adapter_return_to_channel_ms": 113.504875,
+          "requested_hold_ms": 40,
+          "round": 0
+        },
+        {
+          "adapter_return_to_channel_ms": 73.070625,
+          "requested_hold_ms": 80,
+          "round": 0
+        },
+        {
+          "adapter_return_to_channel_ms": 32.364667,
+          "requested_hold_ms": 120,
+          "round": 0
+        },
+        {
+          "adapter_return_to_channel_ms": 144.76845799999998,
+          "requested_hold_ms": 160,
+          "round": 0
+        },
+        {
+          "adapter_return_to_channel_ms": 105.53675,
+          "requested_hold_ms": 200,
+          "round": 0
+        },
+        {
+          "adapter_return_to_channel_ms": 45.800917,
+          "requested_hold_ms": 260,
+          "round": 0
+        },
+        {
+          "adapter_return_to_channel_ms": 142.596042,
+          "requested_hold_ms": 10,
+          "round": 1
+        },
+        {
+          "adapter_return_to_channel_ms": 113.34875,
+          "requested_hold_ms": 40,
+          "round": 1
+        },
+        {
+          "adapter_return_to_channel_ms": 73.09475,
+          "requested_hold_ms": 80,
+          "round": 1
+        },
+        {
+          "adapter_return_to_channel_ms": 33.357291,
+          "requested_hold_ms": 120,
+          "round": 1
+        },
+        {
+          "adapter_return_to_channel_ms": 146.892666,
+          "requested_hold_ms": 160,
+          "round": 1
+        },
+        {
+          "adapter_return_to_channel_ms": 105.69687499999999,
+          "requested_hold_ms": 200,
+          "round": 1
+        },
+        {
+          "adapter_return_to_channel_ms": 44.656166,
+          "requested_hold_ms": 260,
+          "round": 1
+        },
+        {
+          "adapter_return_to_channel_ms": 142.749333,
+          "requested_hold_ms": 10,
+          "round": 2
+        },
+        {
+          "adapter_return_to_channel_ms": 112.9555,
+          "requested_hold_ms": 40,
+          "round": 2
+        },
+        {
+          "adapter_return_to_channel_ms": 71.448875,
+          "requested_hold_ms": 80,
+          "round": 2
+        },
+        {
+          "adapter_return_to_channel_ms": 32.982667,
+          "requested_hold_ms": 120,
+          "round": 2
+        },
+        {
+          "adapter_return_to_channel_ms": 146.951083,
+          "requested_hold_ms": 160,
+          "round": 2
+        },
+        {
+          "adapter_return_to_channel_ms": 107.43145799999999,
+          "requested_hold_ms": 200,
+          "round": 2
+        },
+        {
+          "adapter_return_to_channel_ms": 45.1675,
+          "requested_hold_ms": 260,
+          "round": 2
+        }
+      ],
+      "schemaVersion": 1,
+      "scope": "actual JobEventHub + in-process lifecycle Worker + recording Channel, one Window/Job at a time",
+      "adapter_return_to_channel_ms_summary": {
+        "n": 21,
+        "median": 105.69687499999999,
+        "min": 32.364667,
+        "max": 146.951083
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "build_flavor",
+      "worker_flavor": "default",
+      "host_catalog_flavor": "default",
+      "build_id": "15c1cc453649130d",
+      "protocol_version": "prisena-worker-protocol-v2",
+      "described_plugins_sha256": "abfe5d30fbb430091c9b5bf3d4c8be5b32322e7ba4ae46053a492d9fe672323f",
+      "grpc_admission": "accepted",
+      "sql_outcome": "succeeded_one_row",
+      "scope": "real describe_worker library function and in-process control/bulk Hello; no startup process/JSON Hello"
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "build_flavor",
+      "worker_flavor": "test_controls",
+      "host_catalog_flavor": "default",
+      "build_id": "15c1cc453649130d",
+      "protocol_version": "prisena-worker-protocol-v2",
+      "described_plugins_sha256": "abfe5d30fbb430091c9b5bf3d4c8be5b32322e7ba4ae46053a492d9fe672323f",
+      "grpc_admission": "accepted",
+      "sql_outcome": "queryInjectedFailure",
+      "scope": "real describe_worker library function and in-process control/bulk Hello; no startup process/JSON Hello"
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "build_flavor",
+      "worker_flavor": "test_controls",
+      "host_catalog_flavor": "test_controls",
+      "build_id": "15c1cc453649130d",
+      "protocol_version": "prisena-worker-protocol-v2",
+      "described_plugins_sha256": "abfe5d30fbb430091c9b5bf3d4c8be5b32322e7ba4ae46053a492d9fe672323f",
+      "grpc_admission": "accepted",
+      "sql_outcome": "queryInjectedFailure",
+      "scope": "real describe_worker library function and in-process control/bulk Hello; no startup process/JSON Hello"
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "build_flavor",
+      "worker_flavor": "default",
+      "host_catalog_flavor": "test_controls",
+      "build_id": "15c1cc453649130d",
+      "protocol_version": "prisena-worker-protocol-v2",
+      "described_plugins_sha256": "abfe5d30fbb430091c9b5bf3d4c8be5b32322e7ba4ae46053a492d9fe672323f",
+      "grpc_admission": "accepted",
+      "sql_outcome": "succeeded_one_row",
+      "scope": "real describe_worker library function and in-process control/bulk Hello; no startup process/JSON Hello"
+    }
+  ]
+}
