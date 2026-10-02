@@ -758,14 +758,19 @@ modules per target kind, selects by producer, and rejects duplicate plugin or
 provider identities; it never invokes a renderer.
 
 A block renderer (`src/components/document/documentBlockRenderer.ts`) receives
-the bounded `payload`, a `blockKey` stable while its page is shown, whether the
+the bounded `payload`, a `blockKey` stable for that decoded block, whether the
 Session is `live`, three scoped reads: `project` (one retained projection
 of one of the producer's own Functions), `rows` (one Arrow window of one of
 its live reads) and `openLink` (follow a link as a page link would), and the
 Tab's `pointer` (the page the reader points at, shared with the Outline; it
 reads nothing). It keeps its UI state as React state and adds no Workbench
 state or action; the Host's authority checks apply to every read. `parquet.ts` and `parquetQuickLook.tsx`
-are the worked example.
+are the worked example. A replacement page delivers new block presentation
+identities and remounts their local state. Its inline rows slots survive only
+where the same operation still owns the same position; moving, replacing or
+removing a block drops its settled and pending window in every File Tab of the
+Session, so a late reply cannot become another block's evidence. The separate
+Preview slot keeps its existing operation binding.
 
 - **Copy and icons.** `open.label`, `open.hint`, `open.start` and the
   `open.progress` label and detail are keys of the typed catalog
@@ -781,7 +786,11 @@ are the worked example.
   constructors `/* @__PURE__ */` so unused values drop out too.
   `frontend-selection:check` proves removal and `plugin-imports:check`
   rejects imports of Workspace state, dispatch, Workbench modules or raw
-  native APIs from a plugin module.
+  native APIs from a plugin module, including bare `@tauri-apps/api` and
+  `@tauri-apps/plugin-*` imports, exports, type imports and literal dynamic
+  imports. Reachable shared presentation barrels are checked for direct
+  native API forwarding; host-owned presentation dependencies keep their
+  existing authority. This is dependency hygiene, not a WebView sandbox.
 - **Compiler contract.** `tests/plugin-sdk.typecheck.ts` makes a private page,
   route or Run contribution, constant SQL defaults, a non-function renderer, a
   renderer reaching for Workspace state or dispatch, a Generator page instead
@@ -937,6 +946,24 @@ run. It never resubmits. Cancellation is `cancel_format_job` for a named Job and
 own terminal event. `src/api/formatOperation.ts` is the one client
 (`runFormatJob`): it validates every event and its order, resolves on
 `completed` and rejects on `failed` or `canceled` with the Host's code.
+
+A named Job's control-call timeout is an observation failure, not a Worker
+terminal state. The watch retains its Channel and cancellation route through
+an isolated timeout; a successful reading clears the consecutive timeout
+count. After three consecutive timeouts the Host requests cancellation of
+that same Job and continues observing, without submitting it again. A timed-out
+cancel can be retried idempotently; an acknowledged cancel is not sent again.
+An actual success, failure or canceled reading still determines the outcome.
+
+Unresolved cancellation recovery has an allowance of the Job's frozen
+cancel-drain budget plus two maximum control-call allowances (120 s): 150 s
+with the default drain and at most 420 s. If no authoritative terminal result
+can be recovered, the Host closes the original epoch's real lanes before
+reporting its failure; supervision then owns process cleanup. This final
+fence can affect other Jobs in that plugin process, but cannot target a new
+Retry epoch. Source/owner/epoch failures retain their terminal semantics;
+unknown-submission lookup and credential-resolution/supply behavior are
+unchanged. See [ADR-0162](decisions/0162-recover-known-job-observation-timeouts.md).
 
 ### Results, acknowledgement and retirement
 

@@ -38,6 +38,7 @@ import {
   finishPreview,
   finishRows,
   recordDescriptor,
+  retainRowsForPage,
   startOutline,
   startPage,
   startPreview,
@@ -560,8 +561,19 @@ function reduceDocument(state: InspectorWorkspaceState, action: DocumentAction):
       const drawn = session.document.pages[action.pageId]?.page ?? (listed?.load === undefined ? listed : undefined);
       return drawn ? writeDocument(startPage(session.document, action.pageId, action.requestId, drawn)) : state;
     }
-    case "document/page-loaded":
-      return writeDocument(finishPage(session.document, action.pageId, action.requestId, action.page));
+    case "document/page-loaded": {
+      const document = finishPage(session.document, action.pageId, action.requestId, action.page);
+      if (document === session.document) return state;
+      const previous = session.document.pages[action.pageId]?.page
+        ?? session.overview.document.pages.find((page) => page.id === action.pageId && page.load === undefined);
+      let next = writeDocument(document);
+      for (const tab of Object.values(state.tabs)) {
+        if (tab.kind !== "file" || tab.sessionId !== session.id) continue;
+        const rows = retainRowsForPage(tab.rows, previous, action.page);
+        if (rows !== tab.rows) next = updateTab(next, tab.id, () => ({ ...tab, rows }));
+      }
+      return next;
+    }
     case "document/page-failed":
       return writeDocument(failPage(session.document, action.pageId, action.requestId, action.error, action.refusal));
     case "document/descriptor-recorded":

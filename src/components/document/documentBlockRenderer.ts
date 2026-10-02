@@ -17,7 +17,7 @@ import type { DocumentPagePointer } from "../../workbench/documentPointer";
 export interface DocumentBlockRenderInput {
   /** The block's own payload, bounded by the model and otherwise unchecked. */
   readonly payload: unknown;
-  /** Stable while its page is shown: the Session, page and block position. */
+  /** Stable for this decoded block; a replacement delivery resets presentation identity. */
   readonly blockKey: string;
   /** Whether the Session can still read; a lost Session keeps what it delivered. */
   readonly live: boolean;

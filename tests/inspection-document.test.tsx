@@ -1017,7 +1017,7 @@ describe("the Document renderer", () => {
     expect(html).toContain("Trailing bytes were ignored.");
     expect(html).toContain(t("document.customUnknown", { kind: "csv.unknown" }));
     expect(html).not.toContain("thing");
-    expect(html).toContain(`<output data-block="${SESSION_ID}/all/7">gauge 7</output>`);
+    expect(html).toMatch(new RegExp(`<output data-block="${SESSION_ID}/all/7/[0-9]+">gauge 7</output>`));
     // Blocks a Tool owns leave no duplicate pointer or reading on the page.
     expect(html).not.toContain(en["document.inPreviewTool"]);
     expect(html).not.toContain(en["document.inPhysicalTool"]);

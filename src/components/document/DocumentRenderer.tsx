@@ -711,19 +711,7 @@ DocumentBlockCard.accountBody = (props: unknown): AccountBodyKind => {
  * A block as its own account card, wherever it is presented: on its page, or
  * in the Tool that presents it instead.
  */
-export function DocumentBlockBody({
-  id,
-  title,
-  pageId,
-  index,
-  block,
-  rows,
-  busy,
-  actions,
-  renderers,
-  blockKey,
-  targetIcon,
-}: {
+interface DocumentBlockBodyProps {
   id: string;
   title: string;
   pageId: string;
@@ -735,7 +723,29 @@ export function DocumentBlockBody({
   renderers: Readonly<Record<string, DocumentBlockRenderer>>;
   blockKey: string;
   targetIcon: ReturnType<typeof targetKindIcon>;
-}) {
+}
+
+// Like a tree-table's row identity, this belongs only to mounted presentation.
+// Immutable decoded blocks keep their identity across ordinary renders and
+// owner/Editor projections. A replacement must not inherit another block's
+// React state merely because it occupies the same position. Weak keys keep no
+// delivered evidence alive after its owners release it.
+const BLOCK_IDENTITIES = new WeakMap<DocumentBlock, number>();
+let nextBlockIdentity = 0;
+
+export function DocumentBlockBody(props: DocumentBlockBodyProps) {
+  let identity = BLOCK_IDENTITIES.get(props.block);
+  if (identity === undefined) {
+    identity = ++nextBlockIdentity;
+    BLOCK_IDENTITIES.set(props.block, identity);
+  }
+  const blockKey = `${props.blockKey}/${identity}`;
+  return <DocumentBlockContents key={blockKey} {...props} blockKey={blockKey} />;
+}
+
+function DocumentBlockContents({
+  id, title, pageId, index, block, rows, busy, actions, renderers, blockKey, targetIcon,
+}: DocumentBlockBodyProps) {
   const { t, formats } = useI18n();
   const { icon, tone } = documentBlockVisual(block, targetIcon);
   switch (block.type) {
