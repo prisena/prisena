@@ -61,10 +61,9 @@ const slot: DocumentPreviewSlot = {
 const contextRail = render(<PreviewContextRail
   context={{ kind: "filePreview", sessionId: "session", tabId: "tab",
     sourceName: "events.parquet", sourceRevision: "revision-1",
-    pageId: "overview", pageTitle: "Overview", pageCrumbs: [], blocks: [], slot }}
+    pageId: "overview", pageTitle: "Overview", subjectName: "events.parquet", pageCrumbs: [], blocks: [], slot }}
   slot={slot}
   pager={<PreviewPager slot={slot} onPageChange={noop} />}
-  onDismiss={noop}
 />);
 assert.match(contextRail, /more rows may follow/);
 assert.doesNotMatch(contextRail, /Use Query to continue|Query for a full scan/);

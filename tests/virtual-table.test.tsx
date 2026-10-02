@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { VirtualTable, type VirtualColumn } from "../src/components/table/VirtualTable";
-import { nextVirtualRowIndex } from "../src/components/table/virtualTableModel";
+import { NEAR_FIT_TOLERANCE, nextVirtualRowIndex, resolveColumnWidths } from "../src/components/table/virtualTableModel";
 import { englishMarkup } from "./markupQueries";
 import { stylesheet } from "./stylesheet";
 
@@ -170,6 +170,66 @@ describe("VirtualTable as a tree", () => {
     expect(frozen.match(/class="virtual-table__cell[^"]*is-frozen"/g)).toHaveLength(3);
     expect(frozen.match(/virtual-table__cell--header is-frozen/g)).toHaveLength(1);
     expect(renderTable(columns)).not.toContain("is-frozen");
+  });
+});
+
+describe("VirtualTable's scroll", () => {
+  const columns: VirtualColumn<Row>[] = [
+    { key: "name", label: "Name", width: 180, render: (row) => row.name },
+    { key: "id", label: "ID", width: 72, align: "end", sortValue: (row) => row.id, render: (row) => row.id },
+  ];
+
+  test("keeps the header and every row in one scroller, the header sticky and first", () => {
+    const markup = renderTable(columns);
+    const viewport = markup.indexOf('class="virtual-table__viewport"');
+    const header = markup.indexOf('class="virtual-table__header"');
+    const spacer = markup.indexOf('class="virtual-table__spacer"');
+    expect(viewport).toBeGreaterThan(-1);
+    expect(header).toBeGreaterThan(viewport);
+    expect(spacer).toBeGreaterThan(header);
+    expect(markup.slice(viewport).match(/role="row"/g)).toHaveLength(rows.length + 1);
+    // The header row is counted like the rows it heads.
+    expect(markup).toContain('class="virtual-table__header" role="row" aria-rowindex="1"');
+    expect(markup).not.toContain("virtual-table__horizontal");
+    expect(markup).not.toContain("virtual-table__header-clip");
+    expect(stylesheet).toMatch(/\.virtual-table__header \{ position: sticky; top: 0; z-index: 3;/);
+  });
+
+  test("ends a number column's head where its numbers end, every sort mark beside its words", () => {
+    expect(stylesheet).toContain(".virtual-table__cell--header.is-number .virtual-table__sort-indicator { order: -1; }");
+    expect(stylesheet).toContain(".virtual-table__cell--header.is-number .virtual-table__sort-button { justify-content: flex-end; padding-inline: 9px; }");
+    expect(stylesheet).toContain(".virtual-table__cell--header.is-number .result-header { align-items: flex-end; }");
+    expect(stylesheet).toContain(".virtual-table__cell--header.is-number > .virtual-table__header-label { width: 100%; text-align: right; }");
+    expect(stylesheet).not.toMatch(/\.virtual-table__sort-indicator \{[^}]*margin-left: auto/);
+    // A name wider than its column ends in an ellipsis rather than losing its start.
+    expect(stylesheet).toContain(".result-header > span:first-child { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }");
+  });
+});
+
+describe("VirtualTable column widths", () => {
+  const column = (key: string, initial: number, extra: Partial<Parameters<typeof resolveColumnWidths>[0][number]> = {}) => (
+    { key, initial, min: 96, max: 640, grow: 0, ...extra }
+  );
+
+  test("grows in whole pixels and never past the body", () => {
+    const resolved = resolveColumnWidths([column("a", 160, { grow: 1 }), column("b", 190, { grow: 2 })], 1001);
+    for (const item of resolved.items) expect(Number.isInteger(item.width)).toBe(true);
+    expect(resolved.total).toBeLessThanOrEqual(1001);
+  });
+
+  test("gives a near fit's few pixels back instead of drawing a scrollbar for them", () => {
+    const columns = [column("borough", 160, { grow: 1 }), ...Array.from({ length: 6 }, (_, index) => column(`c${index}`, 190))];
+    expect(resolveColumnWidths(columns, 1299).total).toBe(1299);
+    expect(resolveColumnWidths(columns, 1300 - NEAR_FIT_TOLERANCE).total).toBe(1300 - NEAR_FIT_TOLERANCE);
+    // Past a scrollbar's width the columns keep their size and the body scrolls.
+    expect(resolveColumnWidths(columns, 1250).total).toBe(1300);
+  });
+
+  test("never takes the pixels from a column the reader sized, or below a minimum", () => {
+    const resolved = resolveColumnWidths([column("a", 100, { manual: 300 }), column("b", 97)], 395);
+    expect(resolved.byKey.a).toBe(300);
+    expect(resolved.byKey.b).toBe(96);
+    expect(resolved.total).toBe(396);
   });
 });
 

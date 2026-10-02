@@ -2,12 +2,12 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { SqlHighlightedCode } from "../sql-editor/SqlEditor";
 import { EvidenceValueView } from "./StructureLedger";
 import type { EvidenceValue } from "./structureEvidence";
-import { WorkbenchIcon } from "./WorkbenchIcon";
 
 /**
  * A rail states the same readings a ledger does, so it carries them typed. The
  * grid itself does not come along: a rail is a few characters wide, and the
- * ledger's term/value/mark columns need room the tool beside it owns.
+ * ledger's term/value/mark columns need room the tool beside it owns. Its
+ * subject is the Tool page's header (`ToolPage`), never a heading of its own.
  */
 export interface ContextRailFact {
   readonly label: string;
@@ -16,51 +16,30 @@ export interface ContextRailFact {
 
 export function ContextRail({
   ariaLabel,
-  icon,
-  title,
-  sourceName,
   facts,
   sql,
   navigation,
-  controls,
-  supplement,
-  dismiss,
   badge,
 }: {
   ariaLabel: string;
-  icon: "preview" | "results";
-  title: string;
-  sourceName: string;
   facts: readonly ContextRailFact[];
   sql?: { label: string; text: string };
   navigation?: ReactNode;
-  controls?: ReactNode;
-  supplement?: ReactNode;
-  dismiss?: { label: string; onDismiss(): void };
   badge?: ReactNode;
 }) {
   return (
     <aside className="data-tool-view__context" aria-label={ariaLabel}>
-      <header>
-        <span className="data-tool-view__context-icon" aria-hidden="true">
-          <WorkbenchIcon name={icon} />
-        </span>
-        <div>
-          <strong>{title}</strong>
-          <span>{sourceName}</span>
-        </div>
-        {dismiss && (
-          <button
-            type="button"
-            className="data-tool-view__context-dismiss"
-            aria-label={dismiss.label}
-            title={dismiss.label}
-            onClick={dismiss.onDismiss}
-          >
-            <WorkbenchIcon name="close" />
-          </button>
-        )}
-      </header>
+      {navigation}
+      <dl>
+        {facts.map((fact) => (
+          <div key={fact.label}>
+            <dt>{fact.label}</dt>
+            <dd><EvidenceValueView value={fact.value} /></dd>
+          </div>
+        ))}
+      </dl>
+      {/* The statement follows its readings, as the Run page's Statement
+        * follows its figures; it wraps, so the rail shows all of it. */}
       {sql && (
         <div className="data-tool-view__sql">
           <span>{sql.label}</span>
@@ -74,17 +53,6 @@ export function ContextRail({
           />
         </div>
       )}
-      {navigation}
-      {controls && <div className="data-tool-view__context-actions">{controls}</div>}
-      <dl>
-        {facts.map((fact) => (
-          <div key={fact.label}>
-            <dt>{fact.label}</dt>
-            <dd><EvidenceValueView value={fact.value} /></dd>
-          </div>
-        ))}
-      </dl>
-      {supplement}
       {badge ?? null}
     </aside>
   );

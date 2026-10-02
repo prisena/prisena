@@ -16,7 +16,6 @@
 .data-action-button > .workbench-icon,
 .data-action-button > svg { color: var(--semantic-data); }
 .data-action-button > svg path { fill: currentColor; stroke: none; }
-.data-tool-view.is-preview { display: grid; grid-template-rows: minmax(0, 1fr); }
 /* The default is a seam: warnings sit flush at the foot of a Panel body or a
  * preview section, so only the top edge is drawn. */
 .evidence-warnings { padding: 7px 10px; color: var(--status-warning-fg); background: var(--status-warning-soft); border-top: 1px solid var(--status-warning-border); font-size: var(--font-size-xs); }

@@ -3,10 +3,13 @@
 
 /* Virtualized data surfaces */
 .virtual-table { min-width: 0; color: var(--text-secondary); }
-.virtual-table__horizontal { overflow-x: auto; overflow-y: hidden; background: var(--surface-code); }
 .virtual-table__content { max-width: none; border-right: 1px solid var(--border-strong); }
 .virtual-table__header, .virtual-table__row { display: grid; }
-.virtual-table__header { height: 29px; background: var(--surface-table-header); border-bottom: 1px solid var(--border-strong); }
+/* One scroller owns both axes, so both its scrollbars sit on the table's
+ * visible edges however wide the columns run. The header is sticky inside it:
+ * it moves sideways with the rows in the compositor, with no script between
+ * them, and stays on top while the rows scroll beneath it. */
+.virtual-table__header { position: sticky; top: 0; z-index: 3; height: 29px; background: var(--surface-table-header); border-bottom: 1px solid var(--border-strong); }
 .virtual-table__cell { position: relative; display: flex; align-items: center; min-width: 0; padding: 0 9px; border-right: 1px solid var(--border-cell); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-sm); }
 .virtual-table__cell:last-child { border-right: 0; }
 .virtual-table__cell--header { overflow: visible; padding: 0; color: var(--text-muted); font-size: 11px; font-weight: 650; }
@@ -23,10 +26,15 @@
 .virtual-table__sort-button { width: 100%; height: 100%; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 16px 0 9px; color: inherit; background: transparent; border: 0; border-radius: 0; font: inherit; text-align: inherit; }
 .virtual-table__sort-button:hover { color: var(--text-primary); background: var(--surface-row-hover); }
 .virtual-table__sort-button:focus-visible { position: relative; z-index: 2; outline: 2px solid var(--accent-border); outline-offset: -2px; }
-.virtual-table__sort-indicator { flex: 0 0 auto; display: inline-flex; margin-left: auto; color: var(--text-muted); opacity: .45; }
+/* A sort mark sits beside its own words, never at the column's far edge,
+ * where it read as the neighbouring column's mark. */
+.virtual-table__sort-indicator { flex: 0 0 auto; display: inline-flex; color: var(--text-muted); opacity: .45; }
 .virtual-table__sort-indicator > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
 .virtual-table__sort-indicator.is-active { color: var(--accent-fg); opacity: 1; }
 .virtual-table__resize-handle { position: absolute; z-index: 3; top: 0; right: -4px; width: 9px; height: 100%; cursor: col-resize; touch-action: none; }
+/* The last column's handle stays inside the table: one reaching past it gave
+ * the body four pixels of sideways scroll and a scrollbar for them. */
+.virtual-table__cell:last-child > .virtual-table__resize-handle { right: 0; }
 .virtual-table__resize-handle::after { content: ""; position: absolute; top: 5px; bottom: 5px; left: 4px; width: 1px; background: transparent; }
 .virtual-table__resize-handle:hover::after, .virtual-table__resize-handle:focus-visible::after { background: var(--accent-border); }
 .virtual-table__resize-handle:focus-visible { outline: none; }
@@ -34,8 +42,19 @@
 /* A header is a label, not a reading: the numerals' monospace face (`.is-number`
  * in tokens.css) stops at the column's cells, so every head reads in one face. */
 .virtual-table__cell--header.is-number { font-family: inherit; }
-.virtual-table__cell--header.is-number .virtual-table__sort-button { justify-content: flex-end; }
-.virtual-table__viewport { position: relative; overflow-x: hidden; overflow-y: auto; background: var(--surface-code); }
+/* A number column's head ends where its numbers end. Its sort mark leads the
+ * words, so the free space falls before them rather than between, and an
+ * Arrow head's name and type end on one edge. */
+.virtual-table__cell--header.is-number .virtual-table__sort-button { justify-content: flex-end; padding-inline: 9px; }
+.virtual-table__cell--header.is-number .virtual-table__sort-indicator { order: -1; }
+.virtual-table__cell--header.is-number > .virtual-table__header-label { width: 100%; text-align: right; }
+.virtual-table__cell--header.is-number .result-header { align-items: flex-end; }
+.virtual-table__viewport { position: relative; overflow: auto; background: var(--surface-code); }
+/* At least the body's height, so an empty table's message fills what the
+ * header leaves; it stays on the visible body while the columns scroll. */
+.virtual-table__viewport > .virtual-table__content { min-height: 100%; display: flex; flex-direction: column; }
+.virtual-table__viewport > .virtual-table__content > :is(.virtual-table__header, .virtual-table__spacer) { flex: none; }
+.virtual-table__viewport > .virtual-table__content > .empty-table { position: sticky; left: 0; height: auto; flex: 1 0 auto; }
 .virtual-table__spacer { position: relative; width: 100%; }
 .virtual-table__row { position: absolute; top: 0; left: 0; width: 100%; border-bottom: 1px solid var(--border-row); }
 .virtual-table__row.is-alternate { background: var(--surface-stripe); }
@@ -111,9 +130,7 @@
 /* An `auto` track, never a reserved 23px. A table with no window to move draws
  * no rail, and an explicit track would hold the band open under it — the
  * strip's own `height` sizes this track whenever it is there. */
-.virtual-table.is-fill { height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-.virtual-table.is-fill .virtual-table__horizontal { min-height: 0; display: grid; }
-.virtual-table.is-fill .virtual-table__content { min-height: 0; display: grid; grid-template-rows: 29px minmax(0, 1fr); }
+.virtual-table.is-fill { height: 100%; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
 .virtual-table.is-fill .virtual-table__viewport { height: auto; min-height: 0; }
 .empty-table { height: 100%; display: grid; place-items: center; color: var(--text-muted); font-size: 11px; }
 .disclosure { width: 12px; color: var(--text-muted); text-align: center; font-size: var(--font-size-lg); }
@@ -170,6 +187,9 @@
   box-shadow: 1px 0 0 var(--border-strong);
 }
 .virtual-table__cell--header.is-frozen { z-index: 4; background-color: var(--surface-table-header); background-image: none; }
+/* Anything focused in an unfrozen column scrolls clear of the frozen ones;
+ * a frozen column's own controls are always in view and scroll nothing. */
+.virtual-table.has-frozen-columns .virtual-table__cell:not(.is-frozen) * { scroll-margin-inline-start: var(--virtual-table-frozen-width, 0px); }
 
 /*
  * A listing on a page (ADR-0156): in the listed level's colour — the account's
@@ -179,7 +199,6 @@
  * stroke of colour runs across a row rather than two crossing it. Tools share this reading grammar; metadata columns keep their own
  * level tint so they remain distinct from data.
  */
-:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__horizontal,
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__viewport { background: transparent; }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__content { border-right: 0; }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__header { background: color-mix(in srgb, var(--account-tone, var(--text-muted)) 11%, var(--surface-workbench)); border-bottom: 0; }
@@ -195,14 +214,19 @@
  * its level's colour, as the listing's head and bands do. */
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell[data-column-tone] .document-link { color: color-mix(in srgb, var(--virtual-column-tone) 78%, var(--text-primary)); }
 
-/* Data Tools read as the same spec sheet, with metadata kept visibly separate. */
+/* Data Tools read as the same spec sheet. An Arrow window's metadata columns
+ * keep their level tint, so annotations stay visibly separate from data; the
+ * physical accounts a Tool draws are the Document's own listing, with no fills. */
 .data-tool-view { --account-tone: var(--semantic-data); }
-.data-tool-view .virtual-table .virtual-table__cell[data-column-tone] { background: color-mix(in srgb, var(--virtual-column-tone) 5%, transparent); }
-.data-tool-view .virtual-table .virtual-table__cell--header[data-column-tone] { background: color-mix(in srgb, var(--virtual-column-tone) 12%, var(--surface-workbench)); }
+.data-tool-view__grid .virtual-table .virtual-table__cell[data-column-tone] { background: color-mix(in srgb, var(--virtual-column-tone) 5%, transparent); }
+.data-tool-view__grid .virtual-table .virtual-table__cell--header[data-column-tone] { background: color-mix(in srgb, var(--virtual-column-tone) 12%, var(--surface-workbench)); }
 .data-tool-view .virtual-table .virtual-table__row.is-selected { background: var(--accent-soft); }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table.has-frozen-columns .virtual-table__row.is-selected { --virtual-table-row-tint: var(--accent-soft); }
 .virtual-table__header:has(.result-header) { height: 44px; }
-.virtual-table.is-fill .virtual-table__content:has(> .virtual-table__header .result-header) { grid-template-rows: 44px minmax(0, 1fr); }
 .result-header { gap: 4px; color: var(--text-primary); }
 .result-header > .is-type { max-width: 100%; width: fit-content; font-size: var(--font-size-2xs); }
+/* A name wider than its column ends in an ellipsis, from either edge: a
+ * number column's head ends on its numbers' edge and must not lose the name's
+ * start instead. */
+.result-header > span:first-child { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-header > .is-type > .document-marked__text { overflow: hidden; text-overflow: ellipsis; }

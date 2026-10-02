@@ -84,45 +84,6 @@ describe("Workbench Dock host", () => {
     );
   });
 
-  test("keeps the metadata action inside its Tool tab group", () => {
-    const state = createWorkbenchLayout();
-    const markup = renderDock(state, {
-      projection: projectLayout(applyLayout(state, revealView("preview")), undefined, FILE_VIEWS),
-      renderPanelTabActions: (view) => view === "preview"
-        ? <button type="button">Show metadata</button>
-        : null,
-      renderViewActions: () => <button type="button">Trailing action</button>,
-    });
-
-    const panel = labelled(markup, "Bottom Panel");
-    const tablist = elementWith(panel, "role", "tablist");
-    // The action rides in the Preview tab's own group inside the tablist, after
-    // the tab it belongs to; the View's trailing actions stay after the tabs.
-    const previewGroup = elements(tablist, (tag) => tag.includes('role="presentation"'))
-      .find((group) => group.includes('data-workbench-dock-tab-view="preview"'));
-    expect(previewGroup).toContain("Show metadata");
-    expect(previewGroup!.indexOf("Show metadata"))
-      .toBeGreaterThan(previewGroup!.indexOf('data-workbench-dock-tab-view="preview"'));
-    expect(panel.indexOf("Trailing action"))
-      .toBeGreaterThan(panel.indexOf('data-workbench-dock-tab-view="properties"'));
-  });
-
-  test("places a stacked View accessory in that Sidebar header, not the Panel", () => {
-    const moved = applyLayout(createWorkbenchLayout(), moveView("preview", "primarySidebar"));
-    const markup = renderDock(moved, {
-      views: FILE_VIEWS,
-      renderPanelTabActions: (view) => view === "preview"
-        ? <button type="button">Wrong Panel restore</button>
-        : null,
-      renderStackedViewActions: (view) => view === "preview"
-        ? <button type="button">Show metadata</button>
-        : null,
-    });
-
-    expect(elementWith(markup, "data-workbench-tool-view", "preview")).toContain("Show metadata");
-    expect(labelled(markup, "Bottom Panel")).not.toContain("Wrong Panel restore");
-  });
-
   test("projects a Run Result as the sole effective Panel tab", () => {
     const markup = renderDock(undefined, { views: ["workspaceExplorer", "activeTabOutline", "runResult"] });
 
@@ -280,6 +241,9 @@ describe("Workbench Dock host", () => {
     const markup = renderDock(applyLayout(createWorkbenchLayout(), ...EMPTY_BOTTOM_PANEL));
 
     expect(markup).toContain('data-workbench-empty-region="bottomPanel"');
+    // An empty tabbed region has no Tab strip, so it is marked to give its
+    // note the whole region rather than the strip's track.
+    expect(markup).toMatch(/class="workbench-dock-region is-bottomPanel is-tabbed is-empty"/);
     expect(markup).toContain('role="note" tabindex="0"');
     expect(markup).toContain('aria-label="Bottom Panel. Move a Tool View here"');
     expect(markup).toContain("Move a Tool View here");

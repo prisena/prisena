@@ -25,6 +25,7 @@ import {
   useFileDataToolPresentation,
 } from "./FileDataToolPresentation";
 import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
+import { ToolPage } from "./ToolPage";
 
 /**
  * The File Tab's one replace-in-place Preview window (ADR-0040): the rows of
@@ -43,9 +44,13 @@ export function PreviewToolView() {
   const context = tools.activeTabKind === "file" ? tools.preview : null;
   if (!session || session.tab.kind !== "file" || !context) {
     return (
-      <div className="data-tool-view is-empty" aria-label={t("preview.toolAriaLabel")}>
-        <strong>{t("preview.toolEmptyTitle")}</strong>
-        <p>{t("preview.toolEmptyMessage")}</p>
+      <div className="data-tool-view" role="region" aria-label={t("preview.toolAriaLabel")}>
+        <ToolPage icon="preview" title={t("preview.title")}>
+          <div className="tool-page__empty">
+            <strong>{t("preview.toolEmptyTitle")}</strong>
+            <p>{t("preview.toolEmptyMessage")}</p>
+          </div>
+        </ToolPage>
       </div>
     );
   }
@@ -64,9 +69,13 @@ function PreviewReady({ session, context }: {
   const busy = session.ui.busy === "preview";
   if (context.blocks.length === 0) {
     return (
-      <div className="data-tool-view is-empty" aria-label={t("preview.toolAriaLabel")}>
-        <strong>{t("preview.toolEmptyTitle")}</strong>
-        <p>{t("preview.toolNothing")}</p>
+      <div className="data-tool-view" role="region" aria-label={t("preview.toolAriaLabel")}>
+        <ToolPage icon="preview" kind={t("preview.title")} title={context.subjectName} source={context.sourceName}>
+          <div className="tool-page__empty">
+            <strong>{t("preview.toolEmptyTitle")}</strong>
+            <p>{t("preview.toolNothing")}</p>
+          </div>
+        </ToolPage>
       </div>
     );
   }
@@ -80,30 +89,34 @@ function PreviewReady({ session, context }: {
   ), null);
   const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
   return (
-    <div className="data-tool-view is-empty" aria-label={t("preview.toolAriaLabel")}>
-      <strong>{t("preview.toolReadyTitle")}</strong>
-      <p>{t("preview.toolReadyMessage")}</p>
-      {readable && offered.length < context.blocks.length && <p>{t("document.readUnavailable")}</p>}
-      {waitCopy !== null && <p role="status">{t(waitCopy.full)}</p>}
-      {offered.length > 0 && (
-        <div className="data-tool-view__actions">
-          {offered.map(({ index, block }) => (
-            <button
-              key={index}
-              type="button"
-              className="document-action"
-              disabled={busy || waitCopy !== null}
-              title={waitCopy === null ? undefined : t(waitCopy.full)}
-              onClick={() => void session.actions.readPreview(context.pageId, { kind: "block", blockIndex: index }, 0)}
-            >
-              <WorkbenchIcon name="preview" />
-              {t("preview.readBlock", {
-                title: block.type === "rows" && block.title ? block.title : context.pageTitle,
-              })}
-            </button>
-          ))}
+    <div className="data-tool-view" role="region" aria-label={t("preview.toolAriaLabel")}>
+      <ToolPage icon="preview" kind={t("preview.title")} title={context.subjectName} source={context.sourceName}>
+        <div className="tool-page__empty">
+          <strong>{t("preview.toolReadyTitle")}</strong>
+          <p>{t("preview.toolReadyMessage")}</p>
+          {readable && offered.length < context.blocks.length && <p>{t("document.readUnavailable")}</p>}
+          {waitCopy !== null && <p role="status">{t(waitCopy.full)}</p>}
+          {offered.length > 0 && (
+            <div className="data-tool-view__actions">
+              {offered.map(({ index, block }) => (
+                <button
+                  key={index}
+                  type="button"
+                  className="document-action"
+                  disabled={busy || waitCopy !== null}
+                  title={waitCopy === null ? undefined : t(waitCopy.full)}
+                  onClick={() => void session.actions.readPreview(context.pageId, { kind: "block", blockIndex: index }, 0)}
+                >
+                  <WorkbenchIcon name="preview" />
+                  {t("preview.readBlock", {
+                    title: block.type === "rows" && block.title ? block.title : context.pageTitle,
+                  })}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </ToolPage>
     </div>
   );
 }
@@ -144,11 +157,20 @@ function PreviewWindow({ session, context, slot }: {
     </p>
   );
   return (
-    <div className="data-tool-view is-preview" aria-label={t("preview.toolAriaLabel")}>
+    <div className="data-tool-view is-preview" role="region" aria-label={t("preview.toolAriaLabel")}>
+      {/* The page whose window this is names the Tool page, whichever read
+        * opened it; the window's own title heads its scope in the rail. */}
       <FileDataToolFrame
         view="preview"
+        kind={t("preview.title")}
+        title={context.subjectName}
+        dismiss={(
+          <button type="button" className="tool-page__dismiss" aria-label={t("preview.close")}
+            title={t("preview.close")} onClick={session.actions.dismissPreview}>
+            <WorkbenchIcon name="close" />
+          </button>
+        )}
         rail={<PreviewContextRail context={context} slot={slot} pager={pager}
-          onDismiss={session.actions.dismissPreview}
           openLink={(target, label) => session.actions.openDocumentLink(context.pageId, target, label)} />}
       >
         <div className="data-tool-view__grid data-tool-view__grid--preview">
@@ -233,11 +255,10 @@ export function PreviewPager({ slot, onPageChange, waiting = false }: {
 }
 
 /** The window's rail: what it reads, its bounds and notes, its navigation. */
-export function PreviewContextRail({ context, slot, pager, onDismiss, openLink }: {
+export function PreviewContextRail({ context, slot, pager, openLink }: {
   context: ActivePreviewContext;
   slot: DocumentPreviewSlot;
   pager: ReactNode;
-  onDismiss(): void;
   /** Opens a page the window's rows name, such as one of its Row Groups. */
   openLink?: DocumentLinkOpener;
 }) {
@@ -323,11 +344,7 @@ export function PreviewContextRail({ context, slot, pager, onDismiss, openLink }
   return (
     <ContextRail
       ariaLabel={t("preview.context")}
-      icon="preview"
-      title={t("preview.title")}
-      sourceName={context.sourceName}
       facts={facts}
-      dismiss={{ label: t("preview.close"), onDismiss }}
       navigation={data ? (
         <div className="data-tool-view__context-navigation">
           <Tag tone={data.evidenceOrigin === "native" ? "neutral" : "warning"}>

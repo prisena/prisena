@@ -5,13 +5,14 @@ import type { ActivePreviewContext } from "../src/components/workbench/activeTab
 import * as dataToolFrameModule from "../src/components/workbench/DataToolFrame";
 import {
   FileDataToolFrame,
-  FileDataToolMetadataToggle,
   FileDataToolPresentationProvider,
   scheduleFileDataToolFocus,
   transitionFileDataToolPresentation,
 } from "../src/components/workbench/FileDataToolPresentation";
+import { ToolPage } from "../src/components/workbench/ToolPage";
 import { PARQUET_PAGES, parquetDocument, recordedRows } from "./documentFixtures";
 import { englishMarkup } from "./markupQueries";
+import { stylesheet } from "./stylesheet";
 
 const { DataToolFrame } = dataToolFrameModule;
 const dataToolFrameSource = await Bun.file(
@@ -76,6 +77,21 @@ describe("DataToolFrame", () => {
     expect(markup).not.toContain('role="separator"');
     expect(markup).toContain("Preview-owned rows");
   });
+
+  test("keeps configuration reachable in a compact left strip while metadata is hidden", () => {
+    const markup = renderToStaticMarkup(
+      <DataToolFrame resizeLabel="Resize context" railVisible={false}
+        railHeader={<header><button type="button">Restore metadata</button></header>}
+        rail={<aside>Scope and bounds</aside>}>
+        <section>Retained rows</section>
+      </DataToolFrame>,
+    );
+    expect(markup).toContain('class="data-tool-frame__controls"');
+    expect(markup).toContain("Restore metadata");
+    expect(markup).not.toContain("Scope and bounds");
+    expect(markup).not.toContain('role="separator"');
+    expect(markup).toContain("Retained rows");
+  });
 });
 
 describe("Preview context rail", () => {
@@ -95,6 +111,7 @@ describe("Preview context rail", () => {
       sourceRevision: "rev-preview",
       pageId: "overview",
       pageTitle: "Overview",
+      subjectName: "events.parquet",
       pageCrumbs: [],
       blocks: [],
       slot,
@@ -104,12 +121,14 @@ describe("Preview context rail", () => {
         context={context}
         slot={slot}
         pager={<PreviewPager slot={slot} onPageChange={() => {}} />}
-        onDismiss={() => {}}
       />,
     );
-    const header = markup.match(/<header>[\s\S]*?<\/header>/)?.[0] ?? "";
 
-    expect(header).toContain('aria-label="Close preview"');
+    // The Tool page's header names the subject; the rail draws no heading of
+    // its own, and the window's own title heads its scope trail.
+    expect(markup).not.toContain("<header");
+    expect(markup).not.toContain('aria-label="Close preview"');
+    expect(markup).toContain('<span class="preview-scope__title">Logical rows of the file</span>');
     expect(markup).toContain("Browser mock");
     expect(markup).toContain('aria-label="Next window of Data preview"');
     // The plugin's own notes about its rows are stated, never rewritten.
@@ -128,33 +147,85 @@ describe("File data Tool presentation", () => {
   test("keeps Preview and Physical metadata visible at one shared default width", () => {
     const markup = englishMarkup(
       <FileDataToolPresentationProvider>
-        <FileDataToolMetadataToggle view="preview" />
-        <FileDataToolFrame view="preview" rail={<aside>Preview metadata</aside>}>
+        <FileDataToolFrame view="preview" kind="Data preview" title="Overview" rail={<aside>Preview metadata</aside>}>
           <section>Preview rows</section>
         </FileDataToolFrame>
-        <FileDataToolFrame view="physicalEntries" rail={<aside>Physical metadata</aside>}>
+        <FileDataToolFrame view="physicalEntries" kind="Physical entries" title="Page #1" rail={<aside>Physical metadata</aside>}>
           <section>Physical entries</section>
         </FileDataToolFrame>
       </FileDataToolPresentationProvider>,
     );
 
-    expect(markup.match(/aria-label="Hide metadata"/g)).toHaveLength(2);
-    expect(markup).toContain('aria-label="Metadata columns"');
-    expect(markup).toContain('aria-pressed="true"');
+    // One name per toggle; its state is aria-pressed, its action the tooltip.
+    expect(markup.match(/aria-label="Metadata" aria-pressed="true" title="Hide metadata"/g)).toHaveLength(2);
+    expect(markup).toContain('aria-pressed="true" aria-label="Metadata columns" title="Hide metadata columns"');
+    expect(markup).not.toContain('aria-label="Hide metadata"');
+    expect(markup).not.toContain('aria-label="Show metadata"');
     expect(markup.match(/data-rail-visible="true"/g)).toHaveLength(2);
     expect(markup.match(/data-rail-width="280"/g)).toHaveLength(2);
     expect(markup).toContain('id="file-data-tool-metadata-columns-preview"');
-    expect(markup).toContain('id="file-data-tool-metadata-hide-preview"');
+    expect(markup).toContain('id="file-data-tool-metadata-toggle-preview"');
     expect(markup).not.toContain(
       'id="file-data-tool-metadata-columns-physicalEntries"',
     );
     expect(markup).toContain(
-      'id="file-data-tool-metadata-hide-physicalEntries"',
+      'id="file-data-tool-metadata-toggle-physicalEntries"',
     );
-    expect(markup).toContain("Metadata");
     expect(markup).toContain("Preview metadata");
     expect(markup).toContain("Physical metadata");
-    expect(markup).not.toContain('aria-label="Show metadata"');
+  });
+
+  test("names its subject in the Document's identity grammar at the top of the rail", () => {
+    const markup = englishMarkup(
+      <FileDataToolPresentationProvider>
+        <FileDataToolFrame view="preview" kind="Data preview" title="Page #1"
+          dismiss={<button type="button" aria-label="Close preview">x</button>}
+          rail={<aside>Scope and bounds</aside>}>
+          <section>Retained rows</section>
+        </FileDataToolFrame>
+      </FileDataToolPresentationProvider>,
+    );
+    const header = markup.match(/<header class="tool-page__header">[\s\S]*?<\/header>/)?.[0] ?? "";
+    // Emblem in the Tool's tone, the kind as an eyebrow, the subject as a heading.
+    expect(header).toContain('class="tool-page__subject is-data"');
+    expect(header).toContain('class="tool-page__emblem" aria-hidden="true"');
+    expect(header).toContain('<span class="eyebrow">Data preview</span>');
+    expect(header).toContain('<h2 title="Page #1">Page #1</h2>');
+    // The rail's scope trail states the source, so the header does not.
+    expect(header).not.toContain("tool-page__source");
+    expect(header).toContain('aria-label="Close preview"');
+    // The metadata choices are the shared segmented strip, a group named
+    // apart from the toggles it holds.
+    expect(header).toContain('class="segmented-control" role="group" aria-label="Metadata display"');
+    expect(header).toContain('aria-label="Metadata columns"');
+    expect(header).not.toContain("Scope and bounds");
+    expect(markup.indexOf("data-tool-frame__rail")).toBeLessThan(markup.indexOf("tool-page__header"));
+    expect(markup.indexOf("tool-page__header")).toBeLessThan(markup.indexOf("data-tool-frame__rail-body"));
+    expect(markup.indexOf("data-tool-frame__rail-body")).toBeLessThan(markup.indexOf("data-tool-frame__content"));
+    expect(markup).toContain("Scope and bounds");
+    expect(markup).toContain("Retained rows");
+  });
+
+  test("keeps the subject and the same toggle in the compact strip while metadata is hidden", () => {
+    const markup = englishMarkup(
+      <FileDataToolPresentationProvider initial={{ ...initial, metadataVisible: false }}>
+        <FileDataToolFrame view="preview" kind="Data preview" title="Page #1" rail={<aside>Scope and bounds</aside>}>
+          <section>Retained rows</section>
+        </FileDataToolFrame>
+      </FileDataToolPresentationProvider>,
+    );
+    const strip = markup.match(/<div class="data-tool-frame__controls">[\s\S]*?<\/header><\/div>/)?.[0] ?? "";
+
+    expect(markup).toContain('data-rail-visible="false"');
+    expect(markup).toContain("has-rail-header is-rail-hidden");
+    expect(strip).toContain('<h2 title="Page #1">Page #1</h2>');
+    // The toggle keeps its id and name across the move, so focus follows it.
+    expect(strip).toContain('id="file-data-tool-metadata-toggle-preview"');
+    expect(strip).toContain('aria-label="Metadata" aria-pressed="false" title="Show metadata"');
+    expect(strip).toContain('aria-label="Metadata columns"');
+    expect(markup).not.toContain("Scope and bounds");
+    expect(markup).not.toContain('role="separator"');
+    expect(markup).toContain("Retained rows");
   });
 
   test("shares visibility while preserving the requested width across hide and restore", () => {
@@ -196,11 +267,11 @@ describe("File data Tool presentation", () => {
     });
   });
 
-  test("hands focus to the replacement control after a visibility transition", () => {
+  test("hands focus back to the moved toggle after a visibility transition", () => {
     const focused: string[] = [];
     const scheduled: Array<() => void> = [];
     scheduleFileDataToolFocus(
-      "file-data-tool-metadata-restore-preview",
+      "file-data-tool-metadata-toggle-preview",
       (callback) => scheduled.push(callback),
       (id) => ({ focus: () => focused.push(id) }),
     );
@@ -208,6 +279,67 @@ describe("File data Tool presentation", () => {
     expect(focused).toEqual([]);
     expect(scheduled).toHaveLength(1);
     scheduled[0]();
-    expect(focused).toEqual(["file-data-tool-metadata-restore-preview"]);
+    expect(focused).toEqual(["file-data-tool-metadata-toggle-preview"]);
+  });
+});
+
+describe("Tool page", () => {
+  test("states the kind once, and the source only where it is given", () => {
+    const empty = englishMarkup(
+      <ToolPage icon="results" kind="Run Result" title="Run Result"><p>Nothing yet</p></ToolPage>,
+    );
+    expect(empty).not.toContain('class="eyebrow"');
+    expect(empty).toContain('<h2 title="Run Result">Run Result</h2>');
+    expect(empty).not.toContain("tool-page__source");
+
+    const run = englishMarkup(
+      <ToolPage icon="results" kind="Run Result" title="mock-run-seeded" source="events.parquet">
+        <p>Rows</p>
+      </ToolPage>,
+    );
+    expect(run).toContain('<span class="eyebrow">Run Result</span>');
+    expect(run).toContain('<h2 title="mock-run-seeded">mock-run-seeded</h2>');
+    expect(run).toContain('<span class="tool-page__source" title="events.parquet">events.parquet</span>');
+    // A page without a rail keeps its full-width header above its content.
+    expect(run.indexOf("tool-page__header")).toBeLessThan(run.indexOf("tool-page__content"));
+  });
+});
+
+describe("Tool page stylesheet", () => {
+  const rule = (selector: string) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\:>]/g, "\\$&");
+    return stylesheet.match(new RegExp(`(?:^|\\n)\\s*${escaped} \\{([^}]*)\\}`))?.[1] ?? "";
+  };
+
+  test("physical accounts scroll inside the work area, so every row stays reachable", () => {
+    const blocks = rule(".data-tool-view__blocks");
+    expect(blocks).toContain("height: 100%");
+    expect(blocks).toContain("min-height: 0");
+    expect(blocks).toContain("overflow: auto");
+  });
+
+  test("rail readings wrap rather than elide, as the Document's fact values do", () => {
+    const value = rule(".data-tool-view__context dd");
+    expect(value).toContain("overflow-wrap: anywhere");
+    expect(value).not.toContain("nowrap");
+    expect(value).not.toContain("ellipsis");
+    expect(rule(".data-tool-view__context dt")).toContain("color: var(--text-muted)");
+    expect(rule(".data-tool-view__sql-scroll")).toContain("white-space: pre-wrap");
+  });
+
+  test("only an Arrow window's toned columns are filled; physical listings keep the Document's", () => {
+    expect(stylesheet).toContain(".data-tool-view__grid .virtual-table .virtual-table__cell[data-column-tone] { background:");
+    expect(stylesheet).not.toContain(".data-tool-view .virtual-table .virtual-table__cell[data-column-tone]");
+  });
+
+  test("a narrow stack is its context plus a work area of at least 260px, and the page scrolls past that", () => {
+    const narrow = stylesheet.match(/@container data-tool \(max-width: 460px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(narrow).toContain("grid-template-rows: auto minmax(260px, 1fr)");
+    // Not stretched to the page, so a short Dock scrolls the page instead of
+    // drawing the context over the work area.
+    expect(narrow).toContain("align-self: start");
+    expect(narrow).toContain("min-height: 100%");
+    expect(narrow).toContain("contain: size");
+    expect(narrow).not.toContain(".38fr");
   });
 });

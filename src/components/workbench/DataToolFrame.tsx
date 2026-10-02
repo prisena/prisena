@@ -77,6 +77,7 @@ function beginDataToolRailPointerResize({
  */
 export function DataToolFrame({
   rail,
+  railHeader,
   railVisible = true,
   requestedRailWidth,
   onRailWidthChange,
@@ -84,6 +85,7 @@ export function DataToolFrame({
   children,
 }: {
   rail: ReactNode;
+  railHeader?: ReactNode;
   railVisible?: boolean;
   requestedRailWidth?: number;
   onRailWidthChange?: (width: number) => void;
@@ -99,6 +101,7 @@ export function DataToolFrame({
   const frameRef = useRef<HTMLDivElement>(null);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   const railWidthIsControlled = requestedRailWidth !== undefined;
+  const hasRailHeader = railHeader !== undefined && railHeader !== null;
   const railWidth = clamp(
     requestedRailWidth ?? uncontrolledRailWidth,
     DATA_TOOL_RAIL_WIDTH.minimum,
@@ -149,7 +152,12 @@ export function DataToolFrame({
   return (
     <div
       ref={frameRef}
-      className={cx("data-tool-view__frame", "data-tool-frame", !railVisible && "is-rail-hidden")}
+      className={cx(
+        "data-tool-view__frame",
+        "data-tool-frame",
+        hasRailHeader && "has-rail-header",
+        !railVisible && "is-rail-hidden",
+      )}
       data-rail-width={railWidth}
       data-rail-visible={railVisible}
       style={{
@@ -158,7 +166,10 @@ export function DataToolFrame({
     >
       {railVisible && (
         <>
-          <div className="data-tool-frame__rail">{rail}</div>
+          <div className="data-tool-frame__rail">
+            {railHeader}
+            {hasRailHeader ? <div className="data-tool-frame__rail-body">{rail}</div> : rail}
+          </div>
           <div
             className="data-tool-frame__separator"
             role="separator"
@@ -196,6 +207,9 @@ export function DataToolFrame({
             <span aria-hidden="true" />
           </div>
         </>
+      )}
+      {!railVisible && hasRailHeader && (
+        <div className="data-tool-frame__controls">{railHeader}</div>
       )}
       <div className="data-tool-frame__content">{children}</div>
     </div>

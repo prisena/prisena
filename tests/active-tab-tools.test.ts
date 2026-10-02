@@ -121,6 +121,23 @@ describe("active Tab Tool availability", () => {
     expect(elsewhere.activeTabKind === "file" ? elsewhere.preview?.slot : undefined).toBeNull();
   });
 
+  test("a Tool names the page's subject as its subject bar does: the file on the landing page, else the page", () => {
+    const landing = projectActiveTabTools(sessionBinding());
+    if (landing.activeTabKind !== "file" || !landing.preview) throw new Error("Expected the landing page's Preview");
+    expect(landing.preview.subjectName).toBe(landing.preview.sourceName);
+    expect(landing.preview.subjectName).not.toBe(landing.preview.pageTitle);
+    const page = projectActiveTabTools(sessionBinding({
+      route: route("page:0:0:1"),
+      document: {
+        descriptors: { "page:0:0:1": pageDescriptor },
+        pages: { "page:0:0:1": { status: "loaded", page: completed } },
+      },
+    }));
+    if (page.activeTabKind !== "file" || !page.physicalEntries) throw new Error("Expected Physical entries");
+    expect(page.physicalEntries.subjectName).toBe(page.physicalEntries.pageTitle);
+    expect(page.physicalEntries.subjectName).toBe("Page #1");
+  });
+
   test("a page with physical blocks admits the Physical entries Tool; its projection before its detail read does not", () => {
     const current = sessionBinding({
       route: route("page:0:0:1"),

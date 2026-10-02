@@ -476,9 +476,9 @@
  * The flush table's outermost columns take the card's inset, so the card reads
  * as one left edge and one right edge rather than two of each.
  *
- * A table carries its own 9px rhythm, which is right where it is its own frame
- * — a Tool View, a Preview — and two pixels wrong under a header whose icon
- * starts at 11px. That is small enough to look like an accident rather than a
+ * A table carries its own 9px rhythm, which is right where nothing beside it
+ * sets an edge, and two pixels wrong under a header whose icon starts at 11px.
+ * (A Tool page sets its own: its seam inset, `tool-page.css`.) That is small enough to look like an accident rather than a
  * decision, which is the specific way misalignment reads as unfinished. It is
  * set here and not in `table.css` because the number belongs to the card: the
  * same table outside one keeps its own.
@@ -497,7 +497,8 @@
 }
 
 .account-card__body .virtual-table__row > .virtual-table__cell:last-child,
-.account-card__body .virtual-table__cell:last-child > .virtual-table__sort-button {
+.account-card__body .virtual-table__cell:last-child > .virtual-table__sort-button,
+.account-card__body .virtual-table__cell:last-child > .virtual-table__header-label {
   padding-inline-end: var(--virtual-table-edge-inset, 9px);
 }
 

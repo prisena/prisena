@@ -307,8 +307,10 @@ describe("the Document renderer draws a tree-table", () => {
     const expandAll = html.match(/<button[^>]*><svg[^>]*>.*?<\/svg><span>Expand all<\/span><\/button>/)?.[0] ?? "";
     expect(expandAll).toContain('disabled=""');
     expect(html).toMatch(/<button type="button"><svg[^>]*>.*?<\/svg><span>Collapse all<\/span><\/button>/);
-    // The header stays above the scrolling rows: it is outside the viewport.
-    expect(html.indexOf('class="virtual-table__header"')).toBeLessThan(html.indexOf('class="virtual-table__viewport"'));
+    // The header stays above the scrolling rows: it leads the one scroller,
+    // sticky, ahead of the rows' spacer.
+    expect(html.indexOf('class="virtual-table__viewport"')).toBeLessThan(html.indexOf('class="virtual-table__header"'));
+    expect(html.indexOf('class="virtual-table__header"')).toBeLessThan(html.indexOf('class="virtual-table__spacer"'));
     // Every row it holds is on screen, so its coverage is complete and draws
     // no chip (ADR-0157).
     expect(html).not.toContain("account-chip--coverage");

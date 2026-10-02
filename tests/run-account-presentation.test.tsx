@@ -73,7 +73,7 @@ describe("one Run presentation for every plugin", () => {
       canNavigate={(page) => offeredRunPages(run).includes(page)} />),
     markup(<ArrowAccountPage query={run} />),
     markup(<RunResultsPage query={run} />),
-    markup(<RunResultContextRail sourceName="demo.parquet" query={run} />),
+    markup(<RunResultContextRail query={run} />),
     markup(<ArrowGrid table={run.table} columns={run.columns} ariaLabel="Run result rows"
       cellCharacterLimit={run.coverage.cellCharacterLimit} />),
   ];
@@ -110,7 +110,7 @@ describe("one Run presentation for every plugin", () => {
       coverage: { ...mockQueryRun.coverage, totalRows: 9_000, rowLimited: true, byteLimited: true,
         truncatedCells: 3, cellCharacterLimit: 4_096, rowLimit: 500,
         payloadLimitBytes: 8 * 1024 * 1024 } };
-    const rail = markup(<RunResultContextRail sourceName="demo.parquet" query={bounded} />);
+    const rail = markup(<RunResultContextRail query={bounded} />);
     expect(rail).toContain("Row bound reached · 500 rows");
     expect(rail).toContain("Payload bound reached · 8");
     expect(rail).toContain("3 cells shown to their first 4,096 characters");

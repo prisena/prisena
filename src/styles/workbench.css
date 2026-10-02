@@ -204,7 +204,10 @@
  * that gap in its track. */
 .workspace-shell.is-rail-joined.is-panel-bottom.is-panel-align-justify .workbench-dock-region.is-bottomPanel,
 .workspace-shell.is-rail-joined.is-panel-bottom.is-panel-align-left .workbench-dock-region.is-bottomPanel { margin-left: 4px; }
-.workbench-dock-region.is-tabbed { grid-template-rows: 32px minmax(0, 1fr); }
+.workbench-dock-region.is-tabbed { grid-template-rows: 32px minmax(0, 1fr); background: var(--surface-workbench); }
+/* An empty tabbed region draws no Tab strip, so its note takes the whole
+ * region instead of the strip's 32px track. */
+.workbench-dock-region.is-tabbed.is-empty { grid-template-rows: minmax(0, 1fr); }
 .workbench-dock-region.is-drop-target::after { position: absolute; z-index: 40; inset: 4px; border: 2px solid var(--accent); border-radius: var(--radius-inner); background: color-mix(in srgb, var(--accent-soft) 54%, transparent); content: ""; pointer-events: none; }
 .workbench-dock-hidden-target { position: absolute; z-index: 60; display: grid; place-items: center; color: var(--accent-fg); background: color-mix(in srgb, var(--surface-action) 86%, transparent); border: 1px dashed var(--accent-border); border-radius: var(--radius-inner); opacity: .76; pointer-events: auto; }
 .workbench-dock-hidden-target.is-primarySidebar { top: 8px; bottom: 8px; left: calc(4px + var(--activitybar-width) + var(--activitybar-lane)); width: 44px; }
@@ -213,12 +216,12 @@
 .workbench-dock-hidden-target.is-drop-target { color: var(--on-accent); background: var(--accent); border-style: solid; opacity: .94; }
 .workbench-dock-hidden-target .workbench-icon { width: 18px; height: 18px; pointer-events: none; }
 .workbench-dock-region__body { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.workbench-dock-empty-region { min-width: 0; min-height: 0; flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px; margin: 8px; color: var(--text-faint); border: 1px dashed var(--border-tool); border-radius: var(--radius-inner); text-align: center; }
+.workbench-dock-empty-region { min-width: 0; min-height: 0; flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px; margin: 8px; color: var(--text-faint); text-align: center; }
 .workbench-dock-empty-region:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .workbench-dock-empty-region .workbench-icon { width: 20px; height: 20px; }
 .workbench-dock-empty-region span { padding: 0 12px; font-size: 11px; }
-.workbench-dock-tabs { min-width: 0; height: 32px; display: flex; align-items: center; gap: 4px; padding: 4px; overflow: hidden; cursor: grab; touch-action: none; container: dock-tabs / inline-size; }
-.workbench-dock-tabs__tablist { min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; }
+.workbench-dock-tabs { min-width: 0; height: 32px; display: flex; align-items: stretch; gap: 4px; padding: 0 4px; overflow: hidden; background: var(--surface-raised); box-shadow: inset 0 -1px var(--border-subtle); cursor: grab; touch-action: none; container: dock-tabs / inline-size; }
+.workbench-dock-tabs__tablist { min-width: 0; height: 32px; display: flex; align-items: stretch; gap: 2px; padding-top: 4px; overflow: hidden; }
 .workbench-dock-tabs__actions { min-width: max-content; margin-left: auto; padding-right: 2px; flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
 .workbench-dock-tabs__actions > button,
 .workbench-dock-tabs__actions > [aria-haspopup] > button { min-width: 24px; max-width: 24px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
@@ -236,17 +239,15 @@
 .is-panel-align-center .workbench-panel-drop-target.is-bottom,
 .is-panel-align-left .workbench-panel-drop-target.is-bottom { right: calc(8px + var(--dock-secondary-size) + var(--dock-secondary-track)); }
 .workbench-dock-drop-position { width: 2px; height: 20px; flex: 0 0 2px; align-self: center; background: var(--accent); border-radius: 2px; }
-/* Each 24px Tool tab fits its label and currently visible actions.
- * Selection changes only paint, never the strip's geometry. */
-.workbench-dock-tab { min-width: 0; max-width: 210px; height: 24px; flex: 0 1 auto; display: flex; align-items: center; color: color-mix(in srgb, var(--text-primary) 50%, transparent); background: transparent; border-radius: var(--radius-control); }
-.workbench-dock-tab:hover { color: var(--list-hover-fg); background: var(--list-hover-bg); }
-.workbench-dock-tab.is-active { color: var(--list-selection-fg); background: var(--list-inactive-selection-bg); }
-.workbench-dock-tab > button[role="tab"] { min-width: 0; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 10px; overflow: hidden; color: inherit; background: transparent; border-radius: var(--radius-control); line-height: 16px; }
+/* Tool Tabs join their content like Editor Tabs: a 28px tab starts 4px into
+ * the raised strip and reaches its foot. The selected surface covers the
+ * strip's seam, with no bottom border or gap separating it from the Tool. */
+.workbench-dock-tab { position: relative; min-width: 0; max-width: 210px; height: 28px; flex: 0 1 auto; display: flex; align-items: center; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius-inner) var(--radius-inner) 0 0; }
+.workbench-dock-tab:hover:not(.is-active) { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.workbench-dock-tab.is-active { z-index: 1; color: var(--text-heading); background: var(--surface-workbench); border-color: var(--border-strong); }
+.workbench-dock-tab > button[role="tab"] { min-width: 0; height: 100%; flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 8px; overflow: hidden; color: inherit; background: transparent; border-radius: inherit; line-height: 16px; }
 .workbench-dock-tab > button[role="tab"] > span:not(.workbench-icon) { overflow: hidden; font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.workbench-dock-tab__actions { height: 18px; flex: 0 0 auto; display: flex; align-items: center; padding: 0 2px; border-left: 1px solid var(--border-subtle); }
-.workbench-dock-tab__actions:empty { display: none; }
-.workbench-dock-tab > button:focus-visible,
-.workbench-dock-tab__actions > button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.workbench-dock-tab > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .workbench-dock-tabs .workbench-icon { flex: 0 0 auto; }
 
 .workbench-tool-view { min-width: 0; min-height: 28px; flex: 1 1 0; display: grid; grid-template-rows: 28px minmax(0, 1fr); overflow: hidden; }

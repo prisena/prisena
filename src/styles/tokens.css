@@ -76,12 +76,10 @@
   --activitybar-item-gap: 8px; /* activitybarPart.ts FLOATING_ACTION_GAP, published as --activity-bar-action-gap */
   --activitybar-gap: 0px; /* activitybarPart.ts FLOATING_PANEL_INNER_MARGIN: the rail meets the Primary card flush */
 
-  /* Navigation selection, mapped from the 2026 themes' `list.*` ids. Code-OSS
-   * 1.136.1 chains every Modern UI selected state (`modernActivityBarItem.
-   * activeBackground`, `modernTab.activeBackground`, `modernEditorTab.
-   * activeBackground`) to `list.inactiveSelectionBackground` and every hover to
-   * `list.hoverBackground`, so the rail, the Explorer, the editor Tabs and the
-   * Tool tabs select with one colour and accent stays budgeted. */
+  /* Navigation selection, mapped from the 2026 themes' `list.*` ids. The rail
+   * and Explorer use these selection colours. Selected Editor and Tool Tabs
+   * use the workbench content surface so they join their content; accent stays
+   * reserved for focus, selection indicators and primary actions. */
   --list-inactive-selection-bg: #2c2d2e; /* list.inactiveSelectionBackground */
   --list-active-selection-bg: rgba(255, 255, 255, .13); /* list.activeSelectionBackground (#FFFFFF22) */
   --list-selection-fg: #ededed; /* list.activeSelectionForeground = list.inactiveSelectionForeground */

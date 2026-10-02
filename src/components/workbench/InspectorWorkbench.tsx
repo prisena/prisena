@@ -99,7 +99,6 @@ import { PhysicalEntriesToolView } from "./PhysicalEntriesToolView";
 import { RunResultToolView } from "./RunResultToolView";
 import { projectActiveTabTools } from "./activeTabTools";
 import {
-  FileDataToolMetadataToggle,
   FileDataToolPresentationProvider,
 } from "./FileDataToolPresentation";
 import { WorkbenchDockHost } from "./WorkbenchDockHost";
@@ -601,16 +600,6 @@ function InspectorWorkbenchLayout({
               </>
             ) : null;
           }}
-          renderPanelTabActions={(view, active) => (
-            view === "preview" || view === "physicalEntries"
-              ? <FileDataToolMetadataToggle view={view} placement="tab" active={active} />
-              : null
-          )}
-          renderStackedViewActions={(view) => (
-            view === "preview" || view === "physicalEntries"
-              ? <FileDataToolMetadataToggle view={view} />
-              : null
-          )}
           editor={(
             <WorkspaceTabDnd
               nativeTabDrag={workspaceActions.nativeTabDrag}
