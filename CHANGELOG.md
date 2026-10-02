@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- In-crate operation conformance tests compare each compiled callable catalog
+  with valid semantic fixtures, including capability subsets without Query.
+  They execute real Parquet/CSV operations through the Host path and read back
+  generated Parquet before acknowledging results.
+
 - Parquet and development CSV share the Document UTF-8 truncation and bounded
   JSON row collector. The collector preserves an ordered prefix within row and
   encoded-byte limits; format cleaning, coverage and tree-depth rules stay in

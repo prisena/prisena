@@ -1148,6 +1148,15 @@ A plugin touches:
 5. **A build configuration** to compile it, such as
    `build-configs/<id>-development.json` (`prisena-build-selection-v2`).
 
+Each compiled callable operation needs a valid fixture in
+`crates/prisena-default-worker/src/host_query_tests/operation_conformance.rs`.
+The in-crate driver compares operation keys and classes with the actual compiled
+catalog before executing semantic assertions. It is test data, not another
+registration authority. Open, retained projections, live reads and selected
+Query/Generate capabilities run through the real adapter/runtime/Host path;
+recognition is checked separately as Control. Decode results before acknowledging
+them. A new operation without its fixture fails this gate.
+
 Optional, when the plugin needs them:
 
 - its own Open copy: keys in `src/i18n/en.ts` (reusing existing keys needs

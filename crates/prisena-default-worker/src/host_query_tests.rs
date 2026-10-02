@@ -39,6 +39,8 @@ use prisena_format_worker_runtime::{
 use crate::tabular_frame::{QUERY_RUN_RESULT_SCHEMA, decode_frame};
 use crate::{compiled_plugins, native_platform};
 
+mod operation_conformance;
+
 /// One compiled plugin served in-process and registered with a Host.
 struct HostedPlugin {
     workbench: Workbench,
@@ -429,13 +431,13 @@ fn select_five_rows(plugin_id: &str) {
     );
 }
 
-#[cfg(feature = "plugin-parquet")]
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[test]
 fn parquet_query_runs_through_the_host_api_and_returns_arrow_rows() {
     select_five_rows("parquet");
 }
 
-#[cfg(feature = "plugin-parquet")]
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[test]
 fn parquet_preview_and_query_claims_transfer_all_host_payload_bytes() {
     use datafusion::arrow::array::{Int64Array, UInt64Array};
@@ -548,7 +550,7 @@ fn parquet_preview_and_query_claims_transfer_all_host_payload_bytes() {
     );
 }
 
-#[cfg(feature = "plugin-parquet")]
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[test]
 fn parquet_query_totals_cover_the_whole_execution_and_refuse_writes() {
     use datafusion::arrow::array::Array;
@@ -1014,7 +1016,11 @@ mod parquet_documents {
     }
 }
 
-#[cfg(all(feature = "plugin-parquet", feature = "query-test-controls"))]
+#[cfg(all(
+    feature = "plugin-parquet",
+    feature = "query",
+    feature = "query-test-controls"
+))]
 #[test]
 fn test_controls_hold_until_canceled_and_inject_a_failure() {
     use datafusion::arrow::array::Array;
@@ -1052,7 +1058,11 @@ fn test_controls_hold_until_canceled_and_inject_a_failure() {
     assert!(!count.is_null(0));
 }
 
-#[cfg(all(feature = "plugin-parquet", not(feature = "query-test-controls")))]
+#[cfg(all(
+    feature = "plugin-parquet",
+    feature = "query",
+    not(feature = "query-test-controls")
+))]
 #[test]
 fn a_build_without_test_controls_executes_the_directive_as_a_comment() {
     let hosted = HostedPlugin::start("parquet");
@@ -1646,6 +1656,7 @@ mod csv_documents {
         );
     }
 
+    #[cfg(feature = "query")]
     #[test]
     fn csv_query_counts_rows_through_the_host_api() {
         let hosted = HostedPlugin::start("csv");
@@ -1706,16 +1717,19 @@ mod csv_documents {
             )
             .unwrap_err();
         assert_eq!(failure_code(&preview).as_deref(), Some("sourceChanged"));
-        let query = hosted.submit_function_query("csv.query", &session, "SELECT * FROM data");
-        let snapshot = hosted.wait_terminal(&query);
-        assert_eq!(state(&snapshot), JobState::Failed);
-        assert_eq!(failure_code(&snapshot).as_deref(), Some("sourceChanged"));
+        #[cfg(feature = "query")]
+        {
+            let query = hosted.submit_function_query("csv.query", &session, "SELECT * FROM data");
+            let snapshot = hosted.wait_terminal(&query);
+            assert_eq!(state(&snapshot), JobState::Failed);
+            assert_eq!(failure_code(&snapshot).as_deref(), Some("sourceChanged"));
+        }
         drop(hosted);
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }
 
-#[cfg(feature = "plugin-parquet")]
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[test]
 fn planning_diagnostic_survives_the_real_host_protocol() {
     let hosted = HostedPlugin::start("parquet");
