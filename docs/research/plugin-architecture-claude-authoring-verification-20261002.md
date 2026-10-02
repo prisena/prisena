@@ -2,7 +2,7 @@
 
 本文核查一份未完成的 Claude 分析工作流，范围是作者接入路径、声明重复和叶子模块耦合；不是该工作流已经通过 proposal/critic 的最终结论，也不是实现决策。
 
-原始结果来源：`<Claude temporary task directory>/6489ca4e-2457-45ad-8053-06a346480045/tasks/wqp60heyk.output`。读取其结构化 `result.readers[0]`、`result.readers[6]` 和 `result.external`；未读取原始 `logs` 或 thinking。父级核查确认 7 个 reader、3 个 external 完成，proposal 与 critic 未完成。下文只引用必要的结果要点，再独立检查当前源码；不复制原始对话。
+原始结果来源：本机保存的同题 Claude 工作流输出；出处、摘要哈希和完成范围见[二轮核查](plugin-architecture-claude-followup-20261002.md)。读取其结构化 `result.readers[0]`、`result.readers[6]` 和 `result.external`；未读取原始 `logs` 或 thinking。父级核查确认 7 个 reader、3 个 external 完成，proposal 与 critic 未完成。下文只引用必要的结果要点，再独立检查当前源码；不复制原始对话。
 
 ## 核查结果
 
