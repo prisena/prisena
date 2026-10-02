@@ -8,14 +8,14 @@
 - **Decision date:** 2026-08-22
 - **Destination:** [Specify Paimon Deep Inspection](https://github.com/prisena/prisena/issues/147)
 - **Extends:** [Paimon Table Target specification](PAIMON_TABLE_TARGET.md)
-- **Accepted decisions:** [ADR-0059](../decisions/0059-stage-paimon-deep-inspection-by-diagnostic-workflow.md),
-  [ADR-0060](../decisions/0060-define-paimon-current-state-and-revision-change-evidence.md),
-  [ADR-0061](../decisions/0061-bind-paimon-scan-explanations-to-the-exact-execution-run.md),
-  [ADR-0062](../decisions/0062-bound-paimon-physical-detail-by-artifact-family.md),
-  [ADR-0063](../decisions/0063-open-each-paimon-history-selection-as-a-new-session.md),
-  [ADR-0064](../decisions/0064-bound-deep-paimon-evidence-with-joint-lifecycle-budgets.md),
-  [ADR-0065](../decisions/0065-close-the-paimon-query-scan-evidence-ownership-seam.md),
-  and [ADR-0066](../decisions/0066-admit-orc-and-avro-structure-through-fixed-scale-gates.md)
+- **Accepted decisions:** [ADR-0059](../decisions-archive/0059-stage-paimon-deep-inspection-by-diagnostic-workflow.md),
+  [ADR-0060](../decisions-archive/0060-define-paimon-current-state-and-revision-change-evidence.md),
+  [ADR-0061](../decisions-archive/0061-bind-paimon-scan-explanations-to-the-exact-execution-run.md),
+  [ADR-0062](../decisions-archive/0062-bound-paimon-physical-detail-by-artifact-family.md),
+  [ADR-0063](../decisions-archive/0063-open-each-paimon-history-selection-as-a-new-session.md),
+  [ADR-0064](../decisions-archive/0064-bound-deep-paimon-evidence-with-joint-lifecycle-budgets.md),
+  [ADR-0065](../decisions-archive/0065-close-the-paimon-query-scan-evidence-ownership-seam.md),
+  and [ADR-0066](../decisions-archive/0066-admit-orc-and-avro-structure-through-fixed-scale-gates.md)
 - **Evidence:** [pinned capability audit](paimon-deep-inspection-capabilities.md),
   [Paimon diagnostic vocabulary](paimon-diagnostic-surfaces.md),
   [fixture matrix](paimon-deep-inspection-fixture-matrix.md), and
@@ -398,7 +398,7 @@ continues through the existing Parquet command family.
 
 ## 6. Artifact families and module ownership
 
-The capability matrices in [ADR-0062](../decisions/0062-bound-paimon-physical-detail-by-artifact-family.md)
+The capability matrices in [ADR-0062](../decisions-archive/0062-bound-paimon-physical-detail-by-artifact-family.md)
 are normative. The tables below describe the target after each cell's gate
 passes; they are not a statement about the current working tree.
 

@@ -47,7 +47,7 @@ not confirmed. P08 remains deferred; distribution and an agreed release
 performance budget are separate. Starting baseline: `main@2295e5e`.
 
 This is the next implementation round after #400/#410. It refines the remaining
-interfaces and acceptance work under [ADR-0151](../decisions/0151-select-complete-format-plugins-with-isolated-processes.md),
+interfaces and acceptance work under [ADR-0151](../decisions-archive/0151-select-complete-format-plugins-with-isolated-processes.md),
 not a new plugin product model. The earlier [refactor record](PARQUET_PLUGIN_REFACTOR.md)
 and [native report](parquet-plugin-native-acceptance-20260923.md) retain
 their dated results and limitations.

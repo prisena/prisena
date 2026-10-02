@@ -168,7 +168,7 @@ captured for this Session.` above the boundary.
   successful Run, `account-chip--provenance`, the run id, and the unchanged
   notice inside `account-boundary__note`. Add one test with `latestRun: null`
   asserting the `is-body-none` Run card and the `notApplicable` chip text.
-- `docs/decisions/0108-render-the-evidence-tool-view-as-an-account-grid.md` —
+- `docs/decisions-archive/0108-render-the-evidence-tool-view-as-an-account-grid.md` —
   Proposed; **Amends** ADR-0035's Evidence projection presentation; **Preserves**
   ADR-0040's availability, ADR-0075's grammar, and the Evidence rules in
   `AGENTS.md` (“must not invent logs, chronology, timestamps, native

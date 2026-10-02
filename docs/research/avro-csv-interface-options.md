@@ -40,7 +40,7 @@ as private host-internal seams until two callers need them.
 
 1. The format seam stays at the Inspection Session. Format-native evidence does
    not become a universal tree. The current decision is recorded in
-   [ADR-0026](../decisions/0026-place-the-second-format-seam-at-the-session.md).
+   [ADR-0026](../decisions-archive/0026-place-the-second-format-seam-at-the-session.md).
 2. ORC's charter keeps a pure retained subject, core-owned source/operation/
    admission authority, a private streaming provider, explicit closed-world
    dispatch, and a sealed compile-time frontend host. This alternative preserves

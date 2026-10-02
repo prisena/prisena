@@ -39,7 +39,7 @@ retain their separate unpassed release gates.
 
 ## Accepted next: complete frontend plugin composition
 
-[ADR-0150](../decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+[ADR-0150](../decisions-archive/0150-assemble-complete-format-frontend-modules-at-build-time.md)
 records the design for adding a complete format contribution without editing
 each shared Workbench surface. The
 [composition design](FORMAT_PLUGIN_COMPOSITION.md) owns the declaration,
@@ -80,7 +80,7 @@ with `crates/prisena-core/src/host.rs` as its single Workbench composition, one
 routes every native read by capability class from the live Format Capability
 Directory. The [default build configuration](../../build-configs/default.json)
 selects Parquet Inspection, public Query and the Parquet writer;
-[ADR-0148](../decisions/0148-select-first-party-format-capabilities-at-build-time.md)
+[ADR-0148](../decisions-archive/0148-select-first-party-format-capabilities-at-build-time.md)
 and [PR #355](https://github.com/prisena/prisena/pull/355) allow validated
 subsets while keeping internal read dependencies private.
 [PR #356](https://github.com/prisena/prisena/pull/356) removes unselected
@@ -163,7 +163,7 @@ Run envelope, result/evidence coverage and the non-shipping DataFusion
 lifecycle proof; the production format adapters, live frontend profiles and
 the Application Worker Cutover landed with #322.
 
-[ADR-0144](../decisions/0144-build-one-default-format-worker-with-the-application.md)
+[ADR-0144](../decisions-archive/0144-build-one-default-format-worker-with-the-application.md)
 accepted one fixed application build with a format/engine-free host and one
 complete default Worker. ADR-0148 partially supersedes its full-composition
 rule with a strict build configuration. Existing
@@ -206,7 +206,7 @@ acceptance evidence for #323.
 removes ORC and Hudi Generate Functions and their C++/JVM helper toolchains.
 Their inspection paths remain selectable, as does public Query for selected
 formats. The six Rust writers can each be selected independently by
-[ADR-0148](../decisions/0148-select-first-party-format-capabilities-at-build-time.md)
+[ADR-0148](../decisions-archive/0148-select-first-party-format-capabilities-at-build-time.md)
 and [PR #355](https://github.com/prisena/prisena/pull/355), the next step of
 the [configurable Rust plugin decision map](https://github.com/prisena/prisena/issues/346).
 
@@ -224,13 +224,13 @@ started from independently built format code and frontend assets loaded at
 startup, with first-build and branch-switch cost as the primary motivation. The
 owner's architecture review retained independently selectable native code but
 superseded the frontend-asset premise with one frontend build.
-[ADR-0133](../decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
+[ADR-0133](../decisions-archive/0133-run-each-format-behind-a-supervised-worker-interface.md)
 accepts supervised worker groups and exact shared contract identity; one group
 may package one or more complete top-level formats.
-[ADR-0134](../decisions/0134-select-format-native-functions-with-complete-open-capture.md)
+[ADR-0134](../decisions-archive/0134-select-format-native-functions-with-complete-open-capture.md)
 accepts fine-grained native functions with complete Open capture and independent
 Generator, recorded in the [archived capability contract](FORMAT_PLUGIN_CAPABILITIES.md).
-[ADR-0135](../decisions/0135-register-format-native-presentation-in-one-frontend.md)
+[ADR-0135](../decisions-archive/0135-register-format-native-presentation-in-one-frontend.md)
 keeps one frontend build and supplies the first executable registration seam:
 Parquet and Paimon project format-native routes and contextual actions from one
 immutable admitted-function snapshot, and Paimon privately owns its child-file
@@ -238,7 +238,7 @@ presentation. The representative navigation, Tool and I/O boundaries consume
 that same snapshot. The
 [startup-schema evaluation](../research/format-plugin-contract-schema.md) selects
 one Rust schema as the source for canonical JSON Schema, its SHA-256 and matching
-TypeScript. [ADR-0136](../decisions/0136-admit-fixed-format-inventory-before-rendering.md)
+TypeScript. [ADR-0136](../decisions-archive/0136-admit-fixed-format-inventory-before-rendering.md)
 and its implementation added the executable #249 slice:
 fixed inventory and artifact admission, grouped-worker supervision, host-owned
 recognition, a process-lifetime Ready/Blocked terminal, pre-render frontend
@@ -248,7 +248,7 @@ then-current behavior and provided no build-time reduction; the cutover removed
 them. Its per-format migration/performance work never became the accepted
 target.
 
-[ADR-0137](../decisions/0137-build-selected-format-worker-cohorts.md) and the
+[ADR-0137](../decisions-archive/0137-build-selected-format-worker-cohorts.md) and the
 [archived selective build contract](FORMAT_PLUGIN_BUILDS.md) defined the build boundary:
 explicit coarse Format Build Selection, one frontend plus selected Worker
 Groups, worktree-local cache/receipt isolation, selected-only helpers and
@@ -286,7 +286,7 @@ The eight production adapters were added
 afterwards, and the cutover made that package the application's only
 provider.
 
-[ADR-0138](../decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
+[ADR-0138](../decisions-archive/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [archived migration handoff](FORMAT_PLUGIN_MIGRATION.md) historically fixed the production
 sequence and rollback boundary. That sequence would have kept the static
 all-format application as a Compatibility Cohort while a separately built
@@ -520,9 +520,9 @@ native I/O, or Comparison relationship.
 records the owner-selected **Docking Workbench Variant A**, which is separate
 from ADR-0031's earlier Variant A. [ADR-0035](../decisions/0035-refine-tool-regions-and-active-context-projections.md)
 partially supersedes it, and [ADR-0040](../decisions/0040-split-preview-and-run-result-tool-views.md)
-supersedes the combined Results projection. [ADR-0043](../decisions/0043-separate-physical-entries-from-preview.md)
+supersedes the combined Results projection. [ADR-0043](../decisions-archive/0043-separate-physical-entries-from-preview.md)
 historically introduced a sixth fixed Physical entries View and superseded
-ADR-0042's nested Preview mode. [ADR-0044](../decisions/0044-move-page-introspection-into-the-editor.md)
+ADR-0042's nested Preview mode. [ADR-0044](../decisions-archive/0044-move-page-introspection-into-the-editor.md)
 historically replaced that placement with an Editor route.
 [ADR-0045](../decisions/0045-keep-page-detail-inline-and-restore-physical-entries.md)
 restores the separate Tool while keeping Introspect explicit. The current reset layout stores Explorer
@@ -579,7 +579,7 @@ focused Browser Mock gates passed on 2026-08-12. ADR-0044 supersedes its Tool
 placement and shared Preview/Physical-entries rail preference; those results
 remain historical evidence rather than the current runtime contract.
 
-[ADR-0044](../decisions/0044-move-page-introspection-into-the-editor.md) was
+[ADR-0044](../decisions-archive/0044-move-page-introspection-into-the-editor.md) was
 implemented historically. It removed Physical entries from Tool Dock, restored
 ADR-0040's five fixed identities, and gave an exact physical Page default
 Overview plus a typed Introspect Editor child. Overview exposes peer Preview
@@ -878,7 +878,7 @@ preview outside Query/Run ownership:
 
 A Paimon Table Format Target adds its own native route chain instead of
 widening the table above.
-[ADR-0025](../decisions/0025-expose-a-paimon-native-route-hierarchy.md) fixes it
+[ADR-0025](../decisions-archive/0025-expose-a-paimon-native-route-hierarchy.md) fixes it
 as one Structure View, with partition and bucket as attributes of an entry
 rather than route levels:
 
@@ -1298,9 +1298,9 @@ separate native manual recheck:
 
 ### Implemented Apache Paimon Table Format Target and Current Revision
 
-[ADR-0021](../decisions/0021-treat-a-paimon-table-directory-as-one-inspection-target.md)
+[ADR-0021](../decisions-archive/0021-treat-a-paimon-table-directory-as-one-inspection-target.md)
 through
-[ADR-0028](../decisions/0028-bind-a-paimon-session-to-a-pinned-snapshot.md) are
+[ADR-0028](../decisions-archive/0028-bind-a-paimon-session-to-a-pinned-snapshot.md) are
 implemented. Their automated gates pass; the native GUI pass noted under
 Status above has not separately covered this slice. Paimon Deep Inspection
 Phase 0/1 extends that baseline in the working tree; its complete required-size
@@ -1403,7 +1403,7 @@ after — see ADR-0021's amendment.
 
 ### Implemented Iceberg, Delta Lake, and Hudi Table Format Targets
 
-[ADR-0082](../decisions/0082-add-iceberg-delta-and-hudi-as-static-table-format-targets.md)
+[ADR-0082](../decisions-archive/0082-add-iceberg-delta-and-hudi-as-static-table-format-targets.md)
 adds three static sibling modules behind the same Session/Open/Query seam. The
 formats share lifecycle and Account Grid grammar, not domain DTOs:
 

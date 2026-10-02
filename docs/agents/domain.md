@@ -6,7 +6,15 @@ exploring the codebase.
 ## Before exploring, read these
 
 - `CONTEXT.md` at the repository root when it exists.
-- `docs/decisions/` for accepted decisions touching the area being changed.
+- [DESIGN_DECISION.md](../../DESIGN_DECISION.md) for the current contract entry
+  point, surviving constraints and the retained records touching the change.
+  Read the owning guide first, then only the relevant decision bodies.
+
+Use `docs/decisions-archive/` for an explicit historical question, migration
+audit or rationale missing from current records. Default codebase exploration
+uses the current index rather than recursively loading the ADR corpus.
+The root `.ignore` excludes the archive from default ripgrep searches;
+`rg --no-ignore 'pattern' docs/decisions-archive/` explicitly searches history.
 
 If a file does not exist, proceed silently. Domain-modeling skills create domain
 documentation lazily when terminology or decisions are resolved.
@@ -19,7 +27,8 @@ Prisena uses a single-context layout:
 /
 ├── CONTEXT.md
 ├── docs/
-│   └── decisions/
+│   ├── decisions/          # retained bodies and minimal navigation notices
+│   └── decisions-archive/  # obsolete bodies and archive reasons
 └── src/
 ```
 
@@ -33,8 +42,12 @@ note the gap for domain modeling.
 
 ## Flag decision conflicts
 
-If proposed work contradicts an accepted record under `docs/decisions/`,
-surface that conflict explicitly rather than silently overriding it.
+If proposed work contradicts a surviving constraint identified by the current
+index and its accepted record, surface that conflict explicitly rather than
+silently overriding it. Historical progress and acceptance statements describe
+their recorded revision; consult the owning guide for today's implementation
+and gates. A file headed "Archived record" is a navigation notice, not an
+active decision body.
 
 ## When to write a decision record
 
@@ -64,3 +77,19 @@ status preface on the earlier one that links the new record, and the earlier
 record's context, decision, consequences, alternatives and revisit conditions
 stay verbatim. Update the [decision index](../../DESIGN_DECISION.md) in the
 same change.
+
+## When to archive a decision record
+
+Archive an obsolete body under `docs/decisions-archive/` when its subject was
+removed or a successor covers its surviving constraints and makes the old
+contract unnecessary. Record the reason and current successor in the archive
+catalog. Keep partially superseded records that still carry unique constraints;
+age, UI subject matter and a historical acceptance gap alone do not retire one.
+
+Preserve the original file bytes, ID and filename. A short navigation notice
+may keep an old peer-link path usable without repeating the obsolete body;
+archive-local notices may point back to retained records. Repoint links in
+ordinary guides directly to the canonical location. Update the current index
+and archive catalog together, and verify the original bodies and local links.
+Archived numbers stay reserved; new records continue after the highest ID
+across both directories (the next record is ADR-0162).

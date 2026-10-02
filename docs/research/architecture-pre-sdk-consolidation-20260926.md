@@ -26,7 +26,7 @@ up; original headings and prose below are unchanged. Original file SHA-256:
 
 ## Accepted next: complete Format Frontend Modules
 
-[ADR-0150](../decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+[ADR-0150](../decisions-archive/0150-assemble-complete-format-frontend-modules-at-build-time.md)
 accepts [build-time Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md).
 Plugin-owned types, state transitions, loaders, views and navigation will sit
 behind one typed frontend interface. A declarative source catalog will
@@ -75,7 +75,7 @@ Tauri package `prisena` carry no Cargo features,
 `embeddedMigration` provider and every per-format Tauri command are gone, and
 the one `prisena-default-worker` package is the only provider. The default
 [build configuration](../../build-configs/default.json) selects Parquet Inspection,
-public Query and Parquet Generate. [ADR-0148](../decisions/0148-select-first-party-format-capabilities-at-build-time.md)
+public Query and Parquet Generate. [ADR-0148](../decisions-archive/0148-select-first-party-format-capabilities-at-build-time.md)
 and [PR #355](https://github.com/prisena/prisena/pull/355) allow validated
 subsets at build time while retaining one Worker and the featureless Host;
 [PR #356](https://github.com/prisena/prisena/pull/356) prunes unselected
@@ -146,7 +146,7 @@ implemented by #310; the production format adapters, live frontend profiles
 and the cutover landed with #322. DataFusion's workspace dependency policy
 remains unchanged.
 
-[ADR-0144](../decisions/0144-build-one-default-format-worker-with-the-application.md)
+[ADR-0144](../decisions-archive/0144-build-one-default-format-worker-with-the-application.md)
 fixes the package topology: the featureless `prisena-core`/Tauri host, one
 `prisena-default-worker` executable and one frontend. ADR-0147 retires the
 ORC/Hudi C++/JVM helper resources. ADR-0148 makes the eight possible
@@ -206,7 +206,7 @@ cutover (#322); ADR-0147 retires the old ORC/Hudi helper route.
 > availability, selected builds or per-format cutovers. The three interface
 > documents above are authoritative for new work.
 
-[ADR-0133](../decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
+[ADR-0133](../decisions-archive/0133-run-each-format-behind-a-supervised-worker-interface.md)
 selects supervised worker processes and a host-controlled source, accounting
 and publication interface. One worker may own one or more complete top-level
 format cohorts; process grouping is a packaging choice. Its historical native
@@ -215,7 +215,7 @@ Query execution and static table-child implementations inside each worker.
 Format implementations remained in the static kernel until the cutover moved
 them into the Default Format Worker.
 
-[ADR-0134](../decisions/0134-select-format-native-functions-with-complete-open-capture.md)
+[ADR-0134](../decisions-archive/0134-select-format-native-functions-with-complete-open-capture.md)
 adds the [format-native capability selection contract](FORMAT_PLUGIN_CAPABILITIES.md):
 function-level native views and operations, complete required Open capture,
 independent Generator and deterministic capability closure. ADR-0135 maps that
@@ -223,7 +223,7 @@ fine closure onto coarse native build groups and one complete frontend build.
 Capability availability is separate from source evidence. Conditional native
 production-format builds are not implemented yet.
 
-[ADR-0135](../decisions/0135-register-format-native-presentation-in-one-frontend.md)
+[ADR-0135](../decisions-archive/0135-register-format-native-presentation-in-one-frontend.md)
 keeps one Vite/React bundle and introduces the representative
 `FormatFrontendModule` / `AdmittedFormatFunctions` seam for Parquet and Paimon.
 One pure File-Route projection returns the function required by that native
@@ -241,7 +241,7 @@ That inventory recorded the then-static Parquet/Paimon implementation as
 schema and path. Paimon member identity preflight remains single-flight
 and latest-intent guarded.
 
-[ADR-0137](../decisions/0137-build-selected-format-worker-cohorts.md) fixes the
+[ADR-0137](../decisions-archive/0137-build-selected-format-worker-cohorts.md) fixes the
 build transition before that startup seam: an explicit Format Build
 Selection resolves into coarse format × inspect/query/generate Worker Groups,
 worktree-local host/worker cache cohorts, one exact Build Receipt and a
@@ -307,7 +307,7 @@ worker loss, no-replace output and normal/forced teardown have a non-shipping
 lifecycle-worker proof. The production format adapters followed in the Default
 Format Worker.
 
-[ADR-0138](../decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
+[ADR-0138](../decisions-archive/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [archived migration handoff](FORMAT_PLUGIN_MIGRATION.md) historically ordered:
 four shared foundations, then Parquet, CSV, Avro, ORC, Paimon, Iceberg, Delta
 and Hudi, followed by complete acceptance and Static Composition Retirement.
@@ -913,7 +913,7 @@ remains pending. ADR-0035/0036 passes are historical baseline evidence only.
 
 ### ADR-0043 historical Physical entries Tool View
 
-[ADR-0043](../decisions/0043-separate-physical-entries-from-preview.md)
+[ADR-0043](../decisions-archive/0043-separate-physical-entries-from-preview.md)
 supersedes ADR-0042's nested Data rows/Physical entries mode without changing
 Preview or Page Detail ownership:
 
@@ -952,7 +952,7 @@ placement; ADR-0040/0041's dated passes remain their historical baselines.
 
 ### ADR-0044 historical Page Introspect Editor route
 
-[ADR-0044](../decisions/0044-move-page-introspection-into-the-editor.md)
+[ADR-0044](../decisions-archive/0044-move-page-introspection-into-the-editor.md)
 supersedes ADR-0043's placement without changing Preview ownership, the native
 Page Detail command, its budgets, or its structural identity:
 
@@ -1775,7 +1775,7 @@ crates.io. Builds and tests require no sibling DataFusion source checkout.
 The exact table-provider dependencies below are explicit exceptions. ADR-0039 supersedes ADR-0003 only for the manifest and
 lockfile locations; its published-release policy remains current.
 
-[ADR-0022](../decisions/0022-adopt-the-paimon-crates-under-a-bounded-dependency-policy.md)
+[ADR-0022](../decisions-archive/0022-adopt-the-paimon-crates-under-a-bounded-dependency-policy.md)
 pins `paimon` and `paimon-datafusion` together to immutable community revision
 `403a2b2e9bfc4ea66cd7e633619f1460efd18bc8` (version `0.4.0`) with their default
 features kept. `paimon-datafusion` requires DataFusion `^54`, so DataFusion stays at

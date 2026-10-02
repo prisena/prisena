@@ -4,7 +4,7 @@
 
 > [!WARNING]
 > **Archived and superseded on 2026-09-16 by
-> [ADR-0144](../decisions/0144-build-one-default-format-worker-with-the-application.md).**
+> [ADR-0144](../decisions-archive/0144-build-one-default-format-worker-with-the-application.md).**
 > Do not follow this cohort/cutover sequence for new work. Current
 > [composition](FORMAT_PLUGIN_COMPOSITION.md) uses independent complete Parquet
 > plugin packages plus the selected aggregate development Worker, with no

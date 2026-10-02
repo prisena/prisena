@@ -65,7 +65,7 @@ product capability.
 
 This section records the original Query-only acceptance. The owner's later
 report of the local-only Logical Preview error extends the implementation in
-[ADR-0114](../decisions/0114-preview-remote-paimon-logical-rows-through-the-frozen-closure.md).
+[ADR-0114](../decisions-archive/0114-preview-remote-paimon-logical-rows-through-the-frozen-closure.md).
 That follow-up adds a seventh fixture and separate Preview acceptance; the
 earlier Silo success below is not evidence for the new Preview command path.
 

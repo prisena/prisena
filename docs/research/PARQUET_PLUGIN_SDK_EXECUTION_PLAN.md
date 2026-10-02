@@ -38,7 +38,7 @@ visual matrix remain separate acceptance scopes.
 
 Traceability:
 
-- [ADR-0154](../decisions/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
+- [ADR-0154](../decisions-archive/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
 - [Mature-project comparison](plugin-architecture-mature-projects-20260926.md)
 - [S00 baseline](parquet-plugin-sdk-s00-20260926.md)
 - [S01a checkpoint](parquet-plugin-sdk-s01a-20260926.md)

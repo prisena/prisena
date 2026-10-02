@@ -21,7 +21,7 @@ signing, notarization or remote-release acceptance follows from the local pass.
 
 Execution followed the [mature-project comparison](plugin-architecture-mature-projects-20260926.md)
 at the owner's request. Planning baseline was `main@a9ff8a6a`.
-[ADR-0154](../decisions/0154-narrow-complete-plugin-authoring-and-contract-identities.md),
+[ADR-0154](../decisions-archive/0154-narrow-complete-plugin-authoring-and-contract-identities.md),
 the [S00 inventory](parquet-plugin-sdk-s00-20260926.md) and
 [S01a gate](parquet-plugin-sdk-s01a-20260926.md) retain their dated
 intermediate evidence. The work-package descriptions below are the execution
@@ -30,7 +30,7 @@ checklist; current usage is documented in the [SDK guide](FORMAT_PLUGIN_SDK.md).
 ## Outcome and scope
 
 Make an independent compiled Parquet plugin easier to implement, evolve and
-verify, while preserving [ADR-0151](../decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
+verify, while preserving [ADR-0151](../decisions-archive/0151-select-complete-format-plugins-with-isolated-processes.md)
 and [ADR-0153](../decisions/0153-keep-frontend-plugin-state-in-workbench-owned-slots.md).
 The source findings are in the comparison; P01–P09 are completed historical
 work, not tasks to restart. The [P09 native report](parquet-plugin-p09-native-acceptance-20260926.md)

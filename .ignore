@@ -1,0 +1,3 @@
+# Historical ADRs are opt-in for ripgrep; Git does not ignore the archive.
+# For history, use: rg --no-ignore 'pattern' docs/decisions-archive/
+/docs/decisions-archive/

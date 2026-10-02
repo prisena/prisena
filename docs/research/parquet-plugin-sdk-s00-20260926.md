@@ -1,7 +1,7 @@
 # Plugin SDK S00 baseline and migration map, 2026-09-26
 
 S00 records the accepted implementation direction in
-[ADR-0154](../decisions/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
+[ADR-0154](../decisions-archive/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
 and fixes the starting point for the [execution plan](PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md).
 Later gate results belong to their own exact candidate. No native performance
 experiment was repeated for this documentation/test-only starting slice.

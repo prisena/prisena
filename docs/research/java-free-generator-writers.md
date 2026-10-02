@@ -13,7 +13,7 @@ The remaining Rust-writer gaps are tracked in
 [ORC #228](https://github.com/prisena/prisena/issues/228) and
 [Hudi #229](https://github.com/prisena/prisena/issues/229).
 
-Implementation follow-up: [ADR-0093](../decisions/0093-use-a-bundled-native-orc-generator-writer.md)
+Implementation follow-up: [ADR-0093](../decisions-archive/0093-use-a-bundled-native-orc-generator-writer.md)
 now replaces ORC generation with a bundled Apache C++ writer. The Rust gaps
 below remain open; current implementation and verification belong in
 [DATA_GENERATOR.md](../DATA_GENERATOR.md).
@@ -122,7 +122,7 @@ assumes an existing table and documents read APIs. The inspected mainline
 does not expose the proposed write module. The repository's vendored source is
 also the existing read-side dependency, not a ready generator writer.
 Its exact identity remains governed by
-[ADR-0085](../decisions/0085-use-an-audited-vendored-hudi-rust-snapshot.md).
+[ADR-0085](../decisions-archive/0085-use-an-audited-vendored-hudi-rust-snapshot.md).
 
 Two actual upstream proposals are relevant:
 

@@ -5,7 +5,7 @@
 > [!WARNING]
 > **Archived and partially superseded on 2026-09-16 by
 > [ADR-0143](../decisions/0143-route-query-by-target-kind-and-capability.md),
-> [ADR-0144](../decisions/0144-build-one-default-format-worker-with-the-application.md)
+> [ADR-0144](../decisions-archive/0144-build-one-default-format-worker-with-the-application.md)
 > and [ADR-0145](../decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md).**
 > Preserve semantic Function IDs, prerequisites and format-native route meanings.
 > Do not follow the build/function selection, `available/notSelected`,
@@ -17,14 +17,14 @@
 > `compatibility-all`, `selected-worker`, the cohorts and `embeddedMigration`
 > no longer exist in the source tree. The body is historical design/evidence.
 
-Historical status: accepted design under [ADR-0134](../decisions/0134-select-format-native-functions-with-complete-open-capture.md).
+Historical status: accepted design under [ADR-0134](../decisions-archive/0134-select-format-native-functions-with-complete-open-capture.md).
 Parquet/Paimon frontend selection and ADR-0136 startup closure admission are
-implemented. [ADR-0137](../decisions/0137-build-selected-format-worker-cohorts.md)
+implemented. [ADR-0137](../decisions-archive/0137-build-selected-format-worker-cohorts.md)
 and the [selective build contract](FORMAT_PLUGIN_BUILDS.md) now fix the native
 build-plan, cache, branch-compatibility and measurable acceptance rules. #270
 implements their planning/receipt/staging commands; production worker operation
 migration remains pending.
-[ADR-0138](../decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
+[ADR-0138](../decisions-archive/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) fix their rollout order.
 This is the contract for [Define selectable format capabilities
 and the required reader, writer, and helper dependency closure](https://github.com/prisena/prisena/issues/247).
