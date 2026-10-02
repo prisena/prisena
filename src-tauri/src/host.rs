@@ -892,25 +892,9 @@ async fn change_format_job_result<R: Runtime>(
     let workbench = state.workbench(window.label())?;
     let receipt = tauri::async_runtime::spawn_blocking(move || {
         let worker = workbench.job_worker(&request.job_id);
-        let snapshot = workbench
-            .poll_job(&request.job_id)
-            .map_err(command_error)?
-            .ok_or_else(|| "formatPluginJobUnavailable".to_owned())?;
-        let reference = snapshot
-            .result
-            .ok_or_else(|| "formatPluginResultUnavailable".to_owned())?;
-        let receipt = if acknowledge {
-            workbench.accept_decoded_result(&request.job_id, reference)
-        } else {
-            workbench
-                .discard_result(&request.job_id, reference)
-                .map(|disposition| prisena_core::FormatResultReceipt {
-                    disposition,
-                    attachment: None,
-                    published_generation: None,
-                })
-        }
-        .map_err(command_error)?;
+        let receipt = workbench
+            .settle_job_result(&request.job_id, acknowledge)
+            .map_err(command_error)?;
         // The settled result may complete what its connection can retire.
         if let Some(worker) = worker {
             crate::job_events::retire_settled(&workbench, &worker);
@@ -1904,6 +1888,37 @@ mod tests {
         .deserialize::<serde_json::Value>()
         .unwrap();
         assert_eq!(receipt["disposition"], "claimed");
+        assert!(
+            workbench.job_worker(&job_id).is_none(),
+            "the acknowledgement retires the settled submission before its IPC reply"
+        );
+        assert_eq!(workbench.ownership_snapshot().fetched_result_bytes, 0);
+        // The first IPC reply could have been lost. Replay the same command
+        // after retirement without fetching bytes or attaching a new Session.
+        let replay = get_ipc_response(
+            &webview,
+            ipc_request(
+                "acknowledge_format_job_result",
+                serde_json::json!({ "request": { "jobId": job_id } }),
+            ),
+        )
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+        assert_eq!(replay, receipt);
+        let unavailable = get_ipc_response(
+            &webview,
+            ipc_request(
+                "fetch_format_job_result",
+                serde_json::json!({ "request": { "jobId": job_id, "payloadKind": "json" } }),
+            ),
+        )
+        .unwrap_err();
+        assert!(
+            unavailable
+                .to_string()
+                .contains("formatPluginResultUnavailable")
+        );
         let session_handle = receipt["attachment"]["sessionHandle"].as_str().unwrap();
         let projection = get_ipc_response(
             &webview,
@@ -1926,6 +1941,18 @@ mod tests {
             serde_json::from_slice::<serde_json::Value>(&payload).unwrap(),
             serde_json::json!({ "kind": "structure", "items": ["retained"] })
         );
+        worker.connection.abort();
+        let after_loss = get_ipc_response(
+            &webview,
+            ipc_request(
+                "acknowledge_format_job_result",
+                serde_json::json!({ "request": { "jobId": job_id } }),
+            ),
+        )
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+        assert_eq!(after_loss, receipt);
         state.shutdown();
     }
 

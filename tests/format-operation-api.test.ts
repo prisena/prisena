@@ -4,6 +4,7 @@ import {
   MAX_FRAME_ENVELOPE_BYTES,
   acknowledgeFormatJobResult,
   cancelFormatJob,
+  claimFormatJobBinaryResult,
   claimFormatJobResult,
   closeFormatSession,
   dispatchFormatOperation,
@@ -19,6 +20,8 @@ import {
   type FormatOperationTransport,
 } from "../src/api/formatOperation";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import { PluginPerformanceLog } from "../src/api/pluginPerformance";
+import type { FormatJobReceipt } from "../src/generated/wire/types";
 import { framedProjection, framedResponse, queryRunEnvelope } from "./nativeHostFake";
 
 type Call = { command: string; args: Record<string, unknown> | undefined };
@@ -351,7 +354,7 @@ describe("Worker Job protocol primitives", () => {
     }, transport);
     expect(claimed.value).toEqual({ rows: ["native"] });
     expect(claimed.receipt.attachment?.sessionHandle).toBe("session-handle-1");
-    await expect(claimFormatJobResult("job-1", () => {
+    await expect(claimFormatJobResult("job-2", () => {
       throw new Error("private payload failed its format decoder");
     }, transport)).rejects.toThrow("format decoder");
     expect(calls.map((call) => call.command)).toEqual([
@@ -361,6 +364,140 @@ describe("Worker Job protocol primitives", () => {
       "discard_format_job_result",
     ]);
     expect(calls[0]?.args).toEqual({ request: { jobId: "job-1", payloadKind: "json" } });
+    expect(calls[2]?.args).toEqual({ request: { jobId: "job-2", payloadKind: "json" } });
+  });
+
+  test.each(["open", "generation", "binary"] as const)("reconciles a lost %s acknowledgement reply without fetching or decoding again", async (kind) => {
+    const expectedReceipt: FormatJobReceipt = kind === "open" ? {
+      disposition: "claimed",
+      attachment: {
+        sessionHandle: "session-handle-original",
+        worker: { workerGroupId: "g", entryReference: "entry-1", epochReference: "entry-1:1" },
+        sourceReference: "source-1",
+      },
+    } : kind === "generation" ? {
+      disposition: "claimed",
+      publishedGeneration: {
+        generationId: "generation-1", jobId: "job-1", directoryName: "generated",
+        worker: { workerGroupId: "g", entryReference: "entry-1", epochReference: "entry-1:1" },
+        totalRows: 1, totalBytes: 12,
+        outputs: [{ outputReference: "output-original", table: "orders", format: "parquet", targetKind: "parquetFile",
+          rowCount: 1, byteCount: 12, relativeDisplayPath: "orders.parquet" }],
+      },
+    } : { disposition: "claimed" };
+    let acknowledgements = 0;
+    let decoded = 0;
+    const value = { retainedLocally: true };
+    const { calls, transport } = scripted({
+      fetch_format_job_result: [jobResult(utf8("{}"), { publishesSession: kind === "open" }, kind === "binary" ? "binary" : "json")],
+      acknowledge_format_job_result: () => {
+        acknowledgements += 1;
+        // The Host has already settled and released its raw result; only the
+        // reply was lost. Its retry returns the exact first receipt.
+        if (acknowledgements === 1) throw new Error("The IPC acknowledgement reply was lost");
+        return expectedReceipt;
+      },
+    });
+    const decode = () => { decoded += 1; return value; };
+    const claimed = kind === "binary"
+      ? await claimFormatJobBinaryResult("job-1", decode, transport)
+      : await claimFormatJobResult("job-1", decode, transport);
+    expect(claimed.value).toBe(value);
+    expect(claimed.receipt).toEqual(expectedReceipt);
+    expect(decoded).toBe(1);
+    expect(calls.map((call) => call.command)).toEqual([
+      "fetch_format_job_result", "acknowledge_format_job_result", "acknowledge_format_job_result",
+    ]);
+    expect(calls.slice(1).map((call) => call.args)).toEqual([
+      { request: { jobId: "job-1" } }, { request: { jobId: "job-1" } },
+    ]);
+  });
+
+  test.each(["unavailable", "discarded", "notFound"] as const)("does not deliver decoded rows when acknowledgement is %s", async (disposition) => {
+    const { calls, transport } = scripted({
+      fetch_format_job_result: [jobResult(utf8("{}"), { publishesSession: false }, "binary")],
+      acknowledge_format_job_result: [{ disposition }],
+    });
+    await expect(claimFormatJobBinaryResult("job-1", () => ({ decoded: true }), transport))
+      .rejects.toThrow(`Job result was not claimed (${disposition})`);
+    expect(calls.map((call) => call.command)).toEqual(["fetch_format_job_result", "acknowledge_format_job_result"]);
+  });
+
+  test("retries the exact native control-timeout refusal without repeating the fetch", async () => {
+    let attempts = 0;
+    const { calls, transport } = scripted({
+      fetch_format_job_result: [jobResult(utf8("{}"), { publishesSession: false })],
+      acknowledge_format_job_result: () => {
+        if (++attempts === 1) throw '{"code":"operationInFlight","subject":"worker-deadline"}';
+        return { disposition: "alreadyApplied" };
+      },
+    });
+    expect((await claimFormatJobResult("job-1", () => "decoded", transport)).value).toBe("decoded");
+    expect(calls.map((call) => call.command)).toEqual([
+      "fetch_format_job_result", "acknowledge_format_job_result", "acknowledge_format_job_result",
+    ]);
+  });
+
+  for (const [name, refusal] of [
+    ["owner mismatch", '{"code":"ownerMismatch","subject":"result"}'],
+    ["permission denied", '{"code":"permissionDenied","subject":"result"}'],
+    ["another pending operation", '{"code":"operationInFlight","subject":"another-operation"}'],
+    ["unknown envelope fields", '{"code":"operationInFlight","subject":"worker-deadline","extra":true}'],
+    ["bare native code", "selectedHostFailure"],
+    ["wrapped domain envelope", new Error('{"code":"ownerMismatch","subject":"result"}')],
+    ["wrapped native code", new Error("permissionDenied")],
+  ] as const) test(`does not retry a native acknowledgement refusal: ${name}`, async () => {
+    const { calls, transport } = scripted({
+      fetch_format_job_result: [jobResult(utf8("{}"), { publishesSession: false })],
+      acknowledge_format_job_result: () => { throw refusal; },
+    });
+    await expect(claimFormatJobResult("job-1", () => "decoded", transport)).rejects.toThrow();
+    expect(calls.map((call) => call.command)).toEqual(["fetch_format_job_result", "acknowledge_format_job_result"]);
+  });
+
+  test("does not retry a malformed acknowledgement receipt", async () => {
+    const { calls, transport } = scripted({
+      fetch_format_job_result: [jobResult(utf8("{}"))],
+      acknowledge_format_job_result: [{ disposition: "claimed", attachment: { sessionHandle: "incomplete-attachment" } }],
+    });
+    await expect(claimFormatJobResult("job-1", () => "decoded", transport)).rejects.toThrow("Job receipt");
+    expect(calls.map((call) => call.command)).toEqual(["fetch_format_job_result", "acknowledge_format_job_result"]);
+  });
+
+  test("bounds acknowledgement retries to three calls and records their actual count", async () => {
+    const log = new PluginPerformanceLog();
+    log.setEnabled(true);
+    let decodes = 0;
+    const { calls, transport } = scripted({
+      fetch_format_job_result: [jobResult(utf8("{}"), { publishesSession: false })],
+      acknowledge_format_job_result: () => { throw new Error("The IPC reply remains unavailable"); },
+    });
+    await expect(claimFormatJobResult("job-1", () => { decodes += 1; return "decoded"; }, transport,
+      { log, operation: "query" })).rejects.toThrow("IPC reply remains unavailable");
+    expect(decodes).toBe(1);
+    expect(calls.map((call) => call.command)).toEqual([
+      "fetch_format_job_result", "acknowledge_format_job_result", "acknowledge_format_job_result", "acknowledge_format_job_result",
+    ]);
+    expect(log.snapshot().records.filter((record) => record.stage === "ack"))
+      .toMatchObject([{ calls: 3, outcome: "failed" }]);
+  });
+
+  test("reconciles a lost discard reply while preserving the original decoder refusal", async () => {
+    let discards = 0;
+    let decodes = 0;
+    const refused = new Error("The decoder refused the private payload");
+    const { calls, transport } = scripted({
+      fetch_format_job_result: [jobResult(utf8("{}"))],
+      discard_format_job_result: () => {
+        if (++discards === 1) throw new Error("The IPC discard reply was lost");
+        return { disposition: "discarded" };
+      },
+    });
+    await expect(claimFormatJobResult("job-1", () => { decodes += 1; throw refused; }, transport)).rejects.toBe(refused);
+    expect(decodes).toBe(1);
+    expect(calls.map((call) => call.command)).toEqual([
+      "fetch_format_job_result", "discard_format_job_result", "discard_format_job_result",
+    ]);
   });
 
   test("rejects malformed envelopes and payloads and keeps the Query Run envelope beside the private result", async () => {

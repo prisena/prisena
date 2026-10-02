@@ -220,10 +220,12 @@ The following are not current product capabilities or accepted guarantees:
 
 Cancellation and cross-Session/plugin concurrency are implemented. They remain
 bounded by per-plugin policy and cooperative dependency behavior; the default
-whole-Query execution timeout is absent. Closing all Workbench references can
-retire its Run objects while native delivered-result snapshots remain until owner
-teardown, so long-lived-owner native retention is an explicit limitation rather
-than a fixed-memory promise.
+whole-Query execution timeout is absent. Claimed results belong to their existing
+Workbench references; the Host releases its raw copy after acknowledgement and
+keeps only bounded settlement metadata for reconciliation. Closing all references
+can retire the decoded Run objects. This is not a whole-application or fixed-memory
+promise; active Sessions, unclaimed results, frontend evidence and allocator costs
+retain their separately documented lifetimes and bounds.
 
 ## Acceptance status
 

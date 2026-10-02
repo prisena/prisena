@@ -437,6 +437,119 @@ fn parquet_query_runs_through_the_host_api_and_returns_arrow_rows() {
 
 #[cfg(feature = "plugin-parquet")]
 #[test]
+fn parquet_preview_and_query_claims_transfer_all_host_payload_bytes() {
+    use datafusion::arrow::array::{Int64Array, UInt64Array};
+    use prisena_core::SessionReferenceKind;
+
+    let hosted = HostedPlugin::start("parquet");
+    let session = hosted.open_demo();
+    let mut peak_fetched_bytes = 0_u64;
+    let mut latest_query_frame = Vec::new();
+    let mut claim = |job_id: &str| {
+        let snapshot = hosted.wait_terminal(job_id);
+        assert_eq!(state(&snapshot), JobState::Succeeded);
+        let worker = hosted.workbench.job_worker(job_id).unwrap();
+        assert_eq!(
+            hosted.workbench.ownership_snapshot().fetched_result_bytes,
+            0
+        );
+        let result = hosted.workbench.fetch_result(job_id).unwrap().unwrap();
+        let fetched = hosted.workbench.ownership_snapshot();
+        assert_eq!(fetched.fetched_result_count, 1);
+        assert_eq!(
+            fetched.fetched_result_bytes,
+            result.private_result.len() as u64
+        );
+        assert!(fetched.fetched_result_bytes > 0);
+        peak_fetched_bytes = peak_fetched_bytes.max(fetched.fetched_result_bytes);
+        hosted
+            .workbench
+            .accept_decoded_result(job_id, snapshot.result.unwrap())
+            .unwrap();
+        let claimed = hosted.workbench.ownership_snapshot();
+        assert_eq!(
+            (claimed.fetched_result_count, claimed.fetched_result_bytes),
+            (0, 0)
+        );
+        assert!(hosted.workbench.fetch_result(job_id).unwrap().is_none());
+        hosted
+            .workbench
+            .retire_settled_submissions(&worker)
+            .unwrap();
+        assert_eq!(hosted.workbench.ownership_snapshot().jobs, 0);
+        result.private_result
+    };
+    for offset in 0..120_u64 {
+        let job = hosted
+            .workbench
+            .submit_job(
+                "parquet.preview.v1",
+                &FormatJobTarget::Session {
+                    session_handle: session.clone(),
+                },
+                PrivateFormatPayload::new(
+                    serde_json::to_vec(&serde_json::json!({
+                        "request": { "scope": { "kind": "file" } }, "offset": offset, "limit": 10,
+                    }))
+                    .unwrap(),
+                )
+                .unwrap(),
+                HostedPlugin::policy(),
+            )
+            .unwrap()
+            .job_id
+            .unwrap();
+        let frame = claim(&job);
+        let (header, schema, batches) = decode_frame(&frame);
+        assert_eq!(header["offset"], offset);
+        assert_eq!(header["total"], 6_000);
+        assert_eq!(rows(&batches), 10);
+        let trip = schema.index_of("trip_id").unwrap();
+        let ids = batches[0]
+            .column(trip)
+            .as_any()
+            .downcast_ref::<UInt64Array>()
+            .unwrap();
+        assert_eq!(ids.value(0), 10_000_000 + offset);
+        if offset.is_multiple_of(20) {
+            let job = hosted.submit_query(&session, "SELECT COUNT(*) AS n FROM data");
+            latest_query_frame = claim(&job);
+            let (_, _, batches) = decode_frame(&latest_query_frame);
+            let counts = batches[0]
+                .column(0)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap();
+            assert_eq!(counts.value(0), 6_000);
+        }
+    }
+    hosted
+        .workbench
+        .release_session_reference(&session, SessionReferenceKind::File)
+        .unwrap();
+    hosted.connection.abort();
+    let (_, _, batches) = decode_frame(&latest_query_frame);
+    assert_eq!(
+        batches[0]
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .value(0),
+        6_000
+    );
+    let final_account = hosted.workbench.ownership_snapshot();
+    assert_eq!(final_account.fetched_result_bytes, 0);
+    assert!(final_account.settlement_receipts <= 4_096);
+    assert!(final_account.settlement_metadata_bytes <= 8 * 1024 * 1024);
+    println!(
+        "host-result-ownership: preview_jobs=120 query_jobs=6 peak_fetched_bytes={peak_fetched_bytes} final_fetched_bytes=0 receipts={} receipt_metadata_bytes={}",
+        final_account.settlement_receipts, final_account.settlement_metadata_bytes
+    );
+}
+
+#[cfg(feature = "plugin-parquet")]
+#[test]
 fn parquet_query_totals_cover_the_whole_execution_and_refuse_writes() {
     use datafusion::arrow::array::Array;
     let hosted = HostedPlugin::start("parquet");

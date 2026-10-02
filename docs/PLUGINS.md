@@ -973,8 +973,9 @@ envelope (`FormatJobResultEnvelope`: `workerJobId`, `payloadKind`,
 `payloadBytes`, `publishesSession`, optional `queryRun`/`generationResult`) at
 most 1 MiB, the payload at most 64 MiB, a JSON payload checked as JSON and a
 binary payload passed through untouched. `project_retained_format_evidence`
-answers with the same framing. Fetch is repeatable while the result is
-retained; an absent one is `formatPluginResultUnavailable`. The client then
+answers with the same framing. Fetch is repeatable before settlement while the
+result is retained; after settlement it is unavailable. An absent one is
+`formatPluginResultUnavailable`. The client then
 acknowledges (`acknowledge_format_job_result`; for an Open this attaches the
 Session, for a generation it installs the published binding) or discards
 (`discard_format_job_result`) what its decoder refused.
@@ -1000,11 +1001,28 @@ yet; the next pass retries. A late submit at or below the watermark is
 fenced. Retirement forgets submission identities only: the Worker keeps an
 available result until it is claimed, discarded or expires.
 
-The Host keeps each Window's delivered results (Query Run snapshots included)
-until owner teardown, even after the last Session reference closes; zero
-Workbench references do not mean zero native result bytes, and automatic
-eviction is **deferred**. Delivered Runs and a received published-generation
-binding survive Worker loss.
+Successful acknowledgement transfers payload ownership to the Workbench; the
+Host drops its fetched raw bytes, including Open, Preview, Query and Generate
+results. Decoded pages, windows and immutable Runs keep their existing frontend
+owners and remain available after Worker loss. Session source authority and the
+current published-generation binding are retained separately from payloads.
+
+To reconcile a lost acknowledgement reply after submission retirement, each
+Window keeps the exact settlement receipt for at most 120 seconds from its
+first settlement, bounded by 4,096 entries and 8 MiB of accounted metadata.
+Eviction is FIFO and retries refresh neither order nor expiry. The cache owns
+no payload or Worker connection. An old Open/Generate receipt can be returned
+without recreating a Session or replacing a newer generation binding; source
+revocation and owner checks still apply. An expired or evicted receipt is
+unavailable, never a reason to repeat publication.
+
+The client fetches and decodes once, then makes at most three attempts to
+reconcile that Job's acknowledgement/discard only for an uncertain transport
+failure or the exact native control-timeout category. Explicit refusals,
+unavailable receipts and malformed replies are not retried. Native cache byte
+counters describe owned encoded/structured contents, not process RSS or a
+whole-application memory ceiling. See
+[ADR-0163](decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md).
 
 ### Sessions
 

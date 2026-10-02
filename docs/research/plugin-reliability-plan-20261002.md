@@ -15,8 +15,9 @@ target, CI workflow, plugin package, dependency pin or Tauri permission is requi
 
 | Phase | Scope | Exit condition | Status |
 | --- | --- | --- | --- |
-| 1 | Document block state, raw native import gate, known-Job observation timeout recovery | Regression tests fail before repair and pass after; frontend/Rust gates and native smoke documented | Complete; [verification](plugin-reliability-acceptance-20261002.md) |
-| 2 | Delivered-result accounting and lifetime; bounded operation diagnostics | Preview/Query retention baseline; explicit ownership and release design preserving all surviving references; new wire/lifetime changes separately recorded and verified | Planned |
+| 1 | Document block state, raw native import gate, known-Job observation timeout recovery | Regression tests fail before repair and pass after; frontend/Rust gates and native smoke documented | Merged in [#555](https://github.com/prisena/prisena/pull/555), `d1c2a5b4`; [verification](plugin-reliability-acceptance-20261002.md) |
+| 2a | Delivered-result accounting and lifetime | Acknowledgement transfers payload ownership; bounded exact receipt reconciliation; repeated Preview/Query claims do not accumulate Host payloads | Verified; [ADR-0163](../decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md), [acceptance](plugin-result-ownership-acceptance-20261003.md); PR pending |
+| 2b | Bounded operation diagnostics | Safe planning errors and projection domain failures reach the UI; whole-response control-lane bounds remain enforced | Planned |
 | 3 | Bounded Document construction and operation authoring | Two existing adapters consume focused shared mechanisms; valid operation fixtures prove handler coverage; no new declaration authority | Planned |
 | 4 | Build-flavor pairing and performance experiments | Mixed default/development behavior matrix; measured projection, query-executor and poll-lag costs before changing their implementation | Planned |
 

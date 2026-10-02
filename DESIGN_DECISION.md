@@ -183,6 +183,7 @@ successor notes above and the owning contract before applying an older clause.
 - [ADR-0141: Own Inspection Sessions in Format Workers](docs/decisions/0141-own-inspection-sessions-in-format-workers.md)
 - [ADR-0142: Run Worker operations as asynchronous jobs](docs/decisions/0142-run-worker-operations-as-asynchronous-jobs.md)
 - [ADR-0162: Recover known-Job observation timeouts before abandoning execution](docs/decisions/0162-recover-known-job-observation-timeouts.md)
+- [ADR-0163: Transfer claimed result ownership to the Workbench](docs/decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md)
 - [ADR-0143: Route Query by target kind and capability](docs/decisions/0143-route-query-by-target-kind-and-capability.md)
 - [ADR-0145: Derive frontend capability availability from live Worker state](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
 - [ADR-0146: Own generation, publication and helpers in the Worker](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)

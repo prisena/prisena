@@ -3,7 +3,7 @@
 //! publication and epoch-loss state. Concrete format behavior remains in
 //! Worker adapters.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, File};
 use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
 use std::path::{Component, Path, PathBuf};
@@ -21,7 +21,7 @@ use prisena_format_plugin_contract::grpc_wire::{
 use prisena_format_plugin_contract::{
     GeneratedOutputV1, GenerationOutputDispositionV1, GenerationResultEnvelopeV1,
     InspectionTargetKindV1, InspectionTargetShapeV1, MAX_OPERATION_PRIVATE_PAYLOAD_BYTES,
-    OperationClassV1, OperationDeclarationV1, QueryImplementationDeclarationV1, QueryRunEnvelopeV1,
+    OperationClassV1, OperationDeclarationV1, QueryImplementationDeclarationV1,
     QuerySettingsSnapshotV1, QuerySourceBindingKindV1, WorkerJobSettingsV1,
     default_query_settings_v1, valid_generation_child_name_v1, valid_generation_relative_path_v1,
     validate_generation_result_envelope_v1, validate_query_run_envelope_v1,
@@ -171,7 +171,6 @@ pub struct HostSessionAttachment {
 pub struct SessionPresentationRecord {
     pub attachment: HostSessionAttachment,
     pub state: SessionPresentationState,
-    pub private_overview: PrivateFormatPayload,
     pub file_references: u32,
     pub run_references: u32,
 }
@@ -253,7 +252,12 @@ pub struct WorkbenchOwnershipSnapshot {
     pub prepared_submissions: usize,
     pub jobs: usize,
     pub sessions: usize,
-    pub delivered_results: usize,
+    /// Encoded payload bytes cached for results not yet settled. These do
+    /// not measure transient call-stack copies, JS heap or process RSS.
+    pub fetched_result_count: usize,
+    pub fetched_result_bytes: u64,
+    pub settlement_receipts: usize,
+    pub settlement_metadata_bytes: usize,
     pub closed: bool,
 }
 
@@ -278,15 +282,6 @@ pub struct WorkerPresentationBinding {
     pub entry_reference: String,
     #[schemars(regex = "crate::host_api::HOST_REFERENCE_PATTERN")]
     pub epoch_reference: String,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DeliveredQueryRun {
-    pub job_id: String,
-    pub session_handle: String,
-    pub worker: WorkerPresentationBinding,
-    pub envelope: QueryRunEnvelopeV1,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
@@ -1009,6 +1004,9 @@ struct JobRecord {
     generation_publication_fenced: bool,
     fetched_result: Option<HostJobResult>,
     result_validated: bool,
+    result_settled: bool,
+    settlement_in_flight: bool,
+    settlement_gate: Arc<Mutex<()>>,
     worker_session_id: Option<String>,
     session_handle: Option<String>,
     open_request_id: Option<String>,
@@ -1027,7 +1025,10 @@ impl JobRecord {
         if snapshot_is_terminal(snapshot) && self.terminal_observed_at.is_none() {
             self.terminal_observed_at = Some(Instant::now());
         }
-        if snapshot_is_retirable(snapshot) {
+        // A Worker may have accepted a receipt whose reply the Host lost.
+        // Keep the Host's correlation/payload until its own settlement is
+        // reconciled (or the frozen unclaimed deadline expires).
+        if snapshot_is_retirable(snapshot) && (self.result_settled || snapshot.result.is_none()) {
             self.retirable = true;
         }
         self.last_snapshot = Some(snapshot.clone());
@@ -1041,20 +1042,121 @@ impl JobRecord {
     /// earlier, so such a result has expired in the Worker; retiring its
     /// submission would not drop it in any case.
     fn settled_at(&self, now: Instant) -> bool {
-        self.retirable
-            || self.terminal_observed_at.is_some_and(|observed| {
-                now.saturating_duration_since(observed)
-                    >= Duration::from_secs(self.job_policy.unclaimed_result_seconds)
-            })
+        !self.settlement_in_flight
+            && (self.retirable
+                || self.terminal_observed_at.is_some_and(|observed| {
+                    now.saturating_duration_since(observed)
+                        >= Duration::from_secs(self.job_policy.unclaimed_result_seconds)
+                }))
     }
 }
 
-struct DeliveredResult {
-    job_id: String,
-    route: RoutedOperation,
-    result: HostJobResult,
-    session_handle: Option<String>,
-    source: Option<DelegatedSource>,
+const MAX_SETTLEMENT_RECEIPTS: usize = 4_096;
+const MAX_SETTLEMENT_METADATA_BYTES: usize = 8 * 1024 * 1024;
+const SETTLEMENT_RECEIPT_TTL: Duration = Duration::from_secs(120);
+
+/// Correlates an already validated result without retaining its Query or
+/// generation envelope. Replaying a receipt never reinterprets those bytes.
+#[derive(Clone, PartialEq)]
+struct SettledResultIdentity {
+    context: Option<prisena_format_plugin_contract::grpc_wire::CallContext>,
+    job: Option<JobReference>,
+    result_id: Option<String>,
+    encoded_bytes: u64,
+    object_sha256: Vec<u8>,
+    published_session: Option<prisena_format_plugin_contract::grpc_wire::SessionReference>,
+}
+
+impl SettledResultIdentity {
+    fn of(reference: &ResultReference) -> Self {
+        Self {
+            context: reference.context.clone(),
+            job: reference.job.clone(),
+            result_id: reference.result_id.clone(),
+            encoded_bytes: reference.encoded_bytes,
+            object_sha256: reference.object_sha256.clone(),
+            published_session: reference.published_session.clone(),
+        }
+    }
+
+    fn accounted_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self
+                .context
+                .as_ref()
+                .and_then(|context| context.worker_epoch.as_ref())
+                .map_or(0, String::len)
+            + self
+                .job
+                .as_ref()
+                .and_then(|job| job.job_id.as_ref())
+                .map_or(0, String::len)
+            + self.result_id.as_ref().map_or(0, String::len)
+            + self.object_sha256.len()
+            + self
+                .published_session
+                .as_ref()
+                .and_then(|session| session.session_id.as_ref())
+                .map_or(0, String::len)
+    }
+}
+
+#[derive(Clone)]
+struct SettledResult {
+    identity: SettledResultIdentity,
+    acknowledge: bool,
+    receipt: FormatResultReceipt,
+    connection_revision: Option<String>,
+    settled_at: Instant,
+    accounted_bytes: usize,
+}
+
+#[derive(Default)]
+struct SettlementReceipts {
+    entries: BTreeMap<String, SettledResult>,
+    order: VecDeque<String>,
+    accounted_bytes: usize,
+}
+
+impl SettlementReceipts {
+    fn pop_oldest(&mut self) {
+        if let Some(id) = self.order.pop_front()
+            && let Some(entry) = self.entries.remove(&id)
+        {
+            self.accounted_bytes = self.accounted_bytes.saturating_sub(entry.accounted_bytes);
+        }
+    }
+
+    fn reap(&mut self, now: Instant) {
+        while self
+            .order
+            .front()
+            .and_then(|id| self.entries.get(id))
+            .is_some_and(|entry| {
+                now.saturating_duration_since(entry.settled_at) >= SETTLEMENT_RECEIPT_TTL
+            })
+        {
+            self.pop_oldest();
+        }
+    }
+
+    fn insert(&mut self, id: String, entry: SettledResult) {
+        self.reap(entry.settled_at);
+        if self.entries.contains_key(&id) {
+            return;
+        }
+        if entry.accounted_bytes > MAX_SETTLEMENT_METADATA_BYTES {
+            return;
+        }
+        while self.entries.len() >= MAX_SETTLEMENT_RECEIPTS
+            || self.accounted_bytes + entry.accounted_bytes > MAX_SETTLEMENT_METADATA_BYTES
+        {
+            self.pop_oldest();
+        }
+        self.accounted_bytes += entry.accounted_bytes;
+        self.order.push_back(id.clone());
+        self.entries.insert(id, entry);
+    }
 }
 
 #[derive(Clone)]
@@ -1191,7 +1293,7 @@ struct WorkbenchState {
     prepared: BTreeMap<u64, PreparedRecord>,
     jobs: BTreeMap<String, JobRecord>,
     sessions: BTreeMap<String, SessionRecord>,
-    delivered_results: Vec<DeliveredResult>,
+    settlement_receipts: SettlementReceipts,
     openings: BTreeMap<String, OpeningRecord>,
     pending_publications: BTreeMap<String, Vec<PendingPublication>>,
     revoked_connection_revisions: BTreeSet<String>,
@@ -1225,30 +1327,29 @@ impl Workbench {
     }
 
     pub fn ownership_snapshot(&self) -> WorkbenchOwnershipSnapshot {
-        let Ok(state) = self.state.lock() else {
+        let Ok(mut state) = self.state.lock() else {
             return WorkbenchOwnershipSnapshot::default();
         };
+        state.settlement_receipts.reap(Instant::now());
         WorkbenchOwnershipSnapshot {
             prepared_submissions: state.prepared.len(),
             jobs: state.jobs.len(),
             sessions: state.sessions.len(),
-            delivered_results: state.delivered_results.len(),
+            fetched_result_count: state
+                .jobs
+                .values()
+                .filter(|job| job.fetched_result.is_some())
+                .count(),
+            fetched_result_bytes: state
+                .jobs
+                .values()
+                .filter_map(|job| job.fetched_result.as_ref())
+                .map(|result| result.private_result.len() as u64)
+                .sum(),
+            settlement_receipts: state.settlement_receipts.entries.len(),
+            settlement_metadata_bytes: state.settlement_receipts.accounted_bytes,
             closed: self.closed.load(Ordering::Acquire),
         }
-    }
-
-    pub fn delivered_query_run(&self, job_id: &str) -> Option<DeliveredQueryRun> {
-        let state = self.state.lock().ok()?;
-        let delivered = state
-            .delivered_results
-            .iter()
-            .find(|delivered| delivered.job_id == job_id)?;
-        Some(DeliveredQueryRun {
-            job_id: delivered.job_id.clone(),
-            session_handle: delivered.session_handle.clone()?,
-            worker: delivered.route.worker.clone(),
-            envelope: delivered.result.query_run.clone()?,
-        })
     }
 
     pub fn select_generation_directory(
@@ -3234,16 +3335,8 @@ impl Workbench {
         self.ensure_open()?;
         {
             let state = lock(&self.state)?;
-            let current_route = state.jobs.get(job_id).map(|job| &job.route);
-            if let Some(delivered) = state.delivered_results.iter().rev().find(|delivered| {
-                delivered.job_id == job_id
-                    && current_route.is_none_or(|route| same_worker_epoch(&delivered.route, route))
-            }) {
-                ensure_source_not_revoked(
-                    delivered.source.as_ref(),
-                    &state.revoked_connection_revisions,
-                )?;
-                return Ok(Some(delivered.result.clone()));
+            if state.jobs.get(job_id).is_some_and(|job| job.result_settled) {
+                return Ok(None);
             }
             if let Some(job) = state.jobs.get(job_id)
                 && let Some(result) = &job.fetched_result
@@ -3309,6 +3402,13 @@ impl Workbench {
         validate_worker_result_reference(&record, &result.reference)
             .map_err(|_| worker_identity_failure(&record.route, "worker-result-reference"))?;
         let mut state = lock(&self.state)?;
+        if state.settlement_receipts.entries.contains_key(job_id)
+            || state.jobs.get(job_id).is_some_and(|job| job.result_settled)
+        {
+            // A fetch that started before settlement cannot reinstall bytes
+            // after the receiving owner has acknowledged them.
+            return Ok(None);
+        }
         let source_revoked = record
             .source
             .as_ref()
@@ -3345,6 +3445,14 @@ impl Workbench {
             .jobs
             .get_mut(job_id)
             .expect("Job presence was checked");
+        if job.result_settled {
+            return Ok(None);
+        }
+        if let Some(existing) = &job.fetched_result {
+            // A concurrent repeated fetch carries the same validated result;
+            // do not reset another claimant's validation/settlement state.
+            return Ok(Some(existing.clone()));
+        }
         job.fetched_result = Some(result.clone());
         job.result_validated = false;
         Ok(Some(result))
@@ -3476,6 +3584,156 @@ impl Workbench {
         job_id: &str,
         reference: ResultReference,
     ) -> Result<FormatResultReceipt, SelectedHostError> {
+        self.settle_result_reference(job_id, reference, true)
+    }
+
+    /// Settle by the Window-owned Host id. Receipt replay is independent of
+    /// Worker liveness and submission retirement; payload fetch is not.
+    pub fn settle_job_result(
+        &self,
+        job_id: &str,
+        acknowledge: bool,
+    ) -> Result<FormatResultReceipt, SelectedHostError> {
+        self.ensure_open()?;
+        let reference = {
+            let mut state = lock(&self.state)?;
+            if let Some(receipt) =
+                cached_settlement(&mut state, job_id, None, acknowledge, Instant::now())?
+            {
+                return Ok(receipt);
+            }
+            let Some(job) = state.jobs.get(job_id) else {
+                return Ok(unavailable_receipt());
+            };
+            if job.result_settled {
+                return Ok(unavailable_receipt());
+            }
+            job.fetched_result
+                .as_ref()
+                .map(|result| result.reference.clone())
+                .or_else(|| {
+                    job.last_snapshot
+                        .as_ref()
+                        .and_then(|snapshot| snapshot.result.clone())
+                })
+        };
+        let reference = match reference {
+            Some(reference) => reference,
+            None => match self.poll_job(job_id)?.and_then(|snapshot| snapshot.result) {
+                Some(reference) => reference,
+                None => return Ok(unavailable_receipt()),
+            },
+        };
+        self.settle_result_reference(job_id, reference, acknowledge)
+    }
+
+    fn settle_result_reference(
+        &self,
+        job_id: &str,
+        reference: ResultReference,
+        acknowledge: bool,
+    ) -> Result<FormatResultReceipt, SelectedHostError> {
+        self.ensure_open()?;
+        let gate = {
+            let mut state = lock(&self.state)?;
+            if let Some(receipt) = cached_settlement(
+                &mut state,
+                job_id,
+                Some(&reference),
+                acknowledge,
+                Instant::now(),
+            )? {
+                return Ok(receipt);
+            }
+            let Some(job) = state.jobs.get(job_id) else {
+                return Ok(unavailable_receipt());
+            };
+            Arc::clone(&job.settlement_gate)
+        };
+        let _settling = lock(&gate)?;
+        let connection_revision = {
+            let mut state = lock(&self.state)?;
+            if let Some(receipt) = cached_settlement(
+                &mut state,
+                job_id,
+                Some(&reference),
+                acknowledge,
+                Instant::now(),
+            )? {
+                return Ok(receipt);
+            }
+            let Some(job) = state.jobs.get(job_id) else {
+                return Ok(unavailable_receipt());
+            };
+            if job.result_settled {
+                return Ok(unavailable_receipt());
+            }
+            validate_worker_result_reference(job, &reference)?;
+            ensure_source_not_revoked(job.source.as_ref(), &state.revoked_connection_revisions)?;
+            let revision = job
+                .source
+                .as_ref()
+                .and_then(DelegatedSource::connection_revision)
+                .map(str::to_owned);
+            state
+                .jobs
+                .get_mut(job_id)
+                .expect("Job was checked")
+                .settlement_in_flight = true;
+            revision
+        };
+        let outcome = if acknowledge {
+            self.accept_decoded_result_native(job_id, reference.clone())
+        } else {
+            self.discard_result_native(job_id, reference.clone())
+                .map(|disposition| FormatResultReceipt {
+                    disposition,
+                    attachment: None,
+                    published_generation: None,
+                })
+        };
+        let mut state = lock(&self.state)?;
+        if let Some(job) = state.jobs.get_mut(job_id) {
+            job.settlement_in_flight = false
+        }
+        let receipt = outcome?;
+        self.ensure_open()?;
+        // Native acceptance already checked the source under the state lock
+        // and committed its attachment/binding before returning this receipt.
+        // A later revocation must not undo that first acknowledgement here:
+        // withholding an already-attached Open would orphan its handle. This
+        // step records the committed outcome; a new receipt-replay request
+        // performs its own current revocation check in cached_settlement.
+        let identity = SettledResultIdentity::of(&reference);
+        let accounted_bytes =
+            settlement_metadata_bytes(job_id, &identity, &receipt, connection_revision.as_deref());
+        state.settlement_receipts.insert(
+            job_id.into(),
+            SettledResult {
+                identity,
+                acknowledge,
+                receipt: receipt.clone(),
+                connection_revision,
+                settled_at: Instant::now(),
+                accounted_bytes,
+            },
+        );
+        if let Some(job) = state.jobs.get_mut(job_id) {
+            job.fetched_result = None;
+            job.result_validated = false;
+            job.result_settled = true;
+            job.retirable = true;
+        }
+        drop(state);
+        self.mark_job_retirable(job_id)?;
+        Ok(receipt)
+    }
+
+    fn accept_decoded_result_native(
+        &self,
+        job_id: &str,
+        reference: ResultReference,
+    ) -> Result<FormatResultReceipt, SelectedHostError> {
         let class = lock(&self.state)?
             .jobs
             .get(job_id)
@@ -3487,7 +3745,7 @@ impl Workbench {
             self.attach_generation_result(job_id, reference)
         } else {
             self.validate_fetched_result(job_id)?;
-            let disposition = self.acknowledge_result(job_id, reference)?;
+            let disposition = self.acknowledge_result_native(job_id, reference)?;
             Ok(FormatResultReceipt {
                 disposition,
                 attachment: None,
@@ -3557,7 +3815,7 @@ impl Workbench {
                     }
                 }
             };
-        let disposition = self.acknowledge_result(job_id, reference)?;
+        let disposition = self.acknowledge_result_native(job_id, reference)?;
         Ok(FormatResultReceipt {
             disposition,
             attachment: None,
@@ -3571,7 +3829,7 @@ impl Workbench {
         reference: ResultReference,
     ) -> Result<FormatResultReceipt, SelectedHostError> {
         self.ensure_open()?;
-        let (record, worker_session_id, session_handle, overview) = {
+        let (record, worker_session_id, session_handle) = {
             let mut state = lock(&self.state)?;
             let record = state.jobs.get(job_id).cloned().ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job")
@@ -3636,8 +3894,7 @@ impl Workbench {
                     handle
                 }
             };
-            let overview = PrivateFormatPayload::new(result.private_result.clone())?;
-            (record, worker_session_id, session_handle, overview)
+            (record, worker_session_id, session_handle)
         };
 
         let disposition = record
@@ -3738,29 +3995,13 @@ impl Workbench {
                         presentation: SessionPresentationRecord {
                             attachment: attachment.clone(),
                             state: SessionPresentationState::Live,
-                            private_overview: overview,
                             file_references: 1,
                             run_references: 0,
                         },
                     },
                 );
-                state.delivered_results.retain(|delivered| {
-                    delivered.job_id != job_id
-                        || !same_worker_epoch(&delivered.route, &record.route)
-                });
-                state.delivered_results.push(DeliveredResult {
-                    job_id: job_id.into(),
-                    route: record.route.clone(),
-                    result: record
-                        .fetched_result
-                        .clone()
-                        .expect("fetched Open result was checked"),
-                    session_handle: Some(session_handle.clone()),
-                    source: record.source.clone(),
-                });
                 if let Some(job) = state.jobs.get_mut(job_id) {
                     job.result_validated = true;
-                    job.retirable = true;
                 }
                 remove_pending_publication(&mut state, &record.route, &worker_session_id, job_id);
                 if let Some(open_request_id) = &record.open_request_id {
@@ -3787,7 +4028,7 @@ impl Workbench {
         })
     }
 
-    pub fn acknowledge_result(
+    fn acknowledge_result_native(
         &self,
         job_id: &str,
         reference: ResultReference,
@@ -3835,10 +4076,6 @@ impl Workbench {
                 ));
             }
         }
-        let delivered_result = record
-            .fetched_result
-            .clone()
-            .expect("validated result retains fetched bytes");
         let disposition = record.route.connection.acknowledge_result(reference)?;
         if self.closed.load(Ordering::Acquire) {
             return Err(SelectedHostError::new(
@@ -3849,28 +4086,6 @@ impl Workbench {
         {
             let state = lock(&self.state)?;
             ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
-        }
-        if matches!(
-            disposition,
-            AckDisposition::Claimed | AckDisposition::AlreadyApplied
-        ) {
-            let mut state = lock(&self.state)?;
-            if self.closed.load(Ordering::Acquire) {
-                return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::InvalidState,
-                    "window-closed",
-                ));
-            }
-            state.delivered_results.retain(|delivered| {
-                delivered.job_id != job_id || !same_worker_epoch(&delivered.route, &record.route)
-            });
-            state.delivered_results.push(DeliveredResult {
-                job_id: job_id.into(),
-                route: record.route.clone(),
-                result: delivered_result,
-                session_handle: record.session_handle.clone(),
-                source: record.source.clone(),
-            });
         }
         if matches!(
             disposition,
@@ -3888,11 +4103,19 @@ impl Workbench {
                 job.result_validated = false;
             }
         }
-        self.mark_job_retirable(job_id)?;
         Ok(disposition)
     }
 
     pub fn discard_result(
+        &self,
+        job_id: &str,
+        reference: ResultReference,
+    ) -> Result<AckDisposition, SelectedHostError> {
+        self.settle_result_reference(job_id, reference, false)
+            .map(|receipt| receipt.disposition)
+    }
+
+    fn discard_result_native(
         &self,
         job_id: &str,
         reference: ResultReference,
@@ -3938,7 +4161,6 @@ impl Workbench {
                 job.result_validated = false;
             }
         }
-        self.mark_job_retirable(job_id)?;
         Ok(disposition)
     }
 
@@ -4045,18 +4267,6 @@ impl Workbench {
             session.presentation.state = SessionPresentationState::Lost;
         }
         Ok(session.presentation.clone())
-    }
-
-    pub fn delivered_result_session_handle(&self, job_id: &str) -> Option<String> {
-        self.state
-            .lock()
-            .ok()?
-            .delivered_results
-            .iter()
-            .rev()
-            .find(|result| result.job_id == job_id)?
-            .session_handle
-            .clone()
     }
 
     pub fn mark_worker_epoch_lost(
@@ -4199,19 +4409,6 @@ impl Workbench {
                     }
                 }
             }
-            for result in &state.delivered_results {
-                if result
-                    .source
-                    .as_ref()
-                    .and_then(DelegatedSource::connection_revision)
-                    == Some(connection_revision)
-                    && !workers
-                        .iter()
-                        .any(|worker| Arc::ptr_eq(worker, &result.route.connection))
-                {
-                    workers.push(Arc::clone(&result.route.connection));
-                }
-            }
             workers
         };
         let mut first_error = None;
@@ -4253,12 +4450,6 @@ impl Workbench {
                 )
                 .chain(state.prepared.values().map(|record| record.route.clone()))
                 .chain(state.sessions.values().map(|record| record.route.clone()))
-                .chain(
-                    state
-                        .delivered_results
-                        .iter()
-                        .map(|record| record.route.clone()),
-                )
                 .collect::<Vec<_>>()
         };
         let mut released = Vec::<Arc<WorkerConnection>>::new();
@@ -4281,7 +4472,7 @@ impl Workbench {
             state.prepared.clear();
             state.jobs.clear();
             state.sessions.clear();
-            state.delivered_results.clear();
+            state.settlement_receipts = SettlementReceipts::default();
             state.openings.clear();
             state.pending_publications.clear();
             state.selected_generation_directory = None;
@@ -4334,6 +4525,9 @@ impl Workbench {
                         generation_publication_fenced: false,
                         fetched_result: None,
                         result_validated: false,
+                        result_settled: false,
+                        settlement_in_flight: false,
+                        settlement_gate: Arc::new(Mutex::new(())),
                         worker_session_id: record.worker_session_id.clone(),
                         session_handle: record.session_handle.clone(),
                         open_request_id: record.open_request_id.clone(),
@@ -5056,6 +5250,68 @@ fn ensure_source_not_revoked(
     }
 }
 
+fn unavailable_receipt() -> FormatResultReceipt {
+    FormatResultReceipt {
+        disposition: AckDisposition::Unavailable,
+        attachment: None,
+        published_generation: None,
+    }
+}
+
+/// A reproducible metadata account: encoded receipt, correlation storage,
+/// keys and revocation identity. Allocator/container overhead is not RSS.
+fn settlement_metadata_bytes(
+    job_id: &str,
+    identity: &SettledResultIdentity,
+    receipt: &FormatResultReceipt,
+    connection_revision: Option<&str>,
+) -> usize {
+    let wire = crate::host_api::FormatJobReceipt {
+        disposition: receipt.disposition.into(),
+        attachment: receipt.attachment.clone(),
+        published_generation: receipt.published_generation.clone(),
+    };
+    serde_json::to_vec(&wire).map_or(MAX_SETTLEMENT_METADATA_BYTES + 1, |bytes| bytes.len())
+        + identity.accounted_bytes()
+        + std::mem::size_of::<SettledResult>()
+        + job_id.len() * 2
+        + connection_revision.map_or(0, str::len)
+}
+
+fn cached_settlement(
+    state: &mut WorkbenchState,
+    job_id: &str,
+    reference: Option<&ResultReference>,
+    acknowledge: bool,
+    now: Instant,
+) -> Result<Option<FormatResultReceipt>, SelectedHostError> {
+    state.settlement_receipts.reap(now);
+    let Some(settled) = state.settlement_receipts.entries.get(job_id) else {
+        return Ok(None);
+    };
+    if settled
+        .connection_revision
+        .as_ref()
+        .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
+    {
+        return Err(SelectedHostError::new(
+            SelectedHostErrorCode::PermissionDenied,
+            "connection-revoked",
+        ));
+    }
+    if reference.is_some_and(|reference| SettledResultIdentity::of(reference) != settled.identity) {
+        return Err(SelectedHostError::new(
+            SelectedHostErrorCode::OwnerMismatch,
+            "worker-result-reference",
+        ));
+    }
+    Ok(Some(if settled.acknowledge == acknowledge {
+        settled.receipt.clone()
+    } else {
+        unavailable_receipt()
+    }))
+}
+
 fn mint_private_identity(prefix: &str) -> Result<String, SelectedHostError> {
     let mut random = [0u8; 18];
     getrandom::fill(&mut random)
@@ -5696,6 +5952,20 @@ mod tests {
             &destination,
             "generation-current",
             "current-output",
+        );
+        let first_receipt = workbench.settle_job_result(&pending_job_id, true).unwrap();
+        assert_eq!(first_receipt.published_generation.as_ref(), Some(&first));
+        assert_eq!(first_receipt.disposition, AckDisposition::Claimed);
+        assert_eq!(
+            workbench.settle_job_result(&pending_job_id, true).unwrap(),
+            first_receipt
+        );
+        assert_eq!(
+            workbench
+                .settle_job_result(&pending_job_id, false)
+                .unwrap()
+                .disposition,
+            AckDisposition::Unavailable
         );
         let stale = workbench
             .resolve_published_output(&first_reference)
@@ -6519,6 +6789,164 @@ mod tests {
     }
 
     #[test]
+    fn settlement_receipts_have_fixed_expiration_and_fifo_count_and_byte_bounds() {
+        let now = Instant::now();
+        let reference = ResultReference {
+            result_id: Some("result-cache".into()),
+            encoded_bytes: 24,
+            object_sha256: vec![1; 32],
+            ..ResultReference::default()
+        };
+        let identity = SettledResultIdentity::of(&reference);
+        let receipt = FormatResultReceipt {
+            disposition: AckDisposition::Claimed,
+            attachment: None,
+            published_generation: None,
+        };
+        let entry = |id: &str, receipt: &FormatResultReceipt| SettledResult {
+            identity: identity.clone(),
+            acknowledge: true,
+            receipt: receipt.clone(),
+            connection_revision: None,
+            settled_at: now,
+            accounted_bytes: settlement_metadata_bytes(id, &identity, receipt, None),
+        };
+        let mut state = WorkbenchState::default();
+        for ordinal in 0..=MAX_SETTLEMENT_RECEIPTS {
+            let id = format!("cache-{ordinal}");
+            state
+                .settlement_receipts
+                .insert(id.clone(), entry(&id, &receipt));
+        }
+        assert_eq!(
+            state.settlement_receipts.entries.len(),
+            MAX_SETTLEMENT_RECEIPTS
+        );
+        assert!(!state.settlement_receipts.entries.contains_key("cache-0"));
+        assert_eq!(
+            cached_settlement(
+                &mut state,
+                "cache-1",
+                Some(&reference),
+                true,
+                now + SETTLEMENT_RECEIPT_TTL / 2
+            )
+            .unwrap(),
+            Some(receipt.clone())
+        );
+        assert_eq!(
+            state.settlement_receipts.order.front().map(String::as_str),
+            Some("cache-1")
+        );
+        assert!(
+            cached_settlement(
+                &mut state,
+                "cache-1",
+                None,
+                true,
+                now + SETTLEMENT_RECEIPT_TTL
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert_eq!(state.settlement_receipts.accounted_bytes, 0);
+
+        let large = FormatResultReceipt {
+            disposition: AckDisposition::Claimed,
+            attachment: None,
+            published_generation: Some(PublishedGenerationBinding {
+                generation_id: "generation-cache".into(),
+                job_id: "job-cache".into(),
+                directory_name: "output-cache".into(),
+                worker: WorkerPresentationBinding {
+                    worker_group_id: "test.parquet.worker".into(),
+                    entry_reference: "entry-cache".into(),
+                    epoch_reference: "epoch-cache".into(),
+                },
+                total_rows: 64,
+                total_bytes: 64,
+                outputs: (0..64)
+                    .map(|index| PublishedGeneratedOutput {
+                        output_reference: format!("output-{index}"),
+                        table: "region".into(),
+                        format: "parquet".into(),
+                        target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+                        row_count: 1,
+                        byte_count: 1,
+                        relative_display_path: [
+                            "x".repeat(127),
+                            "x".repeat(127),
+                            "x".repeat(127),
+                            format!("{}-{index}", "x".repeat(120)),
+                        ]
+                        .join("/"),
+                    })
+                    .collect(),
+            }),
+        };
+        for ordinal in 0..400 {
+            let id = format!("large-{ordinal}");
+            state
+                .settlement_receipts
+                .insert(id.clone(), entry(&id, &large));
+        }
+        assert!(
+            state.settlement_receipts.entries.len() < 400,
+            "the byte budget must bind independently of the count limit"
+        );
+        assert!(state.settlement_receipts.accounted_bytes <= MAX_SETTLEMENT_METADATA_BYTES);
+        assert!(!state.settlement_receipts.entries.contains_key("large-0"));
+        assert!(state.settlement_receipts.entries.contains_key("large-399"));
+    }
+
+    #[test]
+    fn a_claim_transfers_payload_ownership_and_replays_its_receipt_after_retirement() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (worker, runtime) = connected_worker("worker-result-transfer", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-result-transfer".into(),
+                "epoch-result-transfer".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(registry));
+        let workbench = process.create_workbench("window-result-transfer").unwrap();
+        let (job, reference, _) = completed_open(&workbench, &worker, "open-result-transfer");
+        let owned_payload = workbench
+            .fetch_result(&job)
+            .unwrap()
+            .unwrap()
+            .private_result;
+        assert!(!owned_payload.is_empty());
+        let binding = workbench.job_worker(&job).unwrap();
+        let receipt = workbench
+            .accept_decoded_result(&job, reference.clone())
+            .unwrap();
+        assert!(
+            workbench.fetch_result(&job).unwrap().is_none(),
+            "an acknowledged result still retains native bytes"
+        );
+        workbench.retire_settled_submissions(&binding).unwrap();
+        assert!(workbench.job_worker(&job).is_none());
+        let replay = workbench.accept_decoded_result(&job, reference).unwrap();
+        assert_eq!(
+            replay, receipt,
+            "lost acknowledgement replies must replay the exact first receipt"
+        );
+        worker.abort();
+        assert!(
+            !owned_payload.is_empty(),
+            "the receiving owner retains its bytes through Worker loss"
+        );
+        assert!(workbench.fetch_result(&job).unwrap().is_none());
+        workbench.fence();
+        let _ = workbench.shutdown();
+        let _ = runtime.join();
+    }
+
+    #[test]
     fn observation_recovery_of_a_revoked_source_does_not_fence_its_shared_worker() {
         let registry = Arc::new(FormatWorkerRegistry::default());
         let (worker, runtime) = connected_worker("worker-observation-revoke", 1);
@@ -6657,7 +7085,6 @@ mod tests {
                         source_reference: "source-reused".into(),
                     },
                     state: SessionPresentationState::Live,
-                    private_overview: PrivateFormatPayload::new(Vec::new()).unwrap(),
                     file_references: 1,
                     run_references: 0,
                 },
@@ -6746,6 +7173,10 @@ mod tests {
             .accept_decoded_result(&open_job, reference)
             .unwrap();
         let first = first.join().unwrap();
+        assert_eq!(
+            first, second,
+            "concurrent retries replay the first exact acknowledgement"
+        );
         let first_attachment = first.attachment.unwrap();
         let second_attachment = second.attachment.unwrap();
         assert_eq!(first_attachment, second_attachment);
@@ -6774,31 +7205,23 @@ mod tests {
             .unwrap();
         let query_job = query.job_id.unwrap();
         let query_result = wait_for_result(&workbench, &query_job);
-        workbench.fetch_result(&query_job).unwrap().unwrap();
+        let transferred = workbench.fetch_result(&query_job).unwrap().unwrap();
         workbench
             .accept_decoded_result(&query_job, query_result)
             .unwrap();
-        let delivered_run = workbench.delivered_query_run(&query_job).unwrap();
+        let delivered_run = transferred.query_run.as_ref().unwrap();
         assert_eq!(
-            delivered_run.session_handle,
-            first_attachment.session_handle
-        );
-        assert_eq!(delivered_run.worker.worker_group_id, "test.parquet.worker");
-        assert_eq!(
-            delivered_run.envelope.target.target_kind,
+            delivered_run.target.target_kind,
             InspectionTargetKindV1::from_static("parquetFile")
         );
-        assert_eq!(delivered_run.envelope.engine.engine_id, "datafusion");
+        assert_eq!(delivered_run.engine.engine_id, "datafusion");
         assert_eq!(
-            delivered_run.envelope.engine.version,
+            delivered_run.engine.version,
             QueryEngineVersionV1::Available {
                 version: "54.1.0".into()
             }
         );
-        assert_eq!(
-            workbench.delivered_result_session_handle(&query_job),
-            Some(first_attachment.session_handle.clone())
-        );
+        assert_eq!(workbench.ownership_snapshot().fetched_result_bytes, 0);
         assert!(
             workbench
                 .project_retained(
@@ -6809,7 +7232,7 @@ mod tests {
                 .is_ok()
         );
         // Closing the final File reference releases the Session; its
-        // delivered Run stays with the Window.
+        // transferred Run stays with the receiving owner.
         assert!(
             workbench
                 .release_session_reference(
@@ -6823,19 +7246,13 @@ mod tests {
                 .session_presentation(&first_attachment.session_handle)
                 .is_err()
         );
-        assert_eq!(
-            workbench.delivered_result_session_handle(&query_job),
-            Some(first_attachment.session_handle.clone())
-        );
-        assert!(workbench.fetch_result(&query_job).unwrap().is_some());
+        assert!(workbench.fetch_result(&query_job).unwrap().is_none());
         wait_for_session_release(&worker, "worker-session-reused");
 
         let _ = worker.shutdown();
         let _ = runtime.join();
-        assert_eq!(
-            workbench.delivered_query_run(&query_job).unwrap().envelope,
-            delivered_run.envelope
-        );
+        assert!(!transferred.private_result.is_empty());
+        assert_eq!(workbench.ownership_snapshot().fetched_result_bytes, 0);
 
         workbench.fence();
         peer.fence();
@@ -7201,13 +7618,11 @@ mod tests {
             let result = workbench.fetch_result(&job).unwrap().unwrap();
             assert_eq!(result.query_run.as_ref().unwrap().run_id, "job-2");
             workbench.accept_decoded_result(&job, reference).unwrap();
-            let delivered = workbench.delivered_query_run(&job).unwrap();
-            assert_eq!(delivered.worker, attachment.worker);
-            assert_eq!(delivered.job_id, job);
+            assert_eq!(workbench.job_worker(&job).unwrap(), attachment.worker);
+            assert!(workbench.fetch_result(&job).unwrap().is_none());
             query_jobs.push(job);
         }
         assert_ne!(query_jobs[0], query_jobs[1]);
-        let first_run = workbench.delivered_query_run(&query_jobs[0]).unwrap();
         first.abort();
         assert!(
             registry
@@ -7311,11 +7726,7 @@ mod tests {
             .unwrap();
         assert_eq!(reopened.worker.worker_group_id, "test.parquet.first");
         assert_eq!(reopened.worker.epoch_reference, "epoch-first-new");
-        assert_eq!(
-            workbench.delivered_query_run(&query_jobs[0]).unwrap(),
-            first_run
-        );
-        assert!(workbench.fetch_result(&query_jobs[0]).unwrap().is_some());
+        assert!(workbench.fetch_result(&query_jobs[0]).unwrap().is_none());
         assert!(
             workbench
                 .project_retained(
@@ -7467,10 +7878,7 @@ mod tests {
         workbench
             .accept_decoded_result(&query_job, query_result)
             .unwrap();
-        assert_eq!(
-            workbench.delivered_query_run(&query_job).unwrap().worker,
-            attachment.worker
-        );
+        assert_eq!(workbench.job_worker(&query_job).unwrap(), attachment.worker);
         let peer_only = workbench
             .prepare_job(
                 "lifecycle-peer.remote-read",

@@ -323,10 +323,15 @@ a new Session/File Tab and never advances an existing Revision in place.
 
 Latest Run and a Run Tab can reference the same result. Removing the final
 Workbench reference retires that ownership, and native Session release is
-logically once. The Host separately retains delivered-result snapshots until
-owner teardown, including after the last Session reference. Zero Workbench
-counters are not zero native result bytes; [retention measurements](research/parquet-plugin-sdk-acceptance-20260926.md#retention-resource-observations-and-s06-decision)
-record the existing long-lived-owner cost without claiming constant memory.
+logically once. A successful result acknowledgement transfers payload ownership
+to those Workbench objects and releases the Host's fetched raw bytes. The Host
+keeps only an exact, bounded settlement receipt across submission retirement
+(4,096 entries, 8 MiB accounted metadata, 120 seconds from first settlement;
+FIFO eviction). Replaying it creates no new Session or generation binding.
+Native Session/source authority remains separate. This removes the historical
+owner-lived duplicate described in the [2026-09-26 measurements](research/parquet-plugin-sdk-acceptance-20260926.md#retention-resource-observations-and-s06-decision),
+without claiming a constant process footprint or evicting visible Runs
+([ADR-0163](decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md)).
 
 ### Navigation history model
 
