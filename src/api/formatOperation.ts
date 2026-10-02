@@ -495,20 +495,64 @@ export async function acknowledgeFormatJobResult(
   jobId: string,
   transport: FormatOperationTransport = invoke,
 ): Promise<FormatJobReceipt> {
-  id(jobId, "jobId");
-  return receipt(await hostCommand(transport, "acknowledge_format_job_result", {
-    request: { jobId } satisfies FormatJobIdRequest,
-  }));
+  return settleFormatJobResult(jobId, "acknowledge_format_job_result", transport);
 }
 
 export async function discardFormatJobResult(
   jobId: string,
   transport: FormatOperationTransport = invoke,
 ): Promise<FormatAckDisposition> {
+  return (await settleFormatJobResult(jobId, "discard_format_job_result", transport)).disposition;
+}
+
+const RESULT_SETTLEMENT_ATTEMPTS = 3;
+type ResultSettlementCommand = "acknowledge_format_job_result" | "discard_format_job_result";
+
+/**
+ * Reconcile a rejected IPC call while keeping its already-decoded value local.
+ * Native command refusals arrive as strings. Retry only a transport Error or
+ * the Host's exact control-timeout pair, whose settlement is still uncertain.
+ * Never retry other native refusals, a refusal receipt or receipt validation.
+ */
+async function settleFormatJobResult(
+  jobId: string,
+  command: ResultSettlementCommand,
+  transport: FormatOperationTransport,
+  onAttempt?: () => void,
+): Promise<FormatJobReceipt> {
   id(jobId, "jobId");
-  return receipt(await hostCommand(transport, "discard_format_job_result", {
-    request: { jobId } satisfies FormatJobIdRequest,
-  })).disposition;
+  for (let attempt = 1; ; attempt += 1) {
+    onAttempt?.();
+    let raw: unknown;
+    try {
+      raw = await transport<unknown>(command, { request: { jobId } satisfies FormatJobIdRequest });
+    } catch (error) {
+      // Inspect the original rejection before hostCommand could turn a native
+      // rejection string into an Error. No retry creates a new Job or fetch.
+      if (settlementIsUncertain(error) && attempt < RESULT_SETTLEMENT_ATTEMPTS) continue;
+      throw new Error(formatHostErrorMessage(error), { cause: error });
+    }
+    return receipt(raw);
+  }
+}
+
+function settlementIsUncertain(error: unknown): boolean {
+  if (error instanceof WireValidationError) return false;
+  const message = typeof error === "string" ? error : error instanceof Error ? error.message : null;
+  if (message?.trimStart().startsWith("{")) {
+    try {
+      const raw: unknown = JSON.parse(message);
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
+      const fields = raw as Record<string, unknown>;
+      return Object.keys(fields).length === 2
+        && fields.code === "operationInFlight" && fields.subject === "worker-deadline";
+    } catch {
+      return false;
+    }
+  }
+  // Bare native fixed codes are also refusals, including those wrapped by a
+  // transport. Other string/object rejections are ambiguous: leave them alone.
+  return error instanceof Error && !/^[A-Za-z][A-Za-z0-9]*$/.test(error.message);
 }
 
 /** One synchronous zero-I/O reading of a live Session's retained evidence. */
@@ -799,14 +843,18 @@ async function claimFetched<R, T>(
   }
   const ackStartedAt = pluginPerformanceNow(performanceContext);
   let acknowledgement: FormatJobReceipt;
+  let ackCalls = 0;
   try {
-    acknowledgement = await acknowledgeFormatJobResult(jobId, transport);
+    acknowledgement = await settleFormatJobResult(jobId, "acknowledge_format_job_result", transport, () => { ackCalls += 1; });
+    if (acknowledgement.disposition !== "claimed" && acknowledgement.disposition !== "alreadyApplied") {
+      throw new Error(`The Job result was not claimed (${acknowledgement.disposition})`);
+    }
   } catch (error) {
     observePluginPerformance(performanceContext, "ack", ackStartedAt,
-      { jobId, calls: 1, outcome: "failed" });
+      { jobId, calls: ackCalls, outcome: "failed" });
     throw error;
   }
-  observePluginPerformance(performanceContext, "ack", ackStartedAt, { jobId, calls: 1 });
+  observePluginPerformance(performanceContext, "ack", ackStartedAt, { jobId, calls: ackCalls });
   return { value, receipt: acknowledgement };
 }
 

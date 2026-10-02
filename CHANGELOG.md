@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Acknowledgement transfers a decoded Job result to the Workbench and releases
+  the Host's raw copy, including successive Preview windows. A bounded receipt
+  cache reconciles lost replies after submission retirement without recreating
+  Sessions or republishing generated data. The client retries only uncertain
+  settlement, at most three attempts, with one fetch and one decode (ADR-0163).
 - A transient known-Job observation timeout keeps the Channel and cancellation
   route alive. Persistent timeouts cancel the original Job without replay;
   unresolved recovery closes only its original Worker epoch after a bounded

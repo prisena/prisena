@@ -443,7 +443,7 @@ The bounded immutable terminal payload of one Worker Job, whose available, claim
 _Avoid_: complete query dataset, Structure arena, progress history, latest mutable Run
 
 **Result Receipt**:
-The atomic acknowledgement that the host has stored a bounded Job Result and accepted cleanup responsibility for any delivered Session handle. It follows the repeatable fetch of the result as one Framed Response, competes with expiry/discard, is idempotent, and never authorizes Worker Session creation or restores an expired handle.
+The acknowledgement that the Workbench has accepted a decoded, bounded Job Result and the Host has accepted cleanup responsibility for any delivered Session handle. It follows the repeatable pre-settlement fetch as one Framed Response and transfers payload ownership to the Workbench. A bounded reconciliation window returns the original receipt for duplicate settlement; it never authorizes Worker Session creation, repeats publication or restores an expired handle.
 _Avoid_: candidate commit, Session Publication Point, destructive fetch, durable Run persistence
 
 **Framed Response**:

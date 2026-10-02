@@ -105,9 +105,11 @@ The Host checks native Window ownership, exact epochs and bounded results. It
 does not independently audit Worker retention or enforce a cross-Worker
 structure-account ledger. Reported retained use is not RSS or verified total
 memory. Delivered immutable Runs can survive Worker loss but cannot authorize
-new reads. Native delivered-result snapshots remain owner-lived after the last
-Session reference closes; zero Workbench references do not establish zero
-native bytes or a constant-memory guarantee for a long-lived Window.
+new reads. Successful acknowledgement releases the Host's raw result copy;
+only bounded receipt metadata remains for reconciliation. Active/unclaimed
+work and native Session authority still own resources, and zero Workbench
+references do not establish zero native bytes or a constant-memory guarantee
+for a long-lived Window.
 
 Read-only SQL admission and exact source/Revision enforcement belong to the
 executing Worker; DataFusion's `SQLOptions` rejects DDL, DML and non-query
@@ -477,9 +479,10 @@ a sandbox for hostile files or hostile SQL.
   bounded concurrent buffers, and at most 64 MiB/4,096 chunks per transferred
   object. Query Run results also have a configurable finite encoded-payload
   limit (8 MiB by default). These scoped limits do not form one aggregate
-  Host-plus-Workers-plus-WebView memory ceiling. Native delivered-result snapshots
-  remain until owner teardown; retained Sessions, Runs, caches and rendered views
-  can add memory even after corresponding Workbench references close.
+  Host-plus-Workers-plus-WebView memory ceiling. Acknowledged payloads belong
+  to the Workbench; the Host's receipt cache is bounded separately by count,
+  accounted bytes and age. Retained Sessions, unclaimed results, decoded Runs,
+  caches, rendered views and allocator behavior still contribute memory.
 - Twin Canvas can render two bounded Raw Artifacts or Projections at once. It
   does not increase IPC data, but WebView memory and rendering work remain
   dependent on both captured Artifacts.

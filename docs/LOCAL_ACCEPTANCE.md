@@ -79,6 +79,13 @@ inputs.
 
 ## Historical evidence
 
+The [2026-10-03 result ownership verification](research/plugin-result-ownership-acceptance-20261003.md)
+records phase-2a checks against `d1c2a5b4` plus the working-tree changes. Native
+Open/Preview/Query, delivered Runs after File close and Worker loss, detached
+Editor return, consecutive generation and latest-output readback passed.
+The in-process Host API baseline returned fetched raw bytes to zero after all
+126 reading Jobs; this is owned-byte accounting, not a process-memory SLA.
+
 The [2026-10-02 plugin reliability verification](research/plugin-reliability-acceptance-20261002.md)
 records phase-1 automated gates and a fresh isolated native debug pass against
 `495c8098` plus the working-tree repair. Open, Page detail replacement, real
