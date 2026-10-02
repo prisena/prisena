@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Decision navigation separates current constraints from obsolete history:
+  61 superseded or removed-subject ADRs move to `docs/decisions-archive/`
+  unchanged, with explicit reasons and successors. `DESIGN_DECISION.md`
+  lists all 100 retained records by domain and routes to current contracts.
+  Minimal navigation notices preserve immutable peer links; agent and
+  contributor entry points consult history only when needed, and `.ignore`
+  keeps archived bodies out of default ripgrep searches.
 - Tables scroll in one body that owns both axes, so the vertical scrollbar
   stays on the table's visible edge however wide its columns run; the header
   is sticky inside it and moves with the rows. A table sized to its window

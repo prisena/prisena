@@ -803,7 +803,7 @@ markers. Browser Mock evidence cannot satisfy the native list.
 
 ### 2026-08-09 ADR-0036 Results and Modern UI adapter delta
 
-[ADR-0036](../decisions/0036-project-current-data-previews-through-results.md)
+[ADR-0036](../decisions-archive/0036-project-current-data-previews-through-results.md)
 partially supersedes ADR-0035's Run-only Results projection and the earlier
 Editor placement of current-data preview. ADR-0035's dated pass remains
 historical evidence for its baseline. ADR-0040 now supersedes ADR-0036's
@@ -981,7 +981,7 @@ proves them; a Page Preview shows only its Page-relative row offset.
 
 ### 2026-08-12 ADR-0043 Physical entries and binary sample gate
 
-[ADR-0043](../decisions/0043-separate-physical-entries-from-preview.md)
+[ADR-0043](../decisions-archive/0043-separate-physical-entries-from-preview.md)
 supersedes the five-View ceiling and ADR-0042's nested Preview mode. The owner
 accepted the design on 2026-08-12. The implementation, automated/build gates,
 and focused Browser Mock checks now pass; the complete required-size matrix and
@@ -1071,7 +1071,7 @@ native result remain open.
 
 ### 2026-08-12 ADR-0044 Page Introspect Editor migration gate
 
-[ADR-0044](../decisions/0044-move-page-introspection-into-the-editor.md)
+[ADR-0044](../decisions-archive/0044-move-page-introspection-into-the-editor.md)
 supersedes ADR-0043's sixth Tool placement while preserving its explicit-load
 and bounded-evidence decisions. The owner accepted the design on 2026-08-12.
 The implementation, fresh automated/build gates, and focused 1280×720 DPR-1

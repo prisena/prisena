@@ -106,7 +106,7 @@ pending without blocking another plugin that has acknowledged the revision.
 > acknowledgement; the host's own remote surface is engine-free S3 discovery
 > (ADR-0140), and object bodies are read only by the Worker.
 > `prisena-default-worker` owns one executable and exact internal format-feature
-> closures selected by [ADR-0148](../decisions/0148-select-first-party-format-capabilities-at-build-time.md),
+> closures selected by [ADR-0148](../decisions-archive/0148-select-first-party-format-capabilities-at-build-time.md),
 > with Query and each Rust writer selected independently. Internal DataFusion
 > may remain for Open when public Query is disabled. Catalog validation occurs
 > before Hello; the built package is the one provider of each selected format.
@@ -147,7 +147,7 @@ pending without blocking another plugin that has acknowledged the revision.
 > offline recognition, isolates epoch loss and supports exact-revision retry.
 > The inventory names exactly one provider for each selected public format:
 > one `prisena-default-worker` package with independently selected Rust Generate
-> Functions under [ADR-0148](../decisions/0148-select-first-party-format-capabilities-at-build-time.md);
+> Functions under [ADR-0148](../decisions-archive/0148-select-first-party-format-capabilities-at-build-time.md);
 > no `compatibility-all` or `selected-worker` composition and no
 > `embeddedMigration` entry exists in the source tree. The observable frontend
 > store, Status Bar recovery surface and lost-Session presentation exist in
@@ -173,7 +173,7 @@ receipt/expiry, cross-Window scheduling and cancellation, selected Query and
 Generate, frontend availability/retry and owner/process teardown. Evidence
 for a build or Browser Mock does not imply a native acceptance pass.
 
-The [Application Worker Cutover](../decisions/0144-build-one-default-format-worker-with-the-application.md)
+The [Application Worker Cutover](../decisions-archive/0144-build-one-default-format-worker-with-the-application.md)
 happened once, on 2026-09-20 by
 [#322](https://github.com/prisena/prisena/issues/322), after all eight
 adapters landed. It removed `compatibility-all`, `selected-worker`, static

@@ -89,7 +89,7 @@ compile/dependency gate.
 - The official [`iceberg 0.10.1` manifest](https://docs.rs/crate/iceberg/0.10.1/source/Cargo.toml) declares Rust 1.94 and Arrow/Parquet 58 dependencies.
 - The official [`iceberg-datafusion 0.10.1` manifest](https://docs.rs/crate/iceberg-datafusion/0.10.1/source/Cargo.toml) declares DataFusion 53.1.0 and Rust 1.94.
 - The Apache [Iceberg specification](https://iceberg.apache.org/spec/#deletion-vectors) defines deletion vectors as a v3 capability backed by Puffin `deletion-vector-v1` blobs.
-- Prisena's local dependency constraints remain [ADR-0003](../../docs/decisions/0003-published-datafusion-release.md), [ADR-0026](../../docs/decisions/0026-place-the-second-format-seam-at-the-session.md), and [ADR-0056](../../docs/decisions/0056-preserve-the-session-seam-for-remote-targets.md).
+- Prisena's local dependency constraints remain [ADR-0003](../../docs/decisions/0003-published-datafusion-release.md), [ADR-0026](../../docs/decisions-archive/0026-place-the-second-format-seam-at-the-session.md), and [ADR-0056](../../docs/decisions/0056-preserve-the-session-seam-for-remote-targets.md).
 
 ## What this does not prove
 

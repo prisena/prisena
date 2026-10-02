@@ -4,7 +4,7 @@
 
 > [!WARNING]
 > **Archived and superseded on 2026-09-16 by
-> [ADR-0144](../decisions/0144-build-one-default-format-worker-with-the-application.md)
+> [ADR-0144](../decisions-archive/0144-build-one-default-format-worker-with-the-application.md)
 > and [ADR-0146](../decisions/0146-own-generation-publication-and-helpers-in-the-worker.md).**
 > Do not use the selection flags, migration state, selected-vs-all numeric gates
 > or helper-selection rules below for new work. The current Application Build Plan
@@ -25,9 +25,9 @@ implemented by [#270](https://github.com/prisena/prisena/issues/270). The common
 operation contract/runtime is implemented by #271, #272 adds the format-neutral
 host graph, and #273 connects and proves its shared multi-owner lifecycle.
 Production format adapters remain in the ordered migration.
-[ADR-0137](../decisions/0137-build-selected-format-worker-cohorts.md) records the
+[ADR-0137](../decisions-archive/0137-build-selected-format-worker-cohorts.md) records the
 decision.
-[ADR-0138](../decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
+[ADR-0138](../decisions-archive/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) order its implementation.
 
 This contract makes a selected build mean one exact thing: compile the common

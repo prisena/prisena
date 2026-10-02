@@ -6,7 +6,7 @@ statements; they are not current controls or instructions. Current policy is
 [SECURITY.md](../../SECURITY.md). Credential storage is governed by
 [ADR-0152](../decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md)
 and [the vault contract](../CREDENTIAL_VAULT.md). Complete Parquet plugin ownership
-is governed by [ADR-0151](../decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
+is governed by [ADR-0151](../decisions-archive/0151-select-complete-format-plugins-with-isolated-processes.md)
 and the [native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md).
 
 This archive does not change a security decision, close a release gate or
@@ -84,7 +84,7 @@ stopped. The external compute-channel design remains reserved; the implemented
 S3-compatible storage reading is a separate read-only path and is not
 release-accepted.
 
-[ADR-0144](../decisions/0144-build-one-default-format-worker-with-the-application.md)
+[ADR-0144](../decisions-archive/0144-build-one-default-format-worker-with-the-application.md)
 requires the packaged application to contain one exact platform-matched Worker
 Package. A phase-complete build receipt binds current
 closed source to the assembled host/frontend/Worker/resource tree but does not

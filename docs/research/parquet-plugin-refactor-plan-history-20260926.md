@@ -19,7 +19,7 @@ Original UTF-8 SHA-256: `8886a61d19c8ef8fe9f5bf019c84372a5e38ea104339a8f5bc1b4d1
 > record; distribution and an agreed performance SLA are separate.
 
 > **Accepted implementation plan, 2026-09-22.**
-> [ADR-0151](../decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
+> [ADR-0151](../decisions-archive/0151-select-complete-format-plugins-with-isolated-processes.md)
 > records the owner's decisions. Work starts from the existing one-Worker
 > application and partially migrated ADR-0150 frontend. None of the target
 > behaviors or gates below is claimed complete by this document.

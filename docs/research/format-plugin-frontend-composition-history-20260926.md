@@ -14,7 +14,7 @@ in the original dated reports linked below.
 
 ## Format Plugin composition
 
-> **SDK completion, 2026-09-26:** [ADR-0154](../decisions/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
+> **SDK completion, 2026-09-26:** [ADR-0154](../decisions-archive/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
 > is implemented through the [same-build authoring entry](FORMAT_PLUGIN_SDK.md),
 > declaration-only public identity, plugin-private wire schemas and strict
 > plugin-owned conformance drivers. All four complete plugins use it, including
@@ -52,7 +52,7 @@ in the original dated reports linked below.
 > below are implementation history.
 
 > **Accepted follow-up, 2026-09-22:**
-> [ADR-0151](../decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
+> [ADR-0151](../decisions-archive/0151-select-complete-format-plugins-with-isolated-processes.md)
 > replaces this document's destination assumptions of one Default Format Worker,
 > one frontend owner per format, shared Run presentation and hidden omitted
 > capability entries. The new destination is complete plugins with distinct
@@ -215,7 +215,7 @@ in the original dated reports linked below.
 > startup and first-use samples were waived and are unmeasured.
 
 > **Accepted design; implementation in progress.**
-> [ADR-0150](../decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+> [ADR-0150](../decisions-archive/0150-assemble-complete-format-frontend-modules-at-build-time.md)
 > records the 2026-09-21 decision. This document specifies the destination and
 > implementation gates. Current runtime behavior remains described by the
 > [frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md),
@@ -829,7 +829,7 @@ implemented checkpoints whose tests are reported with the change.
 > optional capability composition and persisted defaults remain later tasks.
 
 > **Accepted next design, partially implemented:**
-> [ADR-0150](../decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+> [ADR-0150](../decisions-archive/0150-assemble-complete-format-frontend-modules-at-build-time.md)
 > and [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md) extend the
 > current descriptor/route interface into complete typed frontend modules and
 > generated build composition. Source manifests now generate selection,

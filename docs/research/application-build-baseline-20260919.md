@@ -3,7 +3,7 @@
 Measured 2026-09-19 for
 [Implement the fixed Application Build Plan and phase-complete receipts](https://github.com/prisena/prisena/issues/321)
 on the V2 implementation of
-[ADR-0144](../decisions/0144-build-one-default-format-worker-with-the-application.md),
+[ADR-0144](../decisions-archive/0144-build-one-default-format-worker-with-the-application.md),
 at repository revision `86c7572dde47dccec48e4694d5107375f15189c6` plus the
 #321 working tree. The machine-readable observations (one JSON line per run,
 with the archived `prepare` and `build` report identities) are in

@@ -3,10 +3,10 @@
 > **Archived 2026-09-28 under [ADR-0155](../decisions/0155-simplify-to-one-format-generic-plugin-path.md); superseded by [docs/PLUGINS.md](../PLUGINS.md).** This page is a historical record of the plugin contracts before that consolidation, not a current instruction. Only its relative links were rewritten for this location.
 
 This is the implemented native contract for repository-owned, statically
-compiled plugins. [ADR-0151](../decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
+compiled plugins. [ADR-0151](../decisions-archive/0151-select-complete-format-plugins-with-isolated-processes.md)
 defines complete Parquet plugin ownership; the
 [same-build SDK](FORMAT_PLUGIN_SDK.md) and
-[ADR-0154](../decisions/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
+[ADR-0154](../decisions-archive/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
 define authoring and contract identity. The default application selects only
 `parquet` inspection, Query and Parquet Generate; the `csv` plugin is an
 explicit development selection. Both present their Sessions as Inspection

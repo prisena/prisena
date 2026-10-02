@@ -10,8 +10,9 @@ execution steps, window acceptance and the earlier plan are preserved in the
 [ADR-0102](decisions/0102-adopt-application-settings-across-three-domains.md)
 owns the settings model; [ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md)
 owns Worker Job policy; [ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md)
-owns engine-specific handoff; [ADR-0151](decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
-owns the whole-plugin default. [ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md)
+owns engine-specific handoff; the current [plugin guide](PLUGINS.md), under
+[ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md), owns
+plugin-default resolution. [ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md)
 replaces legacy credential sources while preserving non-secret configuration.
 
 ## Scope, domains and timing

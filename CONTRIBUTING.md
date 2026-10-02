@@ -16,10 +16,11 @@ Before making a change, read:
 - [Agent Guide](AGENTS.md) when using a coding agent;
 - [Security Policy](SECURITY.md) for capability and release constraints.
 
-Also read [`docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md`](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
-and [`docs/SIMPLIFICATION_PLAN.md`](docs/SIMPLIFICATION_PLAN.md), which govern
-the current plugin architecture and record what each phase (P0–P8) changed and
-verified.
+Use [the decision index](DESIGN_DECISION.md) for the current contract entry
+points and relevant retained ADRs. [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+governs the current plugin architecture; [the plugin guide](docs/PLUGINS.md)
+owns its implemented contract. The completed [simplification ledger](docs/SIMPLIFICATION_PLAN.md)
+records what P0–P8 changed and verified for migration reviews.
 
 ## Development environment
 

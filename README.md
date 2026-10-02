@@ -220,7 +220,8 @@ native-smoke checklist for a given change.
   a format.
 - [Domain Glossary](CONTEXT.md) — Workspace, Session, Run, and evidence terms.
 - [Data Generator](docs/DATA_GENERATOR.md) — Parquet generation contract.
-- [Architecture Decisions](docs/decisions/) — the decisions behind the design.
+- [Architecture Decisions](DESIGN_DECISION.md) — current contract entry points
+  and retained decisions; obsolete records have a separate historical archive.
 - [Third-party Notices](THIRD_PARTY_NOTICES.md) — dependency attribution.
 
 ## Release and license

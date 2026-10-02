@@ -152,10 +152,12 @@ Unchanged from ADR-0047 and reproduced here because it is easy to erode:
   `AppIcon.png` from the compiled ICNS using `sips`. It publishes `Assets.car`,
   `AppIcon.icns`, and `AppIcon.png` under `src-tauri/icons/`, preserving existing
   files when their bytes match, and removes the old generated icon outputs.
-- The Application Build Plan runs `bun run icon` before host compilation in
-  both `dev` and `build`. It owns the lifecycle; Tauri has no build hooks and
-  its bundler stays disabled. This restores ADR-0072's icon-before-codegen
-  guarantee after the ADR-0144 build cutover.
+- Tauri's `beforeBuildCommand` runs `bun run icon` before the release Worker,
+  frontend and Host build. The current CLI/sidecar lifecycle follows
+  [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md) and
+  [Build](BUILD.md); the Application Build Plan and its disabled-bundler route
+  are historical. The development hook builds the Worker and starts Vite;
+  `bun run icon` explicitly refreshes generated icon assets for development.
 - `bundle.icon` names `icons/AppIcon.icns` and `icons/AppIcon.png` explicitly.
   Tauri uses the ICNS as its macOS development app icon and the PNG as its
   default window icon. Application assembly copies only the ICNS and CAR

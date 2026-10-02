@@ -124,7 +124,7 @@ packages are checked. Together with the Open-only, verifier and full profiles,
 these are representative real packages for the 16 capability declarations.
 
 > **Next composition design:**
-> [ADR-0150](../decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+> [ADR-0150](../decisions-archive/0150-assemble-complete-format-frontend-modules-at-build-time.md)
 > specifies repository Plugin Source Manifests, generated native/frontend
 > assembly and V4 composition proof. V1 Plugin Source Manifests and generated
 > Vite/frontend composition became closed V3 source inputs. The V4 package
@@ -136,7 +136,7 @@ these are representative real packages for the 16 capability declarations.
 > [!IMPORTANT]
 > **Implemented on 2026-09-19 by
 > [#321](https://github.com/prisena/prisena/issues/321) for
-> [ADR-0144](../decisions/0144-build-one-default-format-worker-with-the-application.md);
+> [ADR-0144](../decisions-archive/0144-build-one-default-format-worker-with-the-application.md);
 > the authoritative application build since the Application Worker Cutover
 > landed on 2026-09-20 by
 > [#322](https://github.com/prisena/prisena/issues/322).**

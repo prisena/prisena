@@ -27,16 +27,10 @@ source repository.
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 (2026-09-26) replaced the multi-format V1/V2 plugin split, receipts, staging and
 per-plugin packages with one format-generic plugin path, a single Worker
-binary and build-identity admission. `docs/SIMPLIFICATION_PLAN.md` is the
-execution plan and status ledger: P0–P7 (archive branch, V1-format removal,
-build-identity Hello, generalized `plugin.json`, shared Query with Arrow IPC,
-the Inspection Document and the CSV plugin, Parquet's own pages as Documents,
-generated TypeScript types, Job events on Tauri Channels and framed raw
-responses) are merged; P8 (governance consolidation: one plugin guide, the
-decision-record policy, submission retirement, contract-oriented tests) is
-the final stage. Each stage lands as its own pull request. Read the plan
-before touching plugin composition, Query, Documents or the documents named
-below.
+binary and build-identity admission. P0–P8 are complete; the historical
+execution and verification ledger is `docs/SIMPLIFICATION_PLAN.md`. Read
+`docs/PLUGINS.md` and `docs/BUILD.md` for current plugin, Query, Document and
+build contracts; consult the ledger when reviewing that migration.
 
 ## Repository scope
 
@@ -53,7 +47,7 @@ below.
   contract, native admission and Worker runtime; `prisena-credential-vault`
   owns the SQLCipher vault; `prisena-default-worker` compiles every selected
   plugin into one binary. `spikes/` stays outside the workspace.
-- **Format plugins (ADR-0155, ADR-0151, ADR-0153):** read `docs/PLUGINS.md`,
+- **Format plugins (ADR-0155, ADR-0153):** read `docs/PLUGINS.md`,
   the one plugin guide, before changing plugin composition, Worker ownership,
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
@@ -182,10 +176,11 @@ native lifecycle contracts.
   React adapters render its projection and dispatch its fixed intents; they
   must not recreate placement rules or route Tool moves through the Workspace
   reducer.
-- Inspection Document pages are ADR-0075 Account Grid pages: the one Document
-  renderer draws each block as one card with identity, declared coverage,
-  provenance and bounded collection windows, ordered by the depth of what it
-  states. Query and Plan retain their full-bleed presentation. A plugin adds
+- Inspection Document pages retain ADR-0075 account identity, coverage,
+  provenance and bounded collection windows, ordered by evidence depth.
+  ADR-0156–0160 define the current spec-sheet sections, shortfall coverage,
+  routed Properties Tool and Page detail reads. Query and Plan retain their
+  full-bleed presentation. A plugin adds
   presentation only through renderers of its own `custom` block kinds; keep
   their payload types and domain labels in the plugin's frontend module, and
   fabricate no absent evidence.
@@ -295,8 +290,11 @@ does not create a new native acceptance.
   `CHANGELOG.md`.
 - `CONTRIBUTING.md` owns setup, checks, and review workflow;
   `SECURITY.md` owns the threat model, known risks, and release blockers.
-- `docs/decisions/` contains immutable decision bodies, indexed by
-  `DESIGN_DECISION.md`. Write a new record only for an irreversible choice
+- `DESIGN_DECISION.md` routes to current contracts and retained immutable
+  bodies under `docs/decisions/`. Use `docs/decisions-archive/` only for history
+  or migration audits; numbered navigation notices are not decision bodies.
+  Read `docs/agents/domain.md` before writing or archiving an ADR.
+  Write a new record only for an irreversible choice
   (dependency pin, security boundary, product scope, cross-cutting contract);
   UI, copy and presentation choices go to `CHANGELOG.md` and the owning
   document (`docs/agents/domain.md#when-to-write-a-decision-record`).

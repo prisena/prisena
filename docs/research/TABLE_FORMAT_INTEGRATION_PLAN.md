@@ -4,7 +4,7 @@
 
 - **Status:** Completed integration plan — 2026-08-30
 - **Started:** 2026-08-30
-- **Governing decision:** [ADR-0082](../decisions/0082-add-iceberg-delta-and-hudi-as-static-table-format-targets.md)
+- **Governing decision:** [ADR-0082](../decisions-archive/0082-add-iceberg-delta-and-hudi-as-static-table-format-targets.md)
 - **Scope:** Read-only, revision-bound local support first, then contained
   S3-compatible support, for Iceberg, Delta Lake, and Apache Hudi as three
   Table Format Target kinds

@@ -1,6 +1,6 @@
 # Parquet complete-plugin acceptance, 2026-09-23
 
-This is the focused local acceptance record for [#410](https://github.com/prisena/prisena/issues/410) and [ADR-0151](../decisions/0151-select-complete-format-plugins-with-isolated-processes.md). It covers the staged macOS development application, not signing, notarization, remote access, dynamic installation, frontend process isolation, or the seven development formats. The default product selection remains Parquet.
+This is the focused local acceptance record for [#410](https://github.com/prisena/prisena/issues/410) and [ADR-0151](../decisions-archive/0151-select-complete-format-plugins-with-isolated-processes.md). It covers the staged macOS development application, not signing, notarization, remote access, dynamic installation, frontend process isolation, or the seven development formats. The default product selection remains Parquet.
 
 ## Artifact and fixture identity
 
