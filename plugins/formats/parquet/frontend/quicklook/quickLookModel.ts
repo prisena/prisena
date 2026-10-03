@@ -12,8 +12,8 @@
  * passed in as strings, so the palette stays a theme decision and this module
  * stays a function of it.
  */
-import type { Formatters } from "../../format";
-import type { MessageKey } from "../../i18n";
+import type { Formatters } from "../../../../../src/format";
+import type { MessageKey } from "../../../../../src/i18n";
 import type {
   QuickLookAccount,
   QuickLookAxisKind,

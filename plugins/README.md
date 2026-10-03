@@ -1,7 +1,7 @@
 # Format plugin declarations
 
 Each repository plugin is declared by exactly one closed
-`prisena-format-plugin-source-v6` document, `formats/<id>/plugin.json`
+`prisena-format-plugin-source-v7` document, `formats/<id>/plugin.json`
 ([ADR-0155](../docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
 The declaration is the only place that names a plugin: its identity, format,
 Inspection target, capabilities, public Functions and the class each runs as,
@@ -9,15 +9,21 @@ the sources it reads, offline recognition, Open presentation, its native
 adapter and its optional frontend entry points.
 Declarations are build inputs, not runtime installers or source-access grants.
 A plugin directory contains its `plugin.json`, its native crate (`native/`)
-and, when it has them, its frontend module (`frontend/`) and Generator options
-(`generator/`), nothing else:
+and, when it has them, its frontend module (`frontend/`, with its components
+and stylesheets), Generator options (`generator/`) and message catalog
+(`i18n/`), nothing else:
 
 ```text
 formats/<id>/plugin.json     the declaration
 formats/<id>/native/         the native crate (`prisena-plugin-<id>`)
-formats/<id>/frontend/       the optional frontend module
+formats/<id>/frontend/       the optional frontend module, its components and styles
 formats/<id>/generator/      Generator options, exactly when it declares Generate
+formats/<id>/i18n/en.ts      the optional catalog of its own messages
 ```
+
+The Parquet plugin's Quick Look picture is its own: its components and
+stylesheet are under `parquet/frontend/quicklook/` and its words in
+`parquet/i18n/en.ts`, so a build without the plugin carries none of them.
 
 `bun run plugin-imports:check` holds a plugin's frontend sources to its own
 directory and the public contract, and shared code to the generated

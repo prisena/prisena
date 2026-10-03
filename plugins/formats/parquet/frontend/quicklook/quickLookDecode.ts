@@ -14,11 +14,11 @@
  * and is not, which is the one failure the Account Grid's coverage vocabulary
  * cannot state.
  */
-import { validateWire } from "../../api/wire";
+import { validateWire } from "../../../../../src/api/wire";
 import {
   validateQuickLookAccount,
   validateQuickLookSeedV1,
-} from "../../generated/wire/validators";
+} from "../../../../../src/generated/wire/validators";
 import type {
   QuickLookAccount,
   QuickLookCell,

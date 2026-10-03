@@ -117,17 +117,16 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
   assert(rendered.size > 0, `${profile.name}: Rollup rendered no source modules`);
   const plugins = profile.plugins ?? ["parquet"];
   for (const [source, bytes] of rendered) {
-    const catalogOwner = source.match(/^src\/i18n\/plugins\/([^/.]+)(?:\/|\.)/)?.[1];
-    if (catalogOwner && bytes > 0) assert(plugins.includes(catalogOwner),
-      `${profile.name}: unselected plugin message catalog was rendered: ${source}`);
-    // Nothing of an unselected plugin's directory enters a bundle.
+    // Nothing of an unselected plugin's directory, its message catalog
+    // included, enters a bundle.
     const owner = pluginDirectoryOwner(source);
     if (owner && bytes > 0) assert(plugins.includes(owner),
       `${profile.name}: unselected plugin ${owner}'s ${source} was rendered`);
   }
   const requiredSources = [
     ...(plugins.includes("parquet")
-      ? ["plugins/formats/parquet/frontend/parquet.ts", "plugins/formats/parquet/frontend/parquetQuickLook.tsx"] : []),
+      ? ["plugins/formats/parquet/frontend/parquet.ts", "plugins/formats/parquet/frontend/parquetQuickLook.tsx",
+        "plugins/formats/parquet/i18n/en.ts"] : []),
     ...(profile.generate ? ["plugins/formats/parquet/generator/parquet.ts"] : []),
   ];
   for (const source of requiredSources) {
@@ -148,7 +147,8 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
     // A build without the default plugin carries none of its renderers, nor
     // the Quick Look picture only its renderer draws.
     for (const source of ["plugins/formats/parquet/frontend/parquet.ts",
-      "plugins/formats/parquet/frontend/parquetQuickLook.tsx", "src/components/quicklook/QuickLookCard.tsx"]) {
+      "plugins/formats/parquet/frontend/parquetQuickLook.tsx",
+      "plugins/formats/parquet/frontend/quicklook/QuickLookCard.tsx"]) {
       assert.equal(rendered.get(source) ?? 0, 0,
         `${profile.name}: default Parquet ${source} entered a bundle without the parquet plugin`);
     }

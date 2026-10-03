@@ -44,7 +44,7 @@ const forbiddenWorkspaceModules = new Set([
   'src/workbench/useWorkspaceReducer.ts',
 ]);
 const sharedComponentDirectories = new Set([
-  'document', 'generator', 'plan', 'primitives', 'query', 'quicklook', 'run',
+  'document', 'generator', 'overlays', 'plan', 'primitives', 'query', 'run',
   'sql-editor', 'table',
 ]);
 const sharedWorkbenchComponents = new Set([
@@ -63,6 +63,7 @@ const pluginRoot = 'plugins/formats';
 const pluginRegistrations = new Set([
   'src/formats/frontend/plugins.generated.ts',
   'src/formats/generator/bundled.generated.ts',
+  'src/i18n/plugins.generated.ts',
 ]);
 
 /** The plugin whose directory holds `path`, or null. */
@@ -143,7 +144,6 @@ function resolveLocalSource(root, importingFile, specifier) {
 function isPluginImplementation(path, pluginId) {
   return sourceExtensions.some(extension => path.endsWith(extension))
     && (path.startsWith(`${pluginRoot}/${pluginId}/`)
-      || path.startsWith('src/i18n/plugins/')
       || path.startsWith(`src/components/${pluginId}/`));
 }
 
@@ -152,17 +152,17 @@ function isSharedPresentationSource(path) {
   return sharedComponentDirectories.has(directory) || sharedWorkbenchComponents.has(path);
 }
 
-/** Every declared plugin that contributes a frontend module or Generator options, in identity order. */
+/** Every declared plugin with frontend sources (module, Generator options or messages), in identity order. */
 function frontendPlugins(root) {
   const directory = join(root, 'plugins/formats');
   const manifests = readdirSync(directory, { withFileTypes: true })
     .filter(entry => entry.isDirectory())
     .map(entry => JSON.parse(readFileSync(join(directory, entry.name, 'plugin.json'), 'utf8')));
   if (manifests.length === 0) throw new Error('No plugin source manifests found');
-  const unknown = manifests.find(manifest => manifest.schemaVersion !== 'prisena-format-plugin-source-v6');
-  if (unknown) throw new Error(`${unknown.id} is not a prisena-format-plugin-source-v6 manifest`);
+  const unknown = manifests.find(manifest => manifest.schemaVersion !== 'prisena-format-plugin-source-v7');
+  if (unknown) throw new Error(`${unknown.id} is not a prisena-format-plugin-source-v7 manifest`);
   return manifests
-    .filter(manifest => (manifest.frontend ?? null) !== null || (manifest.generator ?? null) !== null)
+    .filter(manifest => ['frontend', 'generator', 'messages'].some(part => (manifest[part] ?? null) !== null))
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -170,7 +170,7 @@ function frontendPlugins(root) {
 export function inspectPluginImportBoundaries(root = defaultRoot) {
   root = realpathSync(resolve(root));
   const issues = [];
-  // A plugin with neither compiles no frontend source, so it has nothing to check.
+  // A plugin with none compiles no frontend source, so it has nothing to check.
   const plugins = frontendPlugins(root);
 
   function inspect(file, pluginId, seen) {
@@ -208,11 +208,6 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
       }
       if (isFrameworkInternal(targetPath)) {
         issues.push(`${pluginId}: ${sourcePath} imports framework internal ${targetPath}`);
-        continue;
-      }
-      const catalogOwner = targetPath.match(/^src\/i18n\/plugins\/([^/.]+)(?:\/|\.)/)?.[1];
-      if (catalogOwner && catalogOwner !== pluginId) {
-        issues.push(`${pluginId}: ${sourcePath} imports unowned message catalog ${targetPath}`);
         continue;
       }
       if (forbiddenWorkspaceModules.has(targetPath)) {
@@ -258,6 +253,7 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
     const entries = [
       ...((plugin.frontend ?? null) === null ? [] : [[plugin.frontend.entry, 'frontend/']]),
       ...((plugin.generator ?? null) === null ? [] : [[plugin.generator.entry, 'generator/']]),
+      ...((plugin.messages ?? null) === null ? [] : [[plugin.messages.entry, 'i18n/']]),
     ];
     for (const [entry, directory] of entries) {
       if (typeof entry !== 'string' || !entry.startsWith(directory) || entry.split('/').includes('..')) {

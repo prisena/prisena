@@ -39,7 +39,7 @@ import {
 } from "../src/formats/frontend/documentModel";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { I18nProvider, interpolate, type MessageKey } from "../src/i18n";
-import { en } from "../src/i18n/en";
+import { messages as en } from "../src/i18n";
 import { ThemeProvider } from "../src/theme";
 import type {
   DocumentBlock,

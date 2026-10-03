@@ -8,5 +8,5 @@
   // import them and this project cannot reference the app one — a project
   // reference requires `composite`, which requires emit, and the app project
   // is `noEmit`. Re-checking them here is the cheaper half of that trade.
-  "include": ["src", "plugins/formats/*/frontend", "plugins/formats/*/generator", "tests"]
+  "include": ["src", "plugins/formats/*/frontend", "plugins/formats/*/generator", "plugins/formats/*/i18n", "tests"]
 }

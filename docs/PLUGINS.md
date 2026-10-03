@@ -22,8 +22,9 @@ A plugin is repository-owned and statically compiled. Its own sources are:
 ```text
 plugins/formats/<id>/plugin.json                  the declaration
 plugins/formats/<id>/native/                      the native crate (`prisena-plugin-<id>`): the Rust adapter
-plugins/formats/<id>/frontend/                    optional frontend module
+plugins/formats/<id>/frontend/                    optional frontend module, its components and stylesheets
 plugins/formats/<id>/generator/                   Generator options, exactly when it declares Generate
+plugins/formats/<id>/i18n/en.ts                   optional catalog of its own messages
 ```
 
 plus one `plugin-<id> = ["dep:prisena-plugin-<id>"]` feature line, with its
@@ -63,14 +64,14 @@ isolation, not a frontend or OS sandbox.
 
 ## The declaration
 
-`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v6`
+`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v7`
 document of at most 1 MiB; unknown fields fail and the plugin directory holds
-nothing else but its native crate, `native/`, and its optional `frontend/`
-and `generator/` sources.
+nothing else but its native crate, `native/`, and its optional `frontend/`,
+`generator/` and `i18n/` sources.
 
 | Field | Rule |
 | --- | --- |
-| `schemaVersion` | `prisena-format-plugin-source-v6` |
+| `schemaVersion` | `prisena-format-plugin-source-v7` |
 | `id` | Lowercase kebab-case, at most 64 bytes, equal to the directory name |
 | `formatId` | Lowercase alphanumeric, at most 64 bytes (`parquet`, `csv`); it prefixes Function ids and operation keys. Several plugins may share a format |
 | `targetKind` | Lower-camel Inspection target (`parquetFile`). Plugins of one format declare the same target and shape; a target belongs to one format |
@@ -82,6 +83,7 @@ and `generator/` sources.
 | `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file` or `directory`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
 | `generator` | `{entry, moduleExport}`: a `.ts` file under the plugin's `generator/` (`generator/parquet.ts`), present exactly when `generate` is declared; one Generator per format |
+| `messages` | Optional `{entry, moduleExport}`: a `.ts` file under the plugin's `i18n/` (`i18n/en.ts`) exporting the plugin's own message catalog, merged into the application's when the plugin is selected; the declaration's own keys (`open.label` and the rest) may be in it |
 | `native.adapter` | The adapter struct at the root of the native crate `native/` (package `prisena-plugin-<id>`), whose `src/lib.rs` defines it and includes the generated `declaration.generated.rs` |
 
 Capabilities and Functions agree: `open` requires `<formatId>.open` and
@@ -109,7 +111,7 @@ The `csv` declaration needs no frontend module:
 
 ```json
 {
-  "schemaVersion": "prisena-format-plugin-source-v6",
+  "schemaVersion": "prisena-format-plugin-source-v7",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",
@@ -155,6 +157,7 @@ message keys and the icon name exist, and the Worker `Cargo.toml` declares
 | `src/buildSelection.ts` | `PLUGIN_SELECTED_<ID>`, `BUILD_QUERY`, `BUILD_GENERATE`, `BUILD_GENERATOR`, `SELECTED_PLUGIN_MANIFESTS` and the built plugin ids, formats and target kinds (`BUILT_PLUGIN_IDS`, `BUILT_FORMAT_IDS`, `BUILT_TARGET_KINDS`) |
 | `src/formats/frontend/plugins.generated.ts` | `BUNDLED_PLUGINS`: `defineDocumentPlugin(pluginDeclaration(manifest, BUILD_QUERY, BUILD_GENERATE), frontend?, generator?)` per selected plugin |
 | `src/formats/generator/bundled.generated.ts` | `BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS`: one Generator contribution per format with a selected Generate plugin |
+| `src/i18n/plugins.generated.ts` | `PluginMessages`, every declared plugin's keys for `MessageKey`; `PluginMessagesAreDisjoint`, which fails to compile when two catalogs (the application's included) share a key; `SELECTED_PLUGIN_MESSAGES`, the selected plugins' messages the catalog merges |
 | `crates/prisena-default-worker/src/plugin_factories.generated.rs` | `COMPILED`: each plugin behind `#[cfg(feature = "plugin-<id>")]` with its native crate's `MANIFEST` and `create` |
 | `plugins/formats/<id>/native/src/declaration.generated.rs` | The plugin's manifest facts (`MANIFEST`), the trait of its declared Functions (`<Plugin>Functions`), the wrapper that serves an implementation as its operations (`<Plugin>Plugin`) and `create`, the adapter the Worker serves |
 
@@ -845,9 +848,13 @@ Session, so a late reply cannot become another block's evidence. The separate
 Preview slot keeps its existing operation binding.
 
 - **Copy and icons.** `open.label`, `open.hint`, `open.start` and the
-  `open.progress` label and detail are keys of the typed catalog
-  `src/i18n/en.ts`; static renderer copy belongs there too (a plugin-only
-  catalog may live at `src/i18n/plugins/<plugin-id>.ts`; none exists today).
+  `open.progress` label and detail are keys of the typed catalog: the
+  application's `src/i18n/en.ts` or the plugin's own `i18n/en.ts`, which its
+  declaration names as `messages`. Copy only the plugin uses belongs in its
+  own catalog (Parquet's holds its Open labels, writer options and every Quick
+  Look word). `src/i18n` merges the selected plugins' catalogs (`messages`),
+  `MessageKey` covers every declared plugin's keys, and a key two catalogs
+  share fails to compile.
   `open.icon` and `open.progress.icon` name Workbench icons from
   `design/icon-system/bindings/workbench.json`; a new target mark is a mark
   plus a binding in the registry ([Semantic Mark System](SEMANTIC_MARK_SYSTEM.md)),

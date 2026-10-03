@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useI18n } from "../../i18n";
-import { Popover } from "../overlays/Popover";
+import { useI18n } from "../../../../../src/i18n";
+import { Popover } from "../../../../../src/components/overlays/Popover";
 
 /**
  * The one ⓘ on a Quick Look card (ADR-0087, Phase 11).

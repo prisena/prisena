@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { I18nProvider } from "../src/i18n";
+import { I18nProvider, messages as catalog } from "../src/i18n";
 import { WorkspaceWelcome } from "../src/components/workbench/WorkspaceWelcome";
 import { openableFormatManifests } from "../src/formats/frontend/targetPresentation";
-import { en } from "../src/i18n/en";
 import { elements, labelled, textOf } from "./markupQueries";
 
 /** One target row per format a selected plugin presents, in Open-menu order. */
 const openable = openableFormatManifests();
-const messages: Readonly<Record<string, string>> = en;
+/** The catalog with the selected plugins' own messages, as the Welcome reads it. */
+const messages: Readonly<Record<string, string>> = catalog;
 
 function renderWelcome(busy: boolean) {
   const noop = () => {};

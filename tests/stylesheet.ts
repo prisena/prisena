@@ -5,9 +5,11 @@
  * that one file returns eleven `@import` lines and nothing to assert against.
  * Following the imports here means a test states what the CSS must do, not
  * which file happens to hold it — the split below `styles.css` can be redrawn
- * without touching a single assertion.
+ * without touching a single assertion. The plugins' own sheets, which their
+ * frontend modules import, follow it, as they do in a build.
  */
 const entry = new URL("../src/styles.css", import.meta.url);
+const repository = new URL("..", import.meta.url);
 
 async function read(url: URL): Promise<string> {
   const source = await Bun.file(url).text();
@@ -23,4 +25,9 @@ async function read(url: URL): Promise<string> {
   return parts.join("\n");
 }
 
-export const stylesheet = await read(entry);
+const pluginSheets = [...new Bun.Glob("plugins/formats/*/frontend/**/*.css").scanSync(repository.pathname)].sort();
+
+export const stylesheet = [
+  await read(entry),
+  ...(await Promise.all(pluginSheets.map((path) => read(new URL(path, repository))))),
+].join("\n");

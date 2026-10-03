@@ -15,18 +15,20 @@ import {
   type MouseEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { isTauri } from "../../api/realm";
-import { nativeHover } from "../../api/nativeHover";
-import type { Formatters } from "../../format";
-import { useI18n } from "../../i18n";
-import { cx } from "../../shared/classNames";
-import { AccountCard } from "../primitives/AccountCard";
-import type { AccountBodyKind, AccountCoverage } from "../primitives/accountEvidence";
-import { CollapseGlyph, ExpandGlyph } from "../primitives/Glyphs";
-import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { isTauri } from "../../../../../src/api/realm";
+import { nativeHover } from "../../../../../src/api/nativeHover";
+import type { Formatters } from "../../../../../src/format";
+import { useI18n } from "../../../../../src/i18n";
+import { cx } from "../../../../../src/shared/classNames";
+import { AccountCard } from "../../../../../src/components/primitives/AccountCard";
+import type { AccountBodyKind, AccountCoverage } from "../../../../../src/components/primitives/accountEvidence";
+import { CollapseGlyph, ExpandGlyph } from "../../../../../src/components/primitives/Glyphs";
+import { WorkbenchIcon } from "../../../../../src/components/primitives/WorkbenchIcon";
 import { QuickLookInfo } from "./QuickLookInfo";
 import { QuickLookLegend } from "./QuickLookLegend";
 import { QuickLookLayout } from "./QuickLookLayout";
+// The picture's own stylesheet, bundled only with the Parquet plugin.
+import "./quick-look.css";
 import {
   LAYOUT_BRANCHES,
   fileShare,

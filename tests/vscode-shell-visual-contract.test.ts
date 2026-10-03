@@ -21,9 +21,10 @@ const accountCollection = await source("components/table/AccountCollection.tsx")
 const accountEvidence = await source("components/primitives/accountEvidence.ts");
 const packageJson = await Bun.file(new URL("../package.json", import.meta.url)).json();
 
-const sourceFiles = await Array.fromAsync(
-  new Bun.Glob("src/**/*.tsx").scan({ cwd: new URL("..", import.meta.url).pathname }),
-).then((paths) => Promise.all(paths.map(async (path) => ({
+/** The application's components and the plugins' frontend components. */
+const sourceFiles = await Promise.all(["src/**/*.tsx", "plugins/formats/*/frontend/**/*.tsx"].map((pattern) =>
+  Array.fromAsync(new Bun.Glob(pattern).scan({ cwd: new URL("..", import.meta.url).pathname })),
+)).then((paths) => Promise.all(paths.flat().map(async (path) => ({
   path,
   text: await Bun.file(new URL(`../${path}`, import.meta.url)).text(),
 }))));

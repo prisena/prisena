@@ -9,8 +9,8 @@ import {
   renderParquetQuickLook,
   schemaFieldPageId,
 } from "../plugins/formats/parquet/frontend/parquetQuickLook";
-import { decodeQuickLookAccount } from "../src/components/quicklook/quickLookDecode";
-import { layoutRegionKey } from "../src/components/quicklook/quickLookFileLayout";
+import { decodeQuickLookAccount } from "../plugins/formats/parquet/frontend/quicklook/quickLookDecode";
+import { layoutRegionKey } from "../plugins/formats/parquet/frontend/quicklook/quickLookFileLayout";
 import { DETACHED_PAGE_POINTER, documentPagePointer } from "../src/workbench/documentPointer";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import type { DocumentBlock, DocumentOperationRef, DocumentPage, DocumentPageDescriptor } from "../src/types";

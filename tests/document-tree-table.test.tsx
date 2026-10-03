@@ -18,7 +18,7 @@ import { DOCUMENT_BOUNDS, DOCUMENT_PAGE_SCHEMA, decodeDocumentPage, resolveDocum
 import { parquetFrontend } from "../plugins/formats/parquet/frontend/parquet";
 import { createFormatters } from "../src/format";
 import { interpolate, type MessageKey } from "../src/i18n";
-import { en } from "../src/i18n/en";
+import { messages as en } from "../src/i18n";
 import type { DocumentBlock, DocumentPage, DocumentTreeTableRow, DocumentValue } from "../src/types";
 import { PARQUET_PAGES, mockOverview, parquetDocument, recordedPage } from "./documentFixtures";
 import { attributeOf, elements, elementsWith, englishMarkup, labelled, openingTag } from "./markupQueries";

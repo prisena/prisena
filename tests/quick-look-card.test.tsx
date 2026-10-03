@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { QUICK_LOOK_LIMITS } from "../src/components/quicklook/quickLookDecode";
+import { QUICK_LOOK_LIMITS } from "../plugins/formats/parquet/frontend/quicklook/quickLookDecode";
 import {
   indexNodes,
   PictureColumnTotals,
   QuickLookCard,
   SelectionStrip,
   type QuickLookCardProps,
-} from "../src/components/quicklook/QuickLookCard";
+} from "../plugins/formats/parquet/frontend/quicklook/QuickLookCard";
 import {
   QUICK_LOOK_ROW,
   QUICK_LOOK_ROW_OVERSCAN,
   QUICK_LOOK_VISIBLE_ROWS,
-} from "../src/components/quicklook/quickLookGrid";
+} from "../plugins/formats/parquet/frontend/quicklook/quickLookGrid";
 import {
   axisMembers,
   axisPluralKey,
@@ -39,21 +39,21 @@ import {
   sharePosition,
   subjectLabel,
   type QuickLookMetric,
-} from "../src/components/quicklook/quickLookModel";
+} from "../plugins/formats/parquet/frontend/quicklook/quickLookModel";
 import { declaredAccountBody } from "../src/components/primitives/accountEvidence";
 import {
   layoutRegionKey,
   layoutRegionRows,
   layoutTreeKey,
   litRegions,
-} from "../src/components/quicklook/quickLookFileLayout";
+} from "../plugins/formats/parquet/frontend/quicklook/quickLookFileLayout";
 import type {
   QuickLookAccount,
   QuickLookFileLayout,
   QuickLookHead,
   QuickLookRequest,
   QuickLookState,
-} from "../src/components/quicklook/quickLookTypes";
+} from "../plugins/formats/parquet/frontend/quicklook/quickLookTypes";
 import {
   cell,
   formats,

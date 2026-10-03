@@ -3,8 +3,8 @@ import {
   QUICK_LOOK_LIMITS,
   decodeQuickLookAccount,
   quickLookKey,
-} from "../src/components/quicklook/quickLookDecode";
-import type { QuickLookRequest } from "../src/components/quicklook/quickLookTypes";
+} from "../plugins/formats/parquet/frontend/quicklook/quickLookDecode";
+import type { QuickLookRequest } from "../plugins/formats/parquet/frontend/quicklook/quickLookTypes";
 import { recordedQuickLook, syntheticTargetAccount } from "./quickLookFixtures";
 
 /**

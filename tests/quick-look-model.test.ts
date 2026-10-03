@@ -35,8 +35,8 @@ import {
   share,
   subjectLabel,
   sumLoads,
-} from "../src/components/quicklook/quickLookModel";
-import type { QuickLookAccount } from "../src/components/quicklook/quickLookTypes";
+} from "../plugins/formats/parquet/frontend/quicklook/quickLookModel";
+import type { QuickLookAccount } from "../plugins/formats/parquet/frontend/quicklook/quickLookTypes";
 import { cell, formats, head, load, pictureAccount, t } from "./quickLookFixtures";
 
 /**

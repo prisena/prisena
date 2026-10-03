@@ -182,7 +182,6 @@
 
 
 /* The Quick Look renderer's wrapper takes the row its wide picture spans. */
-.quick-look-block { display: grid; grid-column: 1 / -1; }
 
 /*
  * The glyphs a document draws beside its words (ADR-0098: the Adapter

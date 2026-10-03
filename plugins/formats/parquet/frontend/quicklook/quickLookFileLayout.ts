@@ -1,5 +1,5 @@
-import type { Formatters } from "../../format";
-import type { MessageKey } from "../../i18n";
+import type { Formatters } from "../../../../../src/format";
+import type { MessageKey } from "../../../../../src/i18n";
 import type {
   QuickLookAccount,
   QuickLookFileLayout,

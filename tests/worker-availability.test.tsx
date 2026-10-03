@@ -13,7 +13,7 @@ import {
   type FormatCapabilityStore,
 } from "../src/formats/frontend";
 import { I18nProvider } from "../src/i18n";
-import { en } from "../src/i18n/en";
+import { messages as en } from "../src/i18n";
 import {
   directoryWire,
   failedWorkerWire,

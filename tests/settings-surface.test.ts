@@ -24,7 +24,7 @@ import {
 } from "../src/components/settings/settingsCatalog";
 import { PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
 import { interpolate } from "../src/i18n";
-import { en } from "../src/i18n/en";
+import { messages as en } from "../src/i18n";
 import {
   filterSettings,
   matchesSearchText,
