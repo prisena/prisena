@@ -417,6 +417,8 @@ export interface QueryRun {
   readonly durationMs: number;
   readonly sql: string;
   readonly targetBinding: RunTargetBinding | null;
+  /** The Session tables the statement read: `data`, the tables beside it, or none. */
+  readonly tables: readonly string[];
   /** The producing plugin; null for a producer-less Browser Mock or test Session. */
   readonly providerId: string | null;
   readonly engineVersion: string;

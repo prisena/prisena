@@ -68,8 +68,9 @@ use prisena_parquet::{
     SchemaField, SortingKey,
 };
 use prisena_plugin_parquet_wire::quick_look::{QuickLookSeedV1, QuickLookSubject};
+use prisena_plugin_sdk::adapter::MetadataTable;
 use prisena_plugin_sdk::document_support::{
-    BoundedJsonRows, bounded_utf8 as bounded, query_columns,
+    BoundedJsonRows, bounded_utf8 as bounded, query_columns, query_tables,
 };
 use serde_json::json;
 
@@ -767,6 +768,7 @@ pub(crate) struct OpenAccount<'a> {
 pub(crate) fn document_overview(
     overview: &ParquetOverview,
     arrow_schema: &SchemaRef,
+    metadata_tables: &[MetadataTable],
 ) -> DocumentOverviewV1 {
     DocumentOverviewV1 {
         session_id: overview.session_id.clone(),
@@ -782,6 +784,7 @@ pub(crate) fn document_overview(
             .map(|warning| text_of(warning))
             .collect(),
         query_columns: query_columns(arrow_schema),
+        query_tables: query_tables(metadata_tables),
     }
 }
 

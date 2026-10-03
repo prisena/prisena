@@ -1737,6 +1737,12 @@ export interface DocumentOverviewV1 {
      * @maxItems 4096
      */
     readonly queryColumns?: readonly string[];
+    /**
+     * The tables a Session's Query reads beside `data`, such as the structure the Open retained, each with its columns, in the order the plugin registers them. SQL completion offers them; absent when none.
+     *
+     * @maxItems 16
+     */
+    readonly queryTables?: readonly DocumentQueryTableV1[];
     readonly sessionId: string;
     readonly sourceName: string;
     readonly sourcePath: string;
@@ -1837,6 +1843,24 @@ export interface DocumentPageResultV1 {
      * [`DOCUMENT_PAGE_SCHEMA_V1`].
      */
     readonly schemaVersion: "prisena-document-page-v1";
+}
+/**
+ * One table a Session's Query reads beside `data`.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentQueryTableV1".
+ */
+export interface DocumentQueryTableV1 {
+    /**
+     * Its column names in schema order, named as `query_columns` names `data`'s.
+     *
+     * @maxItems 4096
+     */
+    readonly columns: readonly string[];
+    /**
+     * A lowercase SQL identifier other than `data` ([`valid_query_table_name`]).
+     */
+    readonly name: string;
 }
 /**
  * One per-row fact about the retained rows of a `rows` window that is not data, such as which structural unit of the source holds each row: one value per retained row, absent where the plugin cannot prove it. The Workbench shows annotations beside the rows as metadata columns and never as data columns of the Arrow table.
@@ -2872,6 +2896,12 @@ export interface QueryRunResultHeaderV2 {
      * The accepted statement, restated.
      */
     readonly sql: string;
+    /**
+     * The Session tables the statement's plan reads, subqueries included: `data` first when it reads it, then the tables beside it in the order the plugin registers them. Empty when it reads none, such as `SELECT 1` or a read of `information_schema` alone.
+     *
+     * @maxItems 17
+     */
+    readonly tables: readonly string[];
     /**
      * The Session's source Revision, restated.
      */

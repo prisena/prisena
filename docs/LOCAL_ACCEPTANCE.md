@@ -68,7 +68,11 @@ completed run. Use the real native app, not the Browser Mock.
 4. Open **Query** and run `SELECT COUNT(*) FROM data;` against the open file.
    Confirm success opens a new immutable Run Tab with Summary, Plans, Results
    and Arrow evidence, and that a failing statement leaves the prior Run
-   intact. For deterministic cancellation and failure, start with
+   intact. The editor lists Parquet's metadata tables (`row_groups`,
+   `column_chunks`, `pages`) under the `data` binding: run
+   `SELECT row_group, num_rows FROM row_groups;`, confirm completion offers
+   their columns after `FROM row_groups`, and that the Run's context rail
+   names `row_groups` as the table read. For deterministic cancellation and failure, start with
    `PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev`:
    a statement beginning with `/* prisena-test:hold */` holds until canceled
    and one beginning with `/* prisena-test:fail */` fails

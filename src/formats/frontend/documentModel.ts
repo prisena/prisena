@@ -577,6 +577,18 @@ export function decodeOpenDocument(value: unknown, identity: OpenDocumentIdentit
     if (queryColumns.has(name)) fail(`Open result repeats the query column ${name}`);
     queryColumns.add(name);
   }
+  // Each table beside `data` has a name of its own and lists a column once.
+  const queryTables = new Set<string>(["data"]);
+  for (const table of overview.queryTables ?? []) {
+    if (queryTables.has(table.name)) fail(`Open result names the query table ${table.name} twice`);
+    queryTables.add(table.name);
+    const columns = new Set<string>();
+    for (const name of table.columns) {
+      bytes(name, DOCUMENT_BOUNDS.labelBytes, "Open query table column");
+      if (columns.has(name)) fail(`Open result repeats the column ${name} of the query table ${table.name}`);
+      columns.add(name);
+    }
+  }
   checkDocument(result.document);
   return freezeWire({
     targetKind: identity.targetKind,

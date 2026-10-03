@@ -37,14 +37,20 @@ import {
   placeholder,
   type KeyBinding,
 } from "@codemirror/view";
-import { sqlDocumentCompletions } from "./sqlCompletionModel";
+import {
+  DATA_TABLE,
+  sqlDefaultTable,
+  sqlDocumentCompletions,
+  sqlSchemaNames,
+  type SqlCompletionSchema,
+} from "./sqlCompletionModel";
 import { cx } from "../../shared/classNames";
 
 export interface SessionCodeMirrorEditorProps {
   documentId: string;
   value: string;
   ariaLabel: string;
-  completionFields: readonly string[];
+  completion: SqlCompletionSchema;
   compact?: boolean;
   onChange(value: string): void;
 }
@@ -64,9 +70,9 @@ export const sqlCompletionAcceptanceKeymap: readonly KeyBinding[] = [
 
 export function sqlEditorConfigurationIdentity(
   ariaLabel: string,
-  completionFields: readonly string[],
+  completion: SqlCompletionSchema,
 ): string {
-  return JSON.stringify([ariaLabel, completionFields]);
+  return JSON.stringify([ariaLabel, completion.fields, completion.tables]);
 }
 
 export function releaseCodeMirrorDocument(documentId: string) {
@@ -79,7 +85,7 @@ export function SessionCodeMirrorEditor({
   documentId,
   value,
   ariaLabel,
-  completionFields,
+  completion,
   compact = false,
   onChange,
 }: SessionCodeMirrorEditorProps) {
@@ -88,7 +94,7 @@ export function SessionCodeMirrorEditor({
   const onChangeRef = useRef(onChange);
   const configurationIdentity = sqlEditorConfigurationIdentity(
     ariaLabel,
-    completionFields,
+    completion,
   );
   onChangeRef.current = onChange;
 
@@ -100,7 +106,7 @@ export function SessionCodeMirrorEditor({
     callbacks.set(documentId, (next) => onChangeRef.current(next));
     const wasReleased = releasedDocuments.delete(documentId);
     const retained = wasReleased ? undefined : documents.get(documentId);
-    const extensions = editorExtensions(documentId, ariaLabel, completionFields);
+    const extensions = editorExtensions(documentId, ariaLabel, completion);
     const initial = retained?.doc.toString() === value
       ? retained
       : EditorState.create({
@@ -123,7 +129,7 @@ export function SessionCodeMirrorEditor({
     if (!view) return;
     view.dispatch({
       effects: StateEffect.reconfigure.of(
-        editorExtensions(documentId, ariaLabel, completionFields),
+        editorExtensions(documentId, ariaLabel, completion),
       ),
     });
   }, [configurationIdentity, documentId]);
@@ -146,17 +152,44 @@ export function SessionCodeMirrorEditor({
   );
 }
 
+function sqlConfiguration(completion: SqlCompletionSchema): SQLConfig {
+  const schema: Record<string, string[]> = { [DATA_TABLE]: [...completion.fields] };
+  for (const table of completion.tables) schema[table.name] = [...table.columns];
+  return {
+    dialect: PrisenaSQL,
+    schema,
+    defaultTable: DATA_TABLE,
+    upperCaseKeywords: true,
+  };
+}
+
+/**
+ * Tables, and the columns of a table after its name and a dot; unqualified
+ * columns complete from the one Session table the draft reads.
+ */
+export function sqlSchemaCompletionSource(completion: SqlCompletionSchema): CompletionSource {
+  const sqlConfig = sqlConfiguration(completion);
+  const tableNames = completion.tables.map((table) => table.name);
+  const tableSources = new Map<string, CompletionSource>();
+  return (context) => {
+    const defaultTable = sqlDefaultTable(context.state.doc.toString(), tableNames);
+    let source = tableSources.get(defaultTable);
+    if (!source) {
+      source = schemaCompletionSource({ ...sqlConfig, defaultTable });
+      tableSources.set(defaultTable, source);
+    }
+    return source(context);
+  };
+}
+
 function editorExtensions(
   documentId: string,
   ariaLabel: string,
-  completionFields: readonly string[],
+  completion: SqlCompletionSchema,
 ) {
-  const sqlConfig: SQLConfig = {
-    dialect: PrisenaSQL,
-    schema: { data: [...completionFields] },
-    defaultTable: "data",
-    upperCaseKeywords: true,
-  };
+  const sqlConfig = sqlConfiguration(completion);
+  const schemaSource = sqlSchemaCompletionSource(completion);
+  const schemaNames = sqlSchemaNames(completion);
   const documentCompletionSource: CompletionSource = ifNotIn(
     ["String", "LineComment", "BlockComment"],
     (context) => {
@@ -164,7 +197,7 @@ function editorExtensions(
       if (!context.explicit && (!word || word.from === word.to)) return null;
       return {
         from: word?.from ?? context.pos,
-        options: sqlDocumentCompletions(context.state.doc.toString(), completionFields)
+        options: sqlDocumentCompletions(context.state.doc.toString(), schemaNames)
           .filter((completion) => completion.label !== word?.text),
         validFor: /^[\p{L}\p{N}_$]*$/u,
       };
@@ -181,7 +214,7 @@ function editorExtensions(
       activateOnTypingDelay: 75,
       maxRenderedOptions: 80,
       override: [
-        schemaCompletionSource(sqlConfig),
+        schemaSource,
         keywordCompletionSource(PrisenaSQL, true),
         documentCompletionSource,
       ],

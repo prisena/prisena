@@ -289,7 +289,27 @@ then the plugin's declared `querySettings`, each by assigning its
 `data`, plans under the read-only guard (one statement; no DDL, DML or `SET`),
 executes and fully drains one physical plan with cancellation, keeps terminal
 metrics from that exact plan, and encodes the Run frame within the Job's
-row, cell and byte bounds. Planning refusals fail `queryPlanningFailed`,
+row, cell and byte bounds.
+
+A `QueryTable` may also carry `metadata`: at most 16 more tables, registered
+beside `data` in the order given, each a `MetadataTable` of a name and a
+provider. A name is a lowercase SQL identifier (`[a-z][a-z0-9_]*`, at most 64
+bytes) other than `data`, listed once; otherwise the executor refuses the
+Query with `queryTableInvalid` before planning. These tables hold what the
+Session retained and read no source: the SDK's `RetainedTable` takes a schema
+and a closure, builds its one batch only when a plan scans the table, and
+reads it in slices of the Query's batch size. The Job's source binding and
+the guard's final Revision check are unchanged, so a statement that reads
+only metadata still fails when the file changed after Open. Parquet registers
+`row_groups`, `column_chunks` and `pages` (`prisena_parquet::metadata_tables`):
+one row per retained Row Group, Column Chunk and Page, with the readings the
+Inspection pages state under SQL names, and `NULL` where the footer or a Page
+header declares none. A plugin states the same tables at Open with
+`document_support::query_tables(&tables)` in `DocumentOverviewV1::query_tables`:
+each name with its columns, as `query_columns` names `data`'s. The Run header's
+`tables` names the Session tables the statement's plan read, subqueries
+included: `data` first, then the others in registration order. A read of
+`information_schema` alone names none. Planning refusals fail `queryPlanningFailed`,
 engine failures `queryExecutionFailed` or the recorded source failure. Typed
 SQL-parser and schema planning errors may include the bounded public detail
 described below; other engine failures retain their fixed code. Plugins never
@@ -800,6 +820,11 @@ Runs, Documents and Arrow tables, never a format's pages:
 - Query needs nothing: the draft starts as `SELECT * FROM data LIMIT 100`
   unless the frontend module writes its own, and completion offers the Open's
   `queryColumns`, the document's column hints and loaded windows' columns.
+  The Open's `queryTables` are completed too, each table's columns after its
+  name and a dot. Unqualified columns complete from the one Session table
+  the draft reads after `FROM` or `JOIN` (`data` when it reads several or
+  none). The Query editor lists them under the `data` binding, and a Run's
+  context rail names the tables it read.
   Every Run is one shared
   `QueryRun`, admitted only for the Session's frozen producer when it declares
   Query, and presented by the shared Summary, Plans, Results (`ArrowGrid`) and

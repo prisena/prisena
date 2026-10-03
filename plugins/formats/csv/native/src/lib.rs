@@ -758,6 +758,7 @@ impl CsvFunctions for CsvAdapter {
             modified_at: modified_at(&path)?,
             warnings: warnings.clone(),
             query_columns: query_columns(&schema),
+            query_tables: Vec::new(),
         };
         let session = CsvSession {
             source_reference: source.source_reference().to_owned(),
@@ -902,6 +903,7 @@ impl CsvFunctions for CsvAdapter {
         let provider = csv_table_provider(&session)?;
         Ok(QueryTable {
             provider,
+            metadata: Vec::new(),
             source_revision: session.source_revision.clone(),
             revision_id: session.query_revision.clone(),
             binding_profile_id: "target.csv.session.v1",
@@ -1056,6 +1058,7 @@ mod tests {
             modified_at: "2026-09-27T00:00:00.000Z".into(),
             warnings: Vec::new(),
             query_columns: Vec::new(),
+            query_tables: Vec::new(),
         }
     }
 

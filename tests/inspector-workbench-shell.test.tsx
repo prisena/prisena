@@ -620,7 +620,10 @@ describe("Inspector Workbench shell", () => {
 
   test("labels Query as single-file and maps data to the active file Revision", () => {
     const markup = renderOne(session("session-single-file-query", { root: "query" }));
-    const binding = labelled(markup, `Table data represents the current file ${mockOverview.sourceName}`);
+    const tables = (mockOverview.queryTables ?? []).map((table) => table.name);
+    expect(tables).toEqual(["row_groups", "column_chunks", "pages"]);
+    const binding = labelled(markup, `Table data represents the current file ${mockOverview.sourceName}. `
+      + `Tables ${tables.join(", ")} hold the metadata this Session retained; reading them reads nothing from the file`);
 
     // A plain heading over the query box: the editor is the whole page, so
     // there is nothing to fold it into and no disclosure beside its title.
@@ -633,6 +636,10 @@ describe("Inspector Workbench shell", () => {
     expect(binding).toContain("<code>data</code>");
     expect(binding).toContain(mockOverview.sourceName);
     expect(binding).toContain("Current file Revision");
+    // The tables the Open stated beside `data` are named under it.
+    expect(binding).toContain("Metadata tables");
+    expect(binding).toContain(`data-query-tables="${tables.join(" ")}"`);
+    for (const table of tables) expect(binding).toContain(`<code>${table}</code>`);
   });
 
   test("lists the document's own pages in the Outline and marks the current one", () => {

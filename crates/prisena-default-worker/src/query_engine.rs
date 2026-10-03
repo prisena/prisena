@@ -3,19 +3,23 @@
 //! Every `EngineExecution` operation of every plugin runs here: decode the
 //! `{sql}` request, validate the Job's frozen DataFusion settings against the
 //! operation's Query declaration, register the plugin's Session table as
-//! `data` in a fresh `SessionContext`, admit only read-only single statements,
-//! execute under the Job's row/batch/cell/payload bounds with cooperative
-//! cancellation, let the plugin validate its source Revision after the plan
-//! drained, and encode one tabular frame plus the common Run envelope. A
-//! plugin supplies only [`DefaultFormatAdapter::table_provider`]; it never
-//! sees SQL. The Host sees only the engine-neutral catalog and Run envelope.
+//! `data` in a fresh `SessionContext`, and its metadata tables beside it,
+//! admit only read-only single statements, execute under the Job's
+//! row/batch/cell/payload bounds with cooperative cancellation, let the
+//! plugin validate its source Revision after the plan drained, and encode one
+//! tabular frame plus the common Run envelope. A plugin supplies only
+//! [`DefaultFormatAdapter::table_provider`]; it never sees SQL. The Host sees
+//! only the engine-neutral catalog and Run envelope.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use datafusion::catalog::TableProvider;
+use datafusion::common::tree_node::TreeNodeRecursion;
 use datafusion::execution::context::SessionContext;
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
+use datafusion::logical_expr::LogicalPlan;
 use datafusion::prelude::{SQLOptions, SessionConfig};
 use prisena_format_plugin_contract::{
     OperationDeclarationV1, QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryEngineBindingV1,
@@ -27,11 +31,14 @@ use prisena_format_plugin_contract::{
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext,
 };
+use prisena_model::document::{MAX_QUERY_TABLES, valid_query_table_name};
 use prisena_model::query_result::{
     ObservedEngineOption, QUERY_RUN_RESULT_SCHEMA_V2, QueryRequestV1, QueryRunCoverage,
     QueryRunResultHeaderV2,
 };
-use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
+use prisena_plugin_sdk::adapter::{
+    DefaultFormatAdapter, MetadataTable, QueryTable, QueryTableRequest,
+};
 use prisena_plugin_sdk::plugin::DeclaredQuerySetting;
 use prisena_plugin_sdk::plugin_support::{current_thread_runtime, decode, query_profile_identity};
 use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
@@ -62,6 +69,8 @@ pub(crate) struct DataFusionSettings {
 pub(crate) struct DataFusionQueryOutput {
     pub execution: ExecutionRunOutput,
     pub observed_engine_options: Vec<ObservedEngineOption>,
+    /// The Session tables the statement's plan reads, in registration order.
+    pub tables: Vec<String>,
 }
 
 impl DataFusionSettings {
@@ -175,6 +184,7 @@ pub(crate) fn execute_query_job(
             context: context.clone(),
         },
     )?;
+    check_metadata_tables(&table.metadata)?;
     let runtime = current_thread_runtime("query")?;
     #[cfg(feature = "query-test-controls")]
     if let Some(control) = test_controls::TestControl::of(&request.sql) {
@@ -219,7 +229,22 @@ pub(crate) fn execute_query_job(
     })
 }
 
-/// Execute against the plugin's table, then let the plugin validate its
+/// The tables a plugin registers beside `data` have lowercase SQL names of
+/// their own, each named once.
+fn check_metadata_tables(tables: &[MetadataTable]) -> Result<(), AdapterFailure> {
+    let mut names = BTreeSet::new();
+    if tables.len() <= MAX_QUERY_TABLES
+        && tables
+            .iter()
+            .all(|table| valid_query_table_name(table.name) && names.insert(table.name))
+    {
+        Ok(())
+    } else {
+        Err(AdapterFailure::new("queryTableInvalid", "query"))
+    }
+}
+
+/// Execute against the plugin's tables, then let the plugin validate its
 /// source Revision; an engine failure is explained by the plugin's recorded
 /// source failure when there is one.
 async fn execute_table_query(
@@ -231,6 +256,7 @@ async fn execute_table_query(
 ) -> Result<DataFusionQueryOutput, AdapterFailure> {
     match execute_query_async(
         Arc::clone(&table.provider),
+        &table.metadata,
         sql,
         run_id,
         settings,
@@ -253,6 +279,7 @@ async fn execute_table_query(
 
 pub(crate) async fn execute_query_async(
     provider: Arc<dyn TableProvider>,
+    metadata: &[MetadataTable],
     sql: &str,
     run_id: &str,
     settings: DataFusionSettings,
@@ -261,9 +288,19 @@ pub(crate) async fn execute_query_async(
     let context = build_context(&settings).map_err(|error| {
         QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
     })?;
-    context.register_table("data", provider).map_err(|error| {
-        QueryFailure::Execution(format!("Could not register the Session provider: {error}"))
-    })?;
+    let registered = std::iter::once(("data", provider))
+        .chain(
+            metadata
+                .iter()
+                .map(|table| (table.name, Arc::clone(&table.provider))),
+        )
+        .map(|(name, provider)| {
+            context.register_table(name, provider).map_err(|error| {
+                QueryFailure::Execution(format!("Could not register the table {name}: {error}"))
+            })?;
+            Ok(name)
+        })
+        .collect::<Result<Vec<_>, QueryFailure>>()?;
     // DDL, DML and statements (SET, transactions) are refused before
     // planning completes; DataFusion also accepts only one statement.
     let options = SQLOptions::new()
@@ -274,6 +311,7 @@ pub(crate) async fn execute_query_async(
         .sql_with_options(sql, options)
         .await
         .map_err(|error| QueryFailure::Planning(public_planning_diagnostic(&error)))?;
+    let tables = tables_read(&context, dataframe.logical_plan(), &registered);
     let observed_engine_options = observe_engine_options(&context);
     let cooperation = if settings.enforce_batch_size_in_joins {
         ExecutionCooperation::CrossJoins
@@ -292,7 +330,36 @@ pub(crate) async fn execute_query_async(
     Ok(DataFusionQueryOutput {
         execution,
         observed_engine_options,
+        tables,
     })
+}
+
+/// The `registered` Session tables `plan` scans, subqueries included, in
+/// registration order. A scan of another catalog's or schema's table, such
+/// as `information_schema.tables`, is not one of them.
+fn tables_read(context: &SessionContext, plan: &LogicalPlan, registered: &[&str]) -> Vec<String> {
+    let state = context.state();
+    let catalog = &state.config_options().catalog;
+    let mut read = BTreeSet::new();
+    let _ = plan.apply_with_subqueries(|node| {
+        if let LogicalPlan::TableScan(scan) = node {
+            let table = scan
+                .table_name
+                .clone()
+                .resolve(&catalog.default_catalog, &catalog.default_schema);
+            if *table.catalog == *catalog.default_catalog
+                && *table.schema == *catalog.default_schema
+            {
+                read.insert(table.table.to_string());
+            }
+        }
+        Ok(TreeNodeRecursion::Continue)
+    });
+    registered
+        .iter()
+        .filter(|name| read.contains(**name))
+        .map(|name| (*name).to_owned())
+        .collect()
 }
 
 /// Only parser/schema leaves describe SQL and schema already visible to the
@@ -362,6 +429,7 @@ fn encode_query_frame(
             run_id: facts.run_id,
             sql: facts.sql,
             target_revision: facts.target_revision,
+            tables: &output.tables,
             engine_version: datafusion::DATAFUSION_VERSION,
             plan_evidence: &execution.plan_evidence,
             columns: &execution.columns,
@@ -597,6 +665,7 @@ mod tests {
     use datafusion::arrow::record_batch::RecordBatch;
     use datafusion::datasource::MemTable;
     use prisena_format_plugin_contract::{QueryProfileIdentityV1, Sha256Digest};
+    use prisena_plugin_sdk::adapter::RetainedTable;
 
     fn settings() -> QuerySettingsSnapshotV1 {
         QuerySettingsSnapshotV1 {
@@ -646,15 +715,117 @@ mod tests {
         sql: &str,
         retention: ExecutionRetentionLimits,
     ) -> Result<DataFusionQueryOutput, QueryFailure> {
+        execute_beside(provider, &[], sql, retention)
+    }
+
+    fn execute_beside(
+        provider: Arc<dyn TableProvider>,
+        metadata: &[MetadataTable],
+        sql: &str,
+        retention: ExecutionRetentionLimits,
+    ) -> Result<DataFusionQueryOutput, QueryFailure> {
         current_thread_runtime("test")
             .unwrap()
             .block_on(execute_query_async(
                 provider,
+                metadata,
                 sql,
                 "run-test",
                 DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap(),
                 retention,
             ))
+    }
+
+    /// A metadata table `facts` of `rows` rows, counting the times a plan
+    /// built it.
+    fn facts(rows: u64) -> (MetadataTable, Arc<std::sync::atomic::AtomicUsize>) {
+        let builds = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::UInt64, false)]));
+        let table = {
+            let builds = Arc::clone(&builds);
+            let schema = Arc::clone(&schema);
+            RetainedTable::new(Arc::clone(&schema), move || {
+                builds.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                RecordBatch::try_new(
+                    Arc::clone(&schema),
+                    vec![Arc::new(UInt64Array::from((0..rows).collect::<Vec<_>>()))],
+                )
+            })
+        };
+        (
+            MetadataTable {
+                name: "facts",
+                provider: Arc::new(table),
+            },
+            builds,
+        )
+    }
+
+    #[test]
+    fn metadata_tables_are_read_beside_data_and_named_by_the_run() {
+        let (table, builds) = facts(4);
+        let tables = [table];
+        let run = |sql: &str| {
+            execute_beside(
+                numbers(3),
+                &tables,
+                sql,
+                ExecutionRetentionLimits::managed_defaults(8),
+            )
+            .unwrap()
+        };
+        let output = run("select count(*) from data");
+        assert_eq!(output.tables, ["data"]);
+        assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        let output =
+            run("select count(*) as matched from facts f where f.id in (select id from data)");
+        assert_eq!(output.tables, ["data", "facts"]);
+        assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let matched = output.execution.retained.batches[0]
+            .column(0)
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::Int64Array>()
+            .unwrap()
+            .value(0);
+        assert_eq!(matched, 3);
+
+        assert_eq!(
+            run("with t as (select * from facts) select * from t").tables,
+            ["facts"]
+        );
+        assert!(run("select 1").tables.is_empty());
+        let catalog = run(
+            "select table_name from information_schema.tables where table_schema = 'public' order by table_name",
+        );
+        assert!(catalog.tables.is_empty());
+        assert_eq!(catalog.execution.total_rows, 2);
+    }
+
+    #[test]
+    fn metadata_tables_have_names_of_their_own() {
+        let named = |names: &[&'static str]| {
+            names
+                .iter()
+                .map(|name| MetadataTable {
+                    name,
+                    provider: numbers(1),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(check_metadata_tables(&named(&["row_groups", "pages"])).is_ok());
+        for names in [
+            &["data"][..],
+            &["Row_Groups"],
+            &["row-groups"],
+            &["pages", "pages"],
+        ] {
+            assert_eq!(
+                check_metadata_tables(&named(names)).unwrap_err(),
+                AdapterFailure::new("queryTableInvalid", "query"),
+                "{names:?}"
+            );
+        }
     }
 
     #[test]
@@ -788,6 +959,8 @@ mod tests {
 
     #[test]
     fn read_only_admission_rejects_ddl_dml_statements_and_multiple_statements() {
+        let (table, builds) = facts(1);
+        let tables = [table];
         for sql in [
             "create table forbidden(x int)",
             "insert into data values (1, 'x')",
@@ -795,9 +968,14 @@ mod tests {
             "set datafusion.execution.batch_size = 1",
             "select 1; select 2",
             "explain analyze create table forbidden(x int)",
+            "insert into facts values (1)",
+            "delete from facts",
+            "drop table facts",
+            "create view forbidden as select * from facts",
         ] {
-            let failure = match execute(
+            let failure = match execute_beside(
                 numbers(1),
+                &tables,
                 sql,
                 ExecutionRetentionLimits::managed_defaults(8),
             ) {
@@ -809,6 +987,8 @@ mod tests {
                 "{sql}: {failure:?}"
             );
         }
+        // A refused statement never built the table it named.
+        assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     #[test]
@@ -865,6 +1045,7 @@ mod tests {
         assert!(retained > 0 && retained < 5_000);
         assert_eq!(schema.fields().len(), 2);
         assert_eq!(header["columns"][1]["name"], "label");
+        assert_eq!(header["tables"], serde_json::json!(["data"]));
 
         let too_small = execute(
             numbers(1),

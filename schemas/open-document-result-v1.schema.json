@@ -1222,6 +1222,14 @@
           "maxItems": 4096,
           "type": "array"
         },
+        "queryTables": {
+          "description": "The tables a Session's Query reads beside `data`, such as the structure the Open retained, each with its columns, in the order the plugin registers them. SQL completion offers them; absent when none.",
+          "items": {
+            "$ref": "#/definitions/DocumentQueryTableV1"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
         "sessionId": {
           "maxLength": 4096,
           "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$",
@@ -1390,6 +1398,32 @@
         "id",
         "load",
         "title"
+      ],
+      "type": "object"
+    },
+    "DocumentQueryTableV1": {
+      "additionalProperties": false,
+      "description": "One table a Session's Query reads beside `data`.",
+      "properties": {
+        "columns": {
+          "description": "Its column names in schema order, named as `query_columns` names `data`'s.",
+          "items": {
+            "maxLength": 256,
+            "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+            "type": "string"
+          },
+          "maxItems": 4096,
+          "type": "array"
+        },
+        "name": {
+          "description": "A lowercase SQL identifier other than `data` ([`valid_query_table_name`]).",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "columns",
+        "name"
       ],
       "type": "object"
     },

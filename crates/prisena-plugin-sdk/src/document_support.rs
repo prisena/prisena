@@ -19,13 +19,15 @@ use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::DataTypeFamily;
 use prisena_model::document::{
     Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1, DocumentError, DocumentOutlineResultV1,
-    DocumentOverviewV1, DocumentPageResultV1, DocumentRowsAnnotation, DocumentRowsColumn,
-    DocumentRowsHeaderV1, DocumentRowsRequestV1, DocumentRowsUnavailable, InspectionDocumentV1,
-    MAX_COLUMNS_HINT, MAX_LABEL_BYTES, MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES,
-    MAX_WARNINGS, OpenDocumentResultV1, OperationRef, OutlineNode, Page,
+    DocumentOverviewV1, DocumentPageResultV1, DocumentQueryTableV1, DocumentRowsAnnotation,
+    DocumentRowsColumn, DocumentRowsHeaderV1, DocumentRowsRequestV1, DocumentRowsUnavailable,
+    InspectionDocumentV1, MAX_COLUMNS_HINT, MAX_LABEL_BYTES, MAX_QUERY_TABLES,
+    MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1,
+    OperationRef, OutlineNode, Page,
 };
 use prisena_query::{RowRetainer, TabularRetention};
 
+use crate::adapter::MetadataTable;
 use crate::plugin_support::{decode, encode};
 use crate::tabular_frame::{body_allowance, encode_frame, encode_header};
 
@@ -70,6 +72,21 @@ pub fn query_columns(schema: &Schema) -> Vec<String> {
     let mut names = Vec::new();
     walk(None, schema.fields(), &mut names, &mut BTreeSet::new());
     names
+}
+
+/// The tables a Session's Query reads beside `data`, for
+/// [`DocumentOverviewV1::query_tables`]: the very tables the plugin's
+/// `query` registers, each named with its columns as [`query_columns`] names
+/// `data`'s. Describing them builds no batch.
+pub fn query_tables(tables: &[MetadataTable]) -> Vec<DocumentQueryTableV1> {
+    tables
+        .iter()
+        .take(MAX_QUERY_TABLES)
+        .map(|table| DocumentQueryTableV1 {
+            name: table.name.to_owned(),
+            columns: query_columns(&table.provider.schema()),
+        })
+        .collect()
 }
 
 /// Truncate source text at a UTF-8 boundary, marking a cut with an ellipsis.
@@ -635,6 +652,7 @@ mod tests {
             modified_at: "2026-09-27T00:00:00.000Z".into(),
             warnings: Vec::new(),
             query_columns: Vec::new(),
+            query_tables: Vec::new(),
         }
     }
 

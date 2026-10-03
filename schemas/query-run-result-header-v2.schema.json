@@ -877,6 +877,15 @@
       "maxLength": 1048576,
       "type": "string"
     },
+    "tables": {
+      "description": "The Session tables the statement's plan reads, subqueries included: `data` first when it reads it, then the tables beside it in the order the plugin registers them. Empty when it reads none, such as `SELECT 1` or a read of `information_schema` alone.",
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+        "type": "string"
+      },
+      "maxItems": 17,
+      "type": "array"
+    },
     "targetRevision": {
       "description": "The Session's source Revision, restated.",
       "maxLength": 256,
@@ -894,6 +903,7 @@
     "runId",
     "schemaVersion",
     "sql",
+    "tables",
     "targetRevision"
   ],
   "title": "QueryRunResultHeaderV2",

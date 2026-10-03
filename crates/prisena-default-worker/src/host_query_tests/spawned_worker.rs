@@ -240,6 +240,13 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
     assert_eq!(rows(&batches), 50);
     let count = hosted.query(&session, "SELECT COUNT(*) AS row_count FROM data");
     assert_eq!(first_count(&count), 6_000);
+    // The retained structure is a table beside `data`, and the Run names it.
+    let groups = hosted.query(&session, "SELECT COUNT(*) AS row_groups FROM row_groups");
+    assert_eq!(first_count(&groups), 12);
+    assert_eq!(
+        decode_frame(&groups).0["tables"],
+        serde_json::json!(["row_groups"])
+    );
     assert_eq!(
         hosted
             .workbench

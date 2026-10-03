@@ -6,6 +6,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A Session's Query reads more than `data`. A plugin may register tables
+  beside it, built from what its Session retained (`QueryTable.metadata`,
+  each a `MetadataTable`; the SDK's `RetainedTable` builds its batch only
+  when a plan scans it). Parquet registers `row_groups`, `column_chunks` and
+  `pages`: one row per retained Row Group, Column Chunk and Page, with no
+  read of the file. The Open names these tables with their columns
+  (`queryTables`), and SQL completion offers them. Unqualified columns
+  complete from the one Session table the draft reads. The Query editor
+  lists them under the `data` binding. The Run header names the Session
+  tables a statement read (`tables`), and the Run's context rail shows them.
+  The read-only guard is unchanged and refuses DDL and DML on these tables
+  too. The Browser Mock recordings were re-recorded.
+
 - A plugin declares its documents' structural levels. Declarations are
   `prisena-format-plugin-source-v9`, with an optional `levels` list in
   palette-slot order, each with an id and the icons that name it. The

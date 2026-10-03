@@ -37,6 +37,7 @@ import {
   QueryEditor,
 } from "../query/QueryViews";
 import { RevisionAccountPage } from "../revision/RevisionAccountPage";
+import type { SqlCompletionSchema } from "../sql-editor/sqlCompletionModel";
 import {
   ArrowAccountPage,
   RunResultsPage,
@@ -245,7 +246,7 @@ function SessionRouteView({
         disabled={Boolean(queryBlockedReason) || (ui.busy !== null && ui.busy !== "query")}
         blockedReason={queryBlockedReason}
         sourceName={sessionReference.sourceName}
-        completionFields={queryCompletionFields(session, formatCapabilities)}
+        completion={queryCompletion(session, formatCapabilities)}
         error={ui.error}
         errorCategory={ui.errorCategory}
         onSqlChange={actions.updateQueryDraft}
@@ -394,8 +395,14 @@ function FormatFunctionUnavailable({
 }
 
 
-/** The field names the SQL editor offers, from the producer's own Query defaults. */
-function queryCompletionFields(session: InspectionSessionBinding, capabilities: FormatCapabilities): string[] {
+/**
+ * What the SQL editor completes: `data`'s fields from the producer's own Query
+ * defaults, and the tables its Open stated beside `data`.
+ */
+function queryCompletion(session: InspectionSessionBinding, capabilities: FormatCapabilities): SqlCompletionSchema {
   const query = capabilities.frontendModule(session.tab.targetKind).query;
-  return query ? [...query.queryCompletionFields(session.document)] : [];
+  return {
+    fields: query ? [...query.queryCompletionFields(session.document)] : [],
+    tables: session.document.overview.queryTables ?? [],
+  };
 }

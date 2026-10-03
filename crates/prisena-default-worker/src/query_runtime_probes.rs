@@ -286,6 +286,7 @@ fn runtime_probe_query_executor() {
                 let output = runtime
                     .block_on(execute_query_async(
                         provider.clone(),
+                        &[],
                         sql,
                         "run-probe",
                         engine_settings(),
@@ -337,7 +338,7 @@ fn runtime_probe_query_executor() {
                 tokio::select! {
                     biased;
                     sent = receive => sent.unwrap(),
-                    outcome = execute_query_async(memory.clone(), "SELECT SUM(a.id * b.id) FROM data a CROSS JOIN data b", "run-cancel-probe",
+                    outcome = execute_query_async(memory.clone(), &[], "SELECT SUM(a.id * b.id) FROM data a CROSS JOIN data b", "run-cancel-probe",
                         engine_settings(), retention()) => panic!("cancellation workload finished before its signal: {}", outcome.is_ok()),
                 }
             });

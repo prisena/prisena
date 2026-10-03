@@ -12,6 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::DataTypeFamily;
+use crate::document::{MAX_QUERY_TABLES, QUERY_TABLE_NAME_PATTERN};
 use crate::wire::NON_EMPTY_PATTERN;
 
 /// `schemaVersion` of a Query Run frame header.
@@ -27,6 +28,8 @@ pub const MAX_RESULT_COLUMNS: usize = 4_096;
 pub const MAX_BATCH_SUMMARIES: usize = 4_096;
 /// Observed engine options one Query frame may carry.
 pub const MAX_OBSERVED_OPTIONS: usize = 1_024;
+/// Session tables one Query frame may name: `data` and the tables beside it.
+pub const MAX_RUN_TABLES: usize = 1 + MAX_QUERY_TABLES;
 /// Characters of a run, revision, batch or option identity.
 pub const MAX_IDENTITY_CHARS: usize = 256;
 /// Characters of a Query's SQL.
@@ -194,6 +197,15 @@ pub struct QueryRunResultHeaderV2<'a> {
     /// The Session's source Revision, restated.
     #[schemars(regex = "NON_EMPTY_PATTERN", length(max = "MAX_IDENTITY_CHARS"))]
     pub target_revision: &'a str,
+    /// The Session tables the statement's plan reads, subqueries included:
+    /// `data` first when it reads it, then the tables beside it in the order
+    /// the plugin registers them. Empty when it reads none, such as
+    /// `SELECT 1` or a read of `information_schema` alone.
+    #[schemars(
+        length(max = "MAX_RUN_TABLES"),
+        inner(regex = "QUERY_TABLE_NAME_PATTERN")
+    )]
+    pub tables: &'a [String],
     #[schemars(regex = "NON_EMPTY_PATTERN", length(max = "MAX_ENGINE_VERSION_CHARS"))]
     pub engine_version: &'static str,
     pub plan_evidence: &'a PlanEvidence,

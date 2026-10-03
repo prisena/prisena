@@ -48,8 +48,8 @@
 | 3 | Worker SDK 服务 | `SessionStore` 统一托管会话表、准入与 owner 释放，删除 `AdapterSet` 会话路由；S3 传输解绑为共享的 `remote` feature（CSV 仍不开放远程，产品范围不变）。本地源读取的统一接口移到第 8 阶段，见下文 | 已合入 [#567](https://github.com/prisena/prisena/pull/567)，`7c38c305` |
 | 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 4a 已合入 [#568](https://github.com/prisena/prisena/pull/568)，`0d259d38`；4b 已合入 [#569](https://github.com/prisena/prisena/pull/569)，`46d4ba29` |
 | 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c 已合入 [#572](https://github.com/prisena/prisena/pull/572)，`f2c48ee8`；5d 已合入 [#573](https://github.com/prisena/prisena/pull/573)，`d2ad9498` |
-| 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c（插件声明层级与色板槽位）本 PR |
-| 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 待开始 |
+| 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c 已合入 [#576](https://github.com/prisena/prisena/pull/576)，`7b6fa203` |
+| 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 本 PR |
 | 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 待开始 |
 | 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
 
@@ -179,6 +179,35 @@
     现在由 Parquet 的 page 层级声明这个图标。
   - 生成器保证跨插件时同一 id 或图标只占一个槽位，且不会是任何插件的 target 图标。
   - Browser Mock 录制已重新录制：25 个文件只有 `"tone"` 改为 `"level"`；两个 Query Run 录制只有计时差异，保留原文件。
+
+## 第 7 阶段：元数据即 SQL 表
+
+- SDK：`QueryTable` 新增 `metadata`，即注册在 `data` 旁边的表（`MetadataTable`：名字与 provider）。
+  `RetainedTable` 用 schema 和一个闭包构造，只在计划扫描该表时构建一次 batch，
+  并按 Query 的 batch size 切片读取。不读这张表的 Query 不付任何代价。
+- 执行器：按顺序注册 `data` 和元数据表。表名须是小写 SQL 标识符（`[a-z][a-z0-9_]*`，至多 64 字节），
+  不得为 `data`，不得重复，至多 16 张；否则在规划前以 `queryTableInvalid` 拒绝。
+  只读守卫不变：测试确认对元数据表的 INSERT、DELETE、DROP、CREATE VIEW 同样在规划阶段被拒，且被拒的语句不会构建表。
+- Parquet 注册 `row_groups`、`column_chunks`、`pages`（`prisena_parquet::metadata_tables`），
+  每行对应一个保留的 Row Group、Column Chunk 或 Page。列给出 Inspection 页面上的读数，
+  footer 或 Page 头未声明的读数为 `NULL`。
+- 零 I/O 的含义：这些表本身不读源文件。Query Job 的源绑定和执行后的修订号校验保持不变。
+  因此文件在 Open 之后变了，只查元数据表的语句也会照常报 `sourceChanged`。
+  改成跳过校验会改变守卫语义，本阶段不做。
+- Open 结果新增 `queryTables`（表名及列名）。插件用 `document_support::query_tables` 从注册时
+  使用的同一组表生成它，Open 声明的表与 Query 注册的表不会分叉。
+- 补全：CodeMirror 的 schema 包含所有表。未限定的列按草稿 `FROM`/`JOIN` 后唯一读到的 Session 表补全；
+  读多张或一张都没读时，回到 `data`。
+  Query 编辑器在 `data` 绑定下列出这些表。
+- Run 呈现：Run 头新增 `tables`，列出语句计划实际读取的 Session 表（含子查询），
+  顺序为先 `data`、再按注册顺序。只读 `information_schema` 时为空。
+  Run 的上下文栏显示“Tables read”。
+- 不新增 ADR：只读守卫、Revision 绑定与 Run 所有权都不变，多表是 Query 契约在同一安全边界内的扩展。
+- 验证：
+  - 端到端一致性测试经真实 adapter/runtime/Host 路径确认：Open 声明三张表，每张都可查询；
+    `SUM(num_rows)` 等于 `data` 的行数，`pages` 与 `column_chunks` 能 JOIN。
+  - 真实进程冒烟新增 `SELECT COUNT(*) FROM row_groups`（12 行，Run 头 `tables` 为 `["row_groups"]`）。
+  - Browser Mock 录制已重新录制：Parquet Open 只多了 `queryTables`，两个 Query Run 录制多了 `tables`。
 
 ## 不做的事
 

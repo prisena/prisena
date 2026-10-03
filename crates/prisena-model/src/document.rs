@@ -123,6 +123,9 @@ pub const MAX_ICON_NAME_BYTES: usize = 64;
 /// A structural level the producing plugin declares (`levels` in its
 /// `plugin.json`), such as `rowGroup` (see [`valid_level_id`]).
 pub const LEVEL_ID_PATTERN: &str = "^[a-z][A-Za-z0-9]{0,63}$";
+/// A table a Session's Query reads beside `data`: a lowercase SQL
+/// identifier, such as `row_groups` (see [`valid_query_table_name`]).
+pub const QUERY_TABLE_NAME_PATTERN: &str = "^[a-z][a-z0-9_]{0,63}$";
 /// A Semantic Mark ID: a lowercase namespace and one or more kebab-case
 /// segments, the id the registry derives from a mark's path, such as
 /// `storage.value-encoding.dictionary` (see [`valid_mark_id`]).
@@ -189,6 +192,8 @@ pub const MAX_WARNINGS: usize = 64;
 pub const MAX_BREADCRUMBS: usize = 8;
 /// Column hints of one `rows` block.
 pub const MAX_COLUMNS_HINT: usize = 4_096;
+/// Tables a Session's Query reads beside `data`.
+pub const MAX_QUERY_TABLES: usize = 16;
 /// Bytes of a page or outline identifier.
 pub const MAX_ID_BYTES: usize = 128;
 /// Bytes of a label, title, column name, link label or badge.
@@ -1777,6 +1782,28 @@ pub struct DocumentOverviewV1 {
         inner(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))
     )]
     pub query_columns: Vec<String>,
+    /// The tables a Session's Query reads beside `data`, such as the
+    /// structure the Open retained, each with its columns, in the order the
+    /// plugin registers them. SQL completion offers them; absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = "MAX_QUERY_TABLES"))]
+    pub query_tables: Vec<DocumentQueryTableV1>,
+}
+
+/// One table a Session's Query reads beside `data`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentQueryTableV1 {
+    /// A lowercase SQL identifier other than `data` ([`valid_query_table_name`]).
+    #[schemars(regex = "QUERY_TABLE_NAME_PATTERN")]
+    pub name: String,
+    /// Its column names in schema order, named as `query_columns` names
+    /// `data`'s.
+    #[schemars(
+        length(max = "MAX_COLUMNS_HINT"),
+        inner(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))
+    )]
+    pub columns: Vec<String>,
 }
 
 /// The Open result of a document plugin (`prisena-open-document-v1`).
@@ -2436,6 +2463,35 @@ fn table_columns(columns: &[TableColumn], maximum: usize, subject: &str) -> Chec
     Ok(())
 }
 
+/// Whether `name` may name a table a Session's Query reads beside `data`: a
+/// lowercase SQL identifier of at most 64 bytes ([`QUERY_TABLE_NAME_PATTERN`])
+/// other than `data` itself.
+pub fn valid_query_table_name(name: &str) -> bool {
+    let mut characters = name.chars();
+    name.len() <= 64
+        && name != "data"
+        && characters
+            .next()
+            .is_some_and(|first| first.is_ascii_lowercase())
+        && characters.all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_'
+        })
+}
+
+/// Column names as SQL reads them: labels, each listed once.
+fn query_column_names(names: &[String], subject: &str) -> Checked {
+    limit(names.len(), MAX_COLUMNS_HINT, subject)?;
+    let mut seen = BTreeSet::new();
+    names.iter().try_for_each(|name| {
+        label(name, subject)?;
+        if seen.insert(name.as_str()) {
+            Ok(())
+        } else {
+            Err(DocumentError::new("documentDuplicateColumn", subject))
+        }
+    })
+}
+
 /// Whether `level` is a level id as a `plugin.json` declares one: a
 /// lower-camel identifier of at most 64 bytes ([`LEVEL_ID_PATTERN`]).
 pub fn valid_level_id(level: &str) -> bool {
@@ -2945,18 +3001,14 @@ impl DocumentOverviewV1 {
         self.warnings
             .iter()
             .try_for_each(|warning| text(warning, MAX_TEXT_BYTES, "overview warning"))?;
-        limit(self.query_columns.len(), MAX_COLUMNS_HINT, "query columns")?;
-        let mut names = BTreeSet::new();
-        self.query_columns.iter().try_for_each(|name| {
-            label(name, "query column")?;
-            if names.insert(name.as_str()) {
-                Ok(())
-            } else {
-                Err(DocumentError::new(
-                    "documentDuplicateColumn",
-                    "query column",
-                ))
+        query_column_names(&self.query_columns, "query column")?;
+        limit(self.query_tables.len(), MAX_QUERY_TABLES, "query tables")?;
+        let mut tables = BTreeSet::new();
+        self.query_tables.iter().try_for_each(|table| {
+            if !valid_query_table_name(&table.name) || !tables.insert(table.name.as_str()) {
+                return Err(DocumentError::new("documentInvalidValue", "query table"));
             }
+            query_column_names(&table.columns, "query table column")
         })
     }
 }
@@ -3952,6 +4004,10 @@ mod tests {
             modified_at: "2026-09-27T00:00:00.000Z".into(),
             warnings: Vec::new(),
             query_columns: vec!["id".into(), "address".into(), "address.city".into()],
+            query_tables: vec![DocumentQueryTableV1 {
+                name: "row_groups".into(),
+                columns: vec!["row_group".into(), "num_rows".into()],
+            }],
         };
         let open = OpenDocumentResultV1::new(overview.clone(), document());
         open.validate().unwrap();
@@ -3959,6 +4015,34 @@ mod tests {
         assert_eq!(wire["schemaVersion"], OPEN_DOCUMENT_SCHEMA_V1);
         assert_eq!(wire["overview"]["sourceRevision"], "rev·1");
         assert_eq!(wire["overview"]["queryColumns"][2], "address.city");
+        assert_eq!(wire["overview"]["queryTables"][0]["name"], "row_groups");
+        assert_eq!(wire["overview"]["queryTables"][0]["columns"][1], "num_rows");
+
+        // A table beside `data` has a lowercase SQL name of its own, listed
+        // once, and its columns are named as `data`'s are.
+        for (name, columns, code) in [
+            ("data", vec!["id"], "documentInvalidValue"),
+            ("Row_Groups", vec!["id"], "documentInvalidValue"),
+            ("row groups", vec!["id"], "documentInvalidValue"),
+            ("_hidden", vec!["id"], "documentInvalidValue"),
+            ("pages", vec!["page", "page"], "documentDuplicateColumn"),
+            ("pages", vec![""], "documentInvalidText"),
+        ] {
+            let mut invalid = overview.clone();
+            invalid.query_tables = vec![DocumentQueryTableV1 {
+                name: name.into(),
+                columns: columns.into_iter().map(String::from).collect(),
+            }];
+            assert_eq!(invalid.validate().unwrap_err().code, code, "{name}");
+        }
+        let mut repeated = overview.clone();
+        repeated.query_tables.push(repeated.query_tables[0].clone());
+        assert_eq!(
+            repeated.validate().unwrap_err().code,
+            "documentInvalidValue"
+        );
+        assert!(valid_query_table_name("column_chunks2"));
+        assert!(!valid_query_table_name(&"t".repeat(65)));
 
         // Query column names are labels, listed once, and omitted when none.
         for (columns, code) in [
@@ -3975,12 +4059,10 @@ mod tests {
         }
         let mut none = overview.clone();
         none.query_columns.clear();
-        assert!(
-            serde_json::to_value(&none)
-                .unwrap()
-                .get("queryColumns")
-                .is_none()
-        );
+        none.query_tables.clear();
+        let wire = serde_json::to_value(&none).unwrap();
+        assert!(wire.get("queryColumns").is_none());
+        assert!(wire.get("queryTables").is_none());
 
         let mut empty = overview;
         empty.source_path.clear();
