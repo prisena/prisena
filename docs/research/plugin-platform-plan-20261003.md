@@ -44,7 +44,7 @@
 | 阶段 | 范围 | 完成条件 | 状态 |
 | --- | --- | --- | --- |
 | 1 | 真实 Worker 进程本地冒烟 | 默认 ignore 的测试经真实 supervision 启动构建出的 `prisena-default-worker`：describe、Hello、Open demo Parquet、投影、Preview、Query、领取、关闭并回收进程组；进程被杀后 epoch 失效、Session 标记丢失。命令写入 PLUGINS.md | 已合入 [#563](https://github.com/prisena/prisena/pull/563)，`cc1e0e76` |
-| 2 | 识别与文档小修 | `plugin.json` 可选声明“无扩展名文件按魔数识别”（Parquet 开启；远程 listing 不变）；custom block 可带 `fallback` 普通 blocks；Open 结果携带 `data` 表的列（含嵌套路径），通用补全与默认 SQL 使用它，删除 `schemaLeafPaths`；删除无调用方代码 | 2a（魔数识别、删除无调用方代码）已实现，本 PR；2b 待开始 |
+| 2 | 识别与文档小修 | `plugin.json` 可选声明“无扩展名文件按魔数识别”（Parquet 开启；远程 listing 不变）；custom block 可带 `fallback` 普通 blocks；Open 结果携带 `data` 表的列（含嵌套路径），通用补全与默认 SQL 使用它，删除 `schemaLeafPaths`；删除无调用方代码 | 2a 已合入 [#564](https://github.com/prisena/prisena/pull/564)，`10318de1`；2b（fallback、`queryColumns`、custom 渲染器错误边界）已实现，本 PR |
 | 3 | Worker SDK 服务 | `SessionStore` 统一托管会话表、准入与 owner 释放，删除 `AdapterSet` 会话路由；本地源服务统一修订号、受检读取、分块读取的取消与截止；S3 传输解绑为共享模块（CSV 仍不开放远程，产品范围不变） | 待开始 |
 | 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 待开始 |
 | 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 待开始 |

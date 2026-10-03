@@ -11,7 +11,9 @@
 //! window request, and trim a `rows` window to its Job's result allowance the
 //! way the Query executor trims a Run. Nothing here names a format.
 
-use datafusion::arrow::datatypes::SchemaRef;
+use std::collections::BTreeSet;
+
+use datafusion::arrow::datatypes::{DataType, Fields, Schema, SchemaRef};
 use datafusion::arrow::record_batch::RecordBatch;
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::DataTypeFamily;
@@ -19,8 +21,8 @@ use prisena_model::document::{
     Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1, DocumentError, DocumentOutlineResultV1,
     DocumentOverviewV1, DocumentPageResultV1, DocumentRowsAnnotation, DocumentRowsColumn,
     DocumentRowsHeaderV1, DocumentRowsRequestV1, DocumentRowsUnavailable, InspectionDocumentV1,
-    MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1,
-    OperationRef, OutlineNode, Page,
+    MAX_COLUMNS_HINT, MAX_LABEL_BYTES, MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES,
+    MAX_WARNINGS, OpenDocumentResultV1, OperationRef, OutlineNode, Page,
 };
 use prisena_query::{RowRetainer, TabularRetention};
 
@@ -31,6 +33,44 @@ use crate::tabular_frame::{body_allowance, encode_frame, encode_header};
 pub(crate) const MAX_ROWS_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
 /// Top-level string and binary cells of a `rows` window are cut to this.
 pub(crate) const ROWS_CELL_CHARACTERS: usize = 4_096;
+
+/// The Query table's column names as SQL reads them, for
+/// [`DocumentOverviewV1::query_columns`]: each field in schema order, and a
+/// struct's members as `parent.member` right after it. A name the Document
+/// cannot state (empty, a control character, longer than a label) is left
+/// out with its members, a repeated name is listed once, and the list stops
+/// at [`MAX_COLUMNS_HINT`].
+pub(crate) fn query_columns(schema: &Schema) -> Vec<String> {
+    fn walk(
+        prefix: Option<&str>,
+        fields: &Fields,
+        names: &mut Vec<String>,
+        seen: &mut BTreeSet<String>,
+    ) {
+        for field in fields {
+            if names.len() == MAX_COLUMNS_HINT {
+                return;
+            }
+            let name = match prefix {
+                Some(parent) => format!("{parent}.{}", field.name()),
+                None => field.name().clone(),
+            };
+            if name.is_empty() || name.len() > MAX_LABEL_BYTES || name.chars().any(char::is_control)
+            {
+                continue;
+            }
+            if seen.insert(name.clone()) {
+                names.push(name.clone());
+            }
+            if let DataType::Struct(members) = field.data_type() {
+                walk(Some(&name), members, names, seen);
+            }
+        }
+    }
+    let mut names = Vec::new();
+    walk(None, schema.fields(), &mut names, &mut BTreeSet::new());
+    names
+}
 
 /// Truncate source text at a UTF-8 boundary, marking a cut with an ellipsis.
 /// Cleaning control characters or supplying an empty label belongs to the
@@ -440,6 +480,49 @@ mod tests {
     use crate::tabular_frame::decode_frame;
 
     #[test]
+    fn query_columns_name_fields_and_struct_members_as_sql_reads_them() {
+        let address = DataType::Struct(Fields::from(vec![
+            Field::new("city", DataType::Utf8, true),
+            Field::new(
+                "geo",
+                DataType::Struct(Fields::from(vec![Field::new(
+                    "lat",
+                    DataType::Float64,
+                    true,
+                )])),
+                true,
+            ),
+        ]));
+        let tags = DataType::List(Arc::new(Field::new("element", DataType::Utf8, true)));
+        let schema = Schema::new(vec![
+            Field::new("id", DataType::Int64, false),
+            Field::new("address", address, true),
+            Field::new("tags", tags, true),
+            // Unstatable names are left out; a dotted top-level name that
+            // repeats a member path is listed once.
+            Field::new("line\nbreak", DataType::Utf8, true),
+            Field::new("address.city", DataType::Utf8, true),
+        ]);
+        assert_eq!(
+            query_columns(&schema),
+            [
+                "id",
+                "address",
+                "address.city",
+                "address.geo",
+                "address.geo.lat",
+                "tags"
+            ]
+        );
+        let wide = Schema::new(
+            (0..MAX_COLUMNS_HINT + 3)
+                .map(|index| Field::new(format!("c{index}"), DataType::Int64, true))
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(query_columns(&wide).len(), MAX_COLUMNS_HINT);
+    }
+
+    #[test]
     fn text_limits_preserve_utf8_evidence_and_fit_even_below_an_ellipsis() {
         assert_eq!(bounded_utf8("a\n\té", 5), "a\n\té");
         assert_eq!(bounded_utf8("abcdef", 5), "ab…");
@@ -533,6 +616,7 @@ mod tests {
             file_size: 3,
             modified_at: "2026-09-27T00:00:00.000Z".into(),
             warnings: Vec::new(),
+            query_columns: Vec::new(),
         }
     }
 

@@ -62,7 +62,7 @@ use crate::adapter::{
 use crate::catalog::{AdapterContribution, PrivateProfileKind};
 use crate::document_support::{
     BoundedJsonRows, RowsWindow, bounded_utf8, decode_rows_request, encode_document_page,
-    encode_open_document, encode_rows_frame, operation_of,
+    encode_open_document, encode_rows_frame, operation_of, query_columns,
 };
 use crate::plugin_support::{
     OperationScope, decode, function, production_operation, profile, query_revision,
@@ -761,6 +761,7 @@ impl CsvAdapter {
                 columns.len()
             ));
         }
+        let schema = inferred_schema(&columns);
         let document_overview = DocumentOverviewV1 {
             session_id: session_id.clone(),
             source_name,
@@ -769,11 +770,12 @@ impl CsvAdapter {
             file_size: stamp.bytes,
             modified_at: modified_at(&path)?,
             warnings: warnings.clone(),
+            query_columns: query_columns(&schema),
         };
         let session = CsvSession {
             window_id,
             source_reference: source.source_reference().to_owned(),
-            schema: inferred_schema(&columns),
+            schema,
             query_revision: query_revision(&revision),
             source_revision: revision,
             path,
@@ -1208,6 +1210,7 @@ mod tests {
             file_size: 47,
             modified_at: "2026-09-27T00:00:00.000Z".into(),
             warnings: Vec::new(),
+            query_columns: Vec::new(),
         }
     }
 

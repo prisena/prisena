@@ -449,6 +449,12 @@ export type DocumentBlock = ({
     readonly type: "bytes";
 } | {
     /**
+     * At most [`MAX_CUSTOM_FALLBACK_BLOCKS`] static blocks drawn in the custom block's place when its picture is not: `keyValues`, `table`, `tree`, `code`, `bytes`, `badges` or `warnings`, each naming no Tool of its own.
+     *
+     * @maxItems 8
+     */
+    readonly fallback?: readonly DocumentBlock[];
+    /**
      * The card's Workbench icon; absent draws the block kind's default.
      */
     readonly icon?: string;
@@ -1724,6 +1730,12 @@ export interface DocumentOutlineResultV1 {
 export interface DocumentOverviewV1 {
     readonly fileSize: number;
     readonly modifiedAt: string;
+    /**
+     * The Query table `data`'s column names as SQL reads them, in schema order: each top-level field, and a struct's members as `parent.member`. List and map members have no such name and are not listed. SQL completion offers them; absent when the plugin states none.
+     *
+     * @maxItems 4096
+     */
+    readonly queryColumns?: readonly string[];
     readonly sessionId: string;
     readonly sourceName: string;
     readonly sourcePath: string;

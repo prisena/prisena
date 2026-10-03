@@ -35,12 +35,14 @@ export interface DocumentPluginFrontend {
 export const DOCUMENT_DEFAULT_QUERY = "SELECT * FROM data LIMIT 100";
 
 /**
- * Field names a Session's document has stated so far: its `rows` blocks'
- * column hints, those of the pages it projected, and the columns of the
- * windows this Tab read.
+ * Field names a Session has stated so far: the Query table's columns its Open
+ * published (struct members as `parent.member`), its `rows` blocks' column
+ * hints, those of the pages it projected, and the columns of the windows this
+ * Tab read.
  */
 export function documentCompletionFields(view: DocumentSessionView): readonly string[] {
-  const names = new Set(documentColumnHints(view.overview.document).map((column) => column.id));
+  const names = new Set(view.overview.queryColumns ?? []);
+  for (const column of documentColumnHints(view.overview.document)) names.add(column.id);
   for (const pageId of Object.keys(view.pages)) {
     const page = resolveDocumentPage(view, pageId)?.page;
     for (const block of page?.blocks ?? []) {

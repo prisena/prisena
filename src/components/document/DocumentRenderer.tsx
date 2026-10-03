@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { Component, useMemo, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { documentBlockTool, type ResolvedDocumentPage } from "../../formats/frontend/documentModel";
 import type { DocumentOperationClass } from "../../formats/frontend/types";
@@ -34,7 +34,7 @@ import { targetKindIcon } from "../primitives/targetKindIcon";
 import { AccountCollection } from "../table/AccountCollection";
 import { Pager } from "../table/Pager";
 import type { VirtualColumn } from "../table/VirtualTable";
-import type { DocumentBlockRenderer } from "./documentBlockRenderer";
+import type { DocumentBlockRenderInput, DocumentBlockRenderer } from "./documentBlockRenderer";
 import { documentColumnTone, documentColumnWidth, documentCompoundWidth } from "./documentColumns";
 import { DocumentBytes, DocumentFlow } from "./DocumentBytes";
 import { DocumentRowsGrid, DocumentRowsNotes } from "./DocumentRowsGrid";
@@ -856,25 +856,33 @@ function DocumentBlockContents({
         actions={actions} visual={{ icon, tone }} />;
     case "custom": {
       const render = renderers[block.kind];
-      if (!render) {
-        return (
-          <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="none"
-            coverage={{ kind: "notImplemented", reason: t("document.customUnknown", { kind: block.kind }) }} />
-        );
-      }
+      // Where the picture is not drawn, the block's own fallback stands in,
+      // else an explained placeholder.
+      const standIn = (reason: string) => (block.fallback?.length
+        ? block.fallback.map((fallback, place) => (
+          <DocumentBlockBody key={place} id={`${id}-fallback-${place}`} title={documentBlockTitle(fallback, t)}
+            pageId={pageId} index={place} block={fallback} rows={null} busy={busy} actions={actions}
+            renderers={renderers} blockKey={`${blockKey}/fallback/${place}`} targetIcon={targetIcon} />
+        ))
+        : <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="none"
+          coverage={{ kind: "notImplemented", reason }} />);
+      if (!render) return standIn(t("document.customUnknown", { kind: block.kind }));
       // The renderer draws its own account; the page only hands it its I/O.
+      // It runs inside its own child, so a failure replaces this block only.
       return (
-        <div className="document-custom" data-custom-kind={block.kind} data-page-id={pageId}>
-          {render({
-            payload: block.payload,
-            blockKey,
-            live: actions.project !== undefined,
-            project: actions.project ?? NO_PROJECTION,
-            rows: actions.rows ?? NO_ROWS,
-            openLink: actions.openLink ?? NO_LINK,
-            pointer: actions.pointer ?? DETACHED_PAGE_POINTER,
-          })}
-        </div>
+        <CustomBlockBoundary standIn={standIn(t("document.customFailed", { kind: block.kind }))}>
+          <div className="document-custom" data-custom-kind={block.kind} data-page-id={pageId}>
+            <CustomBlockPicture render={render} input={{
+              payload: block.payload,
+              blockKey,
+              live: actions.project !== undefined,
+              project: actions.project ?? NO_PROJECTION,
+              rows: actions.rows ?? NO_ROWS,
+              openLink: actions.openLink ?? NO_LINK,
+              pointer: actions.pointer ?? DETACHED_PAGE_POINTER,
+            }} />
+          </div>
+        </CustomBlockBoundary>
       );
     }
   }
@@ -891,6 +899,29 @@ DocumentBlockBody.accountBody = (props: unknown): AccountBodyKind => {
  * description, and its rank: the fact a reader reaches for first, or only
  * when something looks wrong.
  */
+/** The producer's renderer, called during this child's own render. */
+function CustomBlockPicture({ render, input }: { render: DocumentBlockRenderer; input: DocumentBlockRenderInput }) {
+  return <>{render(input)}</>;
+}
+
+/**
+ * A custom renderer that throws while drawing replaces only its own block,
+ * with the block's fallback or an explained placeholder; the page's other
+ * accounts stay. A replacement block mounts a fresh boundary. Exported for
+ * tests, which render without a DOM.
+ */
+export class CustomBlockBoundary extends Component<{ standIn: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  render(): ReactNode {
+    return this.state.failed ? this.props.standIn : this.props.children;
+  }
+}
+
 function documentRowGlyph(
   row: KeyValuesBlock["rows"][number],
   formats: Formatters,

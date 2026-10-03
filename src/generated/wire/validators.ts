@@ -9805,7 +9805,7 @@ validate188.errors = vErrors;
 return errors === 0;
 }
 
-const schema90 = {"oneOf":[{"additionalProperties":false,"properties":{"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"layout":{"allOf":[{"$ref":"#/definitions/DocumentKeyValuesLayout"}]},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"rows":{"items":{"$ref":"#/definitions/DocumentKeyValueRow"},"maxItems":256,"type":"array"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["keyValues"],"type":"string"}},"required":["rows","type"],"type":"object"},{"additionalProperties":false,"properties":{"columns":{"items":{"$ref":"#/definitions/DocumentTableColumn"},"maxItems":64,"minItems":1,"type":"array"},"groups":{"items":{"$ref":"#/definitions/DocumentTableColumnGroup"},"maxItems":64,"minItems":1,"type":"array"},"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"more":{"$ref":"#/definitions/DocumentOperationRef"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"previous":{"$ref":"#/definitions/DocumentOperationRef"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"rows":{"items":{"items":{"$ref":"#/definitions/DocumentValue"},"maxItems":64,"type":"array"},"maxItems":4096,"type":"array"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"type":{"enum":["table"],"type":"string"}},"required":["columns","rows","type"],"type":"object"},{"additionalProperties":false,"properties":{"columns":{"items":{"$ref":"#/definitions/DocumentTableColumn"},"maxItems":64,"minItems":1,"type":"array"},"expanded":{"$ref":"#/definitions/DocumentTreeTableExpansion"},"filterable":{"type":"boolean"},"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"more":{"$ref":"#/definitions/DocumentOperationRef"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"rows":{"items":{"$ref":"#/definitions/DocumentTreeTableRow"},"maxItems":4096,"type":"array"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"type":{"enum":["treeTable"],"type":"string"}},"required":["columns","expanded","filterable","rows","type"],"type":"object"},{"additionalProperties":false,"properties":{"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"root":{"$ref":"#/definitions/DocumentTreeNode"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["tree"],"type":"string"}},"required":["root","type"],"type":"object"},{"additionalProperties":false,"properties":{"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"language":{"pattern":"^[a-z][a-z0-9+-]{0,31}$","type":"string"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"text":{"maxLength":16384,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$","type":"string"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["code"],"type":"string"}},"required":["language","text","type"],"type":"object"},{"additionalProperties":false,"properties":{"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"items":{"items":{"$ref":"#/definitions/DocumentBadge"},"maxItems":32,"type":"array"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["badges"],"type":"string"}},"required":["items","type"],"type":"object"},{"additionalProperties":false,"properties":{"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"items":{"items":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"maxItems":64,"type":"array"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"scope":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["warnings"],"type":"string"}},"required":["items","type"],"type":"object"},{"additionalProperties":false,"properties":{"columnsHint":{"items":{"$ref":"#/definitions/DocumentTableColumn"},"maxItems":4096,"type":"array"},"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"operation":{"$ref":"#/definitions/DocumentOperationRef"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["rows"],"type":"string"}},"required":["operation","type"],"type":"object"},{"additionalProperties":false,"properties":{"hex":{"maxLength":2048,"pattern":"^([0-9a-f]{2})*$","type":"string"},"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"note":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"segments":{"items":{"$ref":"#/definitions/DocumentByteSegment"},"maxItems":16,"type":"array"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"type":{"enum":["bytes"],"type":"string"}},"required":["hex","type"],"type":"object"},{"additionalProperties":false,"properties":{"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"kind":{"pattern":"^[a-z][A-Za-z0-9.-]{0,63}$","type":"string"},"payload":{},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["custom"],"type":"string"}},"required":["kind","payload","type"],"type":"object"}],"type":"object","required":["type"],"properties":{"type":{"type":"string"}},"discriminator":{"propertyName":"type"}};
+const schema90 = {"oneOf":[{"additionalProperties":false,"properties":{"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"layout":{"allOf":[{"$ref":"#/definitions/DocumentKeyValuesLayout"}]},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"rows":{"items":{"$ref":"#/definitions/DocumentKeyValueRow"},"maxItems":256,"type":"array"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["keyValues"],"type":"string"}},"required":["rows","type"],"type":"object"},{"additionalProperties":false,"properties":{"columns":{"items":{"$ref":"#/definitions/DocumentTableColumn"},"maxItems":64,"minItems":1,"type":"array"},"groups":{"items":{"$ref":"#/definitions/DocumentTableColumnGroup"},"maxItems":64,"minItems":1,"type":"array"},"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"more":{"$ref":"#/definitions/DocumentOperationRef"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"previous":{"$ref":"#/definitions/DocumentOperationRef"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"rows":{"items":{"items":{"$ref":"#/definitions/DocumentValue"},"maxItems":64,"type":"array"},"maxItems":4096,"type":"array"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"type":{"enum":["table"],"type":"string"}},"required":["columns","rows","type"],"type":"object"},{"additionalProperties":false,"properties":{"columns":{"items":{"$ref":"#/definitions/DocumentTableColumn"},"maxItems":64,"minItems":1,"type":"array"},"expanded":{"$ref":"#/definitions/DocumentTreeTableExpansion"},"filterable":{"type":"boolean"},"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"more":{"$ref":"#/definitions/DocumentOperationRef"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"rows":{"items":{"$ref":"#/definitions/DocumentTreeTableRow"},"maxItems":4096,"type":"array"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"type":{"enum":["treeTable"],"type":"string"}},"required":["columns","expanded","filterable","rows","type"],"type":"object"},{"additionalProperties":false,"properties":{"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"root":{"$ref":"#/definitions/DocumentTreeNode"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["tree"],"type":"string"}},"required":["root","type"],"type":"object"},{"additionalProperties":false,"properties":{"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"language":{"pattern":"^[a-z][a-z0-9+-]{0,31}$","type":"string"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"text":{"maxLength":16384,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$","type":"string"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["code"],"type":"string"}},"required":["language","text","type"],"type":"object"},{"additionalProperties":false,"properties":{"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"items":{"items":{"$ref":"#/definitions/DocumentBadge"},"maxItems":32,"type":"array"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["badges"],"type":"string"}},"required":["items","type"],"type":"object"},{"additionalProperties":false,"properties":{"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"items":{"items":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"maxItems":64,"type":"array"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"scope":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["warnings"],"type":"string"}},"required":["items","type"],"type":"object"},{"additionalProperties":false,"properties":{"columnsHint":{"items":{"$ref":"#/definitions/DocumentTableColumn"},"maxItems":4096,"type":"array"},"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"operation":{"$ref":"#/definitions/DocumentOperationRef"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["rows"],"type":"string"}},"required":["operation","type"],"type":"object"},{"additionalProperties":false,"properties":{"hex":{"maxLength":2048,"pattern":"^([0-9a-f]{2})*$","type":"string"},"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"note":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"segments":{"items":{"$ref":"#/definitions/DocumentByteSegment"},"maxItems":16,"type":"array"},"title":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"type":{"enum":["bytes"],"type":"string"}},"required":["hex","type"],"type":"object"},{"additionalProperties":false,"properties":{"fallback":{"items":{"$ref":"#/definitions/DocumentBlock"},"maxItems":8,"type":"array"},"icon":{"maxLength":64,"pattern":"^[a-z][A-Za-z0-9]*$","type":"string"},"kind":{"pattern":"^[a-z][A-Za-z0-9.-]{0,63}$","type":"string"},"payload":{},"provenance":{"allOf":[{"$ref":"#/definitions/DocumentBlockProvenance"}]},"tone":{"allOf":[{"$ref":"#/definitions/DocumentBlockTone"}]},"tool":{"$ref":"#/definitions/DocumentBlockTool"},"type":{"enum":["custom"],"type":"string"}},"required":["kind","payload","type"],"type":"object"}],"type":"object","required":["type"],"properties":{"type":{"type":"string"}},"discriminator":{"propertyName":"type"}};
 const pattern86 = new RegExp("^[a-z][a-z0-9+-]{0,31}$", "u");
 const pattern92 = new RegExp("^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$", "u");
 const pattern102 = new RegExp("^[a-z][A-Za-z0-9.-]{0,63}$", "u");
@@ -11570,6 +11570,7 @@ validate278.errors = vErrors;
 return errors === 0;
 }
 
+const wrapper3 = {validate: validate210};
 
 function validate210(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -13580,24 +13581,60 @@ return false;
 else {
 const _errs189 = errors;
 for(const key9 in data){
-if(!(((((((key9 === "icon") || (key9 === "kind")) || (key9 === "payload")) || (key9 === "provenance")) || (key9 === "tone")) || (key9 === "tool")) || (key9 === "type"))){
+if(!((((((((key9 === "fallback") || (key9 === "icon")) || (key9 === "kind")) || (key9 === "payload")) || (key9 === "provenance")) || (key9 === "tone")) || (key9 === "tool")) || (key9 === "type"))){
 validate210.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key9})];
 return false;
 break;
 }
 }
 if(_errs189 === errors){
-if(data.icon !== undefined){
-let data91 = data.icon;
+if(data.fallback !== undefined){
+let data91 = data.fallback;
 const _errs190 = errors;
 if(errors === _errs190){
-if(typeof data91 === "string"){
-if(data91.length > 64){
+if(Array.isArray(data91)){
+if(data91.length > 8){
+validate210.errors = [wireIssue(instancePath+"/fallback","maxItems",{limit: 8})];
+return false;
+}
+else {
+var valid52 = true;
+const len11 = data91.length;
+for(let i11=0; i11<len11; i11++){
+const _errs192 = errors;
+if(!(wrapper3.validate(data91[i11], {instancePath:instancePath+"/fallback/" + i11,parentData:data91,parentDataProperty:i11,rootData}))){
+vErrors = vErrors === null ? wrapper3.validate.errors : vErrors.concat(wrapper3.validate.errors);
+errors = vErrors.length;
+}
+var valid52 = _errs192 === errors;
+if(!valid52){
+break;
+}
+}
+}
+}
+else {
+validate210.errors = [wireIssue(instancePath+"/fallback","type",{type: "array"})];
+return false;
+}
+}
+var valid51 = _errs190 === errors;
+}
+else {
+var valid51 = true;
+}
+if(valid51){
+if(data.icon !== undefined){
+let data93 = data.icon;
+const _errs193 = errors;
+if(errors === _errs193){
+if(typeof data93 === "string"){
+if(data93.length > 64){
 validate210.errors = [wireIssue(instancePath+"/icon","maxLength",{limit: 64})];
 return false;
 }
 else {
-if(!pattern36.test(data91)){
+if(!pattern36.test(data93)){
 validate210.errors = [wireIssue(instancePath+"/icon","pattern",{pattern: "^[a-z][A-Za-z0-9]*$"})];
 return false;
 }
@@ -13608,18 +13645,18 @@ validate210.errors = [wireIssue(instancePath+"/icon","type",{type: "string"})];
 return false;
 }
 }
-var valid51 = _errs190 === errors;
+var valid51 = _errs193 === errors;
 }
 else {
 var valid51 = true;
 }
 if(valid51){
 if(data.kind !== undefined){
-let data92 = data.kind;
-const _errs192 = errors;
-if(errors === _errs192){
-if(typeof data92 === "string"){
-if(!pattern102.test(data92)){
+let data94 = data.kind;
+const _errs195 = errors;
+if(errors === _errs195){
+if(typeof data94 === "string"){
+if(!pattern102.test(data94)){
 validate210.errors = [wireIssue(instancePath+"/kind","pattern",{pattern: "^[a-z][A-Za-z0-9.-]{0,63}$"})];
 return false;
 }
@@ -13629,63 +13666,64 @@ validate210.errors = [wireIssue(instancePath+"/kind","type",{type: "string"})];
 return false;
 }
 }
-var valid51 = _errs192 === errors;
+var valid51 = _errs195 === errors;
 }
 else {
 var valid51 = true;
 }
 if(valid51){
 if(data.provenance !== undefined){
-const _errs194 = errors;
+const _errs197 = errors;
 if(!(validate213(data.provenance, {instancePath:instancePath+"/provenance",parentData:data,parentDataProperty:"provenance",rootData}))){
 vErrors = vErrors === null ? validate213.errors : vErrors.concat(validate213.errors);
 errors = vErrors.length;
 }
-var valid51 = _errs194 === errors;
+var valid51 = _errs197 === errors;
 }
 else {
 var valid51 = true;
 }
 if(valid51){
 if(data.tone !== undefined){
-const _errs196 = errors;
+const _errs199 = errors;
 if(!(validate222(data.tone, {instancePath:instancePath+"/tone",parentData:data,parentDataProperty:"tone",rootData}))){
 vErrors = vErrors === null ? validate222.errors : vErrors.concat(validate222.errors);
 errors = vErrors.length;
 }
-var valid51 = _errs196 === errors;
+var valid51 = _errs199 === errors;
 }
 else {
 var valid51 = true;
 }
 if(valid51){
 if(data.tool !== undefined){
-const _errs198 = errors;
+const _errs201 = errors;
 if(!(validate224(data.tool, {instancePath:instancePath+"/tool",parentData:data,parentDataProperty:"tool",rootData}))){
 vErrors = vErrors === null ? validate224.errors : vErrors.concat(validate224.errors);
 errors = vErrors.length;
 }
-var valid51 = _errs198 === errors;
+var valid51 = _errs201 === errors;
 }
 else {
 var valid51 = true;
 }
 if(valid51){
 if(data.type !== undefined){
-let data96 = data.type;
-const _errs199 = errors;
-if(typeof data96 !== "string"){
+let data98 = data.type;
+const _errs202 = errors;
+if(typeof data98 !== "string"){
 validate210.errors = [wireIssue(instancePath+"/type","type",{type: "string"})];
 return false;
 }
-if(!(data96 === "custom")){
+if(!(data98 === "custom")){
 validate210.errors = [wireIssue(instancePath+"/type","enum",{allowedValues: schema90.oneOf[9].properties.type.enum})];
 return false;
 }
-var valid51 = _errs199 === errors;
+var valid51 = _errs202 === errors;
 }
 else {
 var valid51 = true;
+}
 }
 }
 }
@@ -21640,7 +21678,7 @@ validate408.errors = vErrors;
 return errors === 0;
 }
 
-const schema170 = {"additionalProperties":false,"properties":{"fileSize":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"modifiedAt":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"sessionId":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"sourceName":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"sourcePath":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"sourceRevision":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"warnings":{"items":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$","type":"string"},"maxItems":64,"type":"array"}},"required":["fileSize","modifiedAt","sessionId","sourceName","sourcePath","sourceRevision","warnings"],"type":"object"};
+const schema170 = {"additionalProperties":false,"properties":{"fileSize":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"modifiedAt":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"queryColumns":{"items":{"maxLength":256,"pattern":"^[^\\u0000-\\u001F\\u007F-\\u009F]+$","type":"string"},"maxItems":4096,"type":"array"},"sessionId":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"sourceName":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"sourcePath":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"sourceRevision":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$","type":"string"},"warnings":{"items":{"maxLength":4096,"pattern":"^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$","type":"string"},"maxItems":64,"type":"array"}},"required":["fileSize","modifiedAt","sessionId","sourceName","sourcePath","sourceRevision","warnings"],"type":"object"};
 
 function validate412(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -21655,7 +21693,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((((key0 === "fileSize") || (key0 === "modifiedAt")) || (key0 === "sessionId")) || (key0 === "sourceName")) || (key0 === "sourcePath")) || (key0 === "sourceRevision")) || (key0 === "warnings"))){
+if(!((((((((key0 === "fileSize") || (key0 === "modifiedAt")) || (key0 === "queryColumns")) || (key0 === "sessionId")) || (key0 === "sourceName")) || (key0 === "sourcePath")) || (key0 === "sourceRevision")) || (key0 === "warnings"))){
 validate412.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -21716,17 +21754,68 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.sessionId !== undefined){
-let data2 = data.sessionId;
+if(data.queryColumns !== undefined){
+let data2 = data.queryColumns;
 const _errs6 = errors;
 if(errors === _errs6){
-if(typeof data2 === "string"){
+if(Array.isArray(data2)){
 if(data2.length > 4096){
+validate412.errors = [wireIssue(instancePath+"/queryColumns","maxItems",{limit: 4096})];
+return false;
+}
+else {
+var valid1 = true;
+const len0 = data2.length;
+for(let i0=0; i0<len0; i0++){
+let data3 = data2[i0];
+const _errs8 = errors;
+if(errors === _errs8){
+if(typeof data3 === "string"){
+if(data3.length > 256){
+validate412.errors = [wireIssue(instancePath+"/queryColumns/" + i0,"maxLength",{limit: 256})];
+return false;
+}
+else {
+if(!pattern37.test(data3)){
+validate412.errors = [wireIssue(instancePath+"/queryColumns/" + i0,"pattern",{pattern: "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"})];
+return false;
+}
+}
+}
+else {
+validate412.errors = [wireIssue(instancePath+"/queryColumns/" + i0,"type",{type: "string"})];
+return false;
+}
+}
+var valid1 = _errs8 === errors;
+if(!valid1){
+break;
+}
+}
+}
+}
+else {
+validate412.errors = [wireIssue(instancePath+"/queryColumns","type",{type: "array"})];
+return false;
+}
+}
+var valid0 = _errs6 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.sessionId !== undefined){
+let data4 = data.sessionId;
+const _errs10 = errors;
+if(errors === _errs10){
+if(typeof data4 === "string"){
+if(data4.length > 4096){
 validate412.errors = [wireIssue(instancePath+"/sessionId","maxLength",{limit: 4096})];
 return false;
 }
 else {
-if(!pattern92.test(data2)){
+if(!pattern92.test(data4)){
 validate412.errors = [wireIssue(instancePath+"/sessionId","pattern",{pattern: "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$"})];
 return false;
 }
@@ -21737,23 +21826,23 @@ validate412.errors = [wireIssue(instancePath+"/sessionId","type",{type: "string"
 return false;
 }
 }
-var valid0 = _errs6 === errors;
+var valid0 = _errs10 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.sourceName !== undefined){
-let data3 = data.sourceName;
-const _errs8 = errors;
-if(errors === _errs8){
-if(typeof data3 === "string"){
-if(data3.length > 4096){
+let data5 = data.sourceName;
+const _errs12 = errors;
+if(errors === _errs12){
+if(typeof data5 === "string"){
+if(data5.length > 4096){
 validate412.errors = [wireIssue(instancePath+"/sourceName","maxLength",{limit: 4096})];
 return false;
 }
 else {
-if(!pattern92.test(data3)){
+if(!pattern92.test(data5)){
 validate412.errors = [wireIssue(instancePath+"/sourceName","pattern",{pattern: "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$"})];
 return false;
 }
@@ -21764,23 +21853,23 @@ validate412.errors = [wireIssue(instancePath+"/sourceName","type",{type: "string
 return false;
 }
 }
-var valid0 = _errs8 === errors;
+var valid0 = _errs12 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.sourcePath !== undefined){
-let data4 = data.sourcePath;
-const _errs10 = errors;
-if(errors === _errs10){
-if(typeof data4 === "string"){
-if(data4.length > 4096){
+let data6 = data.sourcePath;
+const _errs14 = errors;
+if(errors === _errs14){
+if(typeof data6 === "string"){
+if(data6.length > 4096){
 validate412.errors = [wireIssue(instancePath+"/sourcePath","maxLength",{limit: 4096})];
 return false;
 }
 else {
-if(!pattern92.test(data4)){
+if(!pattern92.test(data6)){
 validate412.errors = [wireIssue(instancePath+"/sourcePath","pattern",{pattern: "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$"})];
 return false;
 }
@@ -21791,23 +21880,23 @@ validate412.errors = [wireIssue(instancePath+"/sourcePath","type",{type: "string
 return false;
 }
 }
-var valid0 = _errs10 === errors;
+var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.sourceRevision !== undefined){
-let data5 = data.sourceRevision;
-const _errs12 = errors;
-if(errors === _errs12){
-if(typeof data5 === "string"){
-if(data5.length > 4096){
+let data7 = data.sourceRevision;
+const _errs16 = errors;
+if(errors === _errs16){
+if(typeof data7 === "string"){
+if(data7.length > 4096){
 validate412.errors = [wireIssue(instancePath+"/sourceRevision","maxLength",{limit: 4096})];
 return false;
 }
 else {
-if(!pattern92.test(data5)){
+if(!pattern92.test(data7)){
 validate412.errors = [wireIssue(instancePath+"/sourceRevision","pattern",{pattern: "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$"})];
 return false;
 }
@@ -21818,47 +21907,47 @@ validate412.errors = [wireIssue(instancePath+"/sourceRevision","type",{type: "st
 return false;
 }
 }
-var valid0 = _errs12 === errors;
+var valid0 = _errs16 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.warnings !== undefined){
-let data6 = data.warnings;
-const _errs14 = errors;
-if(errors === _errs14){
-if(Array.isArray(data6)){
-if(data6.length > 64){
+let data8 = data.warnings;
+const _errs18 = errors;
+if(errors === _errs18){
+if(Array.isArray(data8)){
+if(data8.length > 64){
 validate412.errors = [wireIssue(instancePath+"/warnings","maxItems",{limit: 64})];
 return false;
 }
 else {
-var valid1 = true;
-const len0 = data6.length;
-for(let i0=0; i0<len0; i0++){
-let data7 = data6[i0];
-const _errs16 = errors;
-if(errors === _errs16){
-if(typeof data7 === "string"){
-if(data7.length > 4096){
-validate412.errors = [wireIssue(instancePath+"/warnings/" + i0,"maxLength",{limit: 4096})];
+var valid2 = true;
+const len1 = data8.length;
+for(let i1=0; i1<len1; i1++){
+let data9 = data8[i1];
+const _errs20 = errors;
+if(errors === _errs20){
+if(typeof data9 === "string"){
+if(data9.length > 4096){
+validate412.errors = [wireIssue(instancePath+"/warnings/" + i1,"maxLength",{limit: 4096})];
 return false;
 }
 else {
-if(!pattern47.test(data7)){
-validate412.errors = [wireIssue(instancePath+"/warnings/" + i0,"pattern",{pattern: "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$"})];
+if(!pattern47.test(data9)){
+validate412.errors = [wireIssue(instancePath+"/warnings/" + i1,"pattern",{pattern: "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$"})];
 return false;
 }
 }
 }
 else {
-validate412.errors = [wireIssue(instancePath+"/warnings/" + i0,"type",{type: "string"})];
+validate412.errors = [wireIssue(instancePath+"/warnings/" + i1,"type",{type: "string"})];
 return false;
 }
 }
-var valid1 = _errs16 === errors;
-if(!valid1){
+var valid2 = _errs20 === errors;
+if(!valid2){
 break;
 }
 }
@@ -21869,10 +21958,11 @@ validate412.errors = [wireIssue(instancePath+"/warnings","type",{type: "array"})
 return false;
 }
 }
-var valid0 = _errs14 === errors;
+var valid0 = _errs18 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -29451,7 +29541,7 @@ return errors === 0;
 }
 
 const schema231 = {"additionalProperties":false,"properties":{"code":{"maxLength":96,"minLength":1,"pattern":"^[\\u0020-\\u007e]+$","type":"string"},"detailOmitted":{"type":"boolean"},"diagnostic":{"$ref":"#/definitions/OperationDiagnosticV1"},"subject":{"maxLength":96,"minLength":1,"pattern":"^[\\u0020-\\u007e]+$","type":"string"}},"required":["code","detailOmitted","subject"],"type":"object"};
-const pattern195 = new RegExp("^[\\u0020-\\u007e]+$", "u");
+const pattern196 = new RegExp("^[\\u0020-\\u007e]+$", "u");
 
 function validate538(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -29488,7 +29578,7 @@ validate538.errors = [wireIssue(instancePath+"/code","minLength",{limit: 1})];
 return false;
 }
 else {
-if(!pattern195.test(data0)){
+if(!pattern196.test(data0)){
 validate538.errors = [wireIssue(instancePath+"/code","pattern",{pattern: "^[\\u0020-\\u007e]+$"})];
 return false;
 }
@@ -29545,7 +29635,7 @@ validate538.errors = [wireIssue(instancePath+"/subject","minLength",{limit: 1})]
 return false;
 }
 else {
-if(!pattern195.test(data3)){
+if(!pattern196.test(data3)){
 validate538.errors = [wireIssue(instancePath+"/subject","pattern",{pattern: "^[\\u0020-\\u007e]+$"})];
 return false;
 }
@@ -30647,7 +30737,7 @@ return errors === 0;
 
 export const validateWorkspaceWindowEvent = validate557 as unknown as WireValidator<WorkspaceWindowEvent>;
 const schema240 = {"additionalProperties":false,"properties":{"focusRequestId":{"maxLength":64,"minLength":1,"pattern":"^[\\x21-\\x7E]{1,64}$","type":"string"},"kind":{"$ref":"#/definitions/WorkspaceWindowEventKind"},"nativeLabel":{"pattern":"^[\\s\\S]+$","type":"string"}},"required":["kind","nativeLabel"],"type":"object"};
-const pattern208 = new RegExp("^[\\x21-\\x7E]{1,64}$", "u");
+const pattern209 = new RegExp("^[\\x21-\\x7E]{1,64}$", "u");
 const schema241 = {"enum":["focused","closed"],"type":"string"};
 
 function validate558(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -30701,7 +30791,7 @@ validate557.errors = [wireIssue(instancePath+"/focusRequestId","minLength",{limi
 return false;
 }
 else {
-if(!pattern208.test(data0)){
+if(!pattern209.test(data0)){
 validate557.errors = [wireIssue(instancePath+"/focusRequestId","pattern",{pattern: "^[\\x21-\\x7E]{1,64}$"})];
 return false;
 }

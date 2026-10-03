@@ -428,7 +428,7 @@ impl ParquetAdapter {
         let arrow_schema = parquet_arrow_schema(&subject)
             .map_err(|_| AdapterFailure::new("parquetCaptureFailed", "arrow-schema"))?;
         let private_result = encode_open_document(
-            document_overview(&overview),
+            document_overview(&overview, &arrow_schema),
             open_document(
                 &overview,
                 &arrow_schema,
