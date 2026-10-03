@@ -521,7 +521,14 @@ a sandbox for hostile files or hostile SQL.
   derived from the same opened descriptors. This is a release blocker, and the
   current tests do not prove race-free containment.
 - A malformed or adversarial Parquet file still exercises the Rust Parquet and
-  DataFusion dependency stack.
+  DataFusion dependency stack. Seeded mutation tests cover Open, Page detail
+  and Preview of Parquet and the CSV Open (see the
+  [plugin guide](docs/PLUGINS.md#checks)). They found parquet-rs and arrow-rs
+  panicking on some malformed bytes. Those decoders now run contained: such a
+  file fails its read with a typed failure, and a Query fails
+  `queryExecutionFailed`. This is deterministic mutation over one fixture per
+  format, not coverage-guided fuzzing. A decoder that aborts (an allocation
+  failure, a stack overflow) still ends its Worker process.
 - The Target Revision guard is based on path, size, and modification time. It
   is not a cryptographic integrity check and can miss a same-size replacement
   with the same timestamp.

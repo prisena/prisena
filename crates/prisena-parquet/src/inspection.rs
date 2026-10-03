@@ -37,6 +37,7 @@ use prisena_model::{CommandResult, DataTypeFamily, truncate_chars};
 use bytes::BytesMut;
 
 use crate::capture::{CaptureFile, RequiredRetention};
+use crate::contained::{contained, contained_async};
 use crate::{
     ParquetOpenBudget, ParquetRandomAccess, ParquetSubject, ensure_unchanged,
     parquet_physical_family, read_random_access_range,
@@ -485,6 +486,17 @@ pub fn inspect_parquet_page_detail(
     column: usize,
     page: usize,
 ) -> CommandResult<ParquetPageDetail> {
+    contained("Page detail read", || {
+        local_page_detail(current, row_group, column, page)
+    })
+}
+
+fn local_page_detail(
+    current: &ParquetSubject,
+    row_group: usize,
+    column: usize,
+    page: usize,
+) -> CommandResult<ParquetPageDetail> {
     ensure_unchanged(current)?;
     let metadata = current.metadata.as_ref();
     let group = row_group_metadata(metadata, row_group)?;
@@ -567,6 +579,20 @@ pub fn inspect_parquet_page_detail(
 /// source. Structural ordinals resolve against the Open-time arena; byte
 /// offsets remain private evidence and are never caller input.
 pub async fn inspect_parquet_page_detail_from_random_access(
+    current: &ParquetSubject,
+    reader: Arc<dyn ParquetRandomAccess>,
+    row_group: usize,
+    column: usize,
+    page: usize,
+) -> CommandResult<ParquetPageDetail> {
+    contained_async(
+        "Page detail read",
+        page_detail_from_random_access(current, reader, row_group, column, page),
+    )
+    .await
+}
+
+async fn page_detail_from_random_access(
     current: &ParquetSubject,
     reader: Arc<dyn ParquetRandomAccess>,
     row_group: usize,
@@ -1603,6 +1629,17 @@ pub fn preview_parquet_data(
     offset: usize,
     requested_limit: usize,
 ) -> CommandResult<ParquetDataPreview> {
+    contained("data Preview read", || {
+        local_preview(current, scope, offset, requested_limit)
+    })
+}
+
+fn local_preview(
+    current: &ParquetSubject,
+    scope: ParquetPreviewScope,
+    offset: usize,
+    requested_limit: usize,
+) -> CommandResult<ParquetDataPreview> {
     ensure_unchanged(current)?;
     let plan = match build_preview_plan(current, &scope)? {
         PreviewPlanOutcome::Readable(plan) => plan,
@@ -1667,6 +1704,20 @@ pub fn preview_parquet_data(
 /// Read one bounded Preview through a caller-owned, revision-guarded random
 /// source while reusing the retained Open-time metadata and Page arena.
 pub async fn preview_parquet_data_from_random_access(
+    current: &ParquetSubject,
+    reader: Arc<dyn ParquetRandomAccess>,
+    scope: ParquetPreviewScope,
+    offset: usize,
+    requested_limit: usize,
+) -> CommandResult<ParquetDataPreview> {
+    contained_async(
+        "data Preview read",
+        preview_from_random_access(current, reader, scope, offset, requested_limit),
+    )
+    .await
+}
+
+async fn preview_from_random_access(
     current: &ParquetSubject,
     reader: Arc<dyn ParquetRandomAccess>,
     scope: ParquetPreviewScope,
@@ -1743,9 +1794,11 @@ pub async fn preview_parquet_data_from_random_access(
 /// source again. The composing Session uses this when it registers a guarded
 /// remote reader with DataFusion.
 pub fn parquet_arrow_schema(current: &ParquetSubject) -> CommandResult<SchemaRef> {
-    ArrowReaderMetadata::try_new(Arc::clone(&current.metadata), ArrowReaderOptions::new())
-        .map(|metadata| Arc::clone(metadata.schema()))
-        .map_err(|error| format!("Could not prepare retained Parquet schema: {error}"))
+    contained("Arrow schema read", || {
+        ArrowReaderMetadata::try_new(Arc::clone(&current.metadata), ArrowReaderOptions::new())
+            .map(|metadata| Arc::clone(metadata.schema()))
+            .map_err(|error| format!("Could not prepare retained Parquet schema: {error}"))
+    })
 }
 
 /// Adapt one caller-owned random source to parquet-rs while pinning metadata to

@@ -39,7 +39,7 @@ use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use datafusion::arrow::record_batch::RecordBatch;
 use prisena_csv::infer::{CsvTypeInference, InferredColumn, inferred_schema};
 use prisena_csv::{
-    CSV_CONTRACT_ID, CsvDialect, CsvOpenBudget, csv_bom, detect_csv_dialect,
+    CSV_CONTRACT_ID, CsvDialect, CsvOpenBudget, CsvOverview, csv_bom, detect_csv_dialect,
     inspect_csv_reader_with, read_header,
 };
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
@@ -68,6 +68,8 @@ use crate::declaration::CsvFunctions;
 
 #[path = "declaration.generated.rs"]
 mod declaration;
+#[cfg(test)]
+mod mutation_tests;
 pub use declaration::{MANIFEST, create};
 
 const FORMAT: &str = "csv";
@@ -241,6 +243,77 @@ fn capture(
         }
         bytes.extend_from_slice(&chunk[..read]);
     }
+}
+
+/// What an Open learns from the captured bytes alone.
+struct ParsedCsv {
+    dialect: CsvDialect,
+    overview: CsvOverview,
+    columns: Vec<InferredColumn>,
+}
+
+/// Validate the captured bytes under `csv-standard-v1` and infer every
+/// column's type. `checkpoint` runs every 4,096 records and may stop the
+/// scan with [`CANCELED`] or [`DEADLINE`].
+fn parse_csv(
+    bytes: &[u8],
+    preferred: Option<u8>,
+    budget: &CsvOpenBudget,
+    checkpoint: &mut dyn FnMut() -> Result<(), &'static str>,
+) -> Result<ParsedCsv, AdapterFailure> {
+    let (offset, bom) = csv_bom(bytes.get(..4).unwrap_or(bytes))
+        .map_err(|_| AdapterFailure::new("csvContractViolation", "encoding"))?;
+    let body = &bytes[offset as usize..];
+    let dialect = detect_csv_dialect(body, preferred);
+    // The Header names the inference's columns; a malformed one fails the
+    // validating scan below, which reports it.
+    let header = read_header(body, dialect).unwrap_or_default();
+    let mut inference = CsvTypeInference::new(&header);
+    let staged =
+        inspect_csv_reader_with(body, bytes.len() as u64, bom, budget, dialect, |record| {
+            if inference.records() % 4_096 == 4_095 {
+                checkpoint().map_err(str::to_owned)?;
+            }
+            inference.observe(record.iter());
+            Ok(())
+        })
+        .map_err(|message| match message.as_str() {
+            CANCELED => AdapterFailure::canceled(),
+            DEADLINE => AdapterFailure::new("openDeadlineExceeded", "open"),
+            message => AdapterFailure::new("csvContractViolation", contract_subject(message)),
+        })?;
+    Ok(ParsedCsv {
+        dialect,
+        overview: staged.subject.overview().clone(),
+        columns: inference.finish(),
+    })
+}
+
+/// What an Open says about its own reading beside the document.
+fn open_warnings(
+    overview: &CsvOverview,
+    dialect: CsvDialect,
+    columns: &[InferredColumn],
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if overview.column_count < 2 && dialect == CsvDialect::COMMA {
+        warnings.push(
+            "No delimiter gave every sampled record the same width of two or more fields; the file reads as comma-delimited.".to_owned(),
+        );
+    }
+    if columns.len() > MAX_TABLE_ROWS {
+        warnings.push(format!(
+            "The Schema page lists the first {MAX_TABLE_ROWS} of {} columns.",
+            columns.len()
+        ));
+    }
+    if columns.len() > MAX_ROWS_COLUMNS {
+        warnings.push(format!(
+            "Sample rows carry the first {MAX_ROWS_COLUMNS} of {} columns; Query reads every column.",
+            columns.len()
+        ));
+    }
+    warnings
 }
 
 /// The Arrow schema a Query reads: every column, its inferred type, and
@@ -691,38 +764,23 @@ impl CsvFunctions for CsvAdapter {
         let bytes = capture(&path, budget.source_bytes, &context, started, deadline)?;
         context.admit_read_completion()?;
         context.report_progress("validate", 0, None);
-        let (offset, bom) = csv_bom(bytes.get(..4).unwrap_or(&bytes))
-            .map_err(|_| AdapterFailure::new("csvContractViolation", "encoding"))?;
-        let body = &bytes[offset as usize..];
         let preferred = path
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("tsv"))
             .then_some(b'\t');
-        let dialect = detect_csv_dialect(body, preferred);
-        // The Header names the inference's columns; a malformed one fails the
-        // validating scan below, which reports it.
-        let header = read_header(body, dialect).unwrap_or_default();
-        let mut inference = CsvTypeInference::new(&header);
-        let staged =
-            inspect_csv_reader_with(body, bytes.len() as u64, bom, &budget, dialect, |record| {
-                if inference.records() % 4_096 == 4_095 {
-                    if context.is_cancelled() {
-                        return Err(CANCELED.into());
-                    }
-                    if started.elapsed() >= deadline {
-                        return Err(DEADLINE.into());
-                    }
-                }
-                inference.observe(record.iter());
+        let ParsedCsv {
+            dialect,
+            overview,
+            columns,
+        } = parse_csv(&bytes, preferred, &budget, &mut || {
+            if context.is_cancelled() {
+                Err(CANCELED)
+            } else if started.elapsed() >= deadline {
+                Err(DEADLINE)
+            } else {
                 Ok(())
-            })
-            .map_err(|message| match message.as_str() {
-                CANCELED => AdapterFailure::canceled(),
-                DEADLINE => AdapterFailure::new("openDeadlineExceeded", "open"),
-                message => AdapterFailure::new("csvContractViolation", contract_subject(message)),
-            })?;
-        let overview = staged.subject.overview().clone();
-        let columns = inference.finish();
+            }
+        })?;
         context.check_cancelled()?;
         ensure_unchanged(&path, stamp)?;
         let revision = source_revision(&path, stamp);
@@ -730,24 +788,7 @@ impl CsvFunctions for CsvAdapter {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.display().to_string());
-        let mut warnings = Vec::new();
-        if overview.column_count < 2 && dialect == CsvDialect::COMMA {
-            warnings.push(
-                "No delimiter gave every sampled record the same width of two or more fields; the file reads as comma-delimited.".to_owned(),
-            );
-        }
-        if columns.len() > MAX_TABLE_ROWS {
-            warnings.push(format!(
-                "The Schema page lists the first {MAX_TABLE_ROWS} of {} columns.",
-                columns.len()
-            ));
-        }
-        if columns.len() > MAX_ROWS_COLUMNS {
-            warnings.push(format!(
-                "Sample rows carry the first {MAX_ROWS_COLUMNS} of {} columns; Query reads every column.",
-                columns.len()
-            ));
-        }
+        let warnings = open_warnings(&overview, dialect, &columns);
         let schema = inferred_schema(&columns);
         let document_overview = DocumentOverviewV1 {
             session_id: session_id.clone(),

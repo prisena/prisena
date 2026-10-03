@@ -6,8 +6,11 @@
 
 mod capture;
 mod column_storage;
+mod contained;
 mod inspection;
 pub mod metadata_tables;
+#[cfg(test)]
+mod mutation_tests;
 mod open_budget;
 mod page_header;
 pub mod quick_look;
@@ -397,6 +400,17 @@ pub fn inspect_parquet_file_with_control(
     policy: &ParquetOpenBudget,
     control: Arc<dyn ParquetCaptureControl>,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
+    contained::contained("Parquet Open", || {
+        capture_local(path, session_number, policy, control)
+    })
+}
+
+fn capture_local(
+    path: &Path,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+    control: Arc<dyn ParquetCaptureControl>,
+) -> CommandResult<(ParquetSubject, ParquetOverview)> {
     let (subject, footer_bytes, offset_index_warning) =
         load_parquet_subject_with_evidence(path, policy, Arc::clone(&control))?;
     control.check_live()?;
@@ -419,6 +433,22 @@ pub fn inspect_parquet_file_with_control(
 /// [`ParquetSubject`]: the complete remote structure arena and Session
 /// publication remain a later composition step.
 pub async fn inspect_parquet_overview_from_random_access<Reader>(
+    reader: &Reader,
+    provenance: RemoteParquetOverviewProvenance,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<ParquetOverview>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    contained::contained_async(
+        "Parquet footer read",
+        overview_from_random_access(reader, provenance, session_number, policy),
+    )
+    .await
+}
+
+async fn overview_from_random_access<Reader>(
     reader: &Reader,
     provenance: RemoteParquetOverviewProvenance,
     session_number: u64,
@@ -483,6 +513,22 @@ where
 /// no reader or credential capability; the composing Session must retain its
 /// bound source separately for later live reads.
 pub async fn inspect_parquet_file_from_random_access<Reader>(
+    reader: &Reader,
+    provenance: RemoteParquetOverviewProvenance,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<(ParquetSubject, ParquetOverview)>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    contained::contained_async(
+        "Parquet Open",
+        capture_from_random_access(reader, provenance, session_number, policy),
+    )
+    .await
+}
+
+async fn capture_from_random_access<Reader>(
     reader: &Reader,
     provenance: RemoteParquetOverviewProvenance,
     session_number: u64,

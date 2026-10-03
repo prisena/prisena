@@ -1352,6 +1352,30 @@ cargo test -p prisena-plugin-parquet --all-features
 cargo test -p prisena-plugin-csv
 ```
 
+Seeded mutation tests hold a plugin's parsers to malformed input. They mutate
+a tracked fixture deterministically, one mutant per seed, and require each
+read to return a value or a failure: no panic, no hang. The Parquet crate's
+`mutation_tests.rs` covers Open (from a file and from a random-access
+source) with every retained projection on the subject it opens, Page detail
+and Preview. The CSV plugin's covers Open through the document and Schema
+page. A seed that once broke a decoder stays in its test's list. Each test
+runs 256 or 512 seeds by default. `PRISENA_MUTATION_CASES` sets another count,
+and `PRISENA_MUTATION_TRACE` prints each seed before it runs, which names the
+mutant when one aborts the process:
+
+```sh
+PRISENA_MUTATION_CASES=10000 cargo test -p prisena-parquet --lib mutation_tests
+PRISENA_MUTATION_CASES=20000 cargo test -p prisena-plugin-csv --lib mutation_tests
+```
+
+parquet-rs and arrow-rs assert some facts of the bytes they decode instead of
+returning an error: a bit width that fits its value type, an embedded Arrow
+schema that names only known types. So every `prisena-parquet` entry point
+that decodes source bytes runs under `contained.rs`. Such a file fails that
+one read (`previewFailed`, `pageIntrospectionFailed`, `parquetCaptureFailed`)
+instead of failing the Job as `adapterPanic`. The Query executor does the same
+for the engine: a panic in a scan fails the Query `queryExecutionFailed`.
+
 The ignored `spawned_worker` tests run the built binary through the Host's own
 supervision instead of an in-process runtime: `--describe`, `posix_spawn` with
 the inherited startup and lane streams, the startup Hello, Open, a retained
