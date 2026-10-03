@@ -143,6 +143,8 @@ impl TestWorker {
         let launch_nonce = "d".repeat(64);
         let (host_control, worker_control) = UnixStream::pair().unwrap();
         let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
+        let (host_descriptors, worker_descriptors) =
+            std::os::unix::net::UnixDatagram::pair().unwrap();
         let runtime = GrpcWorkerRuntime::with_adapter(
             worker_control,
             worker_bulk,
@@ -157,7 +159,8 @@ impl TestWorker {
             JobRuntimePolicy::default(),
             adapter,
         )
-        .unwrap();
+        .unwrap()
+        .with_descriptor_lane(worker_descriptors);
         let runtime = std::thread::spawn(move || runtime.run());
         let connection = WorkerConnection::connect(
             host_control,
@@ -178,6 +181,7 @@ impl TestWorker {
             },
         )
         .unwrap();
+        connection.attach_descriptor_lane(host_descriptors);
         Self {
             connection: Arc::new(connection),
             entry_reference: format!("worker-entry-{epoch}"),

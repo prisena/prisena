@@ -241,7 +241,10 @@ Host and Worker communicate through two tonic/prost gRPC connections over
 private inherited connected Unix streams. The control connection handles
 admission, state, cancellation, revocation, release, policy and shutdown. The
 bulk connection handles bounded input, results and retained projections. There
-is no TCP listener, socket-path discovery or runtime reconnect.
+is no TCP listener, socket-path discovery or runtime reconnect. Beside the
+startup stream and those two lanes the Worker inherits a Unix datagram
+socket, which carries the source descriptors the Host opens for local Opens
+([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)).
 
 At application start the Host runs `prisena-default-worker --describe` once
 and admits the result only against its own compiled `BUILD_ID` and protocol
@@ -525,10 +528,13 @@ leaf count and is not part of the Open's retained account. The target's Quick
 Look projection derives the file's layout from the same retained footer with
 no source read, in at most 512 byte regions (ADR-0156).
 
-Local Revision witnesses use canonical path, length and modification time, not
-a content hash or a byte snapshot. A same-size/same-mtime replacement can evade
-these checks. Evidence already retained remains attributable to its old
-Revision; live reads can fail on drift. Query fully drains execution while
+A local Session reads the file the Host opened for its Open, through the
+delivered descriptor; its Revision witness is that descriptor's `fstat`
+(device, inode, length and modification time), not a content hash or a byte
+snapshot. A file renamed over the path leaves the Session on its object; an
+in-place rewrite that restores length and modification time evades the
+check. Evidence already retained remains attributable to its old Revision;
+live reads fail when the object changed in place. Query fully drains execution while
 retaining bounded rows, batches and plan evidence. Counts, captured collections
 and unavailable/truncated evidence stay distinct.
 
@@ -564,8 +570,9 @@ only to the vault.
 
 The trust model remains one trusted local user. The build identity, scoped
 commands, read-only SQL and process separation do not sandbox native
-dependency code or revoke copied credentials. Local containment/revision
-checks remain path-based and do not eliminate filesystem TOCTOU races. Tauri
+dependency code or revoke copied credentials. Worker source reads are
+descriptor-bound, but Workspace discovery and generation output remain
+path-based and do not eliminate filesystem TOCTOU races there. Tauri
 CSP is currently disabled; signing, notarization and distribution trust are
 separate unfinished work. [Security Policy](../SECURITY.md) records
 threat-model and release gates. Bounded wire payloads and ownership accounts

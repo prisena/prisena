@@ -1,14 +1,15 @@
-use std::ffi::OsString;
+use std::ffi::{CString, OsString};
 use std::fmt;
-use std::fs;
-use std::os::unix::ffi::OsStringExt;
-use std::path::{Path, PathBuf};
+use std::fs::File;
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 
-use prisena_format_plugin_contract::grpc::valid_wire_id;
+use prisena_format_plugin_contract::grpc::{valid_descriptor_ticket, valid_wire_id};
 use prisena_format_plugin_contract::grpc_wire::{
     LocalSourceAuthority, LocalSourceForm, RemoteAddressing, RemoteEndpoint, RemoteRegionBinding,
     RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity, SourceAuthority,
@@ -18,6 +19,8 @@ use prisena_format_plugin_contract::{
     MAX_REMOTE_ENDPOINT_BYTES, MAX_REMOTE_LOCATION_BYTES, MAX_SOURCE_PATH_BYTES,
 };
 use tonic::Status;
+
+use crate::descriptor_lane::DescriptorInbox;
 
 #[derive(Clone)]
 pub struct AdapterSourceAuthority {
@@ -38,12 +41,42 @@ enum AdapterSourceScope {
 
 enum LocalScope {
     StandaloneFile {
-        file: PathBuf,
+        file: LocalSourceFile,
     },
     TableRoot {
         root: PathBuf,
+        /// The root directory the Host opened; members open below it.
+        directory: Arc<File>,
         metadata: Option<PathBuf>,
     },
+}
+
+/// One local file a grant reads: the descriptor the Host opened and
+/// delivered (ADR-0165), and the canonical path it opened it at, which is
+/// display text only. The Worker never opens, stats or resolves a local path.
+#[derive(Clone)]
+pub struct LocalSourceFile {
+    descriptor: Arc<File>,
+    path: PathBuf,
+}
+
+impl LocalSourceFile {
+    /// The opened file. Every Job of a Session shares this descriptor, and so
+    /// its offset: read it only at explicit positions (`FileExt::read_at`).
+    pub fn descriptor(&self) -> &Arc<File> {
+        &self.descriptor
+    }
+
+    /// The canonical path the Host opened, for display only.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl fmt::Debug for LocalSourceFile {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("LocalSourceFile([REDACTED])")
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,7 +106,12 @@ pub enum AdapterSourceAccessError {
 }
 
 impl AdapterSourceAuthority {
-    pub(crate) fn decode(wire: SourceAuthority) -> Result<Self, Status> {
+    /// Decode a grant, claiming the descriptor a local one names from
+    /// `descriptors`.
+    pub(crate) fn decode(
+        wire: SourceAuthority,
+        descriptors: &DescriptorInbox,
+    ) -> Result<Self, Status> {
         let reference = wire
             .source_reference
             .as_deref()
@@ -82,7 +120,7 @@ impl AdapterSourceAuthority {
             .to_owned();
         let scope = match wire.scope {
             Some(source_authority::Scope::Local(local)) => {
-                AdapterSourceScope::Local(decode_local(local)?)
+                AdapterSourceScope::Local(decode_local(local, descriptors)?)
             }
             Some(source_authority::Scope::Remote(remote)) => {
                 AdapterSourceScope::Remote(Box::new(decode_remote(*remote)?))
@@ -145,13 +183,9 @@ impl AdapterSourceAuthority {
         }
     }
 
-    /// Returns the exact canonical standalone file carried by this grant.
-    ///
-    /// Adapter request payloads must not carry renderer-supplied filesystem
-    /// paths. A standalone format adapter uses this accessor to recover the
-    /// already-authorized native path after checking that the grant is still
-    /// live.
-    pub fn local_standalone_file(&self) -> Result<PathBuf, AdapterSourceAccessError> {
+    /// The standalone file this grant reads: the descriptor the Host opened,
+    /// while the grant is live. Adapter request payloads never carry a path.
+    pub fn local_standalone_file(&self) -> Result<LocalSourceFile, AdapterSourceAccessError> {
         self.authorize_live()?;
         match &self.inner.scope {
             AdapterSourceScope::Local(LocalScope::StandaloneFile { file }) => Ok(file.clone()),
@@ -160,76 +194,51 @@ impl AdapterSourceAuthority {
         }
     }
 
-    /// Returns the exact canonical table root carried by this grant.
-    ///
-    /// Table adapters use this only as the root of their own contained walk.
-    /// Child paths must still pass through [`Self::authorize_local_table_member`]
-    /// or [`Self::authorize_local_path`] before a later live read.
-    pub fn local_table_root(&self) -> Result<PathBuf, AdapterSourceAccessError> {
-        self.authorize_live()?;
-        match &self.inner.scope {
-            AdapterSourceScope::Local(LocalScope::TableRoot { root, .. }) => Ok(root.clone()),
-            AdapterSourceScope::Local(LocalScope::StandaloneFile { .. })
-            | AdapterSourceScope::Remote(_) => Err(AdapterSourceAccessError::OutsideScope),
-        }
-    }
-
-    /// Resolves one relative member below an authorized table root.
-    ///
-    /// The returned path is canonical and must remain below the exact root.
-    /// This is the local counterpart to [`Self::authorize_remote_key`] for a
-    /// table adapter's format-native child File Reference.
-    pub fn authorize_local_table_member(
+    /// Open one member below this grant's table root, component by component
+    /// relative to the root's descriptor and following no symbolic link, so
+    /// no path outside the root can be reached. `relative` is a format-native
+    /// child reference: no root, no `.` or `..`. The local counterpart to
+    /// [`Self::authorize_remote_key`].
+    pub fn open_local_table_member(
         &self,
         relative: &Path,
-    ) -> Result<PathBuf, AdapterSourceAccessError> {
+    ) -> Result<LocalSourceFile, AdapterSourceAccessError> {
         self.authorize_live()?;
-        if relative.as_os_str().is_empty()
-            || relative.is_absolute()
-            || relative.components().any(|component| {
-                matches!(
-                    component,
-                    std::path::Component::Prefix(_)
-                        | std::path::Component::RootDir
-                        | std::path::Component::ParentDir
-                        | std::path::Component::CurDir
-                )
-            })
-        {
-            return Err(AdapterSourceAccessError::OutsideScope);
-        }
-        let AdapterSourceScope::Local(LocalScope::TableRoot { root, .. }) = &self.inner.scope
+        let AdapterSourceScope::Local(LocalScope::TableRoot {
+            root, directory, ..
+        }) = &self.inner.scope
         else {
             return Err(AdapterSourceAccessError::OutsideScope);
         };
-        let canonical = canonical_existing(&root.join(relative))?;
-        canonical
-            .starts_with(root)
-            .then_some(canonical)
-            .ok_or(AdapterSourceAccessError::OutsideScope)
-    }
-
-    pub fn authorize_local_path(
-        &self,
-        requested: &Path,
-    ) -> Result<PathBuf, AdapterSourceAccessError> {
-        self.authorize_live()?;
-        let canonical = canonical_existing(requested)?;
-        match &self.inner.scope {
-            AdapterSourceScope::Local(LocalScope::StandaloneFile { file })
-                if &canonical == file =>
-            {
-                Ok(canonical)
+        let components = relative
+            .components()
+            .map(|component| match component {
+                Component::Normal(name) => CString::new(name.as_bytes()).ok(),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .filter(|components| !components.is_empty())
+            .ok_or(AdapterSourceAccessError::OutsideScope)?;
+        let mut parent = Arc::clone(directory);
+        for (index, name) in components.iter().enumerate() {
+            let last = index + 1 == components.len();
+            let flags = libc::O_RDONLY
+                | libc::O_CLOEXEC
+                | libc::O_NOFOLLOW
+                | if last { 0 } else { libc::O_DIRECTORY };
+            let opened = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) };
+            if opened < 0 {
+                return Err(AdapterSourceAccessError::SourceChanged);
             }
-            AdapterSourceScope::Local(LocalScope::TableRoot { root, .. })
-                if canonical.starts_with(root) =>
-            {
-                Ok(canonical)
-            }
-            AdapterSourceScope::Local(_) | AdapterSourceScope::Remote(_) => {
-                Err(AdapterSourceAccessError::OutsideScope)
-            }
+            parent = Arc::new(unsafe { File::from_raw_fd(opened) });
         }
+        if !parent.metadata().is_ok_and(|metadata| metadata.is_file()) {
+            return Err(AdapterSourceAccessError::SourceChanged);
+        }
+        Ok(LocalSourceFile {
+            descriptor: parent,
+            path: root.join(relative),
+        })
     }
 
     /// Authorizes a key relative to the retained Mounted Root and returns the
@@ -300,12 +309,36 @@ impl fmt::Debug for AdapterSourceAuthority {
     }
 }
 
-fn decode_local(wire: LocalSourceAuthority) -> Result<LocalScope, Status> {
+fn decode_local(
+    wire: LocalSourceAuthority,
+    descriptors: &DescriptorInbox,
+) -> Result<LocalScope, Status> {
     let form = LocalSourceForm::try_from(wire.form)
         .ok()
         .filter(|form| *form != LocalSourceForm::Unspecified)
         .ok_or_else(|| Status::invalid_argument("local source form is required"))?;
     let path = decode_path(wire.canonical_path, "local source path")?;
+    let ticket = wire
+        .descriptor_ticket
+        .as_deref()
+        .filter(|ticket| valid_descriptor_ticket(ticket))
+        .ok_or_else(|| Status::invalid_argument("local source descriptor ticket is required"))?;
+    // Claimed first, so whatever refuses the grant below closes it.
+    let descriptor = File::from(
+        descriptors
+            .claim(ticket)
+            .map_err(|_| Status::failed_precondition("delegated local source is unavailable"))?,
+    );
+    let directory = form != LocalSourceForm::StandaloneFile;
+    if !descriptor
+        .metadata()
+        .is_ok_and(|metadata| metadata.is_dir() == directory && (directory || metadata.is_file()))
+    {
+        return Err(Status::failed_precondition(
+            "delegated local source changed before installation",
+        ));
+    }
+    let descriptor = Arc::new(descriptor);
     match form {
         LocalSourceForm::StandaloneFile => {
             if !wire.canonical_metadata_path.is_empty() {
@@ -313,8 +346,9 @@ fn decode_local(wire: LocalSourceAuthority) -> Result<LocalScope, Status> {
                     "standalone source carries metadata path",
                 ));
             }
-            validate_exact_kind(&path, false)?;
-            Ok(LocalScope::StandaloneFile { file: path })
+            Ok(LocalScope::StandaloneFile {
+                file: LocalSourceFile { descriptor, path },
+            })
         }
         LocalSourceForm::TableRoot => {
             if !wire.canonical_metadata_path.is_empty() {
@@ -322,16 +356,14 @@ fn decode_local(wire: LocalSourceAuthority) -> Result<LocalScope, Status> {
                     "table root source carries metadata path",
                 ));
             }
-            validate_exact_kind(&path, true)?;
             Ok(LocalScope::TableRoot {
                 root: path,
+                directory: descriptor,
                 metadata: None,
             })
         }
         LocalSourceForm::TableRootWithMetadata => {
-            validate_exact_kind(&path, true)?;
             let metadata = decode_path(wire.canonical_metadata_path, "metadata path")?;
-            validate_exact_kind(&metadata, false)?;
             if metadata == path || !metadata.starts_with(&path) {
                 return Err(Status::invalid_argument(
                     "metadata path is outside the table root",
@@ -339,6 +371,7 @@ fn decode_local(wire: LocalSourceAuthority) -> Result<LocalScope, Status> {
             }
             Ok(LocalScope::TableRoot {
                 root: path,
+                directory: descriptor,
                 metadata: Some(metadata),
             })
         }
@@ -501,31 +534,6 @@ fn decode_path(bytes: Vec<u8>, name: &str) -> Result<PathBuf, Status> {
     Ok(path)
 }
 
-fn validate_exact_kind(path: &Path, directory: bool) -> Result<(), Status> {
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|_| Status::failed_precondition("delegated local source is unavailable"))?;
-    if metadata.file_type().is_symlink()
-        || directory != metadata.is_dir()
-        || (!directory && !metadata.is_file())
-        || path.canonicalize().ok().as_deref() != Some(path)
-    {
-        return Err(Status::failed_precondition(
-            "delegated local source changed before installation",
-        ));
-    }
-    Ok(())
-}
-
-fn canonical_existing(path: &Path) -> Result<PathBuf, AdapterSourceAccessError> {
-    let metadata =
-        fs::symlink_metadata(path).map_err(|_| AdapterSourceAccessError::SourceChanged)?;
-    if metadata.file_type().is_symlink() || (!metadata.is_file() && !metadata.is_dir()) {
-        return Err(AdapterSourceAccessError::SourceChanged);
-    }
-    path.canonicalize()
-        .map_err(|_| AdapterSourceAccessError::SourceChanged)
-}
-
 #[cfg(test)]
 mod tests {
     use std::os::unix::ffi::OsStrExt;
@@ -538,12 +546,29 @@ mod tests {
 
     use super::*;
 
+    /// A lane whose Host end delivers descriptors as the Host does.
+    fn lane() -> (std::os::unix::net::UnixDatagram, DescriptorInbox) {
+        let (host, worker) = std::os::unix::net::UnixDatagram::pair().unwrap();
+        (host, DescriptorInbox::new(worker).unwrap())
+    }
+
+    /// The grant of `path` the Host would send, its descriptor delivered on
+    /// `host` under a fresh ticket.
     fn local(
+        host: &std::os::unix::net::UnixDatagram,
         reference: &str,
         form: LocalSourceForm,
         path: &Path,
         metadata: Option<&Path>,
     ) -> SourceAuthority {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let ticket = format!("{:032x}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let opened = File::open(path).unwrap();
+        crate::descriptor_lane::tests::send(
+            host,
+            ticket.as_bytes(),
+            &[std::os::fd::AsFd::as_fd(&opened)],
+        );
         SourceAuthority {
             source_reference: Some(reference.into()),
             scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
@@ -552,8 +577,24 @@ mod tests {
                 canonical_metadata_path: metadata
                     .map(|path| path.as_os_str().as_bytes().to_vec())
                     .unwrap_or_default(),
+                descriptor_ticket: Some(ticket),
             })),
         }
+    }
+
+    fn ticketed(mut grant: SourceAuthority, ticket: Option<String>) -> SourceAuthority {
+        if let Some(source_authority::Scope::Local(local)) = grant.scope.as_mut() {
+            local.descriptor_ticket = ticket;
+        }
+        grant
+    }
+
+    fn contents(file: &LocalSourceFile) -> Vec<u8> {
+        use std::os::unix::fs::FileExt;
+        let mut bytes = vec![0; 64];
+        let read = file.descriptor().read_at(&mut bytes, 0).unwrap();
+        bytes.truncate(read);
+        bytes
     }
 
     fn remote(reference: &str, kind: RemoteSelectionKind, selected_key: &str) -> SourceAuthority {
@@ -587,113 +628,155 @@ mod tests {
     }
 
     #[test]
-    fn standalone_file_never_authorizes_its_parent_or_sibling() {
+    fn a_standalone_file_reads_its_delivered_descriptor_and_nothing_else() {
+        let (host, inbox) = lane();
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("selected.parquet");
-        let sibling = directory.path().join("sibling.parquet");
-        fs::write(&file, b"selected").unwrap();
-        fs::write(&sibling, b"sibling").unwrap();
+        std::fs::write(&file, b"selected").unwrap();
         let file = file.canonicalize().unwrap();
-        let source = AdapterSourceAuthority::decode(local(
+        let grant = local(
+            &host,
             "source-1",
             LocalSourceForm::StandaloneFile,
             &file,
             None,
-        ))
-        .unwrap();
-        assert_eq!(source.local_standalone_file().unwrap(), file);
-        assert_eq!(source.authorize_local_path(&file).unwrap(), file);
+        );
+        let source = AdapterSourceAuthority::decode(grant, &inbox).unwrap();
+        let selected = source.local_standalone_file().unwrap();
+        assert_eq!(selected.path(), file);
+        assert_eq!(contents(&selected), b"selected");
         assert_eq!(
             source
-                .authorize_local_table_member(Path::new("selected.parquet"))
+                .open_local_table_member(Path::new("selected.parquet"))
                 .unwrap_err(),
-            AdapterSourceAccessError::OutsideScope
-        );
-        assert_eq!(
-            source.authorize_local_path(&sibling).unwrap_err(),
-            AdapterSourceAccessError::OutsideScope
-        );
-        assert_eq!(
-            source.authorize_local_path(directory.path()).unwrap_err(),
             AdapterSourceAccessError::OutsideScope
         );
     }
 
     #[test]
-    fn explicit_metadata_keeps_the_table_root_and_rejects_outside_paths() {
+    fn a_grant_needs_its_delivered_descriptor_of_the_kind_it_states() {
+        let (host, inbox) = lane();
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let unknown = ticketed(
+            local(&host, "source-4", LocalSourceForm::TableRoot, &root, None),
+            Some(format!("{:032x}", u128::MAX)),
+        );
+        let untagged = ticketed(
+            local(&host, "source-5", LocalSourceForm::TableRoot, &root, None),
+            None,
+        );
+        // A directory delivered for a standalone file is refused.
+        let mismatched = local(
+            &host,
+            "source-6",
+            LocalSourceForm::StandaloneFile,
+            &root,
+            None,
+        );
+        for (grant, code) in [
+            (unknown, tonic::Code::FailedPrecondition),
+            (untagged, tonic::Code::InvalidArgument),
+            (mismatched, tonic::Code::FailedPrecondition),
+        ] {
+            let refused =
+                AdapterSourceAuthority::decode(grant, &inbox).expect_err("the grant is refused");
+            assert_eq!(refused.code(), code);
+        }
+    }
+
+    #[test]
+    fn a_table_member_opens_below_its_root_and_never_through_a_link() {
+        let (host, inbox) = lane();
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("table");
-        fs::create_dir(&root).unwrap();
+        std::fs::create_dir_all(root.join("year=2026")).unwrap();
         let metadata = root.join("metadata.json");
-        let member = root.join("data.parquet");
-        let outside = directory.path().join("outside.parquet");
-        fs::write(&metadata, b"metadata").unwrap();
-        fs::write(&member, b"member").unwrap();
-        fs::write(&outside, b"outside").unwrap();
+        std::fs::write(&metadata, b"metadata").unwrap();
+        std::fs::write(root.join("year=2026/data.parquet"), b"member").unwrap();
+        std::fs::write(directory.path().join("outside.parquet"), b"outside").unwrap();
+        std::os::unix::fs::symlink("../outside.parquet", root.join("link.parquet")).unwrap();
+        std::os::unix::fs::symlink("..", root.join("up")).unwrap();
         let root = root.canonicalize().unwrap();
         let metadata = metadata.canonicalize().unwrap();
-        let source = AdapterSourceAuthority::decode(local(
+        let grant = local(
+            &host,
             "source-2",
             LocalSourceForm::TableRootWithMetadata,
             &root,
             Some(&metadata),
-        ))
-        .unwrap();
+        );
+        let source = AdapterSourceAuthority::decode(grant, &inbox).unwrap();
         assert_eq!(source.explicit_metadata_path(), Some(metadata.as_path()));
-        assert_eq!(source.local_table_root().unwrap(), root);
-        assert_eq!(
-            source
-                .authorize_local_table_member(Path::new("data.parquet"))
-                .unwrap(),
-            member.canonicalize().unwrap()
-        );
-        assert_eq!(
-            source
-                .authorize_local_table_member(Path::new("../outside.parquet"))
-                .unwrap_err(),
-            AdapterSourceAccessError::OutsideScope
-        );
-        assert!(source.authorize_local_path(&member).is_ok());
-        assert_eq!(
-            source.authorize_local_path(&outside).unwrap_err(),
-            AdapterSourceAccessError::OutsideScope
-        );
+        let member = source
+            .open_local_table_member(Path::new("year=2026/data.parquet"))
+            .unwrap();
+        assert_eq!(contents(&member), b"member");
+        assert_eq!(member.path(), root.join("year=2026/data.parquet"));
+        for refused in [
+            "../outside.parquet",
+            "/etc/hosts",
+            "./x/../data.parquet",
+            "",
+        ] {
+            assert_eq!(
+                source
+                    .open_local_table_member(Path::new(refused))
+                    .unwrap_err(),
+                AdapterSourceAccessError::OutsideScope,
+                "{refused}"
+            );
+        }
+        // A link is never followed, and a member is a file.
+        for linked in ["link.parquet", "up/outside.parquet", "year=2026"] {
+            assert_eq!(
+                source
+                    .open_local_table_member(Path::new(linked))
+                    .unwrap_err(),
+                AdapterSourceAccessError::SourceChanged,
+                "{linked}"
+            );
+        }
     }
 
     #[test]
-    fn path_substitution_and_revocation_close_the_read_gate() {
+    fn a_replaced_path_leaves_the_grant_on_its_object_and_revocation_closes_it() {
+        let (host, inbox) = lane();
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("selected.parquet");
-        fs::write(&file, b"selected").unwrap();
+        std::fs::write(&file, b"selected").unwrap();
         let canonical = file.canonicalize().unwrap();
-        let source = AdapterSourceAuthority::decode(local(
+        let grant = local(
+            &host,
             "source-3",
             LocalSourceForm::StandaloneFile,
             &canonical,
             None,
-        ))
-        .unwrap();
-        fs::remove_file(&file).unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink("missing", &file).unwrap();
-        assert_eq!(
-            source.authorize_local_path(&file).unwrap_err(),
-            AdapterSourceAccessError::SourceChanged
         );
+        let source = AdapterSourceAuthority::decode(grant, &inbox).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", &file).unwrap();
+        // The path names something else now; the grant still reads the
+        // object the Host opened, never the path.
+        let selected = source.local_standalone_file().unwrap();
+        assert_eq!(contents(&selected), b"selected");
         source.install_revocation();
         assert_eq!(
-            source.authorize_local_path(&file).unwrap_err(),
+            source.local_standalone_file().unwrap_err(),
             AdapterSourceAccessError::Revoked
         );
     }
 
     #[test]
     fn remote_object_and_table_scopes_do_not_widen_at_component_boundaries() {
-        let object = AdapterSourceAuthority::decode(remote(
-            "source-object",
-            RemoteSelectionKind::Object,
-            "table/data.parquet",
-        ))
+        let object = AdapterSourceAuthority::decode(
+            remote(
+                "source-object",
+                RemoteSelectionKind::Object,
+                "table/data.parquet",
+            ),
+            &DescriptorInbox::default(),
+        )
         .unwrap();
         assert_eq!(
             object.authorize_remote_key("table/data.parquet").unwrap(),
@@ -706,11 +789,10 @@ mod tests {
             AdapterSourceAccessError::OutsideScope
         );
 
-        let table = AdapterSourceAuthority::decode(remote(
-            "source-table",
-            RemoteSelectionKind::Table,
-            "table",
-        ))
+        let table = AdapterSourceAuthority::decode(
+            remote("source-table", RemoteSelectionKind::Table, "table"),
+            &DescriptorInbox::default(),
+        )
         .unwrap();
         assert_eq!(table.authorize_remote_key("table").unwrap(), "tenant/table");
         assert_eq!(

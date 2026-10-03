@@ -61,8 +61,8 @@ use serde::Serialize;
 use capture::{CaptureFile, CaptureReads, RequiredRetention, UncontrolledCapture, serialized_len};
 
 use prisena_model::{
-    CommandResult, DataTypeFamily, FileStamp, coverage, file_stamp, make_scoped_id, nonnegative,
-    page_bounds, source_revision, truncate_chars,
+    CommandResult, DataTypeFamily, FileStamp, FileWitness, coverage, file_witness, make_scoped_id,
+    nonnegative, page_bounds, source_revision, truncate_chars,
 };
 
 const REMOTE_METADATA_RANGE_BYTES: u64 = 8 * 1024 * 1024;
@@ -120,9 +120,16 @@ where
 /// this module.
 #[derive(Clone)]
 pub struct ParquetSubject {
+    /// The path the file was opened at, or a remote object's display path:
+    /// evidence text, never opened again.
     path: PathBuf,
     stamp: FileStamp,
-    object_witness: Option<OpenedFileWitness>,
+    /// What the opened file's `fstat` stated when the Open began; a local
+    /// subject's every later read checks it still does.
+    object_witness: Option<FileWitness>,
+    /// A local subject's opened file, which every later read of it uses at
+    /// explicit positions; a remote subject reads through its owner's source.
+    file: Option<Arc<File>>,
     metadata: Arc<ParquetMetaData>,
     structure: Arc<ParquetStructureArena>,
     /// The footer this Open measured, its tail included. Retained because the
@@ -135,31 +142,14 @@ pub struct ParquetSubject {
     live_reads_invalid: Arc<AtomicBool>,
 }
 
-/// Internal identity of the regular-file object held throughout one Open.
-/// `FileStamp` remains the public/path-level revision witness; device/inode
-/// stop the capture itself from silently switching objects between path opens.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct OpenedFileWitness {
-    stamp: FileStamp,
-    #[cfg(unix)]
-    device: u64,
-    #[cfg(unix)]
-    inode: u64,
-}
-
 impl ParquetSubject {
-    /// The canonical path this subject opened.
+    /// The canonical path this subject was opened at, for display only.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// Whether a Workspace candidate names this exact opened Revision.
-    pub fn matches_revision(&self, path: &Path, stamp: FileStamp) -> bool {
-        self.path == path && self.stamp == stamp
-    }
-
     /// Monotonically close future live reads after another owner confirms that
-    /// this subject's path drifted. Retained structure is unaffected.
+    /// this subject's source changed. Retained structure is unaffected.
     pub fn invalidate_live_reads(&self) {
         self.live_reads_invalid.store(true, Ordering::Release);
     }
@@ -204,35 +194,106 @@ impl ParquetSubject {
         }
     }
 
-    /// Confirms that an already-opened local descriptor and the current path
-    /// still name the exact file object captured by this subject.
-    ///
-    /// Worker adapters use this after opening each delegated random-read
-    /// descriptor so a path replacement cannot win the interval between a
-    /// path-level check and `File::open`.
-    pub fn ensure_open_file_unchanged(&self, file: &File) -> CommandResult<()> {
-        self.ensure_live_reads_available()?;
-        let Some(expected) = self.object_witness else {
-            return Err("A remote Parquet subject has no local file descriptor witness".to_owned());
-        };
-        let opened = opened_file_witness(
-            &file
-                .metadata()
-                .map_err(|error| format!("Could not inspect opened Parquet subject: {error}"))?,
-        )?;
-        let path_metadata = self
-            .path
-            .symlink_metadata()
-            .map_err(|_| live_read_invalid_message())?;
-        if path_metadata.file_type().is_symlink()
-            || !path_metadata.is_file()
-            || opened != expected
-            || opened_file_witness(&path_metadata)? != expected
-        {
-            self.invalidate_live_reads();
-            return Err(live_read_invalid_message());
+    /// Read `range` of a local subject's opened file at its position, between
+    /// two checks that the file is still the one this subject opened. Every
+    /// Job of a Session shares the descriptor, so no read moves its offset.
+    pub fn read_local_range(&self, range: std::ops::Range<u64>) -> CommandResult<Bytes> {
+        let file = self
+            .file
+            .as_ref()
+            .ok_or_else(|| "A remote Parquet subject has no local file".to_owned())?;
+        let length = range
+            .end
+            .checked_sub(range.start)
+            .and_then(|length| usize::try_from(length).ok())
+            .ok_or_else(|| "The requested Parquet range is invalid".to_owned())?;
+        ensure_unchanged(self)?;
+        let mut bytes = vec![0; length];
+        std::os::unix::fs::FileExt::read_exact_at(file.as_ref(), &mut bytes, range.start)
+            .map_err(|error| format!("Could not read the opened Parquet file: {error}"))?;
+        ensure_unchanged(self)?;
+        Ok(Bytes::from(bytes))
+    }
+
+    /// A local subject's opened file, read only at explicit positions.
+    pub(crate) fn positional_file(&self) -> CommandResult<PositionalFile> {
+        self.file
+            .as_ref()
+            .map(|file| PositionalFile(Arc::clone(file)))
+            .ok_or_else(|| "A remote Parquet subject has no local file".to_owned())
+    }
+}
+
+/// A Session's shared descriptor as parquet-rs reads it: every read at an
+/// explicit position, so concurrent readers never move each other's offset.
+#[derive(Clone)]
+pub(crate) struct PositionalFile(Arc<File>);
+
+impl PositionalFile {
+    /// A sequential reader with its own offset, starting at the beginning.
+    pub(crate) fn reader(&self) -> PositionalRead {
+        PositionalRead {
+            file: Arc::clone(&self.0),
+            offset: 0,
         }
-        Ok(())
+    }
+
+    pub(crate) fn read_exact_at(&self, buffer: &mut [u8], offset: u64) -> std::io::Result<()> {
+        std::os::unix::fs::FileExt::read_exact_at(self.0.as_ref(), buffer, offset)
+    }
+}
+
+/// One sequential reader of a [`PositionalFile`], with its own offset.
+pub(crate) struct PositionalRead {
+    file: Arc<File>,
+    offset: u64,
+}
+
+impl Read for PositionalRead {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = std::os::unix::fs::FileExt::read_at(self.file.as_ref(), buffer, self.offset)?;
+        self.offset += read as u64;
+        Ok(read)
+    }
+}
+
+impl Seek for PositionalRead {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        let next = match position {
+            SeekFrom::Start(offset) => Some(offset),
+            SeekFrom::Current(delta) => self.offset.checked_add_signed(delta),
+            SeekFrom::End(delta) => self.file.metadata()?.len().checked_add_signed(delta),
+        }
+        .ok_or_else(|| std::io::Error::other("seek outside the file"))?;
+        self.offset = next;
+        Ok(next)
+    }
+}
+
+impl datafusion::parquet::file::reader::Length for PositionalFile {
+    fn len(&self) -> u64 {
+        self.0
+            .metadata()
+            .map(|metadata| metadata.len())
+            .unwrap_or(0)
+    }
+}
+
+impl datafusion::parquet::file::reader::ChunkReader for PositionalFile {
+    type T = PositionalRead;
+
+    fn get_read(&self, start: u64) -> ParquetResult<Self::T> {
+        Ok(PositionalRead {
+            file: Arc::clone(&self.0),
+            offset: start,
+        })
+    }
+
+    fn get_bytes(&self, start: u64, length: usize) -> ParquetResult<Bytes> {
+        let mut bytes = vec![0; length];
+        std::os::unix::fs::FileExt::read_exact_at(self.0.as_ref(), &mut bytes, start)
+            .map_err(|error| ParquetError::External(Box::new(error)))?;
+        Ok(Bytes::from(bytes))
     }
 }
 
@@ -381,38 +442,67 @@ pub fn inspect_parquet_file(
     inspect_parquet_file_with_policy(path, session_number, &policy)
 }
 
+/// One local Parquet file its owner already opened: the descriptor every
+/// read of the subject uses, and the path it was opened at, which names the
+/// file in the evidence and is never opened again (ADR-0165).
+pub struct OpenedParquetFile {
+    pub file: Arc<File>,
+    pub path: PathBuf,
+}
+
+impl OpenedParquetFile {
+    /// Open `path` here: for a caller that holds no descriptor, such as a
+    /// Generate readback of the file it just wrote.
+    pub fn open(path: &Path) -> CommandResult<Self> {
+        let path = path
+            .canonicalize()
+            .map_err(|error| format!("Could not resolve selected path: {error}"))?;
+        let file = File::open(&path)
+            .map_err(|error| format!("Could not open selected Parquet file: {error}"))?;
+        Ok(Self {
+            file: Arc::new(file),
+            path,
+        })
+    }
+}
+
 /// Open one standalone target under a caller-supplied frozen policy.
 pub fn inspect_parquet_file_with_policy(
     path: &Path,
     session_number: u64,
     policy: &ParquetOpenBudget,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
-    inspect_parquet_file_with_control(path, session_number, policy, Arc::new(UncontrolledCapture))
+    inspect_parquet_file_with_control(
+        OpenedParquetFile::open(path)?,
+        session_number,
+        policy,
+        Arc::new(UncontrolledCapture),
+    )
 }
 
-/// Capture a local target under caller-owned cancellation, deadline and shared
-/// metadata-read admission. The control is used only during capture and is not
-/// retained by the resulting Subject. Existing uncontrolled entry points retain
-/// their format-policy bounds.
+/// Capture an opened local target under caller-owned cancellation, deadline
+/// and shared metadata-read admission. The control is used only during
+/// capture and is not retained by the resulting Subject. Existing
+/// uncontrolled entry points retain their format-policy bounds.
 pub fn inspect_parquet_file_with_control(
-    path: &Path,
+    source: OpenedParquetFile,
     session_number: u64,
     policy: &ParquetOpenBudget,
     control: Arc<dyn ParquetCaptureControl>,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
     contained::contained("Parquet Open", || {
-        capture_local(path, session_number, policy, control)
+        capture_local(source, session_number, policy, control)
     })
 }
 
 fn capture_local(
-    path: &Path,
+    source: OpenedParquetFile,
     session_number: u64,
     policy: &ParquetOpenBudget,
     control: Arc<dyn ParquetCaptureControl>,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
     let (subject, footer_bytes, offset_index_warning) =
-        load_parquet_subject_with_evidence(path, policy, Arc::clone(&control))?;
+        load_parquet_subject_with_evidence(source, policy, Arc::clone(&control))?;
     control.check_live()?;
     let mut overview = build_overview(
         &subject.path,
@@ -563,6 +653,7 @@ where
         path,
         stamp,
         object_witness: None,
+        file: None,
         metadata: Arc::clone(&retention.metadata),
         structure: Arc::new(ParquetStructureArena::default()),
         footer_bytes,
@@ -832,31 +923,18 @@ fn validate_remote_provenance(provenance: &RemoteParquetOverviewProvenance) -> C
     Ok(())
 }
 
-/// Reject later reads if the opened Parquet file's path stamp changed.
+/// Reject later reads once the opened file changed: its descriptor's `fstat`
+/// no longer matches the Open's witness. Replacing the file at its path does
+/// not change the object this subject opened and reads.
 pub fn ensure_unchanged(current: &ParquetSubject) -> CommandResult<()> {
     current.ensure_live_reads_available()?;
-    let metadata = match current.path.symlink_metadata() {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            current.invalidate_live_reads();
-            return Err(live_read_invalid_message());
-        }
-        Err(error) => {
-            return Err(format!(
-                "The selected file could not be checked for this live read: {error}"
-            ));
-        }
+    let (Some(file), Some(expected)) = (&current.file, current.object_witness) else {
+        return Err("A remote Parquet subject has no local file witness".to_owned());
     };
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
-        current.invalidate_live_reads();
-        return Err(live_read_invalid_message());
-    }
-    let observed = opened_file_witness(&metadata)?;
-    if observed.stamp != current.stamp
-        || current
-            .object_witness
-            .is_some_and(|expected| expected != observed)
-    {
+    let metadata = file
+        .metadata()
+        .map_err(|error| format!("The opened file could not be checked for this read: {error}"))?;
+    if file_witness(&metadata)? != expected {
         current.invalidate_live_reads();
         return Err(live_read_invalid_message());
     }
@@ -864,7 +942,7 @@ pub fn ensure_unchanged(current: &ParquetSubject) -> CommandResult<()> {
 }
 
 fn live_read_invalid_message() -> String {
-    "The selected file changed after it was opened or disappeared. Retained structure remains available; use Open Latest Revision before inspecting live data or running SQL."
+    "The selected file changed after it was opened. Retained structure remains available; use Open Latest Revision before inspecting live data or running SQL."
         .to_string()
 }
 
@@ -919,43 +997,30 @@ pub fn get_column_chunks(
 }
 
 fn load_parquet_subject_with_evidence(
-    path: &Path,
+    source: OpenedParquetFile,
     policy: &ParquetOpenBudget,
     control: Arc<dyn ParquetCaptureControl>,
 ) -> CommandResult<(ParquetSubject, u64, Option<String>)> {
     let reads = CaptureReads::new(control);
     reads.check_live()?;
     // Every valid Parquet footer needs at least its length/magic trailer. A
-    // zero-headroom attempt can stop before opening a descriptor at all.
+    // zero-headroom attempt can stop before reading at all.
     reads.check_retained_bytes(policy.subject_retained_bytes, 8)?;
-    let path = path
-        .canonicalize()
-        .map_err(|error| format!("Could not resolve selected path: {error}"))?;
-    let path_metadata = path
-        .metadata()
-        .map_err(|error| format!("Could not inspect selected path: {error}"))?;
-    if !path_metadata.is_file() {
-        return Err("The selected path is not a regular file".to_string());
-    }
-    let path_witness = opened_file_witness(&path_metadata)?;
-
-    let file = File::open(&path)
-        .map_err(|error| format!("Could not open selected Parquet file: {error}"))?;
-    let opened_metadata = file
+    let OpenedParquetFile { file: opened, path } = source;
+    let opened_metadata = opened
         .metadata()
         .map_err(|error| format!("Could not inspect opened Parquet subject: {error}"))?;
     if !opened_metadata.is_file() {
         return Err("The opened Parquet subject is not a regular file".to_string());
     }
-    let opened_witness = opened_file_witness(&opened_metadata)?;
-    if opened_witness != path_witness {
-        return Err(
-            "The selected Parquet path resolved to a different file object while Open was binding it"
-                .to_string(),
-        );
-    }
+    let opened_witness = file_witness(&opened_metadata)?;
     let stamp = opened_witness.stamp;
-    let mut file = CaptureFile::new(file, stamp.bytes, Arc::clone(&reads));
+    // Open reads in sequence through its own handle of the descriptor; no
+    // other read of the file runs before the Session publishes.
+    let capture = opened
+        .try_clone()
+        .map_err(|error| format!("Could not read opened Parquet subject: {error}"))?;
+    let mut file = CaptureFile::new(capture, stamp.bytes, Arc::clone(&reads));
     let footer_bytes = read_footer_size(&mut file, stamp.bytes)?;
     enforce_limit("Parquet footer bytes", footer_bytes, policy.footer_bytes)?;
     reads.check_retained_bytes(policy.subject_retained_bytes, footer_bytes)?;
@@ -981,6 +1046,7 @@ fn load_parquet_subject_with_evidence(
         path,
         stamp,
         object_witness: Some(opened_witness),
+        file: Some(opened),
         metadata: Arc::clone(&retention.metadata),
         structure: Arc::new(ParquetStructureArena::default()),
         footer_bytes,
@@ -1335,8 +1401,7 @@ fn measure_subject_retained_bytes(
         .and_then(|bytes| {
             bytes.checked_add(
                 u64::try_from(
-                    std::mem::size_of::<Option<OpenedFileWitness>>()
-                        + std::mem::size_of::<AtomicBool>(),
+                    std::mem::size_of::<Option<FileWitness>>() + std::mem::size_of::<AtomicBool>(),
                 )
                 .unwrap_or(u64::MAX),
             )
@@ -1354,18 +1419,18 @@ fn enforce_limit(label: &str, attempted: u64, limit: u64) -> CommandResult<()> {
     }
 }
 
+/// The capture read one object throughout: the opened file's `fstat` still
+/// states the witness the Open began with. Where its path now leads does not
+/// matter; the Session reads the object it opened.
 fn ensure_open_witness_unchanged(
     subject: &ParquetSubject,
     capture_file: &File,
-    expected: OpenedFileWitness,
+    expected: FileWitness,
 ) -> CommandResult<()> {
-    let opened = opened_file_witness(&capture_file.metadata().map_err(|error| {
+    let opened = file_witness(&capture_file.metadata().map_err(|error| {
         format!("The opened Parquet subject became inaccessible during capture: {error}")
     })?)?;
-    let path = opened_file_witness(&subject.path.metadata().map_err(|error| {
-        format!("The selected file disappeared while it was opening: {error}")
-    })?)?;
-    if opened != expected || path != expected || subject.stamp != expected.stamp {
+    if opened != expected || subject.stamp != expected.stamp {
         return Err(
             "The selected file changed while its complete structure was being captured; Open published no Session"
                 .to_string(),
@@ -1379,19 +1444,6 @@ fn witness_modified_duration(stamp: FileStamp) -> Duration {
     let seconds = u64::try_from(stamp.modified_nanos / NANOS_PER_SECOND).unwrap_or(u64::MAX);
     let subsec = u32::try_from(stamp.modified_nanos % NANOS_PER_SECOND).unwrap_or_default();
     Duration::new(seconds, subsec)
-}
-
-fn opened_file_witness(metadata: &std::fs::Metadata) -> CommandResult<OpenedFileWitness> {
-    #[cfg(unix)]
-    use std::os::unix::fs::MetadataExt as _;
-
-    Ok(OpenedFileWitness {
-        stamp: file_stamp(metadata)?,
-        #[cfg(unix)]
-        device: metadata.dev(),
-        #[cfg(unix)]
-        inode: metadata.ino(),
-    })
 }
 
 fn build_overview(
@@ -1920,9 +1972,13 @@ mod tests {
     fn local_capture_control_accounts_reads_and_leaves_structure_independent() {
         let control = Arc::new(TestCaptureControl::default());
         let policy = ParquetOpenBudget::default();
-        let (subject, _) =
-            inspect_parquet_file_with_control(&parquet_fixture(), 80, &policy, control.clone())
-                .expect("controlled local fixture should capture");
+        let (subject, _) = inspect_parquet_file_with_control(
+            OpenedParquetFile::open(&parquet_fixture()).unwrap(),
+            80,
+            &policy,
+            control.clone(),
+        )
+        .expect("controlled local fixture should capture");
         let charged = control.requests.lock().unwrap().iter().sum::<u64>();
         assert_eq!(subject.metadata_source_read_bytes(), charged);
         assert!(control.header_reads.load(Ordering::Acquire) > 0);
@@ -2023,10 +2079,14 @@ mod tests {
             ..Default::default()
         });
         let policy = ParquetOpenBudget::default();
-        let error =
-            inspect_parquet_file_with_control(&parquet_fixture(), 81, &policy, control.clone())
-                .err()
-                .expect("shared read refusal must not become an optional warning");
+        let error = inspect_parquet_file_with_control(
+            OpenedParquetFile::open(&parquet_fixture()).unwrap(),
+            81,
+            &policy,
+            control.clone(),
+        )
+        .err()
+        .expect("shared read refusal must not become an optional warning");
         assert!(
             error.contains("test metadata read allowance exhausted"),
             "{error}"
@@ -2041,10 +2101,14 @@ mod tests {
             ..Default::default()
         });
         let policy = ParquetOpenBudget::default();
-        let error =
-            inspect_parquet_file_with_control(&parquet_fixture(), 82, &policy, control.clone())
-                .err()
-                .expect("cancellation must stop the in-progress header scan");
+        let error = inspect_parquet_file_with_control(
+            OpenedParquetFile::open(&parquet_fixture()).unwrap(),
+            82,
+            &policy,
+            control.clone(),
+        )
+        .err()
+        .expect("cancellation must stop the in-progress header scan");
         assert!(error.contains("test capture canceled"), "{error}");
         assert_eq!(control.header_reads.load(Ordering::Acquire), 3);
     }
@@ -2059,10 +2123,14 @@ mod tests {
             ..ParquetOpenBudget::default()
         };
         let control = Arc::new(TestCaptureControl::default());
-        let error =
-            inspect_parquet_file_with_control(&parquet_fixture(), 83, &policy, control.clone())
-                .err()
-                .expect("the first retained record exceeds the required allowance");
+        let error = inspect_parquet_file_with_control(
+            OpenedParquetFile::open(&parquet_fixture()).unwrap(),
+            83,
+            &policy,
+            control.clone(),
+        )
+        .err()
+        .expect("the first retained record exceeds the required allowance");
         assert!(error.contains("Parquet subject retained bytes"), "{error}");
         assert_eq!(control.header_reads.load(Ordering::Acquire), 0);
     }
@@ -2074,10 +2142,14 @@ mod tests {
             ..Default::default()
         });
         let policy = ParquetOpenBudget::default();
-        let error =
-            inspect_parquet_file_with_control(&parquet_fixture(), 84, &policy, control.clone())
-                .err()
-                .expect("no process headroom must stop local capture");
+        let error = inspect_parquet_file_with_control(
+            OpenedParquetFile::open(&parquet_fixture()).unwrap(),
+            84,
+            &policy,
+            control.clone(),
+        )
+        .err()
+        .expect("no process headroom must stop local capture");
         assert!(error.contains("process retained bytes"), "{error}");
         assert!(error.contains("attempt start"), "{error}");
         assert!(control.requests.lock().unwrap().is_empty());
@@ -2094,10 +2166,14 @@ mod tests {
             ..Default::default()
         });
         let policy = ParquetOpenBudget::default();
-        let error =
-            inspect_parquet_file_with_control(&parquet_fixture(), 85, &policy, control.clone())
-                .err()
-                .expect("known oversized footer must not enter the dependency decoder");
+        let error = inspect_parquet_file_with_control(
+            OpenedParquetFile::open(&parquet_fixture()).unwrap(),
+            85,
+            &policy,
+            control.clone(),
+        )
+        .err()
+        .expect("known oversized footer must not enter the dependency decoder");
         assert!(error.contains("process retained bytes"), "{error}");
         assert_eq!(control.requests.lock().unwrap().as_slice(), &[8]);
     }
@@ -2112,9 +2188,13 @@ mod tests {
             ..Default::default()
         });
         let policy = ParquetOpenBudget::default();
-        let (subject, overview) =
-            inspect_parquet_file_with_control(&scratch.0, 86, &policy, control.clone())
-                .expect("required structure must survive optional index release");
+        let (subject, overview) = inspect_parquet_file_with_control(
+            OpenedParquetFile::open(&scratch.0).unwrap(),
+            86,
+            &policy,
+            control.clone(),
+        )
+        .expect("required structure must survive optional index release");
         assert_eq!(subject.offset_index_retained_bytes(), 0);
         assert!(subject.retained_bytes() <= limit);
         assert_eq!(subject.structure_counts(), baseline.structure_counts());
@@ -2146,10 +2226,14 @@ mod tests {
             retained_limit: Some(baseline.retained_bytes() - 1),
             ..Default::default()
         });
-        let error =
-            inspect_parquet_file_with_control(&parquet_fixture(), 88, &policy, control.clone())
-                .err()
-                .expect("container/path/warning bytes must also fit the process hint");
+        let error = inspect_parquet_file_with_control(
+            OpenedParquetFile::open(&parquet_fixture()).unwrap(),
+            88,
+            &policy,
+            control.clone(),
+        )
+        .err()
+        .expect("container/path/warning bytes must also fit the process hint");
         assert!(error.contains("process retained bytes"), "{error}");
         let groups = baseline.structure_counts().row_groups as u64;
         assert_eq!(
@@ -2765,8 +2849,11 @@ mod tests {
         assert!(subject.live_reads_invalid.load(Ordering::Acquire));
     }
 
+    /// A subject reads the object it opened: replacing the file at its path
+    /// leaves its reads on that object, and only a change of the object
+    /// itself fails them (ADR-0165).
     #[test]
-    fn opened_descriptor_witness_rejects_a_path_replacement() {
+    fn a_subject_reads_its_opened_object_whatever_its_path_names() {
         struct ScratchPaths(PathBuf, PathBuf);
 
         impl Drop for ScratchPaths {
@@ -2782,14 +2869,24 @@ mod tests {
         std::fs::copy(parquet_fixture(), &scratch.0).expect("fixture copy should succeed");
         let (subject, _) =
             inspect_parquet_file(&scratch.0, 3).expect("scratch fixture should open");
-        let opened = File::open(&scratch.0).expect("captured object should open");
+        let tail = subject.stamp.bytes - 4..subject.stamp.bytes;
         std::fs::rename(&scratch.0, &scratch.1).expect("captured path should move");
-        std::fs::copy(parquet_fixture(), &scratch.0)
-            .expect("replacement fixture should occupy the original path");
+        std::fs::write(&scratch.0, b"not the opened object")
+            .expect("replacement should occupy the original path");
+        assert_eq!(
+            subject.read_local_range(tail.clone()).unwrap().as_ref(),
+            b"PAR1"
+        );
+        ensure_unchanged(&subject).expect("the opened object is unchanged");
 
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&scratch.1)
+            .and_then(|mut file| std::io::Write::write_all(&mut file, b"grown"))
+            .expect("the opened object grows in place");
         let error = subject
-            .ensure_open_file_unchanged(&opened)
-            .expect_err("the descriptor and current path must name the captured object");
+            .read_local_range(tail)
+            .expect_err("a changed object fails the read");
         assert!(error.contains("changed after it was opened"), "{error}");
         assert!(subject.live_reads_invalid.load(Ordering::Acquire));
     }

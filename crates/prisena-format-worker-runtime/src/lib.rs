@@ -3,6 +3,7 @@
 //! This crate owns the exact inherited-lane server, common message bounds,
 //! submission and result lifecycle, scheduling and private adapter dispatch.
 
+mod descriptor_lane;
 mod generation;
 mod grpc;
 mod job;
@@ -23,5 +24,5 @@ pub use job::{
 pub use native::{NativeWorkerProcessConfig, NativeWorkerProcessError, run_native_worker_process};
 pub use source::{
     AdapterLocalSourceForm, AdapterRemoteSelectionKind, AdapterSourceAccessError,
-    AdapterSourceAuthority,
+    AdapterSourceAuthority, LocalSourceFile,
 };

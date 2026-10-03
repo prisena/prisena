@@ -6,6 +6,22 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A Worker no longer opens local source paths (ADR-0165). For a local Open
+  the Host opens the file or table root itself, component by component
+  without following a link, and sends the descriptor over a new inherited
+  datagram lane (descriptor 201) under a random ticket the Open's grant names.
+  The Worker reads only that descriptor and opens table members below the
+  root's descriptor without links. A Session reads the object it opened: its
+  Revision is that descriptor's `fstat` (device, inode, size, modification
+  time), so a file renamed over the path no longer fails the Session's reads,
+  while an in-place change still fails them with `sourceChanged`; Open Latest
+  Revision opens the path again. Every read is positional. The SDK's
+  `local_source::LocalSource` is the local read interface (capture with
+  cancellation and deadline, checked ranges, readers, and a scan store for
+  DataFusion); CSV's Preview and Query use it, and CSV's Query scans through
+  DataFusion's CSV source instead of a path-based listing table. The protocol
+  is `prisena-worker-protocol-v3`.
+
 - Seeded mutation tests hold Parquet Open, Page detail and Preview, and the
   CSV Open, to malformed input: each mutant must yield a value or a failure,
   never a panic or a hang. They found three panics in parquet-rs and

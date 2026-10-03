@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::sync::Arc;
 
 use prisena_format_plugin_contract::{
@@ -61,8 +61,9 @@ impl std::fmt::Display for NativeWorkerProcessError {
 impl std::error::Error for NativeWorkerProcessError {}
 
 /// Serve one already-validated first-party plugin over the three inherited
-/// Unix streams supplied by the host supervisor. `descriptor_arguments` are
-/// the process arguments after `--plugin <id>`.
+/// Unix streams supplied by the host supervisor, and the inherited datagram
+/// socket its local grants' descriptors arrive on (ADR-0165).
+/// `descriptor_arguments` are the process arguments after `--plugin <id>`.
 pub fn run_native_worker_process(
     config: NativeWorkerProcessConfig,
     adapter: Arc<dyn FormatWorkerAdapter>,
@@ -74,14 +75,18 @@ pub fn run_native_worker_process(
     let mut startup = unsafe { UnixStream::from_raw_fd(descriptors.startup) };
     let operation_control = unsafe { UnixStream::from_raw_fd(descriptors.operation_control) };
     let operation_data = unsafe { UnixStream::from_raw_fd(descriptors.operation_data) };
+    let descriptor_lane = unsafe { UnixDatagram::from_raw_fd(descriptors.descriptor_lane) };
     for stream in [&startup, &operation_control, &operation_data] {
-        set_close_on_exec(stream)?;
-        validate_unix_stream(stream)?;
+        set_close_on_exec(stream.as_raw_fd())?;
+        validate_unix_socket(stream.as_raw_fd(), libc::SOCK_STREAM)?;
     }
+    set_close_on_exec(descriptor_lane.as_raw_fd())?;
+    validate_unix_socket(descriptor_lane.as_raw_fd(), libc::SOCK_DGRAM)?;
     reject_unexpected_inherited_fds(&[
         descriptors.startup,
         descriptors.operation_control,
         descriptors.operation_data,
+        descriptors.descriptor_lane,
     ])?;
 
     let request: WorkerStartupRequestV2 = read_json_frame(&mut startup)?;
@@ -111,7 +116,8 @@ pub fn run_native_worker_process(
         config.job_policy,
         adapter,
     )
-    .map_err(|_| NativeWorkerProcessError::new("operationRuntime", "configuration"))?;
+    .map_err(|_| NativeWorkerProcessError::new("operationRuntime", "configuration"))?
+    .with_descriptor_lane(descriptor_lane);
 
     write_json_frame(&mut startup, &hello)?;
     let operation_thread = std::thread::Builder::new()
@@ -172,6 +178,7 @@ struct Descriptors {
     startup: i32,
     operation_control: i32,
     operation_data: i32,
+    descriptor_lane: i32,
     connection_epoch: u64,
 }
 
@@ -184,11 +191,12 @@ fn parse_descriptors(
         .map(|value| value.to_str())
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| NativeWorkerProcessError::new("invalidArguments", "encoding"))?;
-    if text.len() != 8
+    if text.len() != 10
         || text[0] != "--startup-fd"
         || text[2] != "--operation-control-fd"
         || text[4] != "--operation-data-fd"
-        || text[6] != "--connection-epoch"
+        || text[6] != "--descriptor-fd"
+        || text[8] != "--connection-epoch"
     {
         return Err(NativeWorkerProcessError::new("invalidArguments", "shape"));
     }
@@ -203,7 +211,8 @@ fn parse_descriptors(
         startup: descriptor(1)?,
         operation_control: descriptor(3)?,
         operation_data: descriptor(5)?,
-        connection_epoch: text[7]
+        descriptor_lane: descriptor(7)?,
+        connection_epoch: text[9]
             .parse::<u64>()
             .ok()
             .filter(|value| *value > 0)
@@ -213,11 +222,12 @@ fn parse_descriptors(
         parsed.startup,
         parsed.operation_control,
         parsed.operation_data,
+        parsed.descriptor_lane,
     ]
     .into_iter()
     .collect::<BTreeSet<_>>()
     .len()
-        != 3
+        != 4
     {
         return Err(NativeWorkerProcessError::new(
             "invalidArguments",
@@ -276,11 +286,9 @@ fn hello_for_request(
     }
 }
 
-fn set_close_on_exec(stream: &UnixStream) -> Result<(), NativeWorkerProcessError> {
-    let flags = unsafe { libc::fcntl(stream.as_raw_fd(), libc::F_GETFD) };
-    if flags < 0
-        || unsafe { libc::fcntl(stream.as_raw_fd(), libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0
-    {
+fn set_close_on_exec(socket: libc::c_int) -> Result<(), NativeWorkerProcessError> {
+    let flags = unsafe { libc::fcntl(socket, libc::F_GETFD) };
+    if flags < 0 || unsafe { libc::fcntl(socket, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
         Err(NativeWorkerProcessError::new(
             "invalidDescriptor",
             "close-on-exec",
@@ -290,32 +298,32 @@ fn set_close_on_exec(stream: &UnixStream) -> Result<(), NativeWorkerProcessError
     }
 }
 
-fn validate_unix_stream(stream: &UnixStream) -> Result<(), NativeWorkerProcessError> {
+/// `socket` is an `AF_UNIX` socket of `expected_type`.
+fn validate_unix_socket(
+    socket: libc::c_int,
+    expected_type: libc::c_int,
+) -> Result<(), NativeWorkerProcessError> {
     let mut socket_type: libc::c_int = 0;
     let mut socket_type_bytes = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
     if unsafe {
         libc::getsockopt(
-            stream.as_raw_fd(),
+            socket,
             libc::SOL_SOCKET,
             libc::SO_TYPE,
             (&mut socket_type as *mut libc::c_int).cast(),
             &mut socket_type_bytes,
         )
     } < 0
-        || socket_type != libc::SOCK_STREAM
+        || socket_type != expected_type
     {
-        return Err(NativeWorkerProcessError::new("invalidDescriptor", "stream"));
+        return Err(NativeWorkerProcessError::new(
+            "invalidDescriptor",
+            "socket-type",
+        ));
     }
     let mut address = std::mem::MaybeUninit::<libc::sockaddr_storage>::zeroed();
     let mut address_bytes = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
-    if unsafe {
-        libc::getsockname(
-            stream.as_raw_fd(),
-            address.as_mut_ptr().cast(),
-            &mut address_bytes,
-        )
-    } < 0
-    {
+    if unsafe { libc::getsockname(socket, address.as_mut_ptr().cast(), &mut address_bytes) } < 0 {
         return Err(NativeWorkerProcessError::new("invalidDescriptor", "socket"));
     }
     let address = unsafe { address.assume_init() };
@@ -524,6 +532,8 @@ mod tests {
             "199",
             "--operation-data-fd",
             "200",
+            "--descriptor-fd",
+            "201",
             "--connection-epoch",
             "7",
         ]
@@ -536,6 +546,7 @@ mod tests {
                 startup: 198,
                 operation_control: 199,
                 operation_data: 200,
+                descriptor_lane: 201,
                 connection_epoch: 7,
             }
         );
@@ -549,6 +560,8 @@ mod tests {
             "--operation-control-fd",
             "198",
             "--operation-data-fd",
+            "200",
+            "--descriptor-fd",
             "200",
             "--connection-epoch",
             "7",

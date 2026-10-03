@@ -95,6 +95,8 @@ impl HostedPlugin {
         let process_epoch = format!("epoch-e2e-{plugin_id}");
         let (host_control, worker_control) = UnixStream::pair().unwrap();
         let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
+        let (host_descriptors, worker_descriptors) =
+            std::os::unix::net::UnixDatagram::pair().unwrap();
         let runtime = GrpcWorkerRuntime::with_adapter(
             worker_control,
             worker_bulk,
@@ -109,7 +111,8 @@ impl HostedPlugin {
             JobRuntimePolicy::default(),
             assembly.runtime_adapter(),
         )
-        .unwrap();
+        .unwrap()
+        .with_descriptor_lane(worker_descriptors);
         let runtime = std::thread::spawn(move || runtime.run());
         let catalog = host_catalog.unwrap_or(catalog);
         let connection = Arc::new(
@@ -133,6 +136,7 @@ impl HostedPlugin {
             )
             .unwrap(),
         );
+        connection.attach_descriptor_lane(host_descriptors);
         let registry = Arc::new(FormatWorkerRegistry::default());
         registry
             .register_connection(

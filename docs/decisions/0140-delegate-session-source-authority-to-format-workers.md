@@ -8,6 +8,14 @@
 > decisions remain current. The production adapters use the delegated-authority
 > seam after the [Application Worker Cutover](https://github.com/prisena/prisena/pull/344).
 
+> [!WARNING]
+> **Local delegation partially superseded by
+> [ADR-0165](0165-deliver-local-sources-to-workers-as-opened-descriptors.md).**
+> The Host opens a local source without following links and delivers the
+> descriptor; the Worker reads only that descriptor and checks its `fstat`
+> Revision. Where this record has the Worker open its delegated path, ADR-0165
+> governs.
+
 - **Status:** Partially superseded by ADR-0142 on 2026-09-15 as scoped above.
   The remaining decisions were accepted after the owner confirmed all five
   proposed choices. The common authority, credential and revocation seam was

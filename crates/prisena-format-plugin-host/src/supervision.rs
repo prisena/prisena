@@ -1,8 +1,10 @@
 //! Start one Worker process for one described plugin and prove its Hello.
 //!
 //! The Host spawns `prisena-default-worker --plugin <id>` with three inherited
-//! Unix streams: the startup channel and the two gRPC lanes. Over the startup
-//! channel it sends a [`WorkerStartupRequestV2`] and requires a
+//! Unix streams, the startup channel and the two gRPC lanes, and one Unix
+//! datagram socket, the descriptor lane that carries every local source the
+//! Host opens for an Open (ADR-0165). Over the startup channel it sends a
+//! [`WorkerStartupRequestV2`] and requires a
 //! [`WorkerStartupHelloV2`] with its own build identity and protocol version,
 //! the requested plugin and provider, the fresh nonce and epoch, and exactly
 //! the operation catalog the binary described at application start (ADR-0155).
@@ -13,7 +15,7 @@ use std::ffi::CString;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::path::Path;
 use std::ptr;
 use std::sync::Arc;
@@ -38,6 +40,7 @@ const NONCE_BYTES: usize = 32;
 const CHILD_CONTROL_FD: libc::c_int = 198;
 const CHILD_OPERATION_CONTROL_FD: libc::c_int = 199;
 const CHILD_OPERATION_DATA_FD: libc::c_int = 200;
+const CHILD_DESCRIPTOR_LANE_FD: libc::c_int = 201;
 
 /// Why one start attempt failed: a bounded diagnostic for the capability
 /// directory and a human-readable line for the Host's log.
@@ -198,6 +201,8 @@ pub(crate) fn start_worker(
         UnixStream::pair().map_err(|_| launch("no socket pair"))?;
     let (operation_data, child_operation_data) =
         UnixStream::pair().map_err(|_| launch("no socket pair"))?;
+    let (descriptor_lane, child_descriptor_lane) =
+        UnixDatagram::pair().map_err(|_| launch("no socket pair"))?;
     control
         .set_nonblocking(true)
         .map_err(|_| launch("socket configuration"))?;
@@ -208,10 +213,16 @@ pub(crate) fn start_worker(
         &child_control,
         &child_operation_control,
         &child_operation_data,
+        &child_descriptor_lane,
         connection_epoch,
     )
     .map_err(|error| launch(&error.to_string()))?;
-    drop((child_control, child_operation_control, child_operation_data));
+    drop((
+        child_control,
+        child_operation_control,
+        child_operation_data,
+        child_descriptor_lane,
+    ));
     let mut process = process;
     let mut control = control;
     if let Err(failure) = exchange_hello(&mut control, &request, plugin, deadline) {
@@ -263,6 +274,7 @@ pub(crate) fn start_worker(
             ));
         }
     };
+    connection.attach_descriptor_lane(descriptor_lane);
     Ok(StartedWorker {
         process,
         control,
@@ -501,13 +513,15 @@ impl Drop for SpawnAttributes {
 
 /// Spawn `<executable> --plugin <id>` in its own process group with an empty
 /// environment, `/` as working directory, `/dev/null` standard streams and
-/// exactly the three inherited Unix streams at fixed descriptor numbers.
+/// exactly the three inherited Unix streams and the descriptor lane at fixed
+/// descriptor numbers.
 fn spawn_worker(
     path: &Path,
     plugin_id: &str,
     child_control: &UnixStream,
     child_operation_control: &UnixStream,
     child_operation_data: &UnixStream,
+    child_descriptor_lane: &UnixDatagram,
     connection_epoch: u64,
 ) -> io::Result<ProcessHandle> {
     let executable = CString::new(path.as_os_str().as_bytes())
@@ -521,6 +535,8 @@ fn spawn_worker(
         CHILD_OPERATION_CONTROL_FD.to_string(),
         "--operation-data-fd".to_owned(),
         CHILD_OPERATION_DATA_FD.to_string(),
+        "--descriptor-fd".to_owned(),
+        CHILD_DESCRIPTOR_LANE_FD.to_string(),
         "--connection-epoch".to_owned(),
         connection_epoch.to_string(),
     ]
@@ -546,17 +562,21 @@ fn spawn_worker(
             )
         })?;
     }
-    for (stream, target) in [
-        (child_control, CHILD_CONTROL_FD),
-        (child_operation_control, CHILD_OPERATION_CONTROL_FD),
-        (child_operation_data, CHILD_OPERATION_DATA_FD),
+    for (socket, target) in [
+        (child_control.as_raw_fd(), CHILD_CONTROL_FD),
+        (
+            child_operation_control.as_raw_fd(),
+            CHILD_OPERATION_CONTROL_FD,
+        ),
+        (child_operation_data.as_raw_fd(), CHILD_OPERATION_DATA_FD),
+        (child_descriptor_lane.as_raw_fd(), CHILD_DESCRIPTOR_LANE_FD),
     ] {
         spawn_result(unsafe {
-            libc::posix_spawn_file_actions_adddup2(&mut actions.value, stream.as_raw_fd(), target)
+            libc::posix_spawn_file_actions_adddup2(&mut actions.value, socket, target)
         })?;
-        if stream.as_raw_fd() != target {
+        if socket != target {
             spawn_result(unsafe {
-                libc::posix_spawn_file_actions_addclose(&mut actions.value, stream.as_raw_fd())
+                libc::posix_spawn_file_actions_addclose(&mut actions.value, socket)
             })?;
         }
     }

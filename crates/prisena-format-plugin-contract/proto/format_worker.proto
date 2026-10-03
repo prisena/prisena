@@ -137,8 +137,13 @@ enum LocalSourceForm {
 
 message LocalSourceAuthority {
   LocalSourceForm form = 1;
+  // The canonical path the Host opened, for display only: the Worker reads
+  // the delivered descriptor and never opens this path (ADR-0165).
   bytes canonical_path = 2;
   bytes canonical_metadata_path = 3;
+  // The ticket of the descriptor the Host sent on the descriptor lane for
+  // this grant: the opened file, or the opened table root directory.
+  optional string descriptor_ticket = 4;
 }
 
 message AwsRegionalEndpoint { optional string region = 1; }

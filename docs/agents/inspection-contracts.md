@@ -238,11 +238,13 @@ The plugin guide states what every adapter owes; these rules are Parquet's own.
   rejects the Open.
 - Row Group, Column Chunk, and Page structure projection performs no stat,
   open, or read after publication. Rows windows, Page detail, Query and a
-  separate-target Open remain live source reads and reject a changed path
-  stamp. Retained structure stays visible under its old Revision label; do not
-  silently refresh, relabel, or claim a byte snapshot. A Parquet Target
-  Revision is canonical path, size and modification time, not a content
-  digest.
+  separate-target Open remain live source reads: they read the descriptor the
+  Open was delivered and reject a changed witness. Retained structure stays
+  visible under its old Revision label; do not silently refresh, relabel, or
+  claim a byte snapshot. A local Target Revision is the opened descriptor's
+  device, inode, size and modification time
+  ([ADR-0165](../decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)),
+  not a content digest; a file renamed over the path is not read.
 - Row Groups, Column Chunks, and physical Page inventories remain paged: their
   document tables carry `offset`, `total` and the adapter's own `more` and
   `previous` operations, and the outline lists them lazily. The backend caps a

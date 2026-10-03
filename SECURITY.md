@@ -67,7 +67,13 @@ fingerprint or per-plugin wire-profile digest; private payloads carry the
 `schemaVersion` strings their own producer's decoder checks.
 
 The Host owns Window/Connection/vault authority and engine-free S3 discovery.
-Workers receive explicit local paths or resolved remote scope. Remote reading
+Workers receive a local source as the descriptor the Host opened, or resolved
+remote scope
+([ADR-0165](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)).
+The Host opens the canonical path component by component without following a
+link; the Worker reads only that descriptor, opens a table member below the
+root's descriptor without links, and never opens, stats or resolves a local
+source path. Remote reading
 Jobs acquire fresh job-bound credentials after capacity is reserved, through the
 Session's original Binding/Connection Revision. The owning Worker alone reads object bodies,
 validates read-only scope, expiry, format-native Revision and object closure,
@@ -92,7 +98,11 @@ not Connection revocation or cloud-side credential revocation.
 
 Private inherited Unix streams carry separate gRPC control and bulk lanes
 (64 KiB control messages, 256 KiB bulk chunks, at most 64 MiB / 4,096 chunks
-per transferred object), with exact build/catalog/epoch correlation, explicit
+per transferred object). A fourth inherited descriptor, a Unix datagram
+socket, carries only the source descriptors the Host opened, each with a
+random 128-bit ticket that the Open's grant names; the Worker discards any
+other datagram and holds at most 64 unclaimed descriptors. The lanes have
+exact build/catalog/epoch correlation, explicit
 Protobuf validation and bounded private JSON. A method deadline does not
 cancel a Job. Missing explicit cancel/revoke acknowledgement or enforced
 cancel-drain failure fences that Worker's epoch. Duplicate submission,
@@ -270,8 +280,9 @@ These trusted native modules can:
   exact source grant into Worker Open, even if Root discovery state later
   refreshes or closes; an already accepted request is not re-admitted through
   the Root's later generation;
-- delegate exact local paths or contained remote scope and fresh job-bound
-  credentials to the selected Worker, which validates format-native Revision,
+- delegate a local source as the descriptor the Host opened, or contained
+  remote scope and fresh job-bound credentials, to the selected Worker, which
+  validates format-native Revision,
   object closure and read budgets before publishing a Session;
 - run read-only DataFusion SQL as a Worker Query Job; the default policy admits
   one active Query per Worker and at most one unfinished Query per Session,
@@ -413,8 +424,10 @@ automated and Browser Mock checks cover distinct scopes.
   and their revision-bound evidence remain open and independently closable.
 - The Worker uses DataFusion `SQLOptions` to reject DDL, DML and non-query
   statements.
-- Local Worker live reads and Query validate the Session's bound source
-  Revision; remote reads use conditional Object Revisions and the frozen
+- Local Worker live reads and Query read the descriptor the Session opened
+  and check its `fstat` Revision: a file renamed over the path is not read,
+  and the object changed in place fails `sourceChanged`. Remote reads use
+  conditional Object Revisions and the frozen
   validated closure. Already retained evidence may remain visible with its
   old Revision label, but it cannot authorize a fresh read or be treated as a
   byte snapshot.
@@ -510,16 +523,18 @@ a sandbox for hostile files or hostile SQL.
   process Session-count limit. Those are accounted retention, not measured
   RSS; reader/provider allocations, source caches, in-flight Jobs, delivered
   Runs and WebView copies may raise actual memory beyond the reported account.
-- Workspace containment and revision checks are path-based and are not bound to
-  one descriptor-relative open. A concurrent filesystem mutation between
-  canonicalization or metadata checks and `read_dir` / file open—including the
-  opens used for Page inventory and inline preview—can create a
-  time-of-check/time-of-use race, including a possible Root-boundary escape.
-  The application assumes a trusted local user who is not racing those paths.
-  Production use requires descriptor-relative component traversal and open
-  (for example `openat` plus no-follow semantics) with containment and stamp
-  derived from the same opened descriptors. This is a release blocker, and the
-  current tests do not prove race-free containment.
+- Source reads are descriptor-bound
+  ([ADR-0165](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)):
+  the Host opens an Open's source component by component with `O_NOFOLLOW`,
+  table members open below the root's descriptor the same way, and every
+  Worker read, Page inventory and inline preview included, uses those
+  descriptors with a Revision from their own `fstat`. Workspace discovery is
+  still path-based: a concurrent mutation between canonicalization or metadata
+  checks and `read_dir` can change what is listed or accepted, and an Open
+  reads whatever regular file its canonical path names when the Host opens
+  it. The application assumes a trusted local user who is not racing those
+  paths; descriptor-relative Workspace listing remains a release blocker.
+  Generation output still writes through a path (see above).
 - A malformed or adversarial Parquet file still exercises the Rust Parquet and
   DataFusion dependency stack. Seeded mutation tests cover Open, Page detail
   and Preview of Parquet and the CSV Open (see the
@@ -529,9 +544,9 @@ a sandbox for hostile files or hostile SQL.
   `queryExecutionFailed`. This is deterministic mutation over one fixture per
   format, not coverage-guided fuzzing. A decoder that aborts (an allocation
   failure, a stack overflow) still ends its Worker process.
-- The Target Revision guard is based on path, size, and modification time. It
-  is not a cryptographic integrity check and can miss a same-size replacement
-  with the same timestamp.
+- The local Revision guard is the opened descriptor's device, inode, size and
+  modification time. It is not a cryptographic integrity check and can miss an
+  in-place rewrite that restores the same size and timestamp.
 - Non-null query and inline-preview values are formatted to strings before
   transport. Both previews are for inspection, not lossless export.
 - Browser development mode uses mock data and provides no native security

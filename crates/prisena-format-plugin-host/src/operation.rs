@@ -7,9 +7,9 @@ use std::{
     mem,
     net::Shutdown,
     os::{
-        fd::{AsRawFd, RawFd},
+        fd::{AsRawFd, BorrowedFd, RawFd},
         unix::ffi::OsStrExt,
-        unix::net::UnixStream as StdUnixStream,
+        unix::net::{UnixDatagram as StdUnixDatagram, UnixStream as StdUnixStream},
     },
     path::Path,
     pin::Pin,
@@ -237,6 +237,8 @@ struct ConnectionInner {
     unretired_submissions: usize,
     submissions: Mutex<BTreeMap<u64, HostSubmissionRecord>>,
     policies: Mutex<HostPolicyState>,
+    /// The Host end of the descriptor lane (ADR-0165), once attached.
+    descriptors: Mutex<Option<StdUnixDatagram>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -619,10 +621,44 @@ impl WorkerConnection {
                 acknowledged_revision: 0,
                 maximum_accepted_cancel_drain_seconds: 0,
             }),
+            descriptors: Mutex::new(None),
         });
         monitor_lane(Arc::downgrade(&inner), control_watch, monitor_stop.clone());
         monitor_lane(Arc::downgrade(&inner), bulk_watch, monitor_stop);
         Ok(Self { inner })
+    }
+
+    /// Send the descriptors of local grants on `lane`, the datagram socket
+    /// whose other end the Worker receives them on (ADR-0165).
+    pub fn attach_descriptor_lane(&self, lane: StdUnixDatagram) {
+        if let Ok(mut descriptors) = self.inner.descriptors.lock() {
+            *descriptors = Some(lane);
+        }
+    }
+
+    /// Deliver `descriptor` to the Worker under a fresh ticket and return the
+    /// ticket, which the grant of the Job prepared next names. Delivery
+    /// precedes the Job's submission, so the Worker finds it on accepting it.
+    pub fn deliver_descriptor(
+        &self,
+        descriptor: BorrowedFd<'_>,
+    ) -> Result<String, WorkerConnectionError> {
+        if !self.is_live() {
+            return Err(WorkerConnectionError::WorkerLost);
+        }
+        let descriptors = self
+            .inner
+            .descriptors
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        let lane = descriptors
+            .as_ref()
+            .ok_or(WorkerConnectionError::FailedPrecondition)?;
+        let ticket = crate::descriptor_lane::mint_ticket()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        crate::descriptor_lane::send(lane, &ticket, descriptor)
+            .map_err(|_| WorkerConnectionError::ControlTimeout)?;
+        Ok(ticket)
     }
 
     pub fn prepare_job(
@@ -2558,6 +2594,7 @@ mod tests {
                     acknowledged_revision: 0,
                     maximum_accepted_cancel_drain_seconds: 0,
                 }),
+                descriptors: Mutex::new(None),
             }),
         };
         (connection, server)

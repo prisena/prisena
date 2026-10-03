@@ -16,12 +16,15 @@
 //!   `rows` windows;
 //! - [`session_store`], [`session_admission`]: retained Sessions under the
 //!   Open's frozen policy;
+//! - [`local_source`]: a delivered local file read at explicit positions,
+//!   checked against the revision its descriptor stated (ADR-0165);
 //! - `remote_store` (feature `remote`): the S3-compatible transport a plugin
 //!   that reads remote sources uses.
 
 pub mod adapter;
 pub mod catalog;
 pub mod document_support;
+pub mod local_source;
 pub mod plugin;
 pub mod plugin_support;
 #[cfg(feature = "remote")]
