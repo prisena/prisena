@@ -49,7 +49,7 @@ mod test_adapter;
 
 // End-to-end tests of every compiled plugin through the Host API; each test
 // is gated on the plugin it drives.
-#[cfg(all(test, feature = "query"))]
+#[cfg(test)]
 mod host_query_tests;
 
 use std::ffi::OsString;

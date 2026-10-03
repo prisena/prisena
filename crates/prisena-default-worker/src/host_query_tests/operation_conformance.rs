@@ -1,0 +1,690 @@
+//! Every compiled repository operation has a valid fixture and a semantic
+//! assertion through the real adapter/runtime/Host path. This test-only table
+//! does not register operations or generate production declarations. Adding an
+//! operation without its fixture fails coverage before any requests run.
+//!
+//! Recognition is deliberately not a Job: its catalog declaration is checked
+//! separately. Query and Generate cases exist only with their compiled features.
+//! Values are decoded and retained locally before acknowledgement, so this
+//! harness does not depend on native post-claim payload retention.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+
+use datafusion::arrow::array::{Array, Int32Array, Int64Array, StringArray};
+use prisena_core::{FormatResultReceipt, SelectedGenerationDestination};
+use prisena_format_plugin_contract::grpc_wire::AckDisposition;
+use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
+use prisena_format_plugin_host::HostJobResult;
+use prisena_model::document::{
+    Block, DocumentOutlineResultV1, DocumentPageResultV1, DocumentRowsHeaderV1,
+    OpenDocumentResultV1, Page, Value,
+};
+use serde_json::json;
+
+use super::*;
+
+type Exercise = fn(&HostedPlugin, &str, &OperationDeclarationV1, &Driver);
+
+struct OperationFixture {
+    key: &'static str,
+    class: OperationClassV1,
+    exercise: Exercise,
+}
+
+struct Driver {
+    source: &'static str,
+    rows: i64,
+    open: &'static str,
+    cases: Vec<OperationFixture>,
+}
+
+fn case(key: &'static str, class: OperationClassV1, exercise: Exercise) -> OperationFixture {
+    OperationFixture {
+        key,
+        class,
+        exercise,
+    }
+}
+
+fn driver(plugin: &str) -> Driver {
+    use OperationClassV1::{LiveRead, RetainedProjection};
+    match plugin {
+        "csv" => Driver {
+            source: "csv-standard-v1.csv",
+            rows: 2,
+            open: "csv.open.v1",
+            cases: vec![
+                case("csv.schema.v1", RetainedProjection, csv_schema),
+                case("csv.preview.v1", LiveRead, csv_rows),
+                #[cfg(feature = "query")]
+                case(
+                    "csv.query.v1",
+                    OperationClassV1::EngineExecution,
+                    query_count,
+                ),
+            ],
+        },
+        "parquet" => Driver {
+            source: "prisena-demo.parquet",
+            rows: 6_000,
+            open: "parquet.open.v1",
+            cases: vec![
+                case("parquet.schema.v1", RetainedProjection, parquet_schema),
+                case(
+                    "parquet.row-groups.v1",
+                    RetainedProjection,
+                    parquet_row_groups,
+                ),
+                case(
+                    "parquet.column-chunks.v1",
+                    RetainedProjection,
+                    parquet_columns,
+                ),
+                case("parquet.pages.v1", RetainedProjection, parquet_pages),
+                case(
+                    "parquet.quick-look.v1",
+                    RetainedProjection,
+                    parquet_quick_look,
+                ),
+                case("parquet.preview.v1", LiveRead, parquet_rows),
+                case("parquet.page-introspect.v1", LiveRead, parquet_detail),
+                #[cfg(feature = "query")]
+                case(
+                    "parquet.query.v1",
+                    OperationClassV1::EngineExecution,
+                    query_count,
+                ),
+                #[cfg(feature = "generate")]
+                case(
+                    "parquet.generate.v1",
+                    OperationClassV1::Generation,
+                    parquet_generation,
+                ),
+            ],
+        },
+        _ => panic!("compiled plugin {plugin} has no operation conformance driver"),
+    }
+}
+
+fn check_coverage(driver: &Driver, declarations: &[OperationDeclarationV1]) {
+    let declared = declarations
+        .iter()
+        .filter(|operation| operation.class != OperationClassV1::Control)
+        .map(|operation| (operation.operation_key.as_str(), operation.class))
+        .collect::<BTreeMap<_, _>>();
+    let mut fixtures = BTreeMap::from([(driver.open, OperationClassV1::Open)]);
+    for case in &driver.cases {
+        assert!(
+            fixtures.insert(case.key, case.class).is_none(),
+            "duplicate fixture {}",
+            case.key
+        );
+    }
+    assert_eq!(
+        declared, fixtures,
+        "every callable operation needs a valid fixture of its declared class"
+    );
+}
+
+fn claim<T>(
+    hosted: &HostedPlugin,
+    job: &str,
+    decode: impl FnOnce(&HostJobResult) -> T,
+) -> (T, FormatResultReceipt) {
+    let snapshot = hosted.wait_terminal(job);
+    assert_eq!(state(&snapshot), JobState::Succeeded, "{snapshot:?}");
+    let result = hosted
+        .workbench
+        .fetch_result(job)
+        .unwrap()
+        .expect("succeeded fixture has a result");
+    let decoded = decode(&result);
+    let receipt = hosted
+        .workbench
+        .accept_decoded_result(job, result.reference)
+        .unwrap();
+    assert!(matches!(
+        receipt.disposition,
+        AckDisposition::Claimed | AckDisposition::AlreadyApplied
+    ));
+    (decoded, receipt)
+}
+
+fn read<T>(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    request: serde_json::Value,
+    decode: impl FnOnce(&[u8]) -> T,
+) -> T {
+    let request = PrivateFormatPayload::new(serde_json::to_vec(&request).unwrap()).unwrap();
+    if operation.class == OperationClassV1::RetainedProjection {
+        let payload = hosted
+            .workbench
+            .project_retained(&operation.operation_key, session, request)
+            .unwrap();
+        decode(payload.as_bytes())
+    } else {
+        assert_eq!(operation.class, OperationClassV1::LiveRead);
+        let job = hosted
+            .workbench
+            .submit_job(
+                &operation.operation_key,
+                &FormatJobTarget::Session {
+                    session_handle: session.into(),
+                },
+                request,
+                HostedPlugin::policy(),
+            )
+            .unwrap()
+            .job_id
+            .unwrap();
+        claim(hosted, &job, |result| decode(&result.private_result)).0
+    }
+}
+
+fn page(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    request: serde_json::Value,
+    expected: &str,
+) -> Page {
+    read(hosted, session, operation, request, |bytes| {
+        let result: DocumentPageResultV1 = serde_json::from_slice(bytes).unwrap();
+        result.validate().unwrap();
+        assert_eq!(result.page.id, expected);
+        result.page
+    })
+}
+
+fn outline(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    request: serde_json::Value,
+    expected_first: &str,
+) {
+    read(hosted, session, operation, request, |bytes| {
+        let result: DocumentOutlineResultV1 = serde_json::from_slice(bytes).unwrap();
+        result.validate().unwrap();
+        assert_eq!(
+            result.nodes[0].deferred_page.as_ref().unwrap().id,
+            expected_first
+        );
+    });
+}
+
+#[test]
+fn every_compiled_operation_has_a_successful_semantic_fixture() {
+    for plugin in crate::plugin_factories::COMPILED {
+        let driver = driver(plugin.manifest.id);
+        let assembly = crate::ServedPlugin::Declared(plugin)
+            .assemble(&native_platform())
+            .unwrap();
+        let declarations = &assembly.catalog().operation_catalog().operations;
+        check_coverage(&driver, declarations);
+        let controls = declarations
+            .iter()
+            .filter(|operation| operation.class == OperationClassV1::Control)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            controls.len(),
+            1,
+            "only recognition is outside Job execution"
+        );
+        let recognition = controls[0];
+        assert_eq!(
+            recognition.function_id,
+            format!("{}.recognize", plugin.manifest.format_id)
+        );
+        assert!(!recognition.cancellable && !recognition.requires_execution_permit);
+        assert!(recognition.required_authority.is_empty());
+        assert!(!plugin.manifest.recognition.extensions.is_empty());
+
+        let hosted = HostedPlugin::start(plugin.manifest.id);
+        hosted
+            .workbench
+            .accept_local_source(
+                driver.open,
+                "conformance-open",
+                LocalSourceSelection::StandaloneFile(&fixture(driver.source)),
+            )
+            .unwrap();
+        let job = hosted
+            .workbench
+            .submit_job(
+                driver.open,
+                &FormatJobTarget::Opening {
+                    open_request_id: "conformance-open".into(),
+                },
+                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                HostedPlugin::policy(),
+            )
+            .unwrap()
+            .job_id
+            .unwrap();
+        let (open, receipt) = claim(&hosted, &job, |result| {
+            let open: OpenDocumentResultV1 =
+                serde_json::from_slice(&result.private_result).unwrap();
+            open.validate().unwrap();
+            assert_eq!(open.overview.source_name, driver.source);
+            assert!(!open.overview.source_revision.is_empty());
+            assert!(open.document.pages.iter().any(|page| page.id == "overview"));
+            open
+        });
+        let session = receipt.attachment.unwrap().session_handle;
+        assert!(!open.overview.session_id.is_empty());
+        for case in &driver.cases {
+            let operation = declarations
+                .iter()
+                .find(|operation| operation.operation_key == case.key)
+                .unwrap();
+            (case.exercise)(&hosted, &session, operation, &driver);
+        }
+    }
+}
+
+#[test]
+#[cfg(any(feature = "plugin-parquet", feature = "plugin-csv"))]
+#[should_panic(expected = "every callable operation needs a valid fixture")]
+fn coverage_rejects_a_catalog_operation_without_a_fixture() {
+    let plugin = crate::plugin_factories::COMPILED.first().unwrap();
+    let assembly = crate::ServedPlugin::Declared(plugin)
+        .assemble(&native_platform())
+        .unwrap();
+    let mut driver = driver(plugin.manifest.id);
+    driver.cases.pop();
+    check_coverage(&driver, &assembly.catalog().operation_catalog().operations);
+}
+
+fn csv_schema(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let schema = page(hosted, session, operation, json!({}), "schema");
+    let rows = schema
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::TreeTable { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(rows.len(), 3);
+    let names = rows
+        .iter()
+        .map(|row| match &row.cells[0] {
+            Value::Text { value, .. } => value.as_str(),
+            _ => panic!("column name is text"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["id", "name", "note"]);
+}
+
+fn csv_rows(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
+    read(
+        hosted,
+        session,
+        operation,
+        json!({"request":{},"offset":0,"limit":2}),
+        |bytes| {
+            let (header, schema, batches) = decode_frame(bytes);
+            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+            header.validate().unwrap();
+            assert_eq!(
+                (
+                    header.offset,
+                    header.limit,
+                    header.total,
+                    header.retained_rows
+                ),
+                (0, 2, Some(2), 2)
+            );
+            assert_eq!(schema.fields().len(), 3);
+            assert_eq!(rows(&batches), 2);
+            assert_eq!(
+                batches[0]
+                    .column(0)
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap()
+                    .values(),
+                &[1, 2]
+            );
+            let names = batches[0]
+                .column(1)
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap();
+            assert_eq!(names.value(0), "Ada");
+            assert!(names.is_null(1));
+            let notes = batches[0]
+                .column(2)
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap();
+            assert_eq!(notes.value(1), "two\nlines");
+        },
+    );
+}
+
+fn parquet_schema(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let schema = page(hosted, session, operation, json!({}), "schema");
+    let rows = schema
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::TreeTable { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(rows.len(), 19);
+    assert!(
+        rows.iter()
+            .any(|row| matches!(&row.cells[0], Value::Text { value, .. } if value == "borough"))
+    );
+}
+
+fn parquet_row_groups(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let page = page(
+        hosted,
+        session,
+        operation,
+        json!({"offset":0,"limit":3}),
+        "row-groups",
+    );
+    assert!(page.blocks.iter().any(|block| matches!(block, Block::Table { rows, total:Some(12), more:Some(_), .. } if rows.len() == 3)));
+    outline(
+        hosted,
+        session,
+        operation,
+        json!({"offset":0,"limit":3,"outline":true}),
+        "row-group:0",
+    );
+}
+
+fn parquet_columns(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let page = page(
+        hosted,
+        session,
+        operation,
+        json!({"rowGroup":0,"offset":0,"limit":3}),
+        "row-group:0",
+    );
+    assert!(page.blocks.iter().any(
+        |block| matches!(block, Block::Table { rows, total:Some(15), .. } if rows.len() == 3)
+    ));
+    outline(
+        hosted,
+        session,
+        operation,
+        json!({"rowGroup":0,"offset":0,"limit":3,"outline":true}),
+        "column-chunk:0:0",
+    );
+}
+
+fn parquet_pages(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let chunk = page(
+        hosted,
+        session,
+        operation,
+        json!({"rowGroup":0,"column":0,"offset":0,"limit":3}),
+        "column-chunk:0:0",
+    );
+    assert_eq!(chunk.title, "vendor_id");
+    let physical = page(
+        hosted,
+        session,
+        operation,
+        json!({"rowGroup":0,"column":0,"page":0}),
+        "page:0:0:0",
+    );
+    assert_eq!(
+        physical.detail.unwrap().function_id,
+        "parquet.page-introspect"
+    );
+    outline(
+        hosted,
+        session,
+        operation,
+        json!({"rowGroup":0,"column":0,"offset":0,"limit":3,"outline":true}),
+        "page:0:0:0",
+    );
+}
+
+fn parquet_quick_look(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    read(
+        hosted,
+        session,
+        operation,
+        json!({"subject":{"kind":"target"},"detail":"folded"}),
+        |bytes| {
+            let account: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+            assert_eq!(account["subject"], json!({"kind":"target"}));
+            assert_eq!(account["rows"].as_array().unwrap().len(), 12);
+            assert_eq!(account["columns"].as_array().unwrap().len(), 15);
+            assert!(!account["cells"].as_array().unwrap().is_empty());
+            assert!(account["layout"].is_object());
+        },
+    );
+}
+
+fn parquet_rows(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    read(
+        hosted,
+        session,
+        operation,
+        json!({"request":{"scope":{"kind":"file"}},"offset":1,"limit":2}),
+        |bytes| {
+            let (header, schema, batches) = decode_frame(bytes);
+            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+            header.validate().unwrap();
+            assert_eq!(
+                (
+                    header.offset,
+                    header.limit,
+                    header.total,
+                    header.retained_rows
+                ),
+                (1, 2, Some(6_000), 2)
+            );
+            assert_eq!(rows(&batches), 2);
+            assert_eq!(schema.field(0).name(), "vendor_id");
+            assert_eq!(
+                batches[0]
+                    .column(0)
+                    .as_any()
+                    .downcast_ref::<Int32Array>()
+                    .unwrap()
+                    .values(),
+                &[2, 3]
+            );
+        },
+    );
+}
+
+fn parquet_detail(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let page = page(
+        hosted,
+        session,
+        operation,
+        json!({"rowGroup":0,"column":0,"page":0}),
+        "page:0:0:0",
+    );
+    assert!(page.detail.is_none());
+    assert!(
+        page.blocks
+            .iter()
+            .any(|block| matches!(block, Block::Bytes { .. }))
+    );
+}
+
+fn query_count(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    driver: &Driver,
+) {
+    let sql = "SELECT COUNT(*) AS n FROM data";
+    let job = hosted.submit_function_query(&operation.function_id, session, sql);
+    claim(hosted, &job, |result| {
+        assert!(result.query_run.is_some());
+        let (header, schema, batches) = decode_frame(&result.private_result);
+        assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA);
+        assert_eq!(header["sql"], sql);
+        assert_eq!(header["coverage"]["totalRows"], 1);
+        assert_eq!(schema.field(0).name(), "n");
+        assert_eq!(rows(&batches), 1);
+        assert_eq!(
+            batches[0]
+                .column(0)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap()
+                .value(0),
+            driver.rows
+        );
+    });
+}
+
+struct OutputDirectory(PathBuf);
+
+impl Drop for OutputDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn parquet_generation(
+    hosted: &HostedPlugin,
+    _: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    use datafusion::parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "prisena-conformance-{}-{unique}",
+        std::process::id()
+    ));
+    std::fs::create_dir(&path).unwrap();
+    let directory = OutputDirectory(path.canonicalize().unwrap());
+    let destination = hosted
+        .workbench
+        .select_generation_directory(directory.0.clone())
+        .unwrap();
+    let sequence = hosted
+        .workbench
+        .prepare_generation(
+            &operation.operation_key,
+            "conformance-generation",
+            &SelectedGenerationDestination::Selected {
+                directory_id: destination.directory_id,
+            },
+            "generated",
+            PrivateFormatPayload::new(
+                serde_json::to_vec(
+                    &json!({"scaleFactor":"0.001","tables":["region"],"formats":["parquet"]}),
+                )
+                .unwrap(),
+            )
+            .unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    let job = hosted
+        .workbench
+        .submit_prepared(sequence)
+        .unwrap()
+        .job_id
+        .unwrap();
+    let (_, receipt) = claim(hosted, &job, |result| {
+        let payload: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
+        assert_eq!(
+            payload["schemaVersion"],
+            "prisena-parquet-generation-result-v1"
+        );
+        assert_eq!(payload["complete"], true);
+        assert_eq!(payload["outputCount"], 1);
+        let envelope = result.generation_result.as_ref().unwrap();
+        assert_eq!(envelope.total_rows, 5);
+        assert_eq!(envelope.outputs.len(), 1);
+        assert_eq!(envelope.outputs[0].table, "region");
+    });
+    let published = receipt.published_generation.unwrap();
+    assert_eq!(published.total_rows, 5);
+    let output = hosted
+        .workbench
+        .resolve_published_output(&published.outputs[0].output_reference)
+        .unwrap();
+    assert_eq!(
+        output.path,
+        directory.0.join("generated/parquet/region.parquet")
+    );
+    let reader = ParquetRecordBatchReaderBuilder::try_new(File::open(&output.path).unwrap())
+        .unwrap()
+        .build()
+        .unwrap();
+    let batches = reader.collect::<Result<Vec<_>, _>>().unwrap();
+    assert_eq!(rows(&batches), 5);
+    assert_eq!(
+        batches[0]
+            .schema()
+            .fields()
+            .iter()
+            .map(|field| field.name().as_str())
+            .collect::<Vec<_>>(),
+        ["r_regionkey", "r_name", "r_comment"]
+    );
+    assert_eq!(
+        batches[0]
+            .column(1)
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap()
+            .value(0),
+        "AFRICA"
+    );
+}
