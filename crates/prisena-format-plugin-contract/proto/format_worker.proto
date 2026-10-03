@@ -222,10 +222,15 @@ message DelegatedOutputAuthority {
   optional string process_epoch = 5;
   optional string function_id = 6;
   optional string operation_key = 7;
+  // The selected parent as the Host canonicalized it, for display only: the
+  // Worker writes beneath the descriptor `descriptor_ticket` names.
   bytes canonical_parent = 8;
   uint64 parent_device = 9;
   uint64 parent_inode = 10;
   optional string child_name = 11;
+  // The ticket of the parent directory descriptor the Host sent on the
+  // descriptor lane for this grant.
+  optional string descriptor_ticket = 12;
 }
 
 message SubmitJobRequest {

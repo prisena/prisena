@@ -340,10 +340,18 @@ never does.
 ### Generation
 
 A Generate operation receives `DelegatedOutputAuthority`: one normal child
-name under a canonical parent the Host authorized for that Window. The Worker
-revalidates the parent, writes into an exclusive hidden mode-0700 staging
-directory, validates the complete output set and publishes once by a
-same-parent no-replace rename. Cancellation and publication race at one
+name under a parent the Host authorized for that Window, delivered as the
+directory descriptor the Host holds; its canonical path is display text
+([ADR-0166](decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md)).
+The Worker checks the descriptor's identity, creates an exclusive hidden
+mode-0700 staging directory relative to it, validates the complete output set
+by walking from the staging descriptor and publishes once by a same-parent
+no-replace rename. A plugin's `GenerationExecutor` receives the staging
+directory as a `GenerationStaging`, never a path: `directory()` for a writer
+that creates relative to it, `create_file(relative)` to create a new file
+(missing parents created, never through a link) and `open_file(relative)` to
+read one back. Parquet's writer creates its files with `mkdirat`/`openat`
+and reads each back through `open_file`. Cancellation and publication race at one
 Worker-local claim; the disposition is `notPublished`, `published` or
 `unknown`, and nothing retries, adopts, overwrites or deletes after a lost
 race. A forced exit can leave an unpublished staging directory, which no later
@@ -1403,11 +1411,12 @@ supervision instead of an in-process runtime: `--describe`, `posix_spawn` with
 the inherited startup and lane streams and the descriptor lane, the startup
 Hello, Open, a retained projection, a Preview window, a Query, a Query after
 another file was renamed over the opened path (it still reads the opened
-file), Shutdown with process-group reaping,
+file), a Generate written beneath the delivered output directory and
+published, Shutdown with process-group reaping,
 and a `SIGKILL`ed Worker whose epoch is fenced, whose Session turns lost and
 whose Retry starts a new process that rebinds nothing. Run them after a change
 to the Host, the Worker runtime or the protocol (`PRISENA_SMOKE_WORKER` names
-another binary; it must compile `parquet` with Query):
+another binary; it must compile `parquet` with Query and Generate):
 
 ```sh
 bun run worker:build

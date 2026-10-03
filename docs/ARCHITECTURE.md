@@ -544,8 +544,10 @@ keys or byte offsets. The Host owns Connections and engine-free S3 discovery;
 Workers alone read object bodies under delegated, revision-bound source authority.
 Remote release acceptance remains separate. See [S3 remote reading](S3_REMOTE_READING.md).
 
-Generate receives one native create-only local output grant. The Worker stages,
-validates and publishes the complete selected output set with no overwrite.
+Generate receives one native create-only local output grant, its parent
+delivered as the directory descriptor the Host holds (ADR-0166). The Worker
+stages, validates and publishes the complete selected output set with no
+overwrite, only relative to that descriptor.
 Opened sources and Query remain read-only. Published output belongs to the user
 and is not deleted when a Tab, result or Worker retires. Worker loss can leave an
 explicit unknown publication disposition; Retry never regenerates a batch.
@@ -570,9 +572,9 @@ only to the vault.
 
 The trust model remains one trusted local user. The build identity, scoped
 commands, read-only SQL and process separation do not sandbox native
-dependency code or revoke copied credentials. Worker source reads are
-descriptor-bound, but Workspace discovery and generation output remain
-path-based and do not eliminate filesystem TOCTOU races there. Tauri
+dependency code or revoke copied credentials. Worker source reads and
+generation writes are descriptor-bound, but Workspace discovery remains
+path-based and does not eliminate filesystem TOCTOU races there. Tauri
 CSP is currently disabled; signing, notarization and distribution trust are
 separate unfinished work. [Security Policy](../SECURITY.md) records
 threat-model and release gates. Bounded wire payloads and ownership accounts

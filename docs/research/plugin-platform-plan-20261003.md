@@ -50,7 +50,7 @@
 | 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c 已合入 [#572](https://github.com/prisena/prisena/pull/572)，`f2c48ee8`；5d 已合入 [#573](https://github.com/prisena/prisena/pull/573)，`d2ad9498` |
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c 已合入 [#576](https://github.com/prisena/prisena/pull/576)，`7b6fa203` |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 已合入 [#577](https://github.com/prisena/prisena/pull/577)，`05527c67` |
-| 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b（描述符交付与本地读取接口，ADR-0165）本 PR |
+| 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b 已合入 [#579](https://github.com/prisena/prisena/pull/579)，`b1b6c481`；8c（生成输出经目录描述符，ADR-0166）本 PR |
 | 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
 
 ## 第 1 阶段：真实进程冒烟
@@ -269,6 +269,25 @@
   CSV 有同样语义的 Query 测试，SDK 有五个测试。
 - 不覆盖：Host 的 Workspace 列目录仍按路径；生成输出仍按路径写（8c）；
   这不是沙箱，Worker 仍可自行按路径打开文件（8d）。
+
+8c 做法（[ADR-0166](../decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md)，部分取代 ADR-0146 的路径部分）：
+- Host 把为该 Window 输出授权一直持有的父目录描述符，经同一条描述符通道交付；
+  `DelegatedOutputAuthority.descriptor_ticket` 指名它，规范路径只作显示。
+- Worker 解码 Generate Job 时领取它，`fstat` 的设备号与 inode 必须等于授权里的值，否则 `destinationChanged`。
+  缺票据是 `InvalidArgument`，票据未知是 `FailedPrecondition`。
+- 全部相对描述符：`mkdirat` 建 0700 隐藏暂存目录，`fstatat` 检查目标名不存在，
+  `renameat` 不覆盖地发布，清理沿用按身份校验的遍历。
+- 写入器拿到 `GenerationStaging` 而不是路径：`directory()`、`create_file`（补建父目录、独占创建、不跟随链接）、
+  `open_file`（回读）。Parquet 写入器用 `mkdirat`/`openat` 建文件，回读也经暂存目录；
+  输出校验从暂存目录描述符逐级走，不跟随链接。
+- 行为变化：生成过程中所选目录被移走，输出落在移走后的目录里；Host 按路径建立绑定时找不到输出，
+  结果显示但不提供 Open 与 Reveal。以前 Worker 会拒绝发布。
+- 调整：票据字段并入尚未发布的 protocol v3，不再升版本；proto 描述符哈希重新固定，构建标识随之变化，
+  不同提交的 Host 与 Worker 仍会被拒绝配对。
+- 验证：真实进程冒烟新增生成一步（经真实子进程写出 region.parquet，父目录里只多出这一个子目录）；
+  运行时新增测试：暂存目录内建文件不跟随链接、交付的目录与授权不符被拒、父目录被移走后输出写进原目录。
+- 不覆盖：Host 之后按路径绑定、打开和在 Finder 显示输出；Seatbelt 对描述符下的创建仍按目录路径检查，
+  所以沙箱（8d）要为输出目录另行放行。
 
 ## 不做的事
 

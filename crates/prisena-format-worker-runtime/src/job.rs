@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fs::File;
 use std::sync::{
     Arc, Mutex, MutexGuard,
     atomic::{AtomicU32, AtomicU64, Ordering},
@@ -6,7 +7,8 @@ use std::sync::{
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use prisena_format_plugin_contract::grpc::{
-    MAX_TRANSFER_OBJECT_BYTES, submission_envelope_sha256, valid_sha256_hex, valid_wire_id,
+    MAX_TRANSFER_OBJECT_BYTES, submission_envelope_sha256, valid_descriptor_ticket,
+    valid_sha256_hex, valid_wire_id,
 };
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
@@ -1154,8 +1156,21 @@ impl JobRuntime {
                 .ok_or_else(|| Status::internal("Worker epoch is absent"))?;
             let (output_authority, publication) = match (class, request.output_authority.clone()) {
                 (ScheduleClass::Generate, Some(authority)) => {
+                    // The parent directory the Host opened and delivered
+                    // ahead of this Job (ADR-0166).
+                    let ticket = authority
+                        .descriptor_ticket
+                        .as_deref()
+                        .filter(|ticket| valid_descriptor_ticket(ticket))
+                        .ok_or_else(|| {
+                            Status::invalid_argument("output descriptor ticket is required")
+                        })?;
+                    let parent = File::from(self.descriptors.claim(ticket).map_err(|_| {
+                        Status::failed_precondition("delegated output directory is unavailable")
+                    })?);
                     let authority = AdapterOutputAuthority::decode(
                         authority,
+                        parent,
                         &owner_key.window_id,
                         &owner_key.owner_id,
                         &self.worker_group_id,
@@ -4015,8 +4030,8 @@ fn unix_seconds() -> u64 {
 mod tests {
     use super::*;
     use crate::{
-        GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput,
-        execute_generation_job,
+        GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationStaging,
+        GenerationWrittenOutput, execute_generation_job,
     };
     use prisena_format_plugin_contract::grpc_wire::{
         AwsRegionalEndpoint, ConnectionDefaultRegion, CredentialMaterial, DelegatedOutputAuthority,
@@ -4203,12 +4218,15 @@ mod tests {
                     &job,
                     &context,
                     plan,
-                    &move |_: &GenerationPlan, root: &Path, context: &JobExecutionContext| {
+                    &move |_: &GenerationPlan,
+                           staging: &GenerationStaging<'_>,
+                           context: &JobExecutionContext| {
                         context.check_cancelled()?;
-                        std::fs::create_dir(root.join("parquet"))
-                            .map_err(|_| AdapterFailure::new("writeFailed", "output"))?;
-                        std::fs::write(root.join("parquet/region.parquet"), b"fake")
-                            .map_err(|_| AdapterFailure::new("writeFailed", "output"))?;
+                        std::io::Write::write_all(
+                            &mut staging.create_file("parquet/region.parquet")?,
+                            b"fake",
+                        )
+                        .map_err(|_| AdapterFailure::new("writeFailed", "output"))?;
                         Ok(GenerationExecution {
                             private_result: private_result.clone(),
                             outputs: vec![GenerationWrittenOutput {
@@ -4501,6 +4519,7 @@ mod tests {
             parent_device: metadata.dev(),
             parent_inode: metadata.ino(),
             child_name: Some(format!("generated-{suffix}")),
+            descriptor_ticket: Some(deliver(&parent)),
         }
     }
 

@@ -1,18 +1,21 @@
 //! Worker-owned create-only generation publication.
 //!
-//! The host delegates one exact local parent and child name. The Worker keeps
-//! all writes below a hidden, mode-0700 sibling and publishes with one
+//! The host delegates one parent directory, as the descriptor it opened, and
+//! a child name (ADR-0166). The Worker keeps all writes below a hidden,
+//! mode-0700 sibling it creates relative to that descriptor, hands writers
+//! the staging directory rather than a path, and publishes with one
 //! no-replace rename after cancellation has lost the publication claim.
+//! Nothing here opens, stats or resolves a path.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsString,
-    fs::{self, File},
+    fs::File,
     os::unix::{
         ffi::OsStringExt,
         fs::{MetadataExt, PermissionsExt},
     },
-    path::{Component, Path, PathBuf},
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicU8, Ordering},
@@ -26,7 +29,8 @@ use prisena_format_plugin_contract::{
     grpc_wire::DelegatedOutputAuthority, valid_format_identifier, valid_generation_child_name_v1,
     valid_generation_relative_path_v1,
 };
-use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags};
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
+use rustix::io::Errno;
 use sha2::{Digest, Sha256};
 
 use crate::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext};
@@ -38,7 +42,7 @@ const PUBLICATION_PUBLISHED: u8 = 3;
 const MAX_CLEANUP_DEPTH: usize = 64;
 const MAX_CLEANUP_ENTRIES: usize = 200_000;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct AdapterOutputAuthority {
     pub authority_id: String,
     pub owner_window_id: String,
@@ -47,16 +51,22 @@ pub struct AdapterOutputAuthority {
     pub process_epoch: String,
     pub function_id: String,
     pub operation_key: String,
+    /// The parent the Host selected, for display only.
     pub canonical_parent: PathBuf,
     pub parent_device: u64,
     pub parent_inode: u64,
     pub child_name: String,
+    /// The parent directory the Host opened and delivered: every create,
+    /// check and rename of this grant is relative to it.
+    parent: Arc<File>,
 }
 
 impl AdapterOutputAuthority {
+    /// Decode a grant whose delivered parent directory is `parent`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn decode(
         wire: DelegatedOutputAuthority,
+        parent: File,
         owner_window_id: &str,
         generation_id: &str,
         worker_group_id: &str,
@@ -89,6 +99,7 @@ impl AdapterOutputAuthority {
                 .child_name
                 .filter(|value| valid_generation_child_name_v1(value))
                 .ok_or_else(|| invalid("outputChild"))?,
+            parent: Arc::new(parent),
         };
         if authority.owner_window_id != owner_window_id
             || authority.generation_id != generation_id
@@ -108,42 +119,92 @@ impl AdapterOutputAuthority {
         Ok(authority)
     }
 
-    fn open_parent(&self) -> Result<File, AdapterFailure> {
-        let descriptor = rustix::fs::open(
-            &self.canonical_parent,
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-        .map_err(directory_failure)?;
-        let parent = File::from(descriptor);
-        let metadata = parent.metadata().map_err(directory_failure)?;
-        let observed = (metadata.dev(), metadata.ino());
-        if observed != (self.parent_device, self.parent_inode)
-            || self
-                .canonical_parent
-                .canonicalize()
-                .map_err(|_| changed_destination())?
-                != self.canonical_parent
-        {
-            return Err(changed_destination());
-        }
-        Ok(parent)
-    }
-
+    /// The delivered parent is the directory the Host authorized. Where its
+    /// path now leads does not matter: the grant writes into this object.
     fn validate_parent(&self) -> Result<(), AdapterFailure> {
-        let metadata =
-            fs::symlink_metadata(&self.canonical_parent).map_err(|_| changed_destination())?;
+        let metadata = self.parent.metadata().map_err(|_| changed_destination())?;
         if !metadata.is_dir()
-            || metadata.file_type().is_symlink()
             || (metadata.dev(), metadata.ino()) != (self.parent_device, self.parent_inode)
         {
             return Err(changed_destination());
         }
-        self.open_parent().map(|_| ())
+        Ok(())
     }
 
+    /// Where the Host will name the published child, for display only.
     pub fn published_path(&self) -> PathBuf {
         self.canonical_parent.join(&self.child_name)
+    }
+}
+
+/// The staging directory one generation writes into, held open by the
+/// Worker (ADR-0166). A writer creates every output relative to
+/// [`Self::directory`] or through [`Self::create_file`], and reads one back
+/// through [`Self::open_file`]; nothing names a path, and nothing follows a
+/// link.
+pub struct GenerationStaging<'a> {
+    directory: &'a File,
+}
+
+impl GenerationStaging<'_> {
+    /// The staging directory itself.
+    pub fn directory(&self) -> &File {
+        self.directory
+    }
+
+    /// Create the new file at `relative`, a generation-relative path, with
+    /// any missing parent directories beneath the staging directory.
+    pub fn create_file(&self, relative: &str) -> Result<File, AdapterFailure> {
+        let (parents, name) = split_output_path(relative)?;
+        let mut current: Option<File> = None;
+        for component in parents {
+            let next = {
+                let base = current.as_ref().unwrap_or(self.directory);
+                match rustix::fs::mkdirat(base, component, Mode::from_raw_mode(0o777)) {
+                    Ok(()) | Err(Errno::EXIST) => {}
+                    Err(error) => return Err(directory_failure(error)),
+                }
+                open_directory_at(base, component)?
+            };
+            current = Some(next);
+        }
+        let base = current.as_ref().unwrap_or(self.directory);
+        rustix::fs::openat(
+            base,
+            name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::from_raw_mode(0o666),
+        )
+        .map(File::from)
+        .map_err(|error| {
+            if error == Errno::EXIST {
+                AdapterFailure::new("outputExists", "generationOutput")
+            } else {
+                directory_failure(error)
+            }
+        })
+    }
+
+    /// Open the regular file at `relative` beneath the staging directory for
+    /// reading.
+    pub fn open_file(&self, relative: &str) -> Result<File, AdapterFailure> {
+        let (parent, name) = walk_to_parent(self.directory, relative)?;
+        let file = File::from(
+            rustix::fs::openat(
+                parent.as_ref().unwrap_or(self.directory),
+                name,
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(|_| AdapterFailure::new("missingOutput", "generationOutput"))?,
+        );
+        if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+            return Err(AdapterFailure::new(
+                "outputTypeMismatch",
+                "generationOutput",
+            ));
+        }
+        Ok(file)
     }
 }
 
@@ -212,11 +273,12 @@ pub struct GenerationExecution {
     pub outputs: Vec<GenerationWrittenOutput>,
 }
 
+/// What writes one generation's outputs into its staging directory.
 pub trait GenerationExecutor: Send + Sync {
     fn execute(
         &self,
         plan: &GenerationPlan,
-        staging_root: &Path,
+        staging: &GenerationStaging<'_>,
         context: &JobExecutionContext,
     ) -> Result<GenerationExecution, AdapterFailure>;
 }
@@ -225,7 +287,7 @@ impl<F> GenerationExecutor for F
 where
     F: Fn(
             &GenerationPlan,
-            &Path,
+            &GenerationStaging<'_>,
             &JobExecutionContext,
         ) -> Result<GenerationExecution, AdapterFailure>
         + Send
@@ -234,10 +296,10 @@ where
     fn execute(
         &self,
         plan: &GenerationPlan,
-        staging_root: &Path,
+        staging: &GenerationStaging<'_>,
         context: &JobExecutionContext,
     ) -> Result<GenerationExecution, AdapterFailure> {
-        self(plan, staging_root, context)
+        self(plan, staging, context)
     }
 }
 
@@ -343,7 +405,7 @@ pub fn execute_generation_job(
     let mut transaction = GenerationOutputTransaction::create(authority.clone())?;
     context.report_generation_progress("preparing", None, None, 0, 0, plan.outputs.len() as u32);
 
-    let execution = match executor.execute(&plan, transaction.staging_root(), context) {
+    let execution = match executor.execute(&plan, &transaction.staging(), context) {
         Ok(execution) => execution,
         Err(failure) => return Err(cleanup_after_failure(&transaction, failure)),
     };
@@ -377,7 +439,7 @@ pub fn execute_generation_job(
         plan.outputs.len() as u32,
     );
     if let Err(failure) = context.check_cancelled().and_then(|_| {
-        validate_written_outputs(&plan, transaction.staging_root(), &execution.outputs)
+        validate_written_outputs(&plan, &transaction.staging_handle, &execution.outputs)
     }) {
         return Err(cleanup_after_failure(&transaction, failure));
     }
@@ -453,9 +515,8 @@ pub fn execute_generation_job(
 #[derive(Debug)]
 struct GenerationOutputTransaction {
     authority: AdapterOutputAuthority,
-    parent: File,
+    parent: Arc<File>,
     staging_name: String,
-    staging_root: PathBuf,
     staging_handle: File,
     staging_identity: rustix::fs::Stat,
     committed: bool,
@@ -465,23 +526,22 @@ impl GenerationOutputTransaction {
     fn create(authority: AdapterOutputAuthority) -> Result<Self, AdapterFailure> {
         authority.validate_parent()?;
         require_missing(&authority)?;
-        let parent = authority.open_parent()?;
+        let parent = Arc::clone(&authority.parent);
         let staging_name = staging_name(&authority);
-        rustix::fs::mkdirat(&parent, staging_name.as_str(), Mode::from_raw_mode(0o700)).map_err(
+        rustix::fs::mkdirat(&*parent, staging_name.as_str(), Mode::from_raw_mode(0o700)).map_err(
             |error| {
-                if error == rustix::io::Errno::EXIST {
+                if error == Errno::EXIST {
                     AdapterFailure::new("stagingConflict", "outputStaging")
                 } else {
                     directory_failure(error)
                 }
             },
         )?;
-        let staging_root = authority.canonical_parent.join(&staging_name);
         let staging_identity =
-            rustix::fs::statat(&parent, staging_name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
+            rustix::fs::statat(&*parent, staging_name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
                 .map_err(|_| AdapterFailure::new("cleanupFailed", "outputStaging"))?;
         let staging_handle = match rustix::fs::openat(
-            &parent,
+            &*parent,
             staging_name.as_str(),
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::empty(),
@@ -536,15 +596,16 @@ impl GenerationOutputTransaction {
             authority,
             parent,
             staging_name,
-            staging_root,
             staging_handle,
             staging_identity,
             committed: false,
         })
     }
 
-    fn staging_root(&self) -> &Path {
-        &self.staging_root
+    fn staging(&self) -> GenerationStaging<'_> {
+        GenerationStaging {
+            directory: &self.staging_handle,
+        }
     }
 
     fn validate(&self) -> Result<(), AdapterFailure> {
@@ -575,7 +636,7 @@ impl GenerationOutputTransaction {
                 RenameFlags::NOREPLACE,
             )
             .map_err(|error| {
-                if error == rustix::io::Errno::EXIST {
+                if error == Errno::EXIST {
                     name_conflict()
                 } else {
                     directory_failure(error)
@@ -619,9 +680,11 @@ fn cleanup_after_failure(
     }
 }
 
+/// Every declared output, and nothing else, beneath the staging directory
+/// `root`, walked from its descriptor.
 fn validate_written_outputs(
     plan: &GenerationPlan,
-    root: &Path,
+    root: &File,
     written: &[GenerationWrittenOutput],
 ) -> Result<(), AdapterFailure> {
     if written.len() != plan.outputs.len() {
@@ -665,22 +728,14 @@ fn validate_written_outputs(
     Ok(())
 }
 
-fn validate_exact_output_roots(root: &Path, plan: &GenerationPlan) -> Result<(), AdapterFailure> {
-    let root = File::from(
-        rustix::fs::open(
-            root,
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-        .map_err(directory_failure)?,
-    );
+fn validate_exact_output_roots(root: &File, plan: &GenerationPlan) -> Result<(), AdapterFailure> {
     let roots = plan
         .outputs
         .iter()
         .map(|output| output.relative_output_path.as_str())
         .collect::<Vec<_>>();
     let mut remaining = MAX_CLEANUP_ENTRIES;
-    validate_exact_output_directory(&root, "", &roots, 0, &mut remaining)
+    validate_exact_output_directory(root, "", &roots, 0, &mut remaining)
 }
 
 fn validate_exact_output_directory(
@@ -750,18 +805,20 @@ fn validate_exact_output_directory(
 }
 
 fn validate_output_tree(
-    root: &Path,
+    root: &File,
     relative: &str,
     target_shape: InspectionTargetShapeV1,
     expected_bytes: u64,
     remaining: &mut usize,
 ) -> Result<(), AdapterFailure> {
-    let path = root.join(relative);
-    let observed = rustix::fs::stat(&path).map_err(directory_failure)?;
-    let kind = rustix::fs::FileType::from_raw_mode(observed.st_mode);
+    let (parent, name) = walk_to_parent(root, relative)?;
+    let parent = parent.as_ref().unwrap_or(root);
+    let observed =
+        rustix::fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW).map_err(directory_failure)?;
+    let kind = FileType::from_raw_mode(observed.st_mode);
     let expects_file = target_shape == InspectionTargetShapeV1::File;
-    if (expects_file && kind != rustix::fs::FileType::RegularFile)
-        || (!expects_file && kind != rustix::fs::FileType::Directory)
+    if (expects_file && kind != FileType::RegularFile)
+        || (!expects_file && kind != FileType::Directory)
     {
         return Err(AdapterFailure::new(
             "outputTypeMismatch",
@@ -771,21 +828,22 @@ fn validate_output_tree(
     let flags = OFlags::RDONLY
         | OFlags::NOFOLLOW
         | OFlags::CLOEXEC
-        | if kind == rustix::fs::FileType::Directory {
+        | if kind == FileType::Directory {
             OFlags::DIRECTORY
         } else {
-            OFlags::empty()
+            OFlags::NONBLOCK
         };
-    let handle =
-        File::from(rustix::fs::open(&path, flags, Mode::empty()).map_err(directory_failure)?);
+    let handle = File::from(
+        rustix::fs::openat(parent, name, flags, Mode::empty()).map_err(directory_failure)?,
+    );
     let held = rustix::fs::fstat(&handle).map_err(directory_failure)?;
     if observed.st_dev != held.st_dev
         || observed.st_ino != held.st_ino
-        || rustix::fs::FileType::from_raw_mode(held.st_mode) != kind
+        || FileType::from_raw_mode(held.st_mode) != kind
     {
         return Err(changed_destination());
     }
-    let actual_bytes = if kind == rustix::fs::FileType::RegularFile {
+    let actual_bytes = if kind == FileType::RegularFile {
         if held.st_nlink != 1 {
             return Err(AdapterFailure::new("linkedOutput", "generationOutput"));
         }
@@ -867,28 +925,88 @@ fn output_tree_bytes(
     Ok(total)
 }
 
-fn validate_contained_path(root: &Path, relative: &str) -> Result<(), AdapterFailure> {
+/// `relative` exists beneath the staging directory `root`, with no link on
+/// the way to it or at its end.
+fn validate_contained_path(root: &File, relative: &str) -> Result<(), AdapterFailure> {
+    let (parent, name) = walk_to_parent(root, relative)?;
+    let observed = rustix::fs::statat(
+        parent.as_ref().unwrap_or(root),
+        name,
+        AtFlags::SYMLINK_NOFOLLOW,
+    )
+    .map_err(|_| AdapterFailure::new("missingOutput", "generationOutput"))?;
+    if FileType::from_raw_mode(observed.st_mode) == FileType::Symlink {
+        return Err(AdapterFailure::new("symlinkOutput", "generationOutput"));
+    }
+    Ok(())
+}
+
+/// A generation-relative path as its parent components and its last name.
+fn split_output_path(relative: &str) -> Result<(Vec<&str>, &str), AdapterFailure> {
     if !valid_generation_relative_path_v1(relative) {
         return Err(invalid("generationOutputPath"));
     }
-    let mut path = root.to_path_buf();
-    for component in Path::new(relative).components() {
-        let Component::Normal(component) = component else {
-            return Err(invalid("generationOutputPath"));
+    let mut components = relative.split('/').collect::<Vec<_>>();
+    let name = components
+        .pop()
+        .ok_or_else(|| invalid("generationOutputPath"))?;
+    if components
+        .iter()
+        .chain([&name])
+        .any(|component| matches!(*component, "" | "." | ".."))
+    {
+        return Err(invalid("generationOutputPath"));
+    }
+    Ok((components, name))
+}
+
+/// Open each parent directory of `relative` beneath `root` in turn, never
+/// through a link, and return the last one (`None` for `root` itself) with
+/// the final name.
+fn walk_to_parent<'a>(
+    root: &File,
+    relative: &'a str,
+) -> Result<(Option<File>, &'a str), AdapterFailure> {
+    let (parents, name) = split_output_path(relative)?;
+    let mut current: Option<File> = None;
+    for component in parents {
+        let next = {
+            let base = current.as_ref().unwrap_or(root);
+            let observed = rustix::fs::statat(base, component, AtFlags::SYMLINK_NOFOLLOW)
+                .map_err(|_| AdapterFailure::new("missingOutput", "generationOutput"))?;
+            match FileType::from_raw_mode(observed.st_mode) {
+                FileType::Directory => {}
+                FileType::Symlink => {
+                    return Err(AdapterFailure::new("symlinkOutput", "generationOutput"));
+                }
+                _ => {
+                    return Err(AdapterFailure::new(
+                        "outputTypeMismatch",
+                        "generationOutput",
+                    ));
+                }
+            }
+            let child = open_directory_at(base, component)?;
+            let held = rustix::fs::fstat(&child).map_err(directory_failure)?;
+            if !same_directory(&observed, &held) {
+                return Err(changed_destination());
+            }
+            child
         };
-        path.push(component);
-        let metadata = fs::symlink_metadata(&path)
-            .map_err(|_| AdapterFailure::new("missingOutput", "generationOutput"))?;
-        if metadata.file_type().is_symlink() {
-            return Err(AdapterFailure::new("symlinkOutput", "generationOutput"));
-        }
+        current = Some(next);
     }
-    let canonical_root = root.canonicalize().map_err(directory_failure)?;
-    let canonical = path.canonicalize().map_err(directory_failure)?;
-    if canonical_root != root || !canonical.starts_with(root) {
-        return Err(changed_destination());
-    }
-    Ok(())
+    Ok((current, name))
+}
+
+fn open_directory_at(base: &File, name: &str) -> Result<File, AdapterFailure> {
+    rustix::fs::openat(
+        base,
+        name,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map(File::from)
+    .map_err(directory_failure)
 }
 
 fn clean_directory_contents(
@@ -949,14 +1067,14 @@ fn remove_matching_empty_directory(
 }
 
 fn require_missing(authority: &AdapterOutputAuthority) -> Result<(), AdapterFailure> {
-    let parent = authority.open_parent()?;
+    authority.validate_parent()?;
     match rustix::fs::statat(
-        &parent,
+        &*authority.parent,
         authority.child_name.as_str(),
         AtFlags::SYMLINK_NOFOLLOW,
     ) {
         Ok(_) => Err(name_conflict()),
-        Err(rustix::io::Errno::NOENT) => Ok(()),
+        Err(Errno::NOENT) => Ok(()),
         Err(error) => Err(directory_failure(error)),
     }
 }
@@ -1014,9 +1132,18 @@ fn name_conflict() -> AdapterFailure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::io::Write as _;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+    use std::path::Path;
 
+    fn open_directory(path: &Path) -> File {
+        File::open(path).unwrap()
+    }
+
+    /// A grant over `parent` as the Host delivers it: the canonical path and
+    /// identity, and the directory itself, opened.
     fn authority(parent: &Path, suffix: &str) -> AdapterOutputAuthority {
         let canonical_parent = parent.canonicalize().unwrap();
         let metadata = canonical_parent.metadata().unwrap();
@@ -1028,11 +1155,27 @@ mod tests {
             process_epoch: "epoch-1".into(),
             function_id: "parquet.writer".into(),
             operation_key: "parquet.generate".into(),
+            parent: Arc::new(open_directory(&canonical_parent)),
             canonical_parent,
             parent_device: metadata.dev(),
             parent_inode: metadata.ino(),
             child_name: format!("generated-{suffix}"),
         }
+    }
+
+    fn staging_path(transaction: &GenerationOutputTransaction) -> PathBuf {
+        transaction
+            .authority
+            .canonical_parent
+            .join(&transaction.staging_name)
+    }
+
+    fn write(staging: &GenerationStaging<'_>, relative: &str, bytes: &[u8]) {
+        staging
+            .create_file(relative)
+            .unwrap()
+            .write_all(bytes)
+            .unwrap();
     }
 
     #[test]
@@ -1043,7 +1186,7 @@ mod tests {
         assert!(transaction.staging_name.starts_with(".prisena-generating-"));
         assert_eq!(
             transaction
-                .staging_root
+                .staging_handle
                 .metadata()
                 .unwrap()
                 .permissions()
@@ -1051,7 +1194,8 @@ mod tests {
                 & 0o777,
             0o700
         );
-        fs::write(transaction.staging_root.join("output.parquet"), b"data").unwrap();
+        write(&transaction.staging(), "output.parquet", b"data");
+        let staging = staging_path(&transaction);
 
         let publication = Arc::new(GenerationPublicationControl::default());
         publication.claim().unwrap();
@@ -1065,7 +1209,7 @@ mod tests {
             fs::read(authority.published_path().join("output.parquet")).unwrap(),
             b"data"
         );
-        assert!(!transaction.staging_root.exists());
+        assert!(!staging.exists());
     }
 
     #[test]
@@ -1086,8 +1230,8 @@ mod tests {
         let parent = tempfile::tempdir().unwrap();
         let authority = authority(parent.path(), "cancel");
         let transaction = GenerationOutputTransaction::create(authority.clone()).unwrap();
-        fs::write(transaction.staging_root.join("partial"), b"partial").unwrap();
-        let staging = transaction.staging_root.clone();
+        write(&transaction.staging(), "partial/data", b"partial");
+        let staging = staging_path(&transaction);
         let publication = GenerationPublicationControl::default();
 
         assert_eq!(
@@ -1110,10 +1254,10 @@ mod tests {
         let parent = tempfile::tempdir().unwrap();
         let authority = authority(parent.path(), "race");
         let mut transaction = GenerationOutputTransaction::create(authority.clone()).unwrap();
-        fs::write(transaction.staging_root.join("ours"), b"ours").unwrap();
+        write(&transaction.staging(), "ours", b"ours");
         fs::create_dir(authority.published_path()).unwrap();
         fs::write(authority.published_path().join("theirs"), b"theirs").unwrap();
-        let staging = transaction.staging_root.clone();
+        let staging = staging_path(&transaction);
         let publication = Arc::new(GenerationPublicationControl::default());
         publication.claim().unwrap();
 
@@ -1133,12 +1277,52 @@ mod tests {
     }
 
     #[test]
+    fn staging_creates_beneath_itself_and_never_through_a_link() {
+        let parent = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let transaction =
+            GenerationOutputTransaction::create(authority(parent.path(), "links")).unwrap();
+        let staging = transaction.staging();
+        write(&staging, "parquet/region.parquet", b"data");
+        let mut read = String::new();
+        std::io::Read::read_to_string(
+            &mut staging.open_file("parquet/region.parquet").unwrap(),
+            &mut read,
+        )
+        .unwrap();
+        assert_eq!(read, "data");
+        assert_eq!(
+            staging
+                .create_file("parquet/region.parquet")
+                .unwrap_err()
+                .code,
+            "outputExists"
+        );
+        // A link inside the staging tree is never followed, to create or to
+        // read: nothing lands in, or is read from, where it points.
+        symlink(outside.path(), staging_path(&transaction).join("linked")).unwrap();
+        assert!(staging.create_file("linked/escape.parquet").is_err());
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+        fs::write(outside.path().join("secret"), b"secret").unwrap();
+        symlink(
+            outside.path().join("secret"),
+            staging_path(&transaction).join("secret"),
+        )
+        .unwrap();
+        assert!(staging.open_file("secret").is_err());
+        assert!(staging.open_file("linked/secret").is_err());
+        for refused in ["../escape", "/absolute", "a//b", "./a"] {
+            assert!(staging.create_file(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
     fn output_validation_rejects_undeclared_staging_members() {
         let parent = tempfile::tempdir().unwrap();
         let authority = authority(parent.path(), "unexpected");
         let transaction = GenerationOutputTransaction::create(authority).unwrap();
-        fs::write(transaction.staging_root.join("output.parquet"), b"data").unwrap();
-        fs::write(transaction.staging_root.join("extra.tmp"), b"extra").unwrap();
+        write(&transaction.staging(), "output.parquet", b"data");
+        write(&transaction.staging(), "extra.tmp", b"extra");
         let plan = GenerationPlan {
             outputs: vec![GenerationOutputIdentity {
                 output_key: "region-parquet".into(),
@@ -1163,7 +1347,7 @@ mod tests {
         }];
 
         let failure =
-            validate_written_outputs(&plan, transaction.staging_root(), &written).unwrap_err();
+            validate_written_outputs(&plan, &transaction.staging_handle, &written).unwrap_err();
 
         assert_eq!(failure.code, "unexpectedOutput");
     }
@@ -1176,12 +1360,12 @@ mod tests {
         let transaction = GenerationOutputTransaction::create(authority).unwrap();
         symlink(
             outside.path(),
-            transaction.staging_root.join("output.parquet"),
+            staging_path(&transaction).join("output.parquet"),
         )
         .unwrap();
 
         let failure =
-            validate_contained_path(transaction.staging_root(), "output.parquet").unwrap_err();
+            validate_contained_path(&transaction.staging_handle, "output.parquet").unwrap_err();
 
         assert_eq!(failure.code, "symlinkOutput");
     }
@@ -1192,12 +1376,10 @@ mod tests {
         let outside = tempfile::NamedTempFile::new().unwrap();
         let authority = authority(parent.path(), "tree");
         let transaction = GenerationOutputTransaction::create(authority).unwrap();
-        let output = transaction.staging_root.join("parquet/region.parquet");
-        fs::create_dir_all(output.parent().unwrap()).unwrap();
-        fs::write(&output, b"data").unwrap();
+        write(&transaction.staging(), "parquet/region.parquet", b"data");
         let mut remaining = MAX_CLEANUP_ENTRIES;
         let wrong_size = validate_output_tree(
-            transaction.staging_root(),
+            &transaction.staging_handle,
             "parquet/region.parquet",
             InspectionTargetShapeV1::File,
             5,
@@ -1206,12 +1388,14 @@ mod tests {
         .unwrap_err();
         assert_eq!(wrong_size.code, "outputSizeMismatch");
 
-        let tree = transaction.staging_root.join("parquet/nation.parquet");
-        fs::create_dir_all(&tree).unwrap();
-        fs::write(tree.join("data.parquet"), b"data").unwrap();
+        write(
+            &transaction.staging(),
+            "parquet/nation.parquet/data.parquet",
+            b"data",
+        );
         let mut remaining = MAX_CLEANUP_ENTRIES;
         let wrong_type = validate_output_tree(
-            transaction.staging_root(),
+            &transaction.staging_handle,
             "parquet/nation.parquet",
             InspectionTargetShapeV1::File,
             4,
@@ -1222,6 +1406,7 @@ mod tests {
 
         // Directory-shaped outputs are walked member by member; a nested
         // symlink is never followed into or counted.
+        let tree = staging_path(&transaction).join("parquet/nation.parquet");
         symlink(outside.path(), tree.join("external")).unwrap();
         let handle = File::open(&tree).unwrap();
         let mut remaining = MAX_CLEANUP_ENTRIES;
@@ -1251,28 +1436,32 @@ mod tests {
     }
 
     #[test]
-    fn replacing_the_selected_parent_invalidates_the_authority() {
+    fn a_grant_writes_into_the_directory_it_was_delivered_wherever_its_path_now_leads() {
         let outer = tempfile::tempdir().unwrap();
         let selected = outer.path().join("selected");
         fs::create_dir(&selected).unwrap();
         let authority = authority(&selected, "parent");
-        fs::rename(&selected, outer.path().join("old-selected")).unwrap();
+        let moved = outer.path().join("moved");
+        fs::rename(&selected, &moved).unwrap();
         fs::create_dir(&selected).unwrap();
 
-        let failure = GenerationOutputTransaction::create(authority).unwrap_err();
+        let mut transaction = GenerationOutputTransaction::create(authority).unwrap();
+        write(&transaction.staging(), "output.parquet", b"data");
+        let publication = Arc::new(GenerationPublicationControl::default());
+        publication.claim().unwrap();
+        transaction.publish(&publication).unwrap();
 
-        assert_eq!(failure.code, "destinationChanged");
+        // The output lands in the directory the Host opened; the directory
+        // now at the selected path is untouched.
+        assert_eq!(
+            fs::read(moved.join("generated-parent/output.parquet")).unwrap(),
+            b"data"
+        );
         assert_eq!(fs::read_dir(&selected).unwrap().count(), 0);
     }
 
-    #[test]
-    fn delegated_parent_preserves_native_path_bytes() {
-        let outer = tempfile::tempdir().unwrap();
-        let selected = outer.path().join("输出-Δ");
-        fs::create_dir(&selected).unwrap();
-        let canonical = selected.canonicalize().unwrap();
-        let metadata = canonical.metadata().unwrap();
-        let wire = DelegatedOutputAuthority {
+    fn wire(canonical: &Path, metadata: &fs::Metadata) -> DelegatedOutputAuthority {
+        DelegatedOutputAuthority {
             authority_id: Some("authority-native-path".into()),
             owner_window_id: Some("window-1".into()),
             generation_id: Some("generation-native-path".into()),
@@ -1284,10 +1473,17 @@ mod tests {
             parent_device: metadata.dev(),
             parent_inode: metadata.ino(),
             child_name: Some("generated-native-path".into()),
-        };
+            descriptor_ticket: None,
+        }
+    }
 
-        let decoded = AdapterOutputAuthority::decode(
+    fn decode(
+        wire: DelegatedOutputAuthority,
+        parent: File,
+    ) -> Result<AdapterOutputAuthority, AdapterFailure> {
+        AdapterOutputAuthority::decode(
             wire,
+            parent,
             "window-1",
             "generation-native-path",
             "test.worker",
@@ -1295,10 +1491,36 @@ mod tests {
             "parquet.writer",
             "parquet.generate",
         )
-        .unwrap();
+    }
+
+    #[test]
+    fn delegated_parent_preserves_native_path_bytes() {
+        let outer = tempfile::tempdir().unwrap();
+        let selected = outer.path().join("输出-Δ");
+        fs::create_dir(&selected).unwrap();
+        let canonical = selected.canonicalize().unwrap();
+        let metadata = canonical.metadata().unwrap();
+
+        let decoded = decode(wire(&canonical, &metadata), open_directory(&canonical)).unwrap();
 
         assert_eq!(decoded.canonical_parent, canonical);
         let transaction = GenerationOutputTransaction::create(decoded).unwrap();
-        assert!(transaction.staging_root.exists());
+        assert!(staging_path(&transaction).exists());
+    }
+
+    #[test]
+    fn a_delivered_directory_other_than_the_authorized_parent_is_refused() {
+        let outer = tempfile::tempdir().unwrap();
+        let selected = outer.path().join("selected");
+        let other = outer.path().join("other");
+        fs::create_dir(&selected).unwrap();
+        fs::create_dir(&other).unwrap();
+        let canonical = selected.canonicalize().unwrap();
+        let metadata = canonical.metadata().unwrap();
+
+        let failure = decode(wire(&canonical, &metadata), open_directory(&other)).unwrap_err();
+
+        assert_eq!(failure.code, "destinationChanged");
+        assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
     }
 }
