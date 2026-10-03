@@ -178,6 +178,15 @@ feature (Parquet's `parquet_document.rs`, `parquet_plugin_support.rs`,
 `prisena-csv`, `prisena-capture`, `prisena-query`, `prisena-generator`)
 remain reusable.
 
+Document construction shares two internal mechanisms in `document_support.rs`:
+`bounded_utf8` cuts text at UTF-8 boundaries, and `BoundedJsonRows` keeps an
+ordered prefix within both row-count and encoded JSON byte limits. It counts
+one separator byte per row and stops at the first shortfall or serialization
+refusal; the enclosing page/array allowance remains separate. These helpers do
+not clean evidence, infer coverage or choose tree depth. Parquet and development
+CSV retain those rules in their own adapters; this is not a new declaration or
+public plugin interface.
+
 ### Bounds and authority
 
 - The Host authorizes a canonical local file, or a remote object under a

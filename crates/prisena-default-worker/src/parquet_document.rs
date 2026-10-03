@@ -70,6 +70,8 @@ use prisena_parquet::{
 };
 use serde_json::json;
 
+use crate::document_support::{BoundedJsonRows, bounded_utf8 as bounded};
+
 /// The window every listing asks for, as the UI asked for it before.
 pub(crate) const WINDOW_ROWS: usize = 100;
 
@@ -119,19 +121,6 @@ const STORED_PAYLOAD_MARK: &str = "structure.stored-payload";
 // ---------------------------------------------------------------------------
 // Bounded text
 // ---------------------------------------------------------------------------
-
-/// Cut `value` at a character boundary to at most `maximum` bytes, marking a
-/// cut with an ellipsis.
-fn bounded(value: &str, maximum: usize) -> String {
-    if value.len() <= maximum {
-        return value.to_owned();
-    }
-    let mut end = maximum.saturating_sub('…'.len_utf8());
-    while !value.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}…", &value[..end])
-}
 
 /// One line of source evidence as a document label: control characters are
 /// replaced and the text is cut to the label bound. Empty evidence reads as
@@ -1423,10 +1412,9 @@ fn schema_rows(
     root_depth: usize,
     storage: &[LeafColumnStorage],
 ) -> Vec<TreeTableRow> {
-    let mut rows = Vec::new();
-    let mut bytes = 0_usize;
+    let mut rows = BoundedJsonRows::new(MAX_TABLE_ROWS, TREE_TABLE_BUDGET_BYTES);
     for node in nodes {
-        if rows.len() >= MAX_TABLE_ROWS {
+        if rows.is_full() {
             break;
         }
         let depth = node.depth - root_depth;
@@ -1435,14 +1423,11 @@ fn schema_rows(
         }
         let parent_id = node.parent.filter(|_| depth > 1).map(schema_row_id);
         let row = schema_row(node, parent_id, depth as u8, storage);
-        let size = serde_json::to_vec(&row).map_or(usize::MAX, |encoded| encoded.len() + 1);
-        if bytes.saturating_add(size) > TREE_TABLE_BUDGET_BYTES {
+        if !rows.try_push(row) {
             break;
         }
-        bytes += size;
-        rows.push(row);
     }
-    rows
+    rows.into_rows()
 }
 
 /// A Columns or Members table: every row expanded, filterable, and counting
