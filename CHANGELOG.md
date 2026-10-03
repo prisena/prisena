@@ -6,6 +6,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A plugin declares its documents' structural levels. Declarations are
+  `prisena-format-plugin-source-v9`, with an optional `levels` list in
+  palette-slot order, each with an id and the icons that name it. The
+  Workbench draws a selected plugin's levels in slots `level-1` to `level-4`,
+  and takes each plugin's `open.icon` as its file. Shared code keeps only the
+  Workbench's own levels (file, data, data file, schema, document page). The
+  Document's `BlockTone` and `ColumnTone` lost Row Group, Column Chunk and
+  Page. A table column names a declared level with `level`. Parquet declares
+  `rowGroup`, `columnChunk` and `page`, and its colours are unchanged: the
+  slots carry the old hues. The Browser Mock recordings were re-recorded.
+
 - A plugin declares its own Query switches. Declarations are
   `prisena-format-plugin-source-v8`, with an optional `querySettings` list of
   boolean switches, each with its message keys and the DataFusion keys it

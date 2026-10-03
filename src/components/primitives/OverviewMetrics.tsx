@@ -4,17 +4,17 @@ import {
   type WorkbenchIconName,
 } from "./WorkbenchIcon";
 import { cx } from "../../shared/classNames";
+import type { LevelTone } from "./levelTone";
 
 export type OverviewMetricTone =
-  | "column"
   | "data"
   | "data-file"
   | "file"
   | "manifest"
   | "page"
-  | "row-group"
   | "schema"
-  | "snapshot";
+  | "snapshot"
+  | LevelTone;
 
 export interface OverviewMetricDescriptor {
   id: string;

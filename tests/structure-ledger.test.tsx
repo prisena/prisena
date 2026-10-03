@@ -191,7 +191,7 @@ function chunkGroups(subject: ChunkFixture): EvidenceGroup[] {
     {
       id: "parquet-column-chunk",
       icon: "columnChunk",
-      tone: "column",
+      tone: "level-2",
       title: "Column Chunk",
       subtitle: "Every field this Column Chunk declares",
       rows: [

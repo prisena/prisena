@@ -245,10 +245,10 @@
  * coloured as a neighbour.
  */
 .quick-look-layout {
-  --quick-look-layout-pages: color-mix(in srgb, var(--level-row-group) 46%, var(--surface-card));
-  --quick-look-layout-bloom: color-mix(in srgb, var(--level-column-chunk) 52%, var(--surface-card));
-  --quick-look-layout-column-index: color-mix(in srgb, var(--level-page) 52%, var(--surface-card));
-  --quick-look-layout-offset-index: color-mix(in srgb, var(--level-page) 36%, var(--surface-card));
+  --quick-look-layout-pages: color-mix(in srgb, var(--level-1) 46%, var(--surface-card));
+  --quick-look-layout-bloom: color-mix(in srgb, var(--level-2) 52%, var(--surface-card));
+  --quick-look-layout-column-index: color-mix(in srgb, var(--level-3) 52%, var(--surface-card));
+  --quick-look-layout-offset-index: color-mix(in srgb, var(--level-3) 36%, var(--surface-card));
   --quick-look-layout-footer: color-mix(in srgb, var(--level-file) 50%, var(--surface-card));
   --quick-look-layout-fixed: var(--text-faint);
   min-width: 0;

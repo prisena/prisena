@@ -430,6 +430,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
             label: field.name().clone(),
             kind: value_kind(field.data_type()),
             tone: None,
+            level: None,
         })
         .collect::<Vec<_>>();
     InspectionDocumentV1::new(
@@ -550,6 +551,7 @@ fn schema_page(session: &CsvSession) -> Page {
         label: label.into(),
         kind,
         tone: None,
+        level: None,
     };
     let listed = rows.len();
     let mut blocks = vec![
@@ -1256,7 +1258,7 @@ mod tests {
                 .marks
                 .contains(&"storage.data-type.number".to_owned())
         );
-        assert!(glyphs.assert_resolved() >= 15);
+        assert!(glyphs.assert_resolved(crate::MANIFEST.levels) >= 15);
     }
 
     #[test]

@@ -84,7 +84,7 @@ describe("measured column grammar", () => {
       minWidth: 90,
       maxWidth: 200,
       grow: 2,
-      tone: "row-group",
+      tone: "level-1",
       value: (item) => item.rows,
     });
 
@@ -95,7 +95,7 @@ describe("measured column grammar", () => {
       minWidth: 90,
       maxWidth: 200,
       grow: 2,
-      tone: "row-group",
+      tone: "level-1",
     });
     // `value` and `absent` are the grammar's own inputs; they must not leak
     // into the column contract the table consumes.

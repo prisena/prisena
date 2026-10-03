@@ -5,21 +5,17 @@ import { DocumentLink, type DocumentLinkOpener } from "./documentValues";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { ArrowGrid } from "../table/ArrowGrid";
 import type { ViewportHeight, VirtualColumn, VirtualColumnTone } from "../table/VirtualTable";
+import { isLevelTone } from "../primitives/levelTone";
 import { boundIcon, crumbVisual, iconLevel } from "./documentIcons";
 
 /**
- * The tone of an annotation column: the level its values count in. A Page
- * row offset (`range`) is a position inside a Page, so it takes the Page's
- * tone, as the structural Preview columns did.
+ * The tone of an annotation column: the declared level its values count in,
+ * which its icon names (a Parquet Page row offset's `range` is the Page
+ * level's, as its declaration states).
  */
 function annotationTone(icon: WorkbenchIconName | null): VirtualColumnTone | undefined {
-  if (icon === "range") return "page";
-  switch (iconLevel(icon)) {
-    case "rowGroup": return "row-group";
-    case "columnChunk": return "column-chunk";
-    case "page": return "page";
-    default: return undefined;
-  }
+  const level = iconLevel(icon);
+  return level !== null && isLevelTone(level) ? level : undefined;
 }
 
 /**

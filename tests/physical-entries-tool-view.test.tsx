@@ -66,9 +66,9 @@ describe("PhysicalEntriesToolView", () => {
     // The page is the scope, named by its trail, each level under its own icon.
     const trail = rail.slice(rail.indexOf('class="preview-scope-trail"'));
     for (const crumb of detail.breadcrumbs) expect(trail).toContain(`title="${crumb.label}"`);
-    expect(trail).toContain('class="preview-scope-trail__segment is-row-group"');
-    expect(trail).toContain('class="preview-scope-trail__segment is-column-chunk"');
-    expect(trail).toContain('class="preview-scope-trail__segment is-page"');
+    expect(trail).toContain('class="preview-scope-trail__segment is-level-1"');
+    expect(trail).toContain('class="preview-scope-trail__segment is-level-2"');
+    expect(trail).toContain('class="preview-scope-trail__segment is-level-3"');
     expect(detail.breadcrumbs.at(-1)).toEqual({ label: "Page #1 · Data Page V2", icon: "page" });
     // The recorded decoded entries, verbatim, and nothing the page itself shows.
     expect(content).toContain("Decoded physical entries");

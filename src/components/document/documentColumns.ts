@@ -3,7 +3,7 @@ import type { useI18n } from "../../i18n";
 import type { DocumentColumnTone, DocumentValue } from "../../types";
 import type { VirtualColumnTone } from "../table/VirtualTable";
 import { clamp } from "../../shared/math";
-import { boundMark } from "./documentIcons";
+import { boundMark, columnLevelTone } from "./documentIcons";
 import { documentValueText } from "./documentValues";
 
 /**
@@ -39,18 +39,23 @@ function drawnCharacters(value: DocumentValue, t: ReturnType<typeof useI18n>["t"
   return characters;
 }
 
-const COLUMN_TONE: Readonly<Record<DocumentColumnTone, VirtualColumnTone>> = {
-  rowGroup: "row-group",
-  columnChunk: "column-chunk",
-  page: "page",
-  metadata: "metadata",
-  encoded: "encoded",
-  derived: "derived",
-};
+/**
+ * The tint a table column states for itself, as the virtual table names it:
+ * its evidential tone, or the palette slot of the declared level it names (a
+ * level no selected plugin declares draws no tint).
+ */
+export function documentColumnTone(
+  column: { readonly tone?: DocumentColumnTone; readonly level?: string },
+): VirtualColumnTone | undefined {
+  return column.tone ?? columnLevelTone(column.level);
+}
 
-/** The tint a table column states for itself, as the virtual table names it. */
-export function documentColumnTone(tone: DocumentColumnTone | undefined): VirtualColumnTone | undefined {
-  return tone === undefined ? undefined : COLUMN_TONE[tone];
+/** A virtual column's `tone` property for a document column: present only when it draws one. */
+export function documentColumnTint(
+  column: { readonly tone?: DocumentColumnTone; readonly level?: string },
+): { readonly tone?: VirtualColumnTone } {
+  const tone = documentColumnTone(column);
+  return tone === undefined ? {} : { tone };
 }
 
 /** Pixels per drawn character, and a header's room for its sort button and resize handle. */

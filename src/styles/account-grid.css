@@ -83,12 +83,14 @@
   min-width: min(100%, 11rem);
 }
 
-.account-subject.is-column { --account-tone: var(--level-column-chunk); }
+.account-subject.is-level-1 { --account-tone: var(--level-1); }
+.account-subject.is-level-2 { --account-tone: var(--level-2); }
+.account-subject.is-level-3 { --account-tone: var(--level-3); }
+.account-subject.is-level-4 { --account-tone: var(--level-4); }
 .account-subject.is-data { --account-tone: var(--semantic-data); }
 .account-subject.is-file { --account-tone: var(--level-file); }
 .account-subject.is-manifest { --account-tone: var(--level-manifest); }
 .account-subject.is-page { --account-tone: var(--level-page); }
-.account-subject.is-row-group { --account-tone: var(--level-row-group); }
 .account-subject.is-schema { --account-tone: var(--level-schema); }
 .account-subject.is-snapshot { --account-tone: var(--semantic-metadata); }
 .account-subject.is-generation { --account-tone: var(--generation-marker); }
@@ -313,12 +315,14 @@
   background: transparent;
 }
 
-.account-card.is-column { --account-tone: var(--level-column-chunk); }
+.account-card.is-level-1 { --account-tone: var(--level-1); }
+.account-card.is-level-2 { --account-tone: var(--level-2); }
+.account-card.is-level-3 { --account-tone: var(--level-3); }
+.account-card.is-level-4 { --account-tone: var(--level-4); }
 .account-card.is-data { --account-tone: var(--semantic-data); }
 .account-card.is-file { --account-tone: var(--level-file); }
 .account-card.is-manifest { --account-tone: var(--level-manifest); }
 .account-card.is-page { --account-tone: var(--level-page); }
-.account-card.is-row-group { --account-tone: var(--level-row-group); }
 .account-card.is-schema { --account-tone: var(--level-schema); }
 .account-card.is-snapshot { --account-tone: var(--semantic-metadata); }
 

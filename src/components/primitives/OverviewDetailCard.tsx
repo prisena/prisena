@@ -4,16 +4,16 @@ import {
   type WorkbenchIconName,
 } from "./WorkbenchIcon";
 import { cx } from "../../shared/classNames";
+import type { LevelTone } from "./levelTone";
 
 export type OverviewDetailTone =
-  | "column"
   | "data"
   | "file"
   | "manifest"
   | "page"
-  | "row-group"
   | "schema"
-  | "snapshot";
+  | "snapshot"
+  | LevelTone;
 
 /**
  * Shared semantic detail card used by format Overview and native structure

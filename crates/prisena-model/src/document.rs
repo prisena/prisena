@@ -120,6 +120,9 @@ pub const ANNOTATION_ID_PATTERN: &str = "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$";
 pub const ICON_NAME_PATTERN: &str = "^[a-z][A-Za-z0-9]*$";
 /// Bytes of a Workbench icon name.
 pub const MAX_ICON_NAME_BYTES: usize = 64;
+/// A structural level the producing plugin declares (`levels` in its
+/// `plugin.json`), such as `rowGroup` (see [`valid_level_id`]).
+pub const LEVEL_ID_PATTERN: &str = "^[a-z][A-Za-z0-9]{0,63}$";
 /// A Semantic Mark ID: a lowercase namespace and one or more kebab-case
 /// segments, the id the registry derives from a mark's path, such as
 /// `storage.value-encoding.dictionary` (see [`valid_mark_id`]).
@@ -405,9 +408,10 @@ pub enum BlockProvenance {
     SourceArtifact,
 }
 
-/// The tone of a block's card when it is not the tone of the level its icon
-/// names, such as a Physical layout card drawn with the data file's icon in
-/// the file's tone.
+/// The tone of a block's card when it is not the tone its icon names, such
+/// as a Physical layout card drawn with the data file's icon in the file's
+/// tone. The tones are the Workbench's own; a plugin's structural levels are
+/// named by their icons.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(rename = "DocumentBlockTone")]
@@ -415,22 +419,16 @@ pub enum BlockTone {
     File,
     Data,
     Schema,
-    RowGroup,
-    ColumnChunk,
-    Page,
 }
 
-/// The structural or evidential tone of a table column, drawn as a tint
-/// down the column: a level (`rowGroup`, `columnChunk`, `page`), a
-/// structural fact beside the data (`metadata`), bytes as stored
-/// (`encoded`) or a value the decoder derived (`derived`).
+/// The evidential tone of a table column, drawn as a tint down the column: a
+/// structural fact beside the data (`metadata`), bytes as stored (`encoded`)
+/// or a value the decoder derived (`derived`). A column of one of the
+/// plugin's structural levels names the level instead ([`TableColumn::level`]).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(rename = "DocumentColumnTone")]
 pub enum ColumnTone {
-    RowGroup,
-    ColumnChunk,
-    Page,
     Metadata,
     Encoded,
     Derived,
@@ -857,9 +855,15 @@ pub struct TableColumn {
     pub label: String,
     /// The kind of the column's values; a cell may also be `absent`.
     pub kind: ValueKind,
-    /// The column's structural or evidential tint.
+    /// The column's evidential tint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tone: Option<ColumnTone>,
+    /// The structural level the column's values belong to, one the producing
+    /// plugin declares; the Workbench tints the column in that level's
+    /// palette slot. A column names a tone or a level, not both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "LEVEL_ID_PATTERN")]
+    pub level: Option<String>,
 }
 
 /// One compound cell of a `table` (ADR-0156): several of its columns drawn as
@@ -2423,8 +2427,24 @@ fn table_columns(columns: &[TableColumn], maximum: usize, subject: &str) -> Chec
         if !ids.insert(column.id.as_str()) {
             return Err(DocumentError::new("documentDuplicateColumn", subject));
         }
+        if let Some(level) = &column.level
+            && (column.tone.is_some() || !valid_level_id(level))
+        {
+            return Err(DocumentError::new("documentInvalidValue", "column level"));
+        }
     }
     Ok(())
+}
+
+/// Whether `level` is a level id as a `plugin.json` declares one: a
+/// lower-camel identifier of at most 64 bytes ([`LEVEL_ID_PATTERN`]).
+pub fn valid_level_id(level: &str) -> bool {
+    let mut characters = level.chars();
+    level.len() <= 64
+        && characters
+            .next()
+            .is_some_and(|first| first.is_ascii_lowercase())
+        && characters.all(|character| character.is_ascii_alphanumeric())
 }
 
 impl TreeTableExpansion {
@@ -3248,6 +3268,7 @@ mod tests {
                 label: "n".into(),
                 kind: ValueKind::Number,
                 tone: None,
+                level: None,
             }],
             rows: vec![vec![Value::count(1)]; rows],
             offset,
@@ -3448,6 +3469,7 @@ mod tests {
                 label: "n".into(),
                 kind: ValueKind::Number,
                 tone: None,
+                level: None,
             }],
             rows: vec![vec![Value::text("one")], vec![Value::absent("empty")]],
             offset: None,
@@ -3738,6 +3760,7 @@ mod tests {
                     label: "Rows".into(),
                     kind: ValueKind::Number,
                     tone: None,
+                    level: None,
                 });
                 let rows = rows
                     .into_iter()
@@ -4154,6 +4177,7 @@ mod tests {
                         label: "Page kind".into(),
                         kind: ValueKind::Text,
                         tone: None,
+                        level: None,
                     }],
                     rows: vec![vec![Value::marked(
                         "Data Page V1",
@@ -4485,18 +4509,21 @@ mod tests {
                 label: "Field".into(),
                 kind: ValueKind::Text,
                 tone: None,
+                level: None,
             },
             TableColumn {
                 id: "compressed".into(),
                 label: "Compressed".into(),
                 kind: ValueKind::Bytes,
                 tone: None,
+                level: None,
             },
             TableColumn {
                 id: "encodings".into(),
                 label: "Encodings".into(),
                 kind: ValueKind::List,
                 tone: None,
+                level: None,
             },
         ]
     }
@@ -4994,7 +5021,7 @@ mod tests {
             provenance: None,
         });
         if let Block::Table { columns, .. } = &mut page.blocks[2] {
-            columns[0].tone = Some(ColumnTone::Page);
+            columns[0].level = Some("page".into());
         }
         page.validate().unwrap();
         let wire = serde_json::to_value(&page).unwrap();
@@ -5004,7 +5031,8 @@ mod tests {
         assert_eq!(wire["blocks"][0]["rows"][1]["rank"], "trace");
         assert_eq!(wire["blocks"][1]["tone"], "file");
         assert_eq!(wire["blocks"][1]["provenance"], "sourceArtifact");
-        assert_eq!(wire["blocks"][2]["columns"][0]["tone"], "page");
+        assert_eq!(wire["blocks"][2]["columns"][0]["level"], "page");
+        assert!(wire["blocks"][2]["columns"][0].get("tone").is_none());
         assert_eq!(wire["blocks"][3]["scope"], "Open Attempt");
         assert_eq!(serde_json::from_value::<Page>(wire).unwrap(), page);
         // Undrawn slots stay off the wire.
@@ -5032,6 +5060,29 @@ mod tests {
         assert_eq!(
             code(|page| page.kind = Some(String::new())),
             "documentInvalidText"
+        );
+        // A column names one of its plugin's levels, or a tone, not both.
+        let column = |edit: fn(&mut TableColumn)| {
+            let mut page = drawn_page();
+            if let Block::Table { columns, .. } = &mut page.blocks[2] {
+                edit(&mut columns[0]);
+            }
+            page.validate().err().map(|error| error.code)
+        };
+        assert_eq!(
+            column(|column| column.level = Some("rowGroup".into())),
+            None
+        );
+        assert_eq!(
+            column(|column| {
+                column.level = Some("rowGroup".into());
+                column.tone = Some(ColumnTone::Metadata);
+            }),
+            Some("documentInvalidValue")
+        );
+        assert_eq!(
+            column(|column| column.level = Some("Row Group".into())),
+            Some("documentInvalidValue")
         );
 
         let mut header = rows_header();

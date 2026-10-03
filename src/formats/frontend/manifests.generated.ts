@@ -64,6 +64,35 @@ export const PLUGIN_MANIFEST_PARQUET = Object.freeze({
         "datafusion.execution.parquet.reorder_filters"
       ]
     }
+  ],
+  "levels": [
+    {
+      "id": "rowGroup",
+      "icons": [
+        "rowGroup"
+      ]
+    },
+    {
+      "id": "columnChunk",
+      "icons": [
+        "columnChunk",
+        "columns"
+      ]
+    },
+    {
+      "id": "page",
+      "icons": [
+        "page",
+        "pageData",
+        "pageDataV1",
+        "pageDataV2",
+        "pageDictionary",
+        "pageIndex",
+        "pageUnknown",
+        "introspect",
+        "range"
+      ]
+    }
   ]
 } as const);
 
@@ -97,7 +126,8 @@ export const PLUGIN_MANIFEST_CSV = Object.freeze({
   },
   "frontend": null,
   "generator": null,
-  "querySettings": []
+  "querySettings": [],
+  "levels": []
 } as const);
 
 /**

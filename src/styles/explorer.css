@@ -202,8 +202,10 @@
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-snapshot { --properties-tone: var(--semantic-metadata); }
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-manifest { --properties-tone: var(--level-manifest); }
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-data { --properties-tone: var(--semantic-data); }
-.properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-row-group { --properties-tone: var(--level-row-group); }
-.properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-column { --properties-tone: var(--level-column-chunk); }
+.properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-level-1 { --properties-tone: var(--level-1); }
+.properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-level-2 { --properties-tone: var(--level-2); }
+.properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-level-3 { --properties-tone: var(--level-3); }
+.properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-level-4 { --properties-tone: var(--level-4); }
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-page { --properties-tone: var(--level-page); }
 
 /* The subject on one line, in its page's subject-bar grammar: its emblem in
@@ -237,8 +239,10 @@
 .properties-tool-view .properties-tool__crumb.is-tone-data { --crumb-tone: var(--semantic-data); }
 .properties-tool-view .properties-tool__crumb.is-tone-data-file { --crumb-tone: var(--level-data-file); }
 .properties-tool-view .properties-tool__crumb.is-tone-schema { --crumb-tone: var(--level-schema); }
-.properties-tool-view .properties-tool__crumb.is-tone-row-group { --crumb-tone: var(--level-row-group); }
-.properties-tool-view .properties-tool__crumb.is-tone-column-chunk { --crumb-tone: var(--level-column-chunk); }
+.properties-tool-view .properties-tool__crumb.is-tone-level-1 { --crumb-tone: var(--level-1); }
+.properties-tool-view .properties-tool__crumb.is-tone-level-2 { --crumb-tone: var(--level-2); }
+.properties-tool-view .properties-tool__crumb.is-tone-level-3 { --crumb-tone: var(--level-3); }
+.properties-tool-view .properties-tool__crumb.is-tone-level-4 { --crumb-tone: var(--level-4); }
 .properties-tool-view .properties-tool__crumb.is-tone-page { --crumb-tone: var(--level-page); }
 .properties-tool-view .properties-tool__crumb > :is(button, span:not(.properties-tool__crumb-separator)) { min-width: 0; display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; color: var(--text-secondary); background: none; border: 0; font: inherit; white-space: nowrap; }
 .properties-tool-view .properties-tool__crumb > button { cursor: pointer; }

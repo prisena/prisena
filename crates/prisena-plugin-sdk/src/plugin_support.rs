@@ -330,6 +330,7 @@ mod tests {
             default: true,
             engine_keys: &["datafusion.catalog.has_header"],
         }],
+        levels: &["record"],
     };
 
     #[test]

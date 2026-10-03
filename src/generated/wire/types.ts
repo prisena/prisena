@@ -484,12 +484,12 @@ export type DocumentBlock = ({
  */
 export type DocumentBlockProvenance = ("decoderNative" | "observedRead" | "sourceArtifact");
 /**
- * The tone of a block's card when it is not the tone of the level its icon names, such as a Physical layout card drawn with the data file's icon in the file's tone.
+ * The tone of a block's card when it is not the tone its icon names, such as a Physical layout card drawn with the data file's icon in the file's tone. The tones are the Workbench's own; a plugin's structural levels are named by their icons.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentBlockTone".
  */
-export type DocumentBlockTone = ("file" | "data" | "schema" | "rowGroup" | "columnChunk" | "page");
+export type DocumentBlockTone = ("file" | "data" | "schema");
 /**
  * Which Workbench Tool presents a block instead of its page (ADR-0156, ADR-0158): the Properties Tool, which states the page's own facts about its subject (the landing page's are the target's), the Preview Tool's one rows window, or the Physical entries Tool. `none` keeps the block on its page.
  *
@@ -505,12 +505,12 @@ export type DocumentBlockTool = ("properties" | "preview" | "physical" | "none")
  */
 export type DocumentByteTone = ("structure" | "presence" | "values" | "dictionary" | "opaque");
 /**
- * The structural or evidential tone of a table column, drawn as a tint down the column: a level (`rowGroup`, `columnChunk`, `page`), a structural fact beside the data (`metadata`), bytes as stored (`encoded`) or a value the decoder derived (`derived`).
+ * The evidential tone of a table column, drawn as a tint down the column: a structural fact beside the data (`metadata`), bytes as stored (`encoded`) or a value the decoder derived (`derived`). A column of one of the plugin's structural levels names the level instead ([`TableColumn::level`]).
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentColumnTone".
  */
-export type DocumentColumnTone = ("rowGroup" | "columnChunk" | "page" | "metadata" | "encoded" | "derived");
+export type DocumentColumnTone = ("metadata" | "encoded" | "derived");
 /**
  * One part of a key-value row's composed detail: words as the plugin wrote them, or a reading the Workbench formats through its i18n formatters.
  *
@@ -2003,7 +2003,11 @@ export interface DocumentTableColumn {
     readonly kind: DocumentValueKind;
     readonly label: string;
     /**
-     * The column's structural or evidential tint.
+     * The structural level the column's values belong to, one the producing plugin declares; the Workbench tints the column in that level's palette slot. A column names a tone or a level, not both.
+     */
+    readonly level?: string;
+    /**
+     * The column's evidential tint.
      */
     readonly tone?: DocumentColumnTone;
 }

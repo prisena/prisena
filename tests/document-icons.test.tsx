@@ -4,7 +4,20 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DocumentRenderer, documentBlockVisual, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
 import { DocumentWorkbenchReadsScope, type DocumentWorkbenchReads } from "../src/components/document/documentWorkbenchReads";
-import { boundIcon, boundMark, cardVisual, crumbVisual, metricVisual } from "../src/components/document/documentIcons";
+import {
+  boundIcon,
+  boundMark,
+  cardVisual,
+  crumbVisual,
+  declaredIconLevels,
+  declaredLevelTones,
+  metricVisual,
+} from "../src/components/document/documentIcons";
+import { documentColumnTone } from "../src/components/document/documentColumns";
+import { LEVEL_SLOTS } from "../src/components/primitives/levelTone";
+import { PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
+import { LEVEL_SLOTS as GENERATOR_LEVEL_SLOTS } from "../scripts/format-plugins";
+import { stylesheet } from "./stylesheet";
 import { documentDetailDrawing } from "../src/components/document/documentValues";
 import { compressionRatioBand } from "../src/components/primitives/StorageEvidenceSemantics";
 import {
@@ -227,11 +240,54 @@ describe("resolving a drawn slot", () => {
     for (const id of ["storage.no-such.mark", "constructor", "__proto__", undefined]) expect(boundMark(id)).toBeNull();
     // An unbound icon falls back to the kind's own; a bound one lends its level's tone.
     expect(cardVisual("noSuchIcon", { icon: "evidence", tone: "file" })).toEqual({ icon: "evidence", tone: "file" });
-    expect(cardVisual("rowGroup", { icon: "evidence", tone: "file" })).toEqual({ icon: "rowGroup", tone: "row-group" });
+    expect(cardVisual("rowGroup", { icon: "evidence", tone: "file" })).toEqual({ icon: "rowGroup", tone: "level-1" });
     expect(cardVisual("navigate", { icon: "evidence", tone: "file" })).toEqual({ icon: "navigate", tone: "file" });
     expect(metricVisual("dataFile", { icon: "parquet", tone: "file" })).toEqual({ icon: "dataFile", tone: "data-file" });
-    expect(crumbVisual("columnChunk")).toEqual({ icon: "columnChunk", tone: "column-chunk" });
+    expect(crumbVisual("columnChunk")).toEqual({ icon: "columnChunk", tone: "level-2" });
     expect(crumbVisual(undefined)).toEqual({ icon: "page", tone: "page" });
+  });
+
+  test("a plugin's declared levels take the palette slots in order, and nothing else names one", () => {
+    // Parquet's declaration orders its levels as the slots its colours sit in.
+    expect(PLUGIN_MANIFEST_PARQUET.levels.map((level) => level.id)).toEqual(["rowGroup", "columnChunk", "page"]);
+    const both = declaredIconLevels([PLUGIN_MANIFEST_PARQUET, PLUGIN_MANIFEST_CSV]);
+    expect(both.get("parquet")).toBe("file");
+    expect(both.get("csvFile")).toBe("file");
+    expect(both.get("rowGroup")).toBe("level-1");
+    expect(both.get("columns")).toBe("level-2");
+    // A Page row offset counts in Pages, so the Page level claims `range` and
+    // the document page's own `page` icon.
+    expect(both.get("range")).toBe("level-3");
+    expect(both.get("page")).toBe("level-3");
+    expect(declaredLevelTones([PLUGIN_MANIFEST_PARQUET])).toEqual(
+      new Map([["rowGroup", "level-1"], ["columnChunk", "level-2"], ["page", "level-3"]]),
+    );
+    // Without a plugin that declares them, the icons are the Workbench's own or no level.
+    const csvOnly = declaredIconLevels([PLUGIN_MANIFEST_CSV]);
+    expect(csvOnly.get("rowGroup")).toBeUndefined();
+    expect(csvOnly.get("page")).toBe("page");
+    expect(csvOnly.get("parquet")).toBeUndefined();
+    expect(declaredLevelTones([PLUGIN_MANIFEST_CSV]).size).toBe(0);
+    // A table column draws its evidential tone, or its declared level's slot.
+    expect(documentColumnTone({ level: "columnChunk" })).toBe("level-2");
+    expect(documentColumnTone({ tone: "derived" })).toBe("derived");
+    expect(documentColumnTone({ level: "notDeclared" })).toBeUndefined();
+    expect(LEVEL_SLOTS).toBe(GENERATOR_LEVEL_SLOTS);
+  });
+
+  test("every surface that draws a level draws every slot, in the colours Parquet's levels had", () => {
+    const families = new Set([...stylesheet.matchAll(/([.\w\s:(),>-]*?\.is-(?:tone-)?level-)1\b/g)].map((match) => match[1]!.trim()));
+    expect(families.size).toBeGreaterThanOrEqual(12);
+    for (const family of families) {
+      for (let slot = 2; slot <= LEVEL_SLOTS; slot += 1) expect(stylesheet).toContain(`${family}${slot}`);
+    }
+    // Dark, then light: Row Group, Column Chunk and Page keep their hues, and
+    // the Page slot is the document page's own.
+    const values = (token: string) => [...stylesheet.matchAll(new RegExp(`${token}: (#[0-9a-f]{6});`, "g"))].map((match) => match[1]);
+    expect(values("--level-1")).toEqual(["#9b8bd7", "#6f55b1"]);
+    expect(values("--level-2")).toEqual(["#e7a65c", "#9a6219"]);
+    expect(values("--level-3")).toEqual(values("--level-page"));
+    expect(values("--level-4")).toHaveLength(2);
   });
 });
 
@@ -284,7 +340,7 @@ describe("the Document renderer draws what a document names", () => {
     });
     const strip = html.slice(html.indexOf('class="account-page__claims"'), html.indexOf('class="account-page__grid"'));
     expect(strip.match(/class="kpi overview-metric/g)).toHaveLength(4);
-    for (const [tone, icon] of [["data", "results"], ["row-group", "rowGroup"], ["schema", "schema"], ["file", "parquet"]] as const) {
+    for (const [tone, icon] of [["data", "results"], ["level-1", "rowGroup"], ["schema", "schema"], ["file", "parquet"]] as const) {
       expect(strip).toContain(`overview-metric is-${tone}`);
       expect(strip).toContain(drawn(icon));
     }
@@ -317,7 +373,7 @@ describe("the Document renderer draws what a document names", () => {
     expect(tile).toContain(`<span>of ${formats.bytes(uncompressed.value)} uncompressed</span>`);
     expect(tile.slice(tile.indexOf("<small"))).not.toContain("compression-ratio-indicator");
     // A figure with no ratio keeps its caption as written and no badge.
-    const rows = strip.slice(strip.indexOf("overview-metric is-data"), strip.indexOf("overview-metric is-row-group"));
+    const rows = strip.slice(strip.indexOf("overview-metric is-data"), strip.indexOf("overview-metric is-level-1"));
     expect(rows).not.toContain("kpi__badge");
     expect(rows).toContain('<small title="declared logical rows">declared logical rows</small>');
     // The file's own facts are the Properties Tool's (ADR-0156, ADR-0158):
@@ -407,7 +463,7 @@ describe("the Document renderer draws what a document names", () => {
     // Its identity, statistics and layout are the Properties Tool's; drawn,
     // they keep their type and codec marks.
     const html = render(mockOverview, withItsFacts(page));
-    expect(html).toContain('class="account-subject is-column"');
+    expect(html).toContain('class="account-subject is-level-2"');
     expect(html).toContain('data-color-owner="storage.data-type.number"');
     expect(html).toContain('data-mark-namespace="structure"');
     expect(html).toContain('data-color-owner="storage.value-encoding"');
@@ -486,7 +542,7 @@ describe("the Document renderer draws what a document names", () => {
         (node) => <DocumentWorkbenchReadsScope reads={workbench}>{node}</DocumentWorkbenchReadsScope>);
       const opening = 'class="document-page-actions control-row"';
       const group = html.slice(html.indexOf(opening), html.indexOf("</span></div>", html.indexOf(opening)));
-      return [...group.matchAll(/<button type="button" class="document-page-action (is-[a-z-]+)"[^>]*>[\s\S]*?class="document-page-action__label">([^<]+)</g)]
+      return [...group.matchAll(/<button type="button" class="document-page-action (is-[a-z0-9-]+)"[^>]*>[\s\S]*?class="document-page-action__label">([^<]+)</g)]
         .map((match) => `${match[2]} (${match[1]})`);
     };
     // In one row, in the order a reader reaches for them (ADR-0156): Preview
@@ -494,13 +550,13 @@ describe("the Document renderer draws what a document names", () => {
     // what it reads, Properties in the page's own, since it reads the page's
     // subject (ADR-0158).
     expect(reads({ openQuery: () => {}, showProperties: () => {} })).toEqual([
-      "Preview data (is-data)", "Query (is-data)", "Properties (is-page)", "Row Group (is-row-group)",
+      "Preview data (is-data)", "Query (is-data)", "Properties (is-level-3)", "Row Group (is-level-1)",
     ]);
     // A Tab that cannot query its file offers no Query; a host with no Dock no Properties.
     expect(reads({ openQuery: null, showProperties: () => {} })).toEqual([
-      "Preview data (is-data)", "Properties (is-page)", "Row Group (is-row-group)",
+      "Preview data (is-data)", "Properties (is-level-3)", "Row Group (is-level-1)",
     ]);
-    expect(reads({ openQuery: null, showProperties: null })).toEqual(["Preview data (is-data)", "Row Group (is-row-group)"]);
+    expect(reads({ openQuery: null, showProperties: null })).toEqual(["Preview data (is-data)", "Row Group (is-level-1)"]);
   });
 
   test("a page whose facts all went to the Properties Tool draws no pointer section", () => {

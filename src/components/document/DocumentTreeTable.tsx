@@ -9,7 +9,7 @@ import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { VirtualTable, type VirtualColumn } from "../table/VirtualTable";
 import { clamp } from "../../shared/math";
-import { documentColumnTone, documentColumnWidth } from "./documentColumns";
+import { documentColumnTint, documentColumnWidth } from "./documentColumns";
 import { DocumentIconGlyph } from "./documentMarks";
 import type { DocumentVisual } from "./documentIcons";
 import {
@@ -139,7 +139,7 @@ export function DocumentTreeTableCard({ id, title, block, index, busy, actions, 
   const columns = block.columns.map((column, position): VirtualColumn<DocumentTreeTableRow> => ({
     key: `${position}:${column.id}`,
     label: column.label,
-    ...(column.tone === undefined ? {} : { tone: documentColumnTone(column.tone) }),
+    ...documentColumnTint(column),
     width: widths[position]!,
     minWidth: position === 0 ? 160 : 64,
     maxWidth: 640,

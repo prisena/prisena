@@ -331,7 +331,8 @@ pub mod drawn {
     use std::path::PathBuf;
 
     use prisena_model::document::{
-        Block, Breadcrumb, LinkTarget, OutlineNode, Page, PageDescriptor, TreeNode, Value,
+        Block, Breadcrumb, LinkTarget, OutlineNode, Page, PageDescriptor, TableColumn, TreeNode,
+        Value,
     };
 
     fn registry() -> PathBuf {
@@ -359,11 +360,14 @@ pub mod drawn {
         path.join("mark.json").is_file()
     }
 
-    /// The icon names and mark ids one set of document pieces names.
+    /// The icon names, mark ids and structural levels one set of document
+    /// pieces names.
     #[derive(Default)]
     pub struct Glyphs {
         pub icons: Vec<String>,
         pub marks: Vec<String>,
+        /// The levels table columns name, which the plugin must declare.
+        pub levels: Vec<String>,
     }
 
     impl Glyphs {
@@ -403,6 +407,11 @@ pub mod drawn {
             }
         }
 
+        fn columns(&mut self, columns: &[TableColumn]) {
+            self.levels
+                .extend(columns.iter().filter_map(|column| column.level.clone()));
+        }
+
         fn tree(&mut self, node: &TreeNode) {
             self.icon(&node.icon);
             if let Some(value) = &node.value {
@@ -423,11 +432,13 @@ pub mod drawn {
                         self.icon(&row.icon);
                         self.value(&row.value);
                     }),
-                    Block::Table { rows, .. } => {
+                    Block::Table { columns, rows, .. } => {
+                        self.columns(columns);
                         rows.iter().flatten().for_each(|value| self.value(value))
                     }
                     Block::Tree { root, .. } => self.tree(root),
-                    Block::TreeTable { rows, .. } => {
+                    Block::TreeTable { columns, rows, .. } => {
+                        self.columns(columns);
                         for row in rows {
                             self.icon(&row.icon);
                             row.cells.iter().for_each(|value| self.value(value));
@@ -451,8 +462,9 @@ pub mod drawn {
             }
         }
 
-        /// Every name and id resolves; returns how many were checked.
-        pub fn assert_resolved(&self) -> usize {
+        /// Every name and id resolves, and every level is one of the plugin's
+        /// `declared` levels; returns how many were checked.
+        pub fn assert_resolved(&self, declared: &[&str]) -> usize {
             let icons = bound_icons();
             for icon in &self.icons {
                 assert!(
@@ -463,7 +475,13 @@ pub mod drawn {
             for mark in &self.marks {
                 assert!(mark_exists(mark), "`{mark}` is not a registry mark");
             }
-            self.icons.len() + self.marks.len()
+            for level in &self.levels {
+                assert!(
+                    declared.contains(&level.as_str()),
+                    "`{level}` is not a level the plugin declares"
+                );
+            }
+            self.icons.len() + self.marks.len() + self.levels.len()
         }
     }
 }

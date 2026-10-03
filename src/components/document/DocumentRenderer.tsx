@@ -35,7 +35,7 @@ import { AccountCollection } from "../table/AccountCollection";
 import { Pager } from "../table/Pager";
 import type { VirtualColumn } from "../table/VirtualTable";
 import type { DocumentBlockRenderInput, DocumentBlockRenderer } from "./documentBlockRenderer";
-import { documentColumnTone, documentColumnWidth, documentCompoundWidth } from "./documentColumns";
+import { documentColumnTint, documentColumnWidth, documentCompoundWidth } from "./documentColumns";
 import { DocumentBytes, DocumentFlow } from "./DocumentBytes";
 import { DocumentRowsGrid, DocumentRowsNotes } from "./DocumentRowsGrid";
 import { DocumentTreeTableCard, treeTableRowsIdentity } from "./DocumentTreeTable";
@@ -593,9 +593,6 @@ const BLOCK_TONE: Readonly<Record<DocumentBlockTone, OverviewDetailTone>> = {
   file: "file",
   data: "data",
   schema: "schema",
-  rowGroup: "row-group",
-  columnChunk: "column",
-  page: "page",
 };
 
 /** What a block's reading rests on: its own statement, else its kind's default. */
@@ -988,7 +985,7 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
     : block.columns.map((column, position) => ({
       key: `${position}:${column.id}`,
       label: column.label,
-      ...(column.tone === undefined ? {} : { tone: documentColumnTone(column.tone) }),
+      ...documentColumnTint(column),
       // As wide as what the column holds, so a wide window shows more of itself.
       width: documentColumnWidth(column.label, block.rows.map((row) => row[position]), t, formats,
         position === 0 ? 320 : column.kind === "list" ? 360 : 280),
@@ -1079,7 +1076,7 @@ function compoundColumns(
     return {
       key: `${position}:${group.label}`,
       label: group.label,
-      ...(column.tone === undefined ? {} : { tone: documentColumnTone(column.tone) }),
+      ...documentColumnTint(column),
       width: documentCompoundWidth(group.label, parts, block.rows, t, formats),
       minWidth: 72,
       maxWidth: 480,

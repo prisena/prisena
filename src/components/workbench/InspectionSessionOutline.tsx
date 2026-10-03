@@ -30,6 +30,7 @@ import {
 } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { outlineVisual } from "../document/documentIcons";
+import type { LevelTone } from "../primitives/levelTone";
 import type { InspectionNavigationLabels } from "./inspectionNavigationModel";
 import {
   inspectionOutlineAncestorIds,
@@ -52,8 +53,7 @@ type InspectionOutlineTone =
   | "file"
   | "page"
   | "schema"
-  | "row-group"
-  | "column-chunk"
+  | LevelTone
   | "query"
   | "run"
   | "plan"

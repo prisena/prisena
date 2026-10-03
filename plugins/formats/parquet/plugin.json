@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v8",
+  "schemaVersion": "prisena-format-plugin-source-v9",
   "id": "parquet",
   "formatId": "parquet",
   "targetKind": "parquetFile",
@@ -80,6 +80,30 @@
       "engineKeys": [
         "datafusion.execution.parquet.pushdown_filters",
         "datafusion.execution.parquet.reorder_filters"
+      ]
+    }
+  ],
+  "levels": [
+    {
+      "id": "rowGroup",
+      "icons": ["rowGroup"]
+    },
+    {
+      "id": "columnChunk",
+      "icons": ["columnChunk", "columns"]
+    },
+    {
+      "id": "page",
+      "icons": [
+        "page",
+        "pageData",
+        "pageDataV1",
+        "pageDataV2",
+        "pageDictionary",
+        "pageIndex",
+        "pageUnknown",
+        "introspect",
+        "range"
       ]
     }
   ],

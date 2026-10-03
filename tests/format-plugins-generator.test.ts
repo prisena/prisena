@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
+  LEVEL_SLOTS,
   OUTPUTS,
   PluginManifestError,
   declarationOutput,
@@ -20,7 +21,7 @@ const OPEN_FUNCTIONS = { "csvprobe.open": "open", "csvprobe.recognize": "control
 
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: "prisena-format-plugin-source-v8",
+    schemaVersion: "prisena-format-plugin-source-v9",
     id: "csv-probe",
     formatId: "csvprobe",
     targetKind: "csvProbeFile",
@@ -81,7 +82,7 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ frontendProfile: {} }))).toContain("unknown field frontendProfile");
     expect(rejection(manifest({ formatId: "csvProbe", functions: { "csvProbe.open": "open", "csvProbe.recognize": "control" } })))
       .toContain("lowercase alphanumeric");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v7" }))).toContain("v8");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v8" }))).toContain("v9");
     expect(rejection(manifest({ capabilities: [] }))).toContain("must include open");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open" } }))).toContain("requires csvprobe.recognize");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open", "other.recognize": "control" } })))
@@ -369,6 +370,46 @@ describe("format-plugin generator", () => {
       expect(outputs.get(OUTPUTS.manifests)).toMatch(/"engineKeys": \[\s*"datafusion\.catalog\.has_header"\s*\]/);
     } finally {
       for (const repository of [unknownWords, disagreeing, rendered]) repository.close();
+    }
+  });
+
+  test("a plugin's structural levels take the palette slots in order", () => {
+    const levels = [{ id: "record", icons: ["rowGroup"] }, { id: "field", icons: ["columnChunk", "columns"] }];
+    expect(parseManifest(manifest({ levels })).levels).toEqual(levels);
+    expect(parseManifest(manifest()).levels).toEqual([]);
+    expect(rejection(manifest({ levels: [] }))).toContain("one per palette slot");
+    expect(rejection(manifest({ levels: [...levels, ...levels.map((level, index) => ({ ...level, id: `more${index}` })), { id: "fifth", icons: ["page"] }] })))
+      .toContain(`at most ${LEVEL_SLOTS}`);
+    expect(rejection(manifest({ levels: [levels[0], levels[0]] }))).toContain("repeat an id");
+    expect(rejection(manifest({ levels: [levels[0], { id: "field", icons: ["rowGroup"] }] }))).toContain("an icon twice");
+    // The target's own icon is drawn as the file, never as a level.
+    expect(rejection(manifest({ levels: [{ id: "record", icons: ["dataFile"] }] }))).toContain("names the target icon dataFile");
+    expect(rejection(manifest({ levels: [{ id: "record", icons: [] }] }))).toContain("at least one icon");
+
+    // Its icons are bound, and across plugins an id or an icon is one slot,
+    // and no target's icon.
+    const write = (repository: ReturnType<typeof fixture>) => repository.write("src/generated/semanticMarks.ts",
+      'export const WORKBENCH_ICON_BINDINGS = {\n  "dataFile": {},\n  "rowGroup": {},\n  "columnChunk": {},\n  "columns": {},\n  "csvFile": {},\n};\n');
+    const unbound = fixture([manifest({ levels: [{ id: "record", icons: ["noSuchIcon"] }] })]);
+    const moved = fixture([
+      manifest({ levels }),
+      manifest({ id: "csv-probe-two", open: { ...manifest().open as object, order: 201 }, levels: [levels[1]] }),
+    ], ["plugin-csv-probe", "plugin-csv-probe-two"]);
+    const target = fixture([
+      manifest({ levels }),
+      manifest({ id: "csv-probe-two", open: { ...manifest().open as object, order: 201, icon: "rowGroup" } }),
+    ], ["plugin-csv-probe", "plugin-csv-probe-two"]);
+    const rendered = fixture([manifest({ levels })]);
+    try {
+      for (const repository of [unbound, moved, target, rendered]) write(repository);
+      expect(() => validateManifests(unbound.root, loadManifests(unbound.root))).toThrow("names unknown icon noSuchIcon");
+      expect(() => validateManifests(moved.root, loadManifests(moved.root))).toThrow("draws level field in slot 1, but csv-probe in slot 2");
+      expect(() => validateManifests(target.root, loadManifests(target.root))).toThrow("draws icon rowGroup as a level, but it is csv-probe-two's target icon");
+      const outputs = new Map(renderOutputs(rendered.root).map((file) => [file.path, file.content]));
+      expect(outputs.get(declarationOutput("csv-probe"))).toMatch(/levels: &\["record", "field"\]/);
+      expect(outputs.get(OUTPUTS.manifests)).toMatch(/"levels": \[\s*\{\s*"id": "record",\s*"icons": \[\s*"rowGroup"\s*\]/);
+    } finally {
+      for (const repository of [unbound, moved, target, rendered]) repository.close();
     }
   });
 

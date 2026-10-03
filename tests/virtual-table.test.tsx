@@ -98,7 +98,7 @@ describe("VirtualTable column interface", () => {
         key: "page",
         label: "Physical Page",
         accessibilityLabel: "Physical Page",
-        tone: "page",
+        tone: "level-3",
         width: 120,
         sortValue: (row) => row.id,
         render: (row) => `#${row.id}`,
@@ -113,8 +113,8 @@ describe("VirtualTable column interface", () => {
 
     const markup = renderTable(columns);
 
-    expect(markup).toContain('data-column-tone="page" role="columnheader"');
-    expect(markup.match(/data-column-tone="page"/g)).toHaveLength(3);
+    expect(markup).toContain('data-column-tone="level-3" role="columnheader"');
+    expect(markup.match(/data-column-tone="level-3"/g)).toHaveLength(3);
     expect(markup).toContain('aria-label="Sort current window by Physical Page"');
     expect(markup).toContain("Physical Page");
     expect(markup).not.toContain('data-column-tone="data"');
