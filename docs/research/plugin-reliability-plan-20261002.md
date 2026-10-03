@@ -18,9 +18,9 @@ target, CI workflow, plugin package, dependency pin or Tauri permission is requi
 | 1 | Document block state, raw native import gate, known-Job observation timeout recovery | Regression tests fail before repair and pass after; frontend/Rust gates and native smoke documented | Merged in [#555](https://github.com/prisena/prisena/pull/555), `d1c2a5b4`; [verification](plugin-reliability-acceptance-20261002.md) |
 | 2a | Delivered-result accounting and lifetime | Acknowledgement transfers payload ownership; bounded exact receipt reconciliation; repeated Preview/Query claims do not accumulate Host payloads | Merged in [#556](https://github.com/prisena/prisena/pull/556), `d3b7201e`; [ADR-0163](../decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md), [acceptance](plugin-result-ownership-acceptance-20261003.md) |
 | 2b | Bounded operation diagnostics | Safe planning errors and projection domain failures reach the UI; control replies omit detail or refuse an oversized base | Merged in [#557](https://github.com/prisena/prisena/pull/557), `f0ef1fc4`; [ADR-0164](../decisions/0164-preserve-bounded-operation-diagnostics.md), [acceptance](plugin-operation-diagnostics-acceptance-20261003.md) |
-| 3a | Bounded Document construction | Parquet and CSV share UTF-8 and ordered-prefix row collectors without moving format semantics | Draft [#558](https://github.com/prisena/prisena/pull/558); automated checks passed, native follow-up pending macOS unlock. [Verification](plugin-authoring-verification-20261003.md) |
-| 3b | Operation authoring conformance | Valid operation fixtures prove compiled handler coverage; no new declaration authority | Verified in [#559](https://github.com/prisena/prisena/pull/559), stacked on #558. [Verification](plugin-authoring-verification-20261003.md) |
-| 4 | Build-flavor pairing and performance experiments | Mixed default/development behavior matrix; measured projection, query-executor and poll-lag costs before changing their implementation | Verified in [#560](https://github.com/prisena/prisena/pull/560), stacked on #559. [Report and raw samples](plugin-runtime-probes-20261002.md) |
+| 3a | Bounded Document construction | Parquet and CSV share UTF-8 and ordered-prefix row collectors without moving format semantics | Merged in [#558](https://github.com/prisena/prisena/pull/558), `fac03f37`; automated checks and fresh native Open/Schema/Preview follow-up passed. [Verification](plugin-authoring-verification-20261003.md) |
+| 3b | Operation authoring conformance | Valid operation fixtures prove compiled handler coverage; no new declaration authority | Merged in [#559](https://github.com/prisena/prisena/pull/559), `7b9059b2`. [Verification](plugin-authoring-verification-20261003.md) |
+| 4 | Build-flavor pairing and performance experiments | Mixed default/development behavior matrix; measured projection, query-executor and poll-lag costs before changing their implementation | Merged in [#560](https://github.com/prisena/prisena/pull/560), `4f45a561`. [Report and raw samples](plugin-runtime-probes-20261002.md) |
 
 ## Phase 1 design
 
@@ -162,9 +162,12 @@ failure here that warrants changing them in this implementation series.
 
 ## Delivery checkpoint
 
-PRs #555, #556 and #557 are merged. #558 is a draft with all automated checks
-passed; its updated native Worker is ready, but macOS locked before the helper
-Schema/Preview smoke could start. #559 and #560 are reviewable stacked PRs with
-all relevant automated checks complete. Complete that native follow-up after
-unlocking, then merge #558 and rebase/retarget and merge #559, followed by #560.
-The earlier native records are not substituted for this outstanding check.
+PRs #555 through #560 are merged. #558 has all automated checks and its fresh
+native Open/Schema/Preview follow-up complete, against `728dbb01` on 2026-10-03.
+#559 and #560 have all relevant automated checks complete. After their ordered
+squash merges, `main` at `4f45a561` had exactly the same tracked file tree as the
+tested `728dbb01`; rebase/retarget changed ancestry only. The native verification
+notes and sanitized observations are delivered separately in
+[#561](https://github.com/prisena/prisena/pull/561). Earlier native records were
+not substituted for the completed helper check, and publication does not create
+another native acceptance run.
