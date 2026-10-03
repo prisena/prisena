@@ -3,6 +3,7 @@ import type { InspectorErrorCategory, QueryRun } from "../../types";
 import { Panel } from "../primitives/Panel";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { SqlEditor } from "../sql-editor/SqlEditor";
+import type { SqlCompletionSchema } from "../sql-editor/sqlCompletionModel";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 export function QueryEditor({
@@ -12,7 +13,7 @@ export function QueryEditor({
   running,
   disabled = false,
   sourceName,
-  completionFields,
+  completion,
   onSqlChange,
   onRun,
   compact = false,
@@ -35,8 +36,8 @@ export function QueryEditor({
    */
   blockedReason?: string | null;
   sourceName?: string;
-  /** Column paths this target's query surface exposes, for completion. */
-  completionFields: readonly string[];
+  /** The tables and columns this target's query surface exposes, for completion. */
+  completion: SqlCompletionSchema;
   onSqlChange(sql: string): void;
   onRun(sql: string): Promise<void>;
   compact?: boolean;
@@ -45,6 +46,8 @@ export function QueryEditor({
 }) {
   const { formats, t } = useI18n();
   const sourceLabel = sourceName?.trim() || t("query.currentFile");
+  const tables = completion.tables.map((table) => table.name);
+  const bindingAria = t("query.bindingAria", { sourceName: sourceLabel });
   return (
     <Panel
       title={t("query.title")}
@@ -68,7 +71,9 @@ export function QueryEditor({
       <div
         className="query-source-binding"
         role="note"
-        aria-label={t("query.bindingAria", { sourceName: sourceLabel })}
+        aria-label={tables.length > 0
+          ? `${bindingAria}. ${t("query.metadataTablesAria", { tables: tables.join(", ") })}`
+          : bindingAria}
       >
         <span className="query-source-binding__label">{t("query.tableBinding")}</span>
         <code>data</code>
@@ -77,13 +82,21 @@ export function QueryEditor({
           <strong title={sourceLabel}>{sourceLabel}</strong>
           <small>{t("query.currentFileRevision")}</small>
         </span>
+        {tables.length > 0 && (
+          <>
+            <span className="query-source-binding__label">{t("query.metadataTables")}</span>
+            <span className="query-source-binding__tables" data-query-tables={tables.join(" ")}>
+              {tables.map((table) => <code key={table}>{table}</code>)}
+            </span>
+          </>
+        )}
       </div>
       <SqlEditor
         documentId={sessionId}
         ariaLabel={t("query.ariaLabel")}
         compact={compact}
         value={sql}
-        completionFields={completionFields}
+        completion={completion}
         onChange={onSqlChange}
       />
       {error && (

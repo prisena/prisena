@@ -4419,6 +4419,7 @@ dependencies = [
 name = "prisena-plugin-sdk"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "datafusion",
  "http",
  "object_store",

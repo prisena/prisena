@@ -160,6 +160,11 @@ impl ParquetPageInventory {
         self.pages.len()
     }
 
+    /// The retained Pages in physical order, for the `pages` SQL table.
+    pub(crate) fn pages(&self) -> &[ParquetPage] {
+        &self.pages
+    }
+
     pub(crate) fn page_facts(&self) -> impl ExactSizeIterator<Item = ParquetPageFacts> {
         self.pages.iter().map(|page| ParquetPageFacts {
             ordinal: page.ordinal,

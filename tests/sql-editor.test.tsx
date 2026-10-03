@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { acceptCompletion } from "@codemirror/autocomplete";
+import { acceptCompletion, CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
+import { sql, StandardSQL } from "@codemirror/lang-sql";
 import { EditorState, type Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -12,8 +13,14 @@ import { preloadSqlEditor } from "../src/components/sql-editor/LazyCodeMirrorEdi
 import {
   sqlCompletionAcceptanceKeymap,
   sqlEditorConfigurationIdentity,
+  sqlSchemaCompletionSource,
 } from "../src/components/sql-editor/SessionCodeMirrorEditor";
-import { sqlDocumentCompletions } from "../src/components/sql-editor/sqlCompletionModel";
+import {
+  sqlDefaultTable,
+  sqlDocumentCompletions,
+  sqlSchemaNames,
+  type SqlCompletionSchema,
+} from "../src/components/sql-editor/sqlCompletionModel";
 import viteConfig from "../vite.config";
 
 describe("SQL editor", () => {
@@ -59,7 +66,7 @@ describe("SQL editor", () => {
         documentId="session-a"
         ariaLabel="SQL query"
         value="SELECT * FROM data"
-        completionFields={["vendor_id"]}
+        completion={{ fields: ["vendor_id"], tables: [] }}
         onChange={() => {}}
       />,
     );
@@ -110,12 +117,63 @@ describe("SQL editor", () => {
   });
 
   test("treats an equivalent completion projection as one configuration", () => {
-    const first = sqlEditorConfigurationIdentity("SQL query", ["vendor_id"]);
-    const reprojected = sqlEditorConfigurationIdentity("SQL query", ["vendor_id"]);
+    const first = sqlEditorConfigurationIdentity("SQL query", { fields: ["vendor_id"], tables: [] });
+    const reprojected = sqlEditorConfigurationIdentity("SQL query", { fields: ["vendor_id"], tables: [] });
 
     expect(reprojected).toBe(first);
-    expect(sqlEditorConfigurationIdentity("SQL query", ["trip_id"]))
+    expect(sqlEditorConfigurationIdentity("SQL query", { fields: ["trip_id"], tables: [] }))
       .not.toBe(first);
+    expect(sqlEditorConfigurationIdentity("SQL query", {
+      fields: ["vendor_id"],
+      tables: [{ name: "row_groups", columns: ["num_rows"] }],
+    })).not.toBe(first);
+  });
+
+  const metadata: SqlCompletionSchema = {
+    fields: ["vendor_id", "pickup.borough"],
+    tables: [
+      { name: "row_groups", columns: ["row_group", "num_rows"] },
+      { name: "pages", columns: ["page", "page_type"] },
+    ],
+  };
+
+  test("completes unqualified columns from the one Session table the draft reads", () => {
+    const tables = ["row_groups", "pages"];
+    expect(sqlDefaultTable("SELECT num FROM row_groups", tables)).toBe("row_groups");
+    expect(sqlDefaultTable('select * from "pages" where', tables)).toBe("pages");
+    expect(sqlDefaultTable("SELECT * FROM data JOIN row_groups ON true", tables)).toBe("data");
+    expect(sqlDefaultTable("SELECT 1 -- FROM row_groups", tables)).toBe("data");
+    expect(sqlDefaultTable("SELECT 'FROM pages'", tables)).toBe("data");
+    expect(sqlDefaultTable("SELECT * FROM elsewhere", tables)).toBe("data");
+
+    const source = sqlSchemaCompletionSource(metadata);
+    const labels = (draft: string, at: number) => {
+      const state = EditorState.create({ doc: draft, extensions: [sql({ dialect: StandardSQL })] });
+      const result = source(new CompletionContext(state, at, true)) as CompletionResult | null;
+      return result?.options.map((option) => option.label) ?? [];
+    };
+    const fromRowGroups = labels("SELECT num FROM row_groups", "SELECT num".length);
+    expect(fromRowGroups).toContain("num_rows");
+    expect(fromRowGroups).toContain("pages");
+    expect(fromRowGroups).not.toContain("vendor_id");
+    const fromData = labels("SELECT ven FROM data", "SELECT ven".length);
+    expect(fromData).toContain("vendor_id");
+    expect(fromData).not.toContain("num_rows");
+    expect(labels("SELECT pages. FROM pages", "SELECT pages.".length)).toEqual(["page", "page_type"]);
+  });
+
+  test("leaves every schema name, tables included, to the schema completions", () => {
+    expect(sqlSchemaNames(metadata)).toEqual([
+      "data", "vendor_id", "pickup.borough",
+      "row_groups", "row_group", "num_rows", "pages", "page", "page_type",
+    ]);
+    expect(sqlDocumentCompletions(
+      "SELECT num_rows AS per_group, page FROM row_groups JOIN pages ON true WHERE alias",
+      sqlSchemaNames(metadata),
+    )).toEqual([
+      { label: "alias", type: "variable" },
+      { label: "per_group", type: "variable" },
+    ]);
   });
 
   test("keeps CodeMirror extension owners singleton across linked worktree resolution", () => {

@@ -28,6 +28,7 @@ use prisena_format_worker_runtime::{
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationSpec, generate_parquet};
 use prisena_model::{OpenBudgetPolicy, RemoteReadBudgetPolicy};
+use prisena_parquet::metadata_tables::METADATA_TABLES;
 use prisena_parquet::quick_look::quick_look_account;
 use prisena_parquet::{
     ColumnChunk, LeafColumnStorage, ParquetOpenBudget, ParquetOverview, ParquetPage,
@@ -38,7 +39,7 @@ use prisena_parquet::{
     preview_parquet_data_from_random_access,
 };
 use prisena_plugin_parquet_wire::quick_look::QuickLookRequest;
-use prisena_plugin_sdk::adapter::{QueryTable, QueryTableRequest};
+use prisena_plugin_sdk::adapter::{MetadataTable, QueryTable, QueryTableRequest, RetainedTable};
 use prisena_plugin_sdk::document_support::{
     decode_rows_request, encode_document_page, encode_open_document, encode_outline_children,
 };
@@ -184,6 +185,7 @@ impl ParquetFunctions for ParquetAdapter {
         )?;
         Ok(QueryTable {
             provider: guarded_table_provider(session.subject.clone(), Arc::clone(&reader))?,
+            metadata: metadata_tables(&session.subject),
             source_revision: session.overview.source_revision.clone(),
             revision_id: session.query_revision.clone(),
             binding_profile_id: "target.parquet.session.v1",
@@ -430,7 +432,7 @@ impl ParquetAdapter {
         let arrow_schema = parquet_arrow_schema(&subject)
             .map_err(|_| AdapterFailure::new("parquetCaptureFailed", "arrow-schema"))?;
         let private_result = encode_open_document(
-            document_overview(&overview, &arrow_schema),
+            document_overview(&overview, &arrow_schema, &metadata_tables(&subject)),
             open_document(
                 &overview,
                 &arrow_schema,
@@ -606,6 +608,25 @@ impl ParquetAdapter {
             .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
         self.sessions.owned(session_id, Some(window), "session")
     }
+}
+
+/// The tables a Session's Query reads beside `data`: the Row Groups, Column
+/// Chunks and Pages the Open retained, each built only when a plan scans it.
+/// The Open states these same tables.
+fn metadata_tables(subject: &ParquetSubject) -> Vec<MetadataTable> {
+    METADATA_TABLES
+        .iter()
+        .map(|table| {
+            let subject = subject.clone();
+            let batch = table.batch;
+            MetadataTable {
+                name: table.name,
+                provider: Arc::new(RetainedTable::new((table.schema)(), move || {
+                    batch(&subject)
+                })),
+            }
+        })
+        .collect()
 }
 
 /// Bind one Job's delegated source to a Session's retained Revision.

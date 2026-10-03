@@ -121,6 +121,7 @@ export interface QueryRunHeader {
   readonly runId: string;
   readonly sql: string;
   readonly targetRevision: string;
+  readonly tables: readonly string[];
   readonly engineVersion: string;
   readonly planEvidence: PlanEvidence;
   readonly columns: readonly ResultColumn[];
@@ -154,6 +155,7 @@ export function decodeQueryRunPayload(
       if (header.batches.length !== header.coverage.retainedBatchSummaries) {
         fail("batch summaries disagree with their coverage");
       }
+      if (new Set(header.tables).size !== header.tables.length) fail("names a table twice");
       if (expected && (header.runId !== expected.runId || header.sql !== expected.sql
         || header.targetRevision !== expected.targetRevision)) {
         fail("disagrees with its accepted Run binding");
@@ -164,6 +166,7 @@ export function decodeQueryRunPayload(
     runId: raw.runId,
     sql: raw.sql,
     targetRevision: raw.targetRevision,
+    tables: raw.tables,
     engineVersion: raw.engineVersion,
     planEvidence: presentPlanEvidence(raw.planEvidence, origin),
     columns: raw.columns,
@@ -196,6 +199,7 @@ export function queryRunFromPayload(
     status: "completed",
     durationMs: envelope.durationMs,
     sql: envelope.sql,
+    tables: header.tables,
     targetBinding: envelope.targetBinding,
     providerId: envelope.providerId,
     engineVersion: header.engineVersion,

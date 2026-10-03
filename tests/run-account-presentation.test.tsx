@@ -103,6 +103,17 @@ describe("one Run presentation for every plugin", () => {
     expect(rail).not.toContain("Row bound reached");
     expect(rail).not.toContain("Payload bound reached");
     expect(rail).not.toContain("cells shown to their first");
+    // The rows came from the file's own table.
+    expect(run.tables).toEqual(["data"]);
+    expect(rail).toContain("Tables read");
+  });
+
+  test("the Result rail names the Session tables the Run read, and none it did not", () => {
+    const metadata = markup(<RunResultContextRail query={{ ...mockQueryRun, tables: ["data", "row_groups"] }} />);
+    expect(metadata).toContain("Tables read");
+    expect(metadata).toContain("data, row_groups");
+    const none = markup(<RunResultContextRail query={{ ...mockQueryRun, tables: [] }} />);
+    expect(none).not.toContain("Tables read");
   });
 
   test("the Result rail names each bound that held the capture back", () => {

@@ -69,6 +69,14 @@ export function RunResultContextRail({ query }: { query: QueryRun }) {
           label: t("run.duration"),
           value: { kind: "text", value: formats.duration(query.durationMs) },
         },
+        // Which Session tables the rows come from: the file's rows (`data`)
+        // or the metadata its Session retained.
+        ...(query.tables.length > 0
+          ? [{
+              label: t("run.tables"),
+              value: { kind: "code" as const, value: query.tables.join(", ") },
+            }]
+          : []),
         ...(targetBinding
           ? [{
               label: t("evidence.revision"),

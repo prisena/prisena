@@ -277,6 +277,10 @@ Settings](APPLICATION_SETTINGS.md) and the [plugin guide](PLUGINS.md#bounds-and-
 Query executes as a Worker Job: read-only DataFusion SQL against the fixed
 table `data`, bound to the Session's exact source revision, with bounded
 results and one immutable producer-owned Run Tab per successful execution.
+Beside `data` a plugin may register metadata tables its Session retained,
+built only when a plan scans them and read with no source I/O (Parquet's
+`row_groups`, `column_chunks` and `pages`); the Open names them with their
+columns for completion, and the Run header names the tables a statement read.
 Since phase P4 of `docs/SIMPLIFICATION_PLAN.md` (2026-09-27) Query is a runtime
 service: a plugin supplies a DataFusion `TableProvider` for its Session
 (`table_provider` on the adapter trait) and the Worker's shared executor owns

@@ -7,6 +7,7 @@
 mod capture;
 mod column_storage;
 mod inspection;
+pub mod metadata_tables;
 mod open_budget;
 mod page_header;
 pub mod quick_look;

@@ -441,6 +441,19 @@ describe("Inspection Document decoding", () => {
     const open = clone(recordedOpen);
     expect(() => decodeOpenDocument({ ...open, overview: { ...open.overview as JsonObject, queryColumns: ["id", "id"] } },
       { targetKind: "csvFile" })).toThrow("repeats the query column id");
+    // So are the columns of each table beside `data`, which has a name of its own.
+    const withTables = (queryTables: Json[]) => decodeOpenDocument(
+      { ...open, overview: { ...open.overview as JsonObject, queryTables } },
+      { targetKind: "csvFile" },
+    );
+    expect(withTables([{ name: "row_groups", columns: ["row_group", "num_rows"] }]).queryTables?.[0]?.name)
+      .toBe("row_groups");
+    expect(() => withTables([{ name: "data", columns: ["id"] }])).toThrow("names the query table data twice");
+    expect(() => withTables([{ name: "pages", columns: [] }, { name: "pages", columns: [] }]))
+      .toThrow("names the query table pages twice");
+    expect(() => withTables([{ name: "pages", columns: ["page", "page"] }]))
+      .toThrow("repeats the column page of the query table pages");
+    expect(() => withTables([{ name: "Row Groups", columns: [] }])).toThrow();
 
     const chain = (depth: number): JsonObject => depth === 1
       ? { id: `n${depth}`, label: `Node ${depth}`, pageId: "p" }

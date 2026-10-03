@@ -6,6 +6,7 @@ import {
   type UIEvent,
 } from "react";
 import { LazyCodeMirrorEditor } from "./LazyCodeMirrorEditor";
+import type { SqlCompletionSchema } from "./sqlCompletionModel";
 import { cx } from "../../shared/classNames";
 
 export type SqlTokenKind =
@@ -226,14 +227,14 @@ export function SqlEditor({
   documentId,
   value,
   ariaLabel,
-  completionFields,
+  completion,
   onChange,
   compact = false,
 }: {
   documentId: string;
   value: string;
   ariaLabel: string;
-  completionFields: readonly string[];
+  completion: SqlCompletionSchema;
   onChange(value: string): void;
   compact?: boolean;
 }) {
@@ -251,7 +252,7 @@ export function SqlEditor({
         documentId={documentId}
         value={value}
         ariaLabel={ariaLabel}
-        completionFields={completionFields}
+        completion={completion}
         compact={compact}
         onChange={onChange}
       />

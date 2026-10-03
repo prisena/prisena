@@ -190,6 +190,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
         }
         Ok(QueryTable {
             provider: Arc::clone(&session.provider),
+            metadata: Vec::new(),
             source_revision: session.revision.clone(),
             revision_id: session.revision.clone(),
             binding_profile_id: "target.parquet.lifecycle.v1",
