@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import {
   OUTPUTS,
   PluginManifestError,
+  declarationOutput,
   loadManifests,
   magicHex,
   parseManifest,
@@ -19,7 +20,7 @@ const OPEN_FUNCTIONS = { "csvprobe.open": "open", "csvprobe.recognize": "control
 
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: "prisena-format-plugin-source-v4",
+    schemaVersion: "prisena-format-plugin-source-v5",
     id: "csv-probe",
     formatId: "csvprobe",
     targetKind: "csvProbeFile",
@@ -29,7 +30,7 @@ function manifest(overrides: Record<string, unknown> = {}): Record<string, unkno
     sources: ["localFile"],
     recognition: { extensions: [".csv"] },
     open: { label: "workspace.openFile", hint: "workspace.openFileHelp", icon: "dataFile", order: 200, picker: "file" },
-    native: { adapter: { entry: "crates/prisena-default-worker/src/csv_probe_adapter.rs", factory: "CsvProbeAdapter" } },
+    native: { adapter: "CsvProbeAdapter" },
     ...overrides,
   };
 }
@@ -44,19 +45,27 @@ function rejection(value: unknown): string {
   throw new Error("the declaration was accepted");
 }
 
-/** A minimal repository holding only what validation reads. */
+/**
+ * A minimal repository holding only what validation reads: each plugin's
+ * declaration and native crate, and a Worker feature enabling that crate.
+ */
 function fixture(manifests: readonly Record<string, unknown>[], features = ["plugin-csv-probe"]) {
   const root = mkdtempSync(join(tmpdir(), "prisena-format-plugins-"));
   const write = (path: string, content: string) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), content);
   };
-  write("crates/prisena-default-worker/Cargo.toml",
-    `[package]\nname = "w"\n\n[features]\ndefault = []\n${features.map((name) => `${name} = []`).join("\n")}\n\n[dependencies]\n`);
-  write("crates/prisena-default-worker/src/csv_probe_adapter.rs", "pub(crate) struct CsvProbeAdapter;\n");
+  write("crates/prisena-default-worker/Cargo.toml", `[package]\nname = "w"\n\n[features]\ndefault = []\n${features
+    .map((name) => `${name} = ["dep:prisena-${name}"]`).join("\n")}\n\n[dependencies]\n`);
   write("src/i18n/en.ts", '"workspace.openFile": "Open",\n"workspace.openFileHelp": "Help",\n');
   write("src/generated/semanticMarks.ts", 'export const WORKBENCH_ICON_BINDINGS = {\n  "dataFile": {},\n};\n');
-  for (const value of manifests) write(`plugins/formats/${String(value.id)}/plugin.json`, JSON.stringify(value));
+  for (const value of manifests) {
+    const id = String(value.id);
+    write(`plugins/formats/${id}/plugin.json`, JSON.stringify(value));
+    write(`plugins/formats/${id}/native/Cargo.toml`, `[package]\nname = "prisena-plugin-${id}"\n`);
+    write(`plugins/formats/${id}/native/src/lib.rs`,
+      '#[path = "declaration.generated.rs"]\nmod declaration;\n\npub(crate) struct CsvProbeAdapter;\n');
+  }
   return { root, write, close: () => rmSync(root, { recursive: true, force: true }) };
 }
 
@@ -72,7 +81,7 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ frontendProfile: {} }))).toContain("unknown field frontendProfile");
     expect(rejection(manifest({ formatId: "csvProbe", functions: { "csvProbe.open": "open", "csvProbe.recognize": "control" } })))
       .toContain("lowercase alphanumeric");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v3" }))).toContain("v4");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v4" }))).toContain("v5");
     expect(rejection(manifest({ capabilities: [] }))).toContain("must include open");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open" } }))).toContain("requires csvprobe.recognize");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open", "other.recognize": "control" } })))
@@ -97,7 +106,9 @@ describe("format-plugin generator", () => {
     // The Host refuses a plugin without an extension, so the generator does too.
     expect(rejection(manifest({ recognition: { extensions: [] } }))).toContain("at least one extension");
     expect(rejection(manifest({ recognition: { extensions: [".csv"], magic: { start: "0xZZ" } } }))).toContain("hex");
-    expect(rejection(manifest({ native: { adapter: { entry: "src/x.rs", factory: "X" } } }))).toContain("native.adapter.entry");
+    // The native crate's place is fixed (`native/`); the declaration names its adapter struct.
+    expect(rejection(manifest({ native: { adapter: { entry: "src/x.rs", factory: "X" } } }))).toContain("native.adapter is invalid");
+    expect(rejection(manifest({ native: { adapter: "csvProbeAdapter" } }))).toContain("native.adapter is invalid");
     // What a local Open's metadata capture counts is optional, and closed.
     const progress = { label: "workspace.openFile", detail: "workspace.openFileHelp", icon: "dataFile" };
     expect(parseManifest(manifest()).open.progress).toBeNull();
@@ -178,9 +189,29 @@ describe("format-plugin generator", () => {
       [[manifest({ open: { ...manifest().open as object,
         progress: { label: "workspace.openFile", detail: "workspace.openFileHelp", icon: "noSuchUnit" } } })],
         "unknown icon noSuchUnit"],
-      [[manifest({ native: { adapter: { entry: "crates/prisena-default-worker/src/csv_probe_adapter.rs", factory: "Missing" } } })],
-        "defines no struct Missing"],
+      [[manifest({ native: { adapter: "Missing" } })], "defines no struct Missing"],
     ];
+    // The native crate is the plugin's own package and includes its declaration.
+    const misnamed = fixture([manifest()]);
+    const undeclared = fixture([manifest()]);
+    const stray = fixture([manifest()]);
+    try {
+      misnamed.write("plugins/formats/csv-probe/native/Cargo.toml", '[package]\nname = "prisena-csv-probe"\n');
+      expect(() => validateManifests(misnamed.root, loadManifests(misnamed.root))).toThrow("must be the package prisena-plugin-csv-probe");
+      undeclared.write("plugins/formats/csv-probe/native/src/lib.rs", "pub(crate) struct CsvProbeAdapter;\n");
+      expect(() => validateManifests(undeclared.root, loadManifests(undeclared.root))).toThrow("must include its generated declaration.generated.rs");
+      stray.write("plugins/formats/csv-probe/notes.md", "\n");
+      expect(() => loadManifests(stray.root)).toThrow("contains undeclared files: notes.md");
+    } finally {
+      for (const repository of [misnamed, undeclared, stray]) repository.close();
+    }
+    const unbound = fixture([manifest()]);
+    try {
+      unbound.write("crates/prisena-default-worker/Cargo.toml", '[package]\nname = "w"\n\n[features]\nplugin-csv-probe = []\n');
+      expect(() => validateManifests(unbound.root, loadManifests(unbound.root))).toThrow("must enable dep:prisena-plugin-csv-probe");
+    } finally {
+      unbound.close();
+    }
     for (const [manifests, message, features] of cases) {
       const repository = fixture(manifests, features);
       try {
@@ -206,14 +237,16 @@ describe("format-plugin generator", () => {
       expect(plugins).not.toContain("csvProbe");
       const worker = outputs.get(OUTPUTS.workerFactories) ?? "";
       expect(worker).toContain('#[cfg(feature = "plugin-csv-probe")]');
-      expect(worker).toContain("plugin_csv_probe::CsvProbePlugin(");
-      expect(worker).toContain("implementation_0::CsvProbeAdapter::new(");
+      expect(worker).toContain("manifest: prisena_plugin_csv_probe::MANIFEST,");
+      expect(worker).toContain("create: prisena_plugin_csv_probe::create,");
+      const declaration = outputs.get(declarationOutput("csv-probe")) ?? "";
+      expect(declaration).toContain("Arc::new(CsvProbePlugin(crate::CsvProbeAdapter::new(admission)))");
     } finally {
       repository.close();
     }
   });
 
-  test("the Worker table gives each plugin the trait of its declared Functions", () => {
+  test("each native crate gets the trait of its declared Functions", () => {
     const repository = fixture([manifest({
       capabilities: ["open", "metadataPreview", "dataPreview", "query"],
       functions: {
@@ -227,13 +260,14 @@ describe("format-plugin generator", () => {
       sources: ["localFile", "remote"],
     })]);
     try {
-      const worker = renderOutputs(repository.root).find((file) => file.path === OUTPUTS.workerFactories)!.content;
-      expect(worker).toContain("pub(crate) use plugin_csv_probe::CsvProbeFunctions;");
+      const worker = renderOutputs(repository.root).find((file) => file.path === declarationOutput("csv-probe"))!.content;
+      expect(declarationOutput("csv-probe")).toBe("plugins/formats/csv-probe/native/src/declaration.generated.rs");
+      expect(worker).toContain("pub const MANIFEST: PluginManifest = PluginManifest {");
       expect(worker).toContain("pub(crate) trait CsvProbeFunctions: PluginSessions {");
       // One method per Function, named after it; Recognition is the Host's.
-      expect(worker).toMatch(/fn page_index\(\s*&self,\s*job: AdapterJob,/);
-      expect(worker).toMatch(/fn query\(\s*&self,\s*session_id: &str,\s*request: QueryTableRequest,/);
-      expect(worker).toMatch(/fn schema\(\s*&self,\s*request: RetainedProjectionRequest,/);
+      expect(worker).toMatch(/fn page_index\(\s*&self,\s*job: AdapterJob,\s*context: JobExecutionContext,?\s*\)/);
+      expect(worker).toMatch(/fn query\(\s*&self,\s*session_id: &str,\s*request: QueryTableRequest,?\s*\)/);
+      expect(worker).toMatch(/fn schema\(\s*&self,\s*request: RetainedProjectionRequest,?\s*\)/);
       expect(worker).not.toContain("fn recognize");
       // Each operation key is the Function id at v1.
       expect(worker).toContain('"csvprobe.page-index.v1" => self.0.page_index(job, context),');

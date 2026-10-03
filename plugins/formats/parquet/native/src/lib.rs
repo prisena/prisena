@@ -1,3 +1,15 @@
+//! The `parquet` plugin's native adapter: one Parquet file, local or in an S3
+//! Mount, presented through the Inspection Document, bound as the Query table
+//! `data`, and, with Generate, TPC-H tables written as Parquet.
+//!
+//! `ParquetAdapter` implements the `ParquetFunctions` trait the generator
+//! renders from `plugins/formats/parquet/plugin.json` into
+//! `declaration.generated.rs`. Open captures the footer and page structure
+//! within the frozen Open budget and publishes a Session; `document.rs`
+//! builds the pages, `source.rs` binds live reads and Query to the Session's
+//! Revision, and `support.rs` holds the Job-bound capture control, Open-budget
+//! validation, generation progress and the Preview window framing.
+
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -24,34 +36,39 @@ use prisena_parquet::{
     inspect_parquet_file_with_control, inspect_parquet_page_detail_from_random_access,
     leaf_column_storage, parquet_arrow_schema, preview_parquet_data_from_random_access,
 };
-use serde::{Deserialize, Serialize};
-
-use crate::adapter::{QueryTable, QueryTableRequest};
-use crate::document_support::{
+use prisena_plugin_sdk::adapter::{QueryTable, QueryTableRequest};
+use prisena_plugin_sdk::document_support::{
     decode_rows_request, encode_document_page, encode_open_document, encode_outline_children,
 };
-use crate::parquet_document::{
+use prisena_plugin_sdk::plugin::PluginSessions;
+use prisena_plugin_sdk::plugin_support::{
+    current_thread_runtime, decode, encode, query_revision, source_access_failure,
+};
+use prisena_plugin_sdk::session_admission::SessionAdmission;
+use prisena_plugin_sdk::session_store::SessionStore;
+use serde::{Deserialize, Serialize};
+
+use crate::declaration::ParquetFunctions;
+use crate::document::{
     LeafChunkWindow, OpenAccount, WINDOW_ROWS, column_chunk_outline, column_chunk_page,
     document_overview, open_document, page_outline, physical_page_page, preview_scope,
     row_group_outline, row_group_page, row_groups_page, schema_field_page, schema_outline,
     schema_page,
 };
-#[cfg(feature = "generate")]
-use crate::parquet_plugin_support::{PARQUET_FILE, WorkerGenerationObserver, generation_failure};
-use crate::parquet_plugin_support::{
-    WorkerCaptureControl, encode_preview_rows, resolve_open_budget,
-};
-use crate::parquet_source::{
+use crate::source::{
     JobReadBudget, ReadPurpose, RemoteObjectBinding, RemoteRevision, WorkerParquetReader,
     guarded_table_provider, local_open_path,
 };
-use crate::plugin::PluginSessions;
-use crate::plugin_factories::ParquetFunctions;
-use crate::plugin_support::{
-    current_thread_runtime, decode, encode, query_revision, source_access_failure,
-};
-use crate::session_admission::SessionAdmission;
-use crate::session_store::SessionStore;
+#[cfg(feature = "generate")]
+use crate::support::{PARQUET_FILE, WorkerGenerationObserver, generation_failure};
+use crate::support::{WorkerCaptureControl, encode_preview_rows, resolve_open_budget};
+
+#[path = "declaration.generated.rs"]
+mod declaration;
+mod document;
+mod source;
+mod support;
+pub use declaration::{MANIFEST, create};
 
 const MAX_PRIVATE_PAGE_LIMIT: usize = 500;
 

@@ -57,8 +57,8 @@ owner Window / React Workbench
 | `prisena-credential-vault` + Tauri native adapter | Encrypted records, process-wide protection and native secret/setup/unlock sheets. Neither plaintext nor master key enters WebView state. |
 | `prisena-core::remote_discovery` | Engine-free signed bucket discovery, region resolution, Mounted Root check and bounded directory/recognition listings. It reads no object bodies and holds no range cache. |
 | Native Host / Window directory | Caller-derived owner, zero/one Root, opaque discovery/source/Session references, generic Jobs, fresh credential correlation and Worker fences. |
-| `prisena-default-worker::remote_store` | Private S3 transport bootstrap with explicit credentials, endpoint/addressing policy, system TLS, redirects/proxies disabled and no ambient resolver. |
-| Worker `*_source.rs` and matching adapters | Authorized object scope, revision witnesses, format closure, bounded reads, operation policy, cancellation/revocation admission and format-native Session publication. |
+| `prisena-plugin-sdk::remote_store` (feature `remote`) | Private S3 transport bootstrap with explicit credentials, endpoint/addressing policy, system TLS, redirects/proxies disabled and no ambient resolver. |
+| A plugin's source module (Parquet's `source.rs`) and its adapter | Authorized object scope, revision witnesses, format closure, bounded reads, operation policy, cancellation/revocation admission and format-native Session publication. |
 | Format leaves and `prisena-query` | Format-specific evidence and ready providers; no application registry, credential vault, default resolver or unbounded raw-client authority. |
 | Frontend | Safe projections, inline drafts, request correlation, progress/errors and navigation; no secret, reusable client, signed request or raw continuation token. |
 
@@ -410,9 +410,9 @@ Current code/test owners include:
   [Connection authority](../crates/prisena-core/src/connection_registry.rs) and
   [Host discovery](../crates/prisena-core/src/remote_discovery.rs), with their
   in-module unit tests.
-- [Worker S3 bootstrap](../crates/prisena-default-worker/src/remote_store.rs),
-  [Parquet source guard](../crates/prisena-default-worker/src/parquet_source.rs),
-  each table's `*_source.rs`/adapter and independent format-leaf contracts.
+- [Plugin SDK S3 bootstrap](../crates/prisena-plugin-sdk/src/remote_store.rs),
+  [Parquet source guard](../plugins/formats/parquet/native/src/source.rs),
+  each plugin's source module/adapter and independent format-leaf contracts.
 
 The settings-migration and Connection contract integration tests, the Worker and
 discovery Silo lanes and their controller were removed on 2026-09-26.

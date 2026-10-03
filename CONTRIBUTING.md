@@ -56,10 +56,13 @@ Before adding a plugin or changing composition, read the
 [plugin guide](docs/PLUGINS.md). Adding a format is:
 
 1. one `plugins/formats/<id>/plugin.json` declaration (schema
-   `prisena-format-plugin-source-v4`);
-2. one Rust adapter under `crates/prisena-default-worker/src/`, implementing
-   the trait the generator renders from the declared Functions;
-3. one `plugin-<id> = [...]` feature line in that crate's `Cargo.toml`;
+   `prisena-format-plugin-source-v5`);
+2. one native crate beside it, `plugins/formats/<id>/native`
+   (`prisena-plugin-<id>`, built on `crates/prisena-plugin-sdk`), whose
+   adapter implements the trait the generator renders from the declared
+   Functions;
+3. one `plugin-<id> = ["dep:prisena-plugin-<id>"]` feature line and its
+   optional dependency in `crates/prisena-default-worker/Cargo.toml`;
 4. optionally, a frontend module under `src/formats/frontend/`.
 
 Nothing else in the repository enumerates plugins or formats; a build
@@ -76,7 +79,8 @@ and commit the declaration with all of the tracked generated outputs together
 (`src/formats/frontend/manifests.generated.ts`,
 `src/formats/frontend/plugins.generated.ts`, `src/buildSelection.ts`,
 `src/formats/generator/bundled.generated.ts`,
-`crates/prisena-default-worker/src/plugin_factories.generated.rs`). Never
+`crates/prisena-default-worker/src/plugin_factories.generated.rs` and each
+`plugins/formats/<id>/native/src/declaration.generated.rs`). Never
 hand-edit these files; `format-plugins:check` fails on drift.
 
 Every type that crosses the WebView boundary (Tauri command requests and

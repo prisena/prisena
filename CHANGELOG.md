@@ -6,6 +6,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Each plugin's Rust adapter is its own crate beside its declaration,
+  `plugins/formats/<id>/native` (`prisena-plugin-csv`, `prisena-plugin-parquet`).
+  Plugin crates build on the new `prisena-plugin-sdk`, never on the Worker.
+  The SDK holds the declared facts and the catalog they imply, Session
+  retention, Document and `rows` encoding, and the S3 transport behind its
+  `remote` feature. The generator writes each crate's
+  `declaration.generated.rs`, and the Worker's `plugin-<id>` feature now only
+  adds that crate. Declarations are `prisena-format-plugin-source-v5`: `native`
+  names the adapter struct, and the crate's place is fixed. The described
+  catalogs are byte-identical.
+
 - Plugin declarations are `prisena-format-plugin-source-v4`: `functions` maps
   each Function to the class it runs as, and `sources` names what the plugin's
   Open, live reads and Query read. The generator renders each plugin's

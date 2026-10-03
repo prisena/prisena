@@ -11,9 +11,9 @@ publish = false
 # Workspace development exercises only the explicitly non-shipping adapter.
 # `scripts/build-worker.ts` maps a build configuration to one `plugin-<id>`
 # feature per selected plugin plus `query` and `generate`; every selected
-# plugin is compiled into this one binary (ADR-0155). A plugin feature names
-# only what its adapter needs; `scripts/format-plugins.ts` requires one per
-# `plugins/formats/<id>/plugin.json`.
+# plugin is compiled into this one binary (ADR-0155). A plugin feature adds
+# only its native crate (`plugins/formats/<id>/native`);
+# `scripts/format-plugins.ts` requires one per `plugins/formats/<id>/plugin.json`.
 default = ["lifecycle-test-adapter"]
 lifecycle-test-adapter = ["dep:prisena-generator"]
 query = []
@@ -22,19 +22,10 @@ query = []
 # build configuration with `testControls: true` enables it; the shipping
 # default never compiles the controls.
 query-test-controls = []
-generate = ["dep:prisena-generator"]
-plugin-csv = ["dep:prisena-csv", "dep:chrono", "dep:url"]
-# The S3-compatible transport (`remote_store.rs`) any plugin that reads remote
-# sources selects; no plugin owns it.
-remote = ["dep:http", "dep:object_store", "dep:reqwest", "dep:url"]
-plugin-parquet = [
-    "dep:async-trait",
-    "dep:bytes",
-    "dep:chrono",
-    "dep:prisena-parquet",
-    "remote",
-    "prisena-generator?/parquet-writer",
-]
+# Generate compiles each selected plugin's generation (`<crate>?/generate`).
+generate = ["prisena-plugin-parquet?/generate"]
+plugin-csv = ["dep:prisena-plugin-csv"]
+plugin-parquet = ["dep:prisena-plugin-parquet"]
 
 [[bin]]
 name = "prisena-default-worker"
@@ -43,28 +34,20 @@ test = false
 bench = false
 
 [dependencies]
-async-trait = { version = "0.1", optional = true }
-bytes = { version = "1", optional = true }
-chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
 datafusion.workspace = true
-http = { version = "1", optional = true }
 libc = "0.2"
-object_store = { workspace = true, optional = true }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
-prisena-query = { path = "../prisena-query" }
 prisena-generator = { path = "../prisena-generator", optional = true, default-features = false }
-# Shared model types, including the Inspection Document every document plugin
-# publishes (ADR-0155 P5); the Arrow family classification frames `rows` windows.
 prisena-model = { path = "../prisena-model", features = ["arrow"] }
-prisena-csv = { path = "../prisena-csv", optional = true }
-prisena-parquet = { path = "../prisena-parquet", optional = true }
-reqwest = { version = "=0.12.28", default-features = false, features = ["http2", "rustls-tls-native-roots", "stream"], optional = true }
+prisena-plugin-csv = { path = "../../plugins/formats/csv/native", optional = true }
+prisena-plugin-parquet = { path = "../../plugins/formats/parquet/native", optional = true }
+prisena-plugin-sdk = { path = "../prisena-plugin-sdk" }
+prisena-query = { path = "../prisena-query" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
 tokio.workspace = true
-url = { version = "2.5.8", optional = true }
 
 [dev-dependencies]
 # The end-to-end Query test drives a real plugin adapter through the Host
@@ -72,3 +55,6 @@ url = { version = "2.5.8", optional = true }
 # edges exist only for tests; the Worker's normal graph stays host-free.
 prisena-core = { path = "../prisena-core" }
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
+prisena-plugin-sdk = { path = "../prisena-plugin-sdk", features = ["test-support"] }
+# The Query runtime probes bind a written Parquet file by its URL.
+url = "2.5.8"

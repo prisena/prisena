@@ -8,16 +8,12 @@ use prisena_format_worker_runtime::{AdapterFailure, AdapterReadPolicy};
 const MIB: u64 = 1024 * 1024;
 
 #[derive(Default)]
-pub(crate) struct SessionAdmission {
+pub struct SessionAdmission {
     sessions: Mutex<BTreeMap<String, u64>>,
 }
 
 impl SessionAdmission {
-    #[cfg(any(feature = "plugin-parquet", test))]
-    pub(crate) fn retained_headroom(
-        &self,
-        policy: AdapterReadPolicy,
-    ) -> Result<u64, AdapterFailure> {
+    pub fn retained_headroom(&self, policy: AdapterReadPolicy) -> Result<u64, AdapterFailure> {
         let process_limit = process_limit(policy)?;
         let sessions = self
             .sessions
@@ -27,7 +23,7 @@ impl SessionAdmission {
         Ok(process_limit.saturating_sub(retained))
     }
 
-    pub(crate) fn reserve(
+    pub fn reserve(
         self: &Arc<Self>,
         session_id: &str,
         retained_bytes: u64,
@@ -64,20 +60,20 @@ impl SessionAdmission {
         })
     }
 
-    pub(crate) fn release(&self, session_id: &str) {
+    pub fn release(&self, session_id: &str) {
         if let Ok(mut sessions) = self.sessions.lock() {
             sessions.remove(session_id);
         }
     }
 }
 
-pub(crate) struct SessionReservation {
+pub struct SessionReservation {
     admission: Arc<SessionAdmission>,
     session_id: Option<String>,
 }
 
 impl SessionReservation {
-    pub(crate) fn commit(mut self) {
+    pub fn commit(mut self) {
         self.session_id = None;
     }
 }

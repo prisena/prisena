@@ -46,8 +46,8 @@
 | 1 | 真实 Worker 进程本地冒烟 | 默认 ignore 的测试经真实 supervision 启动构建出的 `prisena-default-worker`：describe、Hello、Open demo Parquet、投影、Preview、Query、领取、关闭并回收进程组；进程被杀后 epoch 失效、Session 标记丢失。命令写入 PLUGINS.md | 已合入 [#563](https://github.com/prisena/prisena/pull/563)，`cc1e0e76` |
 | 2 | 识别与文档小修 | `plugin.json` 可选声明“无扩展名文件按魔数识别”（Parquet 开启；远程 listing 不变）；custom block 可带 `fallback` 普通 blocks；Open 结果携带 `data` 表的列（含嵌套路径），通用补全与默认 SQL 使用它，删除 `schemaLeafPaths`；删除无调用方代码 | 2a 已合入 [#564](https://github.com/prisena/prisena/pull/564)，`10318de1`；2b 已合入 [#565](https://github.com/prisena/prisena/pull/565)，`6800e162`。计划外修复：逻辑类型标签 [#566](https://github.com/prisena/prisena/pull/566)，`baad870b` |
 | 3 | Worker SDK 服务 | `SessionStore` 统一托管会话表、准入与 owner 释放，删除 `AdapterSet` 会话路由；S3 传输解绑为共享的 `remote` feature（CSV 仍不开放远程，产品范围不变）。本地源读取的统一接口移到第 8 阶段，见下文 | 已合入 [#567](https://github.com/prisena/prisena/pull/567)，`7c38c305` |
-| 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 4a 已合入 [#568](https://github.com/prisena/prisena/pull/568)，`0d259d38`；4b（v4 声明与生成 trait）本 PR，见下文 |
-| 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 待开始 |
+| 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 4a 已合入 [#568](https://github.com/prisena/prisena/pull/568)，`0d259d38`；4b 已合入 [#569](https://github.com/prisena/prisena/pull/569)，`46d4ba29` |
+| 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a（SDK 与 native crate）本 PR，见下文；5b（前端、Generator 选项与 i18n 入目录，门禁按目录）、5c（Quick Look 迁入 Parquet）待开始 |
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 待开始 |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 待开始 |
 | 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 待开始 |
@@ -87,6 +87,28 @@
 - Query 声明评估结论：editor profile 与 settings、evidence 一样由 formatId 推导
   （`editor.datafusion.<format>.v1`），插件无需声明任何 profile。
 - 验证：三种 feature 组合下，Worker `--describe` 输出与改造前逐字节一致。
+
+## 第 5 阶段：插件自包含目录
+
+拆成三个 PR：5a 原生部分，5b 前端、Generator 选项与 i18n，5c Quick Look。
+
+- 5a 新建 `crates/prisena-plugin-sdk`，内容是插件适配器原先从 Worker 借用的部分：
+  `adapter`（`DefaultFormatAdapter`、Query 表）、`catalog`（贡献类型）、`plugin`（声明事实、`PluginSessions`）、
+  `plugin_support`、`document_support`、`tabular_frame`、`session_store`、`session_admission`，
+  以及 `remote` feature 下的 `remote_store`。
+  测试辅助（`document_support::drawn`、`tabular_frame::decode_frame`）放在 `test-support` feature 下。
+- Worker 只保留装配、catalog 校验、按 feature 收窄 Function（`compiled_functions` 依赖 Worker 自己的
+  `query`/`generate` feature，所以不能进 SDK）、Query 执行器、生命周期测试适配器和 Host 端到端测试。
+- 每个插件的适配器是 `plugins/formats/<id>/native` 下的独立 crate `prisena-plugin-<id>`。
+  它依赖 SDK 和自己的叶子 crate，不依赖 Worker。“只依赖 SDK”按这个含义执行：
+  契约、运行时和模型类型直接从各自的 crate 引用，不经 SDK 再导出。
+- 声明升到 v5：`native` 只写适配器结构体名，crate 位置固定。生成器为每个 crate 写
+  `declaration.generated.rs`（`MANIFEST`、trait、包装器、`create`），并校验包名、
+  结构体和 `#[path]` 引入。Worker 的生成表只列 `MANIFEST` 与 `create`。
+- Worker 的 `plugin-<id>` 只启用对应 crate；`generate` 以 `prisena-plugin-<id>?/generate` 传给插件。
+  原 Worker 的 `remote` feature 移到 SDK。
+- `default-worker:check` 增加 SDK 与各插件 crate 的测试和严格 Clippy（有无 feature 各一遍）。
+- 验证：三种 feature 组合下，Worker `--describe` 输出与 4b 之前逐字节一致。
 
 ## 不做的事
 

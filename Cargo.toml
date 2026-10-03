@@ -11,8 +11,11 @@ members = [
     "crates/prisena-default-worker",
     "crates/prisena-generator",
     "crates/prisena-parquet",
+    "crates/prisena-plugin-sdk",
     "crates/prisena-query",
     "crates/prisena-schemas",
+    # Each format plugin's native crate (ADR-0155).
+    "plugins/formats/*/native",
     "src-tauri",
 ]
 resolver = "2"

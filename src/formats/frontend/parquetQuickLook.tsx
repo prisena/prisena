@@ -52,7 +52,7 @@ export function schemaFieldPageId(path: string): string {
 
 /**
  * The page one picture node opens, addressed exactly as the Worker's own
- * links address it (`parquet_document.rs`), so a page opened from the picture
+ * links address it (`plugins/formats/parquet/native/src/document.rs`), so a page opened from the picture
  * and from a table is one page of the Session. It names the same level icons
  * as the Worker's descriptors, on the page and on every crumb, so the page
  * and its trail draw their levels before the page is projected, and the

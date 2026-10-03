@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v4",
+  "schemaVersion": "prisena-format-plugin-source-v5",
   "id": "parquet",
   "formatId": "parquet",
   "targetKind": "parquetFile",
@@ -65,9 +65,6 @@
     "moduleExport": "parquetGeneratorContribution"
   },
   "native": {
-    "adapter": {
-      "entry": "crates/prisena-default-worker/src/parquet_adapter.rs",
-      "factory": "ParquetAdapter"
-    }
+    "adapter": "ParquetAdapter"
   }
 }

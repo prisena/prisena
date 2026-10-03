@@ -1,0 +1,86 @@
+//! A plugin's declared facts: its `plugins/formats/<id>/plugin.json`,
+//! generated into the plugin crate's `declaration.generated.rs`.
+//!
+//! A plugin's adapter is constructed as `<Adapter>::new(Arc<SessionAdmission>)`
+//! and implements the generated `<Plugin>Functions` trait of its declared
+//! Functions and [`PluginSessions`]; the generated `<Plugin>Plugin` serves it
+//! as a [`DefaultFormatAdapter`](crate::adapter::DefaultFormatAdapter).
+//! Nothing here names a format.
+
+use prisena_format_plugin_contract::grpc_wire::OwnerReference;
+use prisena_format_plugin_contract::{
+    InspectionTargetKindV1, InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1,
+    PluginRecognitionV1, plugin_provider_id,
+};
+use prisena_format_worker_runtime::AdapterFailure;
+
+/// One declared Function and the class its `<function>.v1` operation runs as.
+#[derive(Clone, Copy, Debug)]
+pub struct DeclaredFunction {
+    pub id: &'static str,
+    pub class: OperationClassV1,
+}
+
+/// Offline file recognition declared by a manifest; magic is lowercase hex.
+#[derive(Clone, Copy, Debug)]
+pub struct PluginRecognition {
+    pub extensions: &'static [&'static str],
+    pub magic_start_hex: Option<&'static str>,
+    pub magic_end_hex: Option<&'static str>,
+    /// The magic alone recognizes a local file whose name has no extension.
+    pub magic_extensionless: bool,
+}
+
+/// The manifest facts the Worker describes and checks its adapter against.
+#[derive(Clone, Copy, Debug)]
+pub struct PluginManifest {
+    pub id: &'static str,
+    pub format_id: &'static str,
+    pub target_kind: &'static str,
+    pub target_shape: InspectionTargetShapeV1,
+    /// The declaration's `open.order`, which `--describe` states.
+    pub open_order: u16,
+    pub functions: &'static [DeclaredFunction],
+    /// The declared `sources`: the authority an Open, live read or Query of
+    /// this plugin requires.
+    pub source_authorities: &'static [OperationAuthorityKindV1],
+    pub recognition: PluginRecognition,
+}
+
+impl PluginManifest {
+    pub fn provider_id(&self) -> String {
+        plugin_provider_id(self.id)
+    }
+
+    pub fn target_kind(&self) -> InspectionTargetKindV1 {
+        InspectionTargetKindV1::from_static(self.target_kind)
+    }
+
+    pub fn recognition(&self) -> PluginRecognitionV1 {
+        PluginRecognitionV1 {
+            extensions: self
+                .recognition
+                .extensions
+                .iter()
+                .map(|extension| (*extension).to_owned())
+                .collect(),
+            magic_start_hex: self.recognition.magic_start_hex.map(str::to_owned),
+            magic_end_hex: self.recognition.magic_end_hex.map(str::to_owned),
+            magic_extensionless: self.recognition.magic_extensionless,
+        }
+    }
+}
+
+/// What every declared plugin implements beside its Functions: the release
+/// of the Sessions its Open published (`SessionStore` provides both).
+pub trait PluginSessions: Send + Sync + 'static {
+    fn release_session(&self, session_id: &str);
+
+    /// Drop what one owner holds: a Session, or every Session of a closing
+    /// Window.
+    fn release_owner(&self, owner: &OwnerReference);
+
+    fn revoke_connection_revision(&self, _connection_revision: &str) -> Result<(), AdapterFailure> {
+        Ok(())
+    }
+}

@@ -21,13 +21,15 @@ A plugin is repository-owned and statically compiled. Its own sources are:
 
 ```text
 plugins/formats/<id>/plugin.json                  the declaration
-crates/prisena-default-worker/src/<adapter>.rs    the Rust adapter
+plugins/formats/<id>/native/                      the native crate (`prisena-plugin-<id>`): the Rust adapter
 src/formats/frontend/<module>.ts[x]               optional frontend module
 src/formats/generator/<module>.ts                 Generator options, exactly when it declares Generate
 ```
 
-plus one `plugin-<id> = [...]` feature line in
-`crates/prisena-default-worker/Cargo.toml`. Every selected plugin is compiled
+plus one `plugin-<id> = ["dep:prisena-plugin-<id>"]` feature line, with its
+optional dependency, in `crates/prisena-default-worker/Cargo.toml`. A native
+crate builds on `crates/prisena-plugin-sdk` and its own leaf crates, never on
+the Worker. Every selected plugin is compiled
 into the one Worker binary, `prisena-default-worker`, behind that feature; the
 Host runs one application-wide, lazily started process per plugin
 (`--plugin <id>`), shared by every owner Window. The Workbench presents every
@@ -47,9 +49,10 @@ the Worker's catalog tests), not with extra repository plugins.
 | Owner | Owns |
 | --- | --- |
 | Declaration | Plugin, format and target identity, target shape, capabilities, Functions, recognition, Open presentation, entry points |
-| `scripts/format-plugins.ts` | Validation of every declaration and the generated frontend facts, registration, selection constants, Generator registration and Worker factory table |
+| `scripts/format-plugins.ts` | Validation of every declaration and the generated frontend facts, registration, selection constants, Generator registration, Worker factory table and each native crate's declaration |
 | Build configuration | Which plugins, Query and Generate are compiled, as Vite defines and Cargo features ([Building Prisena](BUILD.md#selection)) |
-| Worker adapter | Parsing, bounded evidence and live reads, the Inspection Document, the Session's DataFusion table, generation, the operation catalog |
+| Native adapter (`plugins/formats/<id>/native`) | Parsing, bounded evidence and live reads, the Inspection Document, the Session's DataFusion table, generation |
+| Plugin SDK (`prisena-plugin-sdk`) | Declared facts and the operation catalog they imply, Session retention, Document and `rows` encoding, the S3 transport (`remote`) |
 | Worker runtime | Jobs, scheduling, authority gates, cancellation and drain, result transfer, the one Query executor |
 | Host (`prisena-core`, `prisena-format-plugin-host`, `src-tauri`) | Description and admission, recognition, source and output authority, supervision, epochs, Job events, result delivery; engine-free (`bun run format-host:check`) |
 | Workbench | Windows, Tabs, layout, one typed Document state, one Document renderer, one Arrow grid, the shared Run pages |
@@ -60,13 +63,13 @@ isolation, not a frontend or OS sandbox.
 
 ## The declaration
 
-`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v4`
+`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v5`
 document of at most 1 MiB; unknown fields fail and the plugin directory holds
-nothing else.
+nothing else but its native crate, `native/`.
 
 | Field | Rule |
 | --- | --- |
-| `schemaVersion` | `prisena-format-plugin-source-v4` |
+| `schemaVersion` | `prisena-format-plugin-source-v5` |
 | `id` | Lowercase kebab-case, at most 64 bytes, equal to the directory name |
 | `formatId` | Lowercase alphanumeric, at most 64 bytes (`parquet`, `csv`); it prefixes Function ids and operation keys. Several plugins may share a format |
 | `targetKind` | Lower-camel Inspection target (`parquetFile`). Plugins of one format declare the same target and shape; a target belongs to one format |
@@ -78,7 +81,7 @@ nothing else.
 | `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file` or `directory`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under `src/formats/frontend/` that exports it |
 | `generator` | `{entry, moduleExport}`: a `.ts` file under `src/formats/generator/`, present exactly when `generate` is declared; one Generator per format |
-| `native.adapter` | `{entry, factory}`: a `.rs` file directly under `crates/prisena-default-worker/src/` defining `struct <factory>` |
+| `native.adapter` | The adapter struct at the root of the native crate `native/` (package `prisena-plugin-<id>`), whose `src/lib.rs` defines it and includes the generated `declaration.generated.rs` |
 
 Capabilities and Functions agree: `open` requires `<formatId>.open` and
 `<formatId>.recognize`; `dataPreview`, `query` and `generate` require
@@ -105,7 +108,7 @@ The `csv` declaration needs no frontend module:
 
 ```json
 {
-  "schemaVersion": "prisena-format-plugin-source-v4",
+  "schemaVersion": "prisena-format-plugin-source-v5",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",
@@ -121,7 +124,7 @@ The `csv` declaration needs no frontend module:
   "sources": ["localFile"],
   "recognition": { "extensions": [".csv", ".tsv"] },
   "open": { "label": "app.csvFile", "hint": "app.csvExtensions", "icon": "csvFile", "order": 20, "picker": "file" },
-  "native": { "adapter": { "entry": "crates/prisena-default-worker/src/csv_adapter.rs", "factory": "CsvAdapter" } }
+  "native": { "adapter": "CsvAdapter" }
 }
 ```
 
@@ -140,9 +143,10 @@ bun run format-plugins:check   # validate, render to memory, fail on any differe
 `scripts/format-plugins.ts` validates every declaration, the rules across them
 (unique `open.order`, one target per format, one Generator per format) and the
 facts they name: entry files exist, are not symlinks and literally export
-their symbol, the adapter defines its factory struct, the message keys and the
-icon name exist, and the Worker `Cargo.toml` declares `plugin-<id>`. It then
-renders:
+their symbol, the native crate is the package `prisena-plugin-<id>` whose
+`src/lib.rs` defines the adapter struct and includes its declaration, the
+message keys and the icon name exist, and the Worker `Cargo.toml` declares
+`plugin-<id>` enabling `dep:prisena-plugin-<id>`. It then renders:
 
 | Output | Content |
 | --- | --- |
@@ -150,22 +154,23 @@ renders:
 | `src/buildSelection.ts` | `PLUGIN_SELECTED_<ID>`, `BUILD_QUERY`, `BUILD_GENERATE`, `BUILD_GENERATOR`, `SELECTED_PLUGIN_MANIFESTS` and the built plugin ids, formats and target kinds (`BUILT_PLUGIN_IDS`, `BUILT_FORMAT_IDS`, `BUILT_TARGET_KINDS`) |
 | `src/formats/frontend/plugins.generated.ts` | `BUNDLED_PLUGINS`: `defineDocumentPlugin(pluginDeclaration(manifest, BUILD_QUERY, BUILD_GENERATE), frontend?, generator?)` per selected plugin |
 | `src/formats/generator/bundled.generated.ts` | `BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS`: one Generator contribution per format with a selected Generate plugin |
-| `crates/prisena-default-worker/src/plugin_factories.generated.rs` | Per plugin, behind `#[cfg(feature = "plugin-<id>")]`: its manifest facts (`MANIFEST`), the trait of its declared Functions (`<Plugin>Functions`) and the wrapper that serves an implementation as its operations (`<Plugin>Plugin`); `COMPILED` lists each with its adapter's factory |
+| `crates/prisena-default-worker/src/plugin_factories.generated.rs` | `COMPILED`: each plugin behind `#[cfg(feature = "plugin-<id>")]` with its native crate's `MANIFEST` and `create` |
+| `plugins/formats/<id>/native/src/declaration.generated.rs` | The plugin's manifest facts (`MANIFEST`), the trait of its declared Functions (`<Plugin>Functions`), the wrapper that serves an implementation as its operations (`<Plugin>Plugin`) and `create`, the adapter the Worker serves |
 
 It evaluates no plugin code and reads no build configuration: selection enters
 only through Vite defines and Cargo features, so the tracked outputs never
 change with the selected build. Without Vite defines (Bun tests) each
 format's first plugin by `open.order` is selected, with Query and Generate.
-Commit the declaration with all five outputs; never edit them by hand.
+Commit the declaration with all of its outputs; never edit them by hand.
 
 ## The Worker adapter
 
-An adapter module defines `struct <factory>` with
+A native crate defines `struct <adapter>` at its root with
 `fn new(admission: Arc<SessionAdmission>) -> Self` and implements two traits:
 the generated `<Plugin>Functions` of its declaration (`CsvFunctions`,
-`ParquetFunctions`, re-exported from `plugin_factories`) and `PluginSessions`
-(`plugin.rs`). The trait has one method per declared Function, named after it
-(`page-introspect` is `page_introspect`), whose signature its class decides:
+`ParquetFunctions`, in its `declaration.generated.rs`) and the SDK's
+`PluginSessions`. The trait has one method per declared Function, named after
+it (`page-introspect` is `page_introspect`), whose signature its class decides:
 
 | Class | Method | Contract |
 | --- | --- | --- |
@@ -181,13 +186,16 @@ the generated `<Plugin>Functions` of its declaration (`CsvFunctions`,
 | `release_session`, `release_owner` | Drop a Session, or everything one owner holds: an Open request, a Session, a generation, or (owner kind `process`) a closing Window's whole hold on the process; called once logically, but a retried Host release can repeat `release_owner`, so it must be idempotent |
 | `revoke_connection_revision` | Install a read fence for a revoked remote Connection revision before acknowledging; the default has none to install |
 
-The generated `<Plugin>Plugin` wraps the adapter as the runtime's
-`DefaultFormatAdapter` (`adapter.rs`): it derives the contribution from the
-declaration and dispatches each `<function>.v1` operation key to its method,
-so an adapter spells neither. A missing or mistyped method is a compile error.
+The generated `<Plugin>Plugin` wraps the adapter as the SDK's
+`DefaultFormatAdapter` (`adapter.rs`), which the Worker serves: it derives the
+contribution from the declaration and dispatches each `<function>.v1`
+operation key to its method, so an adapter spells neither. A missing or
+mistyped method is a compile error.
 
-An adapter keeps its retained Sessions in a `SessionStore<S>`
-(`session_store.rs`), built from the `admission` it is given, where `S` is
+The SDK (`crates/prisena-plugin-sdk`) is everything a native crate builds on;
+its modules are named below where they matter. An adapter keeps its retained
+Sessions in a `SessionStore<S>` (`session_store.rs`), built from the
+`admission` it is given, where `S` is
 only what its format retains. `publish` admits the Session's retained bytes
 under the Open's frozen policy and refuses an id the store already holds;
 `owned` returns a Session only to the Window that opened it (a live read or
@@ -210,14 +218,14 @@ compiled (the `engineExecution` Function needs `query`, the `generation`
 Function needs `generate`) and refuses a contribution that disagrees with its
 declaration (`manifestMismatch`: another format or target, a missing or extra
 Function) or whose catalog is inconsistent (`uncallableFunction`,
-`invalidOperationCatalog` and the other catalog codes). Further support
-modules are declared in the Worker's `lib.rs` behind the plugin's own
-feature (Parquet's `parquet_document.rs`, `parquet_plugin_support.rs`,
-`parquet_source.rs`). The S3-compatible transport (`remote_store.rs`) is the
-Worker's `remote` support feature, which a plugin that reads remote sources
-enables from its own feature line (`plugin-parquet` does); shared leaf crates
-(`prisena-parquet`, `prisena-csv`, `prisena-capture`, `prisena-query`,
-`prisena-generator`) remain reusable.
+`invalidOperationCatalog` and the other catalog codes). A native crate's
+further modules are its own (Parquet's `document.rs`, `support.rs`,
+`source.rs`); its own features follow the Worker's (`generate`: the Worker's
+`generate` feature enables `prisena-plugin-<id>?/generate`). The
+S3-compatible transport (`remote_store.rs`) is the SDK's `remote` feature,
+which a plugin that reads remote sources enables on its SDK dependency (the
+Parquet crate does); shared leaf crates (`prisena-parquet`, `prisena-csv`,
+`prisena-capture`, `prisena-query`, `prisena-generator`) remain reusable.
 
 Document construction shares two internal mechanisms in `document_support.rs`:
 `bounded_utf8` cuts text at UTF-8 boundaries, and `BoundedJsonRows` keeps an
@@ -317,7 +325,7 @@ decoding them (it checks only that a JSON payload is JSON).
 A tabular frame is `[u32 big-endian header length][UTF-8 JSON header][Arrow
 IPC stream]`: the header at most 16 MiB, header and stream together within the
 Job's result allowance, the stream written by Arrow's `StreamWriter` with its
-end marker even for zero rows (`tabular_frame.rs`; decoded by
+end marker even for zero rows (the SDK's `tabular_frame.rs`; decoded by
 `src/api/tabularPayload.ts`). A Query header restates `runId`, `sql` and
 `targetRevision` and carries the engine version, plan evidence, columns (name,
 exact type label and family per Arrow field), batch summaries, observed engine
@@ -342,7 +350,7 @@ measured encoding fits (`byteLimited`); only a header that, with the Arrow
 schema and end marker, alone exceeds the allowance fails the Job
 (`resultTooLarge`).
 
-`document_support.rs` holds the adapter helpers: `encode_open_document`,
+The SDK's `document_support.rs` holds the adapter helpers: `encode_open_document`,
 `encode_document_page` and `encode_outline_children` validate and encode,
 `operation_of` names one of the plugin's own Functions, `decode_rows_request`
 reads a window request, and `encode_rows_frame` retains at most `limit` rows,
@@ -392,10 +400,10 @@ A new field or bound is a change to the Rust type followed by
 `bun run wire:write`. The frontend mirrors every bound in `DOCUMENT_BOUNDS`
 (`documentModel.ts`), which `tests/inspection-document.test.tsx` holds equal to
 the Rust constants, so a new bound or a rule a schema cannot state is also
-added there. The `csv` adapter (`csv_adapter.rs`) is the smallest worked
-example; its Schema page is a flat `treeTable` of the inferred columns. The
-Parquet adapter (`parquet_adapter.rs`, whose Functions return the
-pages `parquet_document.rs` builds) is the complete one: an
+added there. The `csv` adapter (`plugins/formats/csv/native/src/lib.rs`) is
+the smallest worked example; its Schema page is a flat `treeTable` of the
+inferred columns. The Parquet adapter (`plugins/formats/parquet/native`,
+whose Functions return the pages its `document.rs` builds) is the complete one: an
 Overview with the file's metric strip (its Compressed tile's `detailParts`
 state the uncompressed size and ratio) and the Quick Look `custom` block
 (titled "Structure overview", which draws the file's layout above the
@@ -1187,17 +1195,22 @@ with a new format and target through exactly one hand-written shared edit.
 A plugin touches:
 
 1. **`plugins/formats/<id>/plugin.json`** (new): the declaration above.
-2. **`crates/prisena-default-worker/src/<id>_adapter.rs`** (new): the adapter
-   struct, implementing the `<Plugin>Functions` trait step 4 renders (Open
-   and metadata reads encode the Document with `document_support.rs`) and
-   `PluginSessions` over a `SessionStore`. Further modules go behind the
-   plugin's feature in the Worker's `lib.rs`; a new leaf crate is a workspace
-   member with locked dependencies under the dependency policy.
+2. **`plugins/formats/<id>/native/`** (new): the native crate
+   `prisena-plugin-<id>` (a workspace member by its path), depending on
+   `prisena-plugin-sdk` and its own leaf crates. Its `src/lib.rs` includes
+   `declaration.generated.rs` (`#[path = "declaration.generated.rs"] mod
+   declaration;`, re-exporting `MANIFEST` and `create`) and defines the
+   adapter struct, implementing the `<Plugin>Functions` trait step 4 renders
+   (Open and metadata reads encode the Document with the SDK's
+   `document_support.rs`) and `PluginSessions` over a `SessionStore`. A new
+   leaf crate is a workspace member with locked dependencies under the
+   dependency policy.
 3. **`crates/prisena-default-worker/Cargo.toml`**: one
-   `plugin-<id> = ["dep:…"]` feature line (plus an optional dependency entry
-   for a crate the Worker does not name yet). This is the one shared edit.
+   `plugin-<id> = ["dep:prisena-plugin-<id>"]` feature line and its optional
+   dependency entry, plus `prisena-plugin-<id>?/generate` in `generate` when
+   the plugin declares Generate. This is the one shared edit.
 4. **Generated outputs**: run `bun run format-plugins:write` and commit the
-   five files it renders; never edit them.
+   files it renders; never edit them.
 5. **A build configuration** to compile it, such as
    `build-configs/<id>-development.json` (`prisena-build-selection-v2`).
 
@@ -1221,7 +1234,8 @@ Optional, when the plugin needs them:
   values (a Data Type family's `DataTypeFamily::mark_id`, a codec or encoding
   token's `prisena_model::storage_mark`); a concept nothing draws yet needs a
   mark and binding first, and an adapter test that every name and id it
-  publishes resolves (`document_support::drawn`);
+  publishes resolves (`document_support::drawn`, which the SDK's
+  `test-support` feature provides to a native crate's tests);
 - a frontend module under `src/formats/frontend/` for `custom` block renderers
   or SQL defaults, with its payload types registered in
   `crates/prisena-schemas/src/registry.rs` and `bun run wire:write`;
@@ -1231,8 +1245,9 @@ Optional, when the plugin needs them:
   recordings via one `record_document_payloads` call.
 
 The `csv` plugin is the worked example: `plugins/formats/csv/plugin.json`,
-`csv_adapter.rs` over the `prisena-csv` leaf crate (which captures through
-`prisena-capture`), the `plugin-csv` feature line, two message keys
+its native crate `plugins/formats/csv/native` over the `prisena-csv` leaf
+crate (which captures through `prisena-capture`), the `plugin-csv` feature
+line, two message keys
 (`app.csvFile`, `app.csvExtensions`), one icon (`csvFile` →
 `target.csv-file`, coloured by `.workbench-icon--csvFile` in
 `src/styles/tokens.css`), `build-configs/csv-development.json`,
@@ -1265,13 +1280,18 @@ ceiling, unacknowledged results held); and `host_query_tests.rs` drives the
 real Parquet and CSV adapters through the Host API over an in-process gRPC
 runtime, from Open to a Page's detail read, rows windows and Query frames, and with
 `query-test-controls` the test controls (`default-worker:check` runs both
-feature sets):
+feature sets). Each native crate's own tests (its Document pages, budgets and
+guards) and the SDK's run per crate; `default-worker:check` runs them with
+and without each crate's features:
 
 ```sh
 cargo test -p prisena-default-worker --no-default-features \
   --features plugin-parquet,plugin-csv,query,generate
 cargo test -p prisena-default-worker --no-default-features \
   --features plugin-parquet,plugin-csv,query,generate,query-test-controls
+cargo test -p prisena-plugin-sdk --all-features
+cargo test -p prisena-plugin-parquet --all-features
+cargo test -p prisena-plugin-csv
 ```
 
 The ignored `spawned_worker` tests run the built binary through the Host's own

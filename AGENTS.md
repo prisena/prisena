@@ -52,13 +52,14 @@ build contracts; consult the ledger when reviewing that migration.
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
   Inspection Document. Exactly two `plugins/formats/<id>/plugin.json` documents
-  (schema `prisena-format-plugin-source-v4`) exist: `parquet`, the default
+  (schema `prisena-format-plugin-source-v5`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
   SQL defaults, and `csv`, a development-only plugin with no frontend module
   (`build-configs/csv-development.json`).
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
-  enumerates formats; a new format is one declaration, one Rust adapter, one
+  enumerates formats; a new format is one declaration with its native crate
+  (`plugins/formats/<id>/native`, built on `crates/prisena-plugin-sdk`), one
   `plugin-<id>` feature line and, optionally, a frontend module.
 - **Removed formats:** ORC, Avro, CSV (as a product format), Paimon, Iceberg,
   Delta Lake and Hudi were removed entirely under ADR-0155, preserved on the
@@ -111,8 +112,9 @@ native lifecycle contracts.
 - Return contextual, actionable errors for user-controlled inputs; do not
   panic on malformed files or SQL. Use blocking workers for synchronous
   filesystem or footer work that could stall the async runtime.
-- For local Parquet Open, keep the producing Worker's `parquet_adapter.rs` as
-  the adapter to the leaf-owned `ParquetCaptureControl`. Hot loops use cheap
+- For local Parquet Open, keep the Parquet plugin's native adapter
+  (`plugins/formats/parquet/native/src/lib.rs`) as the adapter to the
+  leaf-owned `ParquetCaptureControl`. Hot loops use cheap
   `check_live`; publish progress in completed Row Group units. Cancellation
   drain clears live resource guards while preserving completed work and
   delivered-byte counters. Count every actual Page-header read-ahead byte
@@ -250,8 +252,9 @@ does not create a new native acceptance.
   `src-tauri/icons/`.
 - `src/formats/frontend/manifests.generated.ts`,
   `src/formats/frontend/plugins.generated.ts`, `src/buildSelection.ts`,
-  `src/formats/generator/bundled.generated.ts` and
-  `crates/prisena-default-worker/src/plugin_factories.generated.rs` come from
+  `src/formats/generator/bundled.generated.ts`,
+  `crates/prisena-default-worker/src/plugin_factories.generated.rs` and each
+  `plugins/formats/<id>/native/src/declaration.generated.rs` come from
   `scripts/format-plugins.ts` reading `plugins/formats/*/plugin.json`; run
   `bun run format-plugins:write` and commit them together
   (`format-plugins:check` fails on drift).

@@ -41,11 +41,10 @@ use prisena_parquet::{
     ParquetRandomAccess, ParquetRangeFuture, ParquetSubject, ensure_unchanged,
     parquet_arrow_schema, random_access_async_file_reader,
 };
+use prisena_plugin_sdk::adapter::{GuardFuture, QueryTableGuard};
+use prisena_plugin_sdk::plugin_support::source_access_failure;
+use prisena_plugin_sdk::remote_store::{build_store, is_strong_etag};
 use sha2::{Digest, Sha256};
-
-use crate::adapter::{GuardFuture, QueryTableGuard};
-use crate::plugin_support::source_access_failure;
-use crate::remote_store::{build_store, is_strong_etag};
 
 const BOUND_FILE_LOCATION: &str = "prisena-bound-parquet-file.parquet";
 

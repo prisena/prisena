@@ -1,0 +1,30 @@
+[package]
+name = "prisena-plugin-sdk"
+version = "0.1.0"
+description = "What a Prisena format plugin's native crate builds on: declared facts, Session retention, Document and Query support"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[features]
+# The S3-compatible transport (`remote_store.rs`) a plugin that reads remote
+# sources selects; it names no format.
+remote = ["dep:http", "dep:object_store", "dep:reqwest", "dep:url"]
+# Helpers a plugin's own tests check its Documents and frames with.
+test-support = []
+
+[dependencies]
+datafusion.workspace = true
+http = { version = "1", optional = true }
+object_store = { workspace = true, optional = true }
+prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
+prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
+prisena-model = { path = "../prisena-model", features = ["arrow"] }
+prisena-query = { path = "../prisena-query" }
+reqwest = { version = "=0.12.28", default-features = false, features = ["http2", "rustls-tls-native-roots", "stream"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+tokio.workspace = true
+url = { version = "2.5.8", optional = true }

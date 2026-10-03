@@ -17,14 +17,14 @@ function fixture() {
   }
   function plugin(id, entry, generator) {
     write(`plugins/formats/${id}/plugin.json`, JSON.stringify({
-      schemaVersion: 'prisena-format-plugin-source-v4', id,
+      schemaVersion: 'prisena-format-plugin-source-v5', id,
       frontend: { entry }, generator: generator === undefined ? null : { entry: generator },
     }));
   }
   /** A plugin that compiles no frontend at all. */
   function headlessPlugin(id) {
     write(`plugins/formats/${id}/plugin.json`, JSON.stringify({
-      schemaVersion: 'prisena-format-plugin-source-v4', id,
+      schemaVersion: 'prisena-format-plugin-source-v5', id,
     }));
   }
   write('src/formats/frontend/types.ts', 'export type Context = string;\n');
@@ -294,7 +294,7 @@ test('a manifest from another schema generation is refused instead of skipped', 
       schemaVersion: 'prisena-format-plugin-source-v3', id: 'stale',
       frontend: { entry: 'src/formats/frontend/stale.ts' },
     }));
-    assert.throws(() => inspectPluginImportBoundaries(f.root), /stale is not a prisena-format-plugin-source-v4 manifest/);
+    assert.throws(() => inspectPluginImportBoundaries(f.root), /stale is not a prisena-format-plugin-source-v5 manifest/);
   } finally { f.close(); }
 });
 

@@ -68,10 +68,11 @@ Document, frontend and native lifecycle contracts.
 
 Parquet is the only product format. The path is format-generic: a new format
 is one `plugins/formats/<id>/plugin.json` declaration (schema
-`prisena-format-plugin-source-v4`, `id`/`formatId`/`targetKind`/`targetShape`/
-`capabilities`/`functions`/`sources`/`recognition`/`open`/`native.adapter`), one
-Rust adapter implementing the trait generated from its Functions, one
-`plugin-<id>` feature line and, optionally, a frontend module.
+`prisena-format-plugin-source-v5`, `id`/`formatId`/`targetKind`/`targetShape`/
+`capabilities`/`functions`/`sources`/`recognition`/`open`/`native.adapter`) with
+its native crate beside it, whose adapter implements the trait generated from
+its Functions, one `plugin-<id>` feature line and, optionally, a frontend
+module.
 Nothing else in the repository enumerates formats. Every plugin, Parquet
 included, is presented through the generic Inspection Document path (phases
 P5a and P5b of `docs/SIMPLIFICATION_PLAN.md`), and a disposable `csv-probe`
@@ -114,9 +115,11 @@ evidence/readers), `prisena-query` (DataFusion execution), `prisena-generator`
 capture and CSV reading for the development `csv` plugin),
 `prisena-format-plugin-contract`/`-host`/`-worker-runtime` (the plugin
 contract, native admission and Worker runtime),
-`prisena-credential-vault` (the SQLCipher vault), and `prisena-default-worker`
-(compiles every selected plugin into one binary). `src-tauri` is the Tauri
-package. `spikes/` stays outside the workspace.
+`prisena-credential-vault` (the SQLCipher vault), `prisena-plugin-sdk` (what a
+plugin's native crate builds on) and `prisena-default-worker` (compiles every
+selected plugin into one binary). Each plugin's native crate is a workspace
+member at `plugins/formats/<id>/native` (`prisena-plugin-<id>`). `src-tauri` is
+the Tauri package. `spikes/` stays outside the workspace.
 
 A build configuration is `build-configs/<name>.json`
 (`prisena-build-selection-v2`): the selected plugins plus whether Query and

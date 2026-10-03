@@ -11,94 +11,33 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prisena_format_plugin_contract::{
-    InspectionTargetKindV1, OPERATION_CATALOG_SCHEMA_V1, OperationCatalogV1, OperationClassV1,
-    OperationDeclarationV1, PlatformIdentity, Sha256Digest, function_format,
-    grpc::valid_sha256_hex, grpc::valid_wire_id, managed_operation_contract_identity_v1,
-    managed_operation_protocol_policy_v1, valid_format_identifier, validate_operation_catalog_v1,
+    InspectionTargetKindV1, OPERATION_CATALOG_SCHEMA_V1, OperationCatalogV1, PlatformIdentity,
+    function_format, grpc::valid_sha256_hex, grpc::valid_wire_id,
+    managed_operation_contract_identity_v1, managed_operation_protocol_policy_v1,
+    valid_format_identifier, validate_operation_catalog_v1,
 };
-use serde::Serialize;
+use prisena_plugin_sdk::catalog::{
+    AdapterContribution, AdapterFunctionDeclaration, AdapterOperationDeclaration,
+    PrivateProfileDeclaration, PrivateProfileKind,
+};
+use prisena_plugin_sdk::plugin::PluginManifest;
 
-use crate::plugin::PluginManifest;
+use crate::plugin::compiled_functions;
 
 /// Provider identity of the non-shipping lifecycle adapter.
 #[cfg(feature = "lifecycle-test-adapter")]
 pub const DEFAULT_WORKER_ID: &str = "prisena.default-worker.v1";
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PrivateProfileKind {
-    SettingsSchema,
-    Evidence,
-    Editor,
-}
-
-/// One Query profile an engine-backed operation names.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PrivateProfileDeclaration {
-    pub profile_id: String,
-    pub kind: PrivateProfileKind,
-    pub sha256: Sha256Digest,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OperationProfiles {
-    pub settings_profile_id: Option<String>,
-    pub evidence_profile_ids: Vec<String>,
-    pub editor_profile_id: Option<String>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AdapterFunctionDeclaration {
-    pub function_id: String,
-}
-
-/// The fixed result ceiling an operation declares. A Query's complete Run
-/// result is bounded by its Job's frozen `resultPayloadMib`, so its
-/// declaration is the contract maximum and that policy governs (ADR-0142).
-/// Every other operation keeps its own fixed 2 MiB bound.
-// A build that compiles no plugin (the lifecycle-only workspace default)
-// leaves this adapter-authoring helper unused.
-#[allow(dead_code)]
-pub(crate) fn declared_response_bytes(class: OperationClassV1) -> u32 {
-    if class == OperationClassV1::EngineExecution {
-        prisena_format_plugin_contract::MAX_OPERATION_PRIVATE_PAYLOAD_BYTES
-    } else {
-        2 * 1024 * 1024
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AdapterOperationDeclaration {
-    pub operation: OperationDeclarationV1,
-    pub accepted_target_kinds: Vec<InspectionTargetKindV1>,
-    pub profiles: OperationProfiles,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AdapterContribution {
-    pub adapter_id: String,
-    pub format_id: String,
-    pub inspection_target_kinds: Vec<InspectionTargetKindV1>,
-    pub functions: Vec<AdapterFunctionDeclaration>,
-    pub profiles: Vec<PrivateProfileDeclaration>,
-    pub operations: Vec<AdapterOperationDeclaration>,
-}
-
-impl AdapterContribution {
-    /// Keep only what this binary compiles for `manifest`: its declared
-    /// Functions, with Query and Generate only behind their Cargo features.
-    pub fn retain_compiled(&mut self, manifest: &PluginManifest) {
-        let compiled = manifest.compiled_functions();
-        self.functions
-            .retain(|function| compiled.contains(&function.function_id.as_str()));
-        self.operations
-            .retain(|operation| compiled.contains(&operation.operation.function_id.as_str()));
-    }
+/// Keep only what this binary compiles for `manifest`: its declared
+/// Functions, with Query and Generate only behind their Cargo features.
+pub fn retain_compiled(contribution: &mut AdapterContribution, manifest: &PluginManifest) {
+    let compiled = compiled_functions(manifest);
+    contribution
+        .functions
+        .retain(|function| compiled.contains(&function.function_id.as_str()));
+    contribution
+        .operations
+        .retain(|operation| compiled.contains(&operation.operation.function_id.as_str()));
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -310,8 +249,7 @@ fn validate_manifest_agreement(
             "target-kind",
         ));
     }
-    let expected = manifest
-        .compiled_functions()
+    let expected = compiled_functions(manifest)
         .into_iter()
         .collect::<BTreeSet<_>>();
     let declared = functions.keys().copied().collect::<BTreeSet<_>>();
@@ -464,10 +402,12 @@ fn valid_id(value: &str) -> bool {
 #[cfg(all(test, feature = "lifecycle-test-adapter"))]
 mod tests {
     use super::*;
-    use crate::adapter::DefaultFormatAdapter;
-    use crate::plugin::{DeclaredFunction, PluginRecognition};
     use crate::test_adapter::LifecycleTestAdapter;
-    use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1};
+    use prisena_format_plugin_contract::{
+        InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, Sha256Digest,
+    };
+    use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
+    use prisena_plugin_sdk::plugin::{DeclaredFunction, PluginRecognition};
 
     fn platform() -> PlatformIdentity {
         PlatformIdentity {
@@ -611,7 +551,7 @@ mod tests {
     fn a_plugin_adapter_implements_exactly_its_manifest() {
         let compiled = |manifest: &PluginManifest| {
             let mut contribution = contribution();
-            contribution.retain_compiled(manifest);
+            retain_compiled(&mut contribution, manifest);
             validate_adapter_catalog(&platform(), &contribution, Some(manifest))
         };
         compiled(&MANIFEST).unwrap();
@@ -641,10 +581,13 @@ mod tests {
         );
 
         let mut narrowed = contribution();
-        narrowed.retain_compiled(&PluginManifest {
-            functions: &[RECOGNIZE],
-            ..MANIFEST
-        });
+        retain_compiled(
+            &mut narrowed,
+            &PluginManifest {
+                functions: &[RECOGNIZE],
+                ..MANIFEST
+            },
+        );
         assert_eq!(
             narrowed
                 .functions

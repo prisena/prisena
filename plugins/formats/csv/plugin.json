@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v4",
+  "schemaVersion": "prisena-format-plugin-source-v5",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",
@@ -34,9 +34,6 @@
     "picker": "file"
   },
   "native": {
-    "adapter": {
-      "entry": "crates/prisena-default-worker/src/csv_adapter.rs",
-      "factory": "CsvAdapter"
-    }
+    "adapter": "CsvAdapter"
   }
 }

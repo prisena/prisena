@@ -221,8 +221,8 @@ registry, or detached window.
 
 ## Parquet evidence rules
 
-The `parquet` adapter (`parquet_adapter.rs` and `parquet_document.rs` over the
-`prisena-parquet` leaf) captures one immutable footer/Schema/Row Group/Column
+The `parquet` adapter (`plugins/formats/parquet/native`: `lib.rs` and
+`document.rs` over the `prisena-parquet` leaf) captures one immutable footer/Schema/Row Group/Column
 Chunk/physical-Page arena at Open and publishes it as an Inspection Document.
 The plugin guide states what every adapter owes; these rules are Parquet's own.
 
