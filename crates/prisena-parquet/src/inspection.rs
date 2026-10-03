@@ -32,14 +32,14 @@ use futures::{FutureExt, TryStreamExt};
 use polars_parquet_format::{PageHeader, PageType};
 use serde::{Deserialize, Serialize};
 
-use prisena_model::{CommandResult, DataTypeFamily, ParquetOpenBudget, truncate_chars};
+use prisena_model::{CommandResult, DataTypeFamily, truncate_chars};
 
 use bytes::BytesMut;
 
 use crate::capture::{CaptureFile, RequiredRetention};
 use crate::{
-    ParquetRandomAccess, ParquetSubject, ensure_unchanged, parquet_physical_family,
-    read_random_access_range,
+    ParquetOpenBudget, ParquetRandomAccess, ParquetSubject, ensure_unchanged,
+    parquet_physical_family, read_random_access_range,
 };
 
 const DEFAULT_PAGE_METADATA_LIMIT: usize = 100;

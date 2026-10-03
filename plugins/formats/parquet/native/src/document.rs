@@ -3273,10 +3273,9 @@ fn page_detail_blocks(detail: &ParquetPageDetail) -> Vec<Block> {
 mod tests {
     use std::path::PathBuf;
 
-    use prisena_model::OpenBudgetPolicy;
     use prisena_model::document::{DocumentOutlineResultV1, DocumentPageResultV1, TreeNode};
     use prisena_parquet::{
-        ParquetSubject, get_column_chunks, get_parquet_pages, get_row_groups,
+        ParquetOpenBudget, ParquetSubject, get_column_chunks, get_parquet_pages, get_row_groups,
         inspect_parquet_file_with_policy, inspect_parquet_page_detail, leaf_column_storage,
         parquet_arrow_schema,
     };
@@ -3286,7 +3285,7 @@ mod tests {
     fn demo() -> (ParquetSubject, ParquetOverview) {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../../../test-data/prisena-demo.parquet");
-        inspect_parquet_file_with_policy(&path, 0, &OpenBudgetPolicy::default().parquet).unwrap()
+        inspect_parquet_file_with_policy(&path, 0, &ParquetOpenBudget::default()).unwrap()
     }
 
     fn account(subject: &ParquetSubject) -> OpenAccount<'static> {
@@ -4033,8 +4032,7 @@ mod tests {
         writer.write(&batch).unwrap();
         writer.close().unwrap();
         let (subject, overview) =
-            inspect_parquet_file_with_policy(&path, 0, &OpenBudgetPolicy::default().parquet)
-                .unwrap();
+            inspect_parquet_file_with_policy(&path, 0, &ParquetOpenBudget::default()).unwrap();
         let storage = leaf_column_storage(&subject);
         assert_eq!(storage[0].null_count, None);
         let page = whole(schema_page(&overview, &storage));

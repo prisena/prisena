@@ -69,11 +69,14 @@ or key means the registered default. Modified means the key is stored.
 | `evidence.windowRows` | Integer | `50` | 10..=500; next Open |
 | `pluginDefaults.<formatId>` | Plugin ID, one key per format | The format's described plugin with the lowest `open.order` | Valid format and Plugin IDs, at most 32 keys; a new explicit choice must be a described plugin that opens that format; new independent request |
 
-Open retention ranges follow the actual policy invariants: a fixed 192 MiB
-Parquet subject must fit in its Session, which must fit below the fixed 512 MiB
-attempt high-water mark. The 25-second Open deadline floor is the admitted
-range of the persisted settings document and is kept unchanged so existing
-documents keep their meaning. Format-specific capture caps remain fixed.
+Open retention ranges follow the actual policy invariants: the Parquet
+plugin's fixed 192 MiB subject cap must fit in its Session, which must fit
+below the fixed 512 MiB attempt high-water mark. The 25-second Open deadline
+floor is the admitted range of the persisted settings document and is kept
+unchanged so existing documents keep their meaning. Format-specific capture
+caps remain fixed; each is its plugin's own (`prisena_parquet::ParquetOpenBudget`,
+`prisena_csv::CsvOpenBudget`), and an adapter narrows its subject cap to the
+Session's retained bytes.
 These retention accounts measure admitted structures, not allocator RSS.
 
 ## Worker Job policies

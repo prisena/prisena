@@ -47,8 +47,8 @@
 | 2 | 识别与文档小修 | `plugin.json` 可选声明“无扩展名文件按魔数识别”（Parquet 开启；远程 listing 不变）；custom block 可带 `fallback` 普通 blocks；Open 结果携带 `data` 表的列（含嵌套路径），通用补全与默认 SQL 使用它，删除 `schemaLeafPaths`；删除无调用方代码 | 2a 已合入 [#564](https://github.com/prisena/prisena/pull/564)，`10318de1`；2b 已合入 [#565](https://github.com/prisena/prisena/pull/565)，`6800e162`。计划外修复：逻辑类型标签 [#566](https://github.com/prisena/prisena/pull/566)，`baad870b` |
 | 3 | Worker SDK 服务 | `SessionStore` 统一托管会话表、准入与 owner 释放，删除 `AdapterSet` 会话路由；S3 传输解绑为共享的 `remote` feature（CSV 仍不开放远程，产品范围不变）。本地源读取的统一接口移到第 8 阶段，见下文 | 已合入 [#567](https://github.com/prisena/prisena/pull/567)，`7c38c305` |
 | 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 4a 已合入 [#568](https://github.com/prisena/prisena/pull/568)，`0d259d38`；4b 已合入 [#569](https://github.com/prisena/prisena/pull/569)，`46d4ba29` |
-| 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c 已合入 [#572](https://github.com/prisena/prisena/pull/572)，`f2c48ee8`；5d（Quick Look 的 Rust 契约移入 Parquet 插件的 wire crate）本 PR |
-| 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 待开始 |
+| 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c 已合入 [#572](https://github.com/prisena/prisena/pull/572)，`f2c48ee8`；5d 已合入 [#573](https://github.com/prisena/prisena/pull/573)，`d2ad9498` |
+| 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a（Open 预算归插件）本 PR；6b（Query 引擎设置描述符）、6c（插件声明层级）待开始 |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 待开始 |
 | 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 待开始 |
 | 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
@@ -140,6 +140,20 @@
     只选 CSV 的构建产物里没有任何 Quick Look 校验器或文案。
   - 验证：schema 与校验器的结构不变。唯一变化是 `QuickLookSubject` 删去了一句描述，
     那句说各格式的 subject 集中在共享 crate 声明，迁移后已不成立。
+
+## 第 6 阶段：共享层去 Parquet 词汇
+
+三部分互不依赖，拆成三个 PR：6a Open 预算，6b Query 引擎设置，6c 层级与色板。
+
+- 6a 把 `ParquetOpenBudget`、`CsvOpenBudget` 从 `prisena-model` 移到各自的叶子 crate
+  （`prisena_parquet`、`prisena_csv`），连同默认值和测试。共享的 `OpenBudgetPolicy` 只保留跨格式的 `common`、`process`。
+  - “插件声明”的落法：这些上限不是设置项，Host 与前端都不读取，只有插件自己的捕获代码和
+    `resolve_open_budget` 使用。所以它们由插件的 Rust 类型声明，不进 `plugin.json`。
+  - 跨层检查：原先 `OpenBudgetPolicy::validate` 检查格式上限不超过 Session 预算，但运行时从不调用它；
+    实际起作用的是各适配器把主体上限收窄到 Session 预算。各 crate 的测试改为检查默认上限为正、彼此一致、不超出共享默认值。
+  - schema 版本保持 2，与此前移除格式时的做法一致：仍带 `parquet`、`csv` 段的旧文档照样解码，多余段被忽略。
+  - 发现：共享策略中，运行时只有 Parquet 适配器读取 `common.metadataSourceReadBytes`。
+    其余字段和 `prisena-core` 的 `open_budget_policy` 只在测试里使用。本次不动，留待决定是否删除。
 
 ## 不做的事
 

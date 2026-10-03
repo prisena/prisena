@@ -7,11 +7,13 @@
 mod capture;
 mod column_storage;
 mod inspection;
+mod open_budget;
 mod page_header;
 pub mod quick_look;
 
 pub use capture::ParquetCaptureControl;
 pub use column_storage::{LeafColumnStorage, LeafLevels, fold_leaf_columns, leaf_column_storage};
+pub use open_budget::ParquetOpenBudget;
 
 pub use inspection::{
     PREVIEW_CELL_CHARACTERS, PREVIEW_RESPONSE_BYTES, PageDecodedEntries, PageDecodedEntry,
@@ -55,8 +57,8 @@ use serde::Serialize;
 use capture::{CaptureFile, CaptureReads, RequiredRetention, UncontrolledCapture, serialized_len};
 
 use prisena_model::{
-    CommandResult, DataTypeFamily, FileStamp, OpenBudgetPolicy, ParquetOpenBudget, coverage,
-    file_stamp, make_scoped_id, nonnegative, page_bounds, source_revision, truncate_chars,
+    CommandResult, DataTypeFamily, FileStamp, coverage, file_stamp, make_scoped_id, nonnegative,
+    page_bounds, source_revision, truncate_chars,
 };
 
 const REMOTE_METADATA_RANGE_BYTES: u64 = 8 * 1024 * 1024;
@@ -371,8 +373,8 @@ pub fn inspect_parquet_file(
     path: &Path,
     session_number: u64,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
-    let policy = OpenBudgetPolicy::default();
-    inspect_parquet_file_with_policy(path, session_number, &policy.parquet)
+    let policy = ParquetOpenBudget::default();
+    inspect_parquet_file_with_policy(path, session_number, &policy)
 }
 
 /// Open one standalone target under a caller-supplied frozen policy.
@@ -1870,14 +1872,10 @@ mod tests {
     #[test]
     fn local_capture_control_accounts_reads_and_leaves_structure_independent() {
         let control = Arc::new(TestCaptureControl::default());
-        let policy = OpenBudgetPolicy::default();
-        let (subject, _) = inspect_parquet_file_with_control(
-            &parquet_fixture(),
-            80,
-            &policy.parquet,
-            control.clone(),
-        )
-        .expect("controlled local fixture should capture");
+        let policy = ParquetOpenBudget::default();
+        let (subject, _) =
+            inspect_parquet_file_with_control(&parquet_fixture(), 80, &policy, control.clone())
+                .expect("controlled local fixture should capture");
         let charged = control.requests.lock().unwrap().iter().sum::<u64>();
         assert_eq!(subject.metadata_source_read_bytes(), charged);
         assert!(control.header_reads.load(Ordering::Acquire) > 0);
@@ -1977,15 +1975,11 @@ mod tests {
             fail_at_read: Some(4),
             ..Default::default()
         });
-        let policy = OpenBudgetPolicy::default();
-        let error = inspect_parquet_file_with_control(
-            &parquet_fixture(),
-            81,
-            &policy.parquet,
-            control.clone(),
-        )
-        .err()
-        .expect("shared read refusal must not become an optional warning");
+        let policy = ParquetOpenBudget::default();
+        let error =
+            inspect_parquet_file_with_control(&parquet_fixture(), 81, &policy, control.clone())
+                .err()
+                .expect("shared read refusal must not become an optional warning");
         assert!(
             error.contains("test metadata read allowance exhausted"),
             "{error}"
@@ -1999,15 +1993,11 @@ mod tests {
             cancel_at_header_read: Some(3),
             ..Default::default()
         });
-        let policy = OpenBudgetPolicy::default();
-        let error = inspect_parquet_file_with_control(
-            &parquet_fixture(),
-            82,
-            &policy.parquet,
-            control.clone(),
-        )
-        .err()
-        .expect("cancellation must stop the in-progress header scan");
+        let policy = ParquetOpenBudget::default();
+        let error =
+            inspect_parquet_file_with_control(&parquet_fixture(), 82, &policy, control.clone())
+                .err()
+                .expect("cancellation must stop the in-progress header scan");
         assert!(error.contains("test capture canceled"), "{error}");
         assert_eq!(control.header_reads.load(Ordering::Acquire), 3);
     }
@@ -2017,17 +2007,15 @@ mod tests {
         let mut file = File::open(parquet_fixture()).unwrap();
         let length = file.metadata().unwrap().len();
         let footer_bytes = read_footer_size(&mut file, length).unwrap();
-        let mut policy = OpenBudgetPolicy::default();
-        policy.parquet.subject_retained_bytes = footer_bytes + 1;
+        let policy = ParquetOpenBudget {
+            subject_retained_bytes: footer_bytes + 1,
+            ..ParquetOpenBudget::default()
+        };
         let control = Arc::new(TestCaptureControl::default());
-        let error = inspect_parquet_file_with_control(
-            &parquet_fixture(),
-            83,
-            &policy.parquet,
-            control.clone(),
-        )
-        .err()
-        .expect("the first retained record exceeds the required allowance");
+        let error =
+            inspect_parquet_file_with_control(&parquet_fixture(), 83, &policy, control.clone())
+                .err()
+                .expect("the first retained record exceeds the required allowance");
         assert!(error.contains("Parquet subject retained bytes"), "{error}");
         assert_eq!(control.header_reads.load(Ordering::Acquire), 0);
     }
@@ -2038,15 +2026,11 @@ mod tests {
             retained_limit: Some(0),
             ..Default::default()
         });
-        let policy = OpenBudgetPolicy::default();
-        let error = inspect_parquet_file_with_control(
-            &parquet_fixture(),
-            84,
-            &policy.parquet,
-            control.clone(),
-        )
-        .err()
-        .expect("no process headroom must stop local capture");
+        let policy = ParquetOpenBudget::default();
+        let error =
+            inspect_parquet_file_with_control(&parquet_fixture(), 84, &policy, control.clone())
+                .err()
+                .expect("no process headroom must stop local capture");
         assert!(error.contains("process retained bytes"), "{error}");
         assert!(error.contains("attempt start"), "{error}");
         assert!(control.requests.lock().unwrap().is_empty());
@@ -2062,15 +2046,11 @@ mod tests {
             retained_limit: Some(footer_bytes - 1),
             ..Default::default()
         });
-        let policy = OpenBudgetPolicy::default();
-        let error = inspect_parquet_file_with_control(
-            &parquet_fixture(),
-            85,
-            &policy.parquet,
-            control.clone(),
-        )
-        .err()
-        .expect("known oversized footer must not enter the dependency decoder");
+        let policy = ParquetOpenBudget::default();
+        let error =
+            inspect_parquet_file_with_control(&parquet_fixture(), 85, &policy, control.clone())
+                .err()
+                .expect("known oversized footer must not enter the dependency decoder");
         assert!(error.contains("process retained bytes"), "{error}");
         assert_eq!(control.requests.lock().unwrap().as_slice(), &[8]);
     }
@@ -2084,9 +2064,9 @@ mod tests {
             retained_limit: Some(limit),
             ..Default::default()
         });
-        let policy = OpenBudgetPolicy::default();
+        let policy = ParquetOpenBudget::default();
         let (subject, overview) =
-            inspect_parquet_file_with_control(&scratch.0, 86, &policy.parquet, control.clone())
+            inspect_parquet_file_with_control(&scratch.0, 86, &policy, control.clone())
                 .expect("required structure must survive optional index release");
         assert_eq!(subject.offset_index_retained_bytes(), 0);
         assert!(subject.retained_bytes() <= limit);
@@ -2108,23 +2088,21 @@ mod tests {
 
     #[test]
     fn local_capture_process_hint_also_checks_the_final_complete_measure() {
-        let mut policy = OpenBudgetPolicy::default();
-        policy.parquet.offset_index_bytes_per_subject = 1;
-        policy.parquet.offset_index_bytes_per_session = 1;
+        let policy = ParquetOpenBudget {
+            offset_index_bytes_per_subject: 1,
+            offset_index_bytes_per_session: 1,
+            ..ParquetOpenBudget::default()
+        };
         let (baseline, _) =
-            inspect_parquet_file_with_policy(&parquet_fixture(), 87, &policy.parquet).unwrap();
+            inspect_parquet_file_with_policy(&parquet_fixture(), 87, &policy).unwrap();
         let control = Arc::new(TestCaptureControl {
             retained_limit: Some(baseline.retained_bytes() - 1),
             ..Default::default()
         });
-        let error = inspect_parquet_file_with_control(
-            &parquet_fixture(),
-            88,
-            &policy.parquet,
-            control.clone(),
-        )
-        .err()
-        .expect("container/path/warning bytes must also fit the process hint");
+        let error =
+            inspect_parquet_file_with_control(&parquet_fixture(), 88, &policy, control.clone())
+                .err()
+                .expect("container/path/warning bytes must also fit the process hint");
         assert!(error.contains("process retained bytes"), "{error}");
         let groups = baseline.structure_counts().row_groups as u64;
         assert_eq!(
@@ -2521,10 +2499,9 @@ mod tests {
 
     #[test]
     fn an_exhausted_offset_index_pool_never_refuses_the_open() {
-        let policy = OpenBudgetPolicy::default();
-        let (retained, _) =
-            inspect_parquet_file_with_policy(&parquet_fixture(), 40, &policy.parquet)
-                .expect("the fixture should open under the default policy");
+        let policy = ParquetOpenBudget::default();
+        let (retained, _) = inspect_parquet_file_with_policy(&parquet_fixture(), 40, &policy)
+            .expect("the fixture should open under the default policy");
         assert!(
             retained.offset_index_retained_bytes() > 0,
             "the fixture declares Offset Index content the default policy retains"
@@ -2532,7 +2509,7 @@ mod tests {
 
         // A Session Offset Index pool with nothing left releases only the
         // optional content: the subject must still open completely.
-        let mut exhausted_policy = policy.parquet.clone();
+        let mut exhausted_policy = policy.clone();
         exhausted_policy.offset_index_bytes_per_session = 0;
         let (exhausted, overview) =
             inspect_parquet_file_with_policy(&parquet_fixture(), 40, &exhausted_policy)
@@ -2554,12 +2531,13 @@ mod tests {
 
     #[test]
     fn a_subject_over_its_own_offset_index_limit_still_opens() {
-        let mut policy = OpenBudgetPolicy::default();
-        policy.parquet.offset_index_bytes_per_subject = 1;
-        policy.parquet.offset_index_bytes_per_session = 1;
-        let (subject, overview) =
-            inspect_parquet_file_with_policy(&parquet_fixture(), 41, &policy.parquet)
-                .expect("an oversized optional Offset Index must not refuse the Open");
+        let policy = ParquetOpenBudget {
+            offset_index_bytes_per_subject: 1,
+            offset_index_bytes_per_session: 1,
+            ..ParquetOpenBudget::default()
+        };
+        let (subject, overview) = inspect_parquet_file_with_policy(&parquet_fixture(), 41, &policy)
+            .expect("an oversized optional Offset Index must not refuse the Open");
 
         assert_eq!(subject.offset_index_retained_bytes(), 0);
         assert!(
@@ -2599,14 +2577,15 @@ mod tests {
         let indexes = subject.offset_index_retained_bytes();
         assert!(indexes > 0, "the fixture retains Offset Index content");
 
-        let mut policy = OpenBudgetPolicy::default();
-        policy.parquet.subject_retained_bytes = subject.retained_bytes() - 1;
-        let (degraded, overview) =
-            inspect_parquet_file_with_policy(&scratch.0, 45, &policy.parquet)
-                .expect("optional content must never refuse an Open");
+        let policy = ParquetOpenBudget {
+            subject_retained_bytes: subject.retained_bytes() - 1,
+            ..ParquetOpenBudget::default()
+        };
+        let (degraded, overview) = inspect_parquet_file_with_policy(&scratch.0, 45, &policy)
+            .expect("optional content must never refuse an Open");
 
         assert_eq!(degraded.offset_index_retained_bytes(), 0);
-        assert!(degraded.retained_bytes() <= policy.parquet.subject_retained_bytes);
+        assert!(degraded.retained_bytes() <= policy.subject_retained_bytes);
         assert!(
             overview
                 .warnings
@@ -2618,9 +2597,11 @@ mod tests {
         assert_eq!(degraded.structure_counts(), subject.structure_counts());
 
         // A required arena that does not fit on its own still refuses the Open.
-        let mut refusing = OpenBudgetPolicy::default();
-        refusing.parquet.subject_retained_bytes = 1;
-        let error = inspect_parquet_file_with_policy(&scratch.0, 46, &refusing.parquet)
+        let refusing = ParquetOpenBudget {
+            subject_retained_bytes: 1,
+            ..ParquetOpenBudget::default()
+        };
+        let error = inspect_parquet_file_with_policy(&scratch.0, 46, &refusing)
             .err()
             .expect("a required arena over budget must refuse the Open");
         assert!(error.contains("Parquet subject retained bytes"), "{error}");
@@ -3482,9 +3463,9 @@ mod tests {
         let bytes =
             std::fs::read(&path).expect("read local Parquet fixture once for the leaf test");
         let reader = MemoryReader(bytes.into());
-        let policy = OpenBudgetPolicy::default();
-        let (_, local) = inspect_parquet_file_with_policy(&path, 70, &policy.parquet)
-            .expect("local fixture overview");
+        let policy = ParquetOpenBudget::default();
+        let (_, local) =
+            inspect_parquet_file_with_policy(&path, 70, &policy).expect("local fixture overview");
         let remote = futures::executor::block_on(inspect_parquet_overview_from_random_access(
             &reader,
             RemoteParquetOverviewProvenance {
@@ -3494,7 +3475,7 @@ mod tests {
                 modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
             },
             71,
-            &policy.parquet,
+            &policy,
         ))
         .expect("remote random-access footer should project an Overview");
 
@@ -3543,8 +3524,8 @@ mod tests {
         let path = parquet_fixture();
         let bytes = std::fs::read(&path).expect("read the checked-in Parquet fixture");
         let reader = MemoryReader(bytes.into());
-        let policy = OpenBudgetPolicy::default();
-        let (local, _) = inspect_parquet_file_with_policy(&path, 72, &policy.parquet)
+        let policy = ParquetOpenBudget::default();
+        let (local, _) = inspect_parquet_file_with_policy(&path, 72, &policy)
             .expect("local fixture should open");
         let (remote, overview) =
             futures::executor::block_on(inspect_parquet_file_from_random_access(
@@ -3556,7 +3537,7 @@ mod tests {
                     modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
                 },
                 73,
-                &policy.parquet,
+                &policy,
             ))
             .expect("random-access fixture should retain a complete structure arena");
 
@@ -3655,7 +3636,7 @@ mod tests {
                 .into(),
             reads: AtomicU64::new(0),
         };
-        let policy = OpenBudgetPolicy::default();
+        let policy = ParquetOpenBudget::default();
         let (subject, _) = futures::executor::block_on(inspect_parquet_file_from_random_access(
             &reader,
             RemoteParquetOverviewProvenance {
@@ -3665,7 +3646,7 @@ mod tests {
                 modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
             },
             74,
-            &policy.parquet,
+            &policy,
         ))
         .expect("the measured many-Page random-access fixture should open");
 
@@ -3707,8 +3688,8 @@ mod tests {
                 .expect("read the checked-in fixture")
                 .into(),
         );
-        let policy = OpenBudgetPolicy::default();
-        let (local, _) = inspect_parquet_file_with_policy(&path, 74, &policy.parquet)
+        let policy = ParquetOpenBudget::default();
+        let (local, _) = inspect_parquet_file_with_policy(&path, 74, &policy)
             .expect("local fixture should open");
         let (remote, _) = futures::executor::block_on(inspect_parquet_file_from_random_access(
             &reader,
@@ -3719,7 +3700,7 @@ mod tests {
                 modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
             },
             75,
-            &policy.parquet,
+            &policy,
         ))
         .expect("random-access fixture should open");
 
@@ -3804,8 +3785,8 @@ mod tests {
                 .expect("read the checked-in fixture")
                 .into(),
         );
-        let policy = OpenBudgetPolicy::default();
-        let (local, _) = inspect_parquet_file_with_policy(&path, 76, &policy.parquet)
+        let policy = ParquetOpenBudget::default();
+        let (local, _) = inspect_parquet_file_with_policy(&path, 76, &policy)
             .expect("local fixture should open");
         let (remote, _) = futures::executor::block_on(inspect_parquet_file_from_random_access(
             &reader,
@@ -3816,7 +3797,7 @@ mod tests {
                 modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
             },
             77,
-            &policy.parquet,
+            &policy,
         ))
         .expect("random-access fixture should open");
         let page_window = serde_json::to_value(

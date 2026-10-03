@@ -27,14 +27,15 @@ use prisena_format_worker_runtime::{
 };
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationSpec, generate_parquet};
-use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget, RemoteReadBudgetPolicy};
+use prisena_model::{OpenBudgetPolicy, RemoteReadBudgetPolicy};
 use prisena_parquet::quick_look::quick_look_account;
 use prisena_parquet::{
-    ColumnChunk, LeafColumnStorage, ParquetOverview, ParquetPage, ParquetPreviewScope,
-    ParquetSubject, RemoteParquetOverviewProvenance, RowGroup, ensure_unchanged, get_column_chunks,
-    get_parquet_pages, get_row_groups, inspect_parquet_file_from_random_access,
-    inspect_parquet_file_with_control, inspect_parquet_page_detail_from_random_access,
-    leaf_column_storage, parquet_arrow_schema, preview_parquet_data_from_random_access,
+    ColumnChunk, LeafColumnStorage, ParquetOpenBudget, ParquetOverview, ParquetPage,
+    ParquetPreviewScope, ParquetSubject, RemoteParquetOverviewProvenance, RowGroup,
+    ensure_unchanged, get_column_chunks, get_parquet_pages, get_row_groups,
+    inspect_parquet_file_from_random_access, inspect_parquet_file_with_control,
+    inspect_parquet_page_detail_from_random_access, leaf_column_storage, parquet_arrow_schema,
+    preview_parquet_data_from_random_access,
 };
 use prisena_plugin_parquet_wire::quick_look::QuickLookRequest;
 use prisena_plugin_sdk::adapter::{QueryTable, QueryTableRequest};
@@ -686,7 +687,7 @@ impl prisena_format_worker_runtime::GenerationExecutor for ParquetGenerationExec
                 "generation",
             ));
         }
-        let open_policy = OpenBudgetPolicy::default().parquet;
+        let open_policy = ParquetOpenBudget::default();
         let mut outputs = Vec::with_capacity(written.len());
         for target in written {
             context.check_cancelled()?;
