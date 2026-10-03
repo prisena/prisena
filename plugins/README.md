@@ -1,12 +1,12 @@
 # Format plugin declarations
 
 Each repository plugin is declared by exactly one closed
-`prisena-format-plugin-source-v7` document, `formats/<id>/plugin.json`
+`prisena-format-plugin-source-v8` document, `formats/<id>/plugin.json`
 ([ADR-0155](../docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
 The declaration is the only place that names a plugin: its identity, format,
 Inspection target, capabilities, public Functions and the class each runs as,
 the sources it reads, offline recognition, Open presentation, its native
-adapter and its optional frontend entry points.
+adapter, its optional frontend entry points and the Query switches it adds.
 Declarations are build inputs, not runtime installers or source-access grants.
 A plugin directory contains its `plugin.json`, its native crate (`native/`)
 and, when it has them, the Rust types of its payloads (`wire/`), its frontend

@@ -1,7 +1,7 @@
 /**
  * The Parquet plugin's own messages, merged into the catalog when the plugin
  * is selected (`src/i18n/plugins.generated.ts`): its Open labels, its writer
- * options and its Quick Look picture.
+ * options, its Quick Look picture and its Query setting.
  */
 export const parquetMessages = {
   "generator.formatParquet": "Parquet",
@@ -314,4 +314,9 @@ export const parquetMessages = {
   "quickLook.selectionEmpty": "Click a cell or a head to pin its reading here; hover or focus reads the same thing without pinning.",
   "quickLook.selectionClear": "Clear the pinned reading",
   "quickLook.open": "Open",
+
+  // The Query setting the plugin declares (`querySettings` in its plugin.json).
+  "settings.queryEngine.parquetPushdown": "Parquet filter pushdown",
+  "settings.queryEngine.parquetPushdownDescription": "Evaluate filters while decoding Parquet pages instead of afterwards. Its pruning appears in run metrics.",
+  "settings.queryEngine.parquetPushdownNote": "Applies to local Parquet sessions only; remote Parquet sources ignore it.",
 } as const;

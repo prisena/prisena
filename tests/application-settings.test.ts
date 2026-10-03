@@ -250,6 +250,30 @@ describe("Application settings (Browser Mock)", () => {
     expect(() => decodeApplicationSettingsView(badPlugin)).toThrow(SettingsMutationError);
   });
 
+  test("stores a declared plugin switch until it returns to its default or its domain resets", async () => {
+    expect(DEFAULT_SETTINGS_VIEW.queryEngine.pluginSettings).toEqual({});
+    const on = await applyApplicationSettingsMutation(0, {
+      kind: "setPluginQuerySetting", key: "parquetPushdownFilters", value: true,
+    });
+    expect(on.documentRevision).toBe(1);
+    expect(on.queryEngine.pluginSettings).toEqual({ parquetPushdownFilters: true });
+    // The declared default is the absent key.
+    const off = await applyApplicationSettingsMutation(1, {
+      kind: "setPluginQuerySetting", key: "parquetPushdownFilters", value: false,
+    });
+    expect(off.queryEngine.pluginSettings).toEqual({});
+    await expect(applyApplicationSettingsMutation(2, {
+      kind: "setPluginQuerySetting", key: "undeclaredSwitch", value: true,
+    })).rejects.toThrow("queryEngineSettingUnknown");
+    const again = await applyApplicationSettingsMutation(2, {
+      kind: "setPluginQuerySetting", key: "parquetPushdownFilters", value: true,
+    });
+    const reset = await applyApplicationSettingsMutation(again.documentRevision, {
+      kind: "resetDomain", domain: "queryEngine",
+    });
+    expect(reset.queryEngine.pluginSettings).toEqual({});
+  });
+
   test("validates and resets Worker Job settings with the Opening domain", async () => {
     const queue = await applyApplicationSettingsMutation(0, {
       kind: "setWorkerQueuedJobs",

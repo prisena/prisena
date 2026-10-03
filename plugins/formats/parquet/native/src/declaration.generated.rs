@@ -15,7 +15,7 @@ use prisena_format_worker_runtime::{
 use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::plugin::{
-    DeclaredFunction, PluginManifest, PluginRecognition, PluginSessions,
+    DeclaredFunction, DeclaredQuerySetting, PluginManifest, PluginRecognition, PluginSessions,
 };
 use prisena_plugin_sdk::plugin_support::declared_contribution;
 use prisena_plugin_sdk::session_admission::SessionAdmission;
@@ -84,6 +84,15 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         magic_end_hex: Some("50415231"),
         magic_extensionless: true,
     },
+    query_settings: &[DeclaredQuerySetting {
+        key: "parquetPushdownFilters",
+        display_name: "Parquet filter pushdown",
+        default: false,
+        engine_keys: &[
+            "datafusion.execution.parquet.pushdown_filters",
+            "datafusion.execution.parquet.reorder_filters",
+        ],
+    }],
 };
 
 /// What the `parquet` adapter implements: one method per declared

@@ -259,7 +259,7 @@ impl ApplicationRegistryState {
         &self,
     ) -> Result<(EffectiveQueryEngine, FrozenHostJobPolicy), String> {
         let local = self.local_execution_settings().await?;
-        let query = local.query_engine;
+        let query = local.query_engine.clone();
         Ok((query, local.frozen_job_policy()?))
     }
 
@@ -520,13 +520,24 @@ pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
     mutation: PreferenceMutationRequest,
 ) -> Result<ApplicationSettingsView, String> {
     let plugins = format_plugins.plugin_default_candidates();
-    if let PreferenceMutationRequest::SetPluginDefault {
-        format_id,
-        value: Some(plugin_id),
-    } = &mutation
-    {
-        format_plugins.validate_plugin_default(format_id, plugin_id)?;
-    }
+    let mutation = match mutation {
+        PreferenceMutationRequest::SetPluginDefault {
+            format_id,
+            value: Some(plugin_id),
+        } => {
+            format_plugins.validate_plugin_default(&format_id, &plugin_id)?;
+            PreferenceMutationRequest::SetPluginDefault {
+                format_id,
+                value: Some(plugin_id),
+            }
+        }
+        // Only a described plugin's declaration knows a switch's default.
+        PreferenceMutationRequest::SetPluginQuerySetting { key, value } => {
+            let value = format_plugins.plugin_query_setting(&key, value)?;
+            PreferenceMutationRequest::SetPluginQuerySetting { key, value }
+        }
+        mutation => mutation,
+    };
     let (committed_revision, appearance, worker_settings) = {
         let mut runtime = state.runtime.lock().await;
         let authority = ready_authority(&mut runtime)?;

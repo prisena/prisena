@@ -51,7 +51,9 @@ does not make public Query settings into Open settings.
 ## Preference catalog
 
 Keys are Prisena-owned, not arbitrary DataFusion dotted keys. An absent section
-or key means the registered default. Modified means the key is stored.
+or key means the registered default. Modified means the key is stored. A
+plugin switch is stored under `queryEngine` beside the engine's own keys and
+is kept, type-checked only, while a build describes no plugin that declares it.
 
 | Key | Type | Default | Validation and effect |
 | --- | --- | --- | --- |
@@ -61,7 +63,8 @@ or key means the registered default. Modified means the key is stored.
 | `queryEngine.diskSpill` | Boolean | `true` | Ineffective while memory is Unlimited; next Run |
 | `queryEngine.targetPartitions` | Integer | `0` (Automatic) | 0..=64; next Run |
 | `queryEngine.batchSize` | Integer | `8192` | 512..=65536; smaller batches consume the configured retained-batch summary allowance earlier; next Run |
-| `queryEngine.parquetPushdownFilters` | Boolean | `false` | Disclose local Parquet applicability; not a promise of provider-wide applicability; next Run |
+| `queryEngine.<key>` (plugin switch) | Boolean | The declaring plugin's `querySettings[].default` | Declared by a plugin (`querySettings` in its `plugin.json`); the Host admits only a key an admitted plugin's Query declares, and the Worker assigns the declared DataFusion keys; next Run |
+| `queryEngine.parquetPushdownFilters` | Boolean | `false` | The Parquet plugin's switch (`datafusion.execution.parquet.pushdown_filters` and `reorder_filters`); disclose local Parquet applicability; not a promise of provider-wide applicability; next Run |
 | `openBudget.sessionRetainedMib` | Integer | `256` | 192..=512 MiB; next Open |
 | `openBudget.processRetainedMib` | Integer | `1024` | 192..=4096 MiB and at least the Session limit; next Open |
 | `openBudget.processSessions` | Integer | Registered Worker default | 1..=64; next Open |

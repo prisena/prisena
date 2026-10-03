@@ -797,9 +797,6 @@ export const en = {
   "settings.queryEngine.targetPartitionsDescription": "Intra-query parallelism bound for scans and repartitions. 0 means automatic, which uses every core. Partition counts are visible in the executed-plan evidence.",
   "settings.queryEngine.batchSize": "Batch size",
   "settings.queryEngine.batchSizeDescription": "Rows per record batch. Smaller batches reduce memory granularity but reach the fixed batch-summary cap earlier in run evidence.",
-  "settings.queryEngine.parquetPushdown": "Parquet filter pushdown",
-  "settings.queryEngine.parquetPushdownDescription": "Evaluate filters while decoding Parquet pages instead of afterwards. Its pruning appears in run metrics.",
-  "settings.queryEngine.parquetPushdownNote": "Applies to local Parquet sessions only; remote Parquet sources ignore it.",
 
   "settings.openBudget.sessionRetained": "Session retained memory",
   "settings.openBudget.sessionRetainedDescription": "How much structure evidence one inspection session may retain after opening. Lowering it can make large sources fail to open.",

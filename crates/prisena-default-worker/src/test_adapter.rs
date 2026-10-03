@@ -805,11 +805,6 @@ fn datafusion_setting_descriptors() -> Vec<QuerySettingDescriptorV1> {
             maximum: 65_536,
             default: 8_192,
         },
-        QuerySettingDescriptorV1::Boolean {
-            key: "queryEngine.parquetPushdownFilters".into(),
-            display_name: "Parquet filter pushdown".into(),
-            default: false,
-        },
     ]
 }
 

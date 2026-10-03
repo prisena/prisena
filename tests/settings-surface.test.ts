@@ -15,6 +15,7 @@ import {
 import {
   formatSettingValue,
   pluginDefaultDescriptors,
+  pluginQuerySettingDescriptors,
   SETTINGS_CATALOG,
   SETTINGS_DOMAINS,
   settingLabel,
@@ -215,6 +216,25 @@ describe("Settings catalog", () => {
     expect(byId.get("queryEngine.diskSpill")?.scopeNote).toBe(
       "settings.queryEngine.diskSpillNote",
     );
+  });
+
+  test("a plugin's Query switch comes from its declaration", () => {
+    const [pushdown] = PLUGIN_MANIFEST_PARQUET.querySettings;
+    const [descriptor] = pluginQuerySettingDescriptors([pushdown]);
+    expect(descriptor!.id).toBe("queryEngine.parquetPushdownFilters");
+    expect(descriptor!.engineKey).toBe("datafusion.execution.parquet.pushdown_filters");
+    expect(descriptor!.label).toBe(pushdown.label);
+    expect(descriptor!.control).toEqual({ kind: "boolean" });
+    expect(descriptor!.mutate(true)).toEqual({ kind: "setPluginQuerySetting", key: "parquetPushdownFilters", value: true });
+    // The Host's view stores only a modified switch; its default is the declaration's.
+    const stored = editableCopy(DEFAULT_SETTINGS_VIEW);
+    stored.queryEngine.pluginSettings = { parquetPushdownFilters: true };
+    expect(descriptor!.read(DEFAULT_SETTINGS_VIEW) as unknown).toEqual({ value: false, modified: false, default: false });
+    expect(descriptor!.read(stored) as unknown).toEqual({ value: true, modified: true, default: false });
+    // A plugin that declares none adds no row, and a build without Query presents none.
+    expect(PLUGIN_MANIFEST_CSV.querySettings).toEqual([]);
+    expect(settingsCatalogForBuild(false, true).map((entry) => entry.id))
+      .not.toContain("queryEngine.parquetPushdownFilters");
   });
 });
 

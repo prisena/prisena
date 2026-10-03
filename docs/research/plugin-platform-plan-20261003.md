@@ -48,7 +48,7 @@
 | 3 | Worker SDK 服务 | `SessionStore` 统一托管会话表、准入与 owner 释放，删除 `AdapterSet` 会话路由；S3 传输解绑为共享的 `remote` feature（CSV 仍不开放远程，产品范围不变）。本地源读取的统一接口移到第 8 阶段，见下文 | 已合入 [#567](https://github.com/prisena/prisena/pull/567)，`7c38c305` |
 | 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 4a 已合入 [#568](https://github.com/prisena/prisena/pull/568)，`0d259d38`；4b 已合入 [#569](https://github.com/prisena/prisena/pull/569)，`46d4ba29` |
 | 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c 已合入 [#572](https://github.com/prisena/prisena/pull/572)，`f2c48ee8`；5d 已合入 [#573](https://github.com/prisena/prisena/pull/573)，`d2ad9498` |
-| 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a（Open 预算归插件）本 PR；6b（Query 引擎设置描述符）、6c（插件声明层级）待开始 |
+| 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b（插件声明的 Query 设置）本 PR；6c（插件声明层级）待开始 |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 待开始 |
 | 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 待开始 |
 | 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
@@ -154,6 +154,18 @@
   - schema 版本保持 2，与此前移除格式时的做法一致：仍带 `parquet`、`csv` 段的旧文档照样解码，多余段被忽略。
   - 发现：共享策略中，运行时只有 Parquet 适配器读取 `common.metadataSourceReadBytes`。
     其余字段和 `prisena-core` 的 `open_budget_policy` 只在测试里使用。本次不动，留待决定是否删除。
+- 6b 把 Parquet 的 filter pushdown 改为插件声明的 Query 开关。声明升到 v8，新增 `querySettings`：
+  每项是一个布尔开关，含 key、默认值、文案 key 和它要设置的 DataFusion 配置项。
+  - 链路：生成器把声明写进前端 manifest 和 Rust `MANIFEST`。
+    SDK 在引擎自有的四项设置之后追加插件的描述符；Worker 执行器按声明的配置项逐一赋值。
+    Settings 从声明生成条目，文案移入插件 i18n。
+  - 持久化不变：值仍存在 `queryEngine.parquetPushdownFilters`，同一份设置文档逐字节读写如前。
+    Host core 不再有 Parquet 字段，只按 key 存开关；本构建不描述的插件的开关原样保留，只检查类型。
+  - 校验：Tauri 层按已描述插件的 Query 声明校验 key，并把等于默认值的赋值规范为“不存”。
+    冻结 Query 设置时，取存储值，没有则取声明默认值。
+  - Host API 的 `setParquetPushdownFilters` 换成 `setPluginQuerySetting {key, value}`；
+    视图的 `queryEngine.parquetPushdownFilters` 换成 `pluginSettings`（只含已存的开关）。
+  - CSV 的 Query 声明不再带 Parquet 开关；Parquet 的 `--describe` 不变。
 
 ## 不做的事
 

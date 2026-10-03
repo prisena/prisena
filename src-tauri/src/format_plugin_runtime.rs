@@ -1,15 +1,18 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use prisena_core::application_preferences::{PluginDefaultCandidate, PluginDefaultsSection};
+use prisena_core::application_preferences::{
+    PluginDefaultCandidate, PluginDefaultsSection, plugin_setting_key,
+};
 use prisena_core::host_api::RetryFormatCapabilityEntryRequest;
 use prisena_core::workspace_root::{
     BoundWorkspaceFormatRecognizer, RemoteRecognition, WorkspaceFormatRecognition,
     WorkspaceFormatRecognizer,
 };
 use prisena_format_plugin_host::contract::{
-    FormatCapabilityDirectoryV1, PlatformIdentity, SourceMode, StartupAdmissionDiagnostic,
-    function_format, plugin_provider_id, valid_format_identifier, valid_plugin_id,
+    FormatCapabilityDirectoryV1, PlatformIdentity, QuerySettingDescriptorV1, SourceMode,
+    StartupAdmissionDiagnostic, function_format, plugin_provider_id, valid_format_identifier,
+    valid_plugin_id,
 };
 use prisena_format_plugin_host::{
     AvailabilityError, AvailabilityErrorCode, FormatCapabilitySupervisor, ReadyWorker,
@@ -200,6 +203,35 @@ impl FormatPluginRuntime {
         } else {
             Err("formatPluginDefaultNotSelected".to_owned())
         }
+    }
+
+    /// A plugin switch's assignment as the settings document stores it: the
+    /// key must name a switch an admitted plugin's Query declares (a Boolean
+    /// `queryEngine.<key>` the engine does not own), and its declared default
+    /// is stored as the absent key.
+    pub(crate) fn plugin_query_setting(
+        &self,
+        key: &str,
+        value: Option<bool>,
+    ) -> Result<Option<bool>, String> {
+        let supervisor = self
+            .supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?;
+        let declared = format!("queryEngine.{key}");
+        let default = supervisor
+            .query_setting_descriptors()
+            .into_iter()
+            .filter(|_| plugin_setting_key(key))
+            .find_map(|descriptor| match descriptor {
+                QuerySettingDescriptorV1::Boolean {
+                    key: setting,
+                    default,
+                    ..
+                } if setting == declared => Some(default),
+                _ => None,
+            })
+            .ok_or_else(|| "queryEngineSettingUnknown".to_owned())?;
+        Ok(value.filter(|value| *value != default))
     }
 
     /// Every described plugin a whole-plugin default may name (admitted or

@@ -4,7 +4,7 @@
  *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
  *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
  *
- * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v7`) is the
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v8`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
  * constants, the Generator registration, the Worker factory table and, into
@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v7";
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v8";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 export const TARGET_SHAPES = ["file", "directory"] as const;
@@ -61,6 +61,23 @@ export interface PluginOpen {
   readonly progress: { readonly label: string; readonly detail: string; readonly icon: string } | null;
 }
 
+/**
+ * One Query setting a plugin adds to the engine's own: a switch the Settings
+ * Query Engine domain presents as `queryEngine.<key>` and the shared executor
+ * applies by assigning each of its DataFusion configuration keys the value.
+ */
+export interface PluginQuerySetting {
+  readonly key: string;
+  /** The setting's English name in the Worker's operation catalog. */
+  readonly displayName: string;
+  readonly default: boolean;
+  readonly label: string;
+  readonly description: string;
+  /** A disclosure the Settings surface shows beside the control. */
+  readonly note: string | null;
+  readonly engineKeys: readonly string[];
+}
+
 /** One validated `plugin.json`. Absent optional entries are `null`. */
 export interface PluginManifest {
   readonly id: string;
@@ -79,6 +96,8 @@ export interface PluginManifest {
   readonly generator: EntryPoint | null;
   /** The plugin's own message catalog, merged into the application's when selected. */
   readonly messages: EntryPoint | null;
+  /** The Query settings it adds, in declaration order; empty when it adds none. */
+  readonly querySettings: readonly PluginQuerySetting[];
   /**
    * The native crate is `plugins/formats/<id>/native` (`prisena-plugin-<id>`);
    * `adapter` names the struct at its root that implements the declaration.
@@ -161,6 +180,13 @@ const TS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]{0,95}$/;
 const RUST_TYPE = /^[A-Z][A-Za-z0-9]{0,95}$/;
 const HEX = /^0x(?:[0-9a-f]{2})+$/;
 const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
+/** The engine's own Query settings, which the Host and Worker type; a plugin adds others. */
+const ENGINE_QUERY_SETTINGS: ReadonlySet<string> = new Set(["memoryLimitMib", "diskSpill", "targetPartitions", "batchSize"]);
+const MAX_QUERY_SETTINGS = 16;
+const MAX_ENGINE_KEYS = 8;
+/** A DataFusion configuration key, as `SessionConfig` and `information_schema.df_settings` name it. */
+const ENGINE_KEY = /^datafusion(?:\.[a-z][a-z0-9_]{0,63}){2,6}$/;
+const DISPLAY_NAME = /^[\x20-\x7e]{1,64}$/;
 
 export class PluginManifestError extends Error {
   constructor(message: string) {
@@ -261,12 +287,43 @@ export function magicHex(value: string): string {
   return [...magicBytes(value)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Decode one closed v7 declaration without touching the filesystem. */
+/** The Query settings a declaration adds; a switch is the one kind it may add. */
+function querySettings(value: unknown, id: string): PluginQuerySetting[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_QUERY_SETTINGS) {
+    fail(`${id} querySettings must be a non-empty array of at most ${MAX_QUERY_SETTINGS}`);
+  }
+  const settings = value.map((item, index): PluginQuerySetting => {
+    const label = `${id} querySettings[${index}]`;
+    const raw = closedRecord(item, label, ["key", "kind", "displayName", "default", "label", "description", "engineKeys"], ["note"]);
+    const key = text(raw.key, `${label}.key`, IDENTIFIER);
+    if (ENGINE_QUERY_SETTINGS.has(key)) fail(`${label}.key ${key} is the engine's own setting`);
+    oneOf(raw.kind, ["boolean"], `${label}.kind`);
+    if (typeof raw.default !== "boolean") fail(`${label}.default must be a boolean`);
+    const engineKeys = uniqueTexts(raw.engineKeys, `${label}.engineKeys`, ENGINE_KEY, MAX_ENGINE_KEYS);
+    if (engineKeys.length === 0) fail(`${label}.engineKeys must name at least one DataFusion key`);
+    return {
+      key,
+      displayName: text(raw.displayName, `${label}.displayName`, DISPLAY_NAME),
+      default: raw.default,
+      label: text(raw.label, `${label}.label`, MESSAGE_KEY),
+      description: text(raw.description, `${label}.description`, MESSAGE_KEY),
+      note: raw.note === undefined ? null : text(raw.note, `${label}.note`, MESSAGE_KEY),
+      engineKeys,
+    };
+  });
+  if (new Set(settings.map((setting) => setting.key)).size !== settings.length) {
+    fail(`${id} querySettings repeat a key`);
+  }
+  return settings;
+}
+
+/** Decode one closed v8 declaration without touching the filesystem. */
 export function parseManifest(value: unknown, label = "plugin.json"): PluginManifest {
   const raw = closedRecord(value, label, [
     "schemaVersion", "id", "formatId", "targetKind", "targetShape", "capabilities", "functions",
     "sources", "recognition", "open", "native",
-  ], ["frontend", "generator", "messages"]);
+  ], ["frontend", "generator", "messages", "querySettings"]);
   if (raw.schemaVersion !== PLUGIN_SOURCE_SCHEMA) fail(`${label} must declare ${PLUGIN_SOURCE_SCHEMA}`);
   const id = text(raw.id, `${label} id`, PLUGIN_ID);
   if (id.length > 64) fail(`${label} id exceeds 64 characters`);
@@ -358,6 +415,7 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
       : entryPoint(raw.generator, `${id} generator`, id, GENERATOR_DIRECTORY, [".ts"]),
     messages: raw.messages === undefined ? null
       : entryPoint(raw.messages, `${id} messages`, id, MESSAGES_DIRECTORY, [".ts"]),
+    querySettings: querySettings(raw.querySettings, id),
     native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE) },
   };
   validateCapabilityRules(manifest);
@@ -439,6 +497,9 @@ function validateCapabilityRules(manifest: PluginManifest): void {
   if (capabilities.includes("metadataPreview") && metadata.length === 0) {
     fail(`${id} capability metadataPreview declares no metadata Function`);
   }
+  if (manifest.querySettings.length > 0 && !capabilities.includes("query")) {
+    fail(`${id} querySettings require capability query`);
+  }
   if ((manifest.generator !== null) !== capabilities.includes("generate")) {
     fail(`${id} declares generate exactly when it names generator options`);
   }
@@ -504,6 +565,8 @@ export function validateManifests(root: string, manifests: readonly PluginManife
   const formats = new Map<string, PluginManifest>();
   const targets = new Map<string, string>();
   const generators = new Map<string, string>();
+  // A Query setting is application-wide, so plugins that share a key share its declaration.
+  const settings = new Map<string, { owner: string; declaration: string }>();
   const features = declaredWorkerFeatures(root);
   const messages = repositoryFile(root, MESSAGE_CATALOG, "message catalog");
   const icons = repositoryFile(root, ICON_BINDINGS, "icon bindings");
@@ -538,10 +601,19 @@ export function validateManifests(root: string, manifests: readonly PluginManife
     for (const icon of [manifest.open.icon, manifest.open.progress?.icon]) {
       if (icon !== undefined && !iconBindings.includes(`"${icon}":`)) fail(`${manifest.id} names unknown icon ${icon}`);
     }
+    for (const setting of manifest.querySettings) {
+      const declaration = JSON.stringify(setting);
+      const prior = settings.get(setting.key);
+      if (prior !== undefined && prior.declaration !== declaration) {
+        fail(`${manifest.id} declares query setting ${setting.key} unlike ${prior.owner}`);
+      }
+      settings.set(setting.key, { owner: manifest.id, declaration });
+    }
     // A key the declaration names is the application's or the plugin's own.
     const own = manifest.messages === null ? "" : repositoryFile(root, manifest.messages.entry, `${manifest.id} messages`);
     for (const key of [manifest.open.label, manifest.open.hint, manifest.open.start?.label, manifest.open.start?.help,
-      manifest.open.progress?.label, manifest.open.progress?.detail]) {
+      manifest.open.progress?.label, manifest.open.progress?.detail,
+      ...manifest.querySettings.flatMap((setting) => [setting.label, setting.description, setting.note ?? undefined])]) {
       if (key !== undefined && !messages.includes(`"${key}":`) && !own.includes(`"${key}":`)) {
         fail(`${manifest.id} names unknown message ${key}`);
       }
@@ -634,6 +706,7 @@ function renderManifests(manifests: readonly PluginManifest[]): string {
       open: manifest.open,
       frontend: manifest.frontend,
       generator: manifest.generator,
+      querySettings: manifest.querySettings,
     };
     output += `export const ${manifestConstant(manifest)} = Object.freeze(${JSON.stringify(facts, null, 2)} as const);\n\n`;
   }
@@ -861,7 +934,7 @@ function renderDeclaration(manifest: PluginManifest): string {
   output += `use prisena_format_worker_runtime::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext${projections.length > 0 ? ", RetainedProjectionRequest" : ""}};\n`;
   output += `use prisena_plugin_sdk::adapter::{DefaultFormatAdapter${engine === undefined ? "" : ", QueryTable, QueryTableRequest"}};\n`;
   output += "use prisena_plugin_sdk::catalog::AdapterContribution;\n";
-  output += "use prisena_plugin_sdk::plugin::{DeclaredFunction, PluginManifest, PluginRecognition, PluginSessions};\n";
+  output += `use prisena_plugin_sdk::plugin::{DeclaredFunction, ${manifest.querySettings.length > 0 ? "DeclaredQuerySetting, " : ""}PluginManifest, PluginRecognition, PluginSessions};\n`;
   output += "use prisena_plugin_sdk::plugin_support::declared_contribution;\n";
   output += "use prisena_plugin_sdk::session_admission::SessionAdmission;\n\n";
   output += `/// The facts of \`${PLUGIN_ROOT}/${manifest.id}/plugin.json\` the Worker describes.\n`;
@@ -878,7 +951,11 @@ function renderDeclaration(manifest: PluginManifest): string {
     + `magic_start_hex: ${optional(magic.start)},\n`
     + `magic_end_hex: ${optional(magic.end)},\n`
     + `magic_extensionless: ${magic.extensionless},\n`
-    + "},\n};\n\n";
+    + "},\n"
+    + `query_settings: &[${manifest.querySettings.map((setting) => "DeclaredQuerySetting { "
+      + `key: ${rustString(setting.key)}, display_name: ${rustString(setting.displayName)}, `
+      + `default: ${setting.default}, engine_keys: &[${setting.engineKeys.map(rustString).join(", ")}] }`).join(", ")}],\n`
+    + "};\n\n";
   output += `/// What the \`${manifest.id}\` adapter implements: one method per declared\n`
     + "/// Function. Recognition is the Host's, from the declared rules, so\n"
     + "/// `recognize` has none.\n";

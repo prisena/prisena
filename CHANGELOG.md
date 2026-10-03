@@ -6,6 +6,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A plugin declares its own Query switches. Declarations are
+  `prisena-format-plugin-source-v8`, with an optional `querySettings` list of
+  boolean switches, each with its message keys and the DataFusion keys it
+  sets. Parquet's filter pushdown is the first, and its words moved to the
+  plugin's catalog. Settings lists a selected plugin's switches after the
+  engine's own. The Worker applies a switch through its declared keys, and
+  CSV's Query no longer carries a Parquet switch. The settings document is
+  unchanged: the value stays at `queryEngine.parquetPushdownFilters`, and the
+  Host stores plugin switches by key, keeping those of plugins a build does
+  not describe. The Host API's `setParquetPushdownFilters` became
+  `setPluginQuerySetting`, and the view's `parquetPushdownFilters` became
+  `pluginSettings`.
+
 - Each format's Open caps belong to its plugin: `ParquetOpenBudget` moved
   to `prisena-parquet` and `CsvOpenBudget` to `prisena-csv`. The shared
   `OpenBudgetPolicy` keeps only the cross-format `common` and `process`

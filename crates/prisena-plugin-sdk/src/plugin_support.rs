@@ -20,7 +20,7 @@ use crate::catalog::{
     AdapterContribution, AdapterFunctionDeclaration, AdapterOperationDeclaration,
     OperationProfiles, PrivateProfileDeclaration, PrivateProfileKind, declared_response_bytes,
 };
-use crate::plugin::PluginManifest;
+use crate::plugin::{DeclaredQuerySetting, PluginManifest};
 
 pub fn decode<T: for<'de> Deserialize<'de>>(
     bytes: &[u8],
@@ -78,6 +78,7 @@ pub fn declared_contribution(manifest: &PluginManifest) -> AdapterContribution {
                 function.id,
                 function.class,
                 required_authority,
+                manifest.query_settings,
                 &mut profiles,
             )
         })
@@ -100,16 +101,18 @@ pub fn declared_contribution(manifest: &PluginManifest) -> AdapterContribution {
 
 /// One Function's `<function>.v1` operation declaration. An
 /// `EngineExecution` operation also declares the shared DataFusion Query
-/// implementation: its settings schema and descriptors, evidence profiles and
-/// editor profile, all named `<kind>.datafusion[.<evidence>].<format>.v1` and
-/// added to `profiles`. The runtime executes such an operation from the
-/// adapter's `table_provider`; the adapter never sees SQL.
+/// implementation: its settings schema and descriptors (the engine's own,
+/// then the plugin's `query_settings`), evidence profiles and editor profile,
+/// all named `<kind>.datafusion[.<evidence>].<format>.v1` and added to
+/// `profiles`. The runtime executes such an operation from the adapter's
+/// `table_provider`; the adapter never sees SQL.
 fn declared_operation(
     format: &str,
     target: &InspectionTargetKindV1,
     function_id: &str,
     class: OperationClassV1,
     required_authority: Vec<OperationAuthorityKindV1>,
+    query_settings: &[DeclaredQuerySetting],
     profiles: &mut Vec<PrivateProfileDeclaration>,
 ) -> AdapterOperationDeclaration {
     let (query, settings_profile_id, evidence_profile_ids, editor_profile_id) =
@@ -149,7 +152,10 @@ fn declared_operation(
                 source_binding_kinds: vec![QuerySourceBindingKindV1::OwnedSessionRevision],
                 default_for_owned_session: true,
                 settings_schema: query_profile(&settings),
-                settings: datafusion_setting_descriptors(),
+                settings: datafusion_setting_descriptors()
+                    .into_iter()
+                    .chain(query_settings.iter().map(plugin_setting_descriptor))
+                    .collect(),
                 editor_profile: query_profile(&editor),
                 evidence: evidence
                     .iter()
@@ -216,6 +222,17 @@ pub fn query_profile_identity(profile_id: &str) -> QueryProfileIdentityV1 {
     }
 }
 
+/// One Query setting a plugin declares, as its Query declaration states it.
+pub fn plugin_setting_descriptor(setting: &DeclaredQuerySetting) -> QuerySettingDescriptorV1 {
+    QuerySettingDescriptorV1::Boolean {
+        key: setting.snapshot_key(),
+        display_name: setting.display_name.into(),
+        default: setting.default,
+    }
+}
+
+/// The engine's own Query settings, which every plugin's Query declares
+/// before its own.
 pub fn datafusion_setting_descriptors() -> Vec<QuerySettingDescriptorV1> {
     vec![
         QuerySettingDescriptorV1::NullableInteger {
@@ -243,11 +260,6 @@ pub fn datafusion_setting_descriptors() -> Vec<QuerySettingDescriptorV1> {
             minimum: 512,
             maximum: 65_536,
             default: 8_192,
-        },
-        QuerySettingDescriptorV1::Boolean {
-            key: "queryEngine.parquetPushdownFilters".into(),
-            display_name: "Parquet filter pushdown".into(),
-            default: false,
         },
     ]
 }
@@ -312,6 +324,12 @@ mod tests {
             magic_end_hex: None,
             magic_extensionless: false,
         },
+        query_settings: &[DeclaredQuerySetting {
+            key: "csvprobeTrim",
+            display_name: "Trim fields",
+            default: true,
+            engine_keys: &["datafusion.catalog.has_header"],
+        }],
     };
 
     #[test]
@@ -355,6 +373,30 @@ mod tests {
         assert_eq!(
             declaration.editor_profile.profile_id,
             "editor.datafusion.csvprobe.v1"
+        );
+        // The engine's own settings come first, then the plugin's.
+        let keys = declaration
+            .settings
+            .iter()
+            .map(QuerySettingDescriptorV1::key)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            keys,
+            [
+                "queryEngine.memoryLimitMib",
+                "queryEngine.diskSpill",
+                "queryEngine.targetPartitions",
+                "queryEngine.batchSize",
+                "queryEngine.csvprobeTrim",
+            ]
+        );
+        assert_eq!(
+            declaration.settings.last(),
+            Some(&QuerySettingDescriptorV1::Boolean {
+                key: "queryEngine.csvprobeTrim".into(),
+                display_name: "Trim fields".into(),
+                default: true,
+            })
         );
         assert!(query.operation.requires_execution_permit);
         assert_eq!(query.profiles.evidence_profile_ids.len(), 5);

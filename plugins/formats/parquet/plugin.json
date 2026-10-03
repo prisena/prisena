@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v7",
+  "schemaVersion": "prisena-format-plugin-source-v8",
   "id": "parquet",
   "formatId": "parquet",
   "targetKind": "parquetFile",
@@ -68,6 +68,21 @@
     "entry": "i18n/en.ts",
     "moduleExport": "parquetMessages"
   },
+  "querySettings": [
+    {
+      "key": "parquetPushdownFilters",
+      "kind": "boolean",
+      "displayName": "Parquet filter pushdown",
+      "default": false,
+      "label": "settings.queryEngine.parquetPushdown",
+      "description": "settings.queryEngine.parquetPushdownDescription",
+      "note": "settings.queryEngine.parquetPushdownNote",
+      "engineKeys": [
+        "datafusion.execution.parquet.pushdown_filters",
+        "datafusion.execution.parquet.reorder_filters"
+      ]
+    }
+  ],
   "native": {
     "adapter": "ParquetAdapter"
   }

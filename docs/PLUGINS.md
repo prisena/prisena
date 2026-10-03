@@ -65,7 +65,7 @@ isolation, not a frontend or OS sandbox.
 
 ## The declaration
 
-`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v7`
+`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v8`
 document of at most 1 MiB; unknown fields fail and the plugin directory holds
 nothing else but its native crate, `native/`, its optional wire crate,
 `wire/` (package `prisena-plugin-<id>-wire`), and its optional `frontend/`,
@@ -73,7 +73,7 @@ nothing else but its native crate, `native/`, its optional wire crate,
 
 | Field | Rule |
 | --- | --- |
-| `schemaVersion` | `prisena-format-plugin-source-v7` |
+| `schemaVersion` | `prisena-format-plugin-source-v8` |
 | `id` | Lowercase kebab-case, at most 64 bytes, equal to the directory name |
 | `formatId` | Lowercase alphanumeric, at most 64 bytes (`parquet`, `csv`); it prefixes Function ids and operation keys. Several plugins may share a format |
 | `targetKind` | Lower-camel Inspection target (`parquetFile`). Plugins of one format declare the same target and shape; a target belongs to one format |
@@ -86,6 +86,7 @@ nothing else but its native crate, `native/`, its optional wire crate,
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
 | `generator` | `{entry, moduleExport}`: a `.ts` file under the plugin's `generator/` (`generator/parquet.ts`), present exactly when `generate` is declared; one Generator per format |
 | `messages` | Optional `{entry, moduleExport}`: a `.ts` file under the plugin's `i18n/` (`i18n/en.ts`) exporting the plugin's own message catalog, merged into the application's when the plugin is selected; the declaration's own keys (`open.label` and the rest) may be in it |
+| `querySettings` | Optional, requires `query`: 1–16 switches the plugin adds to the Query Engine domain, each `{key, kind: "boolean", displayName, default, label, description, note?, engineKeys}`. `key` is a lower-camel identifier the engine does not own (`memoryLimitMib`, `diskSpill`, `targetPartitions`, `batchSize`), stored as `queryEngine.<key>`; `displayName` is the English name its Query declaration states; the message keys are the application's or the plugin's own; `engineKeys` are 1–8 DataFusion configuration keys (`datafusion.execution.parquet.pushdown_filters`) the shared executor assigns the value. Plugins that declare one key declare it identically |
 | `native.adapter` | The adapter struct at the root of the native crate `native/` (package `prisena-plugin-<id>`), whose `src/lib.rs` defines it and includes the generated `declaration.generated.rs` |
 
 Capabilities and Functions agree: `open` requires `<formatId>.open` and
@@ -113,7 +114,7 @@ The `csv` declaration needs no frontend module:
 
 ```json
 {
-  "schemaVersion": "prisena-format-plugin-source-v7",
+  "schemaVersion": "prisena-format-plugin-source-v8",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",
@@ -136,7 +137,8 @@ The `csv` declaration needs no frontend module:
 `plugins/formats/parquet/plugin.json` shows the rest: `PAR1` magic at both
 ends, an Open `start` action, an Open `progress` unit (its capture counts Row
 Groups), all five capabilities, metadata Functions of both classes, local and
-remote `sources`, a `frontend` entry and a `generator` entry.
+remote `sources`, a `frontend` entry, a `generator` entry and one Query
+switch, filter pushdown.
 
 ### Generated outputs
 
@@ -280,7 +282,9 @@ Session's source Revision (restated by the Run), the bound table profile and a
 `QueryTableGuard` that validates the Revision after execution and explains an
 engine failure by the source failure it recorded (`UnguardedTable` for
 retained rows). The shared executor (`query_engine.rs`) decodes the closed
-`{sql}` request, applies the frozen engine settings, registers the provider as
+`{sql}` request, applies the frozen engine settings (the engine's own four,
+then the plugin's declared `querySettings`, each by assigning its
+`engineKeys`), registers the provider as
 `data`, plans under the read-only guard (one statement; no DDL, DML or `SET`),
 executes and fully drains one physical plan with cancellation, keeps terminal
 metrics from that exact plan, and encodes the Run frame within the Job's

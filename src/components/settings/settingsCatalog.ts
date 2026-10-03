@@ -3,7 +3,10 @@ import { BUILD_GENERATOR, BUILD_QUERY, SELECTED_PLUGIN_MANIFESTS } from "../../b
 import {
   SETTING_RANGES,
   WORKER_JOB_SETTINGS_CATALOG,
+  declaredQuerySettings,
+  pluginQuerySettingProjection,
   type ApplicationSettingsView,
+  type DeclaredQuerySetting,
   type EffectTimingClass,
   type SettingProjection,
   type SettingsDomain,
@@ -223,21 +226,6 @@ const BASE_SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
     }),
   },
   {
-    id: "queryEngine.parquetPushdownFilters",
-    engineKey: "datafusion.execution.parquet.pushdown_filters",
-    domain: "queryEngine",
-    label: "settings.queryEngine.parquetPushdown",
-    description: "settings.queryEngine.parquetPushdownDescription",
-    timing: "nextRun",
-    scopeNote: "settings.queryEngine.parquetPushdownNote",
-    control: { kind: "boolean" },
-    read: (view) => project(view.queryEngine.parquetPushdownFilters),
-    mutate: (value) => ({
-      kind: "setParquetPushdownFilters",
-      value: value as boolean | null,
-    }),
-  },
-  {
     id: "openBudget.sessionRetainedMib",
     domain: "openBudget",
     label: "settings.openBudget.sessionRetained",
@@ -329,6 +317,29 @@ const BASE_SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
     }),
   },
 ];
+
+/**
+ * One Query Engine switch per key the selected plugins declare
+ * (`querySettings` in their `plugin.json`), after the engine's own settings.
+ * Its words are the plugin's own messages, its default its declaration's,
+ * and the first DataFusion key it assigns is the one shown beside it.
+ */
+export function pluginQuerySettingDescriptors(
+  settings: ReadonlyArray<DeclaredQuerySetting> = declaredQuerySettings(),
+): ReadonlyArray<SettingDescriptor> {
+  return settings.map((setting): SettingDescriptor => ({
+    id: `queryEngine.${setting.key}`,
+    engineKey: setting.engineKeys[0],
+    domain: "queryEngine",
+    label: setting.label as MessageKey,
+    description: setting.description as MessageKey,
+    timing: "nextRun",
+    ...(setting.note === null ? {} : { scopeNote: setting.note as MessageKey }),
+    control: { kind: "boolean" },
+    read: (view) => project(pluginQuerySettingProjection(view, setting)),
+    mutate: (value) => ({ kind: "setPluginQuerySetting", key: setting.key, value: value as boolean | null }),
+  }));
+}
 
 /**
  * One whole-plugin default per built format, in `open.order`: the Settings
@@ -425,8 +436,13 @@ export function settingsCatalogForBuild(
   querySelected: boolean,
   generatorSelected: boolean,
 ): ReadonlyArray<SettingDescriptor> {
+  const base = BASE_SETTINGS_CATALOG.filter((descriptor) => querySelected || descriptor.domain !== "queryEngine");
+  // The plugins' switches follow the engine's own Query Engine settings.
+  const engineEnd = base.map((descriptor) => descriptor.domain).lastIndexOf("queryEngine") + 1;
   return [
-    ...BASE_SETTINGS_CATALOG.filter((descriptor) => querySelected || descriptor.domain !== "queryEngine"),
+    ...base.slice(0, engineEnd),
+    ...(querySelected ? pluginQuerySettingDescriptors() : []),
+    ...base.slice(engineEnd),
     ...pluginDefaultDescriptors(),
     ...WORKER_JOB_SETTINGS_CATALOG.settings
       // Scope comes from the shared native catalog. Retain settings that govern

@@ -31,6 +31,24 @@ pub struct PluginRecognition {
     pub magic_extensionless: bool,
 }
 
+/// One Query setting a plugin adds to the engine's own: a switch the Host
+/// freezes as `queryEngine.<key>` and the shared executor applies by
+/// assigning each DataFusion configuration key in `engine_keys` its value.
+#[derive(Clone, Copy, Debug)]
+pub struct DeclaredQuerySetting {
+    pub key: &'static str,
+    pub display_name: &'static str,
+    pub default: bool,
+    pub engine_keys: &'static [&'static str],
+}
+
+impl DeclaredQuerySetting {
+    /// The setting's key in a Query declaration and a frozen settings snapshot.
+    pub fn snapshot_key(&self) -> String {
+        format!("queryEngine.{}", self.key)
+    }
+}
+
 /// The manifest facts the Worker describes and checks its adapter against.
 #[derive(Clone, Copy, Debug)]
 pub struct PluginManifest {
@@ -45,6 +63,9 @@ pub struct PluginManifest {
     /// this plugin requires.
     pub source_authorities: &'static [OperationAuthorityKindV1],
     pub recognition: PluginRecognition,
+    /// The Query settings the plugin adds, which its Query declaration states
+    /// after the engine's own.
+    pub query_settings: &'static [DeclaredQuerySetting],
 }
 
 impl PluginManifest {
