@@ -73,7 +73,7 @@ nothing else.
 | `targetShape` | `file` or `directory`: whether a target, and a generated output, is one file or one directory tree |
 | `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
 | `functions` | Sorted, unique `<formatId>.<kebab-name>` ids, at most 128, each at most 96 bytes |
-| `recognition` | `extensions`: 1–16 unique lowercase extensions of at most 24 bytes (`.parquet`; the Host also refuses an empty list, `missingRecognitionRule`); optional `magic.start`/`magic.end`: printable ASCII (`PAR1`) or `0x`-prefixed lowercase hex, 1–64 bytes |
+| `recognition` | `extensions`: 1–16 unique lowercase extensions of at most 24 bytes (`.parquet`; the Host also refuses an empty list, `missingRecognitionRule`); optional `magic.start`/`magic.end`: printable ASCII (`PAR1`) or `0x`-prefixed lowercase hex, 1–64 bytes; optional `magic.extensionless` (`true` needs a start or end magic): a local file whose name has no `.`, such as Hive's `000000_0`, is recognized by its magic alone |
 | `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file` or `directory`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under `src/formats/frontend/` that exports it |
 | `generator` | `{entry, moduleExport}`: a `.ts` file under `src/formats/generator/`, present exactly when `generate` is declared; one Generator per format |
@@ -1114,17 +1114,23 @@ per-process lane byte counters that attribute nothing to a single Job
 Recognition rules come from each plugin's declaration, reach the Host through
 `--describe`, and are compiled at admission (`recognition.rs`). A file
 candidate matches when its name ends with a declared extension (ASCII
-case-insensitive) and every declared magic matches at its start or end; the
+case-insensitive) and every declared magic matches at its start or end. A
+plugin that declares `magic.extensionless` also matches a local file whose name
+has no `.` (Hive writes `000000_0`, for example) on its magic alone, so Explorer
+and Open File accept such files; a name with any other extension never matches
+that way. The
 Host reads at most the declared magic bytes within Workspace discovery bounds,
 with no Worker RPC, so a rule stays usable while its Worker is not started,
 starting or failed. A refused plugin publishes no rule. How a recognized
 source can be opened follows the authority the plugin's Open operations
 declare: local descriptors and, for remote reads, the S3 Mount proxy, where
-object-store discovery recognizes by extension without reading bytes. Two
+object-store discovery recognizes by extension without reading bytes, so
+extensionless objects are not recognized there. Two
 formats matching one candidate is `Ambiguous`; symlinks, I/O failures, changed
 candidates and enumeration limits reject. Recognition names a candidate
 format; it is not Open, validation or a Session promise. Parquet declares
-`.parquet`/`.pq` with `PAR1` at both ends; CSV declares `.csv`/`.tsv`.
+`.parquet`/`.pq` with `PAR1` at both ends and recognizes extensionless files by
+that magic; CSV declares `.csv`/`.tsv`.
 
 ## How to add a format
 

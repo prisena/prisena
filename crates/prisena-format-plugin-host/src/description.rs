@@ -590,6 +590,7 @@ pub(crate) mod tests {
                 extensions: vec![".parquet".into(), ".pq".into()],
                 magic_start_hex: Some("50415231".into()),
                 magic_end_hex: Some("50415231".into()),
+                magic_extensionless: false,
             },
             functions,
             operation_catalog,
@@ -877,6 +878,7 @@ pub(crate) mod tests {
             extensions: vec![".csv".into()],
             magic_start_hex: None,
             magic_end_hex: None,
+            magic_extensionless: false,
         };
         probe.functions = vec!["csvProbe.open".into(), "csvProbe.recognize".into()];
         let catalog = &mut probe.operation_catalog;

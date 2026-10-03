@@ -31,7 +31,8 @@
     ],
     "magic": {
       "start": "PAR1",
-      "end": "PAR1"
+      "end": "PAR1",
+      "extensionless": true
     }
   },
   "open": {

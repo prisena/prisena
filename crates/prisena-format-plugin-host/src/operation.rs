@@ -1578,28 +1578,6 @@ impl WorkerConnection {
         Ok(bytes)
     }
 
-    pub fn wait_for_terminal(
-        &self,
-        job: &JobReference,
-    ) -> Result<SubmissionSnapshot, WorkerConnectionError> {
-        loop {
-            let mut reply = self.poll_jobs(vec![job.clone()])?;
-            let snapshot = reply
-                .jobs
-                .pop()
-                .ok_or(WorkerConnectionError::ProtocolFailure)?;
-            let state = JobState::try_from(snapshot.state)
-                .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-            if matches!(
-                state,
-                JobState::Succeeded | JobState::Failed | JobState::Canceled
-            ) {
-                return Ok(snapshot);
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-    }
-
     fn reserve_pending_request(
         &self,
         sequence: u64,

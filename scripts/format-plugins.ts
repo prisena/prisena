@@ -28,7 +28,11 @@ export interface EntryPoint {
 
 export interface PluginRecognition {
   readonly extensions: readonly string[];
-  readonly magic: { readonly start: string | null; readonly end: string | null };
+  /**
+   * `extensionless`: the magic alone also recognizes a local file whose name
+   * has no `.`, such as Hive's `000000_0`; it requires a start or end magic.
+   */
+  readonly magic: { readonly start: string | null; readonly end: string | null; readonly extensionless: boolean };
 }
 
 export interface PluginOpen {
@@ -211,14 +215,22 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   if (extensions.length === 0) fail(`${id} recognition.extensions must name at least one extension`);
   const magicRaw = recognitionRaw.magic === undefined
     ? {}
-    : closedRecord(recognitionRaw.magic, `${id} recognition.magic`, [], ["start", "end"]);
+    : closedRecord(recognitionRaw.magic, `${id} recognition.magic`, [], ["start", "end", "extensionless"]);
+  if (magicRaw.extensionless !== undefined && typeof magicRaw.extensionless !== "boolean") {
+    fail(`${id} recognition.magic.extensionless must be a boolean`);
+  }
   const recognition: PluginRecognition = {
     extensions,
     magic: {
       start: magic(magicRaw.start, `${id} recognition.magic.start`),
       end: magic(magicRaw.end, `${id} recognition.magic.end`),
+      extensionless: magicRaw.extensionless === true,
     },
   };
+  // A name without an extension is recognized by its bytes alone.
+  if (recognition.magic.extensionless && recognition.magic.start === null && recognition.magic.end === null) {
+    fail(`${id} recognition.magic.extensionless needs a start or end magic`);
+  }
   const openRaw = closedRecord(raw.open, `${id} open`, ["label", "hint", "icon", "order", "picker"], ["start", "progress"]);
   if (!Number.isInteger(openRaw.order) || (openRaw.order as number) < 0 || (openRaw.order as number) > 65535) {
     fail(`${id} open.order must be an integer in 0..65535`);
@@ -641,6 +653,7 @@ function renderWorkerFactories(manifests: readonly PluginManifest[]): string {
       + `                extensions: &[${manifest.recognition.extensions.map(rustString).join(", ")}],\n`
       + `                magic_start_hex: ${optional(magic.start)},\n`
       + `                magic_end_hex: ${optional(magic.end)},\n`
+      + `                magic_extensionless: ${magic.extensionless},\n`
       + "            },\n        },\n"
       + `        create: |admission| std::sync::Arc::new(implementation_${module.index}::${manifest.native.adapter.factory}::new(admission)),\n`
       + "    },\n";

@@ -27,7 +27,10 @@ use prisena_format_plugin_contract::{
     OperationClassV1, WorkerAvailabilityStatusV1, WorkerCapabilityEntryV1, WorkerRecoveryStateV1,
     plugin_provider_id,
 };
-use prisena_format_plugin_host::{FormatCapabilitySupervisor, ReadyWorker, describe_worker_binary};
+use prisena_format_plugin_host::{
+    FormatCapabilitySupervisor, ReadyWorker, RecognitionOutcome, RecognitionRoot,
+    describe_worker_binary,
+};
 
 use super::*;
 
@@ -245,6 +248,33 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
             .state,
         SessionPresentationState::Live
     );
+
+    // The described recognition accepts a Hive-style name without an
+    // extension by its `PAR1` magic, and that file opens and queries.
+    let directory = std::env::temp_dir().join(format!("prisena-spawned-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let directory = directory.canonicalize().unwrap();
+    std::fs::copy(demo_fixture(), directory.join("000000_0")).unwrap();
+    let root = RecognitionRoot::open_authorized(&directory).unwrap();
+    let recognized = hosted
+        .spawned()
+        .supervisor
+        .recognition_catalog()
+        .recognize_relative(&root, Path::new("000000_0"));
+    assert!(
+        matches!(&recognized, RecognitionOutcome::Recognized { format_id, .. } if format_id == "parquet"),
+        "{recognized:?}"
+    );
+    let (extensionless, _) = hosted
+        .open_file(
+            &hosted.spawned().open_operation,
+            &directory.join("000000_0"),
+            b"{}",
+        )
+        .unwrap_or_else(|snapshot| panic!("the extensionless Open failed: {snapshot:?}"));
+    let count = hosted.query(&extensionless, "SELECT COUNT(*) AS row_count FROM data");
+    assert_eq!(first_count(&count), 6_000);
+    std::fs::remove_dir_all(&directory).unwrap();
 
     // Application exit: the supervisor drains both lanes, sends Shutdown and
     // reaps the process group.

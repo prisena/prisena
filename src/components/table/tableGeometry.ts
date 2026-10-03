@@ -2,8 +2,6 @@ export const TABLE_HEIGHT = {
   virtual: 308,
   rawLines: 310,
   schema: 380,
-  parquetMetadata: 354,
-  parquetPages: 320,
   inlinePreview: 300,
   runResult: 340,
   arrowBatches: 338,

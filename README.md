@@ -71,7 +71,7 @@ See [credential storage and acceptance](docs/CREDENTIAL_VAULT.md).
 
 | Format | Current status |
 | --- | --- |
-| Parquet (`.parquet`, `.pq`) | Inspection, Preview, Introspect, SQL, and test-data generation enabled by default |
+| Parquet (`.parquet`, `.pq`, or a local file with no extension and `PAR1` magic) | Inspection, Preview, Introspect, SQL, and test-data generation enabled by default |
 | CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
 
 Two plugins are declared under `plugins/formats/`: the default `parquet`

@@ -99,7 +99,8 @@ impl RecognitionCatalog {
 
 /// One described plugin's offline recognition, compiled within the fixed
 /// bounds. A file candidate matches when its name ends with one declared
-/// extension (ASCII case-insensitive) and every declared magic matches.
+/// extension (ASCII case-insensitive) and every declared magic matches; with
+/// `magic_extensionless`, a name without any `.` needs only the magic.
 #[derive(Clone, Debug)]
 pub(crate) struct CompiledFormatRecognition {
     pub format_id: String,
@@ -107,6 +108,7 @@ pub(crate) struct CompiledFormatRecognition {
     pub extensions: Vec<String>,
     pub magic_start: Option<Vec<u8>>,
     pub magic_end: Option<Vec<u8>>,
+    pub magic_extensionless: bool,
 }
 
 /// Compile the recognition a plugin's manifest declares. The rules never read
@@ -147,12 +149,17 @@ pub(crate) fn compile_plugin_recognition(
     if magic_bytes > MAX_RECOGNITION_BYTES_PER_CANDIDATE {
         return Err(StartupAdmissionDiagnosticCode::RecognitionBoundsExceeded);
     }
+    // A name without an extension is recognized by its bytes alone.
+    if declaration.magic_extensionless && magic_bytes == 0 {
+        return Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule);
+    }
     Ok(CompiledFormatRecognition {
         format_id: format_id.to_owned(),
         source_modes,
         extensions,
         magic_start,
         magic_end,
+        magic_extensionless: declaration.magic_extensionless,
     })
 }
 
@@ -233,11 +240,11 @@ fn file_matches(
     bytes: u64,
     candidate_name: &str,
 ) -> Result<bool, RecognitionRejectionCode> {
-    if !format
+    let named = format
         .extensions
         .iter()
-        .any(|extension| candidate_name.ends_with(extension.as_str()))
-    {
+        .any(|extension| candidate_name.ends_with(extension.as_str()));
+    if !named && !(format.magic_extensionless && !candidate_name.contains('.')) {
         return Ok(false);
     }
     if let Some(pattern) = &format.magic_start
@@ -296,6 +303,7 @@ mod tests {
             extensions: vec![".parquet".into(), ".pq".into()],
             magic_start_hex: Some("50415231".into()),
             magic_end_hex: Some("50415231".into()),
+            magic_extensionless: false,
         }
     }
 
@@ -338,6 +346,50 @@ mod tests {
     }
 
     #[test]
+    fn an_extensionless_name_matches_on_the_declared_magic_alone() {
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::write(tree.path().join("000000_0"), b"PAR1hive outputPAR1").unwrap();
+        std::fs::write(tree.path().join("part-00000"), b"PAR1spark part").unwrap();
+        std::fs::write(tree.path().join("000000_0.copy"), b"PAR1copied bodyPAR1").unwrap();
+        let root = RecognitionRoot::open_authorized(tree.path()).unwrap();
+        let catalog = |magic_extensionless| {
+            RecognitionCatalog::new(vec![
+                compile_plugin_recognition(
+                    "parquet",
+                    vec![SourceMode::LocalFd],
+                    &PluginRecognitionV1 {
+                        magic_extensionless,
+                        ..declaration()
+                    },
+                )
+                .unwrap(),
+            ])
+        };
+        assert!(matches!(
+            catalog(true).recognize_relative(&root, Path::new("000000_0")),
+            RecognitionOutcome::Recognized { format_id, .. } if format_id == "parquet"
+        ));
+        // Every declared magic still has to match, and a name with another
+        // extension is not extensionless.
+        for name in ["part-00000", "000000_0.copy"] {
+            assert_eq!(
+                catalog(true).recognize_relative(&root, Path::new(name)),
+                RecognitionOutcome::NotRecognized,
+                "{name}"
+            );
+        }
+        assert_eq!(
+            catalog(false).recognize_relative(&root, Path::new("000000_0")),
+            RecognitionOutcome::NotRecognized
+        );
+        // Object-store listings read no bytes, so they stay extension-based.
+        assert_eq!(
+            catalog(true).extensions_for_source_mode(SourceMode::LocalFd)["parquet"],
+            BTreeSet::from([".parquet".to_owned(), ".pq".to_owned()])
+        );
+    }
+
+    #[test]
     fn two_formats_claiming_one_file_are_ambiguous_and_one_format_unions_modes() {
         let tree = tempfile::tempdir().unwrap();
         std::fs::write(tree.path().join("data.bin"), b"data").unwrap();
@@ -350,6 +402,7 @@ mod tests {
                     extensions: vec![".bin".into()],
                     magic_start_hex: None,
                     magic_end_hex: None,
+                    magic_extensionless: false,
                 },
             )
             .unwrap()
@@ -402,6 +455,14 @@ mod tests {
                 "{magic}"
             );
         }
+        let mut magicless = declaration();
+        magicless.magic_start_hex = None;
+        magicless.magic_end_hex = None;
+        magicless.magic_extensionless = true;
+        assert_eq!(
+            compile(magicless),
+            Some(StartupAdmissionDiagnosticCode::InvalidRecognitionRule)
+        );
         let mut oversized = declaration();
         oversized.magic_end_hex = Some("aa".repeat(MAX_MAGIC_PATTERN_BYTES + 1));
         assert_eq!(
