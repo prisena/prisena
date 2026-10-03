@@ -79,6 +79,14 @@ inputs.
 
 ## Historical evidence
 
+The [2026-10-03 authoring verification](research/plugin-authoring-verification-20261003.md#completed-native-follow-up-2026-10-03)
+records fresh isolated debug Open, Schema and Preview paging against `728dbb01`
+plus documentation-only verification notes. The 19-node Schema tree and Preview
+windows `0–49` and `50–99` of 6,000 matched independent fixture expectations;
+native quit reaped the Worker. Operation conformance remains separate in-process
+evidence. This closes the helper smoke gate without extending remote or
+distribution acceptance.
+
 The [2026-10-03 operation diagnostics verification](research/plugin-operation-diagnostics-acceptance-20261003.md)
 records bounded SQL error delivery through the native app, continued Query and
 projection/Preview operation after domain failures, and separate protocol-fault

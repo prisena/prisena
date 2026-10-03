@@ -1,0 +1,599 @@
+{
+  "sourceCommit": "728dbb01bc995e686ccc17a276485e6c3bf96f8c",
+  "fixtureSha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+  "schema": {
+    "status": "passed",
+    "summary": {
+      "Top-level fields": "13",
+      "Leaf columns": "15",
+      "Nested groups": "4",
+      "Maximum depth": "3",
+      "Stored": "198 KiB"
+    },
+    "fields": [
+      {
+        "field": "vendor_id",
+        "logicalType": [
+          "INT32"
+        ],
+        "physicalType": [
+          "INT32"
+        ],
+        "repetition": [
+          "REQUIRED"
+        ],
+        "fieldId": [
+          "1"
+        ],
+        "levels": [
+          "0 / 0"
+        ],
+        "column": [
+          "#0"
+        ]
+      },
+      {
+        "field": "pickup_at",
+        "logicalType": [
+          "Timestamp(TimestampType { is_adjusted_to_u_t_c: true, unit: MICROS })"
+        ],
+        "physicalType": [
+          "INT64"
+        ],
+        "repetition": [
+          "REQUIRED"
+        ],
+        "fieldId": [
+          "2"
+        ],
+        "levels": [
+          "0 / 0"
+        ],
+        "column": [
+          "#1"
+        ]
+      },
+      {
+        "field": "dropoff_at",
+        "logicalType": [
+          "Timestamp(TimestampType { is_adjusted_to_u_t_c: true, unit: MICROS })"
+        ],
+        "physicalType": [
+          "INT64"
+        ],
+        "repetition": [
+          "OPTIONAL"
+        ],
+        "fieldId": [
+          "3"
+        ],
+        "levels": [
+          "1 / 0"
+        ],
+        "column": [
+          "#2"
+        ]
+      },
+      {
+        "field": "passenger_count",
+        "logicalType": [
+          "Integer(IntType { bit_width: 16, is_signed: true })"
+        ],
+        "physicalType": [
+          "INT32"
+        ],
+        "repetition": [
+          "OPTIONAL"
+        ],
+        "fieldId": [
+          "4"
+        ],
+        "levels": [
+          "1 / 0"
+        ],
+        "column": [
+          "#3"
+        ]
+      },
+      {
+        "field": "trip_distance",
+        "logicalType": [
+          "DOUBLE"
+        ],
+        "physicalType": [
+          "DOUBLE"
+        ],
+        "repetition": [
+          "REQUIRED"
+        ],
+        "fieldId": [
+          "5"
+        ],
+        "levels": [
+          "0 / 0"
+        ],
+        "column": [
+          "#4"
+        ]
+      },
+      {
+        "field": "fare_amount",
+        "logicalType": [
+          "DOUBLE"
+        ],
+        "physicalType": [
+          "DOUBLE"
+        ],
+        "repetition": [
+          "REQUIRED"
+        ],
+        "fieldId": [
+          "6"
+        ],
+        "levels": [
+          "0 / 0"
+        ],
+        "column": [
+          "#5"
+        ]
+      },
+      {
+        "field": "fare_decimal",
+        "logicalType": [
+          "Decimal(DecimalType { scale: 2, precision: 12 })"
+        ],
+        "physicalType": [
+          "INT64"
+        ],
+        "repetition": [
+          "OPTIONAL"
+        ],
+        "fieldId": [
+          "7"
+        ],
+        "levels": [
+          "1 / 0"
+        ],
+        "column": [
+          "#6"
+        ]
+      },
+      {
+        "field": "payment",
+        "logicalType": [
+          "Struct"
+        ],
+        "physicalType": [
+          "GROUP"
+        ],
+        "repetition": [
+          "OPTIONAL"
+        ],
+        "fieldId": [
+          "8"
+        ],
+        "levels": [
+          "group"
+        ],
+        "column": [
+          "#7–#8"
+        ]
+      },
+      {
+        "field": "type",
+        "logicalType": [
+          "String"
+        ],
+        "physicalType": [
+          "BYTE_ARRAY"
+        ],
+        "repetition": [
+          "REQUIRED"
+        ],
+        "fieldId": [
+          "81"
+        ],
+        "levels": [
+          "1 / 0"
+        ],
+        "column": [
+          "#7"
+        ]
+      },
+      {
+        "field": "tip_amount",
+        "logicalType": [
+          "Decimal(DecimalType { scale: 2, precision: 10 })"
+        ],
+        "physicalType": [
+          "INT64"
+        ],
+        "repetition": [
+          "OPTIONAL"
+        ],
+        "fieldId": [
+          "82"
+        ],
+        "levels": [
+          "2 / 0"
+        ],
+        "column": [
+          "#8"
+        ]
+      },
+      {
+        "field": "pickup_location",
+        "logicalType": [
+          "Struct"
+        ],
+        "physicalType": [
+          "GROUP"
+        ],
+        "repetition": [
+          "REQUIRED"
+        ],
+        "fieldId": [
+          "9"
+        ],
+        "levels": [
+          "group"
+        ],
+        "column": [
+          "#9–#10"
+        ]
+      },
+      {
+        "field": "zone_id",
+        "logicalType": [
+          "Integer(IntType { bit_width: 16, is_signed: true })"
+        ],
+        "physicalType": [
+          "INT32"
+        ],
+        "repetition": [
+          "REQUIRED"
+        ],
+        "fieldId": [
+          "91"
+        ],
+        "levels": [
+          "0 / 0"
+        ],
+        "column": [
+          "#9"
+        ]
+      },
+      {
+        "field": "borough",
+        "logicalType": [
+          "String"
+        ],
+        "physicalType": [
+          "BYTE_ARRAY"
+        ],
+        "repetition": [
+          "OPTIONAL"
+        ],
+        "fieldId": [
+          "92"
+        ],
+        "levels": [
+          "1 / 0"
+        ],
+        "column": [
+          "#10"
+        ]
+      },
+      {
+        "field": "route_segments",
+        "logicalType": [
+          "List"
+        ],
+        "physicalType": [
+          "GROUP"
+        ],
+        "repetition": [
+          "OPTIONAL"
+        ],
+        "fieldId": [
+          "10"
+        ],
+        "levels": [
+          "group"
+        ],
+        "column": [
+          "#11"
+        ]
+      },
+      {
+        "field": "list",
+        "logicalType": [
+          "Struct"
+        ],
+        "physicalType": [
+          "GROUP"
+        ],
+        "repetition": [
+          "REPEATED"
+        ],
+        "fieldId": [
+          "not declared"
+        ],
+        "levels": [
+          "group"
+        ],
+        "column": [
+          "#11"
+        ]
+      },
+      {
+        "field": "element",
+        "logicalType": [
+          "String"
+        ],
+        "physicalType": [
+          "BYTE_ARRAY"
+        ],
+        "repetition": [
+          "OPTIONAL"
+        ],
+        "fieldId": [
+          "101"
+        ],
+        "levels": [
+          "3 / 1"
+        ],
+        "column": [
+          "#11"
+        ]
+      },
+      {
+        "field": "trip_id",
+        "logicalType": [
+          "Integer(IntType { bit_width: 64, is_signed: false })"
+        ],
+        "physicalType": [
+          "INT64"
+        ],
+        "repetition": [
+          "REQUIRED"
+        ],
+        "fieldId": [
+          "11"
+        ],
+        "levels": [
+          "0 / 0"
+        ],
+        "column": [
+          "#12"
+        ]
+      },
+      {
+        "field": "is_airport",
+        "logicalType": [
+          "BOOLEAN"
+        ],
+        "physicalType": [
+          "BOOLEAN"
+        ],
+        "repetition": [
+          "REQUIRED"
+        ],
+        "fieldId": [
+          "12"
+        ],
+        "levels": [
+          "0 / 0"
+        ],
+        "column": [
+          "#13"
+        ]
+      },
+      {
+        "field": "note",
+        "logicalType": [
+          "String"
+        ],
+        "physicalType": [
+          "BYTE_ARRAY"
+        ],
+        "repetition": [
+          "OPTIONAL"
+        ],
+        "fieldId": [
+          "13"
+        ],
+        "levels": [
+          "1 / 0"
+        ],
+        "column": [
+          "#14"
+        ]
+      }
+    ],
+    "afterPreview": {
+      "status": "passed",
+      "workerReady": true
+    }
+  },
+  "preview": {
+    "status": "passed",
+    "windows": [
+      {
+        "window": "0–49 of 6,000",
+        "firstRow": {
+          "vendor_id": "1",
+          "pickup_at": "2025-01-01T00:00:00Z",
+          "dropoff_at": "NULL",
+          "passenger_count": "NULL",
+          "trip_distance": "0.4",
+          "fare_amount": "5.16",
+          "fare_decimal": "NULL",
+          "payment": "NULL",
+          "pickup_location": "{zone_id: 1, borough: Manhattan}",
+          "route_segments": "NULL",
+          "trip_id": "10,000,000",
+          "is_airport": "true",
+          "note": "NULL"
+        },
+        "matchesGenerator": true
+      },
+      {
+        "window": "50–99 of 6,000",
+        "firstRow": {
+          "vendor_id": "3",
+          "pickup_at": "2025-01-01T00:50:00Z",
+          "dropoff_at": "2025-01-01T01:05:00Z",
+          "passenger_count": "1",
+          "trip_distance": "5.4",
+          "fare_amount": "15.91",
+          "fare_decimal": "15.91",
+          "payment": "{type: wallet, tip_amount: 2.86}",
+          "pickup_location": "{zone_id: 125, borough: Brooklyn}",
+          "route_segments": "[local, bridge, tunnel]",
+          "trip_id": "10,000,050",
+          "is_airport": "false",
+          "note": "normal trip"
+        },
+        "matchesGenerator": true
+      },
+      {
+        "window": "0–49 of 6,000",
+        "firstRow": {
+          "vendor_id": "1",
+          "pickup_at": "2025-01-01T00:00:00Z",
+          "dropoff_at": "NULL",
+          "passenger_count": "NULL",
+          "trip_distance": "0.4",
+          "fare_amount": "5.16",
+          "fare_decimal": "NULL",
+          "payment": "NULL",
+          "pickup_location": "{zone_id: 1, borough: Manhattan}",
+          "route_segments": "NULL",
+          "trip_id": "10,000,000",
+          "is_airport": "true",
+          "note": "NULL"
+        },
+        "matchesGenerator": true
+      }
+    ],
+    "rowValuesSource": "Native WKWebView accessibility text; expectations from canonical fixture generator, not Browser Mock"
+  },
+  "sourceWorkingTreeChanges": "Documentation-only verification notes; no production source changes",
+  "environment": {
+    "os": "macOS 27.0.1",
+    "osBuild": "26A434",
+    "architecture": "aarch64",
+    "buildProfile": "debug",
+    "appearance": "system (observed light)",
+    "windowSizePoints": [
+      1440,
+      920
+    ]
+  },
+  "build": {
+    "workerConfig": "build-configs/parquet-development.json",
+    "selectedPlugins": [
+      "parquet"
+    ],
+    "workerFeatures": [
+      "generate",
+      "plugin-parquet",
+      "query",
+      "query-test-controls"
+    ],
+    "protocolVersion": "prisena-worker-protocol-v2",
+    "buildId": "6de8e3fe046f5f34",
+    "bundleId": "app.prisena.result-ownership-smoke-20261002",
+    "devUrl": "http://127.0.0.1:1436",
+    "hostSha256": "fe1e7ad4f0ce7aeb74e8f442d2d796b59dadf7cf4464635f7d91d793edf7fb14",
+    "workerSha256": "91d96faa35283e08b9604a41dde8e8491710b3fd34e70e4318882796fb6ba244",
+    "signature": "ad-hoc"
+  },
+  "open": {
+    "status": "passed",
+    "sourcePath": "test-data/prisena-demo.parquet",
+    "openedAt": "2026-10-03T10:27:59+08:00",
+    "sourceRevision": "rev·55ee1a253d08b978",
+    "rowCount": 6000,
+    "rowGroups": 12,
+    "leafColumns": 15
+  },
+  "shutdown": {
+    "status": "passed",
+    "method": "Native NSRunningApplication termination request",
+    "hostPid": 63623,
+    "workerPid": 64995,
+    "hostExitCode": 0,
+    "hostAndWorkerReaped": true,
+    "viteStopped": true,
+    "temporaryCaffeinateStopped": true
+  },
+  "nativeLog": {
+    "path": "/private/tmp/prisena-authoring-followup-unlocked-native.log",
+    "startupLine": "prisena format worker: described format Worker /private/tmp/prisena-result-ownership-wan85gd3/Prisena Result Smoke.app/Contents/MacOS/prisena-default-worker (build 6de8e3fe046f5f34): plugins [parquet]",
+    "runtimeErrorsObserved": false
+  },
+  "interruption": {
+    "status": "resolved",
+    "screenLockedAt": "2026-10-03T10:29:21+08:00",
+    "impact": "Schema had passed; Preview observations were collected only after unlock",
+    "mitigation": "Temporary caffeinate -d -i -u -t 900, stopped at completion"
+  },
+  "artifacts": [
+    {
+      "path": "/private/tmp/prisena-authoring-native-schema.ax.jsonl",
+      "capturedAt": "2026-10-03T10:28:22+08:00",
+      "sha256": "da4aaf8ca77ad3f4d1c435035132d24ed4eec45dd972315efd3c18186732160e"
+    },
+    {
+      "path": "/private/tmp/prisena-authoring-native-schema.png",
+      "capturedAt": "2026-10-03T10:28:26+08:00",
+      "sha256": "5d9d9376d9d6f2fe4f49e00b052dbda55884b4e181bf3c9abe8baad17606c64a"
+    },
+    {
+      "path": "/private/tmp/prisena-authoring-native-preview-0.ax.jsonl",
+      "capturedAt": "2026-10-03T10:34:03+08:00",
+      "sha256": "68a0badd4db383fe638e0b92cd7f474c866b9e9de5d6a81418d3eb321c8725c0"
+    },
+    {
+      "path": "/private/tmp/prisena-authoring-native-preview-0.png",
+      "capturedAt": "2026-10-03T10:34:07+08:00",
+      "sha256": "ed4952021bc842df89c7d7113f095046e32a6fed7b352dc844bae019bfc99200"
+    },
+    {
+      "path": "/private/tmp/prisena-authoring-native-preview-50.ax.jsonl",
+      "capturedAt": "2026-10-03T10:34:31+08:00",
+      "sha256": "8881b7e4ed9b58e136df007ce347dbe76ecaac043131f45c1547470fe6669d5f"
+    },
+    {
+      "path": "/private/tmp/prisena-authoring-native-preview-50.png",
+      "capturedAt": "2026-10-03T10:34:34+08:00",
+      "sha256": "5e2bfb5352cd07d4768ff75fd0b7271d421fc58f55ee923f335cb5aaf023fd9f"
+    },
+    {
+      "path": "/private/tmp/prisena-authoring-native-preview-return-0.ax.jsonl",
+      "capturedAt": "2026-10-03T10:35:45+08:00",
+      "sha256": "5e9dc31995671ec3787fba80f15e22bc5ec5555d27bee877e4c825e25b6473c8"
+    },
+    {
+      "path": "/private/tmp/prisena-authoring-native-schema-after-preview.ax.jsonl",
+      "capturedAt": "2026-10-03T10:36:19+08:00",
+      "sha256": "df6abc180f5d9e967e009fb5e56ad3aa87315ae3401290517466a62de83de225"
+    }
+  ],
+  "completedAt": "2026-10-03T10:37:49+08:00",
+  "publicationEquivalence": {
+    "mainBeforeVerificationNotes": "4f45a561f54954496b3b8d47fd70c701070c9149",
+    "testedAndMergedTree": "0ba84c0d77c7edb70ac95c70cd0c9e8887c323c1",
+    "trackedFileTreesMatch": true,
+    "pullRequestsMergedInOrder": [558, 559, 560],
+    "newNativeRun": false
+  },
+  "scopeLimits": [
+    "Only the selected Parquet development build was tested natively",
+    "Preview window labels and first-row values were checked; all 50 rows per window were not enumerated",
+    "Query/Generate, Worker loss, native CSV, full layout/theme matrix, remote and distribution acceptance were not rerun",
+    "Native log and UI observations only; WebView developer-console instrumentation was not added"
+  ]
+}
