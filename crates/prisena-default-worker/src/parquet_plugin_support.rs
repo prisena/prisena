@@ -1,19 +1,18 @@
 //! Worker glue of the statically compiled Parquet plugin.
 //!
 //! The plugin's adapter module (`parquet_adapter.rs`) owns its Session model,
-//! private request/result DTOs and routes. What lives here is the
-//! Parquet-specific glue kept beside it: the Parquet target kind and operation
-//! scope, the Job-bound capture control for the public leaf reader, frozen
-//! Open-budget validation, generation progress and the Preview window framed
-//! as a document `rows` window. Format-neutral glue lives in
-//! `plugin_support.rs`; the pages themselves are built in `parquet_document.rs`.
+//! private request/result DTOs and Functions. What lives here is the
+//! Parquet-specific glue kept beside it: the Parquet target kind, the
+//! Job-bound capture control for the public leaf reader, frozen Open-budget
+//! validation, generation progress and the Preview window framed as a
+//! document `rows` window. Format-neutral glue lives in `plugin_support.rs`;
+//! the pages themselves are built in `parquet_document.rs`.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use prisena_format_plugin_contract::{
-    InspectionTargetKindV1, OperationAuthorityKindV1, OperationClassV1,
-};
+#[cfg(feature = "generate")]
+use prisena_format_plugin_contract::InspectionTargetKindV1;
 use prisena_format_worker_runtime::{AdapterFailure, AdapterReadPolicy, JobExecutionContext};
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationError, GenerationObserver, WriterProgress};
@@ -27,41 +26,16 @@ use prisena_parquet::{
     RowRangeSource,
 };
 
-use crate::catalog::{AdapterOperationDeclaration, PrivateProfileDeclaration};
 use crate::document_support::{RowsWindow, encode_rows_frame};
 use crate::parquet_document::row_group_descriptor;
-use crate::plugin_support::{OperationScope, production_operation};
 
 const MIB: u64 = 1024 * 1024;
 
 /// The Inspection target the Parquet plugin declares in its manifest
-/// (`targetKind`); the Worker checks that the two agree.
+/// (`targetKind`), which its generated outputs open as.
+#[cfg(feature = "generate")]
 pub(crate) const PARQUET_FILE: InspectionTargetKindV1 =
     InspectionTargetKindV1::from_static("parquetFile");
-
-/// One operation of the Parquet plugin, declared through the format-neutral
-/// builder with the Parquet format and target.
-pub(crate) fn parquet_operation(
-    editor_profile_id: Option<&str>,
-    operation_key: &str,
-    function_id: &str,
-    class: OperationClassV1,
-    required_authority: Vec<OperationAuthorityKindV1>,
-    profiles: &mut Vec<PrivateProfileDeclaration>,
-) -> AdapterOperationDeclaration {
-    production_operation(
-        &OperationScope {
-            format_id: "parquet",
-            target: &PARQUET_FILE,
-            editor_profile_id,
-        },
-        operation_key,
-        function_id,
-        class,
-        required_authority,
-        profiles,
-    )
-}
 
 pub(crate) struct WorkerCaptureControl {
     context: JobExecutionContext,

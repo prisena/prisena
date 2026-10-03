@@ -60,19 +60,20 @@ isolation, not a frontend or OS sandbox.
 
 ## The declaration
 
-`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v3`
+`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v4`
 document of at most 1 MiB; unknown fields fail and the plugin directory holds
 nothing else.
 
 | Field | Rule |
 | --- | --- |
-| `schemaVersion` | `prisena-format-plugin-source-v3` |
+| `schemaVersion` | `prisena-format-plugin-source-v4` |
 | `id` | Lowercase kebab-case, at most 64 bytes, equal to the directory name |
 | `formatId` | Lowercase alphanumeric, at most 64 bytes (`parquet`, `csv`); it prefixes Function ids and operation keys. Several plugins may share a format |
 | `targetKind` | Lower-camel Inspection target (`parquetFile`). Plugins of one format declare the same target and shape; a target belongs to one format |
 | `targetShape` | `file` or `directory`: whether a target, and a generated output, is one file or one directory tree |
 | `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
-| `functions` | Sorted, unique `<formatId>.<kebab-name>` ids, at most 128, each at most 96 bytes |
+| `functions` | An object from each Function id to its class, at most 128 entries in sorted order. Ids are `<formatId>.<kebab-name>` of at most 96 bytes whose snake-case form is not a Rust keyword or a `PluginSessions` method |
+| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`; at least one |
 | `recognition` | `extensions`: 1–16 unique lowercase extensions of at most 24 bytes (`.parquet`; the Host also refuses an empty list, `missingRecognitionRule`); optional `magic.start`/`magic.end`: printable ASCII (`PAR1`) or `0x`-prefixed lowercase hex, 1–64 bytes; optional `magic.extensionless` (`true` needs a start or end magic): a local file whose name has no `.`, such as Hive's `000000_0`, is recognized by its magic alone |
 | `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file` or `directory`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under `src/formats/frontend/` that exports it |
@@ -85,22 +86,39 @@ Capabilities and Functions agree: `open` requires `<formatId>.open` and
 capability. Every other Function is a metadata read: it requires
 `metadataPreview`, which in turn needs at least one of them.
 
+A Function's class is how its operation runs. The capability Functions have
+fixed classes: `open` is `open`, `recognize` is `control` (the Host recognizes
+from the declared rules; it never runs as a Job), `preview` is `liveRead`,
+`query` is `engineExecution` and `generate` is `generation`. A metadata
+Function is a `retainedProjection` (no source read) or a `liveRead`.
+
 Derived, never written in `plugin.json`: the provider identity
-`prisena.plugin.<id>.v1` and the Worker features a build enables
-(`plugin-<id>`, `query`, `generate`). `open.picker` chooses the native dialog;
-`targetShape` decides how a picked or generated source is accepted.
+`prisena.plugin.<id>.v1`, each Function's operation key `<function>.v1` and
+the authority it requires (an Open, live read or Query requires the declared
+`sources`, a generation the output transaction, a projection or control
+nothing), the Query profiles of the engine-backed Function, and the Worker
+features a build enables (`plugin-<id>`, `query`, `generate`). `open.picker`
+chooses the native dialog; `targetShape` decides how a picked or generated
+source is accepted.
 
 The `csv` declaration needs no frontend module:
 
 ```json
 {
-  "schemaVersion": "prisena-format-plugin-source-v3",
+  "schemaVersion": "prisena-format-plugin-source-v4",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",
   "targetShape": "file",
   "capabilities": ["open", "metadataPreview", "dataPreview", "query"],
-  "functions": ["csv.open", "csv.preview", "csv.query", "csv.recognize", "csv.schema"],
+  "functions": {
+    "csv.open": "open",
+    "csv.preview": "liveRead",
+    "csv.query": "engineExecution",
+    "csv.recognize": "control",
+    "csv.schema": "retainedProjection"
+  },
+  "sources": ["localFile"],
   "recognition": { "extensions": [".csv", ".tsv"] },
   "open": { "label": "app.csvFile", "hint": "app.csvExtensions", "icon": "csvFile", "order": 20, "picker": "file" },
   "native": { "adapter": { "entry": "crates/prisena-default-worker/src/csv_adapter.rs", "factory": "CsvAdapter" } }
@@ -109,7 +127,8 @@ The `csv` declaration needs no frontend module:
 
 `plugins/formats/parquet/plugin.json` shows the rest: `PAR1` magic at both
 ends, an Open `start` action, an Open `progress` unit (its capture counts Row
-Groups), all five capabilities, a `frontend` entry and a `generator` entry.
+Groups), all five capabilities, metadata Functions of both classes, local and
+remote `sources`, a `frontend` entry and a `generator` entry.
 
 ### Generated outputs
 
@@ -131,7 +150,7 @@ renders:
 | `src/buildSelection.ts` | `PLUGIN_SELECTED_<ID>`, `BUILD_QUERY`, `BUILD_GENERATE`, `BUILD_GENERATOR`, `SELECTED_PLUGIN_MANIFESTS` and the built plugin ids, formats and target kinds (`BUILT_PLUGIN_IDS`, `BUILT_FORMAT_IDS`, `BUILT_TARGET_KINDS`) |
 | `src/formats/frontend/plugins.generated.ts` | `BUNDLED_PLUGINS`: `defineDocumentPlugin(pluginDeclaration(manifest, BUILD_QUERY, BUILD_GENERATE), frontend?, generator?)` per selected plugin |
 | `src/formats/generator/bundled.generated.ts` | `BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS`: one Generator contribution per format with a selected Generate plugin |
-| `crates/prisena-default-worker/src/plugin_factories.generated.rs` | `COMPILED`: each adapter behind `#[cfg(feature = "plugin-<id>")]` with the manifest facts the Worker describes |
+| `crates/prisena-default-worker/src/plugin_factories.generated.rs` | Per plugin, behind `#[cfg(feature = "plugin-<id>")]`: its manifest facts (`MANIFEST`), the trait of its declared Functions (`<Plugin>Functions`) and the wrapper that serves an implementation as its operations (`<Plugin>Plugin`); `COMPILED` lists each with its adapter's factory |
 
 It evaluates no plugin code and reads no build configuration: selection enters
 only through Vite defines and Cargo features, so the tracked outputs never
@@ -142,17 +161,30 @@ Commit the declaration with all five outputs; never edit them by hand.
 ## The Worker adapter
 
 An adapter module defines `struct <factory>` with
-`fn new(admission: Arc<SessionAdmission>) -> Self` and implements
-`DefaultFormatAdapter` (`crates/prisena-default-worker/src/adapter.rs`):
+`fn new(admission: Arc<SessionAdmission>) -> Self` and implements two traits:
+the generated `<Plugin>Functions` of its declaration (`CsvFunctions`,
+`ParquetFunctions`, re-exported from `plugin_factories`) and `PluginSessions`
+(`plugin.rs`). The trait has one method per declared Function, named after it
+(`page-introspect` is `page_introspect`), whose signature its class decides:
+
+| Class | Method | Contract |
+| --- | --- | --- |
+| `open`, `liveRead`, `generation` | `fn <name>(&self, job: AdapterJob, context: JobExecutionContext) -> Result<AdapterResult, AdapterFailure>` | Decode the private request and serve the Job; return an `AdapterResult` (private bytes, an optional published Session, an optional generation envelope) or an `AdapterFailure` code and subject. A generation method exists only with the `generate` feature |
+| `retainedProjection` | `fn <name>(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>` | Answer one zero-source-I/O projection of a retained Session |
+| `engineExecution` | `fn <name>(&self, session_id: &str, request: QueryTableRequest) -> Result<QueryTable, AdapterFailure>` | Bind one retained Session as a DataFusion table for one Query Job (below) |
+| `control` | none | `recognize` is the Host's |
+
+`PluginSessions` adds the methods every plugin implements beside its Functions:
 
 | Method | Contract |
 | --- | --- |
-| `contribution(platform)` | The adapter's `AdapterContribution`: format, owned target kinds, Functions, private profiles, and one operation declaration per callable entry point |
-| `execute(job, context)` | Serve every declared operation except engine-backed ones; return an `AdapterResult` (private bytes, an optional published Session, optional Query/generation envelopes) or an `AdapterFailure` code and subject |
-| `table_provider(session_id, request)` | Bind one retained Session as a DataFusion table for one Query Job (below); the default refuses with `unsupported` |
-| `project_retained(request)` | Answer one zero-source-I/O projection of a retained Session; the default refuses |
 | `release_session`, `release_owner` | Drop a Session, or everything one owner holds: an Open request, a Session, a generation, or (owner kind `process`) a closing Window's whole hold on the process; called once logically, but a retried Host release can repeat `release_owner`, so it must be idempotent |
-| `revoke_connection_revision` | Install a read fence for a revoked remote Connection revision before acknowledging |
+| `revoke_connection_revision` | Install a read fence for a revoked remote Connection revision before acknowledging; the default has none to install |
+
+The generated `<Plugin>Plugin` wraps the adapter as the runtime's
+`DefaultFormatAdapter` (`adapter.rs`): it derives the contribution from the
+declaration and dispatches each `<function>.v1` operation key to its method,
+so an adapter spells neither. A missing or mistyped method is a compile error.
 
 An adapter keeps its retained Sessions in a `SessionStore<S>`
 (`session_store.rs`), built from the `admission` it is given, where `S` is
@@ -164,23 +196,20 @@ checked); `release_session` and `release_owner` return the admission and
 are idempotent, so the adapter's own release methods only delegate. A Worker
 process serves one adapter, so nothing routes Sessions between adapters.
 
-Each operation declares its class (`open`, `retainedProjection`, `liveRead`,
-`engineExecution`, `generation`, or `control` for `<formatId>.recognize`,
-which never runs as a Job), the source or output authority it needs,
-request and response bounds, cancellation and its execution permit.
-`plugin_support::function` and `plugin_support::production_operation` build
-these declarations; engine-backed ones name the
-`settings.datafusion.<format>.v1` and the five
-`evidence.datafusion.<kind>.<format>.v1` profiles plus the editor profile the
-adapter declares (`editor.datafusion.<format>.v1` in both adapters). The
-declarations are the only definition of Function semantics: they
-become the operation catalog that `--describe` and the startup Hello carry.
+`plugin_support::declared_contribution` turns the declaration into the
+catalog contribution: one operation per Function with its class, the
+authority it requires, request and response bounds, cancellation and its
+execution permit. The engine-backed one names the
+`settings.datafusion.<format>.v1`, `editor.datafusion.<format>.v1` and five
+`evidence.datafusion.<kind>.<format>.v1` profiles. The declaration is the
+only definition of Function semantics: it becomes the operation catalog that
+`--describe` and the startup Hello carry.
 
 At assembly the Worker keeps only the declared Functions whose features are
-compiled (`<formatId>.query` needs `query`, `<formatId>.generate` needs
-`generate`) and refuses an adapter that disagrees with its declaration
-(`manifestMismatch`: another format or target, a missing or extra Function)
-or whose catalog is inconsistent (`uncallableFunction`,
+compiled (the `engineExecution` Function needs `query`, the `generation`
+Function needs `generate`) and refuses a contribution that disagrees with its
+declaration (`manifestMismatch`: another format or target, a missing or extra
+Function) or whose catalog is inconsistent (`uncallableFunction`,
 `invalidOperationCatalog` and the other catalog codes). Further support
 modules are declared in the Worker's `lib.rs` behind the plugin's own
 feature (Parquet's `parquet_document.rs`, `parquet_plugin_support.rs`,
@@ -215,7 +244,7 @@ public plugin interface.
 - A Job's result allowance is the smaller of its operation's declared maximum
   and its frozen `resultPayloadMib` (default 8 MiB). Query operations declare
   the 64 MiB private-payload ceiling; every other operation declares 2 MiB.
-  `production_operation` declares a 1 MiB request bound. Private requests are
+  Every operation declares a 1 MiB request bound. Private requests are
   JSON objects; a private result is JSON unless it is a tabular frame (a
   Query Run or a `rows` window), and the fetching client names which.
 - Progress is one latest snapshot (phase at most 64 ASCII bytes); failure code
@@ -230,8 +259,8 @@ public plugin interface.
 
 ### Query is a runtime service
 
-A plugin that declares Query writes no Query handler. It implements
-`table_provider`, returning a `QueryTable`: the DataFusion provider, the
+A plugin that declares Query writes no Query handler. Its `query` method
+(behind the runtime's `table_provider`) returns a `QueryTable`: the DataFusion provider, the
 Session's source Revision (restated by the Run), the bound table profile and a
 `QueryTableGuard` that validates the Revision after execution and explains an
 engine failure by the source failure it recorded (`UnguardedTable` for
@@ -1159,11 +1188,11 @@ A plugin touches:
 
 1. **`plugins/formats/<id>/plugin.json`** (new): the declaration above.
 2. **`crates/prisena-default-worker/src/<id>_adapter.rs`** (new): the adapter
-   with its `contribution`, `execute` for Open and metadata reads (encoding
-   the Document with `document_support.rs`), `table_provider` if it declares
-   Query, and a `SessionStore` its release hooks delegate to. Further modules go behind the plugin's
-   feature in the Worker's `lib.rs`; a new leaf crate is a workspace member
-   with locked dependencies under the dependency policy.
+   struct, implementing the `<Plugin>Functions` trait step 4 renders (Open
+   and metadata reads encode the Document with `document_support.rs`) and
+   `PluginSessions` over a `SessionStore`. Further modules go behind the
+   plugin's feature in the Worker's `lib.rs`; a new leaf crate is a workspace
+   member with locked dependencies under the dependency policy.
 3. **`crates/prisena-default-worker/Cargo.toml`**: one
    `plugin-<id> = ["dep:…"]` feature line (plus an optional dependency entry
    for a crate the Worker does not name yet). This is the one shared edit.
@@ -1275,7 +1304,7 @@ scope.
 | `format-plugins:check` reports stale outputs | Run `format-plugins:write` and review the whole generated diff |
 | `format-plugins` names a declaration rule | Fix the declaration; the message names the plugin and field |
 | `wire:check` reports drift | A Rust wire type changed: run `bun run wire:write` and review `schemas/` and `src/generated/wire/` together |
-| `--describe` fails with `manifestMismatch` | The adapter's contribution disagrees with its declaration (format, target or Functions); the whole description fails, so at startup the directory root reports `workerLaunchFailed` and the log line carries the code |
+| `--describe` fails with `manifestMismatch` | The contribution disagrees with its declaration (format, target or Functions); the whole description fails, so at startup the directory root reports `workerLaunchFailed` and the log line carries the code |
 | An entry is `repairRequired` at startup | Read the `prisena format worker:` log line; rebuild after changing the Worker and restart |
 | Dispatch fails with `capacityExceeded` | A limit is full: queued Jobs or parameters (clears as queued work runs), the Worker's pool of unclaimed results (acknowledge or discard them), or the 4,096-submission ledger, whose retirement stops at the oldest unacknowledged result or another Window's unresolved submission until that settles (an unclaimed result settles after `unclaimedResultSeconds`) |
 | An unselected frontend appears in a bundle | Check import-boundary violations and `@__PURE__` annotations; rerun `frontend-selection:check` |

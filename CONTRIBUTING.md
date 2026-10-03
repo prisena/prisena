@@ -56,8 +56,9 @@ Before adding a plugin or changing composition, read the
 [plugin guide](docs/PLUGINS.md). Adding a format is:
 
 1. one `plugins/formats/<id>/plugin.json` declaration (schema
-   `prisena-format-plugin-source-v3`);
-2. one Rust adapter under `crates/prisena-default-worker/src/`;
+   `prisena-format-plugin-source-v4`);
+2. one Rust adapter under `crates/prisena-default-worker/src/`, implementing
+   the trait the generator renders from the declared Functions;
 3. one `plugin-<id> = [...]` feature line in that crate's `Cargo.toml`;
 4. optionally, a frontend module under `src/formats/frontend/`.
 

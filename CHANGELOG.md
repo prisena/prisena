@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Plugin declarations are `prisena-format-plugin-source-v4`: `functions` maps
+  each Function to the class it runs as, and `sources` names what the plugin's
+  Open, live reads and Query read. The generator renders each plugin's
+  `<Plugin>Functions` trait, one method per Function, and a wrapper that
+  derives the operation catalog (keys `<function>.v1`, authorities, Query
+  profiles) and dispatches to it. The CSV and Parquet adapters implement
+  their traits instead of spelling operation keys, classes and authorities;
+  the described catalogs are byte-identical.
+
 - Adapter contributions no longer declare Function and operation
   prerequisites. Both graphs were validated for cycles inside the Worker and
   read by nothing else; the Host and Workbench keep their one rule, that an

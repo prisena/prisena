@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v3",
+  "schemaVersion": "prisena-format-plugin-source-v4",
   "id": "parquet",
   "formatId": "parquet",
   "targetKind": "parquetFile",
@@ -11,18 +11,23 @@
     "query",
     "generate"
   ],
-  "functions": [
-    "parquet.column-chunks",
-    "parquet.generate",
-    "parquet.open",
-    "parquet.page-introspect",
-    "parquet.pages",
-    "parquet.preview",
-    "parquet.query",
-    "parquet.quick-look",
-    "parquet.recognize",
-    "parquet.row-groups",
-    "parquet.schema"
+  "functions": {
+    "parquet.column-chunks": "retainedProjection",
+    "parquet.generate": "generation",
+    "parquet.open": "open",
+    "parquet.page-introspect": "liveRead",
+    "parquet.pages": "retainedProjection",
+    "parquet.preview": "liveRead",
+    "parquet.query": "engineExecution",
+    "parquet.quick-look": "retainedProjection",
+    "parquet.recognize": "control",
+    "parquet.row-groups": "retainedProjection",
+    "parquet.schema": "retainedProjection"
+  },
+  "sources": [
+    "localFile",
+    "localDirectory",
+    "remote"
   ],
   "recognition": {
     "extensions": [

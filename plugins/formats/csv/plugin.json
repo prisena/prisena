@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v3",
+  "schemaVersion": "prisena-format-plugin-source-v4",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",
@@ -10,12 +10,15 @@
     "dataPreview",
     "query"
   ],
-  "functions": [
-    "csv.open",
-    "csv.preview",
-    "csv.query",
-    "csv.recognize",
-    "csv.schema"
+  "functions": {
+    "csv.open": "open",
+    "csv.preview": "liveRead",
+    "csv.query": "engineExecution",
+    "csv.recognize": "control",
+    "csv.schema": "retainedProjection"
+  },
+  "sources": [
+    "localFile"
   ],
   "recognition": {
     "extensions": [

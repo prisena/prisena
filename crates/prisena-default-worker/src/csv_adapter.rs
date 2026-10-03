@@ -38,9 +38,6 @@ use prisena_csv::{
     CSV_CONTRACT_ID, CsvDialect, csv_bom, detect_csv_dialect, inspect_csv_reader_with, read_header,
 };
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
-use prisena_format_plugin_contract::{
-    InspectionTargetKindV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity,
-};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority, JobExecutionContext,
     RetainedProjectionRequest,
@@ -55,24 +52,18 @@ use prisena_model::{
 };
 use serde::Deserialize;
 
-use crate::adapter::{
-    DefaultFormatAdapter, GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest,
-};
-use crate::catalog::{AdapterContribution, PrivateProfileKind};
+use crate::adapter::{GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest};
 use crate::document_support::{
     BoundedJsonRows, RowsWindow, bounded_utf8, decode_rows_request, encode_document_page,
     encode_open_document, encode_rows_frame, operation_of, query_columns,
 };
-use crate::plugin_support::{
-    OperationScope, decode, function, production_operation, profile, query_revision,
-    source_access_failure,
-};
+use crate::plugin::PluginSessions;
+use crate::plugin_factories::CsvFunctions;
+use crate::plugin_support::{decode, query_revision, source_access_failure};
 use crate::session_admission::SessionAdmission;
 use crate::session_store::SessionStore;
 
 const FORMAT: &str = "csv";
-const CSV_FILE: InspectionTargetKindV1 = InspectionTargetKindV1::from_static("csvFile");
-const EDITOR_PROFILE: &str = "editor.datafusion.csv.v1";
 const MIB: u64 = 1024 * 1024;
 /// Bytes read per step of the Open capture, between cancellation checks.
 const READ_CHUNK_BYTES: usize = 256 * 1024;
@@ -650,13 +641,15 @@ impl CsvAdapter {
         ensure_unchanged(&session.path, session.stamp)?;
         Ok(session)
     }
+}
 
+impl CsvFunctions for CsvAdapter {
     fn open(
         &self,
-        job: &AdapterJob,
-        request: CsvOpenRequest,
+        job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
+        let request = decode::<CsvOpenRequest>(&job.private_request, "csv-open")?;
         let source = job
             .source
             .as_ref()
@@ -802,7 +795,7 @@ impl CsvAdapter {
     /// Arrow CSV reader with the Session's dialect and inferred schema.
     fn preview(
         &self,
-        job: &AdapterJob,
+        job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let (_, window) = decode_rows_request::<EmptyRequest>(&job.private_request, "csv-preview")?;
@@ -885,7 +878,7 @@ impl CsvAdapter {
     }
 
     /// Bind one Session's file as this Query's `data` table.
-    fn query_table(
+    fn query(
         &self,
         session_id: &str,
         request: QueryTableRequest,
@@ -908,6 +901,18 @@ impl CsvAdapter {
                 stamp: session.stamp,
                 context: request.context,
             }),
+        })
+    }
+
+    /// `csv.schema`: the inferred columns, from the retained Session.
+    fn schema(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
+        decode::<EmptyRequest>(&request.private_request, "csv-schema")?;
+        let session = self.sessions.get(&request.session_id, "csv-schema")?;
+        Ok(AdapterResult {
+            private_result: encode_document_page(schema_page(&session))?,
+            published_session_id: None,
+            query_run: None,
+            generation_result: None,
         })
     }
 }
@@ -977,118 +982,13 @@ fn retained_bytes(session: &CsvSession) -> u64 {
     (std::mem::size_of::<CsvSession>() + strings) as u64 * 2
 }
 
-impl DefaultFormatAdapter for CsvAdapter {
-    fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {
-        csv_contribution()
-    }
-
-    fn execute(
-        &self,
-        job: AdapterJob,
-        context: JobExecutionContext,
-    ) -> Result<AdapterResult, AdapterFailure> {
-        match job.operation_key.as_str() {
-            "csv.open.v1" => {
-                let request = decode::<CsvOpenRequest>(&job.private_request, "csv-open")?;
-                self.open(&job, request, context)
-            }
-            "csv.preview.v1" => self.preview(&job, context),
-            _ => Err(AdapterFailure::new("unsupported", "csv operation")),
-        }
-    }
-
-    fn table_provider(
-        &self,
-        session_id: &str,
-        request: QueryTableRequest,
-    ) -> Result<QueryTable, AdapterFailure> {
-        self.query_table(session_id, request)
-    }
-
-    fn project_retained(
-        &self,
-        request: RetainedProjectionRequest,
-    ) -> Result<AdapterResult, AdapterFailure> {
-        if request.operation_key != "csv.schema.v1" {
-            return Err(AdapterFailure::new("unsupported", "csv-projection"));
-        }
-        decode::<EmptyRequest>(&request.private_request, "csv-schema")?;
-        let session = self.sessions.get(&request.session_id, "csv-schema")?;
-        Ok(AdapterResult {
-            private_result: encode_document_page(schema_page(&session))?,
-            published_session_id: None,
-            query_run: None,
-            generation_result: None,
-        })
-    }
-
+impl PluginSessions for CsvAdapter {
     fn release_session(&self, session_id: &str) {
         self.sessions.release_session(session_id);
     }
 
     fn release_owner(&self, owner: &OwnerReference) {
         self.sessions.release_owner(owner);
-    }
-}
-
-fn csv_contribution() -> AdapterContribution {
-    let editor = profile(EDITOR_PROFILE, PrivateProfileKind::Editor);
-    let mut profiles = vec![editor.clone()];
-    let scope = OperationScope {
-        format_id: FORMAT,
-        target: &CSV_FILE,
-        editor_profile_id: Some(&editor.profile_id),
-    };
-    let mut operation = |key, function_id, class, authorities| {
-        production_operation(&scope, key, function_id, class, authorities, &mut profiles)
-    };
-    let operations = vec![
-        operation(
-            "csv.recognize.v1",
-            "csv.recognize",
-            OperationClassV1::Control,
-            vec![],
-        ),
-        operation(
-            "csv.open.v1",
-            "csv.open",
-            OperationClassV1::Open,
-            vec![OperationAuthorityKindV1::LocalFileRead],
-        ),
-        operation(
-            "csv.schema.v1",
-            "csv.schema",
-            OperationClassV1::RetainedProjection,
-            vec![],
-        ),
-        operation(
-            "csv.preview.v1",
-            "csv.preview",
-            OperationClassV1::LiveRead,
-            vec![OperationAuthorityKindV1::LocalFileRead],
-        ),
-        #[cfg(feature = "query")]
-        operation(
-            "csv.query.v1",
-            "csv.query",
-            OperationClassV1::EngineExecution,
-            vec![OperationAuthorityKindV1::LocalFileRead],
-        ),
-    ];
-    AdapterContribution {
-        adapter_id: "adapter.csv.document.v1".into(),
-        format_id: FORMAT.into(),
-        inspection_target_kinds: vec![CSV_FILE],
-        functions: vec![
-            function("csv.recognize"),
-            function("csv.open"),
-            function("csv.schema"),
-            function("csv.preview"),
-            #[cfg(feature = "query")]
-            function("csv.query"),
-        ],
-        profiles,
-        operations,
     }
 }
 
@@ -1148,39 +1048,6 @@ mod tests {
             warnings: Vec::new(),
             query_columns: Vec::new(),
         }
-    }
-
-    #[test]
-    fn the_contribution_declares_open_schema_preview_and_query() {
-        let contribution = csv_contribution();
-        assert_eq!(contribution.format_id, "csv");
-        assert_eq!(contribution.inspection_target_kinds, [CSV_FILE]);
-        let class = |function: &str| {
-            contribution
-                .operations
-                .iter()
-                .find(|operation| operation.operation.function_id == function)
-                .map(|operation| operation.operation.class)
-        };
-        assert_eq!(class("csv.open"), Some(OperationClassV1::Open));
-        assert_eq!(
-            class("csv.schema"),
-            Some(OperationClassV1::RetainedProjection)
-        );
-        assert_eq!(class("csv.preview"), Some(OperationClassV1::LiveRead));
-        assert_eq!(
-            class("csv.query"),
-            cfg!(feature = "query").then_some(OperationClassV1::EngineExecution)
-        );
-        let open = contribution
-            .operations
-            .iter()
-            .find(|operation| operation.operation.function_id == "csv.open")
-            .unwrap();
-        assert_eq!(
-            open.operation.required_authority,
-            [OperationAuthorityKindV1::LocalFileRead]
-        );
     }
 
     #[test]
