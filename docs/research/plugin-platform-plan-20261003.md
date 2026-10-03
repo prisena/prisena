@@ -1,0 +1,85 @@
+# 插件平台改进计划，2026-10-03
+
+仓库所有者在 2026-10-03 审阅插件架构分析后要求：除 CI 外，其余改进按阶段实施，
+每个阶段单独提交 PR 并合入 `main`。基线为 `a486173cc55fb1fcea2fa35aa3a6d1737555f49b`。
+本文是执行台账：记录范围、完成条件和各阶段状态，不是原生验收记录。
+阶段开始时补充该阶段的设计说明，合入后回填 PR 与提交。
+
+## 原则
+
+- 保留现有方向：仓库内可信插件、静态组合、一个 Worker 二进制、每插件一个进程，
+  以 Inspection Document 和 `TableProvider` 作为两个主要扩展面
+  （[ADR-0155](../decisions/0155-simplify-to-one-format-generic-plugin-path.md)）。
+- 每个阶段一个或几个可独立合入的 PR，squash 合入后再开下一阶段。
+- 不新增 CI workflow、预推送钩子或 integration-test target（所有者 2026-10-03 确认当前不需要 CI）。
+  新覆盖按现有惯例写成 crate 内单元测试；需要真实进程的测试默认 `#[ignore]`，由文档给出运行命令。
+- 文档与代码同一 PR 更新。只有不可逆的跨层契约或安全边界才新增 ADR；取代旧决定时保留旧正文，只加状态说明。
+- 执行者无法操作桌面 UI。每个 PR 都会写明“未做原生 GUI（WKWebView）验收”；
+  需要时由所有者按 [Local Acceptance](../LOCAL_ACCEPTANCE.md) 补做。自动化证据以第 1 阶段的真实进程冒烟为主。
+
+## 依据
+
+| 问题 | 证据 |
+| --- | --- |
+| 一个 Function 要写多遍 | `plugin.json`、`contribution()` 的 `function(...)` 与 `operation(...)`、`execute()` 按字符串分发、conformance fixture；两张 `requires` 图只在 Worker 的 `catalog.rs` 内做环检测，Host 与前端都不读取 |
+| 会话与源读取各插件自写 | `csv_adapter.rs` 去掉测试约 1,150 行，自管会话表、修订号守卫、分块读取；`parquet_source.rs` 750 行；会话路由在运行时、`AdapterSet`、各适配器共三份，而每个进程只装配一个 adapter |
+| S3 传输挂在 Parquet 名下 | `remote_store.rs` 注释称“各适配器共享”，但只在 `plugin-parquet` feature 下编译 |
+| 共享层含 Parquet 词汇 | `document.rs` 的 `BlockTone`/`ColumnTone`；`quick_look.rs` 的 `ParquetRowGroup` 等；`OpenBudgetPolicy{parquet, csv}`；Host 的 Parquet pushdown 设置；`src/components/quicklook/`（4,939 行，仅 Parquet 引用）与全局加载的 `quick-look.css`；`documentIcons.ts` 的 `DocumentLevel` |
+| 识别必须有扩展名 | `recognition.rs` 先比较扩展名；“打开文件…”同样经过识别。无扩展名的 Parquet（如 Hive 的 `000000_0`）无法打开 |
+| custom block 无降级内容 | 无渲染器时只显示占位提示 |
+| SQL 补全反推展示树 | `parquet.ts` 的 `schemaLeafPaths` 从 Schema 页 treeTable 第一列拼列名 |
+| 路径 TOCTOU 是发布阻断项 | [SECURITY.md](../../SECURITY.md#known-limitations)：路径式包含与修订号检查存在竞争 |
+| Job 观察依赖轮询 | Host 每 150 ms `PollJobs`，Worker 不推送；[探针](plugin-runtime-probes-20261002.md)测得完成观察延迟中位数约 106 ms；去重、水位、uncertain dispatch、收据缓存、超时恢复的非测试代码约 3.1k 行 |
+
+## 与 2026-10-02 评估的关系
+
+- 采纳[评估](plugin-architecture-assessment-20261002.md)的总体判断（不重写插件系统、保留静态组合）
+  和 §4 的真实进程冒烟。
+- 评估 §10 建议推迟通用 Document 词汇。所有者本次要求处理，因此第 6 阶段执行，约束是：
+  Parquet 的颜色与图标映射保持不变；只开放插件声明的层级，映射到固定色板槽位，不开放任意 CSS。
+- 评估 §3 的结果所有权已由 #556（ADR-0163）落地。第 9 阶段重写 Job 流转时保留“领取后归 Workbench”的语义。
+
+## 阶段
+
+| 阶段 | 范围 | 完成条件 | 状态 |
+| --- | --- | --- | --- |
+| 1 | 真实 Worker 进程本地冒烟 | 默认 ignore 的测试经真实 supervision 启动构建出的 `prisena-default-worker`：describe、Hello、Open demo Parquet、投影、Preview、Query、领取、关闭并回收进程组；进程被杀后 epoch 失效、Session 标记丢失。命令写入 PLUGINS.md | 待开始 |
+| 2 | 识别与文档小修 | `plugin.json` 可选声明“无扩展名文件按魔数识别”（Parquet 开启；远程 listing 不变）；custom block 可带 `fallback` 普通 blocks；Open 结果携带 `data` 表的列（含嵌套路径），通用补全与默认 SQL 使用它，删除 `schemaLeafPaths`；删除无调用方代码 | 待开始 |
+| 3 | Worker SDK 服务 | `SessionStore` 统一托管会话表、准入与 owner 释放，删除 `AdapterSet` 会话路由；本地源服务统一修订号、受检读取、分块读取的取消与截止；S3 传输解绑为共享模块（CSV 仍不开放远程，产品范围不变） | 待开始 |
+| 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 待开始 |
+| 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 待开始 |
+| 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 待开始 |
+| 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 待开始 |
+| 8 | 描述符化源授权与解析加固 | Host 打开源文件并经 `SCM_RIGHTS` 传 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 待开始 |
+| 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
+
+## 不做的事
+
+- CI workflow 与预推送钩子（所有者确认）。
+- 给 Document 中每个事实加语义 key：第 7 阶段的元数据表已提供稳定、机器可读的列名，没有消费者前不再扩展 Document。
+- 多源 Query 的“查询 Worker”：只记录约束。一插件一进程使跨格式 JOIN 无法放进同一个 `SessionContext`，等多源 Query 立项时再设计。
+- 协议版本区间协商、第三方插件、WASM、热替换。
+
+## 每个 PR 的验证
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+bun run default-worker:check
+bun run build && bun run test:frontend
+bun run wire:check && bun run format-plugins:check
+bun run plugin-imports:check && bun run frontend-selection:check
+bun run marks:check && bun run format-host:check
+git diff --check
+```
+
+第 1 阶段合入后，涉及 Host、Worker 或协议的 PR 另跑真实进程冒烟。
+有前端可见改动时，尽量用 Browser Mock 做前后对照；做不到就在 PR 里写明。
+
+## 风险
+
+- 第 6 阶段改动配色映射，可能出现细微视觉差异。缓解：色值 token 不变，Browser Mock 对照，并由所有者补原生检查。
+- 第 8 阶段的 App Sandbox 需要签名和 entitlements，开发构建要加 ad-hoc 签名步骤。若证实不可行或代价过高，
+  记录结论，只交付 fd 传递和变异测试。
+- 第 9 阶段改动的是已原生验收的代码。先并存、测量、再切换；每一步都有真实进程冒烟。
