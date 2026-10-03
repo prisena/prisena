@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Parquet logical types read as the Parquet schema printer writes them
+  (`TIMESTAMP(MICROS,true)`, `INTEGER(16,true)`, `DECIMAL(12,2)`) on the
+  Schema page, field pages and Column Chunk facts. They were Rust debug
+  spellings, which the Parquet 59 upgrade had lengthened to
+  `Timestamp(TimestampType { … })`.
+
 - An Open result can state `overview.queryColumns`: the Query table's column
   names as SQL reads them, struct members as `parent.member`. Parquet and CSV
   derive them from their Arrow schemas, and the generic SQL completion offers

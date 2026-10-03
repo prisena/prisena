@@ -40,7 +40,10 @@ use datafusion::parquet::arrow::arrow_reader::{
     ArrowReaderOptions, ParquetRecordBatchReaderBuilder,
 };
 use datafusion::parquet::arrow::async_reader::MetadataFetch;
-use datafusion::parquet::basic::{ConvertedType, LogicalType, Repetition, Type as PhysicalType};
+use datafusion::parquet::basic::{
+    ConvertedType, DecimalType, GeometryType, IntType, LogicalType, Repetition, TimeUnit,
+    Type as PhysicalType, VariantType,
+};
 use datafusion::parquet::errors::{ParquetError, Result as ParquetResult};
 use datafusion::parquet::file::metadata::{
     PageIndexPolicy, ParquetMetaData, ParquetMetaDataReader,
@@ -1471,10 +1474,63 @@ fn parquet_schema_field(field: &ParquetType, id: &str, path: &str) -> SchemaFiel
     }
 }
 
+/// A logical type in the notation of the Parquet schema printer
+/// (`TIMESTAMP(MICROS,true)`, `INTEGER(16,true)`, `DECIMAL(12,2)`), never the
+/// Rust debug spelling, which changes between Parquet releases.
+pub fn logical_type_label(logical: &LogicalType) -> String {
+    let unit = |unit: &TimeUnit| match unit {
+        TimeUnit::MILLIS => "MILLIS",
+        TimeUnit::MICROS => "MICROS",
+        TimeUnit::NANOS => "NANOS",
+    };
+    match logical {
+        LogicalType::Integer(IntType {
+            bit_width,
+            is_signed,
+        }) => format!("INTEGER({bit_width},{is_signed})"),
+        LogicalType::Decimal(DecimalType { scale, precision }) => {
+            format!("DECIMAL({precision},{scale})")
+        }
+        LogicalType::Timestamp(timestamp) => format!(
+            "TIMESTAMP({},{})",
+            unit(&timestamp.unit),
+            timestamp.is_adjusted_to_u_t_c
+        ),
+        LogicalType::Time(time) => {
+            format!("TIME({},{})", unit(&time.unit), time.is_adjusted_to_u_t_c)
+        }
+        LogicalType::Date => "DATE".into(),
+        LogicalType::Bson => "BSON".into(),
+        LogicalType::Json => "JSON".into(),
+        LogicalType::String => "STRING".into(),
+        LogicalType::Uuid => "UUID".into(),
+        LogicalType::Enum => "ENUM".into(),
+        LogicalType::List => "LIST".into(),
+        LogicalType::Map => "MAP".into(),
+        LogicalType::Float16 => "FLOAT16".into(),
+        LogicalType::Variant(VariantType {
+            specification_version,
+        }) => specification_version
+            .map_or_else(|| "VARIANT".into(), |version| format!("VARIANT({version})")),
+        LogicalType::Geometry(GeometryType { crs }) => crs
+            .as_ref()
+            .map_or_else(|| "GEOMETRY".into(), |crs| format!("GEOMETRY({crs})")),
+        LogicalType::Geography(geography) => {
+            let algorithm = geography.algorithm().unwrap_or_default();
+            match &geography.crs {
+                Some(crs) => format!("GEOGRAPHY({algorithm}, {crs})"),
+                None => format!("GEOGRAPHY({algorithm})"),
+            }
+        }
+        LogicalType::Unknown => "UNKNOWN".into(),
+        LogicalType::_Unknown { field_id } => format!("UNKNOWN({field_id})"),
+    }
+}
+
 fn parquet_logical_type(field: &ParquetType) -> String {
     let info = field.get_basic_info();
     if let Some(logical) = info.logical_type_ref() {
-        return format!("{logical:?}");
+        return logical_type_label(logical);
     }
     if info.converted_type() != ConvertedType::NONE {
         return format!("{:?}", info.converted_type());
@@ -1639,7 +1695,7 @@ fn column_chunk_summary(
     let (min, max) = statistics.map(stat_min_max).unwrap_or_default();
     let descriptor = column.column_descr();
     let logical_type = if let Some(logical) = descriptor.logical_type_ref() {
-        format!("{logical:?}")
+        logical_type_label(logical)
     } else if descriptor.converted_type() != ConvertedType::NONE {
         format!("{:?}", descriptor.converted_type())
     } else {
@@ -2155,6 +2211,64 @@ mod tests {
         assert_eq!(cases.len(), PhysicalType::VARIANTS.len());
         for (physical, family) in cases {
             assert_eq!(parquet_physical_family(physical), family, "{physical:?}");
+        }
+    }
+
+    /// A logical type reads as the schema printer writes it, whatever the
+    /// Parquet release's debug spelling is.
+    #[test]
+    fn a_logical_type_label_uses_the_schema_printer_notation() {
+        use datafusion::parquet::basic::{GeographyType, TimestampType};
+
+        let timestamp = LogicalType::Timestamp(TimestampType {
+            is_adjusted_to_u_t_c: true,
+            unit: TimeUnit::MICROS,
+        });
+        let labels = [
+            (timestamp, "TIMESTAMP(MICROS,true)"),
+            (
+                LogicalType::Time(TimestampType {
+                    is_adjusted_to_u_t_c: false,
+                    unit: TimeUnit::MILLIS,
+                }),
+                "TIME(MILLIS,false)",
+            ),
+            (
+                LogicalType::Integer(IntType {
+                    bit_width: 16,
+                    is_signed: true,
+                }),
+                "INTEGER(16,true)",
+            ),
+            (
+                LogicalType::Decimal(DecimalType {
+                    scale: 2,
+                    precision: 12,
+                }),
+                "DECIMAL(12,2)",
+            ),
+            (LogicalType::String, "STRING"),
+            (LogicalType::Date, "DATE"),
+            (
+                LogicalType::Variant(VariantType {
+                    specification_version: Some(1),
+                }),
+                "VARIANT(1)",
+            ),
+            (
+                LogicalType::Geometry(GeometryType { crs: None }),
+                "GEOMETRY",
+            ),
+            (
+                LogicalType::Geography(GeographyType {
+                    crs: Some("OGC:CRS84".into()),
+                    algorithm: None,
+                }),
+                "GEOGRAPHY(SPHERICAL, OGC:CRS84)",
+            ),
+        ];
+        for (logical, label) in labels {
+            assert_eq!(logical_type_label(&logical), label);
         }
     }
 
