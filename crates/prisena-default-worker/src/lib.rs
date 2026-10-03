@@ -326,8 +326,6 @@ fn catalog_error_code(code: CatalogErrorCode) -> &'static str {
         CatalogErrorCode::DuplicateProfile => "duplicateProfile",
         CatalogErrorCode::UnknownFunction => "unknownFunction",
         CatalogErrorCode::UncallableFunction => "uncallableFunction",
-        CatalogErrorCode::UnknownPrerequisite => "unknownPrerequisite",
-        CatalogErrorCode::PrerequisiteCycle => "prerequisiteCycle",
         CatalogErrorCode::UnknownProfile => "unknownProfile",
         CatalogErrorCode::ProfileKindMismatch => "profileKindMismatch",
         CatalogErrorCode::ProfileDigestMismatch => "profileDigestMismatch",

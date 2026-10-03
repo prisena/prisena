@@ -61,7 +61,6 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
                 "lifecycle.open",
                 "parquet.recognize",
                 OperationClassV1::Open,
-                &[],
                 false,
                 vec![
                     OperationAuthorityKindV1::LocalFileRead,
@@ -74,7 +73,6 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
                 "lifecycle.query",
                 "parquet.query",
                 OperationClassV1::EngineExecution,
-                &[],
                 true,
                 vec![OperationAuthorityKindV1::LocalFileRead],
                 Some(editor_profile.profile_id.clone()),
@@ -84,7 +82,6 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
                 "lifecycle.generate",
                 "parquet.generate",
                 OperationClassV1::Generation,
-                &[],
                 false,
                 vec![OperationAuthorityKindV1::OutputTransaction],
                 None,
@@ -94,7 +91,6 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
                 "lifecycle.project",
                 "parquet.recognize",
                 OperationClassV1::RetainedProjection,
-                &["lifecycle.open"],
                 false,
                 Vec::new(),
                 None,
@@ -108,9 +104,9 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
             format_id: "parquet".into(),
             inspection_target_kinds: vec![LIFECYCLE_TARGET],
             functions: vec![
-                function("parquet.recognize", &[]),
-                function("parquet.query", &[]),
-                function("parquet.generate", &[]),
+                function("parquet.recognize"),
+                function("parquet.query"),
+                function("parquet.generate"),
             ],
             profiles,
             operations,
@@ -666,19 +662,16 @@ fn default_projection_limit() -> usize {
     32
 }
 
-fn function(function_id: &str, requires: &[&str]) -> AdapterFunctionDeclaration {
+fn function(function_id: &str) -> AdapterFunctionDeclaration {
     AdapterFunctionDeclaration {
         function_id: function_id.into(),
-        requires: requires.iter().map(|value| (*value).into()).collect(),
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn operation(
     operation_key: &str,
     function_id: &str,
     class: OperationClassV1,
-    requires: &[&str],
     requires_execution_permit: bool,
     required_authority: Vec<OperationAuthorityKindV1>,
     editor_profile_id: Option<String>,
@@ -767,7 +760,6 @@ fn operation(
             opened_target_kind: (class == OperationClassV1::Open).then_some(LIFECYCLE_TARGET),
             query,
         },
-        requires: requires.iter().map(|value| (*value).into()).collect(),
         accepted_target_kinds: vec![LIFECYCLE_TARGET],
         profiles: OperationProfiles {
             settings_profile_id,

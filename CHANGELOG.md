@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Adapter contributions no longer declare Function and operation
+  prerequisites. Both graphs were validated for cycles inside the Worker and
+  read by nothing else; the Host and Workbench keep their one rule, that an
+  Open needs its format's recognition. The `unknownPrerequisite` and
+  `prerequisiteCycle` catalog codes are gone.
+
 - Worker adapters keep their Sessions in a shared `SessionStore`: admission
   under the Open's frozen policy, duplicate refusal, owner-Window checks and
   idempotent release by Session or closing Window. CSV and Parquet no longer

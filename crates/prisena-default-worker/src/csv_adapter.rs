@@ -1039,44 +1039,32 @@ fn csv_contribution() -> AdapterContribution {
         target: &CSV_FILE,
         editor_profile_id: Some(&editor.profile_id),
     };
-    let mut operation = |key, function_id, class, requires: &[&str], authorities| {
-        production_operation(
-            &scope,
-            key,
-            function_id,
-            class,
-            requires,
-            authorities,
-            &mut profiles,
-        )
+    let mut operation = |key, function_id, class, authorities| {
+        production_operation(&scope, key, function_id, class, authorities, &mut profiles)
     };
     let operations = vec![
         operation(
             "csv.recognize.v1",
             "csv.recognize",
             OperationClassV1::Control,
-            &[],
             vec![],
         ),
         operation(
             "csv.open.v1",
             "csv.open",
             OperationClassV1::Open,
-            &["csv.recognize.v1"],
             vec![OperationAuthorityKindV1::LocalFileRead],
         ),
         operation(
             "csv.schema.v1",
             "csv.schema",
             OperationClassV1::RetainedProjection,
-            &["csv.open.v1"],
             vec![],
         ),
         operation(
             "csv.preview.v1",
             "csv.preview",
             OperationClassV1::LiveRead,
-            &["csv.open.v1"],
             vec![OperationAuthorityKindV1::LocalFileRead],
         ),
         #[cfg(feature = "query")]
@@ -1084,7 +1072,6 @@ fn csv_contribution() -> AdapterContribution {
             "csv.query.v1",
             "csv.query",
             OperationClassV1::EngineExecution,
-            &[],
             vec![OperationAuthorityKindV1::LocalFileRead],
         ),
     ];
@@ -1093,12 +1080,12 @@ fn csv_contribution() -> AdapterContribution {
         format_id: FORMAT.into(),
         inspection_target_kinds: vec![CSV_FILE],
         functions: vec![
-            function("csv.recognize", &[]),
-            function("csv.open", &["csv.recognize"]),
-            function("csv.schema", &["csv.open"]),
-            function("csv.preview", &["csv.open"]),
+            function("csv.recognize"),
+            function("csv.open"),
+            function("csv.schema"),
+            function("csv.preview"),
             #[cfg(feature = "query")]
-            function("csv.query", &[]),
+            function("csv.query"),
         ],
         profiles,
         operations,

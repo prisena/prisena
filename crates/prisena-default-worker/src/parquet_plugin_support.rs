@@ -46,7 +46,6 @@ pub(crate) fn parquet_operation(
     operation_key: &str,
     function_id: &str,
     class: OperationClassV1,
-    requires: &[&str],
     required_authority: Vec<OperationAuthorityKindV1>,
     profiles: &mut Vec<PrivateProfileDeclaration>,
 ) -> AdapterOperationDeclaration {
@@ -59,7 +58,6 @@ pub(crate) fn parquet_operation(
         operation_key,
         function_id,
         class,
-        requires,
         required_authority,
         profiles,
     )

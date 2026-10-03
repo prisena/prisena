@@ -147,7 +147,7 @@ An adapter module defines `struct <factory>` with
 
 | Method | Contract |
 | --- | --- |
-| `contribution(platform)` | The adapter's `AdapterContribution`: format, owned target kinds, Functions with their prerequisites, private profiles, and one operation declaration per callable entry point |
+| `contribution(platform)` | The adapter's `AdapterContribution`: format, owned target kinds, Functions, private profiles, and one operation declaration per callable entry point |
 | `execute(job, context)` | Serve every declared operation except engine-backed ones; return an `AdapterResult` (private bytes, an optional published Session, optional Query/generation envelopes) or an `AdapterFailure` code and subject |
 | `table_provider(session_id, request)` | Bind one retained Session as a DataFusion table for one Query Job (below); the default refuses with `unsupported` |
 | `project_retained(request)` | Answer one zero-source-I/O projection of a retained Session; the default refuses |
@@ -180,7 +180,7 @@ At assembly the Worker keeps only the declared Functions whose features are
 compiled (`<formatId>.query` needs `query`, `<formatId>.generate` needs
 `generate`) and refuses an adapter that disagrees with its declaration
 (`manifestMismatch`: another format or target, a missing or extra Function)
-or whose catalog is inconsistent (`uncallableFunction`, `prerequisiteCycle`,
+or whose catalog is inconsistent (`uncallableFunction`,
 `invalidOperationCatalog` and the other catalog codes). Further support
 modules are declared in the Worker's `lib.rs` behind the plugin's own
 feature (Parquet's `parquet_document.rs`, `parquet_plugin_support.rs`,

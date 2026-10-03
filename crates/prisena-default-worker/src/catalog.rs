@@ -2,8 +2,8 @@
 //! describes and serves.
 //!
 //! An adapter declares its Functions, operations and Query profiles. The
-//! catalog is checked structurally (identities, ownership, prerequisites,
-//! callable Functions, profiles, target kinds, the operation contract) and,
+//! catalog is checked structurally (identities, ownership, callable
+//! Functions, profiles, target kinds, the operation contract) and,
 //! for a repository plugin, against its manifest: the adapter must be of the
 //! declared format, own exactly the declared target and implement exactly the
 //! declared Functions whose Query/Generate features are compiled.
@@ -53,8 +53,6 @@ pub struct OperationProfiles {
 #[serde(rename_all = "camelCase")]
 pub struct AdapterFunctionDeclaration {
     pub function_id: String,
-    /// Functions of the same adapter this one needs first.
-    pub requires: Vec<String>,
 }
 
 /// The fixed result ceiling an operation declares. A Query's complete Run
@@ -76,7 +74,6 @@ pub(crate) fn declared_response_bytes(class: OperationClassV1) -> u32 {
 #[serde(rename_all = "camelCase")]
 pub struct AdapterOperationDeclaration {
     pub operation: OperationDeclarationV1,
-    pub requires: Vec<String>,
     pub accepted_target_kinds: Vec<InspectionTargetKindV1>,
     pub profiles: OperationProfiles,
 }
@@ -116,8 +113,6 @@ pub enum CatalogErrorCode {
     DuplicateProfile,
     UnknownFunction,
     UncallableFunction,
-    UnknownPrerequisite,
-    PrerequisiteCycle,
     UnknownProfile,
     ProfileKindMismatch,
     ProfileDigestMismatch,
@@ -255,26 +250,8 @@ pub fn validate_adapter_catalog(
         }
     }
 
-    for (function_id, function) in &functions {
-        if function
-            .requires
-            .iter()
-            .any(|required| !functions.contains_key(required.as_str()))
-        {
-            return Err(CatalogError::new(
-                CatalogErrorCode::UnknownPrerequisite,
-                *function_id,
-            ));
-        }
-    }
     for (operation_key, operation) in &operations {
-        validate_operation(
-            operation_key,
-            operation,
-            &functions,
-            &operations,
-            &owned_targets,
-        )?;
+        validate_operation(operation_key, operation, &functions, &owned_targets)?;
         validate_operation_profiles(operation_key, operation, &profiles)?;
     }
     let callable = operations
@@ -287,16 +264,6 @@ pub fn validate_adapter_catalog(
             *function_id,
         ));
     }
-    validate_prerequisites(
-        functions
-            .iter()
-            .map(|(id, function)| (*id, function.requires.as_slice())),
-    )?;
-    validate_prerequisites(
-        operations
-            .iter()
-            .map(|(id, operation)| (*id, operation.requires.as_slice())),
-    )?;
     if let Some(manifest) = manifest {
         validate_manifest_agreement(contribution, &functions, manifest)?;
     }
@@ -361,7 +328,6 @@ fn validate_operation(
     operation_key: &str,
     operation: &AdapterOperationDeclaration,
     functions: &BTreeMap<&str, &AdapterFunctionDeclaration>,
-    operations: &BTreeMap<&str, &AdapterOperationDeclaration>,
     owned_targets: &BTreeSet<InspectionTargetKindV1>,
 ) -> Result<(), CatalogError> {
     if !valid_id(operation_key) {
@@ -374,16 +340,6 @@ fn validate_operation(
         return Err(CatalogError::new(
             CatalogErrorCode::UnknownFunction,
             &operation.operation.function_id,
-        ));
-    }
-    if operation
-        .requires
-        .iter()
-        .any(|required| !operations.contains_key(required.as_str()))
-    {
-        return Err(CatalogError::new(
-            CatalogErrorCode::UnknownPrerequisite,
-            operation_key,
         ));
     }
     let accepted_targets = operation
@@ -501,46 +457,6 @@ fn require_profile<'a>(
     Ok(profile)
 }
 
-fn validate_prerequisites<'a>(
-    values: impl Iterator<Item = (&'a str, &'a [String])>,
-) -> Result<(), CatalogError> {
-    let values = values.collect::<BTreeMap<_, _>>();
-    for (id, requires) in &values {
-        let unique = requires.iter().collect::<BTreeSet<_>>();
-        if unique.len() != requires.len()
-            || requires
-                .iter()
-                .any(|required| !values.contains_key(required.as_str()))
-        {
-            return Err(CatalogError::new(
-                CatalogErrorCode::UnknownPrerequisite,
-                *id,
-            ));
-        }
-    }
-    let mut resolved = BTreeSet::new();
-    loop {
-        let before = resolved.len();
-        for (id, requires) in &values {
-            if requires
-                .iter()
-                .all(|required| resolved.contains(required.as_str()))
-            {
-                resolved.insert(*id);
-            }
-        }
-        if resolved.len() == values.len() {
-            return Ok(());
-        }
-        if resolved.len() == before {
-            return Err(CatalogError::new(
-                CatalogErrorCode::PrerequisiteCycle,
-                "catalog-prerequisites",
-            ));
-        }
-    }
-}
-
 fn valid_id(value: &str) -> bool {
     valid_wire_id(value, 160)
 }
@@ -634,7 +550,6 @@ mod tests {
         let mut uncallable = contribution();
         uncallable.functions.push(AdapterFunctionDeclaration {
             function_id: "parquet.open".into(),
-            requires: vec!["parquet.recognize".into()],
         });
         assert_eq!(error_for(&uncallable), CatalogErrorCode::UncallableFunction);
     }
@@ -644,22 +559,6 @@ mod tests {
         let mut foreign = contribution();
         foreign.functions[0].function_id = "csvProbe.recognize".into();
         assert_eq!(error_for(&foreign), CatalogErrorCode::UnknownFunction);
-    }
-
-    #[test]
-    fn unknown_and_cyclic_prerequisites_are_rejected() {
-        let mut unknown = contribution();
-        unknown.functions[0].requires = vec!["parquet.missing".into()];
-        assert_eq!(error_for(&unknown), CatalogErrorCode::UnknownPrerequisite);
-
-        let mut cyclic = contribution();
-        cyclic
-            .functions
-            .iter_mut()
-            .find(|function| function.function_id == "parquet.recognize")
-            .unwrap()
-            .requires = vec!["parquet.recognize".into()];
-        assert_eq!(error_for(&cyclic), CatalogErrorCode::PrerequisiteCycle);
     }
 
     #[test]
