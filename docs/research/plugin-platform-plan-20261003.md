@@ -43,7 +43,7 @@
 
 | 阶段 | 范围 | 完成条件 | 状态 |
 | --- | --- | --- | --- |
-| 1 | 真实 Worker 进程本地冒烟 | 默认 ignore 的测试经真实 supervision 启动构建出的 `prisena-default-worker`：describe、Hello、Open demo Parquet、投影、Preview、Query、领取、关闭并回收进程组；进程被杀后 epoch 失效、Session 标记丢失。命令写入 PLUGINS.md | 待开始 |
+| 1 | 真实 Worker 进程本地冒烟 | 默认 ignore 的测试经真实 supervision 启动构建出的 `prisena-default-worker`：describe、Hello、Open demo Parquet、投影、Preview、Query、领取、关闭并回收进程组；进程被杀后 epoch 失效、Session 标记丢失。命令写入 PLUGINS.md | 已实现（本阶段 PR） |
 | 2 | 识别与文档小修 | `plugin.json` 可选声明“无扩展名文件按魔数识别”（Parquet 开启；远程 listing 不变）；custom block 可带 `fallback` 普通 blocks；Open 结果携带 `data` 表的列（含嵌套路径），通用补全与默认 SQL 使用它，删除 `schemaLeafPaths`；删除无调用方代码 | 待开始 |
 | 3 | Worker SDK 服务 | `SessionStore` 统一托管会话表、准入与 owner 释放，删除 `AdapterSet` 会话路由；本地源服务统一修订号、受检读取、分块读取的取消与截止；S3 传输解绑为共享模块（CSV 仍不开放远程，产品范围不变） | 待开始 |
 | 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 待开始 |
@@ -52,6 +52,15 @@
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 待开始 |
 | 8 | 描述符化源授权与解析加固 | Host 打开源文件并经 `SCM_RIGHTS` 传 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 待开始 |
 | 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
+
+## 第 1 阶段：真实进程冒烟
+
+- 位置：`crates/prisena-default-worker/src/host_query_tests/spawned_worker.rs`。复用 `HostedPlugin` 的读写辅助，
+  只把构造路径换成 `describe_worker_binary` → `FormatCapabilitySupervisor` → `ReadyWorker` → `FormatWorkerRegistry`，
+  与 `src-tauri` 的派发路径相同。
+- 杀进程：用 `proc_listchildpids` 和 `proc_pidpath` 找到测试进程唯一的 Worker 子进程，不为测试新增生产 API；
+  两条测试用一个互斥锁串行执行。
+- 不覆盖：Tauri Job watch 与 Channel、WKWebView、多 Window 同时首次启动。
 
 ## 不做的事
 

@@ -147,7 +147,9 @@ Parquet parsing, or DataFusion execution works.
 The project is in rapid development, so automated tests are unit-level: in-crate
 `#[cfg(test)]` modules and the Bun suite under `tests/`. There is no
 integration-test target, conformance lane, Silo lane, or CI workflow (all
-removed 2026-09-26). Every check below runs locally.
+removed 2026-09-26). Every check below runs locally. Host, Worker-runtime and
+protocol changes also run the ignored `spawned_worker` tests against the built
+Worker binary ([plugin checks](docs/PLUGINS.md#checks)).
 
 | Change | Required checks |
 | --- | --- |

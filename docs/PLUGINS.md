@@ -1221,11 +1221,24 @@ cargo test -p prisena-default-worker --no-default-features \
   --features plugin-parquet,plugin-csv,query,generate,query-test-controls
 ```
 
-**Not verified automatically:** real Worker processes (the unit suites use
-in-process runtimes and scripted fakes; none spawns the real binary),
-concurrent first use across Windows, cancellation during every startup phase,
-lane loss with process-group reaping, the multi-realm directory UI, both
+The ignored `spawned_worker` tests run the built binary through the Host's own
+supervision instead of an in-process runtime: `--describe`, `posix_spawn` with
+the inherited startup and lane streams, the startup Hello, Open, a retained
+projection, a Preview window, a Query, Shutdown with process-group reaping,
+and a `SIGKILL`ed Worker whose epoch is fenced, whose Session turns lost and
+whose Retry starts a new process that rebinds nothing. Run them after a change
+to the Host, the Worker runtime or the protocol (`PRISENA_SMOKE_WORKER` names
+another binary; it must compile `parquet` with Query):
+
+```sh
+bun run worker:build
+cargo test -p prisena-default-worker --lib spawned_worker -- --ignored
+```
+
+**Not verified automatically:** concurrent first use across Windows,
+cancellation during every startup phase, the multi-realm directory UI, both
 macOS architectures, and a WKWebView click-through of the Channel transport.
+The spawned tests drive the Workbench directly, not the Tauri Job watch.
 These stay native checks after bridge or backend changes.
 Signing, notarization, distribution, third-party or dynamically installed
 plugins, independent plugin versioning and hostile-code sandboxing are out of

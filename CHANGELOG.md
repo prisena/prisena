@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Ignored `spawned_worker` unit tests start the built Worker binary through
+  the Host's own supervision: description, spawn and Hello, Open, a retained
+  projection, a Preview window and a Query, then Shutdown with process-group
+  reaping. A `SIGKILL`ed Worker fences its epoch, its Session turns lost, and
+  Retry starts a new process that rebinds nothing. No integration-test target
+  or CI workflow is added; the commands are in `docs/PLUGINS.md#checks`.
+
 - Reproducible ignored unit probes measure Query executor choices, retained
   projections, Job watch latency and default/development build-flavor pairing.
   The report keeps raw debug samples and separates in-process measurements from

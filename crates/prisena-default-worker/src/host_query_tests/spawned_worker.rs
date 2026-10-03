@@ -1,0 +1,327 @@
+//! The built Worker binary through the Host's own supervision.
+//!
+//! The tests above serve an adapter in-process. These start the real
+//! `prisena-default-worker` the way the application does: `--describe`,
+//! `posix_spawn` with the inherited startup and lane streams, the startup
+//! Hello, Jobs and retained projections over both gRPC lanes, result claims,
+//! Shutdown and process-group reaping, and Worker loss followed by Retry.
+//! They are ignored by default because they need that binary, built for a
+//! configuration that compiles `parquet` with Query (the default does):
+//!
+//! ```sh
+//! bun run worker:build
+//! cargo test -p prisena-default-worker --lib spawned_worker -- --ignored
+//! ```
+//!
+//! `PRISENA_SMOKE_WORKER` names another binary. No WebView, Tauri Channel or
+//! native picker takes part; those remain native checks.
+
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use datafusion::arrow::array::{Array, Int64Array};
+use prisena_core::SessionPresentationState;
+use prisena_format_plugin_contract::{
+    OperationClassV1, WorkerAvailabilityStatusV1, WorkerCapabilityEntryV1, WorkerRecoveryStateV1,
+    plugin_provider_id,
+};
+use prisena_format_plugin_host::{FormatCapabilitySupervisor, ReadyWorker, describe_worker_binary};
+
+use super::*;
+
+/// The Host supervision behind one spawned [`HostedPlugin`].
+pub(super) struct SpawnedWorker {
+    pub(super) supervisor: FormatCapabilitySupervisor,
+    open_operation: String,
+    entry_reference: String,
+    epoch_reference: String,
+}
+
+/// Tests that spawn a Worker run one at a time: the loss test kills the one
+/// Worker child of this test process.
+static SPAWNED: Mutex<()> = Mutex::new(());
+
+fn one_spawned_worker_at_a_time() -> MutexGuard<'static, ()> {
+    SPAWNED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `PRISENA_SMOKE_WORKER`, else the Worker beside this test's target
+/// directory: `target/<profile>/deps/<test>` → `target/<profile>/<worker>`.
+fn worker_binary() -> PathBuf {
+    let binary = std::env::var_os("PRISENA_SMOKE_WORKER")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::current_exe()
+                .unwrap()
+                .parent()
+                .and_then(Path::parent)
+                .unwrap()
+                .join("prisena-default-worker")
+        });
+    assert!(
+        binary.is_file(),
+        "no Worker binary at {}; run `bun run worker:build` first",
+        binary.display()
+    );
+    binary
+}
+
+impl HostedPlugin {
+    /// Describe the built binary, then start `plugin_id` through the Host's
+    /// supervision and register its connection as the application does.
+    fn spawn(plugin_id: &str) -> Self {
+        let description = describe_worker_binary(&worker_binary(), &native_platform());
+        assert!(description.is_usable(), "{}", description.message());
+        let supervisor = FormatCapabilitySupervisor::new(description);
+        let provider = plugin_provider_id(plugin_id);
+        let directory = supervisor.read_directory().unwrap();
+        let implementations = directory
+            .implementations
+            .iter()
+            .filter(|implementation| implementation.worker_group_id == provider)
+            .collect::<Vec<_>>();
+        let open_operation = implementations
+            .iter()
+            .find(|implementation| implementation.class == OperationClassV1::Open)
+            .unwrap_or_else(|| panic!("the binary does not compile `{plugin_id}`"))
+            .operation_key
+            .clone();
+        let functions = implementations
+            .iter()
+            .map(|implementation| implementation.function_id.clone())
+            .collect();
+        let live_reads = implementations
+            .iter()
+            .filter(|implementation| implementation.class == OperationClassV1::LiveRead)
+            .map(|implementation| implementation.function_id.clone())
+            .collect();
+        let ready = acquire(&supervisor, &open_operation);
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::new(
+            FormatWorkerRegistry::default(),
+        )));
+        register(&process, &ready);
+        let workbench = process.create_workbench("window-spawned").unwrap();
+        Self {
+            workbench,
+            functions,
+            live_reads,
+            connection: Arc::clone(&ready.connection),
+            runtime: None,
+            _process: process,
+            spawned: Some(SpawnedWorker {
+                supervisor,
+                open_operation,
+                entry_reference: ready.entry_reference,
+                epoch_reference: ready.epoch_reference,
+            }),
+        }
+    }
+
+    fn spawned(&self) -> &SpawnedWorker {
+        self.spawned.as_ref().expect("a spawned Worker")
+    }
+}
+
+/// The first authorized request starts the entry's process; wait for its Hello.
+fn acquire(supervisor: &FormatCapabilitySupervisor, operation_key: &str) -> ReadyWorker {
+    let selection = supervisor.resolve_operation(operation_key).unwrap();
+    let request = supervisor
+        .begin_validated_operation_request(&selection, "window-spawned")
+        .unwrap();
+    supervisor.wait_for_request(&request).unwrap()
+}
+
+fn register(process: &ProcessWorkbenchRuntime, ready: &ReadyWorker) {
+    process
+        .worker_registry()
+        .register_connection(
+            ready.worker_group_id.clone(),
+            ready.entry_reference.clone(),
+            ready.epoch_reference.clone(),
+            Arc::clone(&ready.connection),
+        )
+        .unwrap();
+}
+
+fn directory_entry(spawned: &SpawnedWorker) -> WorkerCapabilityEntryV1 {
+    spawned
+        .supervisor
+        .read_directory()
+        .unwrap()
+        .workers
+        .into_iter()
+        .find(|entry| entry.entry_reference == spawned.entry_reference)
+        .expect("the spawned entry stays published")
+}
+
+fn wait_for_entry(
+    spawned: &SpawnedWorker,
+    reached: impl Fn(&WorkerCapabilityEntryV1) -> bool,
+) -> WorkerCapabilityEntryV1 {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let entry = directory_entry(spawned);
+        if reached(&entry) {
+            return entry;
+        }
+        assert!(Instant::now() < deadline, "entry stayed at {entry:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The running children of this test process whose executable is `binary`.
+fn worker_children(binary: &Path) -> Vec<libc::pid_t> {
+    let binary = std::fs::canonicalize(binary).unwrap();
+    let mut pids = vec![0 as libc::pid_t; 256];
+    let count = unsafe {
+        libc::proc_listchildpids(
+            libc::getpid(),
+            pids.as_mut_ptr().cast(),
+            (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int,
+        )
+    };
+    assert!(count >= 0, "proc_listchildpids failed");
+    pids.truncate(count as usize);
+    pids.into_iter()
+        .filter(|pid| {
+            let mut path = vec![0_u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+            let length =
+                unsafe { libc::proc_pidpath(*pid, path.as_mut_ptr().cast(), path.len() as u32) };
+            length > 0
+                && std::fs::canonicalize(OsStr::from_bytes(&path[..length as usize]))
+                    .is_ok_and(|path| path == binary)
+        })
+        .collect()
+}
+
+/// Whether `pid` still names a process; an unreaped zombie still does.
+fn process_exists(pid: libc::pid_t) -> bool {
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+fn first_count(frame: &[u8]) -> i64 {
+    let (_, _, batches) = decode_frame(frame);
+    batches[0]
+        .column(0)
+        .as_any()
+        .downcast_ref::<Int64Array>()
+        .expect("COUNT(*) is an Int64 column")
+        .value(0)
+}
+
+#[test]
+#[ignore = "spawns the built Worker binary; run `bun run worker:build` first"]
+fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
+    let _serial = one_spawned_worker_at_a_time();
+    let hosted = HostedPlugin::spawn("parquet");
+    let pid = {
+        let children = worker_children(&worker_binary());
+        assert_eq!(children.len(), 1, "one process per started plugin");
+        children[0]
+    };
+    let ready = directory_entry(hosted.spawned());
+    assert_eq!(ready.status, WorkerAvailabilityStatusV1::Ready);
+
+    let session = hosted.open_demo();
+    let schema = hosted.project("parquet.schema.v1", &session, b"{}");
+    assert_eq!(schema["schemaVersion"], "prisena-document-page-v1");
+    let (header, _, batches) =
+        decode_frame(&hosted.preview(&session, serde_json::json!({ "kind": "file" }), 50, 50));
+    assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
+    assert_eq!(
+        (header["offset"].as_u64(), header["total"].as_u64()),
+        (Some(50), Some(6_000))
+    );
+    assert_eq!(rows(&batches), 50);
+    let count = hosted.query(&session, "SELECT COUNT(*) AS row_count FROM data");
+    assert_eq!(first_count(&count), 6_000);
+    assert_eq!(
+        hosted
+            .workbench
+            .session_presentation(&session)
+            .unwrap()
+            .state,
+        SessionPresentationState::Live
+    );
+
+    // Application exit: the supervisor drains both lanes, sends Shutdown and
+    // reaps the process group.
+    drop(hosted);
+    assert!(!process_exists(pid), "the Worker was not reaped");
+}
+
+#[test]
+#[ignore = "spawns the built Worker binary; run `bun run worker:build` first"]
+fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
+    let _serial = one_spawned_worker_at_a_time();
+    let mut hosted = HostedPlugin::spawn("parquet");
+    let session = hosted.open_demo();
+    let children = worker_children(&worker_binary());
+    assert_eq!(children.len(), 1, "one process per started plugin");
+
+    // An abrupt exit, as a crash would end it.
+    assert_eq!(unsafe { libc::kill(children[0], libc::SIGKILL) }, 0);
+    let failed = wait_for_entry(hosted.spawned(), |entry| {
+        entry.status == WorkerAvailabilityStatusV1::Failed
+            && entry.recovery == WorkerRecoveryStateV1::Retryable
+    });
+    assert!(failed.epoch_reference.is_none());
+    assert!(!hosted.connection.is_live());
+    assert!(
+        !process_exists(children[0]),
+        "cleanup reaps the lost process"
+    );
+    assert_eq!(
+        hosted
+            .workbench
+            .session_presentation(&session)
+            .unwrap()
+            .state,
+        SessionPresentationState::Lost
+    );
+    let projection = hosted.workbench.project_retained(
+        "parquet.schema.v1",
+        &session,
+        PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+    );
+    assert!(projection.is_err(), "a lost Session reads nothing");
+
+    // Retry mints a fresh epoch for the same entry and restores Callability
+    // only: the old Session stays lost and a new Open serves a new one.
+    let spawned = hosted.spawned();
+    spawned
+        .supervisor
+        .retry_failed_entry(
+            &spawned.entry_reference,
+            failed.state_revision.parse().unwrap(),
+        )
+        .unwrap();
+    let ready = acquire(&spawned.supervisor, &spawned.open_operation);
+    assert_eq!(ready.entry_reference, spawned.entry_reference);
+    assert_ne!(ready.epoch_reference, spawned.epoch_reference);
+    register(&hosted._process, &ready);
+    hosted.connection = Arc::clone(&ready.connection);
+    let replacement = worker_children(&worker_binary());
+    assert_eq!(replacement.len(), 1);
+    assert_ne!(replacement[0], children[0]);
+
+    let reopened = hosted.open_demo();
+    assert_ne!(reopened, session);
+    let count = hosted.query(&reopened, "SELECT COUNT(*) AS row_count FROM data");
+    assert_eq!(first_count(&count), 6_000);
+    assert_eq!(
+        hosted
+            .workbench
+            .session_presentation(&session)
+            .unwrap()
+            .state,
+        SessionPresentationState::Lost
+    );
+    drop(hosted);
+    assert!(
+        !process_exists(replacement[0]),
+        "the replacement was not reaped"
+    );
+}
