@@ -68,9 +68,10 @@ Document, frontend and native lifecycle contracts.
 
 Parquet is the only product format. The path is format-generic: a new format
 is one `plugins/formats/<id>/plugin.json` declaration (schema
-`prisena-format-plugin-source-v3`, `id`/`formatId`/`targetKind`/`targetShape`/
-`capabilities`/`functions`/`recognition`/`open`/`native.adapter`), one Rust
-adapter, one `plugin-<id>` feature line and, optionally, a frontend module.
+`prisena-format-plugin-source-v4`, `id`/`formatId`/`targetKind`/`targetShape`/
+`capabilities`/`functions`/`sources`/`recognition`/`open`/`native.adapter`), one
+Rust adapter implementing the trait generated from its Functions, one
+`plugin-<id>` feature line and, optionally, a frontend module.
 Nothing else in the repository enumerates formats. Every plugin, Parquet
 included, is presented through the generic Inspection Document path (phases
 P5a and P5b of `docs/SIMPLIFICATION_PLAN.md`), and a disposable `csv-probe`

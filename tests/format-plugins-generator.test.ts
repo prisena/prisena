@@ -15,15 +15,18 @@ import {
 
 const repositoryRoot = resolve(import.meta.dir, "..");
 
+const OPEN_FUNCTIONS = { "csvprobe.open": "open", "csvprobe.recognize": "control" } as const;
+
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: "prisena-format-plugin-source-v3",
+    schemaVersion: "prisena-format-plugin-source-v4",
     id: "csv-probe",
     formatId: "csvprobe",
     targetKind: "csvProbeFile",
     targetShape: "file",
     capabilities: ["open"],
-    functions: ["csvprobe.open", "csvprobe.recognize"],
+    functions: OPEN_FUNCTIONS,
+    sources: ["localFile"],
     recognition: { extensions: [".csv"] },
     open: { label: "workspace.openFile", hint: "workspace.openFileHelp", icon: "dataFile", order: 200, picker: "file" },
     native: { adapter: { entry: "crates/prisena-default-worker/src/csv_probe_adapter.rs", factory: "CsvProbeAdapter" } },
@@ -67,17 +70,19 @@ describe("format-plugin generator", () => {
   test("a declaration is closed and follows the capability Function rules", () => {
     expect(parseManifest(manifest()).functions).toEqual(["csvprobe.open", "csvprobe.recognize"]);
     expect(rejection(manifest({ frontendProfile: {} }))).toContain("unknown field frontendProfile");
-    expect(rejection(manifest({ formatId: "csvProbe", functions: ["csvProbe.open", "csvProbe.recognize"] })))
+    expect(rejection(manifest({ formatId: "csvProbe", functions: { "csvProbe.open": "open", "csvProbe.recognize": "control" } })))
       .toContain("lowercase alphanumeric");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v2" }))).toContain("v3");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v3" }))).toContain("v4");
     expect(rejection(manifest({ capabilities: [] }))).toContain("must include open");
-    expect(rejection(manifest({ functions: ["csvprobe.open"] }))).toContain("requires csvprobe.recognize");
-    expect(rejection(manifest({ functions: ["csvprobe.open", "other.recognize"] }))).toContain("must be csvprobe.<kebab-name>");
-    expect(rejection(manifest({ functions: ["csvprobe.recognize", "csvprobe.open"] }))).toContain("sorted");
+    expect(rejection(manifest({ functions: { "csvprobe.open": "open" } }))).toContain("requires csvprobe.recognize");
+    expect(rejection(manifest({ functions: { "csvprobe.open": "open", "other.recognize": "control" } })))
+      .toContain("must be csvprobe.<kebab-name>");
+    expect(rejection(manifest({ functions: { "csvprobe.recognize": "control", "csvprobe.open": "open" } }))).toContain("sorted");
     expect(rejection(manifest({ capabilities: ["open", "query"] }))).toContain("requires csvprobe.query");
-    expect(rejection(manifest({ functions: ["csvprobe.open", "csvprobe.query", "csvprobe.recognize"] })))
-      .toContain("requires capability query");
-    expect(rejection(manifest({ functions: ["csvprobe.open", "csvprobe.recognize", "csvprobe.schema"] })))
+    expect(rejection(manifest({
+      functions: { "csvprobe.open": "open", "csvprobe.query": "engineExecution", "csvprobe.recognize": "control" },
+    }))).toContain("requires capability query");
+    expect(rejection(manifest({ functions: { ...OPEN_FUNCTIONS, "csvprobe.schema": "retainedProjection" } })))
       .toContain("requires capability metadataPreview");
     expect(rejection(manifest({ capabilities: ["open", "metadataPreview"] }))).toContain("no metadata Function");
     // A frontend module alone is admitted: block renderers and SQL defaults
@@ -101,6 +106,39 @@ describe("format-plugin generator", () => {
       .toContain("unknown field unit");
     expect(rejection(manifest({ open: { ...manifest().open as object, progress: { label: progress.label, icon: "dataFile" } } })))
       .toContain("open.progress");
+  });
+
+  test("each Function declares how it runs, and the plugin what it reads", () => {
+    const metadata = (functionClass: string) => manifest({
+      capabilities: ["open", "metadataPreview"],
+      functions: { "csvprobe.dictionary": functionClass, ...OPEN_FUNCTIONS },
+    });
+    expect(parseManifest(metadata("retainedProjection")).functionClasses["csvprobe.dictionary"]).toBe("retainedProjection");
+    expect(parseManifest(metadata("liveRead")).functionClasses["csvprobe.dictionary"]).toBe("liveRead");
+    expect(rejection(metadata("generation"))).toContain("must be retainedProjection or liveRead");
+    expect(rejection(metadata("projection"))).toContain("must be one of open, control");
+    // A capability's own Function runs as its fixed class.
+    expect(rejection(manifest({ functions: { "csvprobe.open": "liveRead", "csvprobe.recognize": "control" } })))
+      .toContain("csvprobe.open must be open");
+    expect(rejection(manifest({ functions: { "csvprobe.open": "open", "csvprobe.recognize": "open" } })))
+      .toContain("csvprobe.recognize must be control");
+    expect(rejection(manifest({ functions: ["csvprobe.open", "csvprobe.recognize"] }))).toContain("object of Function id to class");
+    // A name becomes a Rust method, so keywords and the Session methods are refused.
+    expect(rejection(manifest({
+      capabilities: ["open", "metadataPreview"],
+      functions: { ...OPEN_FUNCTIONS, "csvprobe.type": "retainedProjection" },
+    }))).toContain("cannot name a Rust method");
+    expect(rejection(manifest({
+      capabilities: ["open", "metadataPreview"],
+      functions: { ...OPEN_FUNCTIONS, "csvprobe.release-session": "retainedProjection" },
+    }))).toContain("cannot name a Rust method");
+
+    expect(parseManifest(manifest({ sources: ["localFile", "localDirectory", "remote"] })).sources)
+      .toEqual(["localFile", "localDirectory", "remote"]);
+    expect(rejection(manifest({ sources: [] }))).toContain("at least one source");
+    expect(rejection(manifest({ sources: ["remote", "localFile"] }))).toContain("distinct and in the order");
+    expect(rejection(manifest({ sources: ["localFile", "localFile"] }))).toContain("distinct and in the order");
+    expect(rejection(manifest({ sources: ["s3"] }))).toContain("sources[0]");
   });
 
   test("magic is ASCII or 0x-prefixed lowercase hex", () => {
@@ -129,7 +167,7 @@ describe("format-plugin generator", () => {
         "repeats open.order", ["plugin-csv-probe", "plugin-csv-probe-two"]],
       [[manifest(), manifest({ id: "csv-probe-two", targetKind: "csvProbeTable", open: { ...manifest().open as object, order: 201 } })],
         "disagrees", ["plugin-csv-probe", "plugin-csv-probe-two"]],
-      [[manifest(), manifest({ id: "other", formatId: "other", functions: ["other.open", "other.recognize"], open: { ...manifest().open as object, order: 201 } })],
+      [[manifest(), manifest({ id: "other", formatId: "other", functions: { "other.open": "open", "other.recognize": "control" }, open: { ...manifest().open as object, order: 201 } })],
         "reuses target kind", ["plugin-csv-probe", "plugin-other"]],
       [[manifest()], "declares no plugin-csv-probe feature", []],
       [[manifest({ open: { ...manifest().open as object, label: "app.unknownLabel" } })], "unknown message app.unknownLabel"],
@@ -166,8 +204,43 @@ describe("format-plugin generator", () => {
       // No frontend module is imported for it, and nothing else names it.
       expect(plugins).not.toContain("definePlugin(");
       expect(plugins).not.toContain("csvProbe");
-      expect(outputs.get(OUTPUTS.workerFactories)).toContain('#[cfg(feature = "plugin-csv-probe")]');
-      expect(outputs.get(OUTPUTS.workerFactories)).toContain("implementation_0::CsvProbeAdapter::new(admission)");
+      const worker = outputs.get(OUTPUTS.workerFactories) ?? "";
+      expect(worker).toContain('#[cfg(feature = "plugin-csv-probe")]');
+      expect(worker).toContain("plugin_csv_probe::CsvProbePlugin(");
+      expect(worker).toContain("implementation_0::CsvProbeAdapter::new(");
+    } finally {
+      repository.close();
+    }
+  });
+
+  test("the Worker table gives each plugin the trait of its declared Functions", () => {
+    const repository = fixture([manifest({
+      capabilities: ["open", "metadataPreview", "dataPreview", "query"],
+      functions: {
+        "csvprobe.open": "open",
+        "csvprobe.page-index": "liveRead",
+        "csvprobe.preview": "liveRead",
+        "csvprobe.query": "engineExecution",
+        "csvprobe.recognize": "control",
+        "csvprobe.schema": "retainedProjection",
+      },
+      sources: ["localFile", "remote"],
+    })]);
+    try {
+      const worker = renderOutputs(repository.root).find((file) => file.path === OUTPUTS.workerFactories)!.content;
+      expect(worker).toContain("pub(crate) use plugin_csv_probe::CsvProbeFunctions;");
+      expect(worker).toContain("pub(crate) trait CsvProbeFunctions: PluginSessions {");
+      // One method per Function, named after it; Recognition is the Host's.
+      expect(worker).toMatch(/fn page_index\(\s*&self,\s*job: AdapterJob,/);
+      expect(worker).toMatch(/fn query\(\s*&self,\s*session_id: &str,\s*request: QueryTableRequest,/);
+      expect(worker).toMatch(/fn schema\(\s*&self,\s*request: RetainedProjectionRequest,/);
+      expect(worker).not.toContain("fn recognize");
+      // Each operation key is the Function id at v1.
+      expect(worker).toContain('"csvprobe.page-index.v1" => self.0.page_index(job, context),');
+      expect(worker).toContain('"csvprobe.schema.v1" => self.0.schema(request),');
+      expect(worker).toContain("self.0.query(session_id, request)");
+      expect(worker).toContain("class: OperationClassV1::EngineExecution");
+      expect(worker).toMatch(/source_authorities: &\[\s*OperationAuthorityKindV1::LocalFileRead,\s*OperationAuthorityKindV1::RemoteRead,?\s*\]/);
     } finally {
       repository.close();
     }
@@ -176,7 +249,7 @@ describe("format-plugin generator", () => {
   test("a plugin declares Generate exactly when it names its Generator options", () => {
     const generate = {
       capabilities: ["open", "generate"],
-      functions: ["csvprobe.generate", "csvprobe.open", "csvprobe.recognize"],
+      functions: { "csvprobe.generate": "generation", ...OPEN_FUNCTIONS },
     };
     expect(rejection(manifest(generate))).toContain("declares generate exactly when it names generator options");
     // The options are the plugin's own; a frontend module is not required.

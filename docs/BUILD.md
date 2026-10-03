@@ -91,7 +91,8 @@ workspace unit tests. Each plugin feature enables only what its adapter needs
 `bun run format-plugins:write` (`scripts/format-plugins.ts`)
 generates `crates/prisena-default-worker/src/plugin_factories.generated.rs`,
 which compiles each adapter behind its `plugin-<id>` feature with the manifest
-facts it describes; the generator refuses a declaration without its feature
+facts it describes and the trait of its declared Functions it implements; the
+generator refuses a declaration without its feature
 line, and `default-worker:check` keeps the feature set equal to the declared
 plugins.
 

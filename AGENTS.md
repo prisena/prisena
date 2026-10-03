@@ -52,7 +52,7 @@ build contracts; consult the ledger when reviewing that migration.
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
   Inspection Document. Exactly two `plugins/formats/<id>/plugin.json` documents
-  (schema `prisena-format-plugin-source-v3`) exist: `parquet`, the default
+  (schema `prisena-format-plugin-source-v4`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
   SQL defaults, and `csv`, a development-only plugin with no frontend module
   (`build-configs/csv-development.json`).

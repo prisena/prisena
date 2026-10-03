@@ -465,9 +465,9 @@ fn valid_id(value: &str) -> bool {
 mod tests {
     use super::*;
     use crate::adapter::DefaultFormatAdapter;
-    use crate::plugin::PluginRecognition;
+    use crate::plugin::{DeclaredFunction, PluginRecognition};
     use crate::test_adapter::LifecycleTestAdapter;
-    use prisena_format_plugin_contract::InspectionTargetShapeV1;
+    use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1};
 
     fn platform() -> PlatformIdentity {
         PlatformIdentity {
@@ -486,13 +486,23 @@ mod tests {
             .code
     }
 
+    const fn declared(id: &'static str, class: OperationClassV1) -> DeclaredFunction {
+        DeclaredFunction { id, class }
+    }
+
+    const GENERATE: DeclaredFunction = declared("parquet.generate", OperationClassV1::Generation);
+    const OPEN: DeclaredFunction = declared("parquet.open", OperationClassV1::Open);
+    const QUERY: DeclaredFunction = declared("parquet.query", OperationClassV1::EngineExecution);
+    const RECOGNIZE: DeclaredFunction = declared("parquet.recognize", OperationClassV1::Control);
+
     const MANIFEST: PluginManifest = PluginManifest {
         id: "lifecycle",
         format_id: "parquet",
         target_kind: "parquetFile",
         target_shape: InspectionTargetShapeV1::File,
         open_order: 10,
-        functions: &["parquet.generate", "parquet.query", "parquet.recognize"],
+        functions: &[GENERATE, QUERY, RECOGNIZE],
+        source_authorities: &[OperationAuthorityKindV1::LocalFileRead],
         recognition: PluginRecognition {
             extensions: &[".parquet"],
             magic_start_hex: None,
@@ -622,7 +632,7 @@ mod tests {
             CatalogError::new(CatalogErrorCode::ManifestMismatch, "target-kind")
         );
         let missing = PluginManifest {
-            functions: &["parquet.open", "parquet.recognize"],
+            functions: &[OPEN, RECOGNIZE],
             ..MANIFEST
         };
         assert_eq!(
@@ -632,7 +642,7 @@ mod tests {
 
         let mut narrowed = contribution();
         narrowed.retain_compiled(&PluginManifest {
-            functions: &["parquet.recognize"],
+            functions: &[RECOGNIZE],
             ..MANIFEST
         });
         assert_eq!(

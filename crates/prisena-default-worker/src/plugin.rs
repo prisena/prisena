@@ -3,16 +3,28 @@
 //! `plugin_factories.generated.rs`, and the factory of its adapter.
 //!
 //! An adapter is constructed as `<Factory>::new(Arc<SessionAdmission>)` and
-//! implements [`DefaultFormatAdapter`]. Nothing here names a format.
+//! implements the generated `<Plugin>Functions` trait of its declared
+//! Functions and [`PluginSessions`]; the generated `<Plugin>Plugin` serves it
+//! as a [`DefaultFormatAdapter`]. Nothing here names a format.
 
 use std::sync::Arc;
 
+use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{
-    InspectionTargetKindV1, InspectionTargetShapeV1, PluginRecognitionV1, plugin_provider_id,
+    InspectionTargetKindV1, InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1,
+    PluginRecognitionV1, plugin_provider_id,
 };
+use prisena_format_worker_runtime::AdapterFailure;
 
 use crate::adapter::DefaultFormatAdapter;
 use crate::session_admission::SessionAdmission;
+
+/// One declared Function and the class its `<function>.v1` operation runs as.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DeclaredFunction {
+    pub id: &'static str,
+    pub class: OperationClassV1,
+}
 
 /// Offline file recognition declared by a manifest; magic is lowercase hex.
 #[derive(Clone, Copy, Debug)]
@@ -33,7 +45,10 @@ pub(crate) struct PluginManifest {
     pub target_shape: InspectionTargetShapeV1,
     /// The declaration's `open.order`, which `--describe` states.
     pub open_order: u16,
-    pub functions: &'static [&'static str],
+    pub functions: &'static [DeclaredFunction],
+    /// The declared `sources`: the authority an Open, live read or Query of
+    /// this plugin requires.
+    pub source_authorities: &'static [OperationAuthorityKindV1],
     pub recognition: PluginRecognition,
 }
 
@@ -60,24 +75,37 @@ impl PluginManifest {
         }
     }
 
-    /// The declared Functions this binary compiles: `<format>.query` needs the
-    /// `query` feature and `<format>.generate` the `generate` feature.
+    /// The declared Functions this binary compiles: the engine-backed one
+    /// (`<format>.query`) needs the `query` feature and the generation one
+    /// (`<format>.generate`) the `generate` feature.
     pub(crate) fn compiled_functions(&self) -> Vec<&'static str> {
         let (query, generate) = (cfg!(feature = "query"), cfg!(feature = "generate"));
         self.functions
             .iter()
-            .copied()
-            .filter(|function_id| {
-                let name = function_id
-                    .strip_prefix(self.format_id)
-                    .and_then(|rest| rest.strip_prefix('.'));
-                match name {
-                    Some("query") => query,
-                    Some("generate") => generate,
-                    _ => true,
-                }
+            .filter(|function| match function.class {
+                OperationClassV1::EngineExecution => query,
+                OperationClassV1::Generation => generate,
+                _ => true,
             })
+            .map(|function| function.id)
             .collect()
+    }
+}
+
+/// What every declared plugin implements beside its Functions: the release
+/// of the Sessions its Open published (`SessionStore` provides both).
+// A build that compiles no plugin (the lifecycle-only workspace default)
+// implements it nowhere.
+#[allow(dead_code)]
+pub(crate) trait PluginSessions: Send + Sync + 'static {
+    fn release_session(&self, session_id: &str);
+
+    /// Drop what one owner holds: a Session, or every Session of a closing
+    /// Window.
+    fn release_owner(&self, owner: &OwnerReference);
+
+    fn revoke_connection_revision(&self, _connection_revision: &str) -> Result<(), AdapterFailure> {
+        Ok(())
     }
 }
 

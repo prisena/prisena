@@ -1,7 +1,7 @@
 //! Format-neutral glue for plugin adapters.
 //!
 //! Everything here is shared by any plugin, whatever its format: bounded
-//! private payload encoding, the operation and Function declaration builders
+//! private payload encoding, the catalog contribution a declaration implies
 //! (including the DataFusion Query declaration every engine-backed plugin
 //! reuses), Query profile identities, source-authority failure mapping and
 //! the per-Job runtime.
@@ -17,9 +17,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::catalog::{
-    AdapterFunctionDeclaration, AdapterOperationDeclaration, OperationProfiles,
-    PrivateProfileDeclaration, PrivateProfileKind, declared_response_bytes,
+    AdapterContribution, AdapterFunctionDeclaration, AdapterOperationDeclaration,
+    OperationProfiles, PrivateProfileDeclaration, PrivateProfileKind, declared_response_bytes,
 };
+use crate::plugin::PluginManifest;
 
 pub(crate) fn decode<T: for<'de> Deserialize<'de>>(
     bytes: &[u8],
@@ -54,39 +55,74 @@ pub(crate) fn source_access_failure(error: AdapterSourceAccessError) -> AdapterF
     }
 }
 
-pub(crate) fn function(function_id: &str) -> AdapterFunctionDeclaration {
-    AdapterFunctionDeclaration {
-        function_id: function_id.into(),
+/// The catalog contribution a repository plugin's declaration implies: one
+/// `<function>.v1` operation per declared Function, of its declared class.
+/// An Open, live read or Query requires the declared source authorities and
+/// a generation the output transaction; a projection or control requires
+/// none. The runtime narrows it to what the build compiles.
+pub(crate) fn declared_contribution(manifest: &PluginManifest) -> AdapterContribution {
+    let target = manifest.target_kind();
+    let mut profiles = Vec::new();
+    let operations = manifest
+        .functions
+        .iter()
+        .map(|function| {
+            let required_authority = match function.class {
+                OperationClassV1::Open
+                | OperationClassV1::LiveRead
+                | OperationClassV1::EngineExecution => manifest.source_authorities.to_vec(),
+                OperationClassV1::Generation => vec![OperationAuthorityKindV1::OutputTransaction],
+                OperationClassV1::RetainedProjection | OperationClassV1::Control => Vec::new(),
+            };
+            declared_operation(
+                manifest.format_id,
+                &target,
+                function.id,
+                function.class,
+                required_authority,
+                &mut profiles,
+            )
+        })
+        .collect();
+    AdapterContribution {
+        adapter_id: format!("adapter.{}.v1", manifest.id),
+        format_id: manifest.format_id.into(),
+        inspection_target_kinds: vec![target],
+        functions: manifest
+            .functions
+            .iter()
+            .map(|function| AdapterFunctionDeclaration {
+                function_id: function.id.into(),
+            })
+            .collect(),
+        profiles,
+        operations,
     }
 }
 
-/// The format and Inspection target an adapter's operations belong to, and
-/// the Query editor profile its engine-backed operation names.
-pub(crate) struct OperationScope<'a> {
-    pub format_id: &'a str,
-    pub target: &'a InspectionTargetKindV1,
-    pub editor_profile_id: Option<&'a str>,
-}
-
-/// One operation declaration. An `EngineExecution` operation also declares
-/// the shared DataFusion Query implementation: its settings schema and
-/// descriptors, evidence profiles and the scope's editor profile, all named
-/// `<kind>.datafusion[.<evidence>].<format>.v1`. The runtime executes such an
-/// operation from the adapter's `table_provider`; the adapter never sees SQL.
-pub(crate) fn production_operation(
-    scope: &OperationScope<'_>,
-    operation_key: &str,
+/// One Function's `<function>.v1` operation declaration. An
+/// `EngineExecution` operation also declares the shared DataFusion Query
+/// implementation: its settings schema and descriptors, evidence profiles and
+/// editor profile, all named `<kind>.datafusion[.<evidence>].<format>.v1` and
+/// added to `profiles`. The runtime executes such an operation from the
+/// adapter's `table_provider`; the adapter never sees SQL.
+fn declared_operation(
+    format: &str,
+    target: &InspectionTargetKindV1,
     function_id: &str,
     class: OperationClassV1,
     required_authority: Vec<OperationAuthorityKindV1>,
     profiles: &mut Vec<PrivateProfileDeclaration>,
 ) -> AdapterOperationDeclaration {
-    let format = scope.format_id;
     let (query, settings_profile_id, evidence_profile_ids, editor_profile_id) =
         if class == OperationClassV1::EngineExecution {
             let settings = profile(
                 &format!("settings.datafusion.{format}.v1"),
                 PrivateProfileKind::SettingsSchema,
+            );
+            let editor = profile(
+                &format!("editor.datafusion.{format}.v1"),
+                PrivateProfileKind::Editor,
             );
             let evidence = [
                 ("raw", QueryEvidenceKindV1::Raw),
@@ -106,13 +142,9 @@ pub(crate) fn production_operation(
             });
             profiles.push(settings.clone());
             profiles.extend(evidence.iter().map(|(profile, _)| profile.clone()));
-            let editor = scope
-                .editor_profile_id
-                .and_then(|id| profiles.iter().find(|profile| profile.profile_id == id))
-                .expect("an engine-backed operation names a declared editor profile")
-                .clone();
+            profiles.push(editor.clone());
             let query = QueryImplementationDeclarationV1 {
-                accepted_target_kinds: vec![scope.target.clone()],
+                accepted_target_kinds: vec![target.clone()],
                 engine_id: "datafusion".into(),
                 engine_display_name: "DataFusion".into(),
                 execution_locus: QueryExecutionLocusV1::WorkerProcess,
@@ -149,7 +181,7 @@ pub(crate) fn production_operation(
         };
     AdapterOperationDeclaration {
         operation: OperationDeclarationV1 {
-            operation_key: operation_key.into(),
+            operation_key: format!("{function_id}.v1"),
             function_id: function_id.into(),
             class,
             max_request_bytes: 1024 * 1024,
@@ -160,10 +192,10 @@ pub(crate) fn production_operation(
             ),
             requires_execution_permit: class == OperationClassV1::EngineExecution,
             required_authority,
-            opened_target_kind: (class == OperationClassV1::Open).then(|| scope.target.clone()),
+            opened_target_kind: (class == OperationClassV1::Open).then(|| target.clone()),
             query,
         },
-        accepted_target_kinds: vec![scope.target.clone()],
+        accepted_target_kinds: vec![target.clone()],
         profiles: OperationProfiles {
             settings_profile_id,
             evidence_profile_ids,
@@ -247,54 +279,101 @@ pub(crate) fn query_revision(source_revision: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use prisena_format_plugin_contract::{InspectionTargetShapeV1, PlatformIdentity};
+
     use super::*;
+    use crate::catalog::validate_adapter_catalog;
+    use crate::plugin::{DeclaredFunction, PluginRecognition};
 
     const TARGET: InspectionTargetKindV1 = InspectionTargetKindV1::from_static("csvProbeFile");
 
+    const fn declared(id: &'static str, class: OperationClassV1) -> DeclaredFunction {
+        DeclaredFunction { id, class }
+    }
+
+    const MANIFEST: PluginManifest = PluginManifest {
+        id: "csv-probe",
+        format_id: "csvprobe",
+        target_kind: "csvProbeFile",
+        target_shape: InspectionTargetShapeV1::File,
+        open_order: 200,
+        functions: &[
+            declared("csvprobe.generate", OperationClassV1::Generation),
+            declared("csvprobe.open", OperationClassV1::Open),
+            declared("csvprobe.preview", OperationClassV1::LiveRead),
+            declared("csvprobe.query", OperationClassV1::EngineExecution),
+            declared("csvprobe.recognize", OperationClassV1::Control),
+            declared("csvprobe.schema", OperationClassV1::RetainedProjection),
+        ],
+        source_authorities: &[
+            OperationAuthorityKindV1::LocalFileRead,
+            OperationAuthorityKindV1::RemoteRead,
+        ],
+        recognition: PluginRecognition {
+            extensions: &[".csv"],
+            magic_start_hex: None,
+            magic_end_hex: None,
+            magic_extensionless: false,
+        },
+    };
+
     #[test]
-    fn the_query_declaration_is_named_by_any_plugin_format() {
-        let mut profiles = vec![profile(
-            "editor.datafusion.csvprobe.v1",
-            PrivateProfileKind::Editor,
-        )];
-        let scope = OperationScope {
-            format_id: "csvprobe",
-            target: &TARGET,
-            editor_profile_id: Some("editor.datafusion.csvprobe.v1"),
+    fn a_declaration_implies_one_operation_per_function() {
+        let contribution = declared_contribution(&MANIFEST);
+        assert_eq!(contribution.format_id, "csvprobe");
+        assert_eq!(contribution.inspection_target_kinds, [TARGET]);
+        let operation = |function_id: &str| {
+            contribution
+                .operations
+                .iter()
+                .find(|operation| operation.operation.function_id == function_id)
+                .unwrap()
         };
-        let query = production_operation(
-            &scope,
-            "csvprobe.query.v1",
-            "csvprobe.query",
-            OperationClassV1::EngineExecution,
-            vec![OperationAuthorityKindV1::LocalFileRead],
-            &mut profiles,
-        );
+        let sources = MANIFEST.source_authorities;
+        for (function_id, required) in [
+            ("csvprobe.open", sources),
+            ("csvprobe.preview", sources),
+            ("csvprobe.query", sources),
+            (
+                "csvprobe.generate",
+                &[OperationAuthorityKindV1::OutputTransaction][..],
+            ),
+            ("csvprobe.schema", &[][..]),
+            ("csvprobe.recognize", &[][..]),
+        ] {
+            let declaration = &operation(function_id).operation;
+            assert_eq!(declaration.operation_key, format!("{function_id}.v1"));
+            assert_eq!(declaration.required_authority, required, "{function_id}");
+        }
+
+        // Only the engine-backed Function declares the Query, and its
+        // profiles are named by the format alone.
+        let query = operation("csvprobe.query");
         let declaration = query.operation.query.as_ref().unwrap();
         assert_eq!(declaration.accepted_target_kinds, [TARGET]);
         assert_eq!(
             declaration.settings_schema.profile_id,
             "settings.datafusion.csvprobe.v1"
         );
-        assert!(query.operation.requires_execution_permit);
         assert_eq!(
-            query.profiles.editor_profile_id.as_deref(),
-            Some("editor.datafusion.csvprobe.v1")
+            declaration.editor_profile.profile_id,
+            "editor.datafusion.csvprobe.v1"
         );
+        assert!(query.operation.requires_execution_permit);
         assert_eq!(query.profiles.evidence_profile_ids.len(), 5);
-        assert_eq!(profiles.len(), 7);
-
-        let open = production_operation(
-            &scope,
-            "csvprobe.open.v1",
-            "csvprobe.open",
-            OperationClassV1::Open,
-            vec![OperationAuthorityKindV1::LocalFileRead],
-            &mut profiles,
-        );
+        assert_eq!(contribution.profiles.len(), 7);
+        let open = operation("csvprobe.open");
         assert_eq!(open.operation.opened_target_kind, Some(TARGET));
         assert!(open.operation.query.is_none());
         assert_eq!(open.profiles.editor_profile_id, None);
+
+        let platform = PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        };
+        let mut compiled = contribution.clone();
+        compiled.retain_compiled(&MANIFEST);
+        validate_adapter_catalog(&platform, &compiled, Some(&MANIFEST)).unwrap();
     }
 
     #[test]

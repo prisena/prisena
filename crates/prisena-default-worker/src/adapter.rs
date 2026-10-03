@@ -69,6 +69,9 @@ pub(crate) struct QueryTable {
     pub guard: Arc<dyn QueryTableGuard>,
 }
 
+/// The adapter a Worker process serves: a repository plugin's generated
+/// `<Plugin>Plugin` wrapper over its `<Plugin>Functions` implementation, or
+/// the non-shipping lifecycle adapter.
 pub trait DefaultFormatAdapter: Send + Sync + 'static {
     fn contribution(&self, platform: &PlatformIdentity) -> AdapterContribution;
 

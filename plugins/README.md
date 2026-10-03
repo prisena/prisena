@@ -1,11 +1,12 @@
 # Format plugin declarations
 
 Each repository plugin is declared by exactly one closed
-`prisena-format-plugin-source-v3` document, `formats/<id>/plugin.json`
+`prisena-format-plugin-source-v4` document, `formats/<id>/plugin.json`
 ([ADR-0155](../docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
 The declaration is the only place that names a plugin: its identity, format,
-Inspection target, capabilities, public Functions, offline recognition, Open
-presentation and the entry points of its Rust adapter and optional frontend.
+Inspection target, capabilities, public Functions and the class each runs as,
+the sources it reads, offline recognition, Open presentation and the entry
+points of its Rust adapter and optional frontend.
 Declarations are build inputs, not runtime installers or source-access grants;
 a plugin directory contains nothing but its `plugin.json`.
 
@@ -16,7 +17,8 @@ bun run format-plugins:check   # validate and fail on drift
 
 `scripts/format-plugins.ts` validates every declaration and renders the
 frontend manifest facts and registration, the build-selection constants, the
-Generator registration and the Worker factory table. Never hand-edit those
+Generator registration and the Worker factory table with each plugin's trait
+of its declared Functions. Never hand-edit those
 outputs; the [plugin guide](../docs/PLUGINS.md#the-declaration) lists them with
 the schema rules.
 

@@ -4,10 +4,12 @@
  *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
  *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
  *
- * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v3`) is the
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v4`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
- * constants, the Generator registration and the Worker factory table from it.
+ * constants, the Generator registration and the Worker factory table from it:
+ * per plugin, the Rust trait of its declared Functions, which its adapter
+ * implements, and the wrapper that serves them.
  * It never evaluates plugin code and never reads a build configuration, so the
  * tracked outputs do not change with the selected build.
  */
@@ -15,11 +17,19 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v3";
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v4";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 export const TARGET_SHAPES = ["file", "directory"] as const;
 export type TargetShape = (typeof TARGET_SHAPES)[number];
+/** How a Function runs: the operation class the Worker declares for it. */
+export const FUNCTION_CLASSES = [
+  "open", "control", "retainedProjection", "liveRead", "engineExecution", "generation",
+] as const;
+export type FunctionClass = (typeof FUNCTION_CLASSES)[number];
+/** The sources a plugin's Open, live reads and Query may read, in canonical order. */
+export const SOURCE_KINDS = ["localFile", "localDirectory", "remote"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 export interface EntryPoint {
   readonly entry: string;
@@ -57,7 +67,11 @@ export interface PluginManifest {
   readonly targetKind: string;
   readonly targetShape: TargetShape;
   readonly capabilities: readonly PluginCapability[];
+  /** The declared Function ids, sorted. */
   readonly functions: readonly string[];
+  /** Each declared Function's class. */
+  readonly functionClasses: Readonly<Record<string, FunctionClass>>;
+  readonly sources: readonly SourceKind[];
   readonly recognition: PluginRecognition;
   readonly open: PluginOpen;
   readonly frontend: EntryPoint | null;
@@ -188,11 +202,11 @@ export function magicHex(value: string): string {
   return [...magicBytes(value)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Decode one closed v3 declaration without touching the filesystem. */
+/** Decode one closed v4 declaration without touching the filesystem. */
 export function parseManifest(value: unknown, label = "plugin.json"): PluginManifest {
   const raw = closedRecord(value, label, [
     "schemaVersion", "id", "formatId", "targetKind", "targetShape", "capabilities", "functions",
-    "recognition", "open", "native",
+    "sources", "recognition", "open", "native",
   ], ["frontend", "generator"]);
   if (raw.schemaVersion !== PLUGIN_SOURCE_SCHEMA) fail(`${label} must declare ${PLUGIN_SOURCE_SCHEMA}`);
   const id = text(raw.id, `${label} id`, PLUGIN_ID);
@@ -208,7 +222,20 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
     oneOf(capability, PLUGIN_CAPABILITIES, `${id} capabilities[${index}]`)
   ));
   if (new Set(capabilities).size !== capabilities.length) fail(`${id} capabilities repeat a value`);
-  const functions = uniqueTexts(raw.functions, `${id} functions`, /^[^\s]+$/, MAX_FUNCTIONS);
+  if (typeof raw.functions !== "object" || raw.functions === null || Array.isArray(raw.functions)) {
+    fail(`${id} functions must be an object of Function id to class`);
+  }
+  const declared = Object.entries(raw.functions as JsonRecord);
+  if (declared.length > MAX_FUNCTIONS) fail(`${id} functions must declare at most ${MAX_FUNCTIONS}`);
+  const functions = declared.map(([functionId]) => functionId);
+  const functionClasses: Record<string, FunctionClass> = Object.fromEntries(declared.map(([functionId, functionClass]) => (
+    [functionId, oneOf(functionClass, FUNCTION_CLASSES, `${id} function ${functionId}`)]
+  )));
+  if (!Array.isArray(raw.sources) || raw.sources.length === 0) fail(`${id} sources must name at least one source`);
+  const sources = raw.sources.map((source, index) => oneOf(source, SOURCE_KINDS, `${id} sources[${index}]`));
+  if (sources.some((source, index) => index > 0 && SOURCE_KINDS.indexOf(source) <= SOURCE_KINDS.indexOf(sources[index - 1]!))) {
+    fail(`${id} sources must be distinct and in the order ${SOURCE_KINDS.join(", ")}`);
+  }
   const recognitionRaw = closedRecord(raw.recognition, `${id} recognition`, ["extensions"], ["magic"]);
   const extensions = uniqueTexts(recognitionRaw.extensions, `${id} recognition.extensions`, EXTENSION, MAX_EXTENSIONS);
   // The Host refuses a plugin that declares no extension (`missingRecognitionRule`).
@@ -268,6 +295,8 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
     targetShape,
     capabilities,
     functions,
+    functionClasses,
+    sources,
     recognition,
     open,
     frontend: raw.frontend === undefined ? null
@@ -285,24 +314,55 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   return manifest;
 }
 
+/** The class each capability's own Function runs as. */
+const FIXED_CLASSES: ReadonlyMap<string, FunctionClass> = new Map([
+  ["open", "open"],
+  ["recognize", "control"],
+  ["preview", "liveRead"],
+  ["query", "engineExecution"],
+  ["generate", "generation"],
+]);
+/** A metadata Function projects the retained Session or reads the source. */
+const METADATA_CLASSES: readonly FunctionClass[] = ["retainedProjection", "liveRead"];
+/** Names a Function's Rust method may not take: keywords and the Session methods every plugin implements. */
+const RESERVED_METHODS = new Set([
+  "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do", "dyn",
+  "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro",
+  "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "self", "static", "struct",
+  "super", "trait", "true", "try", "type", "typeof", "unsafe", "unsized", "use", "virtual", "where", "while",
+  "yield", "release_session", "release_owner", "revoke_connection_revision",
+]);
+
+/** The Rust method of a Function name: `page-introspect` is `page_introspect`. */
+export function functionMethod(name: string): string {
+  return name.replaceAll("-", "_");
+}
+
 /**
  * Functions are `<formatId>.<name>`. Open requires `open` and `recognize`;
  * Query, Generate and Data Preview require `query`, `generate` and `preview`,
- * and those names require their capability. Every other Function is a
- * metadata read and requires Metadata Preview.
+ * and those names require their capability and run as their fixed class.
+ * Every other Function is a metadata read, a retained projection or a live
+ * read, and requires Metadata Preview.
  */
 function validateCapabilityRules(manifest: PluginManifest): void {
-  const { id, formatId, capabilities, functions } = manifest;
+  const { id, formatId, capabilities, functions, functionClasses } = manifest;
   const sorted = [...functions].sort();
   if (sorted.some((value, index) => value !== functions[index])) fail(`${id} functions must be sorted`);
   const names = new Set<string>();
   for (const functionId of functions) {
     const prefix = `${formatId}.`;
-    if (!functionId.startsWith(prefix) || !FUNCTION_NAME.test(functionId.slice(prefix.length))
-      || functionId.length > 96) {
+    const name = functionId.slice(prefix.length);
+    if (!functionId.startsWith(prefix) || !FUNCTION_NAME.test(name) || functionId.length > 96) {
       fail(`${id} function ${functionId} must be ${prefix}<kebab-name>`);
     }
-    names.add(functionId.slice(prefix.length));
+    if (RESERVED_METHODS.has(functionMethod(name))) fail(`${id} function ${functionId} cannot name a Rust method`);
+    const fixed = FIXED_CLASSES.get(name);
+    const functionClass = functionClasses[functionId]!;
+    if (fixed === undefined ? !METADATA_CLASSES.includes(functionClass) : functionClass !== fixed) {
+      fail(`${id} function ${functionId} must be ${fixed ?? METADATA_CLASSES.join(" or ")}`);
+    }
+    names.add(name);
   }
   if (!capabilities.includes("open")) fail(`${id} capabilities must include open`);
   const required: Record<PluginCapability, readonly string[]> = {
@@ -618,6 +678,130 @@ function rustString(value: string): string {
   return JSON.stringify(value);
 }
 
+function pascalCase(id: string): string {
+  return id.split("-").map((part) => part[0]!.toUpperCase() + part.slice(1)).join("");
+}
+
+function upperCamel(value: string): string {
+  return value[0]!.toUpperCase() + value.slice(1);
+}
+
+const SOURCE_AUTHORITIES: Readonly<Record<SourceKind, string>> = {
+  localFile: "LocalFileRead",
+  localDirectory: "LocalDirectoryRead",
+  remote: "RemoteRead",
+};
+
+/** The Rust names of one plugin's generated module, Functions trait and wrapper. */
+function rustNames(manifest: PluginManifest) {
+  const pascal = pascalCase(manifest.id);
+  return { module: `plugin_${manifest.id.replaceAll("-", "_")}`, functions: `${pascal}Functions`, plugin: `${pascal}Plugin` };
+}
+
+/** One Function's trait method, by its class; a Control Function has none. */
+function functionSignature(functionId: string, name: string, functionClass: FunctionClass): string | null {
+  const method = functionMethod(name);
+  const job = "job: AdapterJob, context: JobExecutionContext) -> Result<AdapterResult, AdapterFailure>;";
+  switch (functionClass) {
+    case "control":
+      return null;
+    case "open":
+      return `/// \`${functionId}\`: capture the source and publish one Session.\nfn ${method}(&self, ${job}`;
+    case "liveRead":
+      return `/// \`${functionId}\`: a live read of one owned Session's source.\nfn ${method}(&self, ${job}`;
+    case "generation":
+      return `/// \`${functionId}\`: write the Job's outputs into its output transaction.\n`
+        + `#[cfg(feature = "generate")]\nfn ${method}(&self, ${job}`;
+    case "retainedProjection":
+      return `/// \`${functionId}\`: a projection of one retained Session; no source read.\n`
+        + `fn ${method}(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;`;
+    case "engineExecution":
+      return `/// \`${functionId}\`: bind one owned Session as the Query table \`data\`;\n`
+        + "/// the runtime's Query service runs the SQL.\n"
+        + `fn ${method}(&self, session_id: &str, request: QueryTableRequest) -> Result<QueryTable, AdapterFailure>;`;
+  }
+}
+
+/**
+ * One plugin's module: its manifest facts, the trait of its declared
+ * Functions that its adapter implements, and the wrapper that serves them as
+ * its `<function>.v1` operations.
+ */
+function renderPluginModule(manifest: PluginManifest): string {
+  const names = rustNames(manifest);
+  const declared = manifest.functions.map((functionId) => ({
+    functionId,
+    name: functionId.slice(manifest.formatId.length + 1),
+    functionClass: manifest.functionClasses[functionId]!,
+  }));
+  const ofClass = (...classes: FunctionClass[]) => declared.filter((item) => classes.includes(item.functionClass));
+  const jobs = ofClass("open", "liveRead", "generation");
+  const projections = ofClass("retainedProjection");
+  const engine = ofClass("engineExecution")[0];
+  const { magic } = manifest.recognition;
+  const optional = (value: string | null) => (value === null ? "None" : `Some(${rustString(magicHex(value))})`);
+  let output = `/// The \`${manifest.id}\` plugin (\`${PLUGIN_ROOT}/${manifest.id}/plugin.json\`).\n`;
+  output += `#[cfg(feature = ${rustString(`plugin-${manifest.id}`)})]\nmod ${names.module} {\n`;
+  output += "use prisena_format_plugin_contract::grpc_wire::OwnerReference;\n";
+  output += "use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity};\n";
+  output += `use prisena_format_worker_runtime::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext${projections.length > 0 ? ", RetainedProjectionRequest" : ""}};\n\n`;
+  output += `use crate::adapter::{DefaultFormatAdapter${engine === undefined ? "" : ", QueryTable, QueryTableRequest"}};\n`;
+  output += "use crate::catalog::AdapterContribution;\n";
+  output += "use crate::plugin::{DeclaredFunction, PluginManifest, PluginRecognition, PluginSessions};\n\n";
+  output += "pub(crate) const MANIFEST: PluginManifest = PluginManifest {\n"
+    + `id: ${rustString(manifest.id)},\n`
+    + `format_id: ${rustString(manifest.formatId)},\n`
+    + `target_kind: ${rustString(manifest.targetKind)},\n`
+    + `target_shape: InspectionTargetShapeV1::${upperCamel(manifest.targetShape)},\n`
+    + `open_order: ${manifest.open.order},\n`
+    + `functions: &[${declared.map((item) => `DeclaredFunction { id: ${rustString(item.functionId)}, class: OperationClassV1::${upperCamel(item.functionClass)} }`).join(", ")}],\n`
+    + `source_authorities: &[${manifest.sources.map((source) => `OperationAuthorityKindV1::${SOURCE_AUTHORITIES[source]}`).join(", ")}],\n`
+    + "recognition: PluginRecognition {\n"
+    + `extensions: &[${manifest.recognition.extensions.map(rustString).join(", ")}],\n`
+    + `magic_start_hex: ${optional(magic.start)},\n`
+    + `magic_end_hex: ${optional(magic.end)},\n`
+    + `magic_extensionless: ${magic.extensionless},\n`
+    + "},\n};\n\n";
+  output += `/// What the \`${manifest.id}\` adapter implements: one method per declared\n`
+    + "/// Function. Recognition is the Host's, from the declared rules, so\n"
+    + "/// `recognize` has none.\n";
+  output += `pub(crate) trait ${names.functions}: PluginSessions {\n`;
+  output += declared
+    .map((item) => functionSignature(item.functionId, item.name, item.functionClass))
+    .filter((signature) => signature !== null)
+    .join("\n\n");
+  output += "\n}\n\n";
+  output += `/// Serves a [\`${names.functions}\`] implementation as the declared operations.\n`;
+  output += `pub(crate) struct ${names.plugin}<T>(pub(crate) T);\n\n`;
+  output += `impl<T: ${names.functions}> DefaultFormatAdapter for ${names.plugin}<T> {\n`;
+  output += "fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {\n"
+    + "crate::plugin_support::declared_contribution(&MANIFEST)\n}\n\n";
+  const arm = (item: (typeof declared)[number], call: string) => (
+    `${item.functionClass === "generation" ? "#[cfg(feature = \"generate\")]\n" : ""}`
+    + `${rustString(`${item.functionId}.v1`)} => self.0.${functionMethod(item.name)}(${call}),\n`
+  );
+  output += "fn execute(&self, job: AdapterJob, context: JobExecutionContext) -> Result<AdapterResult, AdapterFailure> {\n"
+    + "match job.operation_key.as_str() {\n"
+    + jobs.map((item) => arm(item, "job, context")).join("")
+    + "_ => Err(AdapterFailure::new(\"unsupported\", \"operation\")),\n}\n}\n";
+  if (engine !== undefined) {
+    output += "\nfn table_provider(&self, session_id: &str, request: QueryTableRequest) -> Result<QueryTable, AdapterFailure> {\n"
+      + `self.0.${functionMethod(engine.name)}(session_id, request)\n}\n`;
+  }
+  if (projections.length > 0) {
+    output += "\nfn project_retained(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {\n"
+      + "match request.operation_key.as_str() {\n"
+      + projections.map((item) => arm(item, "request")).join("")
+      + "_ => Err(AdapterFailure::new(\"unsupported\", \"projection\")),\n}\n}\n";
+  }
+  output += "\nfn release_session(&self, session_id: &str) {\nself.0.release_session(session_id);\n}\n\n"
+    + "fn release_owner(&self, owner: &OwnerReference) {\nself.0.release_owner(owner);\n}\n\n"
+    + "fn revoke_connection_revision(&self, connection_revision: &str) -> Result<(), AdapterFailure> {\n"
+    + "self.0.revoke_connection_revision(connection_revision)\n}\n";
+  output += "}\n}\n";
+  return output;
+}
+
 function renderWorkerFactories(manifests: readonly PluginManifest[]): string {
   const ordered = [...manifests].sort((left, right) => left.id.localeCompare(right.id));
   const modules = new Map<string, { index: number; plugins: string[] }>();
@@ -628,37 +812,30 @@ function renderWorkerFactories(manifests: readonly PluginManifest[]): string {
   }
   const feature = (id: string) => `feature = ${rustString(`plugin-${id}`)}`;
   let output = HEADER;
-  output += "//\n// Each plugin compiles behind its own `plugin-<id>` Cargo feature (ADR-0155).\n\n";
-  output += "#[allow(unused_imports)]\nuse crate::plugin::{CompiledPlugin, PluginManifest, PluginRecognition};\n";
-  output += "#[allow(unused_imports)]\nuse prisena_format_plugin_contract::InspectionTargetShapeV1;\n\n";
+  output += "//\n// Each plugin compiles behind its own `plugin-<id>` Cargo feature (ADR-0155).\n"
+    + "// Its adapter implements the generated trait of its declared Functions,\n"
+    + "// `<Plugin>Functions`, which `<Plugin>Plugin` serves as its operations.\n\n";
   for (const [entry, { index, plugins }] of modules) {
     const selection = plugins.length === 1 ? feature(plugins[0]!) : `any(${plugins.map(feature).join(", ")})`;
     output += `#[cfg(${selection})]\n#[path = ${rustString(entry.slice(WORKER_SOURCE.length))}]\nmod implementation_${index};\n`;
   }
+  output += "\n";
+  for (const manifest of ordered) {
+    const names = rustNames(manifest);
+    output += `#[cfg(${feature(manifest.id)})]\npub(crate) use ${names.module}::${names.functions};\n`;
+  }
   output += "\n/// Every plugin compiled into this Worker binary, in identity order.\n";
-  output += "pub(crate) const COMPILED: &[CompiledPlugin] = &[\n";
+  output += "pub(crate) const COMPILED: &[crate::plugin::CompiledPlugin] = &[\n";
   for (const manifest of ordered) {
     const module = modules.get(manifest.native.adapter.entry)!;
-    const { magic } = manifest.recognition;
-    const optional = (value: string | null) => (value === null ? "None" : `Some(${rustString(magicHex(value))})`);
-    output += `    #[cfg(${feature(manifest.id)})]\n    CompiledPlugin {\n`
-      + "        manifest: PluginManifest {\n"
-      + `            id: ${rustString(manifest.id)},\n`
-      + `            format_id: ${rustString(manifest.formatId)},\n`
-      + `            target_kind: ${rustString(manifest.targetKind)},\n`
-      + `            target_shape: InspectionTargetShapeV1::${manifest.targetShape === "file" ? "File" : "Directory"},\n`
-      + `            open_order: ${manifest.open.order},\n`
-      + `            functions: &[${manifest.functions.map(rustString).join(", ")}],\n`
-      + "            recognition: PluginRecognition {\n"
-      + `                extensions: &[${manifest.recognition.extensions.map(rustString).join(", ")}],\n`
-      + `                magic_start_hex: ${optional(magic.start)},\n`
-      + `                magic_end_hex: ${optional(magic.end)},\n`
-      + `                magic_extensionless: ${magic.extensionless},\n`
-      + "            },\n        },\n"
-      + `        create: |admission| std::sync::Arc::new(implementation_${module.index}::${manifest.native.adapter.factory}::new(admission)),\n`
-      + "    },\n";
+    const names = rustNames(manifest);
+    output += `#[cfg(${feature(manifest.id)})]\ncrate::plugin::CompiledPlugin {\n`
+      + `manifest: ${names.module}::MANIFEST,\n`
+      + `create: |admission| std::sync::Arc::new(${names.module}::${names.plugin}(implementation_${module.index}::${manifest.native.adapter.factory}::new(admission))),\n`
+      + "},\n";
   }
   output += "];\n";
+  for (const manifest of ordered) output += `\n${renderPluginModule(manifest)}`;
   return rustfmt(output);
 }
 
