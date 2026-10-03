@@ -40,7 +40,9 @@ use prisena_model::document::{
     OpenDocumentResultV1,
 };
 use prisena_model::query_result::{QueryRequestV1, QueryRunResultHeaderV2};
-use prisena_model::quick_look::{QuickLookAccount, QuickLookRequest, QuickLookSeedV1};
+use prisena_plugin_parquet_wire::quick_look::{
+    QuickLookAccount, QuickLookRequest, QuickLookSeedV1,
+};
 
 use crate::Root;
 

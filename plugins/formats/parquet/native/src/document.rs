@@ -60,7 +60,6 @@ use prisena_model::document::{
     SortKey, StatusTone, TableColumn, TableColumnGroup, TableGroupPart, TreeTableExpansion,
     TreeTableRow, TypeLayer, Value, ValueKind,
 };
-use prisena_model::quick_look::{QuickLookSeedV1, QuickLookSubject};
 use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
 use prisena_parquet::{
     ColumnChunk, ColumnChunkPage, LeafColumnStorage, PageDecodedEntries, PagePayloadSectionKind,
@@ -68,6 +67,7 @@ use prisena_parquet::{
     ParquetPreviewScope, ParquetStructureCounts, RowGroup, RowGroupPage, RowRangeSource,
     SchemaField, SortingKey,
 };
+use prisena_plugin_parquet_wire::quick_look::{QuickLookSeedV1, QuickLookSubject};
 use prisena_plugin_sdk::document_support::{
     BoundedJsonRows, bounded_utf8 as bounded, query_columns,
 };

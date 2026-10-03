@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The Quick Look account contract left the shared `prisena-model`. It now
+  lives in the Parquet plugin's new wire crate,
+  `plugins/formats/parquet/wire` (`prisena-plugin-parquet-wire`), together
+  with the rules that assemble an account. A plugin directory may hold such
+  an engine-free crate of its payload types. The schema export compiles it,
+  and `format-host:check` now proves the export reaches no engine, format
+  leaf or native crate. The schemas and the generated validators are
+  unchanged apart from one description that named every format's subjects.
+
 - The Quick Look picture belongs to the Parquet plugin. Its components and
   stylesheet moved from `src/components/quicklook/` and the global
   `quick-look.css` into `plugins/formats/parquet/frontend/quicklook/`, which

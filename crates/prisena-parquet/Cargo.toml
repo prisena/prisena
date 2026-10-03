@@ -8,6 +8,8 @@ rust-version = "1.94"
 
 [dependencies]
 prisena-model = { path = "../prisena-model", features = ["arrow"] }
+# The Quick Look account contract the projection in `quick_look.rs` fills.
+prisena-plugin-parquet-wire = { path = "../../plugins/formats/parquet/wire" }
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 datafusion = { workspace = true }

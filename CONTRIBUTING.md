@@ -64,7 +64,9 @@ Before adding a plugin or changing composition, read the
 3. one `plugin-<id> = ["dep:prisena-plugin-<id>"]` feature line and its
    optional dependency in `crates/prisena-default-worker/Cargo.toml`;
 4. optionally, a frontend module and Generator options in the plugin's own
-   `frontend/` and `generator/` directories.
+   `frontend/` and `generator/` directories, and the Rust types of its private
+   payloads in an engine-free wire crate, `plugins/formats/<id>/wire`
+   (`prisena-plugin-<id>-wire`).
 
 Nothing else in the repository enumerates plugins or formats; a build
 configuration under `build-configs/` selects which plugins an application
@@ -120,7 +122,7 @@ freshness. There is no staging tree, receipt, or artifact hashing — see
 
 | Command | What it checks |
 | --- | --- |
-| `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker-runtime or helper package |
+| `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker-runtime or helper package, and the schema export nothing beyond the Host's packages and the plugins' wire crates |
 | `bun run default-worker:check` | Worker feature surface, leaf closures, and per-selection check/test/Clippy |
 | `bun run frontend-selection:check` | Selected-bundle inclusion/exclusion for the default and development profiles |
 | `bun run plugin-imports:check` | Plugin import-boundary gate |

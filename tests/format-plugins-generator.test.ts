@@ -217,6 +217,21 @@ describe("format-plugin generator", () => {
     } finally {
       for (const repository of [misnamed, undeclared, stray]) repository.close();
     }
+    // Payload types the schema export compiles sit in an optional crate of
+    // their own, the plugin's package with a `-wire` suffix.
+    const wire = fixture([manifest()]);
+    try {
+      wire.write("plugins/formats/csv-probe/wire/src/lib.rs", "pub mod payload;\n");
+      expect(() => validateManifests(wire.root, loadManifests(wire.root)))
+        .toThrow("wire crate plugins/formats/csv-probe/wire/Cargo.toml does not exist");
+      wire.write("plugins/formats/csv-probe/wire/Cargo.toml", '[package]\nname = "prisena-csv-probe-wire"\n');
+      expect(() => validateManifests(wire.root, loadManifests(wire.root)))
+        .toThrow("must be the package prisena-plugin-csv-probe-wire");
+      wire.write("plugins/formats/csv-probe/wire/Cargo.toml", '[package]\nname = "prisena-plugin-csv-probe-wire"\n');
+      validateManifests(wire.root, loadManifests(wire.root));
+    } finally {
+      wire.close();
+    }
     // A declared entry must exist in the plugin's directory and export its symbol.
     const entries = fixture([manifest({ frontend: { entry: "frontend/csvprobe.ts", moduleExport: "csvProbe" } })]);
     try {

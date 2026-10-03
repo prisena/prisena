@@ -4361,6 +4361,7 @@ dependencies = [
  "futures",
  "polars-parquet-format",
  "prisena-model",
+ "prisena-plugin-parquet-wire",
  "serde",
  "serde_json",
  "tokio",
@@ -4396,11 +4397,22 @@ dependencies = [
  "prisena-generator",
  "prisena-model",
  "prisena-parquet",
+ "prisena-plugin-parquet-wire",
  "prisena-plugin-sdk",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+]
+
+[[package]]
+name = "prisena-plugin-parquet-wire"
+version = "0.1.0"
+dependencies = [
+ "prisena-model",
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4441,6 +4453,7 @@ dependencies = [
  "prisena-core",
  "prisena-format-plugin-contract",
  "prisena-model",
+ "prisena-plugin-parquet-wire",
  "schemars 0.8.22",
  "serde_json",
 ]

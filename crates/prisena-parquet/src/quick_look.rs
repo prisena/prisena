@@ -6,10 +6,10 @@
 //! after the source has changed underneath it.
 //!
 //! The contract, its bounds and the rules that fold an axis, weigh a head and
-//! bound verbatim evidence are format-neutral, so they live in
-//! `prisena_model::quick_look` and are re-exported here: `prisena-core` and the
-//! Tauri façade import the shapes from one place, and every format projection
-//! folds by the same arithmetic instead of forking it.
+//! bound verbatim evidence live in the plugin's wire crate
+//! (`prisena_plugin_parquet_wire::quick_look`), which the schema export
+//! compiles without an engine; this module states the Parquet axes, cells and
+//! words and hands them to that assembly.
 //!
 //! Every head is the sum of the cells it stands for, on every subject. A Row
 //! Group declares its own row count and a Column Chunk its own compressed size,
@@ -19,16 +19,11 @@
 //! count is a fact of the Row Group's own page.
 
 use prisena_model::CommandResult;
-use prisena_model::quick_look::{AxisHead, NoteBook, Projection, SourceCell};
-
-pub use prisena_model::quick_look::{
-    QUICK_LOOK_ALL_MAX_CELLS, QUICK_LOOK_ALL_MAX_COLUMNS, QUICK_LOOK_ALL_MAX_ROWS,
-    QUICK_LOOK_FOLDED_MAX_CELLS, QUICK_LOOK_FOLDED_MAX_COLUMNS, QUICK_LOOK_FOLDED_MAX_ROWS,
-    QUICK_LOOK_MAX_LABEL_BYTES, QUICK_LOOK_MAX_LAYOUT_REGIONS, QUICK_LOOK_MAX_LEAD_BYTES,
-    QuickLookAccount, QuickLookAxisKind, QuickLookCell, QuickLookCoverage, QuickLookDetail,
-    QuickLookFileLayout, QuickLookFlag, QuickLookHead, QuickLookIdentity, QuickLookLeafKind,
-    QuickLookLoad, QuickLookProvenance, QuickLookRecordWord, QuickLookRegion, QuickLookRegionKind,
-    QuickLookRegionTotal, QuickLookRequest, QuickLookRowGroupRange, QuickLookSubject,
+use prisena_plugin_parquet_wire::quick_look::{
+    AxisHead, NoteBook, Projection, QUICK_LOOK_MAX_LABEL_BYTES, QUICK_LOOK_MAX_LAYOUT_REGIONS,
+    QuickLookAccount, QuickLookAxisKind, QuickLookFileLayout, QuickLookFlag, QuickLookIdentity,
+    QuickLookLeafKind, QuickLookLoad, QuickLookRecordWord, QuickLookRegion, QuickLookRegionKind,
+    QuickLookRegionTotal, QuickLookRequest, QuickLookRowGroupRange, QuickLookSubject, SourceCell,
 };
 
 use crate::ParquetSubject;
@@ -712,7 +707,10 @@ mod tests {
     use datafusion::parquet::arrow::ArrowWriter;
     use datafusion::parquet::basic::Compression;
     use datafusion::parquet::file::properties::{WriterProperties, WriterVersion};
-    use prisena_model::quick_look::margin;
+    use prisena_plugin_parquet_wire::quick_look::{
+        QUICK_LOOK_FOLDED_MAX_CELLS, QUICK_LOOK_FOLDED_MAX_COLUMNS, QUICK_LOOK_FOLDED_MAX_ROWS,
+        QuickLookDetail, QuickLookProvenance, margin,
+    };
     use std::fs::File;
     use std::path::PathBuf;
     use std::sync::Arc;

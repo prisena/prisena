@@ -47,7 +47,7 @@
 | 2 | 识别与文档小修 | `plugin.json` 可选声明“无扩展名文件按魔数识别”（Parquet 开启；远程 listing 不变）；custom block 可带 `fallback` 普通 blocks；Open 结果携带 `data` 表的列（含嵌套路径），通用补全与默认 SQL 使用它，删除 `schemaLeafPaths`；删除无调用方代码 | 2a 已合入 [#564](https://github.com/prisena/prisena/pull/564)，`10318de1`；2b 已合入 [#565](https://github.com/prisena/prisena/pull/565)，`6800e162`。计划外修复：逻辑类型标签 [#566](https://github.com/prisena/prisena/pull/566)，`baad870b` |
 | 3 | Worker SDK 服务 | `SessionStore` 统一托管会话表、准入与 owner 释放，删除 `AdapterSet` 会话路由；S3 传输解绑为共享的 `remote` feature（CSV 仍不开放远程，产品范围不变）。本地源读取的统一接口移到第 8 阶段，见下文 | 已合入 [#567](https://github.com/prisena/prisena/pull/567)，`7c38c305` |
 | 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 4a 已合入 [#568](https://github.com/prisena/prisena/pull/568)，`0d259d38`；4b 已合入 [#569](https://github.com/prisena/prisena/pull/569)，`46d4ba29` |
-| 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c（插件专属 i18n 与前端 Quick Look 迁入 Parquet）本 PR；5d（Quick Look 的 Rust 契约移出共享模型）待开始 |
+| 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c 已合入 [#572](https://github.com/prisena/prisena/pull/572)，`f2c48ee8`；5d（Quick Look 的 Rust 契约移入 Parquet 插件的 wire crate）本 PR |
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 待开始 |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 待开始 |
 | 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 待开始 |
@@ -127,6 +127,19 @@
   - 用 `Disjoint<Shared<…>>` 让任何两份目录共享 key 时编译失败。已用重复 key 验证会报错。
 - Parquet 的 185 个 key 移入：Open 标签、写入选项与全部 Quick Look 文案。
   Query 设置相关的 `settings.queryEngine.parquetPushdown*` 留给第 6 阶段的设置描述符。
+- 5d 把 Quick Look 的 Rust 契约（种子、请求、账目和组装规则，原 `prisena-model` 的 `quick_look.rs`）
+  移到 Parquet 插件新增的 `plugins/formats/parquet/wire/`（包名 `prisena-plugin-parquet-wire`）。
+  - 调整：原打算并入 `prisena-parquet`。但 schema 导出（`prisena-schemas`）按设计不编译引擎和格式，
+    `prisena-parquet` 却依赖 DataFusion。所以契约单独成为一个不含引擎的 crate，放在插件目录里。
+  - `prisena-parquet` 的投影、插件 native crate 和 schema 导出都直接引用这个 crate，
+    `prisena_parquet::quick_look` 不再转导出契约类型。
+  - 插件目录新增可选部分 `wire/`，生成器校验它的包名是 `prisena-plugin-<id>-wire`。
+  - `format-host:check` 新增对 schema 导出依赖图的检查：除 Host 的包外，只允许各插件的 wire crate。
+    临时让导出依赖 `prisena-parquet` 时，检查报出 94 条违规。
+  - 生成的 TS 类型仍集中在 `src/generated/wire/`，没有按插件拆分：拆分后没有新的消费者。
+    只选 CSV 的构建产物里没有任何 Quick Look 校验器或文案。
+  - 验证：schema 与校验器的结构不变。唯一变化是 `QuickLookSubject` 删去了一句描述，
+    那句说各格式的 subject 集中在共享 crate 声明，迁移后已不成立。
 
 ## 不做的事
 

@@ -12,7 +12,7 @@
 // the account, which is why the axis words below are keys the catalog renders
 // rather than sentences the projection wrote.
 
-// The account's types are generated from `prisena-model`'s `quick_look.rs`
+// The account's types are generated from the plugin's own `wire/src/quick_look.rs`
 // (`src/generated/wire/types.ts`); the docs there state the contract (the
 // subject and its row filter, the two states of detail, the null-preserving
 // loads, the file's layout, coverage). Only the card's own states live here.

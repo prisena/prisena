@@ -203,7 +203,7 @@ Run commands from the repository root unless the command changes directory.
 | `bun run wire:write` / `wire:check` | Regenerate / verify `schemas/` and `src/generated/wire/` from the Rust wire types |
 | `bun run plugin-imports:check` | Plugin import-boundary gate |
 | `bun run frontend-selection:check` | Selected-bundle inclusion/exclusion gate |
-| `bun run format-host:check` | Engine-free Host dependency gate (`cargo tree`) |
+| `bun run format-host:check` | Engine-free Host and schema-export dependency gate (`cargo tree`) |
 | `bun run default-worker:check` | Worker feature-surface and per-selection gate |
 | `bun run marks:check` / `marks:write` | Validate / regenerate the Semantic Mark source graph |
 | `bun run icon` | Compile the tracked Icon Composer document |

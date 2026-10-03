@@ -1,0 +1,18 @@
+[package]
+name = "prisena-plugin-parquet-wire"
+version = "0.1.0"
+description = "The parquet format plugin's wire types: the Quick Look block's seed, request and account, and the rules that assemble an account"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+# Engine-free: the schema export (`prisena-schemas`) compiles this crate, and
+# it compiles no engine or format.
+[dependencies]
+prisena-model = { path = "../../../../crates/prisena-model" }
+schemars = "0.8.22"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

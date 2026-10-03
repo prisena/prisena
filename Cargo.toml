@@ -14,8 +14,10 @@ members = [
     "crates/prisena-plugin-sdk",
     "crates/prisena-query",
     "crates/prisena-schemas",
-    # Each format plugin's native crate (ADR-0155).
+    # Each format plugin's native crate (ADR-0155) and, when its payloads have
+    # Rust types, its engine-free wire crate.
     "plugins/formats/*/native",
+    "plugins/formats/*/wire",
     "src-tauri",
 ]
 resolver = "2"
