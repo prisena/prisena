@@ -4257,6 +4257,7 @@ name = "prisena-default-worker"
 version = "0.1.0"
 dependencies = [
  "datafusion",
+ "futures-util",
  "libc",
  "prisena-core",
  "prisena-format-plugin-contract",

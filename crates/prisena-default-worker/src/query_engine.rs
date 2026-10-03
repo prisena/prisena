@@ -12,6 +12,7 @@
 //! only the engine-neutral catalog and Run envelope.
 
 use std::collections::BTreeSet;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
 use datafusion::catalog::TableProvider;
@@ -21,6 +22,7 @@ use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
 use datafusion::logical_expr::LogicalPlan;
 use datafusion::prelude::{SQLOptions, SessionConfig};
+use futures_util::FutureExt;
 use prisena_format_plugin_contract::{
     OperationDeclarationV1, QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryEngineBindingV1,
     QueryEngineVersionV1, QueryEvidenceAvailabilityV1, QueryEvidenceOutcomeV1,
@@ -246,7 +248,8 @@ fn check_metadata_tables(tables: &[MetadataTable]) -> Result<(), AdapterFailure>
 
 /// Execute against the plugin's tables, then let the plugin validate its
 /// source Revision; an engine failure is explained by the plugin's recorded
-/// source failure when there is one.
+/// source failure when there is one. A decoder that panics on malformed
+/// source bytes fails the Query like any engine failure.
 async fn execute_table_query(
     table: &QueryTable,
     sql: &str,
@@ -254,16 +257,18 @@ async fn execute_table_query(
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
 ) -> Result<DataFusionQueryOutput, AdapterFailure> {
-    match execute_query_async(
+    let execution = AssertUnwindSafe(execute_query_async(
         Arc::clone(&table.provider),
         &table.metadata,
         sql,
         run_id,
         settings,
         retention,
-    )
+    ))
+    .catch_unwind()
     .await
-    {
+    .unwrap_or_else(|_| Err(QueryFailure::Execution("the engine panicked".into())));
+    match execution {
         Ok(output) => {
             table.guard.validate_after_execution().await?;
             Ok(output)
@@ -800,6 +805,41 @@ mod tests {
         );
         assert!(catalog.tables.is_empty());
         assert_eq!(catalog.execution.total_rows, 2);
+    }
+
+    /// A decoder that panics on malformed bytes, as parquet-rs does on some,
+    /// fails the Query as an engine failure instead of unwinding the Job.
+    #[test]
+    fn a_panicking_table_fails_the_query_like_any_engine_failure() {
+        let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::UInt64, false)]));
+        let table = QueryTable {
+            provider: numbers(1),
+            metadata: vec![MetadataTable {
+                name: "broken",
+                provider: Arc::new(RetainedTable::new(schema, || {
+                    panic!("a decoder invariant broke")
+                })),
+            }],
+            source_revision: "revision-1".into(),
+            revision_id: "revision-1".into(),
+            binding_profile_id: "target.test.v1",
+            guard: Arc::new(prisena_plugin_sdk::adapter::UnguardedTable),
+        };
+        let failure = current_thread_runtime("test")
+            .unwrap()
+            .block_on(execute_table_query(
+                &table,
+                "select count(*) from broken",
+                "run-test",
+                DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap(),
+                ExecutionRetentionLimits::managed_defaults(8),
+            ))
+            .err()
+            .expect("the panic fails the Query");
+        assert_eq!(
+            failure,
+            AdapterFailure::new("queryExecutionFailed", "datafusion")
+        );
     }
 
     #[test]

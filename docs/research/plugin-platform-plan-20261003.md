@@ -49,8 +49,8 @@
 | 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 4a 已合入 [#568](https://github.com/prisena/prisena/pull/568)，`0d259d38`；4b 已合入 [#569](https://github.com/prisena/prisena/pull/569)，`46d4ba29` |
 | 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c 已合入 [#572](https://github.com/prisena/prisena/pull/572)，`f2c48ee8`；5d 已合入 [#573](https://github.com/prisena/prisena/pull/573)，`d2ad9498` |
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c 已合入 [#576](https://github.com/prisena/prisena/pull/576)，`7b6fa203` |
-| 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 本 PR |
-| 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 待开始 |
+| 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 已合入 [#577](https://github.com/prisena/prisena/pull/577)，`05527c67` |
+| 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a（种子变异测试与解码器隔离）本 PR |
 | 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
 
 ## 第 1 阶段：真实进程冒烟
@@ -208,6 +208,38 @@
     `SUM(num_rows)` 等于 `data` 的行数，`pages` 与 `column_chunks` 能 JOIN。
   - 真实进程冒烟新增 `SELECT COUNT(*) FROM row_groups`（12 行，Run 头 `tables` 为 `["row_groups"]`）。
   - Browser Mock 录制已重新录制：Parquet Open 只多了 `queryTables`，两个 Query Run 录制多了 `tables`。
+
+## 第 8 阶段：描述符化源授权与解析加固
+
+拆成四个 PR：
+- 8a 种子变异测试，以及它暴露的解码器 panic 的隔离；
+- 8b 本地源改为描述符：Host 经 `SCM_RIGHTS` 交付 fd，Worker 不再按路径打开源文件，修订号取同一 fd 的 `fstat`；
+  运行时提供统一的源读取接口；新 ADR；
+- 8c 生成输出改用目录 fd；
+- 8d 评估并实施 Worker 的 macOS 沙箱。
+
+8a 与其余三项互不依赖，先合入。8d 依赖 8b、8c：Worker 不再按路径读写，沙箱才能拒绝文件系统访问。
+
+- 8a 测试做法：用 SplitMix64 由种子确定性地变异 tracked fixture，一个种子对应一个变异体，失败可原样复现。
+  每个变异体在独立线程里运行，并有时间上限；panic 和超时都按种子报告。
+  - 变异方式：位翻转、随机字节段、边界整数（0、`u32::MAX` 等）、varint 续位串、清零、复制和删除片段。
+    Parquet 的变异集中在 footer 和 Page 头，CSV 的变异插入引号、分隔符、行尾、BOM 和非法 UTF-8。
+  - 覆盖：Parquet Open（本地文件和随机读取两条路径，以及打开后的全部保留投影、元数据表和 Quick Look）、
+    Page 明细、Preview；CSV Open（直到文档和 Schema 页通过自身校验）。
+    为此把 CSV Open 的解析与推断抽成 `parse_csv`，`open()` 的行为不变。
+  - 默认每个测试 256 或 512 个种子；用 `PRISENA_MUTATION_CASES=10000`（CSV 20000）手动跑过，全部通过。
+- 发现：parquet-rs 与 arrow-rs 对部分畸形字节用断言而不是返回错误，共三处 panic：
+  - Preview 种子 238：字典索引位宽超过值类型（`bit_util.rs`）；
+  - Page 明细种子 704：RLE 游程宽度超过值类型（`rle.rs`）；
+  - 本地 Open 种子 2001：内嵌 Arrow schema 含未知类型（arrow-ipc `convert.rs`）。
+- 处理：
+  - `prisena-parquet` 新增 `contained.rs`，所有解码源字节的公开入口都在其中运行，
+    把 panic 转为该次读取的失败（`previewFailed`、`pageIntrospectionFailed`、`parquetCaptureFailed`），
+    不再是 `adapterPanic`。
+  - Query 执行器同样隔离引擎 panic，结果为 `queryExecutionFailed`。
+  - 三个种子写进各自测试的常驻列表，任何种子数下都会覆盖。
+  - 没有向上游提 issue；是否上报由所有者决定。
+- 不覆盖：分配失败、栈溢出这类 abort 仍会结束 Worker 进程；这不是覆盖率引导的模糊测试。
 
 ## 不做的事
 

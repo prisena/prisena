@@ -6,6 +6,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Seeded mutation tests hold Parquet Open, Page detail and Preview, and the
+  CSV Open, to malformed input: each mutant must yield a value or a failure,
+  never a panic or a hang. They found three panics in parquet-rs and
+  arrow-rs: a dictionary index bit width, an RLE run width and an embedded
+  Arrow schema naming an unknown type. Every `prisena-parquet` entry point
+  that decodes source bytes now runs contained. Such a file fails its read
+  with the read's own failure instead of `adapterPanic`, and a panic in a
+  Query's scan fails the Query `queryExecutionFailed`. The seeds that found
+  them stay in their tests.
+
 - A Session's Query reads more than `data`. A plugin may register tables
   beside it, built from what its Session retained (`QueryTable.metadata`,
   each a `MetadataTable`; the SDK's `RetainedTable` builds its batch only

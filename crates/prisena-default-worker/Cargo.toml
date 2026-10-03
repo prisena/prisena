@@ -35,6 +35,7 @@ bench = false
 
 [dependencies]
 datafusion.workspace = true
+futures-util.workspace = true
 libc = "0.2"
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
