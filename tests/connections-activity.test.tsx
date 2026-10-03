@@ -13,7 +13,7 @@ import {
   connectionMutationFailureKey,
 } from "../src/components/connections/connectionMutations";
 import { connectionCheckNoticeKey } from "../src/components/connections/connectionCheckNotice";
-import { en } from "../src/i18n/en";
+import { messages as en } from "../src/i18n";
 import {
   createWorkbenchLayout,
   projectWorkbenchLayout,

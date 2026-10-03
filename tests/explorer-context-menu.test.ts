@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { en } from "../src/i18n/en";
+import { messages as en } from "../src/i18n";
 import type { MessageKey } from "../src/i18n";
 import type { WorkspaceEntryBinding, WorkspaceRootBinding } from "../src/types";
 import type { ContextMenuAction, ContextMenuEntry } from "../src/components/overlays/contextMenuModel";

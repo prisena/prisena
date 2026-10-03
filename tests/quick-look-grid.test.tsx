@@ -11,13 +11,13 @@ import {
   quickLookRowHeadTrack,
   quickLookRowReveal,
   quickLookRowWindow,
-} from "../src/components/quicklook/quickLookGrid";
+} from "../plugins/formats/parquet/frontend/quicklook/quickLookGrid";
 import {
   QUICK_LOOK_COLUMN_EXPANDED_CAP,
   QUICK_LOOK_COLUMN_FLOOR,
   QUICK_LOOK_ROW_HEAD_TRACK,
   quickLookColumnTracks,
-} from "../src/components/quicklook/quickLookModel";
+} from "../plugins/formats/parquet/frontend/quicklook/quickLookModel";
 import { head, load } from "./quickLookFixtures";
 
 /**

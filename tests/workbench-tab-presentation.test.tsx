@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { workbenchTabContexts, workbenchTabSourcePath, workbenchTabTitle } from "../src/components/workbench/workbenchTabPresentation";
 import { interpolate, type MessageKey } from "../src/i18n";
-import { en } from "../src/i18n/en";
+import { messages as en } from "../src/i18n";
 import type { OpeningTabBinding, WorkspaceTabBinding } from "../src/types";
 import { generationJob } from "./generationFixtures";
 import { elementWith, openingTag, textOf } from "./markupQueries";

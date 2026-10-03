@@ -20,7 +20,7 @@ const OPEN_FUNCTIONS = { "csvprobe.open": "open", "csvprobe.recognize": "control
 
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: "prisena-format-plugin-source-v6",
+    schemaVersion: "prisena-format-plugin-source-v7",
     id: "csv-probe",
     formatId: "csvprobe",
     targetKind: "csvProbeFile",
@@ -81,7 +81,7 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ frontendProfile: {} }))).toContain("unknown field frontendProfile");
     expect(rejection(manifest({ formatId: "csvProbe", functions: { "csvProbe.open": "open", "csvProbe.recognize": "control" } })))
       .toContain("lowercase alphanumeric");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v5" }))).toContain("v6");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v6" }))).toContain("v7");
     expect(rejection(manifest({ capabilities: [] }))).toContain("must include open");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open" } }))).toContain("requires csvprobe.recognize");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open", "other.recognize": "control" } })))
@@ -210,6 +210,7 @@ describe("format-plugin generator", () => {
       // Its frontend sources sit beside it; nothing else does.
       stray.write("plugins/formats/csv-probe/frontend/csvprobe.ts", "export const csvProbe = {};\n");
       stray.write("plugins/formats/csv-probe/generator/options.ts", "export const options = {};\n");
+      stray.write("plugins/formats/csv-probe/i18n/en.ts", "export const messages = {};\n");
       expect(loadManifests(stray.root).map((value) => value.id)).toEqual(["csv-probe"]);
       stray.write("plugins/formats/csv-probe/notes.md", "\n");
       expect(() => loadManifests(stray.root)).toThrow("contains undeclared files: notes.md");
@@ -316,5 +317,37 @@ describe("format-plugin generator", () => {
     }));
     expect(declared.frontend).toBeNull();
     expect(declared.generator?.moduleExport).toBe("csvProbeGenerator");
+  });
+
+  test("a plugin's own messages are merged into the catalog it is selected into", () => {
+    const messages = { entry: "i18n/en.ts", moduleExport: "csvProbeMessages" };
+    expect(parseManifest(manifest({ messages })).messages)
+      .toEqual({ entry: "plugins/formats/csv-probe/i18n/en.ts", moduleExport: "csvProbeMessages" });
+    expect(parseManifest(manifest()).messages).toBeNull();
+    expect(rejection(manifest({ messages: { entry: "frontend/en.ts", moduleExport: "csvProbeMessages" } })))
+      .toContain("under the plugin's i18n/");
+
+    // A key the declaration names may be the plugin's own.
+    const own = { ...manifest().open as object, label: "csvProbe.openLabel" };
+    const repository = fixture([manifest({ messages, open: own })]);
+    try {
+      expect(() => validateManifests(repository.root, loadManifests(repository.root)))
+        .toThrow("messages plugins/formats/csv-probe/i18n/en.ts does not exist");
+      repository.write("plugins/formats/csv-probe/i18n/en.ts", "export const csvProbeMessages = {} as const;\n");
+      expect(() => validateManifests(repository.root, loadManifests(repository.root)))
+        .toThrow("unknown message csvProbe.openLabel");
+      repository.write("plugins/formats/csv-probe/i18n/en.ts",
+        'export const csvProbeMessages = { "csvProbe.openLabel": "CSV probe" } as const;\n');
+      const outputs = new Map(renderOutputs(repository.root).map((file) => [file.path, file.content]));
+      const registration = outputs.get(OUTPUTS.messages) ?? "";
+      expect(registration).toContain(
+        'import { csvProbeMessages as messages0 } from "../../plugins/formats/csv-probe/i18n/en";');
+      // Every catalog pair is checked disjoint when TypeScript compiles it.
+      expect(registration).toContain("export type PluginMessagesAreDisjoint = [Disjoint<Shared<typeof en, typeof messages0>>];");
+      expect(registration).toContain("export type PluginMessages = typeof messages0;");
+      expect(registration).toContain("...(PLUGIN_SELECTED_CSV_PROBE ? messages0 : {}),");
+    } finally {
+      repository.close();
+    }
   });
 });

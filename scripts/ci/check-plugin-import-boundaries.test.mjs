@@ -21,14 +21,14 @@ function fixture() {
   /** Entries are relative to the plugin's directory. */
   function plugin(id, entry, generator) {
     write(`plugins/formats/${id}/plugin.json`, JSON.stringify({
-      schemaVersion: 'prisena-format-plugin-source-v6', id,
+      schemaVersion: 'prisena-format-plugin-source-v7', id,
       frontend: { entry }, generator: generator === undefined ? null : { entry: generator },
     }));
   }
   /** A plugin that compiles no frontend at all. */
   function headlessPlugin(id) {
     write(`plugins/formats/${id}/plugin.json`, JSON.stringify({
-      schemaVersion: 'prisena-format-plugin-source-v6', id,
+      schemaVersion: 'prisena-format-plugin-source-v7', id,
     }));
   }
   write('src/formats/frontend/types.ts', 'export type Context = string;\n');
@@ -317,19 +317,30 @@ test('a plugin frontend imports no Workbench module at all', () => {
   } finally { f.close(); }
 });
 
-test('a plugin owns its typed message catalog and cannot use it to import global state', () => {
+test("a plugin's message catalog is its own and imports nothing global", () => {
   const f = fixture();
   try {
-    f.write('src/i18n/plugins/second.ts', 'export const messages = { title: "Second" };');
-    f.write('src/i18n/plugins/parquet.ts', 'export const messages = { title: "Parquet" };');
-    f.write(`${SECOND}/frontend/second.ts`, 'export { messages } from "../../../../src/i18n/plugins/second";');
+    f.write(`${SECOND}/plugin.json`, JSON.stringify({
+      schemaVersion: 'prisena-format-plugin-source-v7', id: 'second',
+      frontend: { entry: 'frontend/second.ts' }, messages: { entry: 'i18n/en.ts' },
+    }));
+    f.write(`${SECOND}/i18n/en.ts`, 'export const messages = { "second.title": "Second" };');
+    f.write(`${PARQUET}/i18n/en.ts`, 'export const messages = { "parquet.title": "Parquet" };');
+    f.write(`${SECOND}/frontend/second.ts`, 'export { messages } from "../i18n/en";');
     assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
-    f.write(`${SECOND}/frontend/second.ts`, 'export { messages } from "../../../../src/i18n/plugins/parquet";');
-    assert(inspectPluginImportBoundaries(f.root).some(issue => issue.includes('unowned message catalog')));
-    f.write(`${SECOND}/frontend/second.ts`, 'export { messages } from "../../../../src/i18n/plugins/second";');
-    // Resolve from the catalog's own directory, not from its caller.
-    f.write('src/i18n/plugins/second.ts', 'export type { Existing } from "../../workbench/workspaceState";');
-    assert(inspectPluginImportBoundaries(f.root).some(issue => issue.includes('global src/workbench/workspaceState.ts')));
+    f.write(`${SECOND}/frontend/second.ts`, 'export { messages } from "../../parquet/i18n/en";');
+    assert(inspectPluginImportBoundaries(f.root).some(issue =>
+      issue.includes(`second: ${SECOND}/frontend/second.ts imports parquet's private ${PARQUET}/i18n/en.ts`)));
+    f.write(`${SECOND}/frontend/second.ts`, 'export const frontend = {};\n');
+    // The catalog is checked as an entry, resolved from its own directory.
+    f.write(`${SECOND}/i18n/en.ts`, 'export type { Existing } from "../../../../src/workbench/workspaceState";');
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), [
+      `second: ${SECOND}/i18n/en.ts imports global src/workbench/workspaceState.ts`,
+    ]);
+    // The generated catalog registration is the shared code that reaches it.
+    f.write('src/i18n/plugins.generated.ts', 'export { messages } from "../../plugins/formats/second/i18n/en";\n');
+    f.write(`${SECOND}/i18n/en.ts`, 'export const messages = { "second.title": "Second" };');
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
   } finally { f.close(); }
 });
 
@@ -345,10 +356,10 @@ test('a manifest from another schema generation is refused instead of skipped', 
   const f = fixture();
   try {
     f.write('plugins/formats/stale/plugin.json', JSON.stringify({
-      schemaVersion: 'prisena-format-plugin-source-v5', id: 'stale',
-      frontend: { entry: 'src/formats/frontend/stale.ts' },
+      schemaVersion: 'prisena-format-plugin-source-v6', id: 'stale',
+      frontend: { entry: 'frontend/stale.ts' },
     }));
-    assert.throws(() => inspectPluginImportBoundaries(f.root), /stale is not a prisena-format-plugin-source-v6 manifest/);
+    assert.throws(() => inspectPluginImportBoundaries(f.root), /stale is not a prisena-format-plugin-source-v7 manifest/);
   } finally { f.close(); }
 });
 

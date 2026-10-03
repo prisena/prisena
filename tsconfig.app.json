@@ -17,5 +17,5 @@
     "noEmit": true,
     "jsx": "react-jsx"
   },
-  "include": ["src", "plugins/formats/*/frontend", "plugins/formats/*/generator"]
+  "include": ["src", "plugins/formats/*/frontend", "plugins/formats/*/generator", "plugins/formats/*/i18n"]
 }

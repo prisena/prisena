@@ -1,7 +1,7 @@
 import { memo, useSyncExternalStore, type CSSProperties } from "react";
-import { useI18n } from "../../i18n";
-import { cx } from "../../shared/classNames";
-import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { useI18n } from "../../../../../src/i18n";
+import { cx } from "../../../../../src/shared/classNames";
+import { WorkbenchIcon } from "../../../../../src/components/primitives/WorkbenchIcon";
 import {
   LAYOUT_BRANCHES,
   fileShare,

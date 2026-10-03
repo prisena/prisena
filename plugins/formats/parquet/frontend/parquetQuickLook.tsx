@@ -2,26 +2,26 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { Formatters } from "../../../../src/format";
 import { useI18n } from "../../../../src/i18n";
 import type { DocumentBlockRenderInput } from "../../../../src/components/document/documentBlockRenderer";
-import { QuickLookCard } from "../../../../src/components/quicklook/QuickLookCard";
-import { layoutRegionKey, regionIdentity } from "../../../../src/components/quicklook/quickLookFileLayout";
+import { QuickLookCard } from "./quicklook/QuickLookCard";
+import { layoutRegionKey, regionIdentity } from "./quicklook/quickLookFileLayout";
 import {
   decodeQuickLookSeed,
   decodeQuickLookAccount,
   quickLookKey,
-} from "../../../../src/components/quicklook/quickLookDecode";
+} from "./quicklook/quickLookDecode";
 import {
   cellKey,
   columnNodeKey,
   rowNodeKey,
   type QuickLookTranslate,
-} from "../../../../src/components/quicklook/quickLookModel";
+} from "./quicklook/quickLookModel";
 import type {
   QuickLookAccount,
   QuickLookIdentity,
   QuickLookRequest,
   QuickLookState,
   QuickLookSubject,
-} from "../../../../src/components/quicklook/quickLookTypes";
+} from "./quicklook/quickLookTypes";
 import { errorMessage } from "../../../../src/shared/errors";
 import type { DocumentPageDescriptor } from "../../../../src/types";
 

@@ -7,17 +7,26 @@ import {
   type ReactNode,
 } from "react";
 import { en } from "./en";
+import { SELECTED_PLUGIN_MESSAGES, type PluginMessages } from "./plugins.generated";
 import { createFormatters, type Formatters } from "../format";
 
-export type MessageKey = keyof typeof en;
+/** The application's keys and every declared plugin's own keys. */
+export type MessageKey = keyof typeof en | keyof PluginMessages;
 export type Catalog = Record<MessageKey, string>;
+
+/**
+ * The application's catalog with the build-selected plugins' messages
+ * (`plugins/formats/<id>/i18n/`). An unselected plugin's keys are typed but
+ * absent; no code of an unselected plugin is built to name them.
+ */
+export const messages = { ...en, ...SELECTED_PLUGIN_MESSAGES } as Catalog;
 
 /** A message key named by data (a plugin manifest), checked against the catalog. */
 export function isMessageKey(value: string): value is MessageKey {
-  return Object.hasOwn(en, value);
+  return Object.hasOwn(messages, value);
 }
 
-const catalogs = { en } satisfies Record<string, Catalog>;
+const catalogs = { en: messages } satisfies Record<string, Catalog>;
 export type Locale = keyof typeof catalogs;
 type MessageParams = Record<string, string | number>;
 
@@ -39,7 +48,8 @@ export function I18nProvider({
   const catalog = catalogs[locale];
   const formats = useMemo(() => createFormatters(locale), [locale]);
   const t = useCallback(
-    (key: MessageKey, params?: MessageParams) => interpolate(catalog[key], params),
+    // An unselected plugin's key is typed but absent: it reads as itself.
+    (key: MessageKey, params?: MessageParams) => interpolate(catalog[key] ?? key, params),
     [catalog],
   );
   const value = useMemo(() => ({ locale, formats, t }), [formats, locale, t]);

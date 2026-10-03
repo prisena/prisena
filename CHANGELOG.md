@@ -6,6 +6,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The Quick Look picture belongs to the Parquet plugin. Its components and
+  stylesheet moved from `src/components/quicklook/` and the global
+  `quick-look.css` into `plugins/formats/parquet/frontend/quicklook/`, which
+  now also holds the heat-ramp tokens and the block rule. A build without
+  Parquet carries none of it. A plugin can now declare its own message
+  catalog (`messages`, `prisena-format-plugin-source-v7`), and the catalog
+  merges the selected plugins' catalogs. Parquet's 185 keys moved there: its
+  Open labels, writer options and every Quick Look word. `MessageKey` covers
+  every plugin's keys, and a key two catalogs share fails to compile.
+
 - A plugin's frontend module and Generator options live in its own directory,
   `plugins/formats/<id>/frontend/` and `generator/`. Parquet's frontend
   module, Quick Look renderer and writer options moved there from

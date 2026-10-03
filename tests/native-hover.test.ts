@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createNativeHoverClient } from "../src/api/nativeHover";
-import { hoverPosition } from "../src/components/quicklook/quickLookPointer";
+import { hoverPosition } from "../plugins/formats/parquet/frontend/quicklook/quickLookPointer";
 import type { NativeHoverRequest, NativeHoverTip } from "../src/generated/wire/types";
 
 const tip: NativeHoverTip = {

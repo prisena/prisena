@@ -1,8 +1,8 @@
 import {
   QUICK_LOOK_LIMITS,
   decodeQuickLookAccount,
-} from "../src/components/quicklook/quickLookDecode";
-import type { QuickLookTranslate } from "../src/components/quicklook/quickLookModel";
+} from "../plugins/formats/parquet/frontend/quicklook/quickLookDecode";
+import type { QuickLookTranslate } from "../plugins/formats/parquet/frontend/quicklook/quickLookModel";
 import type {
   QuickLookAccount,
   QuickLookCell,
@@ -10,10 +10,10 @@ import type {
   QuickLookLoad,
   QuickLookRequest,
   QuickLookSubject,
-} from "../src/components/quicklook/quickLookTypes";
+} from "../plugins/formats/parquet/frontend/quicklook/quickLookTypes";
 import { createFormatters } from "../src/format";
 import { interpolate } from "../src/i18n";
-import { en } from "../src/i18n/en";
+import { messages as en } from "../src/i18n";
 import { operation, parquetDocument } from "./documentFixtures";
 
 /**

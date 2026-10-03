@@ -22,7 +22,46 @@
  *   Action plane and is the one thing that floats.
  *
  * The card's body is flush (`.is-body-picture`), so the inset is taken here.
+ *
+ * The Parquet plugin's frontend imports this sheet, so a build without the
+ * plugin carries none of it; it follows the application's stylesheet.
  */
+
+/* The Quick Look heat ramp (ADR-0087): one load metric on one scale, low
+ * first. Five OKLCH stops converted to sRGB, chroma pulled in where the hue
+ * left the gamut, so the two themes read as the same ramp at their own
+ * lightness. It is deliberately not lightness-monotone — yellow is the
+ * brightest step — and red and green collapse under deuteranopia and
+ * protanopia, which is why the card ships its caveat, the size text on every
+ * cell and the table twin beside it rather than colour alone. The inks are
+ * for text drawn on a filled cell; `--quick-look-empty` is a cell whose load
+ * is zero, and borrows the raised surface so an absence reads as a gap in the
+ * matrix rather than as the ramp's first step. */
+:root {
+  --quick-look-ramp-0: #2e9848;
+  --quick-look-ramp-1: #d9bd1c;
+  --quick-look-ramp-2: #f88b00;
+  --quick-look-ramp-3: #f53e36;
+  --quick-look-ramp-4: #d0183a;
+  --quick-look-ink-on-light: #1f1f1f;
+  --quick-look-ink-on-dark: #ffffff;
+  --quick-look-empty: var(--surface-raised);
+}
+
+/* The same ramp on white, at the light theme's own lightness run. */
+[data-theme="light"] {
+  --quick-look-ramp-0: #5bbe62;
+  --quick-look-ramp-1: #dabd00;
+  --quick-look-ramp-2: #ec8800;
+  --quick-look-ramp-3: #e23726;
+  --quick-look-ramp-4: #9e1326;
+  --quick-look-ink-on-light: #1f1f1f;
+  --quick-look-ink-on-dark: #ffffff;
+  --quick-look-empty: var(--surface-raised);
+}
+
+/* The block the Inspection Document gives the picture spans the page. */
+.quick-look-block { display: grid; grid-column: 1 / -1; }
 
 .quick-look {
   display: grid;

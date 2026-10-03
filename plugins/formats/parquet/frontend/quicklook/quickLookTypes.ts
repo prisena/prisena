@@ -16,7 +16,7 @@
 // (`src/generated/wire/types.ts`); the docs there state the contract (the
 // subject and its row filter, the two states of detail, the null-preserving
 // loads, the file's layout, coverage). Only the card's own states live here.
-import type { QuickLookCoverage, QuickLookAccount, QuickLookRequest } from "../../generated/wire/types";
+import type { QuickLookCoverage, QuickLookAccount, QuickLookRequest } from "../../../../../src/generated/wire/types";
 
 export type {
   QuickLookAccount,
@@ -39,7 +39,7 @@ export type {
   QuickLookRowGroupRange,
   QuickLookScale,
   QuickLookSubject,
-} from "../../generated/wire/types";
+} from "../../../../../src/generated/wire/types";
 
 /**
  * What the card states about a picture: the account's own coverage, or that

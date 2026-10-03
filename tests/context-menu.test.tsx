@@ -26,7 +26,7 @@ import {
   repeatClickReachesPastRegion,
 } from "../src/shared/textSelection";
 import type { MessageKey } from "../src/i18n";
-import { en } from "../src/i18n/en";
+import { messages as en } from "../src/i18n";
 import type {
   InspectionRoute,
   InspectorWorkspaceActions,

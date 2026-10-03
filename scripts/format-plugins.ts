@@ -4,7 +4,7 @@
  *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
  *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
  *
- * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v6`) is the
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v7`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
  * constants, the Generator registration, the Worker factory table and, into
@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v6";
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v7";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 export const TARGET_SHAPES = ["file", "directory"] as const;
@@ -77,6 +77,8 @@ export interface PluginManifest {
   readonly open: PluginOpen;
   readonly frontend: EntryPoint | null;
   readonly generator: EntryPoint | null;
+  /** The plugin's own message catalog, merged into the application's when selected. */
+  readonly messages: EntryPoint | null;
   /**
    * The native crate is `plugins/formats/<id>/native` (`prisena-plugin-<id>`);
    * `adapter` names the struct at its root that implements the declaration.
@@ -97,8 +99,10 @@ const DECLARATION_FILE = "declaration.generated.rs";
 /** A plugin's frontend module and Generator options, relative to its directory. */
 const FRONTEND_DIRECTORY = "frontend";
 const GENERATOR_DIRECTORY = "generator";
+/** A plugin's own message catalogs, relative to its directory. */
+const MESSAGES_DIRECTORY = "i18n";
 /** What a plugin directory holds besides its `plugin.json`. */
-const PLUGIN_PARTS = new Set([NATIVE_CRATE, FRONTEND_DIRECTORY, GENERATOR_DIRECTORY]);
+const PLUGIN_PARTS = new Set([NATIVE_CRATE, FRONTEND_DIRECTORY, GENERATOR_DIRECTORY, MESSAGES_DIRECTORY]);
 const MESSAGE_CATALOG = "src/i18n/en.ts";
 const ICON_BINDINGS = "src/generated/semanticMarks.ts";
 const MAX_MANIFEST_BYTES = 1024 * 1024;
@@ -111,6 +115,7 @@ export const OUTPUTS = {
   plugins: "src/formats/frontend/plugins.generated.ts",
   buildSelection: "src/buildSelection.ts",
   generators: "src/formats/generator/bundled.generated.ts",
+  messages: "src/i18n/plugins.generated.ts",
   workerFactories: `${WORKER_ROOT}/src/plugin_factories.generated.rs`,
 } as const;
 
@@ -240,12 +245,12 @@ export function magicHex(value: string): string {
   return [...magicBytes(value)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Decode one closed v6 declaration without touching the filesystem. */
+/** Decode one closed v7 declaration without touching the filesystem. */
 export function parseManifest(value: unknown, label = "plugin.json"): PluginManifest {
   const raw = closedRecord(value, label, [
     "schemaVersion", "id", "formatId", "targetKind", "targetShape", "capabilities", "functions",
     "sources", "recognition", "open", "native",
-  ], ["frontend", "generator"]);
+  ], ["frontend", "generator", "messages"]);
   if (raw.schemaVersion !== PLUGIN_SOURCE_SCHEMA) fail(`${label} must declare ${PLUGIN_SOURCE_SCHEMA}`);
   const id = text(raw.id, `${label} id`, PLUGIN_ID);
   if (id.length > 64) fail(`${label} id exceeds 64 characters`);
@@ -335,6 +340,8 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
       : entryPoint(raw.frontend, `${id} frontend`, id, FRONTEND_DIRECTORY, [".ts", ".tsx"]),
     generator: raw.generator === undefined ? null
       : entryPoint(raw.generator, `${id} generator`, id, GENERATOR_DIRECTORY, [".ts"]),
+    messages: raw.messages === undefined ? null
+      : entryPoint(raw.messages, `${id} messages`, id, MESSAGES_DIRECTORY, [".ts"]),
     native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE) },
   };
   validateCapabilityRules(manifest);
@@ -515,13 +522,18 @@ export function validateManifests(root: string, manifests: readonly PluginManife
     for (const icon of [manifest.open.icon, manifest.open.progress?.icon]) {
       if (icon !== undefined && !iconBindings.includes(`"${icon}":`)) fail(`${manifest.id} names unknown icon ${icon}`);
     }
+    // A key the declaration names is the application's or the plugin's own.
+    const own = manifest.messages === null ? "" : repositoryFile(root, manifest.messages.entry, `${manifest.id} messages`);
     for (const key of [manifest.open.label, manifest.open.hint, manifest.open.start?.label, manifest.open.start?.help,
       manifest.open.progress?.label, manifest.open.progress?.detail]) {
-      if (key !== undefined && !messages.includes(`"${key}":`)) fail(`${manifest.id} names unknown message ${key}`);
+      if (key !== undefined && !messages.includes(`"${key}":`) && !own.includes(`"${key}":`)) {
+        fail(`${manifest.id} names unknown message ${key}`);
+      }
     }
     for (const [label, point] of [
       ["frontend", manifest.frontend],
       ["generator", manifest.generator],
+      ["messages", manifest.messages],
     ] as const) {
       if (point === null) continue;
       const source = repositoryFile(root, point.entry, `${manifest.id} ${label}`);
@@ -716,6 +728,39 @@ function renderGenerators(manifests: readonly PluginManifest[]): string {
   return output;
 }
 
+/**
+ * The plugins' own message catalogs: every declared plugin's keys for the
+ * catalog's key type, each pair checked disjoint at compile time, and the
+ * selected plugins' messages for the runtime catalog.
+ */
+function renderMessages(manifests: readonly PluginManifest[]): string {
+  const ordered = byOpenOrder(manifests).filter((manifest) => manifest.messages !== null);
+  let output = HEADER;
+  output += "import type { en } from \"./en\";\n";
+  if (ordered.length > 0) {
+    output += `import {\n${ordered.map((manifest) => `  ${selectedConstant(manifest)},\n`).join("")}`
+      + "} from \"../buildSelection\";\n";
+  }
+  ordered.forEach((manifest, index) => {
+    output += `import { ${manifest.messages!.moduleExport} as messages${index} } from "${importPath(OUTPUTS.messages, manifest.messages!.entry)}";\n`;
+  });
+  output += "\n/** A key two catalogs share. */\ntype Shared<A, B> = Extract<keyof A, keyof B>;\n";
+  output += "/** Fails to compile unless two catalogs share no key. */\ntype Disjoint<T extends never> = T;\n\n";
+  const catalogs = ["typeof en", ...ordered.map((_, index) => `typeof messages${index}`)];
+  const pairs = catalogs.flatMap((left, index) => catalogs.slice(index + 1).map((right) => `Disjoint<Shared<${left}, ${right}>>`));
+  output += "/** A plugin's keys are its own: none repeats the application's or another plugin's. */\n";
+  output += `export type PluginMessagesAreDisjoint = [${pairs.join(", ")}];\n\n`;
+  output += "/** Every declared plugin's messages: the keys its own sources may name. */\n";
+  output += `export type PluginMessages = ${ordered.length === 0 ? "{}" : ordered.map((_, index) => `typeof messages${index}`).join(" & ")};\n\n`;
+  output += "/** The build-selected plugins' messages, merged into the catalog. */\n";
+  output += "export const SELECTED_PLUGIN_MESSAGES: Partial<PluginMessages> = Object.freeze({\n";
+  ordered.forEach((manifest, index) => {
+    output += `  ...(${selectedConstant(manifest)} ? messages${index} : {}),\n`;
+  });
+  output += "});\n";
+  return output;
+}
+
 function rustString(value: string): string {
   return JSON.stringify(value);
 }
@@ -885,6 +930,7 @@ export function renderOutputs(root: string, manifests: readonly PluginManifest[]
     { path: OUTPUTS.buildSelection, content: renderBuildSelection(manifests) },
     { path: OUTPUTS.plugins, content: renderPlugins(manifests) },
     { path: OUTPUTS.generators, content: renderGenerators(manifests) },
+    { path: OUTPUTS.messages, content: renderMessages(manifests) },
     { path: OUTPUTS.workerFactories, content: renderWorkerFactories(manifests) },
     ...manifests.map((manifest) => ({ path: declarationOutput(manifest.id), content: renderDeclaration(manifest) })),
   ];
