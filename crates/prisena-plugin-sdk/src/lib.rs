@@ -32,3 +32,11 @@ pub mod remote_store;
 pub mod session_admission;
 pub mod session_store;
 pub mod tabular_frame;
+
+/// Load what a Worker process can no longer reach once it is confined
+/// (ADR-0167): with the remote transport, the system's TLS trust roots. The
+/// Worker calls this before it enters its profile.
+pub fn prepare_confined_process() {
+    #[cfg(feature = "remote")]
+    remote_store::preload_trust_roots();
+}

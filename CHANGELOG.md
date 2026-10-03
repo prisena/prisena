@@ -6,6 +6,21 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Each Worker process now confines itself with a Seatbelt profile before it
+  reads its first request (ADR-0167), and exits if it cannot. The profile
+  denies by default beyond Apple's base rules.
+  - A Worker reads only the descriptors it is delivered and writes only a
+    private scratch directory (where Queries spill, removed when it stops)
+    and a Generate Job's output directory. The Host issues a per-Job sandbox
+    extension (`DelegatedOutputAuthority.sandbox_extension`) for that
+    directory.
+  - Only a plugin that reads remote sources gets the network. The S3
+    transport now trusts the system TLS roots loaded once before the Worker
+    confines itself, so a trust-store change takes effect when the Worker
+    next starts.
+  - A selected output directory moved during a generation now fails the
+    generation.
+
 - Generation output is written through descriptors, never paths (ADR-0166).
   The Host delivers the selected output directory as the descriptor it holds,
   over the descriptor lane, and the Worker creates its staging directory,

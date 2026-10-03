@@ -50,7 +50,7 @@
 | 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c 已合入 [#572](https://github.com/prisena/prisena/pull/572)，`f2c48ee8`；5d 已合入 [#573](https://github.com/prisena/prisena/pull/573)，`d2ad9498` |
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c 已合入 [#576](https://github.com/prisena/prisena/pull/576)，`7b6fa203` |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 已合入 [#577](https://github.com/prisena/prisena/pull/577)，`05527c67` |
-| 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b 已合入 [#579](https://github.com/prisena/prisena/pull/579)，`b1b6c481`；8c（生成输出经目录描述符，ADR-0166）本 PR |
+| 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b 已合入 [#579](https://github.com/prisena/prisena/pull/579)，`b1b6c481`；8c 已合入 [#580](https://github.com/prisena/prisena/pull/580)，`accf0a6d`；8d（Worker 的 Seatbelt 沙箱，ADR-0167）本 PR |
 | 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
 
 ## 第 1 阶段：真实进程冒烟
@@ -288,6 +288,33 @@
   运行时新增测试：暂存目录内建文件不跟随链接、交付的目录与授权不符被拒、父目录被移走后输出写进原目录。
 - 不覆盖：Host 之后按路径绑定、打开和在 Finder 显示输出；Seatbelt 对描述符下的创建仍按目录路径检查，
   所以沙箱（8d）要为输出目录另行放行。
+
+8d 做法（[ADR-0167](../decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md)）：
+- 评估：App Sandbox 需要签名、entitlements、容器，以及为每个用户文件准备安全书签，开发构建代价高。
+  8b、8c 之后 Worker 已不按路径访问文件，用 Seatbelt 配置文件就足以约束它。改用 `sandbox_init` 自我约束，
+  不需要签名。
+- Worker 校验完 4 个继承描述符后、读启动请求前进入配置文件；进入失败就退出（`confinementUnavailable`）。
+- 配置文件：默认拒绝，导入 Apple 的 `system.sb`，允许给自己发信号、读 sysctl。
+  文件只能读写两处：
+  - 启动时建的私有临时目录（0700，Query 落盘用，正常停止时删除）；
+  - 持有的沙箱扩展所指的路径。
+  声明了远程读取的插件另外获得 `system-network`、任意地址的出站连接、mDNSResponder 套接字和 hosts 文件；
+  只读本地的插件（如 CSV）连回环网络都不行。
+- 生成写入：Host 为每个 Generate Job 签发只针对输出目录的读写沙箱扩展
+  （`DelegatedOutputAuthority.sandbox_extension`）。Worker 解码授权时消费它，授权释放时一并释放；
+  没有可用令牌就拒绝授权。扩展按路径授权，生成过程中目录被移走则写入失败、不发布。
+- TLS：Worker 进入沙箱前读入系统 TLS 根证书，之后 S3 客户端只信任这一组；
+  证书库的变化要等 Worker 下次启动才生效。
+- 私有接口：`sandbox_init` 公开但已弃用；扩展的签发与消费是 `libsystem_sandbox` 导出的非公开接口，
+  WebKit 用同一套机制。系统更新若改动，约束测试和真实进程冒烟会报出来。
+- 验证：
+  - 以本地配置约束测试进程：已持有的描述符可读；任何路径都不能打开、创建或列目录（包括主目录）；
+    连回环也不行；持有扩展期间只能在授权目录内写，释放后不能；临时目录可写。
+  - 远程配置：能连接、能解析 `localhost` 和公网域名，仍不能打开路径。
+  - 预载根证书后，受约束进程经 S3 传输匿名访问 AWS 公共桶成功（需要联网，默认忽略）。
+  - 真实进程冒烟：Open、Preview、Query、Generate、进程丢失与重试全部在沙箱内通过，退出后临时目录已删。
+- 不覆盖：`system.sb` 允许的系统服务；远程插件能连接的主机不受限；Host 与 WebView 不受约束；
+  解码器耗尽内存或 CPU。
 
 ## 不做的事
 

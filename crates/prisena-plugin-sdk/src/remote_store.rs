@@ -2,7 +2,7 @@
 //! Format-owned bindings still enforce object scope, revisions, and read budgets.
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use http::HeaderMap;
@@ -42,6 +42,26 @@ impl HttpConnector for FixedHttpConnector {
     }
 }
 
+/// The system's TLS trust roots, loaded once.
+static TRUST_ROOTS: OnceLock<Vec<reqwest::Certificate>> = OnceLock::new();
+
+/// Load the system's TLS trust roots now. A confined Worker cannot reach
+/// the trust store (ADR-0167), so the process loads them before it is
+/// confined and every client trusts exactly these.
+pub fn preload_trust_roots() {
+    trust_roots();
+}
+
+fn trust_roots() -> &'static [reqwest::Certificate] {
+    TRUST_ROOTS.get_or_init(|| {
+        rustls_native_certs::load_native_certs()
+            .certs
+            .iter()
+            .filter_map(|certificate| reqwest::Certificate::from_der(certificate.as_ref()).ok())
+            .collect()
+    })
+}
+
 pub fn build_store(
     wire: &prisena_format_plugin_contract::grpc_wire::RemoteSourceAuthority,
     credential: AdapterCredential,
@@ -58,7 +78,13 @@ pub fn build_store(
     let allow_http = transport == RemoteTransportSecurity::HttpCleartext;
     let mut headers = HeaderMap::new();
     headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-    let reqwest_client = reqwest::Client::builder()
+    let reqwest_client = trust_roots()
+        .iter()
+        .cloned()
+        .fold(
+            reqwest::Client::builder().tls_built_in_root_certs(false),
+            reqwest::ClientBuilder::add_root_certificate,
+        )
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .connect_timeout(Duration::from_millis(policy.connect_timeout_millis))

@@ -8,6 +8,7 @@ mod generation;
 mod grpc;
 mod job;
 mod native;
+mod sandbox;
 mod source;
 
 pub use generation::{
@@ -22,6 +23,7 @@ pub use job::{
     RetainedProjectionRequest,
 };
 pub use native::{NativeWorkerProcessConfig, NativeWorkerProcessError, run_native_worker_process};
+pub use sandbox::{Confinement, confine_process, scratch_directory};
 pub use source::{
     AdapterLocalSourceForm, AdapterRemoteSelectionKind, AdapterSourceAccessError,
     AdapterSourceAuthority, LocalSourceFile,

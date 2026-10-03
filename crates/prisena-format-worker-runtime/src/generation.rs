@@ -33,6 +33,7 @@ use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use rustix::io::Errno;
 use sha2::{Digest, Sha256};
 
+use crate::sandbox::SandboxExtension;
 use crate::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext};
 
 const PUBLICATION_OPEN: u8 = 0;
@@ -59,14 +60,20 @@ pub struct AdapterOutputAuthority {
     /// The parent directory the Host opened and delivered: every create,
     /// check and rename of this grant is relative to it.
     parent: Arc<File>,
+    /// In a confined Worker, the sandbox extension that lets this grant
+    /// write beneath the parent, held for as long as the grant is
+    /// (ADR-0167).
+    _extension: Option<Arc<SandboxExtension>>,
 }
 
 impl AdapterOutputAuthority {
-    /// Decode a grant whose delivered parent directory is `parent`.
+    /// Decode a grant whose delivered parent directory is `parent`, written
+    /// under `extension` when the Worker is confined.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn decode(
         wire: DelegatedOutputAuthority,
         parent: File,
+        extension: Option<SandboxExtension>,
         owner_window_id: &str,
         generation_id: &str,
         worker_group_id: &str,
@@ -100,6 +107,7 @@ impl AdapterOutputAuthority {
                 .filter(|value| valid_generation_child_name_v1(value))
                 .ok_or_else(|| invalid("outputChild"))?,
             parent: Arc::new(parent),
+            _extension: extension.map(Arc::new),
         };
         if authority.owner_window_id != owner_window_id
             || authority.generation_id != generation_id
@@ -1156,6 +1164,7 @@ mod tests {
             function_id: "parquet.writer".into(),
             operation_key: "parquet.generate".into(),
             parent: Arc::new(open_directory(&canonical_parent)),
+            _extension: None,
             canonical_parent,
             parent_device: metadata.dev(),
             parent_inode: metadata.ino(),
@@ -1474,6 +1483,7 @@ mod tests {
             parent_inode: metadata.ino(),
             child_name: Some("generated-native-path".into()),
             descriptor_ticket: None,
+            sandbox_extension: None,
         }
     }
 
@@ -1484,6 +1494,7 @@ mod tests {
         AdapterOutputAuthority::decode(
             wire,
             parent,
+            None,
             "window-1",
             "generation-native-path",
             "test.worker",

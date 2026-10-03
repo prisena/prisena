@@ -49,11 +49,30 @@ Every selected plugin compiles into one Worker binary, `prisena-default-worker`,
 behind its own Cargo feature; the Host spawns one application-wide process per
 plugin with `--plugin <id>` and Windows share that plugin's process. Scheduling,
 resource limits and failure stay scoped to that plugin and its current epoch.
-Frontend plugins share the Workbench WebView, so this composition is process
-isolation, not frontend isolation or an OS sandbox. The default selects only the
-`parquet` plugin; the development `csv` plugin requires an explicit
-development configuration. See the [plugin guide](docs/PLUGINS.md), in
-particular its [native lifecycle](docs/PLUGINS.md#native-lifecycle).
+Frontend plugins share the Workbench WebView, so this composition is not
+frontend isolation. The default selects only the `parquet` plugin; the
+development `csv` plugin requires an explicit development configuration. See
+the [plugin guide](docs/PLUGINS.md), in particular its
+[native lifecycle](docs/PLUGINS.md#native-lifecycle).
+
+Each Worker process confines itself with a Seatbelt profile before it reads
+its first request
+([ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md)),
+and one that cannot exits instead of serving. The profile denies by default
+beyond Apple's base `system.sb` rules.
+- Files: a confined Worker reads only the descriptors it was delivered. It
+  writes only a private scratch directory, where Queries spill and which it
+  removes when it stops, and a Generate Job's output directory, under a
+  per-Job sandbox extension the Host issues.
+- Network: only a plugin that reads remote sources gets the network, with
+  name resolution and outbound connections to any address. A local-only
+  plugin cannot connect at all.
+- TLS: the Worker loads the system's TLS trust roots before it confines
+  itself.
+
+So a malformed file that compromises a decoder cannot read the user's other
+files, plant files outside a granted directory, or, in a local-only plugin,
+reach the network.
 
 At startup the Host runs the Worker binary with `--describe`, admits its
 plugins only against the Host's own compiled `BUILD_ID` and protocol version,
@@ -163,9 +182,10 @@ Worker, the parent as the directory descriptor the Host holds
 ([ADR-0166](docs/decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md)).
 The Worker creates, validates, publishes and cleans up only relative to that
 descriptor and its staging directory, never through a path or a link; writers
-receive the staging directory, not a path. This is descriptor confinement by
-a trusted Worker, not an OS sandbox; it conveys no existing-table write,
-Session or remote credential authority. Worker-local cancellation/publication and complete output validation
+receive the staging directory, not a path. The confined Worker can write there
+only under the sandbox extension the Host issued for that Job, so the grant is
+enforced by the OS as well as by the Worker. It conveys no existing-table
+write, Session or remote credential authority. Worker-local cancellation/publication and complete output validation
 precede no-replace publication. Host receipt does not authorize publication or
 deletion. Ambiguous Worker loss cannot trigger automatic adoption, retry,
 overwrite or cleanup. The selected Rust writer (Parquet only in the default
@@ -239,10 +259,10 @@ The default build compiles only the Parquet writer; five other Rust writers
 (Avro, CSV, Paimon, Iceberg, Delta) existed under earlier development
 configurations and were removed with their formats under ADR-0155. The Worker
 writes only beneath the delivered parent descriptor, so a path changed during
-a generation cannot redirect its writes; the output lands in the directory
-the Host opened, and the Host's path-based binding then withholds Open and
-Reveal if that directory moved. Forced termination can leave unpublished
-staging. See [the generator contract](docs/DATA_GENERATOR.md) for
+a generation cannot redirect its writes. The sandbox extension that permits
+them names the selected path, so if that directory is moved during a
+generation the confined Worker's writes fail and nothing is published.
+Forced termination can leave unpublished staging. See [the generator contract](docs/DATA_GENERATOR.md) for
 verification and limits.
 
 ADR-0089's advanced controls are closed typed values, never a free-form writer
@@ -469,8 +489,9 @@ automated and Browser Mock checks cover distinct scopes.
   interface.
 - Generated and secret-bearing paths are excluded from Git.
 
-These controls reduce accidental capability. They do not make the application
-a sandbox for hostile files or hostile SQL.
+These controls reduce accidental capability, and Worker confinement limits what
+a compromised decoder can reach. They do not make the application as a whole a
+sandbox for hostile files or hostile SQL.
 
 ## Known limitations
 
@@ -485,8 +506,21 @@ a sandbox for hostile files or hostile SQL.
   service may defeat it by ignoring conditions or reusing all observed
   identity fields.
 - Remote containment confines only the capabilities Prisena issues. It does
-  not sandbox the server, network, TLS trust store, dependency code, DataFusion,
-  or the native process.
+  not sandbox the server, network or TLS trust store. A remote-reading
+  Worker's profile allows outbound connections to any address, not just the
+  configured endpoint.
+- Worker confinement
+  ([ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md))
+  has limits:
+  - It uses the deprecated `sandbox_init` and the private sandbox-extension
+    interfaces, which an OS update could change; the confinement tests and the
+    spawned-Worker smoke would show such a change.
+  - It inherits whatever Apple's `system.sb` allows, base system services
+    included.
+  - It does not confine the Host or the WebView.
+  - It does not stop a decoder from exhausting memory or CPU.
+  - A Worker that crashes leaves its empty scratch directory to the system's
+    temporary-file cleanup.
 - Explicit cleartext HTTP will expose object names, credentials/signatures, and
   data to network observers and modifiers. Continuous UI warnings reduce
   accidental use but do not make cleartext safe.

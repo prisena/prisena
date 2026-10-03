@@ -54,8 +54,10 @@ plugin installation.
 | Plugin frontend (optional) | Renderers of the plugin's own `custom` block kinds and its SQL defaults | Renderers keep React state and read only through the Session's scoped `project`/`rows`/`openLink`; no Workbench state, action, route or Run page |
 
 The common frontend renders in a shared environment. Independent backend
-processes do not imply frontend process isolation, hostile-code isolation or an
-OS sandbox. Local presentation error boundaries contain File/Tool/Run failures.
+processes do not imply frontend process isolation or hostile-code isolation;
+each Worker process confines itself with a Seatbelt profile (ADR-0167), the
+frontend does not. Local presentation error boundaries contain File/Tool/Run
+failures.
 The [plugin guide](PLUGINS.md) states the exact declaration, adapter,
 Document, frontend and native lifecycle contracts.
 
@@ -571,8 +573,11 @@ Sessions, Runs, Root references or Workspace layout. Secret material belongs
 only to the vault.
 
 The trust model remains one trusted local user. The build identity, scoped
-commands, read-only SQL and process separation do not sandbox native
-dependency code or revoke copied credentials. Worker source reads and
+commands, read-only SQL and process separation do not revoke copied
+credentials. Worker processes are confined by a Seatbelt profile (ADR-0167):
+a compromised decoder reads only the descriptors its Worker holds, writes only
+its scratch directory and a granted output directory, and reaches the network
+only in a remote-reading plugin; the Host is not confined. Worker source reads and
 generation writes are descriptor-bound, but Workspace discovery remains
 path-based and does not eliminate filesystem TOCTOU races there. Tauri
 CSP is currently disabled; signing, notarization and distribution trust are

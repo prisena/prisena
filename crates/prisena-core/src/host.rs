@@ -1509,6 +1509,7 @@ impl Workbench {
             parent_inode: parent.inode,
             child_name: Some(directory_name.into()),
             descriptor_ticket: None,
+            sandbox_extension: None,
         };
         self.prepare_routed_job(
             route,
@@ -2378,6 +2379,17 @@ impl Workbench {
                     route
                         .connection
                         .deliver_descriptor(std::os::fd::AsFd::as_fd(&*authority.parent.handle))?,
+                );
+                // A confined Worker writes beneath the parent only under this
+                // extension, issued for this Job alone (ADR-0167).
+                wire.sandbox_extension = Some(
+                    prisena_format_plugin_host::issue_read_write_extension(&authority.parent.path)
+                        .map_err(|_| {
+                            SelectedHostError::new(
+                                SelectedHostErrorCode::InvalidAuthority,
+                                "output-directory",
+                            )
+                        })?,
                 );
                 Some(wire)
             }

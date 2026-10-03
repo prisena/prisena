@@ -1,5 +1,12 @@
 # ADR-0166: Deliver generation output parents as opened descriptors
 
+> [!NOTE]
+> **Moved-directory behavior refined by
+> [ADR-0167](0167-confine-each-worker-process-with-a-seatbelt-profile.md).**
+> A confined Worker writes under a sandbox extension that names the selected
+> path, so a directory moved during a generation fails the generation instead
+> of receiving its output.
+
 - **Status:** Accepted for the owner-requested plugin platform plan (phase 8c)
 - **Date:** 2026-10-04
 - **Partially supersedes:** ADR-0146's output grant, where the Worker opened

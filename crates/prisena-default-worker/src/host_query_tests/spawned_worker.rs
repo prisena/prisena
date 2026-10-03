@@ -206,6 +206,24 @@ fn process_exists(pid: libc::pid_t) -> bool {
     unsafe { libc::kill(pid, 0) == 0 }
 }
 
+/// The scratch directory the confined Worker `pid` made for itself
+/// (ADR-0167), beneath whichever temporary directory its empty
+/// environment resolves to.
+fn scratch_of(pid: libc::pid_t) -> PathBuf {
+    let prefix = format!("prisena-worker-{pid}-");
+    [
+        PathBuf::from("/private/tmp"),
+        std::env::temp_dir().canonicalize().unwrap(),
+    ]
+    .iter()
+    .filter_map(|base| std::fs::read_dir(base).ok())
+    .flatten()
+    .filter_map(Result::ok)
+    .find(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+    .map(|entry| entry.path())
+    .expect("the Worker made its scratch directory")
+}
+
 fn first_count(frame: &[u8]) -> i64 {
     let (_, _, batches) = decode_frame(frame);
     batches[0]
@@ -228,6 +246,10 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
     };
     let ready = directory_entry(hosted.spawned());
     assert_eq!(ready.status, WorkerAvailabilityStatusV1::Ready);
+    // The Worker serves everything below confined (ADR-0167), with one
+    // private scratch directory it removes when it stops.
+    let scratch = scratch_of(pid);
+    assert!(scratch.is_dir());
 
     let session = hosted.open_demo();
     let schema = hosted.project("parquet.schema.v1", &session, b"{}");
@@ -296,6 +318,7 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
     // reaps the process group.
     drop(hosted);
     assert!(!process_exists(pid), "the Worker was not reaped");
+    assert!(!scratch.exists(), "the Worker left its scratch directory");
 }
 
 #[test]

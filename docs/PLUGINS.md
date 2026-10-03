@@ -61,7 +61,9 @@ the Worker's catalog tests), not with extra repository plugins.
 | Frontend module (optional) | Renderers of its own `custom` block kinds, SQL defaults and completion |
 
 Frontend modules share the Workbench's WebView. Process isolation is backend
-isolation, not a frontend or OS sandbox.
+isolation: each Worker process is confined by a Seatbelt profile
+([ADR-0167](decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md)),
+and the frontend is not.
 
 ## The declaration
 
@@ -351,7 +353,11 @@ directory as a `GenerationStaging`, never a path: `directory()` for a writer
 that creates relative to it, `create_file(relative)` to create a new file
 (missing parents created, never through a link) and `open_file(relative)` to
 read one back. Parquet's writer creates its files with `mkdirat`/`openat`
-and reads each back through `open_file`. Cancellation and publication race at one
+and reads each back through `open_file`. The confined Worker may write there
+only under the sandbox extension the Host issued for the Job
+(`DelegatedOutputAuthority.sandbox_extension`, ADR-0167); without one it
+refuses the grant, and if the directory moves during the Job its writes fail.
+Cancellation and publication race at one
 Worker-local claim; the disposition is `notPublished`, `published` or
 `unknown`, and nothing retries, adopts, overwrites or deletes after a lost
 race. A forced exit can leave an unpublished staging directory, which no later
@@ -1021,6 +1027,23 @@ and both lane handshakes: a timeout is `workerHelloTimeout`, a spawn failure
 `workerLaunchFailed` (both retryable), a malformed Hello or early exit
 `workerProtocolFailure`; every failure kills and reaps the process group.
 
+Before it reads the startup request, the Worker confines itself with a
+Seatbelt profile
+([ADR-0167](decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md));
+if it cannot, it exits (`confinementUnavailable`) and the Host sees an early
+exit.
+- First it loads what it can no longer reach afterwards: the system's TLS
+  trust roots, for a plugin with the remote transport.
+- It creates a private scratch directory beneath its temporary directory,
+  where Queries spill, and removes it when it stops.
+- The profile denies by default beyond Apple's `system.sb`. Files are
+  readable and writable only in the scratch directory and wherever a sandbox
+  extension it holds allows.
+- A plugin whose catalog declares remote reads also gets name resolution and
+  outbound connections; a local-only plugin gets no network.
+- Sources and outputs arrive as descriptors, so an adapter opens no path:
+  inside the profile, any path open fails.
+
 Host and Worker then speak tonic/prost gRPC over two private inherited Unix
 streams: the control lane (Hello, lane watch, submit, lookup, retirement,
 poll, credentials, cancel, acknowledge/discard, release, revocation, policy,
@@ -1035,8 +1058,7 @@ ticket is missing or unknown is refused. Each
 connection has its own epoch; loss of either lane, the process or a protocol
 invariant fences that epoch with every Job and Session handle bound to it, and
 old-epoch messages stay invalid even when a private id repeats. These checks
-detect mixed builds; they are not code signing, an OS sandbox or Gatekeeper
-acceptance.
+detect mixed builds; they are not code signing or Gatekeeper acceptance.
 
 | Status | Meaning |
 | --- | --- |
@@ -1408,8 +1430,9 @@ for the engine: a panic in a scan fails the Query `queryExecutionFailed`.
 
 The ignored `spawned_worker` tests run the built binary through the Host's own
 supervision instead of an in-process runtime: `--describe`, `posix_spawn` with
-the inherited startup and lane streams and the descriptor lane, the startup
-Hello, Open, a retained projection, a Preview window, a Query, a Query after
+the inherited startup and lane streams and the descriptor lane, a Worker
+confined by its profile with its scratch directory removed when it stops, the
+startup Hello, Open, a retained projection, a Preview window, a Query, a Query after
 another file was renamed over the opened path (it still reads the opened
 file), a Generate written beneath the delivered output directory and
 published, Shutdown with process-group reaping,

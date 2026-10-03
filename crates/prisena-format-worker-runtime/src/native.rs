@@ -3,18 +3,20 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::net::{UnixDatagram, UnixStream};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use prisena_format_plugin_contract::{
-    BUILD_ID, MAX_ID_BYTES, MAX_STARTUP_FRAME_BYTES, OperationCatalogV1, PlatformIdentity,
-    WORKER_PROTOCOL_VERSION, WorkerStartupHelloV2, WorkerStartupRequestV2, WorkerStartupShutdownV1,
-    WorkerStartupStoppedV1,
+    BUILD_ID, MAX_ID_BYTES, MAX_STARTUP_FRAME_BYTES, OperationAuthorityKindV1, OperationCatalogV1,
+    PlatformIdentity, WORKER_PROTOCOL_VERSION, WorkerStartupHelloV2, WorkerStartupRequestV2,
+    WorkerStartupShutdownV1, WorkerStartupStoppedV1,
     grpc::{valid_sha256_hex, valid_wire_id},
     managed_operation_contract_identity_v1, managed_operation_protocol_policy_v1,
     validate_operation_catalog_v1,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
+use crate::sandbox::{Confinement, confine_process};
 use crate::{FormatWorkerAdapter, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobRuntimePolicy};
 
 const MIN_INHERITED_FD: i32 = 3;
@@ -88,6 +90,17 @@ pub fn run_native_worker_process(
         descriptors.operation_data,
         descriptors.descriptor_lane,
     ])?;
+    // From here the process reaches nothing but its descriptors, its own
+    // scratch directory, the system's base services and, for a
+    // remote-reading plugin, the network (ADR-0167).
+    let scratch = create_scratch_directory()
+        .map_err(|_| NativeWorkerProcessError::new("confinementUnavailable", "scratch"))?;
+    confine_process(Confinement {
+        network: reads_remote_sources(&config.operation_catalog),
+        scratch: Some(scratch.clone()),
+    })
+    .map_err(|_| NativeWorkerProcessError::new("confinementUnavailable", "sandbox"))?;
+    let _scratch = ScratchDirectory(scratch);
 
     let request: WorkerStartupRequestV2 = read_json_frame(&mut startup)?;
     if !valid_sha256_hex(&request.launch_nonce)
@@ -332,6 +345,41 @@ fn validate_unix_socket(
     } else {
         Ok(())
     }
+}
+
+/// A new private directory for this process, by its canonical path, beneath
+/// the system's temporary directory: where its Queries spill.
+fn create_scratch_directory() -> io::Result<PathBuf> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let directory = std::env::temp_dir()
+        .canonicalize()?
+        .join(format!("prisena-worker-{}-{nanos:x}", std::process::id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&directory)?;
+    Ok(directory)
+}
+
+/// The scratch directory, removed with whatever a Query left in it when the
+/// process stops serving.
+struct ScratchDirectory(PathBuf);
+
+impl Drop for ScratchDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Whether any operation of the catalog reads remote sources, so the process
+/// needs the network.
+fn reads_remote_sources(catalog: &OperationCatalogV1) -> bool {
+    catalog.operations.iter().any(|operation| {
+        operation
+            .required_authority
+            .contains(&OperationAuthorityKindV1::RemoteRead)
+    })
 }
 
 fn reject_unexpected_inherited_fds(allowed: &[i32]) -> Result<(), NativeWorkerProcessError> {

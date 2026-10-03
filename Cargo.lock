@@ -4435,6 +4435,7 @@ dependencies = [
  "prisena-model",
  "prisena-query",
  "reqwest 0.12.28",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "sha2 0.10.9",

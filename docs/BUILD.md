@@ -160,6 +160,7 @@ Host and Worker together. The additive diagnostic fields retained protocol v2.
 The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md))
 changed what a local grant means, so it is `prisena-worker-protocol-v3`; the
 output grant's descriptor ticket ([ADR-0166](decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md))
+and sandbox extension ([ADR-0167](decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md))
 joined v3 before any release. There is still no separate plugin version
 negotiation.
 

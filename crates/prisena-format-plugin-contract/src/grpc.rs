@@ -33,6 +33,17 @@ pub fn valid_descriptor_ticket(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+/// The longest sandbox extension token an output grant carries (ADR-0167).
+pub const MAX_SANDBOX_EXTENSION_BYTES: usize = 2_048;
+
+/// A sandbox extension token as the Host issued it: printable ASCII with no
+/// space, within [`MAX_SANDBOX_EXTENSION_BYTES`]. Its content is opaque.
+pub fn valid_sandbox_extension(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= MAX_SANDBOX_EXTENSION_BYTES
+        && value.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
 pub fn valid_sha256_hex(value: &str) -> bool {
     value.len() == 64
         && value

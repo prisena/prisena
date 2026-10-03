@@ -19,6 +19,7 @@ mod descriptor_lane;
 mod diagnostic;
 mod operation;
 mod recognition;
+mod sandbox_extension;
 mod supervision;
 mod validation;
 
@@ -37,6 +38,7 @@ pub use recognition::{
     RecognitionCatalog, RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode,
     RecognitionRoot,
 };
+pub use sandbox_extension::issue_read_write_extension;
 
 pub use prisena_format_plugin_contract as contract;
 pub use prisena_format_plugin_contract::{
