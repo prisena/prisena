@@ -9,21 +9,26 @@ the sources it reads, offline recognition, Open presentation, its native
 adapter and its optional frontend entry points.
 Declarations are build inputs, not runtime installers or source-access grants.
 A plugin directory contains its `plugin.json`, its native crate (`native/`)
-and, when it has them, its frontend module (`frontend/`, with its components
-and stylesheets), Generator options (`generator/`) and message catalog
-(`i18n/`), nothing else:
+and, when it has them, the Rust types of its payloads (`wire/`), its frontend
+module (`frontend/`, with its components and stylesheets), Generator options
+(`generator/`) and message catalog (`i18n/`), nothing else:
 
 ```text
 formats/<id>/plugin.json     the declaration
 formats/<id>/native/         the native crate (`prisena-plugin-<id>`)
+formats/<id>/wire/           the optional engine-free crate of its payload types (`prisena-plugin-<id>-wire`)
 formats/<id>/frontend/       the optional frontend module, its components and styles
 formats/<id>/generator/      Generator options, exactly when it declares Generate
 formats/<id>/i18n/en.ts      the optional catalog of its own messages
 ```
 
-The Parquet plugin's Quick Look picture is its own: its components and
-stylesheet are under `parquet/frontend/quicklook/` and its words in
-`parquet/i18n/en.ts`, so a build without the plugin carries none of them.
+The Parquet plugin's Quick Look picture is its own: the account contract and
+the rules that assemble one are in `parquet/wire/`, its components and
+stylesheet under `parquet/frontend/quicklook/` and its words in
+`parquet/i18n/en.ts`, so a build without the plugin carries none of them. The
+wire crate is separate from the native crate because the schema export
+(`crates/prisena-schemas`) compiles it, and that export compiles no engine or
+format.
 
 `bun run plugin-imports:check` holds a plugin's frontend sources to its own
 directory and the public contract, and shared code to the generated

@@ -22,6 +22,7 @@ A plugin is repository-owned and statically compiled. Its own sources are:
 ```text
 plugins/formats/<id>/plugin.json                  the declaration
 plugins/formats/<id>/native/                      the native crate (`prisena-plugin-<id>`): the Rust adapter
+plugins/formats/<id>/wire/                        optional engine-free crate of its payload types (`prisena-plugin-<id>-wire`)
 plugins/formats/<id>/frontend/                    optional frontend module, its components and stylesheets
 plugins/formats/<id>/generator/                   Generator options, exactly when it declares Generate
 plugins/formats/<id>/i18n/en.ts                   optional catalog of its own messages
@@ -66,7 +67,8 @@ isolation, not a frontend or OS sandbox.
 
 `plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v7`
 document of at most 1 MiB; unknown fields fail and the plugin directory holds
-nothing else but its native crate, `native/`, and its optional `frontend/`,
+nothing else but its native crate, `native/`, its optional wire crate,
+`wire/` (package `prisena-plugin-<id>-wire`), and its optional `frontend/`,
 `generator/` and `i18n/` sources.
 
 | Field | Rule |
@@ -147,7 +149,8 @@ bun run format-plugins:check   # validate, render to memory, fail on any differe
 (unique `open.order`, one target per format, one Generator per format) and the
 facts they name: entry files exist, are not symlinks and literally export
 their symbol, the native crate is the package `prisena-plugin-<id>` whose
-`src/lib.rs` defines the adapter struct and includes its declaration, the
+`src/lib.rs` defines the adapter struct and includes its declaration, a wire
+crate, when there is one, is the package `prisena-plugin-<id>-wire`, the
 message keys and the icon name exist, and the Worker `Cargo.toml` declares
 `plugin-<id>` enabling `dep:prisena-plugin-<id>`. It then renders:
 
@@ -311,11 +314,17 @@ epoch scans for. See [Data Generator](DATA_GENERATOR.md).
 Every payload the WebView receives is a Rust type with a `schemars` schema,
 generated into `src/generated/wire/` (`bun run wire:write`; see
 [Architecture](ARCHITECTURE.md#types-across-the-webview-boundary)). A plugin
-that gives a `custom` payload a Rust type registers it in
-`crates/prisena-schemas/src/registry.rs` so its renderer can decode it with
-the generated validator, as Parquet's Quick Look does with `QuickLookSeedV1`
-and `QuickLookAccount`. The Host passes private payloads through without
-decoding them (it checks only that a JSON payload is JSON).
+that gives a private payload a Rust type defines it in its wire crate,
+`plugins/formats/<id>/wire` (package `prisena-plugin-<id>-wire`), and
+registers it in `crates/prisena-schemas/src/registry.rs` so its renderer can
+decode it with the generated validator, as Parquet's Quick Look does with
+`QuickLookSeedV1`, `QuickLookRequest` and `QuickLookAccount`
+(`plugins/formats/parquet/wire/src/quick_look.rs`). The wire crate is not part
+of the native crate because the schema export compiles it and compiles no
+engine or format: it may depend on `prisena-model` and the plugin contract,
+and `bun run format-host:check` refuses any path from the export to an engine,
+a format leaf or a native crate. The Host passes private payloads through
+without decoding them (it checks only that a JSON payload is JSON).
 
 | Payload | Produced by | Contract |
 | --- | --- | --- |
@@ -1255,8 +1264,9 @@ Optional, when the plugin needs them:
   publishes resolves (`document_support::drawn`, which the SDK's
   `test-support` feature provides to a native crate's tests);
 - a frontend module under the plugin's `frontend/` for `custom` block
-  renderers or SQL defaults, with its payload types registered in
-  `crates/prisena-schemas/src/registry.rs` and `bun run wire:write`;
+  renderers or SQL defaults, with its payload types in the plugin's `wire/`
+  crate, registered in `crates/prisena-schemas/src/registry.rs` and generated
+  by `bun run wire:write`;
 - Generator options under the plugin's `generator/` when it declares Generate;
 - a fixture under `test-data/`, Host-API tests in
   `crates/prisena-default-worker/src/host_query_tests.rs`, and Browser Mock

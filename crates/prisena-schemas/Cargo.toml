@@ -8,9 +8,13 @@ rust-version = "1.94"
 publish = false
 
 # Only engine-free crates: exporting the schemas compiles no engine or format.
+# A plugin's payload types come from its `wire` crate
+# (`plugins/formats/<id>/wire`), never from its native crate or format leaf;
+# `scripts/check-host-graph.sh` refuses any other edge.
 [dependencies]
 prisena-core = { path = "../prisena-core" }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-model = { path = "../prisena-model" }
+prisena-plugin-parquet-wire = { path = "../../plugins/formats/parquet/wire" }
 schemars = "0.8.22"
 serde_json = "1"

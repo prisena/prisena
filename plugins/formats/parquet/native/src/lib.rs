@@ -28,7 +28,7 @@ use prisena_format_worker_runtime::{
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationSpec, generate_parquet};
 use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget, RemoteReadBudgetPolicy};
-use prisena_parquet::quick_look::{QuickLookRequest, quick_look_account};
+use prisena_parquet::quick_look::quick_look_account;
 use prisena_parquet::{
     ColumnChunk, LeafColumnStorage, ParquetOverview, ParquetPage, ParquetPreviewScope,
     ParquetSubject, RemoteParquetOverviewProvenance, RowGroup, ensure_unchanged, get_column_chunks,
@@ -36,6 +36,7 @@ use prisena_parquet::{
     inspect_parquet_file_with_control, inspect_parquet_page_detail_from_random_access,
     leaf_column_storage, parquet_arrow_schema, preview_parquet_data_from_random_access,
 };
+use prisena_plugin_parquet_wire::quick_look::QuickLookRequest;
 use prisena_plugin_sdk::adapter::{QueryTable, QueryTableRequest};
 use prisena_plugin_sdk::document_support::{
     decode_rows_request, encode_document_page, encode_open_document, encode_outline_children,

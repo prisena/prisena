@@ -1,16 +1,16 @@
-//! The format-neutral Quick Look Account contract and its assembly (ADR-0087).
+//! The Quick Look Account contract and its assembly (ADR-0087).
 //!
-//! A picture is a *projection*, never a read: every format module derives one
-//! from the arena its Session already retained at Open, so nothing here — and
-//! nothing that calls it — performs a stat, an open or a read.
+//! A picture is a *projection*, never a read: the Parquet projection
+//! (`prisena_parquet::quick_look`) derives one from the arena its Session
+//! already retained at Open, so nothing here — and nothing that calls it —
+//! performs a stat, an open or a read.
 //!
 //! The TypeScript types and validators are generated from these types
-//! (`bun run wire:write`); the Parquet frontend's strict decoder
-//! (`src/components/quicklook/quickLookDecode.ts`) adds what a schema cannot
-//! state: a cell that names an axis position the account does not carry, an
-//! axis longer than the projection may publish, or a file layout on a subject
-//! beneath the target. Only the Parquet plugin publishes Quick Look accounts
-//! today.
+//! (`bun run wire:write`); the plugin frontend's strict decoder
+//! (`plugins/formats/parquet/frontend/quicklook/quickLookDecode.ts`) adds what
+//! a schema cannot state: a cell that names an axis position the account does
+//! not carry, an axis longer than the projection may publish, or a file layout
+//! on a subject beneath the target.
 //!
 //! There are exactly two states of detail, and never a third that is both
 //! elided and not fully loaded: **folded**, where a long axis is counted into
@@ -18,20 +18,19 @@
 //! every member is a head and nothing is elided — or, past the bounds one
 //! zero-I/O projection may publish, nothing is drawn at all.
 //!
-//! What is shared beneath the contract is the *assembly*: counting an axis into
-//! ranges, bounding verbatim evidence to its byte budget, summing loads without
+//! Beneath the contract sits the *assembly*: counting an axis into ranges,
+//! bounding verbatim evidence to its byte budget, summing loads without
 //! inventing a total for a reading one member does not declare, and weighing
-//! every head by the cells it stands for. Those rules are the account, not one
-//! format's reading of it, so a format module states its axes, its cells and
-//! its words and hands them to [`Projection::finish`].
+//! every head by the cells it stands for. Those rules are the account rather
+//! than one reading of the file, so the projection states its axes, its cells
+//! and its words and hands them to [`Projection::finish`].
 
 use std::collections::BTreeSet;
 
+use prisena_model::CommandResult;
+use prisena_model::wire::NON_EMPTY_PATTERN;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use crate::CommandResult;
-use crate::wire::NON_EMPTY_PATTERN;
 
 // ---------------------------------------------------------------------------
 // Limits
@@ -39,7 +38,7 @@ use crate::wire::NON_EMPTY_PATTERN;
 
 /// The bounds one zero-I/O projection may publish, mirrored in
 /// `docs/ARCHITECTURE.md` "Capacity and performance limits" and in
-/// `src/api/quickLookDecode.ts`.
+/// `plugins/formats/parquet/frontend/quicklook/quickLookDecode.ts`.
 ///
 /// The folded bounds are the shape of the drawn picture: consecutive heads
 /// beyond them are counted into ranges, and a range may stand for any number of
@@ -72,10 +71,8 @@ pub const QUICK_LOOK_MAX_ROW_FILTER_BYTES: usize = 128;
 
 /// Which node of the Session's retained structure the picture is drawn for.
 ///
-/// Every format's subjects are named here rather than per crate so that a
-/// Session can reject one it does not own with the node's own word. A Parquet
-/// Page is deliberately absent: a leaf has no members to cross, so it is not a
-/// subject at all.
+/// A Parquet Page is deliberately absent: a leaf has no members to cross, so it
+/// is not a subject at all.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum QuickLookSubject {
@@ -209,7 +206,7 @@ impl QuickLookRequest {
 /// `schemaVersion` of a [`QuickLookSeedV1`].
 pub const QUICK_LOOK_SEED_SCHEMA_V1: &str = "prisena-parquet-quick-look-seed-v1";
 
-crate::constant_schemas! {
+prisena_model::constant_schemas! {
     /// The constant `schemaVersion` of a [`QuickLookSeedV1`].
     quick_look_seed_schema = QUICK_LOOK_SEED_SCHEMA_V1;
 }

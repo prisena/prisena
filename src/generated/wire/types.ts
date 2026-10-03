@@ -1148,7 +1148,7 @@ export type QuickLookRegionKind = (("pages" | "bloomFilters" | "columnIndex" | "
 /**
  * Which node of the Session's retained structure the picture is drawn for.
  *
- * Every format's subjects are named here rather than per crate so that a Session can reject one it does not own with the node's own word. A Parquet Page is deliberately absent: a leaf has no members to cross, so it is not a subject at all.
+ * A Parquet Page is deliberately absent: a leaf has no members to cross, so it is not a subject at all.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "QuickLookSubject".

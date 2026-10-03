@@ -21,12 +21,6 @@ mod physical_detail_budget;
 /// The Query Run result frame header and the plan evidence it restates
 /// (ADR-0155 decision 4).
 pub mod query_result;
-/// The Quick Look Account contract and its format-neutral assembly (ADR-0087).
-///
-/// A whole module rather than a flat re-export: the picture's shapes, its
-/// bounds and the rules that fold an axis, weigh a head and bound verbatim
-/// evidence are one thing, and every format projection reaches for all of them.
-pub mod quick_look;
 mod remote_read_budget;
 mod run_evidence_budget;
 /// Storage source identities (Value Encoding, Compression Codec) as the

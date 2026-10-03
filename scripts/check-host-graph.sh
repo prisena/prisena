@@ -9,24 +9,21 @@ cd "$repository_root"
 # normal and build dependency edges, as resolved by Cargo, may not reach an
 # engine or any workspace package besides the Host's own (ADR-0144, ADR-0155),
 # so a format leaf, the Worker runtime or a helper added later is refused
-# without being named here. Every violation is printed with the inverted
-# dependency path that reaches it.
+# without being named here. The schema export (`prisena-schemas`, which
+# `bun run wire:write` runs) is held to the same rule; besides the Host's
+# packages it may reach each plugin's wire crate (`plugins/formats/<id>/wire`),
+# never a plugin's native crate or format leaf. Every violation is printed with
+# the inverted dependency path that reaches it.
 engines='^(datafusion|datafusion[-_].*|arrow|arrow[-_].*|parquet)$'
-host_packages='^(prisena|prisena-core|prisena-model|prisena-credential-vault|prisena-format-plugin-contract|prisena-format-plugin-host)$'
-forbidden_names() {
-  local names
-  names="$(cat)"
-  grep -E "$engines" <<<"$names" || true
-  grep -E '^prisena(-|$)' <<<"$names" | grep -Ev "$host_packages" || true
-}
-roots=("prisena-core|" "prisena|" "prisena|tauri/custom-protocol")
+host_packages='prisena|prisena-core|prisena-model|prisena-credential-vault|prisena-format-plugin-contract|prisena-format-plugin-host'
+schema_packages="$host_packages|prisena-schemas|prisena-plugin-[a-z0-9-]+-wire"
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
 
 violations=0
-for target in "${targets[@]}"; do
-  for root in "${roots[@]}"; do
-    package="${root%%|*}"
-    features="${root#*|}"
+# check_graph <package> <features> <allowed workspace packages>
+check_graph() {
+  local package="$1" features="$2" allowed="^($3)\$" arguments target names name
+  for target in "${targets[@]}"; do
     arguments=(tree --locked -p "$package" --no-default-features --edges normal,build --target "$target")
     if [[ -n "$features" ]]; then
       arguments+=(--features "$features")
@@ -39,14 +36,21 @@ for target in "${targets[@]}"; do
     while IFS= read -r name; do
       [[ -z "$name" ]] && continue
       violations=$((violations + 1))
-      printf 'host graph violation: %s%s on %s reaches %s:\n' \
+      printf 'engine-free graph violation: %s%s on %s reaches %s:\n' \
         "$package" "${features:+ [$features]}" "$target" "$name" >&2
       cargo "${arguments[@]}" --invert "$name" >&2 || true
-    done < <(forbidden_names <<<"$names")
+    done < <(
+      grep -E "$engines" <<<"$names" || true
+      grep -E '^prisena(-|$)' <<<"$names" | grep -Ev "$allowed" || true
+    )
   done
-done
+}
+check_graph prisena-core "" "$host_packages"
+check_graph prisena "" "$host_packages"
+check_graph prisena tauri/custom-protocol "$host_packages"
+check_graph prisena-schemas "" "$schema_packages"
 if ((violations > 0)); then
-  printf '%s\n' "host dependency graph contains $violations forbidden implementation edge(s)" >&2
+  printf '%s\n' "engine-free dependency graphs contain $violations forbidden implementation edge(s)" >&2
   exit 1
 fi
 
@@ -56,4 +60,4 @@ bun run icon
 cargo check --locked -p prisena-core
 cargo check --locked -p prisena
 
-printf '%s\n' "host graph is engine-free on both macOS targets"
+printf '%s\n' "host and schema-export graphs are engine-free on both macOS targets"

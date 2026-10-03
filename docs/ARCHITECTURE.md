@@ -118,7 +118,9 @@ contract, native admission and Worker runtime),
 `prisena-credential-vault` (the SQLCipher vault), `prisena-plugin-sdk` (what a
 plugin's native crate builds on) and `prisena-default-worker` (compiles every
 selected plugin into one binary). Each plugin's native crate is a workspace
-member at `plugins/formats/<id>/native` (`prisena-plugin-<id>`). `src-tauri` is
+member at `plugins/formats/<id>/native` (`prisena-plugin-<id>`), and a
+plugin's engine-free wire crate, when it has one, at
+`plugins/formats/<id>/wire` (`prisena-plugin-<id>-wire`). `src-tauri` is
 the Tauri package. `spikes/` stays outside the workspace.
 
 A build configuration is `build-configs/<name>.json`
@@ -134,7 +136,9 @@ location beside the Host executable, and the build identity that replaces
 receipts.
 
 `bun run format-host:check` rejects format, engine, Worker-runtime and helper
-dependencies from the Host's own dependency graph on both macOS targets.
+dependencies from the Host's own dependency graph on both macOS targets, and
+holds the schema export (`prisena-schemas`) to the same rule, allowing it only
+the plugins' wire crates besides the Host's packages.
 `bun run default-worker:check` verifies the Worker's feature surface and each
 per-selection build. The root [Cargo manifest](../Cargo.toml) selects
 published DataFusion `55.1.0` (Parquet/Arrow `59.3.0`); the root
@@ -164,8 +168,9 @@ decision 6, phase P6): Tauri command requests and replies, Job Channel
 messages, the envelopes of framed raw responses, event payloads and Worker
 private payloads. Command and event types live in `prisena-core` (`host_api`
 and the modules that own them), private payloads in
-`prisena-model` (`document`, `query_result`, `quick_look`) and the plugin
-contract crate. Each derives `schemars::JsonSchema` and states its bounds next
+`prisena-model` (`document`, `query_result`), the plugin contract crate and a
+plugin's own engine-free wire crate (`plugins/formats/<id>/wire`: the Parquet
+plugin's Quick Look seed, request and account). Each derives `schemars::JsonSchema` and states its bounds next
 to its fields: lengths, list sizes, integer ranges (64-bit counts capped at
 2^53 − 1), patterns and constant `schemaVersion` strings.
 

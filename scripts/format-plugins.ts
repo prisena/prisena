@@ -96,13 +96,24 @@ const WORKER_ROOT = "crates/prisena-default-worker";
 /** A plugin's native crate, relative to its directory. */
 const NATIVE_CRATE = "native";
 const DECLARATION_FILE = "declaration.generated.rs";
+/**
+ * A plugin's optional crate of payload types, relative to its directory: the
+ * engine-free schema export compiles it, so it is not part of the native crate.
+ */
+const WIRE_CRATE = "wire";
 /** A plugin's frontend module and Generator options, relative to its directory. */
 const FRONTEND_DIRECTORY = "frontend";
 const GENERATOR_DIRECTORY = "generator";
 /** A plugin's own message catalogs, relative to its directory. */
 const MESSAGES_DIRECTORY = "i18n";
 /** What a plugin directory holds besides its `plugin.json`. */
-const PLUGIN_PARTS = new Set([NATIVE_CRATE, FRONTEND_DIRECTORY, GENERATOR_DIRECTORY, MESSAGES_DIRECTORY]);
+const PLUGIN_PARTS = new Set([
+  NATIVE_CRATE,
+  WIRE_CRATE,
+  FRONTEND_DIRECTORY,
+  GENERATOR_DIRECTORY,
+  MESSAGES_DIRECTORY,
+]);
 const MESSAGE_CATALOG = "src/i18n/en.ts";
 const ICON_BINDINGS = "src/generated/semanticMarks.ts";
 const MAX_MANIFEST_BYTES = 1024 * 1024;
@@ -132,6 +143,11 @@ export function declarationOutput(pluginId: string): string {
 /** The Cargo package of a plugin's native crate. */
 export function nativePackage(pluginId: string): string {
   return `prisena-plugin-${pluginId}`;
+}
+
+/** The Cargo package of a plugin's wire crate. */
+export function wirePackage(pluginId: string): string {
+  return `${nativePackage(pluginId)}-wire`;
 }
 
 const PLUGIN_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -552,6 +568,13 @@ export function validateManifests(root: string, manifests: readonly PluginManife
     }
     if (!library.includes(`#[path = "${DECLARATION_FILE}"]`)) {
       fail(`${manifest.id} native crate ${crate}/src/lib.rs must include its generated ${DECLARATION_FILE}`);
+    }
+    const wire = `${PLUGIN_ROOT}/${manifest.id}/${WIRE_CRATE}`;
+    if (existsSync(join(root, wire))) {
+      const wireCargo = repositoryFile(root, `${wire}/Cargo.toml`, `${manifest.id} wire crate`);
+      if (!new RegExp(`^name = "${wirePackage(manifest.id)}"$`, "m").test(wireCargo)) {
+        fail(`${manifest.id} wire crate ${wire} must be the package ${wirePackage(manifest.id)}`);
+      }
     }
   }
 }
