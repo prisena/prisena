@@ -44,13 +44,13 @@
 | 阶段 | 范围 | 完成条件 | 状态 |
 | --- | --- | --- | --- |
 | 1 | 真实 Worker 进程本地冒烟 | 默认 ignore 的测试经真实 supervision 启动构建出的 `prisena-default-worker`：describe、Hello、Open demo Parquet、投影、Preview、Query、领取、关闭并回收进程组；进程被杀后 epoch 失效、Session 标记丢失。命令写入 PLUGINS.md | 已合入 [#563](https://github.com/prisena/prisena/pull/563)，`cc1e0e76` |
-| 2 | 识别与文档小修 | `plugin.json` 可选声明“无扩展名文件按魔数识别”（Parquet 开启；远程 listing 不变）；custom block 可带 `fallback` 普通 blocks；Open 结果携带 `data` 表的列（含嵌套路径），通用补全与默认 SQL 使用它，删除 `schemaLeafPaths`；删除无调用方代码 | 2a 已合入 [#564](https://github.com/prisena/prisena/pull/564)，`10318de1`；2b（fallback、`queryColumns`、custom 渲染器错误边界）已实现，本 PR |
-| 3 | Worker SDK 服务 | `SessionStore` 统一托管会话表、准入与 owner 释放，删除 `AdapterSet` 会话路由；本地源服务统一修订号、受检读取、分块读取的取消与截止；S3 传输解绑为共享模块（CSV 仍不开放远程，产品范围不变） | 待开始 |
+| 2 | 识别与文档小修 | `plugin.json` 可选声明“无扩展名文件按魔数识别”（Parquet 开启；远程 listing 不变）；custom block 可带 `fallback` 普通 blocks；Open 结果携带 `data` 表的列（含嵌套路径），通用补全与默认 SQL 使用它，删除 `schemaLeafPaths`；删除无调用方代码 | 2a 已合入 [#564](https://github.com/prisena/prisena/pull/564)，`10318de1`；2b 已合入 [#565](https://github.com/prisena/prisena/pull/565)，`6800e162`。计划外修复：逻辑类型标签 [#566](https://github.com/prisena/prisena/pull/566)，`baad870b` |
+| 3 | Worker SDK 服务 | `SessionStore` 统一托管会话表、准入与 owner 释放，删除 `AdapterSet` 会话路由；S3 传输解绑为共享的 `remote` feature（CSV 仍不开放远程，产品范围不变）。本地源读取的统一接口移到第 8 阶段，见下文 | 已实现，本 PR |
 | 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 待开始 |
 | 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 待开始 |
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 待开始 |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 待开始 |
-| 8 | 描述符化源授权与解析加固 | Host 打开源文件并经 `SCM_RIGHTS` 传 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 待开始 |
+| 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 待开始 |
 | 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
 
 ## 第 1 阶段：真实进程冒烟
@@ -61,6 +61,17 @@
 - 杀进程：用 `proc_listchildpids` 和 `proc_pidpath` 找到测试进程唯一的 Worker 子进程，不为测试新增生产 API；
   两条测试用一个互斥锁串行执行。
 - 不覆盖：Tauri Job watch 与 Channel、WKWebView、多 Window 同时首次启动。
+
+## 第 3 阶段：Worker SDK 服务
+
+- `session_store.rs` 的 `SessionStore<S>` 接管 CSV 与 Parquet 各自的会话表、准入预留、owner 检查和两类释放，
+  适配器只保留本格式要留存的事实。失败码不变（`unknownSession`、`sessionOwnerMismatch`、`duplicateSession`）。
+- 每个 Worker 进程只装配一个适配器，原 `AdapterSet` 的会话路由表和 `sessionOperationMismatch` 检查没有可区分的情形，
+  改为 `AssembledAdapter`：按声明找操作，引擎操作交给共享 Query 执行器，其余直接委托。
+- S3 传输 `remote_store.rs` 改由 `remote` support feature 编译，`plugin-parquet` 显式启用它。
+- 调整：原计划在这里统一本地源读取（修订号守卫、分块读取）。第 8 阶段会把本地读取改为 Host 传入的 fd，
+  修订号改用 `fstat`，按路径的守卫会整体替换。现在先抽象路径版本等于做两次，因此这部分并入第 8 阶段。
+  测试适配器（`test_adapter.rs`）有自己的预算规则，保持不变。
 
 ## 不做的事
 

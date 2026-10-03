@@ -24,15 +24,15 @@ query = []
 query-test-controls = []
 generate = ["dep:prisena-generator"]
 plugin-csv = ["dep:prisena-csv", "dep:chrono", "dep:url"]
+# The S3-compatible transport (`remote_store.rs`) any plugin that reads remote
+# sources selects; no plugin owns it.
+remote = ["dep:http", "dep:object_store", "dep:reqwest", "dep:url"]
 plugin-parquet = [
     "dep:async-trait",
     "dep:bytes",
     "dep:chrono",
-    "dep:http",
-    "dep:object_store",
     "dep:prisena-parquet",
-    "dep:reqwest",
-    "dep:url",
+    "remote",
     "prisena-generator?/parquet-writer",
 ]
 

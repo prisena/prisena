@@ -25,11 +25,10 @@
 //! shared Query executor unchanged. Remote sources and table members are
 //! refused.
 
-use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
@@ -38,7 +37,7 @@ use prisena_csv::infer::{CsvTypeInference, InferredColumn, inferred_schema};
 use prisena_csv::{
     CSV_CONTRACT_ID, CsvDialect, csv_bom, detect_csv_dialect, inspect_csv_reader_with, read_header,
 };
-use prisena_format_plugin_contract::grpc_wire::{OwnerKind, OwnerReference};
+use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{
     InspectionTargetKindV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity,
 };
@@ -69,6 +68,7 @@ use crate::plugin_support::{
     source_access_failure,
 };
 use crate::session_admission::SessionAdmission;
+use crate::session_store::SessionStore;
 
 const FORMAT: &str = "csv";
 const CSV_FILE: InspectionTargetKindV1 = InspectionTargetKindV1::from_static("csvFile");
@@ -102,14 +102,12 @@ fn contract_subject(message: &str) -> &'static str {
 }
 
 pub(crate) struct CsvAdapter {
-    sessions: Mutex<BTreeMap<String, Arc<CsvSession>>>,
-    admission: Arc<SessionAdmission>,
+    sessions: SessionStore<CsvSession>,
 }
 
 /// Everything a Session retains: the validated file's identity and the
 /// inferred columns. No row is retained.
 struct CsvSession {
-    window_id: String,
     source_reference: String,
     path: PathBuf,
     stamp: FileStamp,
@@ -628,18 +626,8 @@ fn schema_page(session: &CsvSession) -> Page {
 impl CsvAdapter {
     pub(crate) fn new(admission: Arc<SessionAdmission>) -> Self {
         Self {
-            sessions: Mutex::new(BTreeMap::new()),
-            admission,
+            sessions: SessionStore::new(admission),
         }
-    }
-
-    fn session(&self, session_id: &str, subject: &str) -> Result<Arc<CsvSession>, AdapterFailure> {
-        self.sessions
-            .lock()
-            .map_err(|_| AdapterFailure::new("adapterState", subject))?
-            .get(session_id)
-            .cloned()
-            .ok_or_else(|| AdapterFailure::new("unknownSession", subject))
     }
 
     /// The Session a live read or Query binds, after its owner, source and
@@ -651,10 +639,7 @@ impl CsvAdapter {
         source: Option<&AdapterSourceAuthority>,
         subject: &str,
     ) -> Result<Arc<CsvSession>, AdapterFailure> {
-        let session = self.session(session_id, subject)?;
-        if window_id != Some(session.window_id.as_str()) {
-            return Err(AdapterFailure::new("sessionOwnerMismatch", subject));
-        }
+        let session = self.sessions.owned(session_id, window_id, subject)?;
         let source = source.ok_or_else(|| AdapterFailure::new("sourceUnavailable", subject))?;
         if source.is_remote() || source.source_reference() != session.source_reference {
             return Err(AdapterFailure::new("sessionSourceMismatch", subject));
@@ -773,7 +758,6 @@ impl CsvAdapter {
             query_columns: query_columns(&schema),
         };
         let session = CsvSession {
-            window_id,
             source_reference: source.source_reference().to_owned(),
             schema,
             query_revision: query_revision(&revision),
@@ -798,18 +782,13 @@ impl CsvAdapter {
         if retained_bytes > budget.subject_retained_bytes {
             return Err(AdapterFailure::new("sessionRetentionLimit", "csv"));
         }
-        let reservation = self
-            .admission
-            .reserve(&session_id, retained_bytes, job.read_policy)?;
-        let mut sessions = self
-            .sessions
-            .lock()
-            .map_err(|_| AdapterFailure::new("adapterState", "csv-session"))?;
-        if sessions.contains_key(&session_id) {
-            return Err(AdapterFailure::new("duplicateSession", "csv-session"));
-        }
-        sessions.insert(session_id.clone(), Arc::new(session));
-        reservation.commit();
+        self.sessions.publish(
+            &session_id,
+            &window_id,
+            retained_bytes,
+            job.read_policy,
+            session,
+        )?;
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
             private_result,
@@ -994,8 +973,7 @@ fn retained_bytes(session: &CsvSession) -> u64 {
         + session.source_revision.len()
         + session.query_revision.len()
         + session.path.as_os_str().len()
-        + session.source_reference.len()
-        + session.window_id.len();
+        + session.source_reference.len();
     (std::mem::size_of::<CsvSession>() + strings) as u64 * 2
 }
 
@@ -1035,7 +1013,7 @@ impl DefaultFormatAdapter for CsvAdapter {
             return Err(AdapterFailure::new("unsupported", "csv-projection"));
         }
         decode::<EmptyRequest>(&request.private_request, "csv-schema")?;
-        let session = self.session(&request.session_id, "csv-schema")?;
+        let session = self.sessions.get(&request.session_id, "csv-schema")?;
         Ok(AdapterResult {
             private_result: encode_document_page(schema_page(&session))?,
             published_session_id: None,
@@ -1045,39 +1023,11 @@ impl DefaultFormatAdapter for CsvAdapter {
     }
 
     fn release_session(&self, session_id: &str) {
-        if let Ok(mut sessions) = self.sessions.lock()
-            && sessions.remove(session_id).is_some()
-        {
-            self.admission.release(session_id);
-        }
+        self.sessions.release_session(session_id);
     }
 
     fn release_owner(&self, owner: &OwnerReference) {
-        let Ok(mut sessions) = self.sessions.lock() else {
-            return;
-        };
-        let mut released = Vec::new();
-        match OwnerKind::try_from(owner.kind).ok() {
-            Some(OwnerKind::Process) => sessions.retain(|session_id, session| {
-                let keep = Some(session.window_id.as_str()) != owner.window_id.as_deref();
-                if !keep {
-                    released.push(session_id.clone());
-                }
-                keep
-            }),
-            Some(OwnerKind::Session) => {
-                if let Some(session_id) = &owner.owner_id
-                    && sessions.remove(session_id).is_some()
-                {
-                    released.push(session_id.clone());
-                }
-            }
-            _ => {}
-        }
-        drop(sessions);
-        for session_id in released {
-            self.admission.release(&session_id);
-        }
+        self.sessions.release_owner(owner);
     }
 }
 
@@ -1161,7 +1111,6 @@ mod tests {
 
     fn session(columns: Vec<InferredColumn>) -> CsvSession {
         CsvSession {
-            window_id: "window-1".into(),
             source_reference: "source-1".into(),
             path: PathBuf::from("/tmp/people.csv"),
             stamp: FileStamp {
