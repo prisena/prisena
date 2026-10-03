@@ -20,7 +20,7 @@ const OPEN_FUNCTIONS = { "csvprobe.open": "open", "csvprobe.recognize": "control
 
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: "prisena-format-plugin-source-v5",
+    schemaVersion: "prisena-format-plugin-source-v6",
     id: "csv-probe",
     formatId: "csvprobe",
     targetKind: "csvProbeFile",
@@ -81,7 +81,7 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ frontendProfile: {} }))).toContain("unknown field frontendProfile");
     expect(rejection(manifest({ formatId: "csvProbe", functions: { "csvProbe.open": "open", "csvProbe.recognize": "control" } })))
       .toContain("lowercase alphanumeric");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v4" }))).toContain("v5");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v5" }))).toContain("v6");
     expect(rejection(manifest({ capabilities: [] }))).toContain("must include open");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open" } }))).toContain("requires csvprobe.recognize");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open", "other.recognize": "control" } })))
@@ -96,9 +96,16 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ capabilities: ["open", "metadataPreview"] }))).toContain("no metadata Function");
     // A frontend module alone is admitted: block renderers and SQL defaults
     // need no Generator; Generator options exist exactly with Generate.
-    expect(parseManifest(manifest({ frontend: { entry: "src/formats/frontend/csvprobe.ts", moduleExport: "csvProbe" } }))
-      .frontend?.moduleExport).toBe("csvProbe");
-    expect(rejection(manifest({ generator: { entry: "src/formats/generator/csvprobe.ts", moduleExport: "csvProbeGenerator" } })))
+    // Entries are relative to the plugin's directory and stated as repository paths.
+    expect(parseManifest(manifest({ frontend: { entry: "frontend/csvprobe.ts", moduleExport: "csvProbe" } })).frontend)
+      .toEqual({ entry: "plugins/formats/csv-probe/frontend/csvprobe.ts", moduleExport: "csvProbe" });
+    expect(rejection(manifest({ frontend: { entry: "src/formats/frontend/csvprobe.ts", moduleExport: "csvProbe" } })))
+      .toContain("under the plugin's frontend/");
+    expect(rejection(manifest({ frontend: { entry: "frontend/../../parquet/frontend/parquet.ts", moduleExport: "csvProbe" } })))
+      .toContain("normalized repository-relative path");
+    expect(rejection(manifest({ frontend: { entry: "generator/csvprobe.ts", moduleExport: "csvProbe" } })))
+      .toContain("under the plugin's frontend/");
+    expect(rejection(manifest({ generator: { entry: "generator/csvprobe.ts", moduleExport: "csvProbeGenerator" } })))
       .toContain("declares generate exactly when it names generator options");
     expect(rejection(manifest({ targetKind: "csv-probe-file" }))).toContain("targetKind");
     expect(rejection(manifest({ targetShape: "table" }))).toContain("targetShape");
@@ -200,10 +207,26 @@ describe("format-plugin generator", () => {
       expect(() => validateManifests(misnamed.root, loadManifests(misnamed.root))).toThrow("must be the package prisena-plugin-csv-probe");
       undeclared.write("plugins/formats/csv-probe/native/src/lib.rs", "pub(crate) struct CsvProbeAdapter;\n");
       expect(() => validateManifests(undeclared.root, loadManifests(undeclared.root))).toThrow("must include its generated declaration.generated.rs");
+      // Its frontend sources sit beside it; nothing else does.
+      stray.write("plugins/formats/csv-probe/frontend/csvprobe.ts", "export const csvProbe = {};\n");
+      stray.write("plugins/formats/csv-probe/generator/options.ts", "export const options = {};\n");
+      expect(loadManifests(stray.root).map((value) => value.id)).toEqual(["csv-probe"]);
       stray.write("plugins/formats/csv-probe/notes.md", "\n");
       expect(() => loadManifests(stray.root)).toThrow("contains undeclared files: notes.md");
     } finally {
       for (const repository of [misnamed, undeclared, stray]) repository.close();
+    }
+    // A declared entry must exist in the plugin's directory and export its symbol.
+    const entries = fixture([manifest({ frontend: { entry: "frontend/csvprobe.ts", moduleExport: "csvProbe" } })]);
+    try {
+      expect(() => validateManifests(entries.root, loadManifests(entries.root)))
+        .toThrow("frontend plugins/formats/csv-probe/frontend/csvprobe.ts does not exist");
+      entries.write("plugins/formats/csv-probe/frontend/csvprobe.ts", "export const other = {};\n");
+      expect(() => validateManifests(entries.root, loadManifests(entries.root))).toThrow("does not export csvProbe");
+      entries.write("plugins/formats/csv-probe/frontend/csvprobe.ts", "export const csvProbe = {};\n");
+      validateManifests(entries.root, loadManifests(entries.root));
+    } finally {
+      entries.close();
     }
     const unbound = fixture([manifest()]);
     try {
@@ -289,7 +312,7 @@ describe("format-plugin generator", () => {
     // The options are the plugin's own; a frontend module is not required.
     const declared = parseManifest(manifest({
       ...generate,
-      generator: { entry: "src/formats/generator/csvprobe.ts", moduleExport: "csvProbeGenerator" },
+      generator: { entry: "generator/csvprobe.ts", moduleExport: "csvProbeGenerator" },
     }));
     expect(declared.frontend).toBeNull();
     expect(declared.generator?.moduleExport).toBe("csvProbeGenerator");

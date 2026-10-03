@@ -15,7 +15,7 @@ import {
 } from "../src/components/document/documentTreeTableModel";
 import { orderVirtualRows } from "../src/components/table/virtualTableModel";
 import { DOCUMENT_BOUNDS, DOCUMENT_PAGE_SCHEMA, decodeDocumentPage, resolveDocumentPage } from "../src/formats/frontend/documentModel";
-import { parquetFrontend } from "../src/formats/frontend/parquet";
+import { parquetFrontend } from "../plugins/formats/parquet/frontend/parquet";
 import { createFormatters } from "../src/format";
 import { interpolate, type MessageKey } from "../src/i18n";
 import { en } from "../src/i18n/en";

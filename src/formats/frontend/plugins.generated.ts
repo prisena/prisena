@@ -12,8 +12,8 @@ import {
 } from "./manifests.generated";
 import { pluginDeclaration, type CompiledPlugin } from "./pluginCapabilities";
 import { defineDocumentPlugin } from "./documentPlugin";
-import { parquetFrontend as frontend0 } from "./parquet";
-import { parquetGeneratorContribution as generator0 } from "../generator/parquet";
+import { parquetFrontend as frontend0 } from "../../../plugins/formats/parquet/frontend/parquet";
+import { parquetGeneratorContribution as generator0 } from "../../../plugins/formats/parquet/generator/parquet";
 
 /**
  * The build-selected plugins in `open.order`, each presented through its

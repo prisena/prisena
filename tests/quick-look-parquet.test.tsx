@@ -8,7 +8,7 @@ import {
   parquetQuickLookPages,
   renderParquetQuickLook,
   schemaFieldPageId,
-} from "../src/formats/frontend/parquetQuickLook";
+} from "../plugins/formats/parquet/frontend/parquetQuickLook";
 import { decodeQuickLookAccount } from "../src/components/quicklook/quickLookDecode";
 import { layoutRegionKey } from "../src/components/quicklook/quickLookFileLayout";
 import { DETACHED_PAGE_POINTER, documentPagePointer } from "../src/workbench/documentPointer";

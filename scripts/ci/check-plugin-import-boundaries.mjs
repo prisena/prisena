@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 /**
  * Dependency hygiene for plugin frontend modules and Generator options
- * (ADR-0155 decision 5).
+ * (ADR-0155 decision 5), by plugin directory.
  *
  * This is an implementation-interface check, not a source-authority or OS
- * security boundary. A plugin's frontend module (its custom block renderers
- * and SQL defaults) and its Generator options import only their own sources
- * and components, public contract modules and the shared presentation
- * directories; no plugin reads Workbench state or raw native APIs.
+ * security boundary. A plugin's sources live in its own directory,
+ * `plugins/formats/<id>/` (its frontend module with its custom block
+ * renderers and SQL defaults, and its Generator options). They import only
+ * their own directory and components, public contract modules and the shared
+ * presentation directories; no plugin reads Workbench state, framework
+ * internals or raw native APIs, or another plugin's directory. In the other
+ * direction, shared code reaches a plugin only through the generated
+ * registration.
  */
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -54,6 +58,23 @@ const rawNativeApiModules = new Set([
   'src/api/nativeInspectorApi.ts',
   'src/api/generatorApi.ts',
 ]);
+const pluginRoot = 'plugins/formats';
+/** The generated registrations: the only shared sources that import a plugin's directory. */
+const pluginRegistrations = new Set([
+  'src/formats/frontend/plugins.generated.ts',
+  'src/formats/generator/bundled.generated.ts',
+]);
+
+/** The plugin whose directory holds `path`, or null. */
+function pluginDirectoryOwner(path) {
+  return path.match(/^plugins\/formats\/([^/]+)\//)?.[1] ?? null;
+}
+
+/** A framework module that is not part of the public plugin contract. */
+function isFrameworkInternal(path) {
+  return (path.startsWith('src/formats/frontend/') || path.startsWith('src/formats/generator/'))
+    && !publicFrontendModules.has(path);
+}
 
 function isRawNativePackage(specifier) {
   return specifier === '@tauri-apps/api' || specifier.startsWith('@tauri-apps/api/')
@@ -121,8 +142,7 @@ function resolveLocalSource(root, importingFile, specifier) {
 
 function isPluginImplementation(path, pluginId) {
   return sourceExtensions.some(extension => path.endsWith(extension))
-    && (((path.startsWith('src/formats/frontend/') || path.startsWith('src/formats/generator/'))
-        && !publicFrontendModules.has(path))
+    && (path.startsWith(`${pluginRoot}/${pluginId}/`)
       || path.startsWith('src/i18n/plugins/')
       || path.startsWith(`src/components/${pluginId}/`));
 }
@@ -139,8 +159,8 @@ function frontendPlugins(root) {
     .filter(entry => entry.isDirectory())
     .map(entry => JSON.parse(readFileSync(join(directory, entry.name, 'plugin.json'), 'utf8')));
   if (manifests.length === 0) throw new Error('No plugin source manifests found');
-  const unknown = manifests.find(manifest => manifest.schemaVersion !== 'prisena-format-plugin-source-v5');
-  if (unknown) throw new Error(`${unknown.id} is not a prisena-format-plugin-source-v5 manifest`);
+  const unknown = manifests.find(manifest => manifest.schemaVersion !== 'prisena-format-plugin-source-v6');
+  if (unknown) throw new Error(`${unknown.id} is not a prisena-format-plugin-source-v6 manifest`);
   return manifests
     .filter(manifest => (manifest.frontend ?? null) !== null || (manifest.generator ?? null) !== null)
     .sort((a, b) => a.id.localeCompare(b.id));
@@ -150,7 +170,6 @@ function frontendPlugins(root) {
 export function inspectPluginImportBoundaries(root = defaultRoot) {
   root = realpathSync(resolve(root));
   const issues = [];
-  const owners = new Map();
   // A plugin with neither compiles no frontend source, so it has nothing to check.
   const plugins = frontendPlugins(root);
 
@@ -159,14 +178,6 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
     const implementation = isPluginImplementation(sourcePath, pluginId);
     if ((!implementation && !isSharedPresentationSource(sourcePath)) || seen.has(sourcePath)) return;
     seen.add(sourcePath);
-    if (implementation) {
-      const priorOwner = owners.get(sourcePath);
-      if (priorOwner && priorOwner !== pluginId) {
-        issues.push(`${pluginId}: ${sourcePath} is private to ${priorOwner}`);
-        return;
-      }
-      owners.set(sourcePath, pluginId);
-    }
     const source = readFileSync(file, 'utf8');
     for (const specifier of staticModuleSpecifiers(source, file)) {
       if (isRawNativePackage(specifier)) {
@@ -188,6 +199,15 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
         // native API forwarding. Their host-owned dependencies (for example
         // native hover) remain outside this plugin-interface check.
         if (isSharedPresentationSource(targetPath)) inspect(target, pluginId, seen);
+        continue;
+      }
+      const directoryOwner = pluginDirectoryOwner(targetPath);
+      if (directoryOwner && directoryOwner !== pluginId) {
+        issues.push(`${pluginId}: ${sourcePath} imports ${directoryOwner}'s private ${targetPath}`);
+        continue;
+      }
+      if (isFrameworkInternal(targetPath)) {
+        issues.push(`${pluginId}: ${sourcePath} imports framework internal ${targetPath}`);
         continue;
       }
       const catalogOwner = targetPath.match(/^src\/i18n\/plugins\/([^/.]+)(?:\/|\.)/)?.[1];
@@ -215,11 +235,6 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
         continue;
       }
       if (!isPluginImplementation(targetPath, pluginId)) continue;
-      const targetOwner = owners.get(targetPath);
-      if (targetOwner && targetOwner !== pluginId) {
-        issues.push(`${pluginId}: ${sourcePath} imports ${targetOwner}'s private ${targetPath}`);
-        continue;
-      }
       inspect(target, pluginId, seen);
     }
   }
@@ -239,21 +254,48 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
   for (const plugin of plugins) {
     if (typeof plugin.id !== 'string') throw new Error('Plugin has no identity');
     const seen = new Set();
+    // Entries name a file of the plugin's own directory, relative to it.
     const entries = [
-      ...((plugin.frontend ?? null) === null ? [] : [[plugin.frontend.entry, 'src/formats/frontend/']]),
-      ...((plugin.generator ?? null) === null ? [] : [[plugin.generator.entry, 'src/formats/generator/']]),
+      ...((plugin.frontend ?? null) === null ? [] : [[plugin.frontend.entry, 'frontend/']]),
+      ...((plugin.generator ?? null) === null ? [] : [[plugin.generator.entry, 'generator/']]),
     ];
     for (const [entry, directory] of entries) {
-      if (typeof entry !== 'string' || !entry.startsWith(directory)) {
-        throw new Error(`${plugin.id} names a source entry outside ${directory}`);
+      if (typeof entry !== 'string' || !entry.startsWith(directory) || entry.split('/').includes('..')) {
+        throw new Error(`${plugin.id} names a source entry outside its ${directory}`);
       }
-      const file = resolve(root, entry);
-      repositoryPath(root, file);
+      const file = resolve(root, pluginRoot, plugin.id, entry);
+      if (pluginDirectoryOwner(repositoryPath(root, file)) !== plugin.id) {
+        throw new Error(`${plugin.id} names a source entry outside its directory`);
+      }
       if (!existsSync(file)) throw new Error(`${plugin.id} source entry ${entry} is absent`);
       inspect(file, plugin.id, seen);
     }
   }
+
+  // Shared code reaches a plugin only through the generated registration, so
+  // removing a plugin's directory removes it from every build.
+  for (const file of sharedSources(join(root, 'src'))) {
+    const sourcePath = repositoryPath(root, file);
+    if (pluginRegistrations.has(sourcePath)) continue;
+    for (const specifier of staticModuleSpecifiers(readFileSync(file, 'utf8'), file)) {
+      const target = resolveLocalSource(root, file, specifier);
+      const owner = target === null ? null : pluginDirectoryOwner(repositoryPath(root, target));
+      if (owner !== null) {
+        issues.push(`shared ${sourcePath} imports plugin ${owner}'s ${repositoryPath(root, target)}`);
+      }
+    }
+  }
   return issues.sort();
+}
+
+/** Every TypeScript and JavaScript source under `directory`. */
+function sharedSources(directory) {
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return sharedSources(path);
+    return entry.isFile() && sourceExtensions.some(extension => entry.name.endsWith(extension)) ? [path] : [];
+  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

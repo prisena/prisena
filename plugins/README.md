@@ -1,15 +1,27 @@
 # Format plugin declarations
 
 Each repository plugin is declared by exactly one closed
-`prisena-format-plugin-source-v5` document, `formats/<id>/plugin.json`
+`prisena-format-plugin-source-v6` document, `formats/<id>/plugin.json`
 ([ADR-0155](../docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
 The declaration is the only place that names a plugin: its identity, format,
 Inspection target, capabilities, public Functions and the class each runs as,
 the sources it reads, offline recognition, Open presentation, its native
 adapter and its optional frontend entry points.
-Declarations are build inputs, not runtime installers or source-access grants;
-a plugin directory contains its `plugin.json` and its native crate
-(`native/`), nothing else.
+Declarations are build inputs, not runtime installers or source-access grants.
+A plugin directory contains its `plugin.json`, its native crate (`native/`)
+and, when it has them, its frontend module (`frontend/`) and Generator options
+(`generator/`), nothing else:
+
+```text
+formats/<id>/plugin.json     the declaration
+formats/<id>/native/         the native crate (`prisena-plugin-<id>`)
+formats/<id>/frontend/       the optional frontend module
+formats/<id>/generator/      Generator options, exactly when it declares Generate
+```
+
+`bun run plugin-imports:check` holds a plugin's frontend sources to its own
+directory and the public contract, and shared code to the generated
+registration when it reaches a plugin.
 
 ```sh
 bun run format-plugins:write   # validate and regenerate the owned outputs
@@ -26,7 +38,7 @@ the schema rules.
 Adding a format is one declaration here with its native crate beside it
 (`formats/<id>/native`, package `prisena-plugin-<id>`, built on
 `crates/prisena-plugin-sdk`), one `plugin-<id>` feature line and optional
-dependency in `crates/prisena-default-worker/Cargo.toml` and, optionally, a
+dependency in `crates/prisena-default-worker/Cargo.toml` and, optionally, its
 frontend module. Without a frontend
 module the plugin's Open returns an Inspection Document that the Workbench
 presents itself ([the Inspection Document](../docs/PLUGINS.md#the-inspection-document)).

@@ -6,7 +6,7 @@ import {
   validateFormatFrontendRegistry,
 } from "../src/formats/frontend";
 import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
-import { parquetGeneratorContribution } from "../src/formats/generator/parquet";
+import { parquetGeneratorContribution } from "../plugins/formats/parquet/generator/parquet";
 import { defaultQueryForOverview } from "../src/queryDraft";
 import { commandRouteLabel } from "../src/components/workbench/CommandCenter";
 import type { PluginCapabilityName } from "../src/formats/frontend/pluginCapabilities";

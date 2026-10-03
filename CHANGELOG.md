@@ -6,6 +6,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A plugin's frontend module and Generator options live in its own directory,
+  `plugins/formats/<id>/frontend/` and `generator/`. Parquet's frontend
+  module, Quick Look renderer and writer options moved there from
+  `src/formats/`. Declarations are `prisena-format-plugin-source-v6`: entries
+  are named relative to the plugin directory. `plugin-imports:check` now
+  owns sources by directory. A plugin may not import another plugin's
+  directory or framework internals. Shared code under `src/` reaches a
+  plugin only through the generated registrations. `frontend-selection:check`
+  asserts that nothing of an unselected plugin's directory is bundled.
+
 - Each plugin's Rust adapter is its own crate beside its declaration,
   `plugins/formats/<id>/native` (`prisena-plugin-csv`, `prisena-plugin-parquet`).
   Plugin crates build on the new `prisena-plugin-sdk`, never on the Worker.

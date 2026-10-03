@@ -56,14 +56,15 @@ Before adding a plugin or changing composition, read the
 [plugin guide](docs/PLUGINS.md). Adding a format is:
 
 1. one `plugins/formats/<id>/plugin.json` declaration (schema
-   `prisena-format-plugin-source-v5`);
+   `prisena-format-plugin-source-v6`);
 2. one native crate beside it, `plugins/formats/<id>/native`
    (`prisena-plugin-<id>`, built on `crates/prisena-plugin-sdk`), whose
    adapter implements the trait the generator renders from the declared
    Functions;
 3. one `plugin-<id> = ["dep:prisena-plugin-<id>"]` feature line and its
    optional dependency in `crates/prisena-default-worker/Cargo.toml`;
-4. optionally, a frontend module under `src/formats/frontend/`.
+4. optionally, a frontend module and Generator options in the plugin's own
+   `frontend/` and `generator/` directories.
 
 Nothing else in the repository enumerates plugins or formats; a build
 configuration under `build-configs/` selects which plugins an application

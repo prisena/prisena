@@ -1,4 +1,4 @@
-import type { FormatGeneratorContribution } from "./types";
+import type { FormatGeneratorContribution } from "../../../../src/formats/generator/types";
 import {
   PARQUET_GENERATOR_FIELDS,
   createDefaultParquetGeneratorOptions,

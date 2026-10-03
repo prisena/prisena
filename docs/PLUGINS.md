@@ -22,8 +22,8 @@ A plugin is repository-owned and statically compiled. Its own sources are:
 ```text
 plugins/formats/<id>/plugin.json                  the declaration
 plugins/formats/<id>/native/                      the native crate (`prisena-plugin-<id>`): the Rust adapter
-src/formats/frontend/<module>.ts[x]               optional frontend module
-src/formats/generator/<module>.ts                 Generator options, exactly when it declares Generate
+plugins/formats/<id>/frontend/                    optional frontend module
+plugins/formats/<id>/generator/                   Generator options, exactly when it declares Generate
 ```
 
 plus one `plugin-<id> = ["dep:prisena-plugin-<id>"]` feature line, with its
@@ -63,13 +63,14 @@ isolation, not a frontend or OS sandbox.
 
 ## The declaration
 
-`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v5`
+`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v6`
 document of at most 1 MiB; unknown fields fail and the plugin directory holds
-nothing else but its native crate, `native/`.
+nothing else but its native crate, `native/`, and its optional `frontend/`
+and `generator/` sources.
 
 | Field | Rule |
 | --- | --- |
-| `schemaVersion` | `prisena-format-plugin-source-v5` |
+| `schemaVersion` | `prisena-format-plugin-source-v6` |
 | `id` | Lowercase kebab-case, at most 64 bytes, equal to the directory name |
 | `formatId` | Lowercase alphanumeric, at most 64 bytes (`parquet`, `csv`); it prefixes Function ids and operation keys. Several plugins may share a format |
 | `targetKind` | Lower-camel Inspection target (`parquetFile`). Plugins of one format declare the same target and shape; a target belongs to one format |
@@ -79,8 +80,8 @@ nothing else but its native crate, `native/`.
 | `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`; at least one |
 | `recognition` | `extensions`: 1–16 unique lowercase extensions of at most 24 bytes (`.parquet`; the Host also refuses an empty list, `missingRecognitionRule`); optional `magic.start`/`magic.end`: printable ASCII (`PAR1`) or `0x`-prefixed lowercase hex, 1–64 bytes; optional `magic.extensionless` (`true` needs a start or end magic): a local file whose name has no `.`, such as Hive's `000000_0`, is recognized by its magic alone |
 | `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file` or `directory`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
-| `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under `src/formats/frontend/` that exports it |
-| `generator` | `{entry, moduleExport}`: a `.ts` file under `src/formats/generator/`, present exactly when `generate` is declared; one Generator per format |
+| `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
+| `generator` | `{entry, moduleExport}`: a `.ts` file under the plugin's `generator/` (`generator/parquet.ts`), present exactly when `generate` is declared; one Generator per format |
 | `native.adapter` | The adapter struct at the root of the native crate `native/` (package `prisena-plugin-<id>`), whose `src/lib.rs` defines it and includes the generated `declaration.generated.rs` |
 
 Capabilities and Functions agree: `open` requires `<formatId>.open` and
@@ -108,7 +109,7 @@ The `csv` declaration needs no frontend module:
 
 ```json
 {
-  "schemaVersion": "prisena-format-plugin-source-v5",
+  "schemaVersion": "prisena-format-plugin-source-v6",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",
@@ -791,12 +792,15 @@ Runs, Documents and Arrow tables, never a format's pages:
 ## The frontend contribution
 
 A frontend module exports one `DocumentPluginFrontend`, named by the
-declaration's `frontend` entry:
+declaration's `frontend` entry (`plugins/formats/myformat/frontend/myformat.tsx`):
 
 ```tsx
-import type { DocumentBlockRenderInput } from "../../components/document/documentBlockRenderer";
-import type { DocumentOverview, DocumentSessionView } from "../../types";
-import { documentCompletionFields, type DocumentPluginFrontend } from "./documentPlugin";
+import type { DocumentBlockRenderInput } from "../../../../src/components/document/documentBlockRenderer";
+import type { DocumentOverview, DocumentSessionView } from "../../../../src/types";
+import {
+  documentCompletionFields,
+  type DocumentPluginFrontend,
+} from "../../../../src/formats/frontend/documentPlugin";
 
 // `Object.freeze` passes no contextual type to its argument, so parameters are
 // annotated, as in `parquet.ts`.
@@ -831,8 +835,9 @@ of one of the producer's own Functions), `rows` (one Arrow window of one of
 its live reads) and `openLink` (follow a link as a page link would), and the
 Tab's `pointer` (the page the reader points at, shared with the Outline; it
 reads nothing). It keeps its UI state as React state and adds no Workbench
-state or action; the Host's authority checks apply to every read. `parquet.ts` and `parquetQuickLook.tsx`
-are the worked example. A replacement page delivers new block presentation
+state or action; the Host's authority checks apply to every read.
+`plugins/formats/parquet/frontend/` (`parquet.ts`, `parquetQuickLook.tsx`) is
+the worked example. A replacement page delivers new block presentation
 identities and remounts their local state. Its inline rows slots survive only
 where the same operation still owns the same position; moving, replacing or
 removing a block drops its settled and pending window in every File Tab of the
@@ -851,13 +856,19 @@ Preview slot keeps its existing operation binding.
 - **Bundles.** Vite resolves an unselected plugin's frontend and Generator
   imports from the generated registry to empty stubs; mark side-effect-free
   constructors `/* @__PURE__ */` so unused values drop out too.
-  `frontend-selection:check` proves removal and `plugin-imports:check`
-  rejects imports of Workspace state, dispatch, Workbench modules or raw
-  native APIs from a plugin module, including bare `@tauri-apps/api` and
+  `frontend-selection:check` proves removal: no module of an unselected
+  plugin's directory is rendered. `plugin-imports:check` works by plugin
+  directory. A plugin's sources may import their own directory, its own
+  `src/components/<id>/`, the public contract modules and the shared
+  presentation directories. It rejects imports of another plugin's directory,
+  framework internals of `src/formats/`, Workspace state, dispatch, Workbench
+  modules or raw native APIs, including bare `@tauri-apps/api` and
   `@tauri-apps/plugin-*` imports, exports, type imports and literal dynamic
   imports. Reachable shared presentation barrels are checked for direct
   native API forwarding; host-owned presentation dependencies keep their
-  existing authority. This is dependency hygiene, not a WebView sandbox.
+  existing authority. In the other direction, no source under `src/` imports
+  a plugin's directory except the generated registrations. This is dependency
+  hygiene, not a WebView sandbox.
 - **Compiler contract.** `tests/plugin-sdk.typecheck.ts` makes a private page,
   route or Run contribution, constant SQL defaults, a non-function renderer, a
   renderer reaching for Workspace state or dispatch, a Generator page instead
@@ -1236,10 +1247,10 @@ Optional, when the plugin needs them:
   mark and binding first, and an adapter test that every name and id it
   publishes resolves (`document_support::drawn`, which the SDK's
   `test-support` feature provides to a native crate's tests);
-- a frontend module under `src/formats/frontend/` for `custom` block renderers
-  or SQL defaults, with its payload types registered in
+- a frontend module under the plugin's `frontend/` for `custom` block
+  renderers or SQL defaults, with its payload types registered in
   `crates/prisena-schemas/src/registry.rs` and `bun run wire:write`;
-- Generator options under `src/formats/generator/` when it declares Generate;
+- Generator options under the plugin's `generator/` when it declares Generate;
 - a fixture under `test-data/`, Host-API tests in
   `crates/prisena-default-worker/src/host_query_tests.rs`, and Browser Mock
   recordings via one `record_document_payloads` call.

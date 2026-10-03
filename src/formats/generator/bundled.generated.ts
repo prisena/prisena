@@ -5,7 +5,7 @@ import {
   PLUGIN_SELECTED_PARQUET,
 } from "../../buildSelection";
 import type { AnyFormatGeneratorContribution } from "./types";
-import { parquetGeneratorContribution as generator0 } from "./parquet";
+import { parquetGeneratorContribution as generator0 } from "../../../plugins/formats/parquet/generator/parquet";
 
 /** One Generator contribution per format with a selected Generate plugin. */
 export const BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS: readonly AnyFormatGeneratorContribution[] = Object.freeze([

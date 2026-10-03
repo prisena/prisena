@@ -4,7 +4,7 @@
  *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
  *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
  *
- * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v5`) is the
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v6`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
  * constants, the Generator registration, the Worker factory table and, into
@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v5";
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v6";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 export const TARGET_SHAPES = ["file", "directory"] as const;
@@ -94,8 +94,11 @@ const WORKER_ROOT = "crates/prisena-default-worker";
 /** A plugin's native crate, relative to its directory. */
 const NATIVE_CRATE = "native";
 const DECLARATION_FILE = "declaration.generated.rs";
-const FRONTEND_SOURCE = "src/formats/frontend/";
-const GENERATOR_SOURCE = "src/formats/generator/";
+/** A plugin's frontend module and Generator options, relative to its directory. */
+const FRONTEND_DIRECTORY = "frontend";
+const GENERATOR_DIRECTORY = "generator";
+/** What a plugin directory holds besides its `plugin.json`. */
+const PLUGIN_PARTS = new Set([NATIVE_CRATE, FRONTEND_DIRECTORY, GENERATOR_DIRECTORY]);
 const MESSAGE_CATALOG = "src/i18n/en.ts";
 const ICON_BINDINGS = "src/generated/semanticMarks.ts";
 const MAX_MANIFEST_BYTES = 1024 * 1024;
@@ -183,13 +186,26 @@ function uniqueTexts(value: unknown, label: string, pattern: RegExp, maximum: nu
   return values;
 }
 
-function entryPoint(value: unknown, label: string, prefix: string, extensions: readonly string[]): EntryPoint {
+/**
+ * An entry point the declaration names relative to its plugin directory,
+ * inside `directory`; the manifest states it as a repository path.
+ */
+function entryPoint(
+  value: unknown,
+  label: string,
+  pluginId: string,
+  directory: string,
+  extensions: readonly string[],
+): EntryPoint {
   const record = closedRecord(value, label, ["entry", "moduleExport"]);
   const entry = safeRelativePath(record.entry, `${label}.entry`);
-  if (!entry.startsWith(prefix) || !extensions.some((extension) => entry.endsWith(extension))) {
-    fail(`${label}.entry must be a ${extensions.join("/")} file under ${prefix}`);
+  if (!entry.startsWith(`${directory}/`) || !extensions.some((extension) => entry.endsWith(extension))) {
+    fail(`${label}.entry must be a ${extensions.join("/")} file under the plugin's ${directory}/`);
   }
-  return { entry, moduleExport: text(record.moduleExport, `${label}.moduleExport`, TS_IDENTIFIER) };
+  return {
+    entry: `${PLUGIN_ROOT}/${pluginId}/${entry}`,
+    moduleExport: text(record.moduleExport, `${label}.moduleExport`, TS_IDENTIFIER),
+  };
 }
 
 function safeRelativePath(value: unknown, label: string): string {
@@ -224,7 +240,7 @@ export function magicHex(value: string): string {
   return [...magicBytes(value)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Decode one closed v5 declaration without touching the filesystem. */
+/** Decode one closed v6 declaration without touching the filesystem. */
 export function parseManifest(value: unknown, label = "plugin.json"): PluginManifest {
   const raw = closedRecord(value, label, [
     "schemaVersion", "id", "formatId", "targetKind", "targetShape", "capabilities", "functions",
@@ -316,9 +332,9 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
     recognition,
     open,
     frontend: raw.frontend === undefined ? null
-      : entryPoint(raw.frontend, `${id} frontend`, FRONTEND_SOURCE, [".ts", ".tsx"]),
+      : entryPoint(raw.frontend, `${id} frontend`, id, FRONTEND_DIRECTORY, [".ts", ".tsx"]),
     generator: raw.generator === undefined ? null
-      : entryPoint(raw.generator, `${id} generator`, GENERATOR_SOURCE, [".ts"]),
+      : entryPoint(raw.generator, `${id} generator`, id, GENERATOR_DIRECTORY, [".ts"]),
     native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE) },
   };
   validateCapabilityRules(manifest);
@@ -421,9 +437,10 @@ export function loadManifests(root: string): PluginManifest[] {
     if (file === null || !file.isFile() || file.isSymbolicLink() || file.size > MAX_MANIFEST_BYTES) {
       fail(`${PLUGIN_ROOT}/${name}/plugin.json must be a regular file of at most 1 MiB`);
     }
-    // A plugin directory holds its declaration and its native crate, nothing else.
+    // A plugin directory holds its declaration, its native crate and its
+    // frontend sources, nothing else.
     const others = readdirSync(pluginDirectory)
-      .filter((child) => child !== "plugin.json" && child !== NATIVE_CRATE && !child.startsWith("."));
+      .filter((child) => child !== "plugin.json" && !PLUGIN_PARTS.has(child) && !child.startsWith("."));
     if (others.length > 0) fail(`${PLUGIN_ROOT}/${name} contains undeclared files: ${others.join(", ")}`);
     let value: unknown;
     try {
