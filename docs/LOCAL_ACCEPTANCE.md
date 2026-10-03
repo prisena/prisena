@@ -38,6 +38,17 @@ described in [vault acceptance](CREDENTIAL_VAULT.md#acceptance-evidence).
 Remote changes have no automated real S3-compatible lane; record such
 behavior as not run unless a native check exercises it.
 
+Changes to the Host, the Worker runtime or the Host↔Worker protocol also run
+the ignored `spawned_worker` unit tests, which start the built Worker binary
+through the Host's supervision (Open, reads, Query, Shutdown and reaping, and
+Worker loss with Retry; see [the plugin checks](PLUGINS.md#checks)). They are
+not a WKWebView pass and do not replace the native smoke below.
+
+```sh
+bun run worker:build
+cargo test -p prisena-default-worker --lib spawned_worker -- --ignored
+```
+
 ## Native smoke
 
 This is the current retest checklist for bridge/backend changes, not a

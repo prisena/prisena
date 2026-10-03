@@ -8,7 +8,8 @@
 //! `test-data/csv-standard-v1.csv`), claim the Session, then submit Queries,
 //! Previews and retained projections and decode their results. Only process
 //! spawning and the startup Hello are skipped; they have their own tests in
-//! the Host and Worker crates.
+//! the Host and Worker crates, and the ignored `spawned_worker` tests run the
+//! built binary through the Host's supervision.
 //!
 //! Which plugins a test build compiles varies by selection, so harness
 //! helpers a selection does not exercise stay unused there.
@@ -40,6 +41,7 @@ use crate::tabular_frame::{QUERY_RUN_RESULT_SCHEMA, decode_frame};
 use crate::{compiled_plugins, native_platform};
 
 mod operation_conformance;
+mod spawned_worker;
 
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[path = "host_runtime_probes.rs"]
@@ -55,6 +57,8 @@ struct HostedPlugin {
     connection: Arc<WorkerConnection>,
     runtime: Option<JoinHandle<Result<(), GrpcRuntimeError>>>,
     _process: Arc<ProcessWorkbenchRuntime>,
+    /// The Host supervision of a spawned Worker process, instead of `runtime`.
+    spawned: Option<spawned_worker::SpawnedWorker>,
 }
 
 impl HostedPlugin {
@@ -147,6 +151,7 @@ impl HostedPlugin {
             connection,
             runtime: Some(runtime),
             _process: process,
+            spawned: None,
         }
     }
 
@@ -371,6 +376,11 @@ impl Drop for HostedPlugin {
     fn drop(&mut self) {
         self.workbench.fence();
         let _ = self.workbench.shutdown();
+        if let Some(spawned) = self.spawned.take() {
+            // Application exit: drain both lanes, send Shutdown, reap the group.
+            spawned.supervisor.shutdown();
+            return;
+        }
         let _ = self.connection.shutdown();
         if let Some(runtime) = self.runtime.take() {
             let _ = runtime.join();
