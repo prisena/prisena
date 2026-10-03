@@ -737,14 +737,11 @@
       "type": "string"
     },
     "DocumentBlockTone": {
-      "description": "The tone of a block's card when it is not the tone of the level its icon names, such as a Physical layout card drawn with the data file's icon in the file's tone.",
+      "description": "The tone of a block's card when it is not the tone its icon names, such as a Physical layout card drawn with the data file's icon in the file's tone. The tones are the Workbench's own; a plugin's structural levels are named by their icons.",
       "enum": [
         "file",
         "data",
-        "schema",
-        "rowGroup",
-        "columnChunk",
-        "page"
+        "schema"
       ],
       "type": "string"
     },
@@ -826,11 +823,8 @@
       "type": "string"
     },
     "DocumentColumnTone": {
-      "description": "The structural or evidential tone of a table column, drawn as a tint down the column: a level (`rowGroup`, `columnChunk`, `page`), a structural fact beside the data (`metadata`), bytes as stored (`encoded`) or a value the decoder derived (`derived`).",
+      "description": "The evidential tone of a table column, drawn as a tint down the column: a structural fact beside the data (`metadata`), bytes as stored (`encoded`) or a value the decoder derived (`derived`). A column of one of the plugin's structural levels names the level instead ([`TableColumn::level`]).",
       "enum": [
-        "rowGroup",
-        "columnChunk",
-        "page",
         "metadata",
         "encoded",
         "derived"
@@ -1470,13 +1464,18 @@
           "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
           "type": "string"
         },
+        "level": {
+          "description": "The structural level the column's values belong to, one the producing plugin declares; the Workbench tints the column in that level's palette slot. A column names a tone or a level, not both.",
+          "pattern": "^[a-z][A-Za-z0-9]{0,63}$",
+          "type": "string"
+        },
         "tone": {
           "allOf": [
             {
               "$ref": "#/definitions/DocumentColumnTone"
             }
           ],
-          "description": "The column's structural or evidential tint."
+          "description": "The column's evidential tint."
         }
       },
       "required": [

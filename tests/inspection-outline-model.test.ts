@@ -197,7 +197,7 @@ describe("the document Outline", () => {
     // A document row draws the icon its node names, in that level's tone.
     expect(visual(outlineRowId("file"))).toEqual({ icon: "parquet", tone: "file" });
     expect(visual(outlineRowId("schema"))).toEqual({ icon: "schema", tone: "schema" });
-    expect(visual(outlineRowId("row-groups"))).toEqual({ icon: "rowGroup", tone: "row-group" });
+    expect(visual(outlineRowId("row-groups"))).toEqual({ icon: "rowGroup", tone: "level-1" });
     expect(visual("query")).toEqual({ icon: "query", tone: "query" });
     expect(visual("revision")).toEqual({ icon: "evidence", tone: "file" });
     // A name this build does not bind falls back to the row kind's mark.
@@ -217,7 +217,7 @@ describe("the document Outline", () => {
     const projected = rows(current, [outlineRowId("file"), outlineRowId("row-groups")]);
     const first = projected.find((row) => row.id === outlineRowId("row-group:0"))!;
     expect(first.icon).toBe(rowGroupsListing.nodes[0]!.deferredPage!.icon);
-    expect(inspectionOutlineRowVisual(current, first)).toEqual({ icon: "rowGroup", tone: "row-group" });
+    expect(inspectionOutlineRowVisual(current, first)).toEqual({ icon: "rowGroup", tone: "level-1" });
   });
 });
 

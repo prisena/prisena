@@ -366,10 +366,12 @@
 .preview-scope-trail__segment.is-data { color: var(--semantic-data); background: color-mix(in srgb, var(--semantic-data) 9%, transparent); }
 .preview-scope-trail__segment.is-data-file { color: var(--level-data-file); background: color-mix(in srgb, var(--level-data-file) 9%, transparent); }
 .preview-scope-trail__segment.is-schema { color: var(--type-text); background: color-mix(in srgb, var(--type-text) 9%, transparent); }
-.preview-scope-trail__segment.is-row-group { color: var(--level-row-group); background: color-mix(in srgb, var(--level-row-group) 9%, transparent); }
+.preview-scope-trail__segment.is-level-1 { color: var(--level-1); background: color-mix(in srgb, var(--level-1) 9%, transparent); }
+.preview-scope-trail__segment.is-level-2 { color: color-mix(in srgb, var(--level-2) 85%, var(--text-primary)); background: color-mix(in srgb, var(--level-2) 9%, transparent); }
+.preview-scope-trail__segment.is-level-3 { color: var(--level-3); background: color-mix(in srgb, var(--level-3) 9%, transparent); }
+.preview-scope-trail__segment.is-level-4 { color: var(--level-4); background: color-mix(in srgb, var(--level-4) 9%, transparent); }
 /* The Column Chunk tone is the lightest level: its words take a little of the
  * text colour so they clear 4.5:1 over a rail's band. */
-.preview-scope-trail__segment.is-column-chunk { color: color-mix(in srgb, var(--level-column-chunk) 85%, var(--text-primary)); background: color-mix(in srgb, var(--level-column-chunk) 9%, transparent); }
 .preview-scope-trail__segment.is-page { color: var(--level-page); background: color-mix(in srgb, var(--level-page) 9%, transparent); }
 @container structural-scope (max-width: 220px) {
   .preview-scope-trail__list { display: grid; justify-items: start; gap: 4px; }
@@ -385,7 +387,7 @@
 /* A one-column window's type: the Column Chunk icon, then the type after its
  * Data Type family mark. */
 .preview-data-type { min-width: 0; display: inline-flex; align-items: center; gap: 5px; }
-.preview-data-type > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; color: var(--level-column-chunk); font-size: 13px; }
+.preview-data-type > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; color: var(--level-2); font-size: 13px; }
 
 /* A rows window's annotation column header: the icon of the level its values
  * count in, in that level's tone, before its label. */
@@ -432,8 +434,10 @@
 .document-page-action > .workbench-icon { color: var(--page-action-tone); }
 .document-page-action.is-file { --page-action-tone: var(--level-file); }
 .document-page-action.is-schema { --page-action-tone: var(--level-schema); }
-.document-page-action.is-row-group { --page-action-tone: var(--level-row-group); }
-.document-page-action.is-column { --page-action-tone: var(--level-column-chunk); }
+.document-page-action.is-level-1 { --page-action-tone: var(--level-1); }
+.document-page-action.is-level-2 { --page-action-tone: var(--level-2); }
+.document-page-action.is-level-3 { --page-action-tone: var(--level-3); }
+.document-page-action.is-level-4 { --page-action-tone: var(--level-4); }
 .document-page-action.is-page { --page-action-tone: var(--level-page); }
 /* A read inside a section, a pointer's or a rows account's, is a link on the
  * section's text edge: its words in the colour of what it reads, behind a
@@ -462,7 +466,7 @@
  * stored (compressed, or no section's) in the binary type's.
  */
 .document-hex { --byte-tone: var(--text-code); }
-:is(.document-hex, .document-bytes__swatch, .document-bytes__hex-row > button, .document-bytes__ascii > span).is-structure { --byte-tone: var(--level-row-group); }
+:is(.document-hex, .document-bytes__swatch, .document-bytes__hex-row > button, .document-bytes__ascii > span).is-structure { --byte-tone: var(--level-1); }
 :is(.document-hex, .document-bytes__swatch, .document-bytes__hex-row > button, .document-bytes__ascii > span).is-presence { --byte-tone: var(--semantic-metadata); }
 :is(.document-hex, .document-bytes__swatch, .document-bytes__hex-row > button, .document-bytes__ascii > span).is-values { --byte-tone: var(--semantic-data); }
 :is(.document-hex, .document-bytes__swatch, .document-bytes__hex-row > button, .document-bytes__ascii > span).is-dictionary { --byte-tone: var(--type-nested); }

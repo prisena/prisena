@@ -450,6 +450,7 @@ mod tests {
             magic_extensionless: false,
         },
         query_settings: &[],
+        levels: &[],
     };
 
     #[test]

@@ -66,6 +66,9 @@ pub struct PluginManifest {
     /// The Query settings the plugin adds, which its Query declaration states
     /// after the engine's own.
     pub query_settings: &'static [DeclaredQuerySetting],
+    /// The ids of its documents' structural levels, in palette-slot order: the
+    /// levels a document's table columns may name.
+    pub levels: &'static [&'static str],
 }
 
 impl PluginManifest {

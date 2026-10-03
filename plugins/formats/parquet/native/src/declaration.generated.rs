@@ -93,6 +93,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
             "datafusion.execution.parquet.reorder_filters",
         ],
     }],
+    levels: &["rowGroup", "columnChunk", "page"],
 };
 
 /// What the `parquet` adapter implements: one method per declared

@@ -4,7 +4,7 @@
  *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
  *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
  *
- * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v8`) is the
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v9`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
  * constants, the Generator registration, the Worker factory table and, into
@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v8";
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v9";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 export const TARGET_SHAPES = ["file", "directory"] as const;
@@ -78,6 +78,17 @@ export interface PluginQuerySetting {
   readonly engineKeys: readonly string[];
 }
 
+/**
+ * One structural level of the plugin's documents, such as a Parquet Row
+ * Group: the Workbench draws the level in the palette slot its position takes
+ * (the first level the first slot) wherever a document names one of its
+ * icons or, on a table column, its id.
+ */
+export interface PluginLevel {
+  readonly id: string;
+  readonly icons: readonly string[];
+}
+
 /** One validated `plugin.json`. Absent optional entries are `null`. */
 export interface PluginManifest {
   readonly id: string;
@@ -98,6 +109,8 @@ export interface PluginManifest {
   readonly messages: EntryPoint | null;
   /** The Query settings it adds, in declaration order; empty when it adds none. */
   readonly querySettings: readonly PluginQuerySetting[];
+  /** Its documents' structural levels in palette-slot order; empty when it names none. */
+  readonly levels: readonly PluginLevel[];
   /**
    * The native crate is `plugins/formats/<id>/native` (`prisena-plugin-<id>`);
    * `adapter` names the struct at its root that implements the declaration.
@@ -187,6 +200,14 @@ const MAX_ENGINE_KEYS = 8;
 /** A DataFusion configuration key, as `SessionConfig` and `information_schema.df_settings` name it. */
 const ENGINE_KEY = /^datafusion(?:\.[a-z][a-z0-9_]{0,63}){2,6}$/;
 const DISPLAY_NAME = /^[\x20-\x7e]{1,64}$/;
+/**
+ * The Workbench's level palette slots, `--level-1` … `--level-4` with an
+ * `is-level-<n>` rule on every surface that draws a level: a plugin declares
+ * at most this many levels.
+ */
+export const LEVEL_SLOTS = 4;
+const MAX_LEVEL_ICONS = 32;
+const ICON_NAME = /^[a-z][A-Za-z0-9]{0,63}$/;
 
 export class PluginManifestError extends Error {
   constructor(message: string) {
@@ -318,12 +339,36 @@ function querySettings(value: unknown, id: string): PluginQuerySetting[] {
   return settings;
 }
 
-/** Decode one closed v8 declaration without touching the filesystem. */
+/**
+ * The structural levels a declaration names, in palette-slot order. A level's
+ * icons are the plugin's own: none repeats, and none is the target's icon,
+ * which the Workbench draws as the file.
+ */
+function levels(value: unknown, id: string, targetIcon: string): PluginLevel[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length === 0 || value.length > LEVEL_SLOTS) {
+    fail(`${id} levels must be a non-empty array of at most ${LEVEL_SLOTS}, one per palette slot`);
+  }
+  const declared = value.map((item, index): PluginLevel => {
+    const label = `${id} levels[${index}]`;
+    const raw = closedRecord(item, label, ["id", "icons"]);
+    const icons = uniqueTexts(raw.icons, `${label}.icons`, ICON_NAME, MAX_LEVEL_ICONS);
+    if (icons.length === 0) fail(`${label}.icons must name at least one icon`);
+    if (icons.includes(targetIcon)) fail(`${label}.icons names the target icon ${targetIcon}`);
+    return { id: text(raw.id, `${label}.id`, IDENTIFIER), icons };
+  });
+  if (new Set(declared.map((level) => level.id)).size !== declared.length) fail(`${id} levels repeat an id`);
+  const icons = declared.flatMap((level) => level.icons);
+  if (new Set(icons).size !== icons.length) fail(`${id} levels name an icon twice`);
+  return declared;
+}
+
+/** Decode one closed v9 declaration without touching the filesystem. */
 export function parseManifest(value: unknown, label = "plugin.json"): PluginManifest {
   const raw = closedRecord(value, label, [
     "schemaVersion", "id", "formatId", "targetKind", "targetShape", "capabilities", "functions",
     "sources", "recognition", "open", "native",
-  ], ["frontend", "generator", "messages", "querySettings"]);
+  ], ["frontend", "generator", "messages", "querySettings", "levels"]);
   if (raw.schemaVersion !== PLUGIN_SOURCE_SCHEMA) fail(`${label} must declare ${PLUGIN_SOURCE_SCHEMA}`);
   const id = text(raw.id, `${label} id`, PLUGIN_ID);
   if (id.length > 64) fail(`${label} id exceeds 64 characters`);
@@ -416,6 +461,7 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
     messages: raw.messages === undefined ? null
       : entryPoint(raw.messages, `${id} messages`, id, MESSAGES_DIRECTORY, [".ts"]),
     querySettings: querySettings(raw.querySettings, id),
+    levels: levels(raw.levels, id, open.icon),
     native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE) },
   };
   validateCapabilityRules(manifest);
@@ -567,6 +613,11 @@ export function validateManifests(root: string, manifests: readonly PluginManife
   const generators = new Map<string, string>();
   // A Query setting is application-wide, so plugins that share a key share its declaration.
   const settings = new Map<string, { owner: string; declaration: string }>();
+  // The Workbench resolves a level's icons and ids across the selected
+  // plugins, so each names one palette slot wherever it is declared, and no
+  // target's icon, which is drawn as the file, names a level.
+  const levelSlots = new Map<string, { owner: string; slot: number }>();
+  const targetIcons = new Map<string, string>();
   const features = declaredWorkerFeatures(root);
   const messages = repositoryFile(root, MESSAGE_CATALOG, "message catalog");
   const icons = repositoryFile(root, ICON_BINDINGS, "icon bindings");
@@ -601,6 +652,19 @@ export function validateManifests(root: string, manifests: readonly PluginManife
     for (const icon of [manifest.open.icon, manifest.open.progress?.icon]) {
       if (icon !== undefined && !iconBindings.includes(`"${icon}":`)) fail(`${manifest.id} names unknown icon ${icon}`);
     }
+    targetIcons.set(manifest.open.icon, manifest.id);
+    manifest.levels.forEach((level, index) => {
+      for (const name of [`level ${level.id}`, ...level.icons.map((icon) => `icon ${icon}`)]) {
+        const prior = levelSlots.get(name);
+        if (prior !== undefined && prior.slot !== index + 1) {
+          fail(`${manifest.id} draws ${name} in slot ${index + 1}, but ${prior.owner} in slot ${prior.slot}`);
+        }
+        levelSlots.set(name, { owner: manifest.id, slot: index + 1 });
+      }
+      for (const icon of level.icons) {
+        if (!iconBindings.includes(`"${icon}":`)) fail(`${manifest.id} level ${level.id} names unknown icon ${icon}`);
+      }
+    });
     for (const setting of manifest.querySettings) {
       const declaration = JSON.stringify(setting);
       const prior = settings.get(setting.key);
@@ -648,6 +712,11 @@ export function validateManifests(root: string, manifests: readonly PluginManife
         fail(`${manifest.id} wire crate ${wire} must be the package ${wirePackage(manifest.id)}`);
       }
     }
+  }
+  for (const [name, { owner }] of levelSlots) {
+    const icon = name.startsWith("icon ") ? name.slice("icon ".length) : null;
+    const target = icon === null ? undefined : targetIcons.get(icon);
+    if (target !== undefined) fail(`${owner} draws ${name} as a level, but it is ${target}'s target icon`);
   }
 }
 
@@ -707,6 +776,7 @@ function renderManifests(manifests: readonly PluginManifest[]): string {
       frontend: manifest.frontend,
       generator: manifest.generator,
       querySettings: manifest.querySettings,
+      levels: manifest.levels,
     };
     output += `export const ${manifestConstant(manifest)} = Object.freeze(${JSON.stringify(facts, null, 2)} as const);\n\n`;
   }
@@ -955,6 +1025,7 @@ function renderDeclaration(manifest: PluginManifest): string {
     + `query_settings: &[${manifest.querySettings.map((setting) => "DeclaredQuerySetting { "
       + `key: ${rustString(setting.key)}, display_name: ${rustString(setting.displayName)}, `
       + `default: ${setting.default}, engine_keys: &[${setting.engineKeys.map(rustString).join(", ")}] }`).join(", ")}],\n`
+    + `levels: &[${manifest.levels.map((level) => rustString(level.id)).join(", ")}],\n`
     + "};\n\n";
   output += `/// What the \`${manifest.id}\` adapter implements: one method per declared\n`
     + "/// Function. Recognition is the Host's, from the declared rules, so\n"

@@ -243,11 +243,15 @@
   --ratio-high: #42b77a;
   --level-file: #62a7f6;
   --level-schema: #55b9c7;
-  --level-row-group: #9b8bd7;
-  --level-column-chunk: #e7a65c;
   --level-page: #df8db9;
   --level-manifest: #5fb87d;
   --level-data-file: #d1b23a;
+  /* The palette slots plugin-declared levels take in order (`levels` in a
+     plugin.json): Parquet's Row Group, Column Chunk and Page draw 1–3. */
+  --level-1: #9b8bd7;
+  --level-2: #e7a65c;
+  --level-3: #df8db9;
+  --level-4: #5fb87d;
   --sort-ascending: #62c3b2;
   --sort-descending: #df8db9;
 
@@ -485,11 +489,13 @@
   --ratio-high: #0d643c;
   --level-file: #3976a8;
   --level-schema: #087f91;
-  --level-row-group: #6f55b1;
-  --level-column-chunk: #9a6219;
   --level-page: #963369;
   --level-manifest: #2c7d52;
   --level-data-file: #8c7423;
+  --level-1: #6f55b1;
+  --level-2: #9a6219;
+  --level-3: #963369;
+  --level-4: #2c7d52;
   --sort-ascending: #006f63;
   --sort-descending: #963369;
 

@@ -465,11 +465,11 @@ registry.
   what it joins; a link into another page ends in `workbench.chevron`; a
   page's subject-bar actions draw their link's icon (`preview`,
   `introspect`). Stored bytes are tinted by what they hold with colour
-  tokens, not marks: how values nest in `--level-row-group`, which are
+  tokens, not marks: how values nest in `--level-1`, which are
   present in `--semantic-metadata`, the values in `--semantic-data`, their
   dictionary in `--type-nested`, opaque bytes in `--type-binary`. The Open
   page names the unit a plugin declares for its capture under that unit's
-  icon (Parquet's `rowGroup`, in the Row Group level's tone). Every glyph is
+  icon (Parquet's `rowGroup`, in its Row Group level's slot). Every glyph is
   `aria-hidden`; the words stay the accessible name.
 - The compiled SVG is injected as markup because the catalog stores SVG; every
   string reaching the seam passed `svg-safety` at build time and is a bundle

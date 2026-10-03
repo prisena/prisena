@@ -296,15 +296,32 @@ fn column(id: &str, label: &str, kind: ValueKind) -> TableColumn {
         label: label.into(),
         kind,
         tone: None,
+        level: None,
     }
 }
 
-/// A column tinted in a structural or evidential tone.
+/// A column tinted in an evidential tone.
 fn toned(id: &str, label: &str, kind: ValueKind, tone: ColumnTone) -> TableColumn {
     TableColumn {
         tone: Some(tone),
         ..column(id, label, kind)
     }
+}
+
+/// A column of one of the plugin's structural levels, tinted in its slot.
+fn leveled(id: &str, label: &str, kind: ValueKind, level: &str) -> TableColumn {
+    TableColumn {
+        level: Some(level.into()),
+        ..column(id, label, kind)
+    }
+}
+
+/// The structural levels `plugins/formats/parquet/plugin.json` declares, in
+/// palette-slot order, which a column names (the tests hold them there).
+mod level {
+    pub(super) const ROW_GROUP: &str = "rowGroup";
+    pub(super) const COLUMN_CHUNK: &str = "columnChunk";
+    pub(super) const PAGE: &str = "page";
 }
 
 /// A compound cell (ADR-0156): related columns under one head, the first on
@@ -1839,12 +1856,7 @@ fn storage_table(field_path: &str, leaf: usize, window: &LeafChunkWindow) -> Blo
         ]),
         title: Some("Storage across Row Groups".into()),
         columns: vec![
-            toned(
-                "rowGroup",
-                "Row Group",
-                ValueKind::Link,
-                ColumnTone::RowGroup,
-            ),
+            leveled("rowGroup", "Row Group", ValueKind::Link, level::ROW_GROUP),
             column("compressed", "Compressed", ValueKind::Bytes),
             column("uncompressed", "Uncompressed", ValueKind::Bytes),
             column("ratio", "Ratio", ValueKind::CompressionRatio),
@@ -2160,12 +2172,7 @@ pub(crate) fn row_groups_page(overview: &ParquetOverview, page: &RowGroupPage) -
                 ]),
                 title: Some("Row Groups".into()),
                 columns: vec![
-                    toned(
-                        "ordinal",
-                        "Row Group",
-                        ValueKind::Link,
-                        ColumnTone::RowGroup,
-                    ),
+                    leveled("ordinal", "Row Group", ValueKind::Link, level::ROW_GROUP),
                     column("rows", "Rows", ValueKind::Number),
                     column("compressed", "Compressed", ValueKind::Bytes),
                     column("uncompressed", "Uncompressed", ValueKind::Bytes),
@@ -2359,12 +2366,7 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
         ]),
         title: Some("Column Chunks".into()),
         columns: vec![
-            toned(
-                "ordinal",
-                "Column",
-                ValueKind::Number,
-                ColumnTone::ColumnChunk,
-            ),
+            leveled("ordinal", "Column", ValueKind::Number, level::COLUMN_CHUNK),
             column("path", "Column path", ValueKind::Link),
             column("type", "Physical → Logical", ValueKind::List),
             column("values", "Values", ValueKind::Number),
@@ -2592,12 +2594,7 @@ pub(crate) fn column_chunk_page(chunk: &ColumnChunk, pages: &ParquetPagePage) ->
         ]),
         title: Some("Physical Pages".into()),
         columns: vec![
-            toned(
-                "ordinal",
-                "Physical Page",
-                ValueKind::Link,
-                ColumnTone::Page,
-            ),
+            leveled("ordinal", "Physical Page", ValueKind::Link, level::PAGE),
             column("kind", "Page kind", ValueKind::Text),
             column("dataOrdinal", "Data Page ordinal", ValueKind::Number),
             column("encoding", "Encoding", ValueKind::Text),
@@ -3098,18 +3095,13 @@ fn page_detail_blocks(detail: &ParquetPageDetail) -> Vec<Block> {
         ]),
         title: Some("Codec-decoded Page payload layout".into()),
         columns: vec![
-            toned(
-                "section",
-                "Payload section",
-                ValueKind::Text,
-                ColumnTone::Page,
-            ),
+            leveled("section", "Payload section", ValueKind::Text, level::PAGE),
             column("encoding", "Encoding", ValueKind::Text),
-            toned(
+            leveled(
                 "offset",
                 "Decompressed offset",
                 ValueKind::Bytes,
-                ColumnTone::Page,
+                level::PAGE,
             ),
             column("length", "Byte length", ValueKind::Bytes),
             toned(
@@ -3136,11 +3128,11 @@ fn page_detail_blocks(detail: &ParquetPageDetail) -> Vec<Block> {
             truncated,
             byte_limited,
         } => {
-            let mut columns = vec![toned(
+            let mut columns = vec![leveled(
                 "position",
                 "Entry position",
                 ValueKind::Number,
-                ColumnTone::Page,
+                level::PAGE,
             )];
             if detail.max_repetition_level > 0 {
                 columns.push(toned(
@@ -4942,8 +4934,16 @@ mod tests {
         glyphs.page(&detail);
 
         // Every level's icon, every storage, Page-kind and cardinality mark
-        // the pages name is bound by the registry.
-        assert!(glyphs.assert_resolved() > 100);
+        // the pages name is bound by the registry, and every level a column
+        // names is one `plugin.json` declares — all three are named.
+        assert!(glyphs.assert_resolved(crate::MANIFEST.levels) > 100);
+        assert_eq!(
+            crate::MANIFEST.levels,
+            [level::ROW_GROUP, level::COLUMN_CHUNK, level::PAGE]
+        );
+        for level in crate::MANIFEST.levels {
+            assert!(glyphs.levels.iter().any(|named| named == level), "{level}");
+        }
         for mark in [
             "storage.data-type.number",
             "storage.compression-codec.lz-entropy",

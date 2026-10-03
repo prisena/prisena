@@ -48,7 +48,7 @@
 | 3 | Worker SDK 服务 | `SessionStore` 统一托管会话表、准入与 owner 释放，删除 `AdapterSet` 会话路由；S3 传输解绑为共享的 `remote` feature（CSV 仍不开放远程，产品范围不变）。本地源读取的统一接口移到第 8 阶段，见下文 | 已合入 [#567](https://github.com/prisena/prisena/pull/567)，`7c38c305` |
 | 4 | 类型化插件声明 | `plugin.json` 每个 Function 声明 class 与授权；生成器产出每插件 Rust trait、分发和 catalog；删除无消费者的 `requires` 图；operation key 由生成器推导；评估 Query 声明里可由 formatId 推导的 profile 字段 | 4a 已合入 [#568](https://github.com/prisena/prisena/pull/568)，`0d259d38`；4b 已合入 [#569](https://github.com/prisena/prisena/pull/569)，`46d4ba29` |
 | 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c 已合入 [#572](https://github.com/prisena/prisena/pull/572)，`f2c48ee8`；5d 已合入 [#573](https://github.com/prisena/prisena/pull/573)，`d2ad9498` |
-| 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b（插件声明的 Query 设置）本 PR；6c（插件声明层级）待开始 |
+| 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c（插件声明层级与色板槽位）本 PR |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 待开始 |
 | 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 待开始 |
 | 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
@@ -166,6 +166,19 @@
   - Host API 的 `setParquetPushdownFilters` 换成 `setPluginQuerySetting {key, value}`；
     视图的 `queryEngine.parquetPushdownFilters` 换成 `pluginSettings`（只含已存的开关）。
   - CSV 的 Query 声明不再带 Parquet 开关；Parquet 的 `--describe` 不变。
+- 6c 让插件声明自己的结构层级。声明升到 v9，新增 `levels`：按色板槽位顺序列出层级，
+  每个层级给出 id 和代表它的图标。Parquet 依次声明 `rowGroup`、`columnChunk`、`page`。
+  - Document：`BlockTone` 去掉三个 Parquet 层级（没有插件使用）；`ColumnTone` 只留 metadata/encoded/derived；
+    表格列改用 `level` 字段写层级 id，tone 与 level 二选一。SDK 的测试辅助会检查文档用到的层级都已声明。
+  - Workbench：各插件的 `open.icon` 画作 file；声明层级的图标与 id 按位置映射到 `level-1` … `level-4`。
+    共享代码里只剩通用层级（file、data、data file、schema、文档页）。
+    各表面的样式类从 `is-row-group` / `is-column(-chunk)` 改为 `is-level-<n>`，每个表面都有四个槽位。
+  - 颜色：槽位 1–3 取原 Row Group、Column Chunk、Page 的色值，槽位 4 取原 manifest 绿色；
+    测试锁定这些色值，Parquet 外观不变。
+  - 去掉共享代码中的 Parquet 特例：Page 行偏移注释列（`range` 图标）原先在共享代码里写死为 Page 色，
+    现在由 Parquet 的 page 层级声明这个图标。
+  - 生成器保证跨插件时同一 id 或图标只占一个槽位，且不会是任何插件的 target 图标。
+  - Browser Mock 录制已重新录制：25 个文件只有 `"tone"` 改为 `"level"`；两个 Query Run 录制只有计时差异，保留原文件。
 
 ## 不做的事
 

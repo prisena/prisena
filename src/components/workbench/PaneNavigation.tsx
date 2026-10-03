@@ -908,8 +908,10 @@ function breadcrumbIcon(
     case "data":
     case "data-file":
     case "schema":
-    case "row-group":
-    case "column-chunk":
+    case "level-1":
+    case "level-2":
+    case "level-3":
+    case "level-4":
       return "page";
     case "query":
       return "query";

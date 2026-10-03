@@ -15,9 +15,10 @@
 .virtual-table__cell--header { overflow: visible; padding: 0; color: var(--text-muted); font-size: 11px; font-weight: 650; }
 .virtual-table__cell[data-column-tone] { background: color-mix(in srgb, var(--virtual-column-tone) 5%, transparent); box-shadow: inset 2px 0 color-mix(in srgb, var(--virtual-column-tone) 28%, transparent); }
 .virtual-table__cell--header[data-column-tone] { color: color-mix(in srgb, var(--virtual-column-tone) 82%, var(--text-primary)); background: color-mix(in srgb, var(--virtual-column-tone) 10%, var(--surface-table-header)); }
-.virtual-table__cell.is-tone-row-group { --virtual-column-tone: var(--level-row-group); }
-.virtual-table__cell.is-tone-column-chunk { --virtual-column-tone: var(--level-column-chunk); }
-.virtual-table__cell.is-tone-page { --virtual-column-tone: var(--level-page); }
+.virtual-table__cell.is-tone-level-1 { --virtual-column-tone: var(--level-1); }
+.virtual-table__cell.is-tone-level-2 { --virtual-column-tone: var(--level-2); }
+.virtual-table__cell.is-tone-level-3 { --virtual-column-tone: var(--level-3); }
+.virtual-table__cell.is-tone-level-4 { --virtual-column-tone: var(--level-4); }
 .virtual-table__cell.is-tone-metadata { --virtual-column-tone: var(--semantic-metadata); }
 .virtual-table__cell.is-tone-encoded { --virtual-column-tone: var(--type-binary); }
 .virtual-table__cell.is-tone-derived { --virtual-column-tone: var(--evidence-derived); }

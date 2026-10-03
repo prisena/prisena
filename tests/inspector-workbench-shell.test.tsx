@@ -573,7 +573,7 @@ describe("Inspector Workbench shell", () => {
     expect(elementWith(file, "aria-label", "Source")).toContain('class="properties-tool__group is-data"');
     expect(elementWith(file, "aria-label", "Format")).toContain('class="properties-tool__group is-file"');
     expect(elementWith(file, "aria-label", "Storage")).toContain('class="properties-tool__group is-data"');
-    expect(elementWith(file, "aria-label", "Encoding and indexes")).toContain('class="properties-tool__group is-column"');
+    expect(elementWith(file, "aria-label", "Encoding and indexes")).toContain('class="properties-tool__group is-level-2"');
     // Before the Tool measures its width the list is one column, so no group
     // breaks and every group's facts follow its head in reading order.
     expect(file).toContain("--properties-columns:1");
@@ -680,7 +680,7 @@ describe("Inspector Workbench shell", () => {
     expect(breadcrumbs).toContain("Row Group #0");
     expect(breadcrumbs).toContain("is-tone-file");
     // Each crumb draws the icon its page names, in that level's tone.
-    expect(breadcrumbs).toContain("is-tone-row-group");
+    expect(breadcrumbs).toContain("is-tone-level-1");
     expect(breadcrumbs).toContain("workbench-icon--rowGroup");
     expect(breadcrumbs).not.toContain("is-tone-page");
     expect(breadcrumbs).toMatch(/aria-current="page"[\s\S]*?Row Group #0/);
@@ -945,7 +945,7 @@ describe("Inspector Workbench shell", () => {
     // Properties Tool's (ADR-0158, ADR-0160), under the Page's own subject
     // line and the trail to it; the page keeps its bytes, flow and layout.
     expect(editor).not.toContain('aria-label="Page header"');
-    const subject = elementWith(properties, "class", "properties-tool__identity is-page");
+    const subject = elementWith(properties, "class", "properties-tool__identity is-level-3");
     expect(subject).toContain('<span class="eyebrow">Physical Page</span>');
     expect(subject).toContain(">Page #1</h2>");
     expect(textOf(labelled(subject, "Where it sits"))).toContain("Row Group #0");

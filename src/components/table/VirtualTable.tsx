@@ -27,17 +27,16 @@ import {
   type VirtualSortValue,
 } from "./virtualTableModel";
 import { cx } from "../../shared/classNames";
+import type { LevelTone } from "../primitives/levelTone";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 export type { VirtualSortValue } from "./virtualTableModel";
 
 export type VirtualColumnTone =
-  | "row-group"
-  | "column-chunk"
-  | "page"
   | "metadata"
   | "encoded"
-  | "derived";
+  | "derived"
+  | LevelTone;
 
 export interface VirtualColumn<T> {
   key: string;
