@@ -662,6 +662,7 @@ export const en = {
   "document.blockRows": "Rows",
   "document.blockCustom": "Plugin view",
   "document.customUnknown": "no renderer draws the {kind} block in this build",
+  "document.customFailed": "the {kind} renderer failed to draw this block",
   "document.customUnreadable": "The plugin could not read this view's payload.",
   "document.tableEmpty": "This table holds no rows.",
   "document.treeTableFilter": "Filter {title}",

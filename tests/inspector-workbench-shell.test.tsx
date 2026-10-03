@@ -594,7 +594,7 @@ describe("Inspector Workbench shell", () => {
     // Its values keep the page's grammar: a codec is a tag after its
     // Compression Codec mark, its label whole.
     expect(labelled(file, "Encoding and indexes")).toContain('data-color-owner="storage.compression-codec"');
-    expect(labelled(file, "Encoding and indexes")).toContain(">ZSTD(ZstdLevel(1))<");
+    expect(labelled(file, "Encoding and indexes")).toContain(">ZSTD<");
     // It is the file's, not the Session's or a Run's.
     expect(file).not.toContain(mockQueryRun.runId);
     expect(file).not.toContain("Latest successful Run");

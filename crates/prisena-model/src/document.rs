@@ -198,6 +198,8 @@ pub const MAX_CODE_BYTES: usize = 16 * 1024;
 pub const MAX_REQUEST_BYTES: usize = 4 * 1024;
 /// Encoded bytes of one `custom` block's payload.
 pub const MAX_CUSTOM_PAYLOAD_BYTES: usize = 64 * 1024;
+/// Fallback blocks of one `custom` block.
+pub const MAX_CUSTOM_FALLBACK_BLOCKS: usize = 8;
 /// Rows one `rows` window may request.
 pub const MAX_ROWS_WINDOW: u64 = 100;
 /// Columns one `rows` window frame may carry; wider sources project a prefix.
@@ -727,14 +729,22 @@ pub enum Block {
         provenance: Option<BlockProvenance>,
     },
     /// An escape hatch rendered only by a renderer the plugin's frontend
-    /// registered for `kind`; any other Workbench shows it as an explained
-    /// placeholder.
+    /// registered for `kind`. Where no renderer draws it, or the registered
+    /// one fails, its `fallback` blocks stand in; without them it is an
+    /// explained placeholder.
     #[serde(rename_all = "camelCase")]
     Custom {
         #[schemars(regex = "CUSTOM_KIND_PATTERN")]
         kind: String,
         /// Its encoding is bounded by [`MAX_CUSTOM_PAYLOAD_BYTES`].
         payload: serde_json::Value,
+        /// At most [`MAX_CUSTOM_FALLBACK_BLOCKS`] static blocks drawn in the
+        /// custom block's place when its picture is not: `keyValues`,
+        /// `table`, `tree`, `code`, `bytes`, `badges` or `warnings`, each
+        /// naming no Tool of its own.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[schemars(length(max = "MAX_CUSTOM_FALLBACK_BLOCKS"))]
+        fallback: Vec<Block>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
         /// The card's Workbench icon; absent draws the block kind's default.
@@ -1753,6 +1763,16 @@ pub struct DocumentOverviewV1 {
         inner(regex = "TEXT_PATTERN", length(max = "MAX_TEXT_BYTES"))
     )]
     pub warnings: Vec<String>,
+    /// The Query table `data`'s column names as SQL reads them, in schema
+    /// order: each top-level field, and a struct's members as
+    /// `parent.member`. List and map members have no such name and are not
+    /// listed. SQL completion offers them; absent when the plugin states none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        length(max = "MAX_COLUMNS_HINT"),
+        inner(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))
+    )]
+    pub query_columns: Vec<String>,
 }
 
 /// The Open result of a document plugin (`prisena-open-document-v1`).
@@ -2668,7 +2688,12 @@ impl Block {
                 byte_segments(segments, length)?;
                 optional_label(note, "bytes note")
             }
-            Self::Custom { kind, payload, .. } => {
+            Self::Custom {
+                kind,
+                payload,
+                fallback,
+                ..
+            } => {
                 if !valid_custom_kind(kind) {
                     return Err(DocumentError::new(
                         "documentInvalidIdentifier",
@@ -2681,7 +2706,32 @@ impl Block {
                         "custom payload",
                     ));
                 }
-                Ok(())
+                limit(
+                    fallback.len(),
+                    MAX_CUSTOM_FALLBACK_BLOCKS,
+                    "custom fallback",
+                )?;
+                fallback.iter().try_for_each(|block| {
+                    let tool = match block {
+                        Self::KeyValues { tool, .. }
+                        | Self::Table { tool, .. }
+                        | Self::Tree { tool, .. }
+                        | Self::Code { tool, .. }
+                        | Self::Bytes { tool, .. }
+                        | Self::Badges { tool, .. }
+                        | Self::Warnings { tool, .. } => tool,
+                        Self::TreeTable { .. } | Self::Rows { .. } | Self::Custom { .. } => {
+                            return Err(DocumentError::new(
+                                "documentInvalidValue",
+                                "custom fallback kind",
+                            ));
+                        }
+                    };
+                    if tool.is_some() {
+                        return Err(DocumentError::new("documentInvalidTool", "custom fallback"));
+                    }
+                    block.validate()
+                })
             }
         }
     }
@@ -2698,6 +2748,8 @@ impl Block {
                 tree_values(root, &mut values);
                 values
             }
+            // Its fallback's links lead where the page's own must.
+            Self::Custom { fallback, .. } => fallback.iter().flat_map(Self::values).collect(),
             _ => Vec::new(),
         }
     }
@@ -2872,7 +2924,20 @@ impl DocumentOverviewV1 {
         limit(self.warnings.len(), MAX_WARNINGS, "overview warnings")?;
         self.warnings
             .iter()
-            .try_for_each(|warning| text(warning, MAX_TEXT_BYTES, "overview warning"))
+            .try_for_each(|warning| text(warning, MAX_TEXT_BYTES, "overview warning"))?;
+        limit(self.query_columns.len(), MAX_COLUMNS_HINT, "query columns")?;
+        let mut names = BTreeSet::new();
+        self.query_columns.iter().try_for_each(|name| {
+            label(name, "query column")?;
+            if names.insert(name.as_str()) {
+                Ok(())
+            } else {
+                Err(DocumentError::new(
+                    "documentDuplicateColumn",
+                    "query column",
+                ))
+            }
+        })
     }
 }
 
@@ -3796,6 +3861,64 @@ mod tests {
     }
 
     #[test]
+    fn a_custom_blocks_fallback_holds_static_blocks_that_name_no_tool() {
+        let custom = |fallback: Vec<Block>| Block::Custom {
+            kind: "parquet.quick-look".into(),
+            payload: serde_json::json!({ "subject": { "kind": "target" } }),
+            fallback,
+            tool: None,
+            icon: None,
+            tone: None,
+            provenance: None,
+        };
+        let summary = facts(
+            "Structure",
+            vec![KeyValueRow::new("Row Groups", Value::count(12))],
+        );
+        custom(vec![summary.clone(), table(2)]).validate().unwrap();
+        let wire = serde_json::to_value(custom(vec![summary.clone()])).unwrap();
+        assert_eq!(wire["fallback"][0]["type"], "keyValues");
+        assert!(
+            serde_json::to_value(custom(Vec::new()))
+                .unwrap()
+                .get("fallback")
+                .is_none()
+        );
+
+        // No nested picture or live read, no Tool of its own, and bounded.
+        let refusals = [
+            (custom(vec![custom(Vec::new())]), "documentInvalidValue"),
+            (
+                custom(vec![summary.clone().with_tool(BlockTool::Properties)]),
+                "documentInvalidTool",
+            ),
+            (
+                custom(vec![summary.clone(); MAX_CUSTOM_FALLBACK_BLOCKS + 1]),
+                "documentLimitExceeded",
+            ),
+        ];
+        for (block, code) in refusals {
+            assert_eq!(block.validate().unwrap_err().code, code);
+        }
+
+        // Its links lead where the page's own must: to a listed page.
+        let mut page = overview_page();
+        page.blocks.push(custom(vec![facts(
+            "Structure",
+            vec![KeyValueRow::new(
+                "Schema",
+                Value::link("Schema", LinkTarget::page("missing")),
+            )],
+        )]));
+        let document = InspectionDocumentV1::new(
+            "a.csv",
+            vec![node("overview", Some("overview"))],
+            vec![page],
+        );
+        assert!(document.validate().is_err());
+    }
+
+    #[test]
     fn envelopes_check_their_versions_and_deferred_pages() {
         let overview = DocumentOverviewV1 {
             session_id: "session-1".into(),
@@ -3805,12 +3928,36 @@ mod tests {
             file_size: 47,
             modified_at: "2026-09-27T00:00:00.000Z".into(),
             warnings: Vec::new(),
+            query_columns: vec!["id".into(), "address".into(), "address.city".into()],
         };
         let open = OpenDocumentResultV1::new(overview.clone(), document());
         open.validate().unwrap();
         let wire = serde_json::to_value(&open).unwrap();
         assert_eq!(wire["schemaVersion"], OPEN_DOCUMENT_SCHEMA_V1);
         assert_eq!(wire["overview"]["sourceRevision"], "rev·1");
+        assert_eq!(wire["overview"]["queryColumns"][2], "address.city");
+
+        // Query column names are labels, listed once, and omitted when none.
+        for (columns, code) in [
+            (
+                vec!["id".to_owned(), "id".to_owned()],
+                "documentDuplicateColumn",
+            ),
+            (vec!["line\nbreak".to_owned()], "documentInvalidText"),
+            (vec![String::new()], "documentInvalidText"),
+        ] {
+            let mut invalid = overview.clone();
+            invalid.query_columns = columns;
+            assert_eq!(invalid.validate().unwrap_err().code, code);
+        }
+        let mut none = overview.clone();
+        none.query_columns.clear();
+        assert!(
+            serde_json::to_value(&none)
+                .unwrap()
+                .get("queryColumns")
+                .is_none()
+        );
 
         let mut empty = overview;
         empty.source_path.clear();

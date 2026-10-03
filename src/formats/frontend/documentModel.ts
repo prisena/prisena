@@ -93,6 +93,7 @@ export const DOCUMENT_BOUNDS = Object.freeze({
   codeBytes: 16 * 1024,
   requestBytes: 4 * 1024,
   customPayloadBytes: 64 * 1024,
+  customFallbackBlocks: 8,
   rowsWindow: 100,
   rowsColumns: 1_024,
   rowsAnnotations: 8,
@@ -138,6 +139,11 @@ function encodedLength(value: unknown): number {
     return Number.POSITIVE_INFINITY;
   }
 }
+
+/** The block kinds a `custom` block's fallback may hold, as the model's rule. */
+const CUSTOM_FALLBACK_TYPES: ReadonlySet<DocumentBlock["type"]> = new Set([
+  "keyValues", "table", "tree", "code", "bytes", "badges", "warnings",
+]);
 
 /** The listed pages a decode may admit links to; `null` admits none. */
 type ListedPages = ReadonlySet<string>;
@@ -430,6 +436,12 @@ class DocumentRules {
         return;
       case "custom":
         if (encodedLength(block.payload) > DOCUMENT_BOUNDS.customPayloadBytes) fail("custom payload exceeds its bound");
+        // What stands in for the picture is static evidence drawn in its place.
+        for (const fallback of block.fallback ?? []) {
+          if (!CUSTOM_FALLBACK_TYPES.has(fallback.type)) fail(`custom fallback may not hold a ${fallback.type} block`);
+          if (fallback.tool !== undefined) fail("custom fallback block names a Tool");
+          this.block(fallback);
+        }
     }
   }
 
@@ -559,6 +571,12 @@ export function decodeOpenDocument(value: unknown, identity: OpenDocumentIdentit
     bytes(overview[key], DOCUMENT_BOUNDS.textBytes, `Open ${key}`);
   }
   for (const warning of overview.warnings) bytes(warning, DOCUMENT_BOUNDS.textBytes, "Open warning");
+  const queryColumns = new Set<string>();
+  for (const name of overview.queryColumns ?? []) {
+    bytes(name, DOCUMENT_BOUNDS.labelBytes, "Open query column");
+    if (queryColumns.has(name)) fail(`Open result repeats the query column ${name}`);
+    queryColumns.add(name);
+  }
   checkDocument(result.document);
   return freezeWire({
     targetKind: identity.targetKind,

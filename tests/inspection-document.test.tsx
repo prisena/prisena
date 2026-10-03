@@ -9,7 +9,7 @@ import {
   recordedOperation,
 } from "../src/api/browserMockRecordings";
 import { decodeDocumentRowsPayload } from "../src/api/tabularPayload";
-import { DocumentRenderer, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
+import { CustomBlockBoundary, DocumentRenderer, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
 import { validateBlockRenderers, type DocumentBlockRenderer } from "../src/components/document/documentBlockRenderer";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkbench";
@@ -252,6 +252,7 @@ describe("Inspection Document decoding", () => {
       codeBytes: constant("MAX_CODE_BYTES"),
       requestBytes: constant("MAX_REQUEST_BYTES"),
       customPayloadBytes: constant("MAX_CUSTOM_PAYLOAD_BYTES"),
+      customFallbackBlocks: constant("MAX_CUSTOM_FALLBACK_BLOCKS"),
       rowsWindow: constant("MAX_ROWS_WINDOW"),
       rowsColumns: constant("MAX_ROWS_COLUMNS"),
       rowsAnnotations: constant("MAX_ROWS_ANNOTATIONS"),
@@ -425,6 +426,21 @@ describe("Inspection Document decoding", () => {
     })).toThrow("rows operation request exceeds its bound");
     expect(() => decodeDocumentBlock({ type: "custom", kind: "csv.gauge", payload: { blob: "x".repeat(DOCUMENT_BOUNDS.customPayloadBytes) } }))
       .toThrow("custom payload exceeds its bound");
+    // A custom block's fallback is static evidence drawn in its place.
+    const facts = { type: "keyValues", rows: [{ label: "Rows", value: { kind: "number", value: 1 } }] };
+    const withFallback = (fallback: Json[]) => decodeDocumentBlock({ type: "custom", kind: "csv.gauge", payload: {}, fallback });
+    expect(withFallback([facts, { type: "warnings", items: ["Drawn in words."] }]).type).toBe("custom");
+    expect(() => withFallback([{ type: "rows", operation: { functionId: "csv.preview", request: {} } }]))
+      .toThrow("custom fallback may not hold a rows block");
+    expect(() => withFallback([{ type: "custom", kind: "csv.gauge", payload: {} }]))
+      .toThrow("custom fallback may not hold a custom block");
+    expect(() => withFallback([{ ...facts, tool: "properties" }])).toThrow("custom fallback block names a Tool");
+    expect(() => withFallback(Array.from({ length: DOCUMENT_BOUNDS.customFallbackBlocks + 1 }, () => facts)))
+      .toThrow(`exceeds its bound of ${DOCUMENT_BOUNDS.customFallbackBlocks} items`);
+    // The Query columns an Open states are labels, listed once.
+    const open = clone(recordedOpen);
+    expect(() => decodeOpenDocument({ ...open, overview: { ...open.overview as JsonObject, queryColumns: ["id", "id"] } },
+      { targetKind: "csvFile" })).toThrow("repeats the query column id");
 
     const chain = (depth: number): JsonObject => depth === 1
       ? { id: `n${depth}`, label: `Node ${depth}`, pageId: "p" }
@@ -1026,6 +1042,35 @@ describe("the Document renderer", () => {
     const lost = renderPage({ pageId: "all", documentView: view({ overview }), renderers: { "csv.gauge": gauge } });
     expect(lost).not.toContain('aria-label="Next window of Members"');
     expect(lost).toContain('class="document-link is-inert"');
+  });
+
+  test("a custom block's fallback stands in where its picture is not drawn", () => {
+    const fallback: Json[] = [{ type: "keyValues", title: "Structure in words", rows: [
+      { label: "Row Groups", value: { kind: "link", label: "12", target: { kind: "page", pageId: "home" } } },
+    ] }];
+    const blocks: Json[] = [
+      { type: "custom", kind: "csv.unknown", payload: {}, fallback },
+      { type: "custom", kind: "csv.gauge", payload: { value: 7 }, fallback },
+    ];
+    const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("all", blocks)]));
+    const gauge: DocumentBlockRenderer = ({ payload }) => (
+      <output>{`gauge ${String((payload as { value?: unknown }).value)}`}</output>
+    );
+    const html = renderPage({ pageId: "all", documentView: view({ overview }), actions: readActions(),
+      renderers: { "csv.gauge": gauge } });
+    // Without a renderer the fallback's facts and links stand in, not a
+    // placeholder; a drawn picture leaves its fallback unused.
+    expect(html).not.toContain(t("document.customUnknown", { kind: "csv.unknown" }));
+    expect(html).toContain("Structure in words");
+    expect(html).toContain("gauge 7");
+    expect(html.split('class="document-link is-page"').length - 1).toBe(1);
+
+    // A renderer that throws while drawing is replaced by its stand-in alone.
+    expect(CustomBlockBoundary.getDerivedStateFromError()).toEqual({ failed: true });
+    const boundary = new CustomBlockBoundary({ standIn: <em>stand-in</em>, children: <strong>picture</strong> });
+    expect(markup(boundary.render())).toBe("<strong>picture</strong>");
+    boundary.state = { failed: true };
+    expect(markup(boundary.render())).toBe("<em>stand-in</em>");
   });
 
   test("orders a page's cards by the depth of what they state, omitting Tool blocks", () => {

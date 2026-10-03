@@ -70,7 +70,7 @@ use prisena_parquet::{
 };
 use serde_json::json;
 
-use crate::document_support::{BoundedJsonRows, bounded_utf8 as bounded};
+use crate::document_support::{BoundedJsonRows, bounded_utf8 as bounded, query_columns};
 
 /// The window every listing asks for, as the UI asked for it before.
 pub(crate) const WINDOW_ROWS: usize = 100;
@@ -722,6 +722,7 @@ fn quick_look(subject: QuickLookSubject) -> Block {
         kind: QUICK_LOOK_KIND.into(),
         payload: serde_json::to_value(QuickLookSeedV1::new(subject))
             .expect("a Quick Look seed serializes"),
+        fallback: Vec::new(),
         tool: None,
         icon: None,
         tone: None,
@@ -745,7 +746,10 @@ pub(crate) struct OpenAccount<'a> {
     pub counts: ParquetStructureCounts,
 }
 
-pub(crate) fn document_overview(overview: &ParquetOverview) -> DocumentOverviewV1 {
+pub(crate) fn document_overview(
+    overview: &ParquetOverview,
+    arrow_schema: &SchemaRef,
+) -> DocumentOverviewV1 {
     DocumentOverviewV1 {
         session_id: overview.session_id.clone(),
         source_name: text_of(&overview.source_name),
@@ -759,6 +763,7 @@ pub(crate) fn document_overview(overview: &ParquetOverview) -> DocumentOverviewV
             .take(prisena_model::document::MAX_WARNINGS)
             .map(|warning| text_of(warning))
             .collect(),
+        query_columns: query_columns(arrow_schema),
     }
 }
 

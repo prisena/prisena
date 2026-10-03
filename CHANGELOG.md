@@ -6,6 +6,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- An Open result can state `overview.queryColumns`: the Query table's column
+  names as SQL reads them, struct members as `parent.member`. Parquet and CSV
+  derive them from their Arrow schemas, and the generic SQL completion offers
+  them. Parquet's frontend no longer rebuilds names from the Schema page, so
+  completion no longer offers the unaddressable `route_segments.list.element`.
+- A `custom` block may carry up to eight static `fallback` blocks, drawn when
+  no renderer draws its kind. A renderer that throws is now contained to its
+  own block, replaced by that fallback or an explained placeholder, instead
+  of failing the whole File surface. The Browser Mock recordings are
+  re-recorded; they had predated the Parquet 59 labels for codecs and
+  logical types.
+
 - A plugin can declare `recognition.magic.extensionless`: a local file whose
   name has no `.` is then recognized by its declared magic alone. Parquet opts
   in, so Explorer and Open File accept Hive-style `000000_0` files that carry

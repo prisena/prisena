@@ -669,8 +669,16 @@
         },
         {
           "additionalProperties": false,
-          "description": "An escape hatch rendered only by a renderer the plugin's frontend registered for `kind`; any other Workbench shows it as an explained placeholder.",
+          "description": "An escape hatch rendered only by a renderer the plugin's frontend registered for `kind`. Where no renderer draws it, or the registered one fails, its `fallback` blocks stand in; without them it is an explained placeholder.",
           "properties": {
+            "fallback": {
+              "description": "At most [`MAX_CUSTOM_FALLBACK_BLOCKS`] static blocks drawn in the custom block's place when its picture is not: `keyValues`, `table`, `tree`, `code`, `bytes`, `badges` or `warnings`, each naming no Tool of its own.",
+              "items": {
+                "$ref": "#/definitions/DocumentBlock"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
             "icon": {
               "description": "The card's Workbench icon; absent draws the block kind's default.",
               "maxLength": 64,

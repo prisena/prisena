@@ -15,7 +15,7 @@ import {
 } from "../src/components/document/documentTreeTableModel";
 import { orderVirtualRows } from "../src/components/table/virtualTableModel";
 import { DOCUMENT_BOUNDS, DOCUMENT_PAGE_SCHEMA, decodeDocumentPage, resolveDocumentPage } from "../src/formats/frontend/documentModel";
-import { parquetFrontend, schemaLeafPaths } from "../src/formats/frontend/parquet";
+import { parquetFrontend } from "../src/formats/frontend/parquet";
 import { createFormatters } from "../src/format";
 import { interpolate, type MessageKey } from "../src/i18n";
 import { en } from "../src/i18n/en";
@@ -344,13 +344,18 @@ describe("the Document renderer draws a tree-table", () => {
     ]);
     for (const label of tree.columns.map((column) => column.label)) expect(html).toContain(label.replace("×", "×"));
     expect(html).toContain('aria-label="Open borough"');
-    const view = documentView(mockOverview, { pages: { schema: { status: "loaded", page } } });
-    expect(schemaLeafPaths(view)).toEqual([
+    // Completion reads the Query table's columns the Open stated, before any
+    // page is projected: struct members as SQL names them, and a list column
+    // but not its Parquet element path.
+    expect(mockOverview.queryColumns).toEqual([
       "vendor_id", "pickup_at", "dropoff_at", "passenger_count", "trip_distance", "fare_amount", "fare_decimal",
-      "payment.type", "payment.tip_amount", "pickup_location.zone_id", "pickup_location.borough",
-      "route_segments.list.element", "trip_id", "is_airport", "note",
+      "payment", "payment.type", "payment.tip_amount", "pickup_location", "pickup_location.zone_id",
+      "pickup_location.borough", "route_segments", "trip_id", "is_airport", "note",
     ]);
-    expect(parquetFrontend.query?.queryCompletionFields(view)).toContain("pickup_location.borough");
+    const completion = parquetFrontend.query?.queryCompletionFields(documentView(mockOverview)) ?? [];
+    expect(completion).toContain("pickup_location.borough");
+    expect(completion).toContain("route_segments");
+    expect(completion).not.toContain("route_segments.list.element");
   });
 });
 
