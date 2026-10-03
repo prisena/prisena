@@ -9,7 +9,6 @@
 //! query schema without changing the validated interpretation.
 
 pub mod infer;
-pub mod quick_look;
 
 use std::collections::BTreeSet;
 use std::io::{self, Read, Seek, SeekFrom};

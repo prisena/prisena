@@ -187,6 +187,7 @@ impl ServedPlugin {
                         extensions: Vec::new(),
                         magic_start_hex: None,
                         magic_end_hex: None,
+                        magic_extensionless: false,
                     },
                 )
             }

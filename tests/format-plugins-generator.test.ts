@@ -108,6 +108,15 @@ describe("format-plugin generator", () => {
     expect(magicHex("0x0a0b")).toBe("0a0b");
   });
 
+  test("an extensionless file is recognized by a declared magic alone", () => {
+    const recognition = (magic: Record<string, unknown>) => manifest({ recognition: { extensions: [".csv"], magic } });
+    expect(parseManifest(recognition({ start: "PAR1", extensionless: true })).recognition.magic)
+      .toEqual({ start: "PAR1", end: null, extensionless: true });
+    expect(parseManifest(manifest()).recognition.magic.extensionless).toBe(false);
+    expect(rejection(recognition({ extensionless: true }))).toContain("needs a start or end magic");
+    expect(rejection(recognition({ start: "PAR1", extensionless: "yes" }))).toContain("must be a boolean");
+  });
+
   test("cross-declaration rules and named source facts are enforced", () => {
     const valid = fixture([manifest()]);
     try {

@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A plugin can declare `recognition.magic.extensionless`: a local file whose
+  name has no `.` is then recognized by its declared magic alone. Parquet opts
+  in, so Explorer and Open File accept Hive-style `000000_0` files that carry
+  `PAR1` at both ends. Remote listings still recognize by extension only.
+  Unused code left from the multi-format era is removed: the CSV Quick Look
+  projection, the Host's polling `wait_for_terminal` helper and two table
+  heights.
+
 - Ignored `spawned_worker` unit tests start the built Worker binary through
   the Host's own supervision: description, spawn and Hello, Open, a retained
   projection, a Preview window and a Query, then Shutdown with process-group

@@ -418,6 +418,7 @@ mod selected_tests {
                 extensions: vec![".parquet".into()],
                 magic_start_hex: None,
                 magic_end_hex: None,
+                magic_extensionless: false,
             },
             functions,
             operation_catalog,

@@ -385,7 +385,9 @@ pub enum InspectionTargetShapeV1 {
 
 /// Offline file recognition a plugin manifest declares: a candidate file
 /// matches when its name ends with one extension (ASCII case-insensitive) and
-/// every declared magic matches its first or last bytes.
+/// every declared magic matches its first or last bytes. With
+/// `magic_extensionless`, a local file whose name has no `.` (such as Hive's
+/// `000000_0`) matches on its declared magic alone.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PluginRecognitionV1 {
@@ -394,6 +396,10 @@ pub struct PluginRecognitionV1 {
     pub magic_start_hex: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub magic_end_hex: Option<String>,
+    /// Requires a start or end magic. Object-store discovery reads no bytes,
+    /// so it never applies to a remote listing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub magic_extensionless: bool,
 }
 
 /// What `prisena-default-worker --describe` prints: every plugin compiled into
@@ -546,6 +552,7 @@ mod tests {
                 extensions: vec![".parquet".into()],
                 magic_start_hex: Some("50415231".into()),
                 magic_end_hex: None,
+                magic_extensionless: false,
             },
             functions: vec!["parquet.open".into(), "parquet.recognize".into()],
             operation_catalog: lifecycle_test_operation_catalog_v1(&platform()),

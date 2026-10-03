@@ -4,15 +4,13 @@
 //! from the arena its Session already retained at Open, so nothing here — and
 //! nothing that calls it — performs a stat, an open or a read.
 //!
-//! The payload shapes mirror `src/types.ts` field for field, because the strict
-//! decoder in `src/api/quickLookDecode.ts` rejects anything that drifts from
-//! them: an unknown axis word, a negative reading, a cell that names an axis
-//! position the account does not carry, an axis longer than the projection may
-//! publish, or a file layout on a subject beneath the target. The types live in
-//! this crate rather than in one format's module so that `prisena-core`, the
-//! Tauri façade and every format projection share one contract, and so that
-//! the subject enum can name another format's nodes: a Session of one kind
-//! rejects a foreign subject by name rather than by shape.
+//! The TypeScript types and validators are generated from these types
+//! (`bun run wire:write`); the Parquet frontend's strict decoder
+//! (`src/components/quicklook/quickLookDecode.ts`) adds what a schema cannot
+//! state: a cell that names an axis position the account does not carry, an
+//! axis longer than the projection may publish, or a file layout on a subject
+//! beneath the target. Only the Parquet plugin publishes Quick Look accounts
+//! today.
 //!
 //! There are exactly two states of detail, and never a third that is both
 //! elided and not fully loaded: **folded**, where a long axis is counted into

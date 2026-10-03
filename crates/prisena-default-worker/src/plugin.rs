@@ -20,6 +20,8 @@ pub(crate) struct PluginRecognition {
     pub extensions: &'static [&'static str],
     pub magic_start_hex: Option<&'static str>,
     pub magic_end_hex: Option<&'static str>,
+    /// The magic alone recognizes a local file whose name has no extension.
+    pub magic_extensionless: bool,
 }
 
 /// The manifest facts the Worker describes and checks its adapter against.
@@ -54,6 +56,7 @@ impl PluginManifest {
                 .collect(),
             magic_start_hex: self.recognition.magic_start_hex.map(str::to_owned),
             magic_end_hex: self.recognition.magic_end_hex.map(str::to_owned),
+            magic_extensionless: self.recognition.magic_extensionless,
         }
     }
 
