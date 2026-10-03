@@ -54,10 +54,9 @@ pub(crate) fn source_access_failure(error: AdapterSourceAccessError) -> AdapterF
     }
 }
 
-pub(crate) fn function(function_id: &str, requires: &[&str]) -> AdapterFunctionDeclaration {
+pub(crate) fn function(function_id: &str) -> AdapterFunctionDeclaration {
     AdapterFunctionDeclaration {
         function_id: function_id.into(),
-        requires: requires.iter().map(|value| (*value).into()).collect(),
     }
 }
 
@@ -79,7 +78,6 @@ pub(crate) fn production_operation(
     operation_key: &str,
     function_id: &str,
     class: OperationClassV1,
-    requires: &[&str],
     required_authority: Vec<OperationAuthorityKindV1>,
     profiles: &mut Vec<PrivateProfileDeclaration>,
 ) -> AdapterOperationDeclaration {
@@ -165,7 +163,6 @@ pub(crate) fn production_operation(
             opened_target_kind: (class == OperationClassV1::Open).then(|| scope.target.clone()),
             query,
         },
-        requires: requires.iter().map(|value| (*value).into()).collect(),
         accepted_target_kinds: vec![scope.target.clone()],
         profiles: OperationProfiles {
             settings_profile_id,
@@ -270,7 +267,6 @@ mod tests {
             "csvprobe.query.v1",
             "csvprobe.query",
             OperationClassV1::EngineExecution,
-            &[],
             vec![OperationAuthorityKindV1::LocalFileRead],
             &mut profiles,
         );
@@ -293,7 +289,6 @@ mod tests {
             "csvprobe.open.v1",
             "csvprobe.open",
             OperationClassV1::Open,
-            &[],
             vec![OperationAuthorityKindV1::LocalFileRead],
             &mut profiles,
         );
