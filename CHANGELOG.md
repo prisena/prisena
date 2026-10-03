@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Reproducible ignored unit probes measure Query executor choices, retained
+  projections, Job watch latency and default/development build-flavor pairing.
+  The report keeps raw debug samples and separates in-process measurements from
+  native acceptance. Production runtime, polling and build admission are unchanged.
+
 - In-crate operation conformance tests compare each compiled callable catalog
   with valid semantic fixtures, including capability subsets without Query.
   They execute real Parquet/CSV operations through the Host path and read back

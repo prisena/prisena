@@ -128,6 +128,14 @@ impl TestWorker {
     /// reaches the ceiling within a few dispatches. (The Worker keeps its own
     /// default window, which also bounds recently settled results.)
     pub(crate) fn start_with_unretired_limit(epoch: &str, limit: usize) -> Self {
+        Self::start_with_adapter(epoch, limit, Arc::new(LifecycleTestAdapter::default()))
+    }
+
+    pub(crate) fn start_with_adapter(
+        epoch: &str,
+        limit: usize,
+        adapter: Arc<dyn FormatWorkerAdapter>,
+    ) -> Self {
         let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
             operating_system: std::env::consts::OS.into(),
             architecture: std::env::consts::ARCH.into(),
@@ -147,7 +155,7 @@ impl TestWorker {
                 connection_epoch: 1,
             },
             JobRuntimePolicy::default(),
-            Arc::new(LifecycleTestAdapter::default()),
+            adapter,
         )
         .unwrap();
         let runtime = std::thread::spawn(move || runtime.run());

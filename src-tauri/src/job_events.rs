@@ -908,6 +908,103 @@ mod tests {
     use crate::test_worker::{TestWorker, prepare_open};
     use tauri::ipc::InvokeResponseBody;
 
+    #[test]
+    #[ignore = "actual in-process watch timing; use scripts/probe-plugin-runtime.py"]
+    fn runtime_probe_watch_observation_lag() {
+        use crate::test_worker::LifecycleTestAdapter;
+        use prisena_format_worker_runtime::{
+            AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, JobExecutionContext,
+            RetainedProjectionRequest,
+        };
+        struct TimedAdapter {
+            inner: LifecycleTestAdapter,
+            returned: Arc<Mutex<Option<Instant>>>,
+        }
+        impl FormatWorkerAdapter for TimedAdapter {
+            fn execute(
+                &self,
+                job: AdapterJob,
+                context: JobExecutionContext,
+            ) -> Result<AdapterResult, AdapterFailure> {
+                let result = self.inner.execute(job, context);
+                *self.returned.lock().unwrap() = Some(Instant::now());
+                result
+            }
+            fn project_retained(
+                &self,
+                request: RetainedProjectionRequest,
+            ) -> Result<AdapterResult, AdapterFailure> {
+                self.inner.project_retained(request)
+            }
+            fn release_session(&self, session: &str) {
+                self.inner.release_session(session);
+            }
+        }
+        let returned = Arc::new(Mutex::new(None));
+        let worker = TestWorker::start_with_adapter(
+            "epoch-watch-probe",
+            4096,
+            Arc::new(TimedAdapter {
+                inner: LifecycleTestAdapter::default(),
+                returned: Arc::clone(&returned),
+            }),
+        );
+        let (_process, workbench) = worker.workbench("window-watch-probe");
+        let hub = JobEventHub::default();
+        let mut samples = Vec::new();
+        for round in 0..3 {
+            for hold_ms in [10, 40, 80, 120, 160, 200, 260] {
+                *returned.lock().unwrap() = None;
+                let completed = Arc::new(Mutex::new(None));
+                let received = Arc::clone(&completed);
+                let events = Arc::new(Mutex::new(Vec::new()));
+                let captured = Arc::clone(&events);
+                let channel = Channel::new(move |body| {
+                    let InvokeResponseBody::Json(json) = body else {
+                        panic!("JSON event")
+                    };
+                    let event: serde_json::Value = serde_json::from_str(&json).unwrap();
+                    if event["kind"] == "completed" {
+                        *received.lock().unwrap() = Some(Instant::now());
+                    }
+                    captured.lock().unwrap().push(event);
+                    Ok(())
+                });
+                let sequence = prepare_open(
+                    &workbench,
+                    &format!("open-probe-{round}-{hold_ms}"),
+                    &serde_json::json!({"holdMillis":hold_ms}).to_string(),
+                );
+                let dispatched = submit(&workbench, sequence);
+                let job = dispatched.job_id.clone().unwrap();
+                let binding = workbench.job_worker(&job).unwrap();
+                hub.watch(
+                    Arc::clone(&workbench),
+                    &dispatched,
+                    channel,
+                    Arc::new(NoCredentials),
+                );
+                let seen = wait_until(&events, terminal);
+                assert_eq!(seen.last().unwrap()["kind"], "completed");
+                let returned = returned.lock().unwrap().unwrap();
+                let received = completed.lock().unwrap().unwrap();
+                samples.push(serde_json::json!({"requested_hold_ms":hold_ms,"round":round,
+                    "adapter_return_to_channel_ms":received.duration_since(returned).as_secs_f64()*1000.0}));
+                let reference = workbench.poll_job(&job).unwrap().unwrap().result.unwrap();
+                workbench.discard_result(&job, reference).unwrap();
+                retire_settled(&workbench, &binding);
+            }
+        }
+        println!(
+            "PRISENA_RUNTIME_PROBE {}",
+            serde_json::json!({"schemaVersion":1,"kind":"watch_lag",
+            "poll_interval_ms":JOB_EVENT_INTERVAL.as_millis(),"samples":samples,
+            "scope":"actual JobEventHub + in-process lifecycle Worker + recording Channel, one Window/Job at a time",
+            "clock":"monotonic Instant recorded in adapter return and Channel callback",
+            "includes":"runtime finalization + batched PollJobs scheduling/RPC + Channel delivery; not pure poll-only or WebView rendering"})
+        );
+    }
+
     /// No test Job reads a remote source, so none asks for credentials.
     struct NoCredentials;
 

@@ -41,6 +41,10 @@ use crate::{compiled_plugins, native_platform};
 
 mod operation_conformance;
 
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
+#[path = "host_runtime_probes.rs"]
+mod runtime_probes;
+
 /// One compiled plugin served in-process and registered with a Host.
 struct HostedPlugin {
     workbench: Workbench,
@@ -55,6 +59,13 @@ struct HostedPlugin {
 
 impl HostedPlugin {
     fn start(plugin_id: &str) -> Self {
+        Self::start_with_host_catalog(plugin_id, None)
+    }
+
+    fn start_with_host_catalog(
+        plugin_id: &str,
+        host_catalog: Option<prisena_format_plugin_contract::OperationCatalogV1>,
+    ) -> Self {
         let platform = native_platform();
         let plugin = compiled_plugins()
             .into_iter()
@@ -96,6 +107,7 @@ impl HostedPlugin {
         )
         .unwrap();
         let runtime = std::thread::spawn(move || runtime.run());
+        let catalog = host_catalog.unwrap_or(catalog);
         let connection = Arc::new(
             WorkerConnection::connect(
                 host_control,

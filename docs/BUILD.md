@@ -194,3 +194,21 @@ catalog is refused with a restart instruction instead of being adopted.
 The build identity detects mixed Host/Worker builds; it is not tamper
 resistance. Code signing, notarization, Gatekeeper acceptance, an x86_64 or
 universal bundle and distribution remain separate, unpassed gates.
+
+## Runtime experiments
+
+`scripts/probe-plugin-runtime.py` runs ignored in-crate library probes with an
+isolated Cargo target, using only existing dependencies. It does not rebuild or
+replace product executables. Use `--quick` to check the harness and write output
+to a new temporary file; full samples and their limitations are in the
+[2026-10-02 runtime report](research/plugin-runtime-probes-20261002.md).
+The report's build-flavor matrix measures in-process lane admission with two
+compiled catalogs, not spawned mixed binaries or release-bundle acceptance.
+
+```sh
+python3 scripts/probe-plugin-runtime.py --quick --output /tmp/prisena-runtime-check.json
+```
+
+The recorded historical baseline and source digest stay immutable when later
+changes integrate these probes. A new run reports its own checkout revision
+and harness digest. Never share a Cargo target between different checkouts.

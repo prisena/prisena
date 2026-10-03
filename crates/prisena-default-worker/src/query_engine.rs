@@ -40,6 +40,10 @@ use crate::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
 use crate::plugin_support::{current_thread_runtime, decode, query_profile_identity};
 use crate::tabular_frame::{body_allowance, encode_frame, encode_header};
 
+#[cfg(all(test, feature = "plugin-parquet", feature = "query"))]
+#[path = "query_runtime_probes.rs"]
+mod runtime_probes;
+
 const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

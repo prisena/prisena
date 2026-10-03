@@ -19,8 +19,8 @@ target, CI workflow, plugin package, dependency pin or Tauri permission is requi
 | 2a | Delivered-result accounting and lifetime | Acknowledgement transfers payload ownership; bounded exact receipt reconciliation; repeated Preview/Query claims do not accumulate Host payloads | Merged in [#556](https://github.com/prisena/prisena/pull/556), `d3b7201e`; [ADR-0163](../decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md), [acceptance](plugin-result-ownership-acceptance-20261003.md) |
 | 2b | Bounded operation diagnostics | Safe planning errors and projection domain failures reach the UI; control replies omit detail or refuse an oversized base | Merged in [#557](https://github.com/prisena/prisena/pull/557), `f0ef1fc4`; [ADR-0164](../decisions/0164-preserve-bounded-operation-diagnostics.md), [acceptance](plugin-operation-diagnostics-acceptance-20261003.md) |
 | 3a | Bounded Document construction | Parquet and CSV share UTF-8 and ordered-prefix row collectors without moving format semantics | Draft [#558](https://github.com/prisena/prisena/pull/558); automated checks passed, native follow-up pending macOS unlock. [Verification](plugin-authoring-verification-20261003.md) |
-| 3b | Operation authoring conformance | Valid operation fixtures prove compiled handler coverage; no new declaration authority | Verified with the full selected-Worker matrix; PR pending. [Verification](plugin-authoring-verification-20261003.md) |
-| 4 | Build-flavor pairing and performance experiments | Mixed default/development behavior matrix; measured projection, query-executor and poll-lag costs before changing their implementation | Planned |
+| 3b | Operation authoring conformance | Valid operation fixtures prove compiled handler coverage; no new declaration authority | Verified in [#559](https://github.com/prisena/prisena/pull/559), stacked on #558. [Verification](plugin-authoring-verification-20261003.md) |
+| 4 | Build-flavor pairing and performance experiments | Mixed default/development behavior matrix; measured projection, query-executor and poll-lag costs before changing their implementation | Verified in [#560](https://github.com/prisena/prisena/pull/560), stacked on #559. [Report and raw samples](plugin-runtime-probes-20261002.md) |
 
 ## Phase 1 design
 
@@ -139,3 +139,32 @@ a script that silently asserts obsolete behavior.
 The owning guides and changelog are updated with implemented behavior only.
 Each later phase remains planned until its design, implementation and relevant
 verification are complete. The owner subsequently requested that each completed slice be opened as a PR and merged after review and verification. Deliver later phases the same way.
+
+
+## Final design decisions from the staged work
+
+The shared helpers stop at mechanisms already used by both adapters. Operation
+conformance proves catalog/handler coverage without adding a second declaration
+DSL or a public SDK abstraction. Owner-aware Session construction remains in
+the current runtime/adapter interfaces; no demonstrated duplication justified
+another wrapper in this series.
+
+Phase 4 answers the measurement questions and keeps production choices deferred:
+release guarded-provider workloads, multi-Window resource use and complete Job
+drain must precede an executor change. Runtime destruction in the probe is not
+proof that all Job/source-guard/permit lifetimes have drained. The watch samples
+have one controlled Job and predate phase 2b's smaller Host batches; they do not
+measure multi-Job/multi-Window control-call cost. A build behavior profile is a
+separate release requirement and would need an ADR and actual spawned-binary
+pairing tests. Projection scheduling and protocol redesign have no demonstrated
+failure here that warrants changing them in this implementation series.
+
+
+## Delivery checkpoint
+
+PRs #555, #556 and #557 are merged. #558 is a draft with all automated checks
+passed; its updated native Worker is ready, but macOS locked before the helper
+Schema/Preview smoke could start. #559 and #560 are reviewable stacked PRs with
+all relevant automated checks complete. Complete that native follow-up after
+unlocking, then merge #558 and rebase/retarget and merge #559, followed by #560.
+The earlier native records are not substituted for this outstanding check.
