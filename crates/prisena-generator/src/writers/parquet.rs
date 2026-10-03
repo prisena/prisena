@@ -6,7 +6,7 @@ use parquet::{
     file::properties::{EnabledStatistics, WriterProperties},
     schema::types::ColumnPath,
 };
-use std::{fs::File, path::Path};
+use std::fs::File;
 
 /// Resolve the accepted writer's Parquet controls.
 pub(crate) fn properties(context: &Context<'_>) -> WriterProperties {
@@ -64,13 +64,8 @@ pub(crate) fn properties(context: &Context<'_>) -> WriterProperties {
 
 pub(crate) fn open(
     context: &Context<'_>,
-    path: &Path,
+    file: File,
 ) -> Result<ArrowWriter<File>, GenerationError> {
-    let file = File::options()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(error)?;
     ArrowWriter::try_new(
         file,
         dataset::schema(context.table),
@@ -79,8 +74,9 @@ pub(crate) fn open(
     .map_err(error)
 }
 
-pub(crate) fn write(context: &Context<'_>, path: &Path) -> Result<u64, GenerationError> {
-    let mut writer = open(context, path)?;
+/// Write the table into `file`, a new file the caller created.
+pub(crate) fn write(context: &Context<'_>, file: File) -> Result<u64, GenerationError> {
+    let mut writer = open(context, file)?;
     let mut count = 0;
     for batch in dataset::Batches::new(context.table, context.scale) {
         context.checkpoint()?;

@@ -451,8 +451,8 @@ pub struct OpenedParquetFile {
 }
 
 impl OpenedParquetFile {
-    /// Open `path` here: for a caller that holds no descriptor, such as a
-    /// Generate readback of the file it just wrote.
+    /// Open `path` here, for a caller outside a Worker that holds no
+    /// descriptor, such as a test or a measurement tool.
     pub fn open(path: &Path) -> CommandResult<Self> {
         let path = path
             .canonicalize()
@@ -472,8 +472,19 @@ pub fn inspect_parquet_file_with_policy(
     session_number: u64,
     policy: &ParquetOpenBudget,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
+    inspect_opened_parquet_file(OpenedParquetFile::open(path)?, session_number, policy)
+}
+
+/// Capture a file its owner already opened, under a caller-supplied frozen
+/// policy and no Job's cancellation or deadline: a Generate readback of the
+/// file it just wrote.
+pub fn inspect_opened_parquet_file(
+    source: OpenedParquetFile,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<(ParquetSubject, ParquetOverview)> {
     inspect_parquet_file_with_control(
-        OpenedParquetFile::open(path)?,
+        source,
         session_number,
         policy,
         Arc::new(UncontrolledCapture),

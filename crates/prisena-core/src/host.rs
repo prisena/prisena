@@ -1508,6 +1508,7 @@ impl Workbench {
             parent_device: parent.device,
             parent_inode: parent.inode,
             child_name: Some(directory_name.into()),
+            descriptor_ticket: None,
         };
         self.prepare_routed_job(
             route,
@@ -2368,6 +2369,20 @@ impl Workbench {
             }),
             _ => None,
         };
+        // A Generate grant names the parent directory the Host holds open,
+        // delivered the same way (ADR-0166); the Worker opens no path.
+        let output_authority = match generation.as_ref() {
+            Some(authority) => {
+                let mut wire = authority.wire.clone();
+                wire.descriptor_ticket = Some(
+                    route
+                        .connection
+                        .deliver_descriptor(std::os::fd::AsFd::as_fd(&*authority.parent.handle))?,
+                );
+                Some(wire)
+            }
+            None => None,
+        };
         let request = HostJobRequest {
             operation_key: route.declaration.operation_key.clone(),
             owner: owner.clone(),
@@ -2389,7 +2404,7 @@ impl Workbench {
                 })
                 .flatten(),
             source_authority,
-            output_authority: generation.as_ref().map(|authority| authority.wire.clone()),
+            output_authority,
         };
         let prepared = match query_settings.as_ref() {
             Some(settings) => {
@@ -5526,7 +5541,9 @@ mod tests {
                     &job,
                     &context,
                     plan,
-                    &|_: &GenerationPlan, root: &Path, context: &JobExecutionContext| {
+                    &|_: &GenerationPlan,
+                      staging: &prisena_format_worker_runtime::GenerationStaging<'_>,
+                      context: &JobExecutionContext| {
                         context.check_cancelled()?;
                         let deadline = std::time::Instant::now()
                             + std::time::Duration::from_millis(delay_millis);
@@ -5534,10 +5551,11 @@ mod tests {
                             context.check_cancelled()?;
                             std::thread::sleep(std::time::Duration::from_millis(1));
                         }
-                        std::fs::create_dir(root.join("parquet"))
-                            .map_err(|_| AdapterFailure::new("writeFailed", "generation"))?;
-                        std::fs::write(root.join("parquet/region.parquet"), b"fake")
-                            .map_err(|_| AdapterFailure::new("writeFailed", "generation"))?;
+                        std::io::Write::write_all(
+                            &mut staging.create_file("parquet/region.parquet")?,
+                            b"fake",
+                        )
+                        .map_err(|_| AdapterFailure::new("writeFailed", "generation"))?;
                         Ok(GenerationExecution {
                             private_result: br#"{"complete":true}"#.to_vec(),
                             outputs: vec![GenerationWrittenOutput {

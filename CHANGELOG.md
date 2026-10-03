@@ -6,6 +6,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Generation output is written through descriptors, never paths (ADR-0166).
+  The Host delivers the selected output directory as the descriptor it holds,
+  over the descriptor lane, and the Worker creates its staging directory,
+  checks the final name, publishes with its no-replace rename and cleans up
+  only relative to it. Writers receive the staging directory
+  (`GenerationStaging`) instead of a path; the Parquet writer creates its
+  files with `mkdirat`/`openat` and reads each back through the staging
+  directory. If the selected directory is moved during a generation, the
+  output now lands in the moved directory and is shown without Open or
+  Reveal, where before the Worker refused to publish.
+
 - A Worker no longer opens local source paths (ADR-0165). For a local Open
   the Host opens the file or table root itself, component by component
   without following a link, and sends the descriptor over a new inherited

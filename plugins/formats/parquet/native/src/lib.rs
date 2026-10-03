@@ -22,8 +22,8 @@ use prisena_format_worker_runtime::{
 };
 #[cfg(feature = "generate")]
 use prisena_format_worker_runtime::{
-    GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput,
-    execute_generation_job,
+    GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationStaging,
+    GenerationWrittenOutput, execute_generation_job,
 };
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationSpec, generate_parquet};
@@ -690,15 +690,15 @@ impl prisena_format_worker_runtime::GenerationExecutor for ParquetGenerationExec
     fn execute(
         &self,
         plan: &GenerationPlan,
-        staging_root: &std::path::Path,
+        staging: &GenerationStaging<'_>,
         context: &JobExecutionContext,
     ) -> Result<GenerationExecution, AdapterFailure> {
         let observer = WorkerGenerationObserver {
             context,
             total_outputs: plan.outputs.len() as u32,
         };
-        let written =
-            generate_parquet(&self.spec, staging_root, &observer).map_err(generation_failure)?;
+        let written = generate_parquet(&self.spec, staging.directory(), &observer)
+            .map_err(generation_failure)?;
         if written.len() != plan.outputs.len() {
             return Err(AdapterFailure::new(
                 "generationOutputMismatch",
@@ -723,9 +723,13 @@ impl prisena_format_worker_runtime::GenerationExecutor for ParquetGenerationExec
                     "generation",
                 ));
             }
-            let readback_path = staging_root.join(&target.open_relative_path);
+            // Read back through the staging directory, as the file it wrote.
+            let readback = OpenedParquetFile {
+                file: Arc::new(staging.open_file(&declared.relative_open_path)?),
+                path: target.open_relative_path.clone(),
+            };
             let (subject, overview) =
-                prisena_parquet::inspect_parquet_file_with_policy(&readback_path, 0, &open_policy)
+                prisena_parquet::inspect_opened_parquet_file(readback, 0, &open_policy)
                     .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
             ensure_unchanged(&subject)
                 .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;

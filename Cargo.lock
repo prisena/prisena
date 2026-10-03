@@ -4338,6 +4338,7 @@ dependencies = [
  "arrow-schema",
  "chrono",
  "parquet",
+ "rustix",
  "serde",
  "serde_json",
  "tpchgen",

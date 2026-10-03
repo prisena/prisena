@@ -10,13 +10,16 @@ publish = false
 [features]
 default = ["parquet-writer"]
 # Format Workers select the writer closure owned by their adapter.
-parquet-writer = ["dep:arrow-array", "dep:arrow-schema", "dep:parquet"]
+parquet-writer = ["dep:arrow-array", "dep:arrow-schema", "dep:parquet", "dep:rustix"]
 
 [dependencies]
 arrow-array = { workspace = true, optional = true }
 arrow-schema = { workspace = true, optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 parquet = { workspace = true, optional = true }
+# Outputs are created relative to the staging directory the Worker holds
+# open, never by path.
+rustix = { version = "1.1.4", features = ["fs"], optional = true }
 serde = { version = "1", features = ["derive"] }
 # Core rows are independent of Arrow. Keep the reviewed Apache-2.0 release
 # exact instead of importing tpchgen-arrow's independent Arrow version policy.

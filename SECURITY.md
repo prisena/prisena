@@ -158,10 +158,14 @@ State Revision, epoch, catalog, owner and source on every action. Invalid/stale
 directory state disables new calls without erasing delivered evidence or
 falling back to compiled Functions.
 
-Generate delegates one canonical local parent identity and create-only child
-name to the trusted Worker. This is cooperative path scope, not descriptor
-confinement; it conveys no existing-table write, Session or remote credential
-authority. Worker-local cancellation/publication and complete output validation
+Generate delegates one local parent and create-only child name to the trusted
+Worker, the parent as the directory descriptor the Host holds
+([ADR-0166](docs/decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md)).
+The Worker creates, validates, publishes and cleans up only relative to that
+descriptor and its staging directory, never through a path or a link; writers
+receive the staging directory, not a path. This is descriptor confinement by
+a trusted Worker, not an OS sandbox; it conveys no existing-table write,
+Session or remote credential authority. Worker-local cancellation/publication and complete output validation
 precede no-replace publication. Host receipt does not authorize publication or
 deletion. Ambiguous Worker loss cannot trigger automatic adoption, retry,
 overwrite or cleanup. The selected Rust writer (Parquet only in the default
@@ -233,10 +237,13 @@ providers, opened tables and remote Connections remain read-only.
 
 The default build compiles only the Parquet writer; five other Rust writers
 (Avro, CSV, Paimon, Iceberg, Delta) existed under earlier development
-configurations and were removed with their formats under ADR-0155. Concurrent
-local path manipulation remains a current limitation; forced termination can
-leave unpublished staging. See [the generator contract](docs/DATA_GENERATOR.md)
-for verification and limits.
+configurations and were removed with their formats under ADR-0155. The Worker
+writes only beneath the delivered parent descriptor, so a path changed during
+a generation cannot redirect its writes; the output lands in the directory
+the Host opened, and the Host's path-based binding then withholds Open and
+Reveal if that directory moved. Forced termination can leave unpublished
+staging. See [the generator contract](docs/DATA_GENERATOR.md) for
+verification and limits.
 
 ADR-0089's advanced controls are closed typed values, never a free-form writer
 property map. Unknown keys/enums, invalid values and incompatible settings are
@@ -534,7 +541,9 @@ a sandbox for hostile files or hostile SQL.
   reads whatever regular file its canonical path names when the Host opens
   it. The application assumes a trusted local user who is not racing those
   paths; descriptor-relative Workspace listing remains a release blocker.
-  Generation output still writes through a path (see above).
+  Generation writes are descriptor-bound too
+  ([ADR-0166](docs/decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md));
+  the Host's later binding, Open and Reveal of published output use its path.
 - A malformed or adversarial Parquet file still exercises the Rust Parquet and
   DataFusion dependency stack. Seeded mutation tests cover Open, Page detail
   and Preview of Parquet and the CSV Open (see the

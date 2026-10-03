@@ -12,8 +12,8 @@ mod source;
 
 pub use generation::{
     AdapterOutputAuthority, GenerationExecution, GenerationExecutor, GenerationOutputIdentity,
-    GenerationPlan, GenerationPublicationControl, GenerationWrittenOutput, PublicationFenceOutcome,
-    execute_generation_job,
+    GenerationPlan, GenerationPublicationControl, GenerationStaging, GenerationWrittenOutput,
+    PublicationFenceOutcome, execute_generation_job,
 };
 pub use grpc::{GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
 pub use job::{

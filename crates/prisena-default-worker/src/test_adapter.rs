@@ -16,8 +16,8 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, GenerationExecution,
-    GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput, JobExecutionContext,
-    RetainedProjectionRequest, execute_generation_job,
+    GenerationOutputIdentity, GenerationPlan, GenerationStaging, GenerationWrittenOutput,
+    JobExecutionContext, RetainedProjectionRequest, execute_generation_job,
 };
 use prisena_generator::{GenerationSpec, OutputFormat, ScaleFactor};
 use prisena_plugin_sdk::adapter::{
@@ -294,21 +294,19 @@ impl LifecycleTestAdapter {
         };
         let scale_factor = spec.scale_factor;
         let executor = |plan: &GenerationPlan,
-                        staging_root: &std::path::Path,
+                        staging: &GenerationStaging<'_>,
                         context: &JobExecutionContext| {
             let mut outputs = Vec::with_capacity(plan.outputs.len());
             let mut acknowledged_rows = 0_u64;
             for (index, output) in plan.outputs.iter().enumerate() {
                 context.check_cancelled()?;
                 let rows = lifecycle_rows(&output.table, scale_factor);
-                let output_path = staging_root.join(&output.relative_output_path);
-                if let Some(parent) = output_path.parent() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
-                }
                 let bytes = lifecycle_bytes(&output.table, &output.format, rows);
-                std::fs::write(&output_path, &bytes)
-                    .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
+                std::io::Write::write_all(
+                    &mut staging.create_file(&output.relative_output_path)?,
+                    &bytes,
+                )
+                .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
                 let byte_count = bytes.len() as u64;
                 acknowledged_rows = acknowledged_rows.saturating_add(rows);
                 context.report_generation_progress(

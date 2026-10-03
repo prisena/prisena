@@ -8,6 +8,15 @@
 > and their Generate Functions are removed; dated fake-helper evidence below
 > remains historical.
 
+> [!WARNING]
+> **Output-grant path handling partially superseded by
+> [ADR-0166](0166-deliver-generation-output-parents-as-opened-descriptors.md).**
+> The Host delivers the selected parent as the directory descriptor it holds;
+> the Worker creates, validates, publishes and cleans up only relative to
+> descriptors and hands writers the staging directory, never a path. Where
+> this record has the Worker open or re-check the parent by path, ADR-0166
+> governs.
+
 - **Status:** Accepted on 2026-09-16. The owner directed the map to adopt the
   recommended design without another per-question approval round. The common
   generation authority, Worker publication transaction, result and host-binding

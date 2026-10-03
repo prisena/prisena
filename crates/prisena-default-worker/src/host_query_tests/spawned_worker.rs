@@ -3,11 +3,12 @@
 //! The tests above serve an adapter in-process. These start the real
 //! `prisena-default-worker` the way the application does: `--describe`,
 //! `posix_spawn` with the inherited startup and lane streams and the
-//! descriptor lane, the startup Hello, Jobs on descriptors the Host opened,
-//! retained projections over both gRPC lanes, result claims, Shutdown and
-//! process-group reaping, and Worker loss followed by Retry.
-//! They are ignored by default because they need that binary, built for a
-//! configuration that compiles `parquet` with Query (the default does):
+//! descriptor lane, the startup Hello, Open and Generate Jobs on descriptors
+//! the Host opened, retained projections over both gRPC lanes, result
+//! claims, Shutdown and process-group reaping, and Worker loss followed by
+//! Retry. They are ignored by default because they need that binary, built
+//! for a configuration that compiles `parquet` with Query and Generate (the
+//! default does):
 //!
 //! ```sh
 //! bun run worker:build
@@ -295,6 +296,77 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
     // reaps the process group.
     drop(hosted);
     assert!(!process_exists(pid), "the Worker was not reaped");
+}
+
+#[test]
+#[ignore = "spawns the built Worker binary; run `bun run worker:build` first"]
+fn spawned_worker_generates_into_the_directory_the_host_delivered() {
+    let _serial = one_spawned_worker_at_a_time();
+    let hosted = HostedPlugin::spawn("parquet");
+    let generate = hosted
+        .spawned()
+        .supervisor
+        .read_directory()
+        .unwrap()
+        .implementations
+        .into_iter()
+        .find(|implementation| {
+            implementation.worker_group_id == plugin_provider_id("parquet")
+                && implementation.class == OperationClassV1::Generation
+        })
+        .expect("the built Worker compiles Parquet Generate")
+        .operation_key;
+    let directory =
+        std::env::temp_dir().join(format!("prisena-spawned-generate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir(&directory).unwrap();
+    let directory = directory.canonicalize().unwrap();
+    let destination = hosted
+        .workbench
+        .select_generation_directory(directory.clone())
+        .unwrap();
+    let request =
+        serde_json::json!({"scaleFactor": "0.001", "tables": ["region"], "formats": ["parquet"]});
+    let sequence = hosted
+        .workbench
+        .prepare_generation(
+            &generate,
+            "spawned-generation",
+            &prisena_core::SelectedGenerationDestination::Selected {
+                directory_id: destination.directory_id,
+            },
+            "generated",
+            PrivateFormatPayload::new(serde_json::to_vec(&request).unwrap()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    let job = hosted
+        .workbench
+        .submit_prepared(sequence)
+        .unwrap()
+        .job_id
+        .unwrap();
+    let snapshot = hosted.wait_terminal(&job);
+    assert_eq!(state(&snapshot), JobState::Succeeded, "{snapshot:?}");
+    let result = hosted.workbench.fetch_result(&job).unwrap().unwrap();
+    let receipt = hosted
+        .workbench
+        .accept_decoded_result(&job, result.reference)
+        .unwrap();
+    // The Worker wrote beneath the directory descriptor the Host delivered
+    // and renamed its staging tree into place: one child, nothing beside it.
+    let published = receipt.published_generation.unwrap();
+    assert_eq!(published.total_rows, 5);
+    let output = hosted
+        .workbench
+        .resolve_published_output(&published.outputs[0].output_reference)
+        .unwrap();
+    assert_eq!(
+        output.path,
+        directory.join("generated/parquet/region.parquet")
+    );
+    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
+    std::fs::remove_dir_all(&directory).unwrap();
 }
 
 #[test]

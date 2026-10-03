@@ -1,21 +1,33 @@
-use std::fs;
+use std::fs::File;
 use std::path::Path;
+
+use rustix::fs::{Mode, OFlags};
 
 use crate::{
     GenerationError, GenerationObserver, GenerationSpec, OutputFormat, WrittenTarget, writers,
 };
 
 /// Generate only standalone Parquet targets inside an already-owned staging
-/// tree.
+/// tree, given as its open directory: every directory and file is created
+/// relative to it, exclusively and never through a link.
 pub fn generate_parquet(
     spec: &GenerationSpec,
-    staging: &Path,
+    staging: &File,
     observer: &dyn GenerationObserver,
 ) -> Result<Vec<WrittenTarget>, GenerationError> {
     spec.validate_parquet()?;
     observer.checkpoint()?;
-    let directory = staging.join(OutputFormat::Parquet.as_str());
-    fs::create_dir(&directory).map_err(writers::error)?;
+    let format = OutputFormat::Parquet.as_str();
+    rustix::fs::mkdirat(staging, format, Mode::from_raw_mode(0o777)).map_err(writers::error)?;
+    let directory = File::from(
+        rustix::fs::openat(
+            staging,
+            format,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(writers::error)?,
+    );
     let mut outputs = Vec::with_capacity(spec.tables.len());
     for &table in &spec.tables {
         observer.checkpoint()?;
@@ -28,12 +40,22 @@ pub fn generate_parquet(
             completed: outputs.len() as u32,
         };
         context.progress(0);
-        let relative =
-            Path::new(OutputFormat::Parquet.as_str()).join(format!("{}.parquet", table.as_str()));
-        let output = staging.join(&relative);
-        let row_count = writers::parquet::write(&context, &output)?;
+        let name = format!("{}.parquet", table.as_str());
+        let relative = Path::new(format).join(&name);
+        let output = File::from(
+            rustix::fs::openat(
+                &directory,
+                name.as_str(),
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::from_raw_mode(0o666),
+            )
+            .map_err(writers::error)?,
+        );
+        // The writer owns `output`; this handle measures what it wrote.
+        let written = output.try_clone().map_err(writers::error)?;
+        let row_count = writers::parquet::write(&context, output)?;
         observer.checkpoint()?;
-        let byte_count = fs::symlink_metadata(&output).map_err(writers::error)?.len();
+        let byte_count = written.metadata().map_err(writers::error)?.len();
         outputs.push(WrittenTarget {
             table,
             format: OutputFormat::Parquet,
