@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Each format's Open caps belong to its plugin: `ParquetOpenBudget` moved
+  to `prisena-parquet` and `CsvOpenBudget` to `prisena-csv`. The shared
+  `OpenBudgetPolicy` keeps only the cross-format `common` and `process`
+  sections. Version 2 is unchanged, and a document that still carries format
+  sections decodes and ignores them. The caps' values are unchanged.
+
 - The Quick Look account contract left the shared `prisena-model`. It now
   lives in the Parquet plugin's new wire crate,
   `plugins/formats/parquet/wire` (`prisena-plugin-parquet-wire`), together

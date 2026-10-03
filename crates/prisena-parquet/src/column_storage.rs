@@ -176,10 +176,10 @@ pub fn fold_leaf_columns(
 mod tests {
     use std::path::PathBuf;
 
-    use prisena_model::{DataTypeFamily, OpenBudgetPolicy};
+    use prisena_model::DataTypeFamily;
 
     use super::*;
-    use crate::{get_column_chunks, inspect_parquet_file_with_policy};
+    use crate::{ParquetOpenBudget, get_column_chunks, inspect_parquet_file_with_policy};
 
     fn chunk(row_group: usize, ordinal: usize, codec: &str, nulls: Option<u64>) -> ColumnChunk {
         ColumnChunk {
@@ -291,8 +291,7 @@ mod tests {
         let path =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/prisena-demo.parquet");
         let (subject, overview) =
-            inspect_parquet_file_with_policy(&path, 0, &OpenBudgetPolicy::default().parquet)
-                .unwrap();
+            inspect_parquet_file_with_policy(&path, 0, &ParquetOpenBudget::default()).unwrap();
         let storage = leaf_column_storage(&subject);
         assert_eq!(storage.len(), overview.leaf_column_count);
         for leaf in &storage {

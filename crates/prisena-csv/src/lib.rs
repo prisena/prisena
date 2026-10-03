@@ -9,6 +9,9 @@
 //! query schema without changing the validated interpretation.
 
 pub mod infer;
+mod open_budget;
+
+pub use open_budget::CsvOpenBudget;
 
 use std::collections::BTreeSet;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -18,7 +21,7 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use prisena_capture::{CaptureRuntime, RetainedAudit};
-use prisena_model::{CommandResult, CsvOpenBudget};
+use prisena_model::CommandResult;
 use serde::Serialize;
 
 pub const CSV_CONTRACT_ID: &str = "csv-standard-v1";

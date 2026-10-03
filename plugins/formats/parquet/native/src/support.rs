@@ -19,10 +19,9 @@ use prisena_model::document::{
     Breadcrumb, DocumentRowsAnnotation, DocumentRowsAnnotationTarget, DocumentRowsUnavailable,
     MAX_ANNOTATION_TARGETS,
 };
-use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget};
 use prisena_parquet::{
-    ParquetCaptureControl, ParquetDataPreview, ParquetPreviewScope, PreviewSemantics,
-    RowRangeSource,
+    ParquetCaptureControl, ParquetDataPreview, ParquetOpenBudget, ParquetPreviewScope,
+    PreviewSemantics, RowRangeSource,
 };
 use prisena_plugin_sdk::document_support::{RowsWindow, encode_rows_frame};
 
@@ -186,7 +185,7 @@ pub(crate) fn resolve_open_budget(
     requested: Option<ParquetOpenBudget>,
     worker: AdapterReadPolicy,
 ) -> Result<ParquetOpenBudget, AdapterFailure> {
-    let maximum = OpenBudgetPolicy::default().parquet;
+    let maximum = ParquetOpenBudget::default();
     let mut policy = requested.unwrap_or_else(|| maximum.clone());
     let values = [
         policy.subject_retained_bytes,

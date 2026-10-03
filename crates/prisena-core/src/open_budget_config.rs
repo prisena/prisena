@@ -1,9 +1,10 @@
 //! The one adapter from Opening & Resources settings to the Open budget policy.
 //!
 //! Only the four cross-format limits the settings surface exposes are
-//! overlaid; every per-format Parquet cap, and every parser-safety rule, stays
-//! fixed implementation policy. Replacing the policy affects later
-//! Open Attempts only, which is what makes these settings `nextOpen`.
+//! overlaid; every parser-safety rule stays fixed implementation policy, and
+//! a format's own caps are its plugin's, outside this policy. Replacing the
+//! policy affects later Open Attempts only, which is what makes these settings
+//! `nextOpen`.
 
 use crate::application_preferences::EffectiveOpenBudget;
 use prisena_model::OpenBudgetPolicy;
@@ -76,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn the_per_format_caps_stay_fixed_policy() {
+    fn the_unexposed_limits_stay_fixed_policy() {
         let policy = open_budget_policy(EffectiveOpenBudget {
             session_retained_mib: 192,
             process_retained_mib: 512,
@@ -85,7 +86,6 @@ mod tests {
         });
         let shipped = OpenBudgetPolicy::default();
 
-        assert_eq!(policy.parquet, shipped.parquet);
         assert_eq!(
             policy.common.witnessed_subjects,
             shipped.common.witnessed_subjects

@@ -39,7 +39,8 @@ use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use datafusion::arrow::record_batch::RecordBatch;
 use prisena_csv::infer::{CsvTypeInference, InferredColumn, inferred_schema};
 use prisena_csv::{
-    CSV_CONTRACT_ID, CsvDialect, csv_bom, detect_csv_dialect, inspect_csv_reader_with, read_header,
+    CSV_CONTRACT_ID, CsvDialect, CsvOpenBudget, csv_bom, detect_csv_dialect,
+    inspect_csv_reader_with, read_header,
 };
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_worker_runtime::{
@@ -51,9 +52,7 @@ use prisena_model::document::{
     KeyValueRow, KeyValuesLayout, MAX_ROWS_COLUMNS, MAX_TABLE_ROWS, MAX_TEXT_BYTES, OutlineNode,
     Page, TableColumn, TreeTableExpansion, TreeTableRow, Value, ValueKind,
 };
-use prisena_model::{
-    CsvOpenBudget, DataTypeFamily, FileStamp, OpenBudgetPolicy, file_stamp, source_revision,
-};
+use prisena_model::{DataTypeFamily, FileStamp, file_stamp, source_revision};
 use prisena_plugin_sdk::adapter::{GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest};
 use prisena_plugin_sdk::document_support::{
     BoundedJsonRows, RowsWindow, bounded_utf8, decode_rows_request, encode_document_page,
@@ -161,7 +160,7 @@ fn resolve_open_budget(
     requested: Option<CsvOpenBudget>,
     session_retained_mib: u64,
 ) -> Result<CsvOpenBudget, AdapterFailure> {
-    let maximum = OpenBudgetPolicy::default().csv;
+    let maximum = CsvOpenBudget::default();
     let mut budget = requested.unwrap_or_else(|| maximum.clone());
     let pairs = [
         (
@@ -1276,7 +1275,7 @@ mod tests {
 
     #[test]
     fn the_open_budget_may_narrow_but_never_widen() {
-        let defaults = OpenBudgetPolicy::default().csv;
+        let defaults = CsvOpenBudget::default();
         assert_eq!(resolve_open_budget(None, 256).unwrap(), defaults);
         assert_eq!(
             resolve_open_budget(None, 1).unwrap().subject_retained_bytes,
