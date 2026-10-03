@@ -2,9 +2,10 @@
 //!
 //! The tests above serve an adapter in-process. These start the real
 //! `prisena-default-worker` the way the application does: `--describe`,
-//! `posix_spawn` with the inherited startup and lane streams, the startup
-//! Hello, Jobs and retained projections over both gRPC lanes, result claims,
-//! Shutdown and process-group reaping, and Worker loss followed by Retry.
+//! `posix_spawn` with the inherited startup and lane streams and the
+//! descriptor lane, the startup Hello, Jobs on descriptors the Host opened,
+//! retained projections over both gRPC lanes, result claims, Shutdown and
+//! process-group reaping, and Worker loss followed by Retry.
 //! They are ignored by default because they need that binary, built for a
 //! configuration that compiles `parquet` with Query (the default does):
 //!
@@ -279,6 +280,13 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
             b"{}",
         )
         .unwrap_or_else(|snapshot| panic!("the extensionless Open failed: {snapshot:?}"));
+    let count = hosted.query(&extensionless, "SELECT COUNT(*) AS row_count FROM data");
+    assert_eq!(first_count(&count), 6_000);
+    // The Worker reads the descriptor the Host opened and delivered, never
+    // the path: another file renamed over it changes nothing the Session
+    // reads (ADR-0165).
+    std::fs::write(directory.join("replacement"), b"not Parquet").unwrap();
+    std::fs::rename(directory.join("replacement"), directory.join("000000_0")).unwrap();
     let count = hosted.query(&extensionless, "SELECT COUNT(*) AS row_count FROM data");
     assert_eq!(first_count(&count), 6_000);
     std::fs::remove_dir_all(&directory).unwrap();

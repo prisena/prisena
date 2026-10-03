@@ -1,7 +1,7 @@
 use std::{
     future::Future,
     io,
-    os::unix::net::UnixStream as StdUnixStream,
+    os::unix::net::{UnixDatagram as StdUnixDatagram, UnixStream as StdUnixStream},
     pin::Pin,
     sync::{Arc, Weak},
     task::{Context, Poll},
@@ -39,6 +39,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, transport::Server};
 
+use crate::descriptor_lane::DescriptorInbox;
 use crate::job::{FormatWorkerAdapter, JobRuntime, JobRuntimePolicy, rejecting_adapter};
 
 const _: () = assert!(
@@ -68,6 +69,8 @@ pub enum GrpcRuntimeError {
 pub struct GrpcWorkerRuntime {
     control: StdUnixStream,
     bulk: StdUnixStream,
+    /// The descriptor lane (ADR-0165); without it a local Open is refused.
+    descriptors: Option<StdUnixDatagram>,
     config: GrpcWorkerRuntimeConfig,
     policy: JobRuntimePolicy,
     adapter: Arc<dyn FormatWorkerAdapter>,
@@ -213,10 +216,18 @@ impl GrpcWorkerRuntime {
         Ok(Self {
             control,
             bulk,
+            descriptors: None,
             config,
             policy,
             adapter,
         })
+    }
+
+    /// Receive the descriptors of local grants on `lane`, the datagram
+    /// socket whose other end the Host sends them on.
+    pub fn with_descriptor_lane(mut self, lane: StdUnixDatagram) -> Self {
+        self.descriptors = Some(lane);
+        self
     }
 
     pub fn run(self) -> Result<(), GrpcRuntimeError> {
@@ -263,6 +274,11 @@ impl GrpcWorkerRuntime {
             call_context,
             self.config.worker_group_id.clone(),
             shutdown.clone(),
+            match self.descriptors {
+                Some(lane) => DescriptorInbox::new(lane)
+                    .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?,
+                None => DescriptorInbox::default(),
+            },
         )
         .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
         let shared = Arc::new(SharedState {
@@ -1089,6 +1105,7 @@ mod tests {
             },
             expected.worker_group_id.clone(),
             shutdown.clone(),
+            DescriptorInbox::default(),
         )
         .unwrap();
         Arc::new(SharedState {

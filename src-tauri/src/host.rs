@@ -2073,6 +2073,8 @@ mod tests {
             });
             let (host_control, worker_control) = UnixStream::pair().unwrap();
             let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
+            let (host_descriptors, worker_descriptors) =
+                std::os::unix::net::UnixDatagram::pair().unwrap();
             let runtime = GrpcWorkerRuntime::new(
                 worker_control,
                 worker_bulk,
@@ -2085,7 +2087,8 @@ mod tests {
                     connection_epoch: 1,
                 },
             )
-            .unwrap();
+            .unwrap()
+            .with_descriptor_lane(worker_descriptors);
             let thread = std::thread::spawn(move || runtime.run());
             let worker = WorkerConnection::connect(
                 host_control,
@@ -2106,6 +2109,7 @@ mod tests {
                 },
             )
             .unwrap();
+            worker.attach_descriptor_lane(host_descriptors);
             (Arc::new(worker), thread)
         })
         .await

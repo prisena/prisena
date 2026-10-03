@@ -83,6 +83,30 @@ pub fn file_stamp(metadata: &std::fs::Metadata) -> CommandResult<FileStamp> {
     })
 }
 
+/// What an opened file's `fstat` states about the object it reads: the
+/// device and inode beside the [`FileStamp`]. Two witnesses taken from one
+/// descriptor differ only when that object changed in place; replacing the
+/// file at its path changes neither (ADR-0165).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FileWitness {
+    pub stamp: FileStamp,
+    pub device: u64,
+    pub inode: u64,
+}
+
+/// The witness `metadata` states. Take it from the descriptor
+/// (`File::metadata`), never from a path.
+#[cfg(unix)]
+pub fn file_witness(metadata: &std::fs::Metadata) -> CommandResult<FileWitness> {
+    use std::os::unix::fs::MetadataExt as _;
+
+    Ok(FileWitness {
+        stamp: file_stamp(metadata)?,
+        device: metadata.dev(),
+        inode: metadata.ino(),
+    })
+}
+
 pub fn page_bounds(total: usize, offset: usize, requested_limit: usize) -> (usize, usize, usize) {
     let start = offset.min(total);
     let effective_limit = if requested_limit == 0 {

@@ -231,7 +231,13 @@ Function) or whose catalog is inconsistent (`uncallableFunction`,
 `invalidOperationCatalog` and the other catalog codes). A native crate's
 further modules are its own (Parquet's `document.rs`, `support.rs`,
 `source.rs`); its own features follow the Worker's (`generate`: the Worker's
-`generate` feature enables `prisena-plugin-<id>?/generate`). The
+`generate` feature enables `prisena-plugin-<id>?/generate`). A plugin that
+reads a local file directly holds it as a `LocalSource` (`local_source.rs`):
+the delivered descriptor beside its observed Revision, an Open's capture in
+bounded chunks with the Job's cancellation and deadline, checked range reads,
+readers with their own offsets, and `register_scan`, which makes the file the
+one object of a read-only object store in the Query's own runtime so
+DataFusion's file sources scan it (CSV does all of this). The
 S3-compatible transport (`remote_store.rs`) is the SDK's `remote` feature,
 which a plugin that reads remote sources enables on its SDK dependency (the
 Parquet crate does); shared leaf crates (`prisena-parquet`, `prisena-csv`,
@@ -248,14 +254,23 @@ public plugin interface.
 
 ### Bounds and authority
 
-- The Host authorizes a canonical local file, or a remote object under a
-  prepared S3 Mount; the Worker receives the delegated location and enforces
+- The Host authorizes a canonical local file or table root, or a remote object
+  under a prepared S3 Mount. For a local Open the Host opens the source itself,
+  component by component without following a link, and delivers the
+  descriptor ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md));
+  the Worker reads only that descriptor. `local_standalone_file` returns it as
+  a `LocalSourceFile` (its path is display text), and
+  `open_local_table_member` opens a member below the root's descriptor, one
+  normal component at a time, never through a link. The Worker enforces
   read-only access, containment and the format-native Revision. The WebView
   never submits a path, object key or byte offset.
-- A local Revision is canonical path, size and modification time, not a
-  content hash. Retained projections read no source; live reads and Query
-  revalidate the Revision and fail with a source failure (`sourceChanged`) on
-  drift.
+- A local Revision is what the opened descriptor's `fstat` states: device,
+  inode, size and modification time, not a content hash. A Session reads the
+  object it opened: a file renamed over its path does not affect it, and Open
+  Latest Revision opens the path again. Retained projections read no source;
+  live reads and Query recheck the Revision and fail with a source failure
+  (`sourceChanged`) when the object changed in place. Every read is
+  positional, so the Jobs of a Session never move each other's offset.
 - A remote reading Job asks the Host for a fresh credential through the
   Session's original binding; the Worker has no ambient credential chain.
   Vault lock blocks later acquisition only ([Credential Vault](CREDENTIAL_VAULT.md)).
@@ -982,7 +997,8 @@ application after rebuilding the Worker.
 
 The first authorized action for an entry, or an explicit Retry, spawns
 `prisena-default-worker --plugin <id> --startup-fd 198 --operation-control-fd
-199 --operation-data-fd 200 --connection-epoch <n>` with `posix_spawn`, its own
+199 --operation-data-fd 200 --descriptor-fd 201 --connection-epoch <n>` with
+`posix_spawn`, its own
 process group, an empty environment, `/` as working directory and `/dev/null`
 standard streams; the Worker refuses any other environment, working directory
 or inherited descriptor. On the startup stream the Host sends its build
@@ -1001,7 +1017,13 @@ Host and Worker then speak tonic/prost gRPC over two private inherited Unix
 streams: the control lane (Hello, lane watch, submit, lookup, retirement,
 poll, credentials, cancel, acknowledge/discard, release, revocation, policy,
 shutdown) and the bulk lane (Hello, lane watch, staged input, result fetch,
-retained projections). There is no TCP port, socket path or reconnect. Each
+retained projections). There is no TCP port, socket path or reconnect. The
+fourth inherited descriptor is a Unix datagram socket, the descriptor lane:
+before submitting a local Open the Host sends the source descriptor it opened
+there, as `SCM_RIGHTS` with a fresh 32-hex-digit ticket as the datagram's
+only bytes, and the Open's grant names the ticket. The Worker claims it when
+it decodes the grant and keeps at most 64 unclaimed descriptors; a grant whose
+ticket is missing or unknown is refused. Each
 connection has its own epoch; loss of either lane, the process or a protocol
 invariant fences that epoch with every Job and Session handle bound to it, and
 old-epoch messages stay invalid even when a private id repeats. These checks
@@ -1378,8 +1400,10 @@ for the engine: a panic in a scan fails the Query `queryExecutionFailed`.
 
 The ignored `spawned_worker` tests run the built binary through the Host's own
 supervision instead of an in-process runtime: `--describe`, `posix_spawn` with
-the inherited startup and lane streams, the startup Hello, Open, a retained
-projection, a Preview window, a Query, Shutdown with process-group reaping,
+the inherited startup and lane streams and the descriptor lane, the startup
+Hello, Open, a retained projection, a Preview window, a Query, a Query after
+another file was renamed over the opened path (it still reads the opened
+file), Shutdown with process-group reaping,
 and a `SIGKILL`ed Worker whose epoch is fenced, whose Session turns lost and
 whose Retry starts a new process that rebinds nothing. Run them after a change
 to the Host, the Worker runtime or the protocol (`PRISENA_SMOKE_WORKER` names

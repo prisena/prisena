@@ -31,8 +31,8 @@ use prisena_model::{OpenBudgetPolicy, RemoteReadBudgetPolicy};
 use prisena_parquet::metadata_tables::METADATA_TABLES;
 use prisena_parquet::quick_look::quick_look_account;
 use prisena_parquet::{
-    ColumnChunk, LeafColumnStorage, ParquetOpenBudget, ParquetOverview, ParquetPage,
-    ParquetPreviewScope, ParquetSubject, RemoteParquetOverviewProvenance, RowGroup,
+    ColumnChunk, LeafColumnStorage, OpenedParquetFile, ParquetOpenBudget, ParquetOverview,
+    ParquetPage, ParquetPreviewScope, ParquetSubject, RemoteParquetOverviewProvenance, RowGroup,
     ensure_unchanged, get_column_chunks, get_parquet_pages, get_row_groups,
     inspect_parquet_file_from_random_access, inspect_parquet_file_with_control,
     inspect_parquet_page_detail_from_random_access, leaf_column_storage, parquet_arrow_schema,
@@ -44,9 +44,7 @@ use prisena_plugin_sdk::document_support::{
     decode_rows_request, encode_document_page, encode_open_document, encode_outline_children,
 };
 use prisena_plugin_sdk::plugin::PluginSessions;
-use prisena_plugin_sdk::plugin_support::{
-    current_thread_runtime, decode, encode, query_revision, source_access_failure,
-};
+use prisena_plugin_sdk::plugin_support::{current_thread_runtime, decode, encode, query_revision};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
 use prisena_plugin_sdk::session_store::SessionStore;
 use serde::{Deserialize, Serialize};
@@ -60,7 +58,7 @@ use crate::document::{
 };
 use crate::source::{
     JobReadBudget, ReadPurpose, RemoteObjectBinding, RemoteRevision, WorkerParquetReader,
-    guarded_table_provider, local_open_path,
+    guarded_table_provider, local_open_file,
 };
 #[cfg(feature = "generate")]
 use crate::support::{PARQUET_FILE, WorkerGenerationObserver, generation_failure};
@@ -393,7 +391,7 @@ impl ParquetAdapter {
                 },
             )
         } else {
-            let path = local_open_path(&source, table_member)?;
+            let file = local_open_file(&source, table_member)?;
             let capture = Arc::new(WorkerCaptureControl::new(
                 context.clone(),
                 Duration::from_secs(job.read_policy.open_deadline_seconds),
@@ -402,8 +400,15 @@ impl ParquetAdapter {
                     .metadata_source_read_bytes,
                 process_headroom,
             ));
-            let captured =
-                inspect_parquet_file_with_control(&path, 0, &open_budget, capture.clone());
+            let captured = inspect_parquet_file_with_control(
+                OpenedParquetFile {
+                    file: Arc::clone(file.descriptor()),
+                    path: file.path().to_owned(),
+                },
+                0,
+                &open_budget,
+                capture.clone(),
+            );
             let (subject, overview) = captured.map_err(|_| {
                 if context.is_cancelled() {
                     AdapterFailure::canceled()
@@ -412,9 +417,6 @@ impl ParquetAdapter {
                 }
             })?;
             context.authorize_read_attempt()?;
-            source
-                .authorize_local_path(subject.path())
-                .map_err(source_access_failure)?;
             ensure_unchanged(&subject)
                 .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
             context.admit_read_completion()?;
@@ -644,14 +646,9 @@ fn prepare_reader(
     let budget = JobReadBudget::new(context, purpose, &session.remote_read_budget, None)?;
     match &session.source {
         SessionSource::Local => {
-            source
-                .authorize_local_path(session.subject.path())
-                .map_err(source_access_failure)?;
             ensure_unchanged(&session.subject)
                 .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
             Ok(WorkerParquetReader::local(
-                source,
-                session.subject.path().to_owned(),
                 session.subject.clone(),
                 session.overview.file_size,
                 budget,

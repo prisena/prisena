@@ -20,23 +20,33 @@
 //! `csvFile`, `dataFile`, `schema`, `preview`), as the Parquet plugin's
 //! `document.rs` does.
 //!
-//! Query binds the same file as a DataFusion `ListingTable` with a
-//! `CsvFormat` of the detected dialect and the inferred schema, guarded by
-//! the Open revision (size and modification time), so it runs through the
-//! shared Query executor unchanged. Remote sources and table members are
-//! refused.
+//! Every read is of the file the Host opened for the Open and delivered as a
+//! descriptor (ADR-0165): the Session holds it as a [`LocalSource`], and
+//! Preview and Query read that object at explicit positions, checked
+//! against the revision its `fstat` stated at Open. Query scans it through
+//! DataFusion's CSV source with the detected dialect and the inferred
+//! schema, so it runs through the shared Query executor unchanged. Remote
+//! sources and table members are refused.
 //!
 //! `CsvAdapter` implements the `CsvFunctions` trait the generator renders
 //! from `plugins/formats/csv/plugin.json` into `declaration.generated.rs`.
 
-use std::fs::File;
-use std::io::{BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::fmt;
+use std::io::BufReader;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use async_trait::async_trait;
 use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use datafusion::arrow::record_batch::RecordBatch;
+use datafusion::catalog::{Session, TableProvider};
+use datafusion::common::Result as DataFusionResult;
+use datafusion::config::CsvOptions;
+use datafusion::datasource::TableType;
+use datafusion::datasource::physical_plan::{CsvSource, FileScanConfigBuilder};
+use datafusion::datasource::source::DataSourceExec;
+use datafusion::logical_expr::Expr;
+use datafusion::physical_plan::ExecutionPlan;
 use prisena_csv::infer::{CsvTypeInference, InferredColumn, inferred_schema};
 use prisena_csv::{
     CSV_CONTRACT_ID, CsvDialect, CsvOpenBudget, CsvOverview, csv_bom, detect_csv_dialect,
@@ -47,17 +57,18 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority, JobExecutionContext,
     RetainedProjectionRequest,
 };
+use prisena_model::DataTypeFamily;
 use prisena_model::document::{
     Badge, BadgeTone, Block, BlockTool, Breadcrumb, DocumentOverviewV1, InspectionDocumentV1,
     KeyValueRow, KeyValuesLayout, MAX_ROWS_COLUMNS, MAX_TABLE_ROWS, MAX_TEXT_BYTES, OutlineNode,
     Page, TableColumn, TreeTableExpansion, TreeTableRow, Value, ValueKind,
 };
-use prisena_model::{DataTypeFamily, FileStamp, file_stamp, source_revision};
 use prisena_plugin_sdk::adapter::{GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest};
 use prisena_plugin_sdk::document_support::{
     BoundedJsonRows, RowsWindow, bounded_utf8, decode_rows_request, encode_document_page,
     encode_open_document, encode_rows_frame, operation_of, query_columns,
 };
+use prisena_plugin_sdk::local_source::LocalSource;
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::{decode, query_revision, source_access_failure};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
@@ -74,8 +85,6 @@ pub use declaration::{MANIFEST, create};
 
 const FORMAT: &str = "csv";
 const MIB: u64 = 1024 * 1024;
-/// Bytes read per step of the Open capture, between cancellation checks.
-const READ_CHUNK_BYTES: usize = 256 * 1024;
 /// Rows the Arrow CSV reader decodes per batch.
 const READ_BATCH_ROWS: usize = 1_024;
 /// Visitor outcomes that end the validating scan early.
@@ -105,12 +114,12 @@ pub(crate) struct CsvAdapter {
     sessions: SessionStore<CsvSession>,
 }
 
-/// Everything a Session retains: the validated file's identity and the
-/// inferred columns. No row is retained.
+/// Everything a Session retains: the validated file and the inferred
+/// columns. No row is retained.
 struct CsvSession {
     source_reference: String,
-    path: PathBuf,
-    stamp: FileStamp,
+    /// The object the Open read; every later read of the Session is of it.
+    source: LocalSource,
     source_revision: String,
     query_revision: String,
     dialect: CsvDialect,
@@ -190,59 +199,10 @@ fn resolve_open_budget(
     Ok(budget)
 }
 
-fn stamp_of(path: &Path) -> Result<FileStamp, AdapterFailure> {
-    std::fs::metadata(path)
-        .map_err(|_| AdapterFailure::new("sourceUnavailable", "csv-metadata"))
-        .and_then(|metadata| {
-            file_stamp(&metadata).map_err(|_| AdapterFailure::new("sourceUnavailable", "mtime"))
-        })
-}
-
-/// The Revision guard of every read after Open: same size, same mtime.
-fn ensure_unchanged(path: &Path, stamp: FileStamp) -> Result<(), AdapterFailure> {
-    if stamp_of(path)? == stamp {
-        Ok(())
-    } else {
-        Err(AdapterFailure::new("sourceChanged", "revision"))
-    }
-}
-
-fn modified_at(path: &Path) -> Result<String, AdapterFailure> {
-    let modified = std::fs::metadata(path)
-        .and_then(|metadata| metadata.modified())
-        .map_err(|_| AdapterFailure::new("sourceUnavailable", "mtime"))?;
-    Ok(chrono::DateTime::<chrono::Utc>::from(modified)
-        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
-}
-
-/// Read the whole source within the budget, checking cancellation and the
-/// Open deadline between bounded chunks.
-fn capture(
-    path: &Path,
-    maximum: u64,
-    context: &JobExecutionContext,
-    started: Instant,
-    deadline: Duration,
-) -> Result<Vec<u8>, AdapterFailure> {
-    let mut file = File::open(path).map_err(|_| AdapterFailure::new("sourceUnavailable", "csv"))?;
-    let mut bytes = Vec::new();
-    let mut chunk = vec![0_u8; READ_CHUNK_BYTES];
-    loop {
-        context.check_cancelled()?;
-        if started.elapsed() >= deadline {
-            return Err(AdapterFailure::new("openDeadlineExceeded", "open"));
-        }
-        let read = file
-            .read(&mut chunk)
-            .map_err(|_| AdapterFailure::new("sourceUnavailable", "csv-read"))?;
-        if read == 0 {
-            return Ok(bytes);
-        }
-        if bytes.len() as u64 + read as u64 > maximum {
-            return Err(AdapterFailure::new("openSourceByteLimit", "csv"));
-        }
-        bytes.extend_from_slice(&chunk[..read]);
-    }
+/// The observed modification time as the Overview states it.
+fn modified_at(source: &LocalSource) -> String {
+    chrono::DateTime::<chrono::Utc>::from(source.modified())
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 /// What an Open learns from the captured bytes alone.
@@ -704,7 +664,7 @@ impl CsvAdapter {
     }
 
     /// The Session a live read or Query binds, after its owner, source and
-    /// Revision checks.
+    /// Revision checks. The Job's read gates enforce the grant's liveness.
     fn bound_session(
         &self,
         session_id: &str,
@@ -717,10 +677,7 @@ impl CsvAdapter {
         if source.is_remote() || source.source_reference() != session.source_reference {
             return Err(AdapterFailure::new("sessionSourceMismatch", subject));
         }
-        source
-            .authorize_local_path(&session.path)
-            .map_err(source_access_failure)?;
-        ensure_unchanged(&session.path, session.stamp)?;
+        session.source.ensure_unchanged()?;
         Ok(session)
     }
 }
@@ -738,7 +695,7 @@ impl CsvFunctions for CsvAdapter {
             .cloned()
             .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "source"))?;
         admit_source(source.is_remote(), request.table_member.as_deref())?;
-        let path = source
+        let file = source
             .local_standalone_file()
             .map_err(source_access_failure)?;
         let budget =
@@ -751,20 +708,19 @@ impl CsvFunctions for CsvAdapter {
             .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
         let started = Instant::now();
         let deadline = Duration::from_secs(job.read_policy.open_deadline_seconds);
+        let deadline_at = started
+            .checked_add(deadline)
+            .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "deadline"))?;
         context.check_cancelled()?;
         context.report_progress("capture", 0, None);
-        let stamp = stamp_of(&path)?;
-        if stamp.bytes > budget.source_bytes {
+        let local = LocalSource::observe(&file)?;
+        if local.stamp().bytes > budget.source_bytes {
             return Err(AdapterFailure::new("openSourceByteLimit", "csv"));
         }
-        context.authorize_read_attempt()?;
-        source
-            .authorize_local_path(&path)
-            .map_err(source_access_failure)?;
-        let bytes = capture(&path, budget.source_bytes, &context, started, deadline)?;
-        context.admit_read_completion()?;
+        let bytes = local.capture(&context, deadline_at)?;
         context.report_progress("validate", 0, None);
-        let preferred = path
+        let preferred = local
+            .path()
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("tsv"))
             .then_some(b'\t');
@@ -782,8 +738,9 @@ impl CsvFunctions for CsvAdapter {
             }
         })?;
         context.check_cancelled()?;
-        ensure_unchanged(&path, stamp)?;
-        let revision = source_revision(&path, stamp);
+        local.ensure_unchanged()?;
+        let revision = local.source_revision();
+        let path = local.path();
         let source_name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -795,8 +752,8 @@ impl CsvFunctions for CsvAdapter {
             source_name,
             source_path: path.display().to_string(),
             source_revision: revision.clone(),
-            file_size: stamp.bytes,
-            modified_at: modified_at(&path)?,
+            file_size: local.stamp().bytes,
+            modified_at: modified_at(&local),
             warnings: warnings.clone(),
             query_columns: query_columns(&schema),
             query_tables: Vec::new(),
@@ -806,8 +763,7 @@ impl CsvFunctions for CsvAdapter {
             schema,
             query_revision: query_revision(&revision),
             source_revision: revision,
-            path,
-            stamp,
+            source: local,
             dialect,
             rows: overview.row_count,
             columns,
@@ -863,15 +819,13 @@ impl CsvFunctions for CsvAdapter {
         context.authorize_read_attempt()?;
         let (schema, projection) = session.window_schema();
         let offset = window.offset.min(session.rows);
-        let file = File::open(&session.path)
-            .map_err(|_| AdapterFailure::new("sourceUnavailable", "csv-preview"))?;
         let reader = datafusion::arrow::csv::ReaderBuilder::new(Arc::clone(&session.schema))
             .with_header(true)
             .with_delimiter(session.dialect.delimiter)
             .with_quote(b'"')
             .with_batch_size(READ_BATCH_ROWS)
             .with_projection(projection)
-            .build(BufReader::new(file))
+            .build(BufReader::new(session.source.reader()))
             .map_err(|_| AdapterFailure::new("previewFailed", "csv"))?;
         let mut skip = offset;
         let mut remaining = window.limit.min(session.rows - offset);
@@ -881,7 +835,14 @@ impl CsvFunctions for CsvAdapter {
                 break;
             }
             context.check_cancelled()?;
-            let batch = batch.map_err(|_| AdapterFailure::new("previewFailed", "csv"))?;
+            // A decode failure over a changed object is the change.
+            let batch = batch.map_err(|_| {
+                session
+                    .source
+                    .ensure_unchanged()
+                    .err()
+                    .unwrap_or_else(|| AdapterFailure::new("previewFailed", "csv"))
+            })?;
             let rows = batch.num_rows() as u64;
             if skip >= rows {
                 skip -= rows;
@@ -893,7 +854,7 @@ impl CsvFunctions for CsvAdapter {
             skip = 0;
         }
         context.admit_read_completion()?;
-        ensure_unchanged(&session.path, session.stamp)?;
+        session.source.ensure_unchanged()?;
         context.check_cancelled()?;
         let warnings = if session.columns.len() > MAX_ROWS_COLUMNS {
             vec![format!(
@@ -941,16 +902,14 @@ impl CsvFunctions for CsvAdapter {
             "csv-query",
         )?;
         request.context.authorize_read_attempt()?;
-        let provider = csv_table_provider(&session)?;
         Ok(QueryTable {
-            provider,
+            provider: csv_table_provider(&session),
             metadata: Vec::new(),
             source_revision: session.source_revision.clone(),
             revision_id: session.query_revision.clone(),
             binding_profile_id: "target.csv.session.v1",
             guard: Arc::new(CsvRevisionGuard {
-                path: session.path.clone(),
-                stamp: session.stamp,
+                source: session.source.clone(),
                 context: request.context,
             }),
         })
@@ -969,39 +928,77 @@ impl CsvFunctions for CsvAdapter {
     }
 }
 
-/// A single-file `ListingTable` of the Session's dialect and schema. The
-/// file URL is built from the canonical path, never parsed as a glob.
-fn csv_table_provider(
-    session: &CsvSession,
-) -> Result<Arc<dyn datafusion::catalog::TableProvider>, AdapterFailure> {
-    use datafusion::datasource::file_format::csv::CsvFormat;
-    use datafusion::datasource::listing::{
-        ListingOptions, ListingTable, ListingTableConfig, ListingTableUrl,
-    };
-    let failure = |_| AdapterFailure::new("queryBindingFailed", "csv");
-    let url = url::Url::from_file_path(&session.path)
-        .map_err(|_| AdapterFailure::new("queryBindingFailed", "csv-path"))?;
-    let table_path = ListingTableUrl::try_new(url, None).map_err(failure)?;
-    let format = CsvFormat::default()
-        .with_has_header(true)
-        .with_delimiter(session.dialect.delimiter)
-        .with_quote(b'"')
-        .with_escape(None)
-        .with_comment(None)
-        .with_newlines_in_values(true);
-    // The URL names exactly one file, so no extension filter applies.
-    let options = ListingOptions::new(Arc::new(format)).with_file_extension("");
-    let config = ListingTableConfig::new(table_path)
-        .with_listing_options(options)
-        .with_schema(Arc::clone(&session.schema));
-    Ok(Arc::new(ListingTable::try_new(config).map_err(failure)?))
+/// The Session's file as the Query table `data`: DataFusion's CSV source
+/// with the Session's dialect and schema, reading the opened object through
+/// its scan store.
+fn csv_table_provider(session: &CsvSession) -> Arc<dyn TableProvider> {
+    Arc::new(CsvTable {
+        source: session.source.clone(),
+        schema: Arc::clone(&session.schema),
+        delimiter: session.dialect.delimiter,
+    })
+}
+
+struct CsvTable {
+    source: LocalSource,
+    schema: SchemaRef,
+    delimiter: u8,
+}
+
+impl fmt::Debug for CsvTable {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CsvTable")
+            .field("source", &"[REVISION-BOUND]")
+            .finish_non_exhaustive()
+    }
+}
+
+#[async_trait]
+impl TableProvider for CsvTable {
+    fn schema(&self) -> SchemaRef {
+        Arc::clone(&self.schema)
+    }
+
+    fn table_type(&self) -> TableType {
+        TableType::Base
+    }
+
+    async fn scan(
+        &self,
+        state: &dyn Session,
+        projection: Option<&Vec<usize>>,
+        _filters: &[Expr],
+        limit: Option<usize>,
+    ) -> DataFusionResult<Arc<dyn ExecutionPlan>> {
+        let (store, file) = self.source.register_scan(state)?;
+        // `csv-standard-v1`: a required Header, double-quote quoting with no
+        // escape or comment byte, and quoted fields that may span lines (so
+        // the file is scanned whole, never split by byte range).
+        let options = CsvOptions {
+            has_header: Some(true),
+            delimiter: self.delimiter,
+            quote: b'"',
+            escape: None,
+            comment: None,
+            newlines_in_values: Some(true),
+            ..CsvOptions::default()
+        };
+        let source = CsvSource::new(Arc::clone(&self.schema)).with_csv_options(options);
+        let config = FileScanConfigBuilder::new(store, Arc::new(source))
+            .with_file(file)
+            .with_limit(limit)
+            .with_projection_indices(projection.cloned())?
+            .build();
+        Ok(DataSourceExec::from_data_source(config))
+    }
 }
 
 /// The CSV plugin's hold on one Query's reads: the Open Revision must still
-/// hold after the plan drained, and a changed file explains an engine error.
+/// hold after the plan drained, and a changed object explains an engine
+/// error.
 struct CsvRevisionGuard {
-    path: PathBuf,
-    stamp: FileStamp,
+    source: LocalSource,
     context: JobExecutionContext,
 }
 
@@ -1009,12 +1006,13 @@ impl QueryTableGuard for CsvRevisionGuard {
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         Box::pin(async move {
             self.context.admit_read_completion()?;
-            ensure_unchanged(&self.path, self.stamp)
+            self.source.ensure_unchanged()
         })
     }
 
     fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        ensure_unchanged(&self.path, self.stamp)
+        self.source
+            .ensure_unchanged()
             .err()
             .unwrap_or_else(|| AdapterFailure::new(code, subject))
     }
@@ -1029,7 +1027,7 @@ fn retained_bytes(session: &CsvSession) -> u64 {
         .sum::<usize>()
         + session.source_revision.len()
         + session.query_revision.len()
-        + session.path.as_os_str().len()
+        + session.source.path().as_os_str().len()
         + session.source_reference.len();
     (std::mem::size_of::<CsvSession>() + strings) as u64 * 2
 }
@@ -1048,14 +1046,23 @@ impl PluginSessions for CsvAdapter {
 mod tests {
     use super::*;
 
+    /// A Session over `file` as though a grant delivered it at `path`.
+    fn session_over(file: std::fs::File, path: &str, columns: Vec<InferredColumn>) -> CsvSession {
+        CsvSession {
+            source: LocalSource::for_tests(file, path),
+            ..session(columns)
+        }
+    }
+
     fn session(columns: Vec<InferredColumn>) -> CsvSession {
+        // Documents never read the source, so any open regular file serves.
+        let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
         CsvSession {
             source_reference: "source-1".into(),
-            path: PathBuf::from("/tmp/people.csv"),
-            stamp: FileStamp {
-                bytes: 47,
-                modified_nanos: 1,
-            },
+            source: LocalSource::for_tests(
+                std::fs::File::open(manifest).unwrap(),
+                "/tmp/people.csv",
+            ),
             source_revision: "rev·1".into(),
             query_revision: "revision-1".into(),
             dialect: CsvDialect::COMMA,
@@ -1339,18 +1346,61 @@ mod tests {
         assert!(resolve_open_budget(Some(zero), 256).is_err());
     }
 
-    #[test]
-    fn a_changed_file_fails_the_revision_guard() {
+    async fn query(session: &CsvSession, sql: &str) -> DataFusionResult<Vec<RecordBatch>> {
+        let context = datafusion::prelude::SessionContext::new();
+        context.register_table("data", csv_table_provider(session))?;
+        context.sql(sql).await?.collect().await
+    }
+
+    #[tokio::test]
+    async fn query_scans_the_opened_object_until_it_changes_in_place() {
+        use datafusion::arrow::array::AsArray as _;
+        use datafusion::arrow::datatypes::{Int32Type, Int64Type};
+        use std::io::Write as _;
+
         let directory =
-            std::env::temp_dir().join(format!("prisena-csv-guard-{}", std::process::id()));
+            std::env::temp_dir().join(format!("prisena-csv-query-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
-        let path = directory.join("guard.csv");
-        std::fs::write(&path, "a,b\n1,2\n").unwrap();
-        let stamp = stamp_of(&path).unwrap();
-        ensure_unchanged(&path, stamp).unwrap();
-        std::fs::write(&path, "a,b\n1,2\n3,4\n").unwrap();
+        let path = directory.join("people.csv");
+        std::fs::write(&path, "id,name\n1,Ada\n2,\"Grace\nHopper\"\n").unwrap();
+        let session = session_over(
+            std::fs::File::open(&path).unwrap(),
+            path.to_str().unwrap(),
+            vec![
+                column("id", DataType::Int64, false, Some("1")),
+                column("name", DataType::Utf8, false, Some("Ada")),
+            ],
+        );
+        // Another file renamed over the path is another object: the Session
+        // still reads the one it opened, quoted line break included.
+        let mut original = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        let replacement = directory.join("replacement.csv");
+        std::fs::write(&replacement, "id,name\n40,Zed\n").unwrap();
+        std::fs::rename(&replacement, &path).unwrap();
+        let batches = query(
+            &session,
+            "SELECT sum(id) AS total, max(length(name)) AS longest FROM data",
+        )
+        .await
+        .unwrap();
+        assert_eq!(batches[0].column(0).as_primitive::<Int64Type>().value(0), 3);
         assert_eq!(
-            ensure_unchanged(&path, stamp).unwrap_err(),
+            batches[0].column(1).as_primitive::<Int32Type>().value(0),
+            12
+        );
+        // Changing that object in place fails the scan with the change.
+        original.write_all(b"3,Linus\n").unwrap();
+        original.sync_all().unwrap();
+        let failure = query(&session, "SELECT count(*) FROM data")
+            .await
+            .unwrap_err();
+        assert!(failure.to_string().contains("sourceChanged:revision"));
+        assert_eq!(
+            session.source.ensure_unchanged().unwrap_err(),
             AdapterFailure::new("sourceChanged", "revision")
         );
         std::fs::remove_dir_all(&directory).unwrap();

@@ -8,7 +8,10 @@
 
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
 use std::sync::mpsc;
+
+use prisena_model::{FileStamp, source_revision};
 
 use super::*;
 
@@ -164,12 +167,13 @@ fn open_mutant(bytes: Vec<u8>) -> Result<(), AdapterFailure> {
         query_columns: query_columns(&schema),
         query_tables: Vec::new(),
     };
+    // The document never reads the source; any open regular file serves.
+    let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
     let session = CsvSession {
         source_reference: "source-mutant".into(),
         query_revision: query_revision(&revision),
         source_revision: revision,
-        path,
-        stamp,
+        source: LocalSource::for_tests(std::fs::File::open(manifest).unwrap(), path),
         dialect,
         rows: overview.row_count,
         columns,

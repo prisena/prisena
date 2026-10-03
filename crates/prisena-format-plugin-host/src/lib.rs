@@ -15,6 +15,7 @@
 mod availability;
 mod candidate_fs;
 mod description;
+mod descriptor_lane;
 mod diagnostic;
 mod operation;
 mod recognition;
@@ -26,6 +27,7 @@ pub use availability::{
     ReadyWorker, ValidatedOperationSelection, WorkerAvailabilityRequest,
 };
 pub use description::{WorkerDescription, describe_worker_binary, worker_executable_beside};
+pub use descriptor_lane::open_without_links;
 pub use operation::{
     FrozenHostJobPolicy, HostJobRequest, HostJobResult, HostResultStream, HostSubmission,
     MAX_UNRETIRED_SUBMISSIONS, PreparedHostJob, RetainedProjectionError, WorkerConnection,

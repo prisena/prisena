@@ -10,15 +10,20 @@ publish = false
 [features]
 # The S3-compatible transport (`remote_store.rs`) a plugin that reads remote
 # sources selects; it names no format.
-remote = ["dep:http", "dep:object_store", "dep:reqwest", "dep:url"]
+remote = ["dep:http", "dep:reqwest", "dep:url", "object_store/aws"]
 # Helpers a plugin's own tests check its Documents and frames with.
 test-support = []
 
 [dependencies]
 async-trait = "0.1"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 datafusion.workspace = true
+futures-util.workspace = true
 http = { version = "1", optional = true }
-object_store = { workspace = true, optional = true }
+# A local source's read-only scan store (`local_source.rs`); `remote` adds
+# the S3 transport.
+object_store.workspace = true
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 prisena-model = { path = "../prisena-model", features = ["arrow"] }

@@ -50,7 +50,7 @@
 | 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c 已合入 [#572](https://github.com/prisena/prisena/pull/572)，`f2c48ee8`；5d 已合入 [#573](https://github.com/prisena/prisena/pull/573)，`d2ad9498` |
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c 已合入 [#576](https://github.com/prisena/prisena/pull/576)，`7b6fa203` |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 已合入 [#577](https://github.com/prisena/prisena/pull/577)，`05527c67` |
-| 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a（种子变异测试与解码器隔离）本 PR |
+| 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b（描述符交付与本地读取接口，ADR-0165）本 PR |
 | 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
 
 ## 第 1 阶段：真实进程冒烟
@@ -240,6 +240,35 @@
   - 三个种子写进各自测试的常驻列表，任何种子数下都会覆盖。
   - 没有向上游提 issue；是否上报由所有者决定。
 - 不覆盖：分配失败、栈溢出这类 abort 仍会结束 Worker 进程；这不是覆盖率引导的模糊测试。
+
+8b 做法（[ADR-0165](../decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)，部分取代 ADR-0140 的本地委托）：
+- Host 打开源：每个本地 Open，Host 从 `/` 逐级 `openat` 规范路径（`O_NOFOLLOW`；目录加 `O_DIRECTORY`，
+  文件加 `O_NONBLOCK`）并核对类型。路径上出现链接就失败（`invalidAuthority`/`local-source`）。
+- 描述符通道：Worker 多继承一个 `AF_UNIX` `SOCK_DGRAM`（fd 201，`--descriptor-fd`）。
+  每个报文的字节只有 32 位十六进制票据（16 字节随机数），附带恰好一个 `SCM_RIGHTS`。
+  - Host 先发报文再提交 Job；授权里的 `descriptor_ticket` 指名它，路径只作显示。
+  - Worker 解码授权时非阻塞取走，最多暂存 64 个未领取的描述符。
+  - 缺票据、票据未知、类型不符都拒绝。重复提交在解码授权之前按 sequence 去重，票据不会被领取两次。
+- 读取：
+  - 授权在 Session 生命周期内持有描述符；表成员在根目录描述符下逐级 `openat`，不跟随链接。
+  - 所有读取都是定位读，不移动共享偏移。
+  - 修订号是同一描述符的 `fstat`（设备、inode、大小、修改时间）。路径被替换不影响 Session；
+    原对象被就地修改，下次读取报 `sourceChanged`；Open Latest 重新打开路径。
+- 统一的本地读取接口：SDK 新增 `local_source::LocalSource`。
+  - 提供修订号核对、带取消与截止的 Open 捕获、受检范围读取、独立偏移的 reader，
+    以及在本次 Query 的运行时里注册单对象只读 object store，供 DataFusion 的文件源扫描。
+  - CSV 的 Open、Preview、Query 全部改用它；Query 改为 DataFusion 的 CSV 源，不再用按路径的 `ListingTable`。
+  - `prisena-parquet` 接收已打开的描述符，与 SDK 共用 `prisena-model` 的 `FileWitness`；
+    Open 收尾不再按路径 stat。
+- 协议升到 `prisena-worker-protocol-v3`，proto 描述符哈希重新固定（protoc 33.4）。
+- 调整：
+  - 接口放在 SDK 而不是运行时 crate：它要用 DataFusion 与 object_store，运行时不依赖引擎。
+  - 远程读取的预算与条件读取仍在 Parquet 插件里：CSV 不读远程，抽到 SDK 只有一个使用者。
+  - workspace 的 `object_store` 不再默认开 `aws`，改由 SDK 的 `remote` feature 打开。
+- 验证：真实进程冒烟新增一步，另一个文件重命名覆盖已打开的路径后，Query 仍读原文件；
+  CSV 有同样语义的 Query 测试，SDK 有五个测试。
+- 不覆盖：Host 的 Workspace 列目录仍按路径；生成输出仍按路径写（8c）；
+  这不是沙箱，Worker 仍可自行按路径打开文件（8d）。
 
 ## 不做的事
 

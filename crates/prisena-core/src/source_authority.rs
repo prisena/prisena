@@ -1,5 +1,6 @@
+use std::ffi::OsStr;
 use std::fmt;
-use std::fs;
+use std::fs::{self, File};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use prisena_format_plugin_contract::grpc_wire::{
     source_authority,
 };
 use prisena_format_plugin_contract::{MAX_REMOTE_LOCATION_BYTES, MAX_SOURCE_PATH_BYTES};
+use prisena_format_plugin_host::open_without_links;
 
 use crate::application_settings::{
     Addressing, ConnectionEndpoint, RegionBinding, TransportSecurity,
@@ -58,11 +60,13 @@ impl DelegatedSource {
                 form: LocalSourceForm::StandaloneFile as i32,
                 canonical_path: canonical_exact(path, false)?,
                 canonical_metadata_path: Vec::new(),
+                descriptor_ticket: None,
             },
             LocalSourceSelection::TableRoot(path) => LocalSourceAuthority {
                 form: LocalSourceForm::TableRoot as i32,
                 canonical_path: canonical_exact(path, true)?,
                 canonical_metadata_path: Vec::new(),
+                descriptor_ticket: None,
             },
             LocalSourceSelection::TableRootWithMetadata { root, metadata } => {
                 let canonical_root = canonical_exact_path(root, true)?;
@@ -76,6 +80,7 @@ impl DelegatedSource {
                     form: LocalSourceForm::TableRootWithMetadata as i32,
                     canonical_path: encode_path(&canonical_root)?,
                     canonical_metadata_path: encode_path(&canonical_metadata)?,
+                    descriptor_ticket: None,
                 }
             }
         };
@@ -205,6 +210,31 @@ impl DelegatedSource {
 
     pub(crate) fn wire(&self) -> SourceAuthority {
         self.wire.clone()
+    }
+
+    /// The descriptor a local grant delivers to the Worker (ADR-0165),
+    /// opened now on its canonical path without following a link: the file,
+    /// or the table root directory. A remote grant has none.
+    pub(crate) fn open_local_descriptor(&self) -> Result<Option<File>, SelectedHostError> {
+        let Some(source_authority::Scope::Local(local)) = self.wire.scope.as_ref() else {
+            return Ok(None);
+        };
+        let directory =
+            LocalSourceForm::try_from(local.form).ok() != Some(LocalSourceForm::StandaloneFile);
+        let path = Path::new(OsStr::from_bytes(&local.canonical_path));
+        open_without_links(path, directory)
+            .map(Some)
+            .map_err(|_| authority_error("local-source"))
+    }
+
+    /// This grant as the wire states it, naming the descriptor delivered
+    /// under `ticket`.
+    pub(crate) fn wire_with_descriptor(&self, ticket: String) -> SourceAuthority {
+        let mut wire = self.wire.clone();
+        if let Some(source_authority::Scope::Local(local)) = wire.scope.as_mut() {
+            local.descriptor_ticket = Some(ticket);
+        }
+        wire
     }
 
     pub(crate) fn credential_intent(&self) -> Option<SessionAccessIntent> {

@@ -36,6 +36,7 @@ use tonic::Status;
 use zeroize::Zeroizing;
 
 use crate::{
+    descriptor_lane::DescriptorInbox,
     generation::{AdapterOutputAuthority, GenerationPublicationControl, PublicationFenceOutcome},
     source::{AdapterLocalSourceForm, AdapterSourceAccessError, AdapterSourceAuthority},
 };
@@ -740,6 +741,8 @@ struct RuntimeState {
 pub(crate) struct JobRuntime {
     state: Mutex<RuntimeState>,
     adapter: Arc<dyn FormatWorkerAdapter>,
+    /// Descriptors the Host delivered for the local grants of Opens.
+    descriptors: DescriptorInbox,
     declarations: BTreeMap<String, OperationDeclarationV1>,
     context: CallContext,
     worker_group_id: String,
@@ -765,6 +768,7 @@ impl JobRuntime {
         context: CallContext,
         worker_group_id: String,
         worker_shutdown: CancellationToken,
+        descriptors: DescriptorInbox,
     ) -> Result<Arc<Self>, &'static str> {
         policy.validate()?;
         let declarations = catalog
@@ -801,6 +805,7 @@ impl JobRuntime {
                 shutting_down: false,
             }),
             adapter,
+            descriptors,
             declarations,
             context,
             worker_group_id,
@@ -1083,6 +1088,7 @@ impl JobRuntime {
                             .source_authority
                             .clone()
                             .ok_or_else(|| Status::invalid_argument("Open source is required"))?,
+                        &self.descriptors,
                     )?;
                     if state.jobs.values().any(|job| {
                         job.source.as_ref().is_some_and(|existing| {
@@ -4032,6 +4038,35 @@ mod tests {
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
+    std::thread_local! {
+        /// The Host end of the descriptor lane of this thread's test runtime.
+        static HOST_LANE: std::cell::RefCell<Option<std::os::unix::net::UnixDatagram>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// A descriptor inbox whose Host end this thread's Open requests send on.
+    fn test_inbox() -> DescriptorInbox {
+        let (host, worker) = std::os::unix::net::UnixDatagram::pair().unwrap();
+        HOST_LANE.with(|lane| *lane.borrow_mut() = Some(host));
+        DescriptorInbox::new(worker).unwrap()
+    }
+
+    /// Deliver an opened descriptor of `path` as the Host does, naming it by
+    /// a fresh ticket.
+    fn deliver(path: &Path) -> String {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let ticket = format!("{:032x}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let opened = std::fs::File::open(path).unwrap();
+        HOST_LANE.with(|lane| {
+            crate::descriptor_lane::tests::send(
+                lane.borrow().as_ref().expect("the test runtime has a lane"),
+                ticket.as_bytes(),
+                &[std::os::fd::AsFd::as_fd(&opened)],
+            )
+        });
+        ticket
+    }
+
     #[test]
     fn generation_progress_must_be_complete_monotonic_and_bounded() {
         let progress = |rows: u64, complete: u32, total: u32| JobProgress {
@@ -4353,6 +4388,7 @@ mod tests {
             },
             "test.worker".into(),
             shutdown.clone(),
+            test_inbox(),
         )
         .unwrap();
         (runtime, shutdown, catalog)
@@ -4427,6 +4463,7 @@ mod tests {
                         form: LocalSourceForm::StandaloneFile as i32,
                         canonical_path: path.as_os_str().as_bytes().to_vec(),
                         canonical_metadata_path: Vec::new(),
+                        descriptor_ticket: Some(deliver(&path)),
                     })),
                 }
             }),
@@ -5839,6 +5876,7 @@ mod tests {
             },
             "test.worker".into(),
             shutdown.clone(),
+            test_inbox(),
         )
         .unwrap();
         let mut remote_request = request(
@@ -6002,9 +6040,11 @@ mod tests {
 
     #[test]
     fn fake_clock_separates_attempt_expiry_from_late_completion_fences() {
-        let source =
-            AdapterSourceAuthority::decode(remote_source("source-clock", "revision-clock"))
-                .unwrap();
+        let source = AdapterSourceAuthority::decode(
+            remote_source("source-clock", "revision-clock"),
+            &DescriptorInbox::default(),
+        )
+        .unwrap();
         let clock = Arc::new(AtomicU64::new(9));
         let observed_clock = Arc::clone(&clock);
         let context = JobExecutionContext {

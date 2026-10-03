@@ -2355,6 +2355,19 @@ impl Workbench {
                 ));
             }
         };
+        // An Open's local grant names the descriptor the Host opens now and
+        // delivers ahead of the Job (ADR-0165); the Worker opens no path.
+        let source_authority = match (opening, source.as_ref()) {
+            (true, Some(source)) => Some(match source.open_local_descriptor()? {
+                Some(descriptor) => source.wire_with_descriptor(
+                    route
+                        .connection
+                        .deliver_descriptor(std::os::fd::AsFd::as_fd(&descriptor))?,
+                ),
+                None => source.wire(),
+            }),
+            _ => None,
+        };
         let request = HostJobRequest {
             operation_key: route.declaration.operation_key.clone(),
             owner: owner.clone(),
@@ -2375,9 +2388,7 @@ impl Workbench {
                         .map(str::to_owned)
                 })
                 .flatten(),
-            source_authority: opening
-                .then(|| source.as_ref().map(DelegatedSource::wire))
-                .flatten(),
+            source_authority,
             output_authority: generation.as_ref().map(|authority| authority.wire.clone()),
         };
         let prepared = match query_settings.as_ref() {
@@ -8104,6 +8115,8 @@ mod tests {
         let launch_nonce = "c".repeat(64);
         let (host_control, worker_control) = UnixStream::pair().unwrap();
         let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
+        let (host_descriptors, worker_descriptors) =
+            std::os::unix::net::UnixDatagram::pair().unwrap();
         let runtime = GrpcWorkerRuntime::with_adapter(
             worker_control,
             worker_bulk,
@@ -8118,7 +8131,8 @@ mod tests {
             JobRuntimePolicy::default(),
             Arc::new(HostSessionAdapter::default()),
         )
-        .unwrap();
+        .unwrap()
+        .with_descriptor_lane(worker_descriptors);
         let runtime = std::thread::spawn(move || runtime.run());
         let worker = WorkerConnection::connect(
             host_control,
@@ -8135,6 +8149,7 @@ mod tests {
             },
         )
         .unwrap();
+        worker.attach_descriptor_lane(host_descriptors);
         (Arc::new(worker), runtime)
     }
 }

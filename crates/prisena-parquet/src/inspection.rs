@@ -7,7 +7,6 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Write as _;
-use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
@@ -518,9 +517,7 @@ fn local_page_detail(
         .filter(|end| *end <= current.stamp.bytes)
         .ok_or_else(|| "Parquet Page header range exceeds its retained file".to_owned())?;
     let (observed_header_bytes, raw_header) = read_page_header(
-        &mut File::open(&current.path).map_err(|error| {
-            format!("Could not open selected Parquet file for Page Detail: {error}")
-        })?,
+        &mut current.positional_file()?.reader(),
         selected.offset,
         header_end,
         selected.header_bytes,
@@ -749,12 +746,10 @@ fn read_page_payload_prefix(
     let sample_bytes = selected
         .compressed_bytes
         .min(MAX_PAGE_DETAIL_PREFIX_BYTES as u64);
-    let mut file = File::open(&current.path)
-        .map_err(|error| format!("Could not open selected Parquet Page payload: {error}"))?;
-    file.seek(SeekFrom::Start(payload_offset))
-        .map_err(|error| format!("Could not seek to selected Parquet Page payload: {error}"))?;
     let mut prefix = vec![0; usize::try_from(sample_bytes).unwrap_or(0)];
-    file.read_exact(&mut prefix)
+    current
+        .positional_file()?
+        .read_exact_at(&mut prefix, payload_offset)
         .map_err(|error| format!("Could not read selected Parquet Page payload: {error}"))?;
     Ok(prefix)
 }
@@ -928,8 +923,7 @@ fn read_supported_page(
     if !target_is_first_data && !target_is_dictionary {
         locations.push(page_location(target)?);
     }
-    let file = File::open(&current.path)
-        .map_err(|error| format!("Could not open selected Parquet Page Detail: {error}"))?;
+    let file = current.positional_file()?;
     let total_rows = usize::try_from(nonnegative_i64(group.num_rows()))
         .map_err(|_| "Row Group row count is too large for Page Detail".to_string())?;
     let mut reader = SerializedPageReader::new(Arc::new(file), chunk, total_rows, Some(locations))
@@ -1670,8 +1664,7 @@ fn local_preview(
     let reader_limit = usize::try_from(rows_to_read)
         .map_err(|_| "The requested Parquet preview limit is too large for this platform")?;
 
-    let file = File::open(&current.path)
-        .map_err(|error| format!("Could not open selected Parquet file for preview: {error}"))?;
+    let file = current.positional_file()?;
     let schema_descr = current.metadata.file_metadata().schema_descr();
     let projection = ProjectionMask::leaves(schema_descr, plan.leaf_columns.iter().copied());
     let mut builder = ParquetRecordBatchReaderBuilder::try_new(file)

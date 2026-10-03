@@ -1,14 +1,12 @@
 //! Exact source bindings used by the production Parquet adapter.
 //!
-//! The host delegates one path or contained object scope. This module keeps
-//! paths, object-store clients, credentials and conditional range requests
-//! below the adapter's private evidence schema.
+//! The host delegates one opened local file or contained object scope. This
+//! module keeps descriptors, object-store clients, credentials and
+//! conditional range requests below the adapter's private evidence schema.
 
 use std::fmt;
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -34,7 +32,7 @@ use object_store::path::Path as ObjectPath;
 use object_store::{GetOptions, GetRange, ObjectMeta, ObjectStore, ObjectStoreExt};
 use prisena_format_plugin_contract::grpc_wire::RemoteSelectionKind;
 use prisena_format_worker_runtime::{
-    AdapterCredential, AdapterFailure, AdapterSourceAuthority, JobExecutionContext,
+    AdapterCredential, AdapterFailure, AdapterSourceAuthority, JobExecutionContext, LocalSourceFile,
 };
 use prisena_model::{RemoteOperationBudget, RemoteReadBudgetPolicy};
 use prisena_parquet::{
@@ -380,11 +378,8 @@ pub(crate) struct WorkerParquetReader {
 }
 
 enum ReaderBacking {
-    Local {
-        source: AdapterSourceAuthority,
-        path: PathBuf,
-        subject: ParquetSubject,
-    },
+    /// The Session's opened file, read at explicit positions.
+    Local { subject: ParquetSubject },
     Remote {
         binding: RemoteObjectBinding,
         revision: RemoteRevision,
@@ -394,18 +389,12 @@ enum ReaderBacking {
 
 impl WorkerParquetReader {
     pub(crate) fn local(
-        source: AdapterSourceAuthority,
-        path: PathBuf,
         subject: ParquetSubject,
         len: u64,
         budget: Arc<JobReadBudget>,
     ) -> Arc<Self> {
         Arc::new(Self {
-            backing: ReaderBacking::Local {
-                source,
-                path,
-                subject,
-            },
+            backing: ReaderBacking::Local { subject },
             len,
             budget,
             last_failure: Mutex::new(None),
@@ -445,15 +434,8 @@ impl WorkerParquetReader {
 
     pub(crate) async fn validate_final(&self) -> Result<(), AdapterFailure> {
         let result = match &self.backing {
-            ReaderBacking::Local {
-                source,
-                path,
-                subject,
-            } => {
+            ReaderBacking::Local { subject } => {
                 self.budget.admit(0)?;
-                source
-                    .authorize_local_path(path)
-                    .map_err(source_access_failure)?;
                 ensure_unchanged(subject)
                     .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
                 self.budget.complete()
@@ -470,11 +452,7 @@ impl WorkerParquetReader {
 
     async fn read_inner(&self, range: Range<u64>) -> Result<Bytes, AdapterFailure> {
         match &self.backing {
-            ReaderBacking::Local {
-                source,
-                path,
-                subject,
-            } => {
+            ReaderBacking::Local { subject } => {
                 let requested = range
                     .end
                     .checked_sub(range.start)
@@ -483,31 +461,16 @@ impl WorkerParquetReader {
                     return Err(AdapterFailure::new("invalidReadRange", "source"));
                 }
                 self.budget.admit(requested)?;
-                source
-                    .authorize_local_path(path)
-                    .map_err(source_access_failure)?;
-                ensure_unchanged(subject)
-                    .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
-                let mut file = File::open(path)
-                    .map_err(|_| AdapterFailure::new("sourceReadFailed", "source"))?;
-                subject
-                    .ensure_open_file_unchanged(&file)
-                    .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
-                file.seek(SeekFrom::Start(range.start))
-                    .map_err(|_| AdapterFailure::new("sourceReadFailed", "source"))?;
-                let capacity = usize::try_from(requested)
-                    .map_err(|_| AdapterFailure::new("invalidReadRange", "source"))?;
-                let mut bytes = vec![0_u8; capacity];
-                file.read_exact(&mut bytes)
-                    .map_err(|_| AdapterFailure::new("sourceReadFailed", "source"))?;
-                subject
-                    .ensure_open_file_unchanged(&file)
-                    .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
-                source
-                    .authorize_local_path(path)
-                    .map_err(source_access_failure)?;
+                // The read checks the opened file's Revision on both sides.
+                let bytes = subject.read_local_range(range).map_err(|_| {
+                    if subject.ensure_live_reads_available().is_err() {
+                        AdapterFailure::new("sourceChanged", "revision")
+                    } else {
+                        AdapterFailure::new("sourceReadFailed", "source")
+                    }
+                })?;
                 self.budget.complete()?;
-                Ok(Bytes::from(bytes))
+                Ok(bytes)
             }
             ReaderBacking::Remote {
                 binding, revision, ..
@@ -688,16 +651,18 @@ fn object_store_failure(error: object_store::Error) -> AdapterFailure {
     }
 }
 
-pub(crate) fn local_open_path(
+/// The local file an Open reads: the grant's standalone file, or one member
+/// of its table root, as the descriptor the Host delivered (ADR-0165).
+pub(crate) fn local_open_file(
     source: &AdapterSourceAuthority,
     table_member: Option<&str>,
-) -> Result<PathBuf, AdapterFailure> {
+) -> Result<LocalSourceFile, AdapterFailure> {
     match table_member {
         None => source
             .local_standalone_file()
             .map_err(source_access_failure),
         Some(member) if valid_relative_member(member) => source
-            .authorize_local_table_member(Path::new(member))
+            .open_local_table_member(Path::new(member))
             .map_err(source_access_failure),
         Some(_) => Err(AdapterFailure::new("invalidSource", "member")),
     }

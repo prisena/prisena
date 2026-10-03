@@ -16,6 +16,22 @@ pub const AGGREGATE_CONTROL_BUFFER_BYTES: usize = 1024 * 1024;
 pub const AGGREGATE_BULK_BUFFER_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_TRANSFER_OBJECT_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_TRANSFER_CHUNKS: u32 = 4_096;
+/// The descriptor lane carries what the gRPC lanes cannot: one `AF_UNIX`
+/// datagram per open descriptor, its only bytes the ticket that names it and
+/// its only right the descriptor (`SCM_RIGHTS`). A grant names its ticket
+/// (ADR-0165).
+pub const DESCRIPTOR_TICKET_BYTES: usize = 32;
+/// Delivered descriptors a Worker holds before a Job claims them; past this
+/// it closes the oldest.
+pub const MAX_PENDING_DESCRIPTORS: usize = 64;
+
+/// A descriptor ticket: 32 lowercase hexadecimal digits.
+pub fn valid_descriptor_ticket(value: &str) -> bool {
+    value.len() == DESCRIPTOR_TICKET_BYTES
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
 
 pub fn valid_sha256_hex(value: &str) -> bool {
     value.len() == 64
