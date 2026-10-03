@@ -67,6 +67,7 @@ mod tests {
             magic_end_hex: None,
             magic_extensionless: false,
         },
+        query_settings: &[],
     };
 
     #[test]

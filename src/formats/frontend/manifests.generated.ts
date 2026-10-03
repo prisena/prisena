@@ -50,7 +50,21 @@ export const PLUGIN_MANIFEST_PARQUET = Object.freeze({
   "generator": {
     "entry": "plugins/formats/parquet/generator/parquet.ts",
     "moduleExport": "parquetGeneratorContribution"
-  }
+  },
+  "querySettings": [
+    {
+      "key": "parquetPushdownFilters",
+      "displayName": "Parquet filter pushdown",
+      "default": false,
+      "label": "settings.queryEngine.parquetPushdown",
+      "description": "settings.queryEngine.parquetPushdownDescription",
+      "note": "settings.queryEngine.parquetPushdownNote",
+      "engineKeys": [
+        "datafusion.execution.parquet.pushdown_filters",
+        "datafusion.execution.parquet.reorder_filters"
+      ]
+    }
+  ]
 } as const);
 
 export const PLUGIN_MANIFEST_CSV = Object.freeze({
@@ -82,7 +96,8 @@ export const PLUGIN_MANIFEST_CSV = Object.freeze({
     "progress": null
   },
   "frontend": null,
-  "generator": null
+  "generator": null,
+  "querySettings": []
 } as const);
 
 /**

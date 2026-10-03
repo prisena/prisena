@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use prisena_core::application_preferences::{
     EffectiveQueryEngine, WorkerJobApplicationProjection, WorkerJobCatalogState,
-    WorkerJobPolicyConstraint, WorkerJobPolicyState,
+    WorkerJobPolicyConstraint, WorkerJobPolicyState, plugin_setting_key,
 };
 use prisena_core::host_api::{
     FormatDispatchDisposition, FormatDispatchRequest, FormatDispatchResponse,
@@ -753,10 +753,19 @@ fn freeze_query_settings(
                     value: i64::from(effective.batch_size),
                 }
             }
-            ("queryEngine.parquetPushdownFilters", QuerySettingDescriptorV1::Boolean { .. }) => {
+            // A plugin's own switch: the stored value, else its declared default.
+            (key, QuerySettingDescriptorV1::Boolean { default, .. })
+                if key
+                    .strip_prefix("queryEngine.")
+                    .is_some_and(plugin_setting_key) =>
+            {
                 QuerySettingValueV1::Boolean {
-                    key: descriptor.key().into(),
-                    value: effective.parquet_pushdown_filters,
+                    key: key.into(),
+                    value: effective
+                        .plugin_settings
+                        .get(&key["queryEngine.".len()..])
+                        .copied()
+                        .unwrap_or(*default),
                 }
             }
             _ => return Err("queryEngineSettingsProfileUnsupported".into()),
@@ -2177,6 +2186,11 @@ mod tests {
                 display_name: "Pushdown".into(),
                 default: false,
             },
+            QuerySettingDescriptorV1::Boolean {
+                key: "queryEngine.pageIndexes".into(),
+                display_name: "Page indexes".into(),
+                default: true,
+            },
         ];
         let snapshot = freeze_query_settings(
             &declaration,
@@ -2185,7 +2199,7 @@ mod tests {
                 disk_spill: false,
                 target_partitions: 4,
                 batch_size: 1_024,
-                parquet_pushdown_filters: true,
+                plugin_settings: BTreeMap::from([("parquetPushdownFilters".to_owned(), true)]),
             },
         )
         .unwrap();
@@ -2194,6 +2208,15 @@ mod tests {
         assert!(snapshot.values.contains(&QuerySettingValueV1::Integer {
             key: "queryEngine.batchSize".into(),
             value: 1_024,
+        }));
+        // A plugin's switch freezes its stored value, else its declared default.
+        assert!(snapshot.values.contains(&QuerySettingValueV1::Boolean {
+            key: "queryEngine.parquetPushdownFilters".into(),
+            value: true,
+        }));
+        assert!(snapshot.values.contains(&QuerySettingValueV1::Boolean {
+            key: "queryEngine.pageIndexes".into(),
+            value: true,
         }));
     }
 

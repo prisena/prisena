@@ -26,8 +26,16 @@ pub const DEFAULT_DISK_SPILL: bool = true;
 pub const DEFAULT_TARGET_PARTITIONS: u32 = 0;
 /// The registered default for `queryEngine.batchSize`.
 pub const DEFAULT_BATCH_SIZE: u32 = 8_192;
-/// The registered default for `queryEngine.parquetPushdownFilters`.
-pub const DEFAULT_PARQUET_PUSHDOWN_FILTERS: bool = false;
+/// The engine's own Query Engine keys. Every other `queryEngine` key is a
+/// switch a plugin declares (`querySettings` in its `plugin.json`).
+pub const ENGINE_QUERY_SETTING_KEYS: [&str; 4] = [
+    "memoryLimitMib",
+    "diskSpill",
+    "targetPartitions",
+    "batchSize",
+];
+/// Plugin-declared switches one Settings Document may store.
+pub const MAX_PLUGIN_QUERY_SETTINGS: usize = 64;
 
 /// The registered defaults for Opening & Resources, mirroring the shipped
 /// `OpenBudgetPolicy` defaults expressed at MiB and second granularity.
@@ -265,8 +273,14 @@ pub struct AppearanceSection {
 }
 
 /// The stored Query Engine section. An absent field means the default.
+///
+/// Beside the engine's own four settings it stores the switches plugins
+/// declare, each under its declared key in the same object
+/// (`queryEngine.parquetPushdownFilters`). The document cannot know which
+/// plugins a build describes, so a stored switch is kept, and only its shape
+/// is checked, whether or not this build describes a plugin that declares it.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct QueryEngineSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_limit_mib: Option<u64>,
@@ -276,8 +290,10 @@ pub struct QueryEngineSection {
     pub target_partitions: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch_size: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parquet_pushdown_filters: Option<bool>,
+    /// The stored plugin switches. A key the engine owns, a malformed key or a
+    /// value that is not a boolean fails the section.
+    #[serde(flatten)]
+    pub plugin_settings: BTreeMap<String, bool>,
 }
 
 /// The stored Opening & Resources section. An absent field means the default.
@@ -352,7 +368,7 @@ pub struct WorkerJobsSection {
 }
 
 /// One typed Query Engine field assignment. `None` restores the default.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum QueryEngineSetting {
     /// `None` is the Unlimited default rather than a distinct stored value.
@@ -360,7 +376,13 @@ pub enum QueryEngineSetting {
     DiskSpill(Option<bool>),
     TargetPartitions(Option<u32>),
     BatchSize(Option<u32>),
-    ParquetPushdownFilters(Option<bool>),
+    /// A plugin-declared switch. The Host checks `key` against the described
+    /// declarations and passes `None` for their default, which the document
+    /// does not know.
+    Plugin {
+        key: String,
+        value: Option<bool>,
+    },
 }
 
 /// One typed Opening & Resources field assignment. `None` restores the default.
@@ -425,7 +447,7 @@ pub struct EffectiveAppearance {
 }
 
 /// Every Query Engine value in effect, with defaults resolved.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EffectiveQueryEngine {
     /// `None` means the execution memory pool stays unbounded.
     pub memory_limit_mib: Option<u64>,
@@ -433,7 +455,9 @@ pub struct EffectiveQueryEngine {
     /// `0` means the engine chooses the partition count.
     pub target_partitions: u32,
     pub batch_size: u32,
-    pub parquet_pushdown_filters: bool,
+    /// The stored plugin switches; a switch not stored takes the default its
+    /// plugin's Query declaration states.
+    pub plugin_settings: BTreeMap<String, bool>,
 }
 
 impl Default for EffectiveQueryEngine {
@@ -542,14 +566,17 @@ pub struct AppearanceProjection {
 }
 
 /// The Query Engine domain as the settings surface sees it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryEngineProjection {
     pub memory_limit_mib: SettingProjection<Option<u64>>,
     pub disk_spill: SettingProjection<bool>,
     pub target_partitions: SettingProjection<u32>,
     pub batch_size: SettingProjection<u32>,
-    pub parquet_pushdown_filters: SettingProjection<bool>,
+    /// The stored plugin switches, by key, at most
+    /// [`MAX_PLUGIN_QUERY_SETTINGS`]. A switch's default is its plugin's
+    /// declaration, which the surface reads from the build.
+    pub plugin_settings: BTreeMap<String, bool>,
 }
 
 /// The Opening & Resources domain as the settings surface sees it.
@@ -702,12 +729,12 @@ impl AppearanceSection {
 }
 
 impl QueryEngineSection {
-    pub const fn is_default(&self) -> bool {
+    pub fn is_default(&self) -> bool {
         self.memory_limit_mib.is_none()
             && self.disk_spill.is_none()
             && self.target_partitions.is_none()
             && self.batch_size.is_none()
-            && self.parquet_pushdown_filters.is_none()
+            && self.plugin_settings.is_empty()
     }
 
     pub fn effective(&self) -> EffectiveQueryEngine {
@@ -716,9 +743,7 @@ impl QueryEngineSection {
             disk_spill: self.disk_spill.unwrap_or(DEFAULT_DISK_SPILL),
             target_partitions: self.target_partitions.unwrap_or(DEFAULT_TARGET_PARTITIONS),
             batch_size: self.batch_size.unwrap_or(DEFAULT_BATCH_SIZE),
-            parquet_pushdown_filters: self
-                .parquet_pushdown_filters
-                .unwrap_or(DEFAULT_PARQUET_PUSHDOWN_FILTERS),
+            plugin_settings: self.plugin_settings.clone(),
         }
     }
 
@@ -735,10 +760,7 @@ impl QueryEngineSection {
                 DEFAULT_TARGET_PARTITIONS,
             ),
             batch_size: SettingProjection::new(self.batch_size, DEFAULT_BATCH_SIZE),
-            parquet_pushdown_filters: SettingProjection::new(
-                self.parquet_pushdown_filters,
-                DEFAULT_PARQUET_PUSHDOWN_FILTERS,
-            ),
+            plugin_settings: self.plugin_settings.clone(),
         }
     }
 
@@ -770,12 +792,10 @@ impl QueryEngineSection {
                 self.batch_size = stored;
                 changed
             }
-            QueryEngineSetting::ParquetPushdownFilters(value) => {
-                let stored = value.filter(|value| *value != DEFAULT_PARQUET_PUSHDOWN_FILTERS);
-                let changed = self.parquet_pushdown_filters != stored;
-                self.parquet_pushdown_filters = stored;
-                changed
-            }
+            QueryEngineSetting::Plugin { key, value } => match value {
+                Some(value) => self.plugin_settings.insert(key, value) != Some(value),
+                None => self.plugin_settings.remove(&key).is_some(),
+            },
         }
     }
 
@@ -802,8 +822,31 @@ impl QueryEngineSection {
                 field: "queryEngine.batchSize",
             });
         }
+        if self.plugin_settings.len() > MAX_PLUGIN_QUERY_SETTINGS
+            || !self
+                .plugin_settings
+                .keys()
+                .all(|key| plugin_setting_key(key))
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "queryEngine",
+            });
+        }
         Ok(())
     }
+}
+
+/// Whether `key` may name a plugin-declared Query switch: a lower-camel
+/// identifier of at most 64 bytes that the engine does not own, as the
+/// plugin generator admits it.
+pub fn plugin_setting_key(key: &str) -> bool {
+    let mut characters = key.chars();
+    key.len() <= 64
+        && characters
+            .next()
+            .is_some_and(|first| first.is_ascii_lowercase())
+        && characters.all(|character| character.is_ascii_alphanumeric())
+        && !ENGINE_QUERY_SETTING_KEYS.contains(&key)
 }
 
 impl OpenBudgetSection {
@@ -1462,7 +1505,7 @@ mod tests {
         assert!(effective.disk_spill);
         assert_eq!(effective.target_partitions, DEFAULT_TARGET_PARTITIONS);
         assert_eq!(effective.batch_size, DEFAULT_BATCH_SIZE);
-        assert!(!effective.parquet_pushdown_filters);
+        assert!(effective.plugin_settings.is_empty());
 
         let budget = OpenBudgetSection::default().effective();
         assert_eq!(budget.session_retained_mib, DEFAULT_SESSION_RETAINED_MIB);
@@ -1606,10 +1649,65 @@ mod tests {
         );
     }
 
+    /// A Query Engine field the engine does not own is a plugin switch, so
+    /// only a boolean is admitted; other sections stay closed.
     #[test]
     fn an_unknown_section_field_is_rejected() {
         let parsed = serde_json::from_str::<QueryEngineSection>(r#"{"unknownField":1}"#);
         assert!(parsed.is_err());
         assert!(serde_json::from_str::<WorkerJobsSection>(r#"{"unknownField":1}"#).is_err());
+    }
+
+    /// A plugin switch is stored under its declared key beside the engine's
+    /// own settings, so a document that stored the Parquet plugin's filter
+    /// pushdown reads and writes back byte for byte.
+    #[test]
+    fn a_plugin_switch_round_trips_under_its_declared_key() {
+        let stored = r#"{"batchSize":1024,"parquetPushdownFilters":true}"#;
+        let mut section = serde_json::from_str::<QueryEngineSection>(stored).unwrap();
+        assert_eq!(section.batch_size, Some(1_024));
+        assert_eq!(
+            section.plugin_settings,
+            BTreeMap::from([("parquetPushdownFilters".to_owned(), true)])
+        );
+        assert!(section.validate().is_ok());
+        assert_eq!(serde_json::to_string(&section).unwrap(), stored);
+
+        // Assigning the stored value again changes nothing; restoring the
+        // default removes the key.
+        let pushdown = |value| QueryEngineSetting::Plugin {
+            key: "parquetPushdownFilters".to_owned(),
+            value,
+        };
+        assert!(!section.set(pushdown(Some(true))));
+        assert!(section.set(pushdown(Some(false))));
+        assert!(section.set(pushdown(None)));
+        assert!(!section.set(pushdown(None)));
+        assert_eq!(
+            serde_json::to_string(&section).unwrap(),
+            r#"{"batchSize":1024}"#
+        );
+    }
+
+    #[test]
+    fn a_plugin_switch_may_not_take_an_engine_key_or_a_malformed_one() {
+        for key in ["diskSpill", "Pushdown", "parquet_pushdown", ""] {
+            let mut section = QueryEngineSection::default();
+            section.plugin_settings.insert(key.to_owned(), true);
+            assert_eq!(
+                section.validate(),
+                Err(PreferenceValidationError::OutOfRange {
+                    field: "queryEngine"
+                }),
+                "{key:?}"
+            );
+        }
+        let mut section = QueryEngineSection::default();
+        for index in 0..=MAX_PLUGIN_QUERY_SETTINGS {
+            section
+                .plugin_settings
+                .insert(format!("switch{index}"), true);
+        }
+        assert!(section.validate().is_err());
     }
 }

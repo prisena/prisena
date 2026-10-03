@@ -69,7 +69,11 @@ fn engine_settings() -> DataFusionSettings {
         disk_spill: false,
         target_partitions: 4,
         batch_size: 8192,
-        parquet_pushdown_filters: false,
+        // The Parquet plugin's filter pushdown, off.
+        engine_options: vec![
+            ("datafusion.execution.parquet.pushdown_filters", false),
+            ("datafusion.execution.parquet.reorder_filters", false),
+        ],
         enforce_batch_size_in_joins: true,
     }
 }

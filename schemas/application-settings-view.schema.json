@@ -205,8 +205,12 @@
         "memoryLimitMib": {
           "$ref": "#/definitions/NullableUint64Setting"
         },
-        "parquetPushdownFilters": {
-          "$ref": "#/definitions/BooleanSetting"
+        "pluginSettings": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "description": "The stored plugin switches, by key, at most [`MAX_PLUGIN_QUERY_SETTINGS`]. A switch's default is its plugin's declaration, which the surface reads from the build.",
+          "type": "object"
         },
         "targetPartitions": {
           "$ref": "#/definitions/Uint32Setting"
@@ -216,7 +220,7 @@
         "batchSize",
         "diskSpill",
         "memoryLimitMib",
-        "parquetPushdownFilters",
+        "pluginSettings",
         "targetPartitions"
       ],
       "type": "object"

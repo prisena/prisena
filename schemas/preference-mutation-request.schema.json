@@ -52,7 +52,7 @@
       "type": "string"
     }
   },
-  "description": "Every admitted settings intent. Each exposed setting has its own named variant, so no unvalidated configuration key can reach the document.",
+  "description": "Every admitted settings intent. Each exposed setting has its own named variant, and a plugin switch's key must be one a described plugin declares, so no unvalidated configuration key can reach the document.",
   "oneOf": [
     {
       "additionalProperties": false,
@@ -234,10 +234,15 @@
     },
     {
       "additionalProperties": false,
+      "description": "Assigns one switch a described plugin declares for the Query Engine domain; the Host refuses a key no described plugin declares, and `None` restores the declared default.",
       "properties": {
+        "key": {
+          "pattern": "^[a-z][A-Za-z0-9]{0,63}$",
+          "type": "string"
+        },
         "kind": {
           "enum": [
-            "setParquetPushdownFilters"
+            "setPluginQuerySetting"
           ],
           "type": "string"
         },
@@ -249,6 +254,7 @@
         }
       },
       "required": [
+        "key",
         "kind",
         "value"
       ],

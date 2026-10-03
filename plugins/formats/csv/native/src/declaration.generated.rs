@@ -56,6 +56,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         magic_end_hex: None,
         magic_extensionless: false,
     },
+    query_settings: &[],
 };
 
 /// What the `csv` adapter implements: one method per declared

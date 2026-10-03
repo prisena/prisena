@@ -940,7 +940,7 @@ export type PortableSettingsExportResponse = ({
     readonly kind: "exported";
 });
 /**
- * Every admitted settings intent. Each exposed setting has its own named variant, so no unvalidated configuration key can reach the document.
+ * Every admitted settings intent. Each exposed setting has its own named variant, and a plugin switch's key must be one a described plugin declares, so no unvalidated configuration key can reach the document.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "PreferenceMutationRequest".
@@ -968,7 +968,8 @@ export type PreferenceMutationRequest = ({
     readonly kind: "setBatchSize";
     readonly value: (number | null);
 } | {
-    readonly kind: "setParquetPushdownFilters";
+    readonly key: string;
+    readonly kind: "setPluginQuerySetting";
     readonly value: (boolean | null);
 } | {
     readonly kind: "setSessionRetainedMib";
@@ -2748,7 +2749,12 @@ export interface QueryEngineProjection {
     readonly batchSize: Uint32Setting;
     readonly diskSpill: BooleanSetting;
     readonly memoryLimitMib: NullableUint64Setting;
-    readonly parquetPushdownFilters: BooleanSetting;
+    /**
+     * The stored plugin switches, by key, at most [`MAX_PLUGIN_QUERY_SETTINGS`]. A switch's default is its plugin's declaration, which the surface reads from the build.
+     */
+    readonly pluginSettings: {
+        readonly [k: string]: boolean;
+    };
     readonly targetPartitions: Uint32Setting;
 }
 export interface QueryEvidenceOutcomeV1 {

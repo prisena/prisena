@@ -52,6 +52,9 @@ pub const EXACT_DECIMAL_PATTERN: &str = "^(0|[1-9][0-9]{0,19})$";
 pub const JOB_TEXT_PATTERN: &str = "^[^\\u0000]+$";
 /// A bucket region as `HeadBucket` states it.
 pub const BUCKET_REGION_PATTERN: &str = "^[A-Za-z0-9._-]+$";
+/// A plugin-declared Query switch's key, as `plugin_setting_key` admits it
+/// (the engine's own keys are refused by the Host, not the pattern).
+pub const PLUGIN_QUERY_SETTING_KEY_PATTERN: &str = "^[a-z][A-Za-z0-9]{0,63}$";
 /// Characters of a Job snapshot's phase, table, format or failure code.
 pub const MAX_JOB_TEXT_CHARS: usize = 256;
 /// Characters of a published output's relative display path.
@@ -660,7 +663,8 @@ pub struct EngineOptionView {
 }
 
 /// Every admitted settings intent. Each exposed setting has its own named
-/// variant, so no unvalidated configuration key can reach the document.
+/// variant, and a plugin switch's key must be one a described plugin
+/// declares, so no unvalidated configuration key can reach the document.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum PreferenceMutationRequest {
@@ -700,7 +704,12 @@ pub enum PreferenceMutationRequest {
         #[schemars(default)]
         value: Option<u32>,
     },
-    SetParquetPushdownFilters {
+    /// Assigns one switch a described plugin declares for the Query Engine
+    /// domain; the Host refuses a key no described plugin declares, and
+    /// `None` restores the declared default.
+    SetPluginQuerySetting {
+        #[schemars(regex = "PLUGIN_QUERY_SETTING_KEY_PATTERN")]
+        key: String,
         #[schemars(default)]
         value: Option<bool>,
     },
@@ -956,9 +965,9 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
             PreferenceMutationRequest::SetBatchSize { value } => Self::SetQueryEngineSetting {
                 setting: QueryEngineSetting::BatchSize(value),
             },
-            PreferenceMutationRequest::SetParquetPushdownFilters { value } => {
+            PreferenceMutationRequest::SetPluginQuerySetting { key, value } => {
                 Self::SetQueryEngineSetting {
-                    setting: QueryEngineSetting::ParquetPushdownFilters(value),
+                    setting: QueryEngineSetting::Plugin { key, value },
                 }
             }
             PreferenceMutationRequest::SetSessionRetainedMib { value } => {

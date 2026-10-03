@@ -32,6 +32,7 @@ use prisena_model::query_result::{
     QueryRunResultHeaderV2,
 };
 use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
+use prisena_plugin_sdk::plugin::DeclaredQuerySetting;
 use prisena_plugin_sdk::plugin_support::{current_thread_runtime, decode, query_profile_identity};
 use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
 use prisena_query::{
@@ -45,13 +46,15 @@ mod runtime_probes;
 
 const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DataFusionSettings {
     pub memory_limit_mib: Option<u64>,
     pub disk_spill: bool,
     pub target_partitions: u64,
     pub batch_size: u64,
-    pub parquet_pushdown_filters: bool,
+    /// The plugin's declared Query settings, as the DataFusion configuration
+    /// assignments they make, in declaration order.
+    pub engine_options: Vec<(&'static str, bool)>,
     /// Internal execution bound; the public settings snapshot remains unchanged.
     pub enforce_batch_size_in_joins: bool,
 }
@@ -62,12 +65,17 @@ pub(crate) struct DataFusionQueryOutput {
 }
 
 impl DataFusionSettings {
-    pub(crate) fn decode(snapshot: &QuerySettingsSnapshotV1) -> Result<Self, &'static str> {
+    /// The engine's own settings and the `declared` settings of the plugin
+    /// whose Query this is; every one must be in the snapshot, and nothing else.
+    pub(crate) fn decode(
+        snapshot: &QuerySettingsSnapshotV1,
+        declared: &[DeclaredQuerySetting],
+    ) -> Result<Self, &'static str> {
         let mut memory_limit_mib = None;
         let mut disk_spill = None;
         let mut target_partitions = None;
         let mut batch_size = None;
-        let mut parquet_pushdown_filters = None;
+        let mut plugin_values = vec![None; declared.len()];
         for value in &snapshot.values {
             match value {
                 QuerySettingValueV1::NullableInteger { key, value }
@@ -86,20 +94,27 @@ impl DataFusionSettings {
                 QuerySettingValueV1::Integer { key, value } if key == "queryEngine.batchSize" => {
                     batch_size = Some(*value as u64);
                 }
-                QuerySettingValueV1::Boolean { key, value }
-                    if key == "queryEngine.parquetPushdownFilters" =>
-                {
-                    parquet_pushdown_filters = Some(*value);
+                QuerySettingValueV1::Boolean { key, value } => {
+                    let index = declared
+                        .iter()
+                        .position(|setting| setting.snapshot_key() == *key)
+                        .ok_or("unsupported-query-setting")?;
+                    plugin_values[index] = Some(*value);
                 }
                 _ => return Err("unsupported-query-setting"),
             }
+        }
+        let mut engine_options = Vec::new();
+        for (setting, value) in declared.iter().zip(plugin_values) {
+            let value = value.ok_or("missing-plugin-setting")?;
+            engine_options.extend(setting.engine_keys.iter().map(|key| (*key, value)));
         }
         Ok(Self {
             memory_limit_mib: memory_limit_mib.ok_or("missing-memory-limit")?,
             disk_spill: disk_spill.ok_or("missing-disk-spill")?,
             target_partitions: target_partitions.ok_or("missing-target-partitions")?,
             batch_size: batch_size.ok_or("missing-batch-size")?,
-            parquet_pushdown_filters: parquet_pushdown_filters.ok_or("missing-parquet-pushdown")?,
+            engine_options,
             enforce_batch_size_in_joins: false,
         })
     }
@@ -117,6 +132,7 @@ pub(crate) enum QueryFailure {
 pub(crate) fn execute_query_job(
     adapter: &dyn DefaultFormatAdapter,
     declaration: &OperationDeclarationV1,
+    query_settings: &[DeclaredQuerySetting],
     mut job: AdapterJob,
     context: JobExecutionContext,
 ) -> Result<AdapterResult, AdapterFailure> {
@@ -145,7 +161,7 @@ pub(crate) fn execute_query_job(
         .ok_or_else(|| AdapterFailure::new("querySettingsMissing", "settings"))?;
     validate_query_settings_v1(query, &engine_settings)
         .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
-    let mut settings = DataFusionSettings::decode(&engine_settings)
+    let mut settings = DataFusionSettings::decode(&engine_settings, query_settings)
         .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
     // A Cartesian join may otherwise emit one enormous intermediate batch,
     // keeping the executor from observing this Job's cancellation token.
@@ -242,7 +258,7 @@ pub(crate) async fn execute_query_async(
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
 ) -> Result<DataFusionQueryOutput, QueryFailure> {
-    let context = build_context(settings).map_err(|error| {
+    let context = build_context(&settings).map_err(|error| {
         QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
     })?;
     context.register_table("data", provider).map_err(|error| {
@@ -460,7 +476,7 @@ fn run_envelope(
     }
 }
 
-fn build_context(settings: DataFusionSettings) -> datafusion::error::Result<SessionContext> {
+fn build_context(settings: &DataFusionSettings) -> datafusion::error::Result<SessionContext> {
     let mut config = SessionConfig::new()
         .with_batch_size(settings.batch_size as usize)
         .with_enforce_batch_size_in_joins(settings.enforce_batch_size_in_joins)
@@ -469,8 +485,9 @@ fn build_context(settings: DataFusionSettings) -> datafusion::error::Result<Sess
         config = config.with_target_partitions(settings.target_partitions as usize);
     }
     let options = config.options_mut();
-    options.execution.parquet.pushdown_filters = settings.parquet_pushdown_filters;
-    options.execution.parquet.reorder_filters = settings.parquet_pushdown_filters;
+    for (key, value) in &settings.engine_options {
+        options.set(key, if *value { "true" } else { "false" })?;
+    }
     options.execution.enable_recursive_ctes = false;
 
     let mut runtime = RuntimeEnvBuilder::new();
@@ -612,6 +629,18 @@ mod tests {
         }
     }
 
+    /// A plugin-declared setting as the Parquet plugin declares its filter
+    /// pushdown.
+    const PUSHDOWN: DeclaredQuerySetting = DeclaredQuerySetting {
+        key: "parquetPushdownFilters",
+        display_name: "Parquet filter pushdown",
+        default: false,
+        engine_keys: &[
+            "datafusion.execution.parquet.pushdown_filters",
+            "datafusion.execution.parquet.reorder_filters",
+        ],
+    };
+
     fn execute(
         provider: Arc<dyn TableProvider>,
         sql: &str,
@@ -623,9 +652,60 @@ mod tests {
                 provider,
                 sql,
                 "run-test",
-                DataFusionSettings::decode(&settings()).unwrap(),
+                DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap(),
                 retention,
             ))
+    }
+
+    #[test]
+    fn a_plugin_setting_assigns_its_declared_engine_keys() {
+        let mut snapshot = settings();
+        let Some(QuerySettingValueV1::Boolean { value, .. }) = snapshot.values.last_mut() else {
+            panic!("the snapshot ends with the plugin's switch");
+        };
+        *value = true;
+        let decoded = DataFusionSettings::decode(&snapshot, &[PUSHDOWN]).unwrap();
+        assert_eq!(
+            decoded.engine_options,
+            [
+                ("datafusion.execution.parquet.pushdown_filters", true),
+                ("datafusion.execution.parquet.reorder_filters", true),
+            ]
+        );
+        let context = build_context(&decoded).unwrap();
+        let options = context.state().config().options().clone();
+        assert!(options.execution.parquet.pushdown_filters);
+        assert!(options.execution.parquet.reorder_filters);
+
+        // A switch the plugin did not declare, or a declared one the snapshot
+        // lacks, is not a settings snapshot of this plugin's Query.
+        assert_eq!(
+            DataFusionSettings::decode(&snapshot, &[]),
+            Err("unsupported-query-setting")
+        );
+        snapshot.values.pop();
+        assert_eq!(
+            DataFusionSettings::decode(&snapshot, &[PUSHDOWN]),
+            Err("missing-plugin-setting")
+        );
+    }
+
+    /// The generator checks a key's shape; DataFusion decides whether it is
+    /// one of its configuration keys.
+    #[test]
+    fn every_compiled_plugin_setting_names_datafusion_configuration_keys() {
+        for plugin in crate::plugin_factories::COMPILED {
+            for setting in plugin.manifest.query_settings {
+                for key in setting.engine_keys {
+                    let mut config = SessionConfig::new();
+                    assert!(
+                        config.options_mut().set(key, "true").is_ok(),
+                        "{} declares {key}, which DataFusion does not configure",
+                        plugin.manifest.id
+                    );
+                }
+            }
+        }
     }
 
     fn numbers(rows: u64) -> Arc<dyn TableProvider> {

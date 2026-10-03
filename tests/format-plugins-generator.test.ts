@@ -20,7 +20,7 @@ const OPEN_FUNCTIONS = { "csvprobe.open": "open", "csvprobe.recognize": "control
 
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: "prisena-format-plugin-source-v7",
+    schemaVersion: "prisena-format-plugin-source-v8",
     id: "csv-probe",
     formatId: "csvprobe",
     targetKind: "csvProbeFile",
@@ -81,7 +81,7 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ frontendProfile: {} }))).toContain("unknown field frontendProfile");
     expect(rejection(manifest({ formatId: "csvProbe", functions: { "csvProbe.open": "open", "csvProbe.recognize": "control" } })))
       .toContain("lowercase alphanumeric");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v6" }))).toContain("v7");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v7" }))).toContain("v8");
     expect(rejection(manifest({ capabilities: [] }))).toContain("must include open");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open" } }))).toContain("requires csvprobe.recognize");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open", "other.recognize": "control" } })))
@@ -316,6 +316,59 @@ describe("format-plugin generator", () => {
       expect(worker).toMatch(/source_authorities: &\[\s*OperationAuthorityKindV1::LocalFileRead,\s*OperationAuthorityKindV1::RemoteRead,?\s*\]/);
     } finally {
       repository.close();
+    }
+  });
+
+  test("a Query plugin may add boolean switches the Worker applies by DataFusion key", () => {
+    const query = {
+      capabilities: ["open", "query"],
+      functions: { "csvprobe.open": "open", "csvprobe.query": "engineExecution", "csvprobe.recognize": "control" },
+    };
+    const setting = {
+      key: "csvprobeTrim",
+      kind: "boolean",
+      displayName: "Trim fields",
+      default: true,
+      label: "workspace.openFile",
+      description: "workspace.openFileHelp",
+      engineKeys: ["datafusion.catalog.has_header"],
+    };
+    const { kind: _kind, ...declared } = setting;
+    expect(parseManifest(manifest({ ...query, querySettings: [setting] })).querySettings)
+      .toEqual([{ ...declared, note: null }]);
+    expect(parseManifest(manifest()).querySettings).toEqual([]);
+    expect(rejection(manifest({ querySettings: [setting] }))).toContain("require capability query");
+    expect(rejection(manifest({ ...query, querySettings: [] }))).toContain("non-empty array");
+    expect(rejection(manifest({ ...query, querySettings: [{ ...setting, key: "batchSize" }] })))
+      .toContain("the engine's own setting");
+    expect(rejection(manifest({ ...query, querySettings: [{ ...setting, kind: "integer" }] }))).toContain("kind");
+    expect(rejection(manifest({ ...query, querySettings: [{ ...setting, engineKeys: [] }] })))
+      .toContain("at least one DataFusion key");
+    expect(rejection(manifest({ ...query, querySettings: [{ ...setting, engineKeys: ["execution.batch_size"] }] })))
+      .toContain("engineKeys[0] is invalid");
+    expect(rejection(manifest({ ...query, querySettings: [setting, setting] }))).toContain("repeat a key");
+
+    // Its words exist, and two plugins sharing a key share its declaration.
+    const unknownWords = fixture([manifest({ ...query, querySettings: [{ ...setting, note: "app.noSuchNote" }] })]);
+    const disagreeing = fixture([
+      manifest({ ...query, querySettings: [setting] }),
+      manifest({
+        ...query, id: "csv-probe-two", open: { ...manifest().open as object, order: 201 },
+        querySettings: [{ ...setting, default: false }],
+      }),
+    ], ["plugin-csv-probe", "plugin-csv-probe-two"]);
+    const rendered = fixture([manifest({ ...query, querySettings: [setting] })]);
+    try {
+      expect(() => validateManifests(unknownWords.root, loadManifests(unknownWords.root))).toThrow("unknown message app.noSuchNote");
+      expect(() => validateManifests(disagreeing.root, loadManifests(disagreeing.root)))
+        .toThrow("declares query setting csvprobeTrim unlike csv-probe");
+      const outputs = new Map(renderOutputs(rendered.root).map((file) => [file.path, file.content]));
+      expect(outputs.get(declarationOutput("csv-probe"))).toMatch(
+        /query_settings: &\[DeclaredQuerySetting \{\s*key: "csvprobeTrim",\s*display_name: "Trim fields",\s*default: true,\s*engine_keys: &\["datafusion\.catalog\.has_header"\],?\s*\}\]/,
+      );
+      expect(outputs.get(OUTPUTS.manifests)).toMatch(/"engineKeys": \[\s*"datafusion\.catalog\.has_header"\s*\]/);
+    } finally {
+      for (const repository of [unknownWords, disagreeing, rendered]) repository.close();
     }
   });
 

@@ -161,6 +161,36 @@ function validateDecodedWorkerJobs(workerJobs: ApplicationSettingsView["workerJo
   }
 }
 
+/** One Query switch a selected plugin declares (`querySettings`). */
+export type DeclaredQuerySetting = (typeof SELECTED_PLUGIN_MANIFESTS)[number]["querySettings"][number];
+
+/** The switches the selected plugins declare, each key once, in `open.order`. */
+export function declaredQuerySettings(): readonly DeclaredQuerySetting[] {
+  const settings = new Map<string, DeclaredQuerySetting>();
+  for (const manifest of SELECTED_PLUGIN_MANIFESTS) {
+    for (const setting of manifest.querySettings) {
+      if (!settings.has(setting.key)) settings.set(setting.key, setting);
+    }
+  }
+  return [...settings.values()];
+}
+
+function declaredQuerySetting(key: string): DeclaredQuerySetting | undefined {
+  return declaredQuerySettings().find((setting) => setting.key === key);
+}
+
+/**
+ * A plugin switch as the surface presents it: the stored value, else the
+ * default its declaration states, which the Host's view does not carry.
+ */
+export function pluginQuerySettingProjection(
+  view: ApplicationSettingsView,
+  setting: Pick<DeclaredQuerySetting, "key" | "default">,
+): SettingProjection<boolean> {
+  const stored = view.queryEngine.pluginSettings[setting.key];
+  return { value: stored ?? setting.default, modified: stored !== undefined, default: setting.default };
+}
+
 /**
  * Each built format's registered whole-plugin default, as the Host registers
  * it: the format's selected plugin with the lowest `open.order`.
@@ -185,7 +215,7 @@ export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
     diskSpill: { value: true, modified: false, default: true },
     targetPartitions: { value: 0, modified: false, default: 0 },
     batchSize: { value: 8192, modified: false, default: 8192 },
-    parquetPushdownFilters: { value: false, modified: false, default: false },
+    pluginSettings: {},
   },
   openBudget: {
     sessionRetainedMib: { value: 256, modified: false, default: 256 },
@@ -507,6 +537,22 @@ function applyMockMutation(
         changed = true;
       }
     }
+    if (mutation.domain === "queryEngine" && Object.keys(next.queryEngine.pluginSettings).length > 0) {
+      next.queryEngine.pluginSettings = {};
+      changed = true;
+    }
+  } else if (mutation.kind === "setPluginQuerySetting") {
+    // The native rule: only a switch a selected plugin declares, and its
+    // declared default is the absent key.
+    const declared = declaredQuerySetting(mutation.key);
+    if (declared === undefined) {
+      return Promise.reject(new SettingsMutationError("queryEngineSettingUnknown", false));
+    }
+    const settings = { ...next.queryEngine.pluginSettings };
+    if (mutation.value === null || mutation.value === declared.default) delete settings[mutation.key];
+    else settings[mutation.key] = mutation.value;
+    changed = settings[mutation.key] !== next.queryEngine.pluginSettings[mutation.key];
+    next.queryEngine.pluginSettings = settings;
   } else if (mutation.kind === "setPluginDefault") {
     // Keyed by format: only a format the view presents has a default to set.
     const projection = next.pluginDefaults[mutation.formatId];
@@ -558,7 +604,7 @@ function isSettingProjection(value: unknown): value is Editable<SettingProjectio
 }
 
 const MOCK_MUTATION_TARGETS: Record<
-  Exclude<PreferenceMutationRequest["kind"], "resetDomain" | "setPluginDefault">,
+  Exclude<PreferenceMutationRequest["kind"], "resetDomain" | "setPluginDefault" | "setPluginQuerySetting">,
   {
     domain: SettingsDomain;
     section: "appearance" | "queryEngine" | "openBudget" | "evidence" | "workerJobs";
@@ -571,11 +617,6 @@ const MOCK_MUTATION_TARGETS: Record<
   setDiskSpill: { domain: "queryEngine", section: "queryEngine", field: "diskSpill" },
   setTargetPartitions: { domain: "queryEngine", section: "queryEngine", field: "targetPartitions" },
   setBatchSize: { domain: "queryEngine", section: "queryEngine", field: "batchSize" },
-  setParquetPushdownFilters: {
-    domain: "queryEngine",
-    section: "queryEngine",
-    field: "parquetPushdownFilters",
-  },
   setSessionRetainedMib: { domain: "openBudget", section: "openBudget", field: "sessionRetainedMib" },
   setProcessRetainedMib: { domain: "openBudget", section: "openBudget", field: "processRetainedMib" },
   setProcessSessions: { domain: "openBudget", section: "openBudget", field: "processSessions" },
@@ -635,7 +676,7 @@ export const SETTING_RANGES = {
 } as const satisfies Record<string, { min: number; max: number | null }>;
 
 function validateMockValue(
-  mutation: Exclude<PreferenceMutationRequest, { kind: "resetDomain" | "setPluginDefault" }>,
+  mutation: Exclude<PreferenceMutationRequest, { kind: "resetDomain" | "setPluginDefault" | "setPluginQuerySetting" }>,
   next: ApplicationSettingsView,
 ): string | null {
   if (typeof mutation.value !== "number") return null;

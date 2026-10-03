@@ -16,8 +16,9 @@ use prisena_format_plugin_contract::{
     CAPABILITY_DIRECTORY_SCHEMA_V2, CapabilityDirectoryInvalidationV1,
     CapabilityDirectoryRootStatusV1, CapabilityDirectoryRootV1, FormatCapabilityDirectoryV1,
     InspectionTargetShapeV1, MAX_CAPABILITY_DIRECTORY_BYTES, OperationClassV1,
-    QualifiedFunctionImplementationV1, StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode,
-    WorkerAvailabilityStatusV1, WorkerCapabilityEntryV1, WorkerRecoveryStateV1, function_format,
+    QualifiedFunctionImplementationV1, QuerySettingDescriptorV1, StartupAdmissionDiagnostic,
+    StartupAdmissionDiagnosticCode, WorkerAvailabilityStatusV1, WorkerCapabilityEntryV1,
+    WorkerRecoveryStateV1, function_format,
 };
 
 use crate::WorkerConnection;
@@ -389,6 +390,33 @@ impl FormatCapabilitySupervisor {
                 })
             })
             .collect()
+    }
+
+    /// Every Query setting an admitted plugin's Query declares, each key once,
+    /// in the order the catalogs state them. The Host stores and freezes the
+    /// ones its settings document does not type by these declarations.
+    pub fn query_setting_descriptors(&self) -> Vec<QuerySettingDescriptorV1> {
+        let state = lock(&self.inner.state);
+        let mut descriptors: Vec<QuerySettingDescriptorV1> = Vec::new();
+        if state.root_status != CapabilityDirectoryRootStatusV1::Ready {
+            return descriptors;
+        }
+        let declared = state
+            .entries
+            .iter()
+            .filter_map(|entry| entry.plugin.as_ref())
+            .flat_map(|plugin| &plugin.operation_catalog.operations)
+            .filter_map(|operation| operation.query.as_ref())
+            .flat_map(|query| &query.settings);
+        for descriptor in declared {
+            if !descriptors
+                .iter()
+                .any(|known| known.key() == descriptor.key())
+            {
+                descriptors.push(descriptor.clone());
+            }
+        }
+        descriptors
     }
 
     /// Whether an admitted plugin opens a file-shaped target, so the native

@@ -10,7 +10,7 @@ use prisena_format_worker_runtime::{
     RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
-use prisena_plugin_sdk::plugin::PluginManifest;
+use prisena_plugin_sdk::plugin::{DeclaredQuerySetting, PluginManifest};
 
 use crate::catalog::{
     CatalogError, ValidatedDefaultWorkerCatalog, retain_compiled, validate_adapter_catalog,
@@ -59,6 +59,7 @@ pub fn assemble_worker(
         adapter: Arc::new(AssembledAdapter {
             adapter,
             declarations,
+            query_settings: manifest.map_or(&[], |manifest| manifest.query_settings),
         }),
     })
 }
@@ -69,6 +70,8 @@ pub fn assemble_worker(
 struct AssembledAdapter {
     adapter: Arc<dyn DefaultFormatAdapter>,
     declarations: BTreeMap<String, OperationDeclarationV1>,
+    /// The plugin's declared Query settings, which the shared executor applies.
+    query_settings: &'static [DeclaredQuerySetting],
 }
 
 impl AssembledAdapter {
@@ -90,6 +93,7 @@ impl FormatWorkerAdapter for AssembledAdapter {
             return crate::query_engine::execute_query_job(
                 self.adapter.as_ref(),
                 declaration,
+                self.query_settings,
                 job,
                 context,
             );
@@ -184,6 +188,7 @@ mod tests {
                 "first.preview.v1".to_owned(),
                 declaration("first.preview.v1"),
             )]),
+            query_settings: &[],
         };
         assert!(assembled.declaration("first.preview.v1").is_ok());
         assert_eq!(
