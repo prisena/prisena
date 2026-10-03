@@ -28,17 +28,23 @@ mod tabular_frame;
 // no plugin (the lifecycle-only workspace default) leaves most of it unused.
 #[allow(dead_code)]
 mod session_admission;
+// Every plugin adapter's retained Sessions, owner checks and release; unused
+// by a build that compiles no plugin.
+#[allow(dead_code)]
+mod session_store;
 
-// The Parquet plugin's Inspection Document pages, Worker glue, source
-// bindings and S3 transport, kept beside its adapter module and compiled with
-// it behind `plugin-parquet`.
+// The Parquet plugin's Inspection Document pages, Worker glue and source
+// bindings, kept beside its adapter module and compiled with it behind
+// `plugin-parquet`.
 #[cfg(feature = "plugin-parquet")]
 mod parquet_document;
 #[cfg(feature = "plugin-parquet")]
 mod parquet_plugin_support;
 #[cfg(feature = "plugin-parquet")]
 mod parquet_source;
-#[cfg(feature = "plugin-parquet")]
+// The S3-compatible transport a plugin that reads remote sources selects
+// through the `remote` feature; it names no format.
+#[cfg(feature = "remote")]
 mod remote_store;
 
 #[path = "plugin_factories.generated.rs"]

@@ -154,6 +154,16 @@ An adapter module defines `struct <factory>` with
 | `release_session`, `release_owner` | Drop a Session, or everything one owner holds: an Open request, a Session, a generation, or (owner kind `process`) a closing Window's whole hold on the process; called once logically, but a retried Host release can repeat `release_owner`, so it must be idempotent |
 | `revoke_connection_revision` | Install a read fence for a revoked remote Connection revision before acknowledging |
 
+An adapter keeps its retained Sessions in a `SessionStore<S>`
+(`session_store.rs`), built from the `admission` it is given, where `S` is
+only what its format retains. `publish` admits the Session's retained bytes
+under the Open's frozen policy and refuses an id the store already holds;
+`owned` returns a Session only to the Window that opened it (a live read or
+Query), `get` to any caller (a retained projection, whose owner the Host
+checked); `release_session` and `release_owner` return the admission and
+are idempotent, so the adapter's own release methods only delegate. A Worker
+process serves one adapter, so nothing routes Sessions between adapters.
+
 Each operation declares its class (`open`, `retainedProjection`, `liveRead`,
 `engineExecution`, `generation`, or `control` for `<formatId>.recognize`,
 which never runs as a Job), the source or output authority it needs,
@@ -174,9 +184,11 @@ or whose catalog is inconsistent (`uncallableFunction`, `prerequisiteCycle`,
 `invalidOperationCatalog` and the other catalog codes). Further support
 modules are declared in the Worker's `lib.rs` behind the plugin's own
 feature (Parquet's `parquet_document.rs`, `parquet_plugin_support.rs`,
-`parquet_source.rs`, `remote_store.rs`); shared leaf crates (`prisena-parquet`,
-`prisena-csv`, `prisena-capture`, `prisena-query`, `prisena-generator`)
-remain reusable.
+`parquet_source.rs`). The S3-compatible transport (`remote_store.rs`) is the
+Worker's `remote` support feature, which a plugin that reads remote sources
+enables from its own feature line (`plugin-parquet` does); shared leaf crates
+(`prisena-parquet`, `prisena-csv`, `prisena-capture`, `prisena-query`,
+`prisena-generator`) remain reusable.
 
 Document construction shares two internal mechanisms in `document_support.rs`:
 `bounded_utf8` cuts text at UTF-8 boundaries, and `BoundedJsonRows` keeps an
@@ -213,7 +225,8 @@ public plugin interface.
 - An Open publishes its Session only after complete capture and validation;
   a failed or canceled Open publishes nothing. The Worker admits published
   Sessions and retained bytes under each Open's frozen policy
-  (`SessionAdmission`); these are Worker reports, not host-verified RSS.
+  (`SessionStore` over `SessionAdmission`); these are Worker reports, not
+  host-verified RSS.
 
 ### Query is a runtime service
 
@@ -1148,7 +1161,7 @@ A plugin touches:
 2. **`crates/prisena-default-worker/src/<id>_adapter.rs`** (new): the adapter
    with its `contribution`, `execute` for Open and metadata reads (encoding
    the Document with `document_support.rs`), `table_provider` if it declares
-   Query, and the release hooks. Further modules go behind the plugin's
+   Query, and a `SessionStore` its release hooks delegate to. Further modules go behind the plugin's
    feature in the Worker's `lib.rs`; a new leaf crate is a workspace member
    with locked dependencies under the dependency policy.
 3. **`crates/prisena-default-worker/Cargo.toml`**: one

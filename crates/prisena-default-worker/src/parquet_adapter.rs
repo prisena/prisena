@@ -1,10 +1,9 @@
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 #[cfg(feature = "generate")]
 use prisena_format_plugin_contract::InspectionTargetShapeV1;
-use prisena_format_plugin_contract::grpc_wire::{OwnerKind, OwnerReference};
+use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{
     OperationAuthorityKindV1, OperationClassV1, PlatformIdentity,
 };
@@ -55,26 +54,23 @@ use crate::plugin_support::{
     source_access_failure,
 };
 use crate::session_admission::SessionAdmission;
+use crate::session_store::SessionStore;
 
 const MAX_PRIVATE_PAGE_LIMIT: usize = 500;
 
 pub(crate) struct ParquetAdapter {
-    sessions: Mutex<BTreeMap<String, ParquetSession>>,
-    admission: Arc<SessionAdmission>,
+    sessions: SessionStore<ParquetSession>,
 }
 
 impl ParquetAdapter {
     pub(crate) fn new(admission: Arc<SessionAdmission>) -> Self {
         Self {
-            sessions: Mutex::new(BTreeMap::new()),
-            admission,
+            sessions: SessionStore::new(admission),
         }
     }
 }
 
-#[derive(Clone)]
 struct ParquetSession {
-    window_id: String,
     source_reference: String,
     subject: ParquetSubject,
     overview: ParquetOverview,
@@ -149,7 +145,9 @@ impl DefaultFormatAdapter for ParquetAdapter {
         session_id: &str,
         request: QueryTableRequest,
     ) -> Result<QueryTable, AdapterFailure> {
-        let session = self.session(session_id, Some(&request.window_id))?;
+        let session = self
+            .sessions
+            .owned(session_id, Some(&request.window_id), "session")?;
         let reader = prepare_reader(
             request.source,
             request.credential,
@@ -170,7 +168,7 @@ impl DefaultFormatAdapter for ParquetAdapter {
         &self,
         request: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
-        let session = self.session(&request.session_id, None)?;
+        let session = self.sessions.get(&request.session_id, "session")?;
         let limit = |requested: usize| requested.clamp(1, session.projection_limit);
         let private_result = match request.operation_key.as_str() {
             "parquet.schema.v1" => {
@@ -281,39 +279,11 @@ impl DefaultFormatAdapter for ParquetAdapter {
     }
 
     fn release_session(&self, session_id: &str) {
-        if let Ok(mut sessions) = self.sessions.lock()
-            && sessions.remove(session_id).is_some()
-        {
-            self.admission.release(session_id);
-        }
+        self.sessions.release_session(session_id);
     }
 
     fn release_owner(&self, owner: &OwnerReference) {
-        let Ok(mut sessions) = self.sessions.lock() else {
-            return;
-        };
-        let mut released = Vec::new();
-        match OwnerKind::try_from(owner.kind).ok() {
-            Some(OwnerKind::Process) => sessions.retain(|session_id, session| {
-                let keep = Some(session.window_id.as_str()) != owner.window_id.as_deref();
-                if !keep {
-                    released.push(session_id.clone());
-                }
-                keep
-            }),
-            Some(OwnerKind::Session) => {
-                if let Some(session_id) = &owner.owner_id
-                    && sessions.remove(session_id).is_some()
-                {
-                    released.push(session_id.clone());
-                }
-            }
-            _ => {}
-        }
-        drop(sessions);
-        for session_id in released {
-            self.admission.release(&session_id);
-        }
+        self.sessions.release_owner(owner);
     }
 }
 
@@ -338,7 +308,7 @@ impl ParquetAdapter {
             .window_id
             .clone()
             .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
-        let process_headroom = self.admission.retained_headroom(job.read_policy)?;
+        let process_headroom = self.sessions.retained_headroom(job.read_policy)?;
         context.check_cancelled()?;
         context.report_progress("capture", 0, None);
 
@@ -446,7 +416,6 @@ impl ParquetAdapter {
         )?;
         let query_revision = query_revision(&overview.source_revision);
         let session = ParquetSession {
-            window_id,
             source_reference: source.source_reference().to_owned(),
             subject,
             overview,
@@ -459,18 +428,13 @@ impl ParquetAdapter {
             remote_read_budget,
             column_storage: Arc::new(OnceLock::new()),
         };
-        let reservation = self
-            .admission
-            .reserve(&session_id, retained_bytes, job.read_policy)?;
-        let mut sessions = self
-            .sessions
-            .lock()
-            .map_err(|_| AdapterFailure::new("adapterState", "session"))?;
-        if sessions.contains_key(&session_id) {
-            return Err(AdapterFailure::new("duplicateSession", "session"));
-        }
-        sessions.insert(session_id.clone(), session);
-        reservation.commit();
+        self.sessions.publish(
+            &session_id,
+            &window_id,
+            retained_bytes,
+            job.read_policy,
+            session,
+        )?;
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
             private_result,
@@ -598,25 +562,7 @@ impl ParquetAdapter {
         execute_generation_job(&job, &context, plan, &executor)
     }
 
-    fn session(
-        &self,
-        session_id: &str,
-        window_id: Option<&str>,
-    ) -> Result<ParquetSession, AdapterFailure> {
-        let sessions = self
-            .sessions
-            .lock()
-            .map_err(|_| AdapterFailure::new("adapterState", "session"))?;
-        let session = sessions
-            .get(session_id)
-            .ok_or_else(|| AdapterFailure::new("unknownSession", "session"))?;
-        if window_id.is_some_and(|window| window != session.window_id) {
-            return Err(AdapterFailure::new("sessionOwnerMismatch", "session"));
-        }
-        Ok(session.clone())
-    }
-
-    fn session_for_job(&self, job: &AdapterJob) -> Result<ParquetSession, AdapterFailure> {
+    fn session_for_job(&self, job: &AdapterJob) -> Result<Arc<ParquetSession>, AdapterFailure> {
         let session_id = job
             .session_id
             .as_deref()
@@ -626,7 +572,7 @@ impl ParquetAdapter {
             .window_id
             .as_deref()
             .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
-        self.session(session_id, Some(window))
+        self.sessions.owned(session_id, Some(window), "session")
     }
 }
 

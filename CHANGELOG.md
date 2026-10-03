@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Worker adapters keep their Sessions in a shared `SessionStore`: admission
+  under the Open's frozen policy, duplicate refusal, owner-Window checks and
+  idempotent release by Session or closing Window. CSV and Parquet no longer
+  carry their own copies, and the Worker no longer routes Sessions between
+  adapters, since each process serves one. The S3 transport compiles from a
+  `remote` support feature that `plugin-parquet` enables. Failure codes and
+  wire shapes are unchanged.
+
 - Parquet logical types read as the Parquet schema printer writes them
   (`TIMESTAMP(MICROS,true)`, `INTEGER(16,true)`, `DECIMAL(12,2)`) on the
   Schema page, field pages and Column Chunk facts. They were Rust debug
