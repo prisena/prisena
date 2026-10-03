@@ -4256,23 +4256,18 @@ dependencies = [
 name = "prisena-default-worker"
 version = "0.1.0"
 dependencies = [
- "async-trait",
- "bytes",
- "chrono",
  "datafusion",
- "http",
  "libc",
- "object_store",
  "prisena-core",
- "prisena-csv",
  "prisena-format-plugin-contract",
  "prisena-format-plugin-host",
  "prisena-format-worker-runtime",
  "prisena-generator",
  "prisena-model",
- "prisena-parquet",
+ "prisena-plugin-csv",
+ "prisena-plugin-parquet",
+ "prisena-plugin-sdk",
  "prisena-query",
- "reqwest 0.12.28",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4369,6 +4364,62 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "prisena-plugin-csv"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "datafusion",
+ "prisena-csv",
+ "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
+ "prisena-model",
+ "prisena-plugin-sdk",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "prisena-plugin-parquet"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
+ "datafusion",
+ "object_store",
+ "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
+ "prisena-generator",
+ "prisena-model",
+ "prisena-parquet",
+ "prisena-plugin-sdk",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+]
+
+[[package]]
+name = "prisena-plugin-sdk"
+version = "0.1.0"
+dependencies = [
+ "datafusion",
+ "http",
+ "object_store",
+ "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
+ "prisena-model",
+ "prisena-query",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "url",
 ]
 
 [[package]]

@@ -17,13 +17,17 @@
 //!   one bounded window through the Arrow CSV reader.
 //!
 //! Pages, cards, tiles and Outline rows name their Workbench icons (the file
-//! `csvFile`, `dataFile`, `schema`, `preview`), as `parquet_document.rs` does.
+//! `csvFile`, `dataFile`, `schema`, `preview`), as the Parquet plugin's
+//! `document.rs` does.
 //!
 //! Query binds the same file as a DataFusion `ListingTable` with a
 //! `CsvFormat` of the detected dialect and the inferred schema, guarded by
 //! the Open revision (size and modification time), so it runs through the
 //! shared Query executor unchanged. Remote sources and table members are
 //! refused.
+//!
+//! `CsvAdapter` implements the `CsvFunctions` trait the generator renders
+//! from `plugins/formats/csv/plugin.json` into `declaration.generated.rs`.
 
 use std::fs::File;
 use std::io::{BufReader, Read};
@@ -50,18 +54,22 @@ use prisena_model::document::{
 use prisena_model::{
     CsvOpenBudget, DataTypeFamily, FileStamp, OpenBudgetPolicy, file_stamp, source_revision,
 };
-use serde::Deserialize;
-
-use crate::adapter::{GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest};
-use crate::document_support::{
+use prisena_plugin_sdk::adapter::{GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest};
+use prisena_plugin_sdk::document_support::{
     BoundedJsonRows, RowsWindow, bounded_utf8, decode_rows_request, encode_document_page,
     encode_open_document, encode_rows_frame, operation_of, query_columns,
 };
-use crate::plugin::PluginSessions;
-use crate::plugin_factories::CsvFunctions;
-use crate::plugin_support::{decode, query_revision, source_access_failure};
-use crate::session_admission::SessionAdmission;
-use crate::session_store::SessionStore;
+use prisena_plugin_sdk::plugin::PluginSessions;
+use prisena_plugin_sdk::plugin_support::{decode, query_revision, source_access_failure};
+use prisena_plugin_sdk::session_admission::SessionAdmission;
+use prisena_plugin_sdk::session_store::SessionStore;
+use serde::Deserialize;
+
+use crate::declaration::CsvFunctions;
+
+#[path = "declaration.generated.rs"]
+mod declaration;
+pub use declaration::{MANIFEST, create};
 
 const FORMAT: &str = "csv";
 const MIB: u64 = 1024 * 1024;
@@ -1120,7 +1128,7 @@ mod tests {
     #[test]
     fn the_schema_page_lists_inferred_columns_within_the_table_bound() {
         let page = schema_page(&people());
-        crate::document_support::encode_document_page(page.clone()).unwrap();
+        prisena_plugin_sdk::document_support::encode_document_page(page.clone()).unwrap();
         let Block::KeyValues {
             rows: tiles,
             layout: Some(KeyValuesLayout::Metrics),
@@ -1170,7 +1178,7 @@ mod tests {
                 .collect(),
         );
         let page = schema_page(&wide);
-        crate::document_support::encode_document_page(page.clone()).unwrap();
+        prisena_plugin_sdk::document_support::encode_document_page(page.clone()).unwrap();
         let (rows, total) = columns_table(&page);
         assert_eq!(rows.len(), MAX_TABLE_ROWS);
         assert_eq!(total, Some(MAX_TABLE_ROWS as u64 + 3));
@@ -1196,7 +1204,8 @@ mod tests {
                 .collect(),
         );
         let page = schema_page(&long);
-        let encoded = crate::document_support::encode_document_page(page.clone()).unwrap();
+        let encoded =
+            prisena_plugin_sdk::document_support::encode_document_page(page.clone()).unwrap();
         assert!(encoded.len() <= 2 * 1024 * 1024);
         let (rows, total) = columns_table(&page);
         assert!(rows.len() < 1_000);
@@ -1208,7 +1217,7 @@ mod tests {
 
     #[test]
     fn the_document_draws_its_icons_and_type_marks_from_the_registry() {
-        use crate::document_support::drawn::Glyphs;
+        use prisena_plugin_sdk::document_support::drawn::Glyphs;
         let session = people();
         let overview = overview();
         let document = open_document(OpenFacts {

@@ -2,7 +2,7 @@
 //!
 //! Everything the plugin shows about one Session is published as document
 //! pages built here from the evidence the leaf crate retains at Open; the
-//! adapter (`parquet_adapter.rs`) routes each Function to one of these
+//! adapter (`lib.rs`) routes each Function to one of these
 //! builders. Nothing here reads a source: every page is projected from the
 //! retained arena with zero source I/O, and a physical Page's page is
 //! completed from the bounded evidence its detail read (ADR-0160) returned.
@@ -68,9 +68,10 @@ use prisena_parquet::{
     ParquetPreviewScope, ParquetStructureCounts, RowGroup, RowGroupPage, RowRangeSource,
     SchemaField, SortingKey,
 };
+use prisena_plugin_sdk::document_support::{
+    BoundedJsonRows, bounded_utf8 as bounded, query_columns,
+};
 use serde_json::json;
-
-use crate::document_support::{BoundedJsonRows, bounded_utf8 as bounded, query_columns};
 
 /// The window every listing asks for, as the UI asked for it before.
 pub(crate) const WINDOW_ROWS: usize = 100;
@@ -3283,8 +3284,8 @@ mod tests {
     use super::*;
 
     fn demo() -> (ParquetSubject, ParquetOverview) {
-        let path =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/prisena-demo.parquet");
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../test-data/prisena-demo.parquet");
         inspect_parquet_file_with_policy(&path, 0, &OpenBudgetPolicy::default().parquet).unwrap()
     }
 
@@ -4714,7 +4715,7 @@ mod tests {
     /// Inspection Document, in names and ids the registry binds.
     #[test]
     fn every_page_draws_the_registry_grammar_the_parquet_pages_had() {
-        use crate::document_support::drawn::Glyphs;
+        use prisena_plugin_sdk::document_support::drawn::Glyphs;
         let (subject, overview) = demo();
         let schema = parquet_arrow_schema(&subject).unwrap();
         let document = open_document(&overview, &schema, &account(&subject));

@@ -15,16 +15,15 @@
 use prisena_format_worker_runtime::AdapterFailure;
 use serde::Serialize;
 
-#[cfg(test)]
-pub(crate) const QUERY_RUN_RESULT_SCHEMA: &str =
-    prisena_model::query_result::QUERY_RUN_RESULT_SCHEMA_V2;
+#[cfg(any(test, feature = "test-support"))]
+pub const QUERY_RUN_RESULT_SCHEMA: &str = prisena_model::query_result::QUERY_RUN_RESULT_SCHEMA_V2;
 
 /// Fixed ceiling of one frame header, independent of the Job allowance.
-pub(crate) const MAX_FRAME_HEADER_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_FRAME_HEADER_BYTES: usize = 16 * 1024 * 1024;
 const LENGTH_PREFIX_BYTES: u64 = 4;
 
 /// Serialize one frame header, refusing one over the fixed ceiling.
-pub(crate) fn encode_header(header: &impl Serialize) -> Result<Vec<u8>, AdapterFailure> {
+pub fn encode_header(header: &impl Serialize) -> Result<Vec<u8>, AdapterFailure> {
     let bytes = serde_json::to_vec(header)
         .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
     if bytes.len() > MAX_FRAME_HEADER_BYTES {
@@ -34,12 +33,12 @@ pub(crate) fn encode_header(header: &impl Serialize) -> Result<Vec<u8>, AdapterF
 }
 
 /// The body bytes a frame with this header may still carry under `maximum`.
-pub(crate) fn body_allowance(header: &[u8], maximum: u64) -> Option<u64> {
+pub fn body_allowance(header: &[u8], maximum: u64) -> Option<u64> {
     maximum.checked_sub(LENGTH_PREFIX_BYTES.saturating_add(header.len() as u64))
 }
 
 /// Assemble one frame. Exceeding `maximum` is the Job's `resultTooLarge`.
-pub(crate) fn encode_frame(
+pub fn encode_frame(
     header: &[u8],
     ipc_stream: &[u8],
     maximum: u64,
@@ -61,9 +60,10 @@ pub(crate) fn encode_frame(
     Ok(frame)
 }
 
-/// Split one frame into its JSON header and decoded Arrow batches.
-#[cfg(test)]
-pub(crate) fn decode_frame(
+/// Split one frame into its JSON header and decoded Arrow batches; a test
+/// helper that panics on a malformed frame.
+#[cfg(any(test, feature = "test-support"))]
+pub fn decode_frame(
     frame: &[u8],
 ) -> (
     serde_json::Value,

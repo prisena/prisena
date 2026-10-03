@@ -1,51 +1,21 @@
 //! Prisena's one first-party Format Worker binary.
 //!
 //! Every plugin a build configuration selects is compiled into this binary
-//! through its `plugin-<id>` Cargo feature (ADR-0155); the generated
+//! through its `plugin-<id>` Cargo feature, which adds its native crate
+//! (`plugins/formats/<id>/native`, ADR-0155); the generated
 //! `plugin_factories.generated.rs` lists them with their manifest facts.
 //! `--describe` prints every compiled plugin for the Host; `--plugin <id>`
 //! serves exactly one of them in its own process over the three Unix streams
-//! the Host passes. Format adapters, their private schemas and their
-//! leaf-crate composition stay behind the common Worker runtime.
+//! the Host passes. Plugins build on `prisena-plugin-sdk`; their private
+//! schemas and leaf-crate composition stay behind the common Worker runtime.
 
 mod adapter;
 mod catalog;
-// Format-neutral support for plugins that publish an Inspection Document; a
-// build without such a plugin leaves it unused.
-#[allow(dead_code)]
-mod document_support;
 mod plugin;
-// Format-neutral adapter glue; a build that compiles no plugin (the
-// lifecycle-only workspace default) leaves most of it unused.
-#[allow(dead_code)]
-mod plugin_support;
 mod process;
 // The runtime's Query service: it executes every plugin's engine-backed
 // operation from the plugin's `table_provider`.
 mod query_engine;
-mod tabular_frame;
-// Plugin adapters reserve Session retention through it; a build that compiles
-// no plugin (the lifecycle-only workspace default) leaves most of it unused.
-#[allow(dead_code)]
-mod session_admission;
-// Every plugin adapter's retained Sessions, owner checks and release; unused
-// by a build that compiles no plugin.
-#[allow(dead_code)]
-mod session_store;
-
-// The Parquet plugin's Inspection Document pages, Worker glue and source
-// bindings, kept beside its adapter module and compiled with it behind
-// `plugin-parquet`.
-#[cfg(feature = "plugin-parquet")]
-mod parquet_document;
-#[cfg(feature = "plugin-parquet")]
-mod parquet_plugin_support;
-#[cfg(feature = "plugin-parquet")]
-mod parquet_source;
-// The S3-compatible transport a plugin that reads remote sources selects
-// through the `remote` feature; it names no format.
-#[cfg(feature = "remote")]
-mod remote_store;
 
 #[path = "plugin_factories.generated.rs"]
 mod plugin_factories;
@@ -68,7 +38,7 @@ use prisena_format_plugin_contract::{
     BUILD_ID, PlatformIdentity, WORKER_PROTOCOL_VERSION, WorkerDescriptionV1,
     WorkerPluginDescriptionV1, grpc::valid_wire_id,
 };
-use session_admission::SessionAdmission;
+use prisena_plugin_sdk::session_admission::SessionAdmission;
 #[cfg(feature = "lifecycle-test-adapter")]
 use test_adapter::LifecycleTestAdapter;
 
@@ -356,8 +326,7 @@ mod compiled_plugin_tests {
             assert!(plugin.functions.windows(2).all(|pair| pair[0] < pair[1]));
             assert_eq!(
                 plugin.functions,
-                manifest
-                    .compiled_functions()
+                crate::plugin::compiled_functions(manifest)
                     .into_iter()
                     .map(str::to_owned)
                     .collect::<Vec<_>>()

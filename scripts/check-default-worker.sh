@@ -111,7 +111,18 @@ done
 cargo fmt --all -- --check
 cargo test --locked -p prisena-format-plugin-contract
 cargo test --locked -p prisena-format-worker-runtime
+cargo test --locked -p prisena-plugin-sdk --all-features
 cargo test --locked -p prisena-default-worker
+# Each plugin's native crate (`plugins/formats/<id>/native`) builds on the SDK
+# and its own leaf crates; its tests and lints run with and without its
+# features (Generate).
+for manifest in plugins/formats/*/plugin.json; do
+  native="prisena-plugin-$(jq -r '.id' "$manifest")"
+  for features in --no-default-features --all-features; do
+    cargo test --locked -p "$native" "$features"
+    cargo clippy --locked -p "$native" --all-targets "$features" -- -D warnings
+  done
+done
 cargo test --locked -p prisena-generator --lib \
   --no-default-features --features parquet-writer
 for features in "${selections[@]}"; do
@@ -119,6 +130,8 @@ for features in "${selections[@]}"; do
     --no-default-features --features "$features"
 done
 cargo clippy --locked -p prisena-format-worker-runtime --all-targets -- -D warnings
+cargo clippy --locked -p prisena-plugin-sdk --all-targets -- -D warnings
+cargo clippy --locked -p prisena-plugin-sdk --all-targets --all-features -- -D warnings
 cargo clippy --locked -p prisena-default-worker --all-targets -- -D warnings
 cargo clippy --locked -p prisena-generator --lib \
   --no-default-features --features parquet-writer -- -D warnings

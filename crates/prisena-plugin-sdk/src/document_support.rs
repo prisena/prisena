@@ -30,9 +30,9 @@ use crate::plugin_support::{decode, encode};
 use crate::tabular_frame::{body_allowance, encode_frame, encode_header};
 
 /// A `rows` window is bounded by the smaller of its Job's allowance and this.
-pub(crate) const MAX_ROWS_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
+pub const MAX_ROWS_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
 /// Top-level string and binary cells of a `rows` window are cut to this.
-pub(crate) const ROWS_CELL_CHARACTERS: usize = 4_096;
+pub const ROWS_CELL_CHARACTERS: usize = 4_096;
 
 /// The Query table's column names as SQL reads them, for
 /// [`DocumentOverviewV1::query_columns`]: each field in schema order, and a
@@ -40,7 +40,7 @@ pub(crate) const ROWS_CELL_CHARACTERS: usize = 4_096;
 /// cannot state (empty, a control character, longer than a label) is left
 /// out with its members, a repeated name is listed once, and the list stops
 /// at [`MAX_COLUMNS_HINT`].
-pub(crate) fn query_columns(schema: &Schema) -> Vec<String> {
+pub fn query_columns(schema: &Schema) -> Vec<String> {
     fn walk(
         prefix: Option<&str>,
         fields: &Fields,
@@ -76,7 +76,7 @@ pub(crate) fn query_columns(schema: &Schema) -> Vec<String> {
 /// Cleaning control characters or supplying an empty label belongs to the
 /// adapter; this helper changes only the encoded byte length. A truncated
 /// value is empty when even its ellipsis cannot fit.
-pub(crate) fn bounded_utf8(value: &str, maximum: usize) -> String {
+pub fn bounded_utf8(value: &str, maximum: usize) -> String {
     if value.len() <= maximum {
         return value.to_owned();
     }
@@ -93,7 +93,7 @@ pub(crate) fn bounded_utf8(value: &str, maximum: usize) -> String {
 /// bounds. Count one separator byte per row, as the adapters' page budgets
 /// do; the enclosing page and its array delimiters need their own allowance.
 /// Format-specific coverage, warnings and tree-depth rules stay in adapters.
-pub(crate) struct BoundedJsonRows<T> {
+pub struct BoundedJsonRows<T> {
     rows: Vec<T>,
     bytes: usize,
     maximum_rows: usize,
@@ -102,7 +102,7 @@ pub(crate) struct BoundedJsonRows<T> {
 }
 
 impl<T: serde::Serialize> BoundedJsonRows<T> {
-    pub(crate) fn new(maximum_rows: usize, maximum_bytes: usize) -> Self {
+    pub fn new(maximum_rows: usize, maximum_bytes: usize) -> Self {
         Self {
             rows: Vec::new(),
             bytes: 0,
@@ -112,11 +112,11 @@ impl<T: serde::Serialize> BoundedJsonRows<T> {
         }
     }
 
-    pub(crate) fn is_full(&self) -> bool {
+    pub fn is_full(&self) -> bool {
         self.stopped || self.rows.len() >= self.maximum_rows
     }
 
-    pub(crate) fn try_push(&mut self, row: T) -> bool {
+    pub fn try_push(&mut self, row: T) -> bool {
         if self.is_full() {
             return false;
         }
@@ -134,7 +134,7 @@ impl<T: serde::Serialize> BoundedJsonRows<T> {
         true
     }
 
-    pub(crate) fn into_rows(self) -> Vec<T> {
+    pub fn into_rows(self) -> Vec<T> {
         self.rows
     }
 }
@@ -144,7 +144,7 @@ fn invalid(error: DocumentError) -> AdapterFailure {
 }
 
 /// Encode one validated Open result (`prisena-open-document-v1`).
-pub(crate) fn encode_open_document(
+pub fn encode_open_document(
     overview: DocumentOverviewV1,
     document: InspectionDocumentV1,
 ) -> Result<Vec<u8>, AdapterFailure> {
@@ -155,7 +155,7 @@ pub(crate) fn encode_open_document(
 
 /// Encode one validated, whole page (`prisena-document-page-v1`) for the
 /// retained projection a deferred page's `load` names.
-pub(crate) fn encode_document_page(page: Page) -> Result<Vec<u8>, AdapterFailure> {
+pub fn encode_document_page(page: Page) -> Result<Vec<u8>, AdapterFailure> {
     let result = DocumentPageResultV1::new(page);
     result.validate().map_err(invalid)?;
     encode(&result)
@@ -164,7 +164,7 @@ pub(crate) fn encode_document_page(page: Page) -> Result<Vec<u8>, AdapterFailure
 /// Encode one validated page of lazily listed outline children
 /// (`prisena-document-outline-v1`) for the retained projection a node's
 /// `more` names.
-pub(crate) fn encode_outline_children(
+pub fn encode_outline_children(
     nodes: Vec<OutlineNode>,
     more: Option<OperationRef>,
 ) -> Result<Vec<u8>, AdapterFailure> {
@@ -174,7 +174,7 @@ pub(crate) fn encode_outline_children(
 }
 
 /// Every Function a document names must be one of its own format's.
-pub(crate) fn operation_of(format_id: &str, function: &str) -> OperationRef {
+pub fn operation_of(format_id: &str, function: &str) -> OperationRef {
     debug_assert!(
         function
             .strip_prefix(format_id)
@@ -185,7 +185,7 @@ pub(crate) fn operation_of(format_id: &str, function: &str) -> OperationRef {
 
 /// Decode the framework's window request for a `rows` block and the block's
 /// own closed request object.
-pub(crate) fn decode_rows_request<T: for<'de> serde::Deserialize<'de>>(
+pub fn decode_rows_request<T: for<'de> serde::Deserialize<'de>>(
     bytes: &[u8],
     subject: &str,
 ) -> Result<(T, DocumentRowsRequestV1), AdapterFailure> {
@@ -197,7 +197,7 @@ pub(crate) fn decode_rows_request<T: for<'de> serde::Deserialize<'de>>(
 }
 
 /// The facts of one `rows` window besides its rows.
-pub(crate) struct RowsWindow<'a> {
+pub struct RowsWindow<'a> {
     /// The first row of the window, already clamped to the population.
     pub offset: u64,
     pub limit: u64,
@@ -221,7 +221,7 @@ pub(crate) struct RowsWindow<'a> {
 /// trim trailing rows until header and rows fit the smaller of
 /// `payload_limit_bytes` and [`MAX_ROWS_RESPONSE_BYTES`], and restate the
 /// window in a `prisena-document-rows-v1` header.
-pub(crate) fn encode_rows_frame(
+pub fn encode_rows_frame(
     schema: SchemaRef,
     batches: &[RecordBatch],
     window: RowsWindow<'_>,
@@ -325,8 +325,8 @@ pub(crate) fn encode_rows_frame(
 /// What an adapter's tests check a document's drawing against: every icon it
 /// names is a name `design/icon-system/bindings/workbench.json` binds, and
 /// every mark id it names is a mark of the registry (`design/icon-system/marks`).
-#[cfg(test)]
-pub(crate) mod drawn {
+#[cfg(any(test, feature = "test-support"))]
+pub mod drawn {
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 
@@ -339,7 +339,7 @@ pub(crate) mod drawn {
     }
 
     /// Every Workbench icon name the registry binds.
-    pub(crate) fn bound_icons() -> BTreeSet<String> {
+    pub fn bound_icons() -> BTreeSet<String> {
         let text = std::fs::read_to_string(registry().join("bindings/workbench.json"))
             .expect("the Workbench bindings are tracked");
         let value: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
@@ -353,7 +353,7 @@ pub(crate) mod drawn {
 
     /// Whether the registry holds a mark with this id: its path is the id's
     /// segments under `marks/`.
-    pub(crate) fn mark_exists(id: &str) -> bool {
+    pub fn mark_exists(id: &str) -> bool {
         let mut path = registry().join("marks");
         path.extend(id.split('.'));
         path.join("mark.json").is_file()
@@ -361,7 +361,7 @@ pub(crate) mod drawn {
 
     /// The icon names and mark ids one set of document pieces names.
     #[derive(Default)]
-    pub(crate) struct Glyphs {
+    pub struct Glyphs {
         pub icons: Vec<String>,
         pub marks: Vec<String>,
     }
@@ -411,7 +411,7 @@ pub(crate) mod drawn {
             node.children.iter().for_each(|child| self.tree(child));
         }
 
-        pub(crate) fn page(&mut self, page: &Page) {
+        pub fn page(&mut self, page: &Page) {
             self.icon(&page.icon);
             self.crumbs(&page.breadcrumbs);
             page.tags.iter().for_each(|tag| self.value(tag));
@@ -441,7 +441,7 @@ pub(crate) mod drawn {
             }
         }
 
-        pub(crate) fn outline(&mut self, nodes: &[OutlineNode]) {
+        pub fn outline(&mut self, nodes: &[OutlineNode]) {
             for node in nodes {
                 self.icon(&node.icon);
                 if let Some(page) = &node.deferred_page {
@@ -452,7 +452,7 @@ pub(crate) mod drawn {
         }
 
         /// Every name and id resolves; returns how many were checked.
-        pub(crate) fn assert_resolved(&self) -> usize {
+        pub fn assert_resolved(&self) -> usize {
             let icons = bound_icons();
             for icon in &self.icons {
                 assert!(

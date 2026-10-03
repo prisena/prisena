@@ -1,0 +1,31 @@
+//! What a Prisena format plugin's native crate builds on.
+//!
+//! A plugin crate (`plugins/formats/<id>/native`) depends on this SDK and on
+//! its own leaf crates, never on the Worker. It implements the
+//! `<Plugin>Functions` trait the generator renders from its `plugin.json`
+//! into `declaration.generated.rs`, and keeps its Sessions in a
+//! [`session_store::SessionStore`]. The Worker binary (`prisena-default-worker`)
+//! compiles each selected plugin crate behind its `plugin-<id>` feature and
+//! serves one of them per process (ADR-0155).
+//!
+//! - [`adapter`]: the adapter a process serves and the Query table a plugin
+//!   binds for the runtime's Query service;
+//! - [`plugin`], [`catalog`], [`plugin_support`]: declared facts, the catalog
+//!   contribution they imply, and bounded private payloads;
+//! - [`document_support`], [`tabular_frame`]: Inspection Document results and
+//!   `rows` windows;
+//! - [`session_store`], [`session_admission`]: retained Sessions under the
+//!   Open's frozen policy;
+//! - `remote_store` (feature `remote`): the S3-compatible transport a plugin
+//!   that reads remote sources uses.
+
+pub mod adapter;
+pub mod catalog;
+pub mod document_support;
+pub mod plugin;
+pub mod plugin_support;
+#[cfg(feature = "remote")]
+pub mod remote_store;
+pub mod session_admission;
+pub mod session_store;
+pub mod tabular_frame;

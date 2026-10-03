@@ -21,13 +21,13 @@ struct Retained<S> {
     session: Arc<S>,
 }
 
-pub(crate) struct SessionStore<S> {
+pub struct SessionStore<S> {
     sessions: Mutex<BTreeMap<String, Retained<S>>>,
     admission: Arc<SessionAdmission>,
 }
 
 impl<S> SessionStore<S> {
-    pub(crate) fn new(admission: Arc<SessionAdmission>) -> Self {
+    pub fn new(admission: Arc<SessionAdmission>) -> Self {
         Self {
             sessions: Mutex::new(BTreeMap::new()),
             admission,
@@ -36,18 +36,14 @@ impl<S> SessionStore<S> {
 
     /// The retained bytes this Worker epoch still admits under `policy`,
     /// which an Open can bound its capture by before it publishes.
-    #[cfg(any(feature = "plugin-parquet", test))]
-    pub(crate) fn retained_headroom(
-        &self,
-        policy: AdapterReadPolicy,
-    ) -> Result<u64, AdapterFailure> {
+    pub fn retained_headroom(&self, policy: AdapterReadPolicy) -> Result<u64, AdapterFailure> {
         self.admission.retained_headroom(policy)
     }
 
     /// Publish one complete, validated Session for the Window that opened
     /// it: admit `retained_bytes` under `policy`, refuse an id this store
     /// already holds, and keep it until it is released.
-    pub(crate) fn publish(
+    pub fn publish(
         &self,
         session_id: &str,
         window_id: &str,
@@ -76,13 +72,13 @@ impl<S> SessionStore<S> {
 
     /// The Session `session_id`, whichever Window holds it: a retained
     /// projection, whose owner the Host already checked.
-    pub(crate) fn get(&self, session_id: &str, subject: &str) -> Result<Arc<S>, AdapterFailure> {
+    pub fn get(&self, session_id: &str, subject: &str) -> Result<Arc<S>, AdapterFailure> {
         self.find(session_id, subject, |_| Ok(()))
     }
 
     /// The Session `session_id` as the Job's owner Window holds it; a Job
     /// that names no Window, or another one, is refused.
-    pub(crate) fn owned(
+    pub fn owned(
         &self,
         session_id: &str,
         window_id: Option<&str>,
@@ -115,7 +111,7 @@ impl<S> SessionStore<S> {
     }
 
     /// Drop one Session and return its admission.
-    pub(crate) fn release_session(&self, session_id: &str) {
+    pub fn release_session(&self, session_id: &str) {
         let removed = self
             .sessions
             .lock()
@@ -127,7 +123,7 @@ impl<S> SessionStore<S> {
 
     /// Drop what one owner holds: a Session, or (owner kind `process`) every
     /// Session of a closing Window. Repeating a release changes nothing.
-    pub(crate) fn release_owner(&self, owner: &OwnerReference) {
+    pub fn release_owner(&self, owner: &OwnerReference) {
         let Ok(mut sessions) = self.sessions.lock() else {
             return;
         };

@@ -17,7 +17,7 @@ use prisena_format_worker_runtime::{AdapterCredential, AdapterFailure};
 use prisena_model::RemoteReadBudgetPolicy;
 use url::Url;
 
-pub(crate) fn is_strong_etag(value: &str) -> bool {
+pub fn is_strong_etag(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 1_024
         && !value.starts_with("W/")
@@ -42,7 +42,7 @@ impl HttpConnector for FixedHttpConnector {
     }
 }
 
-pub(crate) fn build_store(
+pub fn build_store(
     wire: &prisena_format_plugin_contract::grpc_wire::RemoteSourceAuthority,
     credential: AdapterCredential,
     policy: &RemoteReadBudgetPolicy,

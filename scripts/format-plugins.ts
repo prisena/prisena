@@ -4,12 +4,13 @@
  *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
  *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
  *
- * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v4`) is the
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v5`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
- * constants, the Generator registration and the Worker factory table from it:
- * per plugin, the Rust trait of its declared Functions, which its adapter
- * implements, and the wrapper that serves them.
+ * constants, the Generator registration, the Worker factory table and, into
+ * each plugin's native crate (`plugins/formats/<id>/native`), the declaration
+ * its adapter implements: the Rust trait of its declared Functions and the
+ * wrapper that serves them.
  * It never evaluates plugin code and never reads a build configuration, so the
  * tracked outputs do not change with the selected build.
  */
@@ -17,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v4";
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v5";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 export const TARGET_SHAPES = ["file", "directory"] as const;
@@ -76,7 +77,11 @@ export interface PluginManifest {
   readonly open: PluginOpen;
   readonly frontend: EntryPoint | null;
   readonly generator: EntryPoint | null;
-  readonly native: { readonly adapter: { readonly entry: string; readonly factory: string } };
+  /**
+   * The native crate is `plugins/formats/<id>/native` (`prisena-plugin-<id>`);
+   * `adapter` names the struct at its root that implements the declaration.
+   */
+  readonly native: { readonly adapter: string };
 }
 
 export interface GeneratedFile {
@@ -86,7 +91,9 @@ export interface GeneratedFile {
 
 const PLUGIN_ROOT = "plugins/formats";
 const WORKER_ROOT = "crates/prisena-default-worker";
-const WORKER_SOURCE = `${WORKER_ROOT}/src/`;
+/** A plugin's native crate, relative to its directory. */
+const NATIVE_CRATE = "native";
+const DECLARATION_FILE = "declaration.generated.rs";
 const FRONTEND_SOURCE = "src/formats/frontend/";
 const GENERATOR_SOURCE = "src/formats/generator/";
 const MESSAGE_CATALOG = "src/i18n/en.ts";
@@ -103,6 +110,21 @@ export const OUTPUTS = {
   generators: "src/formats/generator/bundled.generated.ts",
   workerFactories: `${WORKER_ROOT}/src/plugin_factories.generated.rs`,
 } as const;
+
+/** The repository path of a plugin's native crate. */
+export function nativeCrate(pluginId: string): string {
+  return `${PLUGIN_ROOT}/${pluginId}/${NATIVE_CRATE}`;
+}
+
+/** The declaration the generator renders into a plugin's native crate. */
+export function declarationOutput(pluginId: string): string {
+  return `${nativeCrate(pluginId)}/src/${DECLARATION_FILE}`;
+}
+
+/** The Cargo package of a plugin's native crate. */
+export function nativePackage(pluginId: string): string {
+  return `prisena-plugin-${pluginId}`;
+}
 
 const PLUGIN_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const IDENTIFIER = /^[a-z][A-Za-z0-9]{0,63}$/;
@@ -202,7 +224,7 @@ export function magicHex(value: string): string {
   return [...magicBytes(value)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Decode one closed v4 declaration without touching the filesystem. */
+/** Decode one closed v5 declaration without touching the filesystem. */
 export function parseManifest(value: unknown, label = "plugin.json"): PluginManifest {
   const raw = closedRecord(value, label, [
     "schemaVersion", "id", "formatId", "targetKind", "targetShape", "capabilities", "functions",
@@ -282,12 +304,6 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
     },
   };
   const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"]);
-  const adapterRaw = closedRecord(nativeRaw.adapter, `${id} native.adapter`, ["entry", "factory"]);
-  const adapterEntry = safeRelativePath(adapterRaw.entry, `${id} native.adapter.entry`);
-  if (!adapterEntry.startsWith(WORKER_SOURCE) || !adapterEntry.endsWith(".rs")
-    || adapterEntry.slice(WORKER_SOURCE.length).includes("/")) {
-    fail(`${id} native.adapter.entry must be a .rs file directly under ${WORKER_SOURCE}`);
-  }
   const manifest: PluginManifest = {
     id,
     formatId,
@@ -303,12 +319,7 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
       : entryPoint(raw.frontend, `${id} frontend`, FRONTEND_SOURCE, [".ts", ".tsx"]),
     generator: raw.generator === undefined ? null
       : entryPoint(raw.generator, `${id} generator`, GENERATOR_SOURCE, [".ts"]),
-    native: {
-      adapter: {
-        entry: adapterEntry,
-        factory: text(adapterRaw.factory, `${id} native.adapter.factory`, RUST_TYPE),
-      },
-    },
+    native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE) },
   };
   validateCapabilityRules(manifest);
   return manifest;
@@ -410,7 +421,9 @@ export function loadManifests(root: string): PluginManifest[] {
     if (file === null || !file.isFile() || file.isSymbolicLink() || file.size > MAX_MANIFEST_BYTES) {
       fail(`${PLUGIN_ROOT}/${name}/plugin.json must be a regular file of at most 1 MiB`);
     }
-    const others = readdirSync(pluginDirectory).filter((child) => child !== "plugin.json" && !child.startsWith("."));
+    // A plugin directory holds its declaration and its native crate, nothing else.
+    const others = readdirSync(pluginDirectory)
+      .filter((child) => child !== "plugin.json" && child !== NATIVE_CRATE && !child.startsWith("."));
     if (others.length > 0) fail(`${PLUGIN_ROOT}/${name} contains undeclared files: ${others.join(", ")}`);
     let value: unknown;
     try {
@@ -437,10 +450,12 @@ function repositoryFile(root: string, path: string, label: string): string {
   return readFileSync(current, "utf8");
 }
 
-function declaredWorkerFeatures(root: string): Set<string> {
+/** Each Worker feature with the text of its value list. */
+function declaredWorkerFeatures(root: string): Map<string, string> {
   const manifest = repositoryFile(root, `${WORKER_ROOT}/Cargo.toml`, "Worker manifest");
   const section = manifest.match(/^\[features\]\n([\s\S]*?)(?:^\[|(?![\s\S]))/m)?.[1] ?? "";
-  return new Set([...section.matchAll(/^([A-Za-z0-9_-]+)\s*=/gm)].map((match) => match[1]!));
+  return new Map([...section.matchAll(/^([A-Za-z0-9_-]+)\s*=\s*(\[[\s\S]*?\])/gm)]
+    .map((match) => [match[1]!, match[2]!]));
 }
 
 /** Cross-declaration rules and the source facts each declaration names. */
@@ -475,8 +490,10 @@ export function validateManifests(root: string, manifests: readonly PluginManife
       }
       generators.set(manifest.formatId, identity);
     }
-    if (!features.has(`plugin-${manifest.id}`)) {
-      fail(`${WORKER_ROOT}/Cargo.toml declares no plugin-${manifest.id} feature`);
+    const feature = features.get(`plugin-${manifest.id}`);
+    if (feature === undefined) fail(`${WORKER_ROOT}/Cargo.toml declares no plugin-${manifest.id} feature`);
+    if (!feature.includes(`"dep:${nativePackage(manifest.id)}"`)) {
+      fail(`${WORKER_ROOT}/Cargo.toml feature plugin-${manifest.id} must enable dep:${nativePackage(manifest.id)}`);
     }
     for (const icon of [manifest.open.icon, manifest.open.progress?.icon]) {
       if (icon !== undefined && !iconBindings.includes(`"${icon}":`)) fail(`${manifest.id} names unknown icon ${icon}`);
@@ -495,9 +512,17 @@ export function validateManifests(root: string, manifests: readonly PluginManife
         fail(`${manifest.id} ${label} ${point.entry} does not export ${point.moduleExport}`);
       }
     }
-    const adapter = repositoryFile(root, manifest.native.adapter.entry, `${manifest.id} native adapter`);
-    if (!new RegExp(`\\bstruct ${manifest.native.adapter.factory}\\b`).test(adapter)) {
-      fail(`${manifest.id} native adapter ${manifest.native.adapter.entry} defines no struct ${manifest.native.adapter.factory}`);
+    const crate = nativeCrate(manifest.id);
+    const cargo = repositoryFile(root, `${crate}/Cargo.toml`, `${manifest.id} native crate`);
+    if (!new RegExp(`^name = "${nativePackage(manifest.id)}"$`, "m").test(cargo)) {
+      fail(`${manifest.id} native crate ${crate} must be the package ${nativePackage(manifest.id)}`);
+    }
+    const library = repositoryFile(root, `${crate}/src/lib.rs`, `${manifest.id} native crate`);
+    if (!new RegExp(`\\bstruct ${manifest.native.adapter}\\b`).test(library)) {
+      fail(`${manifest.id} native crate ${crate}/src/lib.rs defines no struct ${manifest.native.adapter}`);
+    }
+    if (!library.includes(`#[path = "${DECLARATION_FILE}"]`)) {
+      fail(`${manifest.id} native crate ${crate}/src/lib.rs must include its generated ${DECLARATION_FILE}`);
     }
   }
 }
@@ -692,10 +717,14 @@ const SOURCE_AUTHORITIES: Readonly<Record<SourceKind, string>> = {
   remote: "RemoteRead",
 };
 
-/** The Rust names of one plugin's generated module, Functions trait and wrapper. */
+/** The Rust names of one plugin's native crate, Functions trait and wrapper. */
 function rustNames(manifest: PluginManifest) {
   const pascal = pascalCase(manifest.id);
-  return { module: `plugin_${manifest.id.replaceAll("-", "_")}`, functions: `${pascal}Functions`, plugin: `${pascal}Plugin` };
+  return {
+    crate: nativePackage(manifest.id).replaceAll("-", "_"),
+    functions: `${pascal}Functions`,
+    plugin: `${pascal}Plugin`,
+  };
 }
 
 /** One Function's trait method, by its class; a Control Function has none. */
@@ -723,11 +752,11 @@ function functionSignature(functionId: string, name: string, functionClass: Func
 }
 
 /**
- * One plugin's module: its manifest facts, the trait of its declared
- * Functions that its adapter implements, and the wrapper that serves them as
- * its `<function>.v1` operations.
+ * One plugin's declaration in its native crate: its manifest facts, the
+ * trait of its declared Functions that its adapter implements, the wrapper
+ * that serves them as its `<function>.v1` operations, and its constructor.
  */
-function renderPluginModule(manifest: PluginManifest): string {
+function renderDeclaration(manifest: PluginManifest): string {
   const names = rustNames(manifest);
   const declared = manifest.functions.map((functionId) => ({
     functionId,
@@ -740,15 +769,18 @@ function renderPluginModule(manifest: PluginManifest): string {
   const engine = ofClass("engineExecution")[0];
   const { magic } = manifest.recognition;
   const optional = (value: string | null) => (value === null ? "None" : `Some(${rustString(magicHex(value))})`);
-  let output = `/// The \`${manifest.id}\` plugin (\`${PLUGIN_ROOT}/${manifest.id}/plugin.json\`).\n`;
-  output += `#[cfg(feature = ${rustString(`plugin-${manifest.id}`)})]\nmod ${names.module} {\n`;
+  let output = `${HEADER}//\n// The \`${manifest.id}\` plugin's declaration, which \`${manifest.native.adapter}\` implements.\n\n`;
+  output += "use std::sync::Arc;\n\n";
   output += "use prisena_format_plugin_contract::grpc_wire::OwnerReference;\n";
   output += "use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity};\n";
-  output += `use prisena_format_worker_runtime::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext${projections.length > 0 ? ", RetainedProjectionRequest" : ""}};\n\n`;
-  output += `use crate::adapter::{DefaultFormatAdapter${engine === undefined ? "" : ", QueryTable, QueryTableRequest"}};\n`;
-  output += "use crate::catalog::AdapterContribution;\n";
-  output += "use crate::plugin::{DeclaredFunction, PluginManifest, PluginRecognition, PluginSessions};\n\n";
-  output += "pub(crate) const MANIFEST: PluginManifest = PluginManifest {\n"
+  output += `use prisena_format_worker_runtime::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext${projections.length > 0 ? ", RetainedProjectionRequest" : ""}};\n`;
+  output += `use prisena_plugin_sdk::adapter::{DefaultFormatAdapter${engine === undefined ? "" : ", QueryTable, QueryTableRequest"}};\n`;
+  output += "use prisena_plugin_sdk::catalog::AdapterContribution;\n";
+  output += "use prisena_plugin_sdk::plugin::{DeclaredFunction, PluginManifest, PluginRecognition, PluginSessions};\n";
+  output += "use prisena_plugin_sdk::plugin_support::declared_contribution;\n";
+  output += "use prisena_plugin_sdk::session_admission::SessionAdmission;\n\n";
+  output += `/// The facts of \`${PLUGIN_ROOT}/${manifest.id}/plugin.json\` the Worker describes.\n`;
+  output += "pub const MANIFEST: PluginManifest = PluginManifest {\n"
     + `id: ${rustString(manifest.id)},\n`
     + `format_id: ${rustString(manifest.formatId)},\n`
     + `target_kind: ${rustString(manifest.targetKind)},\n`
@@ -773,9 +805,12 @@ function renderPluginModule(manifest: PluginManifest): string {
   output += "\n}\n\n";
   output += `/// Serves a [\`${names.functions}\`] implementation as the declared operations.\n`;
   output += `pub(crate) struct ${names.plugin}<T>(pub(crate) T);\n\n`;
+  output += "/// The adapter the Worker serves for this plugin.\n";
+  output += "pub fn create(admission: Arc<SessionAdmission>) -> Arc<dyn DefaultFormatAdapter> {\n"
+    + `Arc::new(${names.plugin}(crate::${manifest.native.adapter}::new(admission)))\n}\n\n`;
   output += `impl<T: ${names.functions}> DefaultFormatAdapter for ${names.plugin}<T> {\n`;
   output += "fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {\n"
-    + "crate::plugin_support::declared_contribution(&MANIFEST)\n}\n\n";
+    + "declared_contribution(&MANIFEST)\n}\n\n";
   const arm = (item: (typeof declared)[number], call: string) => (
     `${item.functionClass === "generation" ? "#[cfg(feature = \"generate\")]\n" : ""}`
     + `${rustString(`${item.functionId}.v1`)} => self.0.${functionMethod(item.name)}(${call}),\n`
@@ -798,51 +833,30 @@ function renderPluginModule(manifest: PluginManifest): string {
     + "fn release_owner(&self, owner: &OwnerReference) {\nself.0.release_owner(owner);\n}\n\n"
     + "fn revoke_connection_revision(&self, connection_revision: &str) -> Result<(), AdapterFailure> {\n"
     + "self.0.revoke_connection_revision(connection_revision)\n}\n";
-  output += "}\n}\n";
-  return output;
+  output += "}\n";
+  return rustfmt(output, declarationOutput(manifest.id));
 }
 
 function renderWorkerFactories(manifests: readonly PluginManifest[]): string {
   const ordered = [...manifests].sort((left, right) => left.id.localeCompare(right.id));
-  const modules = new Map<string, { index: number; plugins: string[] }>();
-  for (const manifest of ordered) {
-    const existing = modules.get(manifest.native.adapter.entry);
-    if (existing) existing.plugins.push(manifest.id);
-    else modules.set(manifest.native.adapter.entry, { index: modules.size, plugins: [manifest.id] });
-  }
-  const feature = (id: string) => `feature = ${rustString(`plugin-${id}`)}`;
   let output = HEADER;
-  output += "//\n// Each plugin compiles behind its own `plugin-<id>` Cargo feature (ADR-0155).\n"
-    + "// Its adapter implements the generated trait of its declared Functions,\n"
-    + "// `<Plugin>Functions`, which `<Plugin>Plugin` serves as its operations.\n\n";
-  for (const [entry, { index, plugins }] of modules) {
-    const selection = plugins.length === 1 ? feature(plugins[0]!) : `any(${plugins.map(feature).join(", ")})`;
-    output += `#[cfg(${selection})]\n#[path = ${rustString(entry.slice(WORKER_SOURCE.length))}]\nmod implementation_${index};\n`;
-  }
-  output += "\n";
-  for (const manifest of ordered) {
-    const names = rustNames(manifest);
-    output += `#[cfg(${feature(manifest.id)})]\npub(crate) use ${names.module}::${names.functions};\n`;
-  }
-  output += "\n/// Every plugin compiled into this Worker binary, in identity order.\n";
+  output += "//\n// Each plugin's native crate compiles behind its own `plugin-<id>` Cargo\n"
+    + "// feature (ADR-0155) and states its declaration and adapter constructor.\n\n";
+  output += "/// Every plugin compiled into this Worker binary, in identity order.\n";
   output += "pub(crate) const COMPILED: &[crate::plugin::CompiledPlugin] = &[\n";
   for (const manifest of ordered) {
-    const module = modules.get(manifest.native.adapter.entry)!;
-    const names = rustNames(manifest);
-    output += `#[cfg(${feature(manifest.id)})]\ncrate::plugin::CompiledPlugin {\n`
-      + `manifest: ${names.module}::MANIFEST,\n`
-      + `create: |admission| std::sync::Arc::new(${names.module}::${names.plugin}(implementation_${module.index}::${manifest.native.adapter.factory}::new(admission))),\n`
-      + "},\n";
+    const { crate } = rustNames(manifest);
+    output += `#[cfg(feature = ${rustString(`plugin-${manifest.id}`)})]\ncrate::plugin::CompiledPlugin {\n`
+      + `manifest: ${crate}::MANIFEST,\ncreate: ${crate}::create,\n},\n`;
   }
   output += "];\n";
-  for (const manifest of ordered) output += `\n${renderPluginModule(manifest)}`;
-  return rustfmt(output);
+  return rustfmt(output, OUTPUTS.workerFactories);
 }
 
-function rustfmt(source: string): string {
+function rustfmt(source: string, path: string): string {
   const result = spawnSync("rustfmt", ["--edition", "2024", "--emit", "stdout"], { input: source, encoding: "utf8" });
   if (result.error) fail(`rustfmt could not start: ${result.error.message}`);
-  if (result.status !== 0) fail(`rustfmt rejected the generated Worker factory table: ${result.stderr}`);
+  if (result.status !== 0) fail(`rustfmt rejected the generated ${path}: ${result.stderr}`);
   return result.stdout;
 }
 
@@ -855,6 +869,7 @@ export function renderOutputs(root: string, manifests: readonly PluginManifest[]
     { path: OUTPUTS.plugins, content: renderPlugins(manifests) },
     { path: OUTPUTS.generators, content: renderGenerators(manifests) },
     { path: OUTPUTS.workerFactories, content: renderWorkerFactories(manifests) },
+    ...manifests.map((manifest) => ({ path: declarationOutput(manifest.id), content: renderDeclaration(manifest) })),
   ];
 }
 

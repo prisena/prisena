@@ -31,14 +31,13 @@ use prisena_model::query_result::{
     ObservedEngineOption, QUERY_RUN_RESULT_SCHEMA_V2, QueryRequestV1, QueryRunCoverage,
     QueryRunResultHeaderV2,
 };
+use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
+use prisena_plugin_sdk::plugin_support::{current_thread_runtime, decode, query_profile_identity};
+use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
 use prisena_query::{
     ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput,
     execute_datafusion_run_with_limits_and_cooperation,
 };
-
-use crate::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
-use crate::plugin_support::{current_thread_runtime, decode, query_profile_identity};
-use crate::tabular_frame::{body_allowance, encode_frame, encode_header};
 
 #[cfg(all(test, feature = "plugin-parquet", feature = "query"))]
 #[path = "query_runtime_probes.rs"]
@@ -775,7 +774,8 @@ mod tests {
         )
         .unwrap();
         assert!(frame.bytes.len() as u64 <= limit);
-        let (header, schema, batches) = crate::tabular_frame::decode_frame(&frame.bytes);
+        let (header, schema, batches) =
+            prisena_plugin_sdk::tabular_frame::decode_frame(&frame.bytes);
         assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA_V2);
         assert_eq!(header["coverage"]["totalRows"], 5_000);
         assert_eq!(header["coverage"]["byteLimited"], true);

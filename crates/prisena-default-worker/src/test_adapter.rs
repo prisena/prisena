@@ -20,14 +20,15 @@ use prisena_format_worker_runtime::{
     RetainedProjectionRequest, execute_generation_job,
 };
 use prisena_generator::{GenerationSpec, OutputFormat, ScaleFactor};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-
-use crate::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest, UnguardedTable};
-use crate::catalog::{
+use prisena_plugin_sdk::adapter::{
+    DefaultFormatAdapter, QueryTable, QueryTableRequest, UnguardedTable,
+};
+use prisena_plugin_sdk::catalog::{
     AdapterContribution, AdapterFunctionDeclaration, AdapterOperationDeclaration,
     OperationProfiles, PrivateProfileDeclaration, PrivateProfileKind,
 };
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 const MIB: u64 = 1024 * 1024;
 /// The target kind of this non-shipping adapter's Sessions.

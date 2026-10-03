@@ -36,8 +36,8 @@ use prisena_format_plugin_host::{
 use prisena_format_worker_runtime::{
     GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobRuntimePolicy,
 };
+use prisena_plugin_sdk::tabular_frame::{QUERY_RUN_RESULT_SCHEMA, decode_frame};
 
-use crate::tabular_frame::{QUERY_RUN_RESULT_SCHEMA, decode_frame};
 use crate::{compiled_plugins, native_platform};
 
 mod operation_conformance;

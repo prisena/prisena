@@ -1,12 +1,11 @@
-//! Worker glue of the statically compiled Parquet plugin.
+//! Runtime glue of the Parquet plugin.
 //!
-//! The plugin's adapter module (`parquet_adapter.rs`) owns its Session model,
-//! private request/result DTOs and Functions. What lives here is the
-//! Parquet-specific glue kept beside it: the Parquet target kind, the
-//! Job-bound capture control for the public leaf reader, frozen Open-budget
-//! validation, generation progress and the Preview window framed as a
-//! document `rows` window. Format-neutral glue lives in `plugin_support.rs`;
-//! the pages themselves are built in `parquet_document.rs`.
+//! The adapter (`lib.rs`) owns its Session model, private request/result DTOs
+//! and Functions. What lives here is the Parquet-specific glue kept beside
+//! it: the Parquet target kind, the Job-bound capture control for the public
+//! leaf reader, frozen Open-budget validation, generation progress and the
+//! Preview window framed as a document `rows` window. Format-neutral glue is
+//! the SDK's; the pages themselves are built in `document.rs`.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -25,9 +24,9 @@ use prisena_parquet::{
     ParquetCaptureControl, ParquetDataPreview, ParquetPreviewScope, PreviewSemantics,
     RowRangeSource,
 };
+use prisena_plugin_sdk::document_support::{RowsWindow, encode_rows_frame};
 
-use crate::document_support::{RowsWindow, encode_rows_frame};
-use crate::parquet_document::row_group_descriptor;
+use crate::document::row_group_descriptor;
 
 const MIB: u64 = 1024 * 1024;
 

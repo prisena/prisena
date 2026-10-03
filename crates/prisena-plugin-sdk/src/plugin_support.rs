@@ -22,27 +22,25 @@ use crate::catalog::{
 };
 use crate::plugin::PluginManifest;
 
-pub(crate) fn decode<T: for<'de> Deserialize<'de>>(
+pub fn decode<T: for<'de> Deserialize<'de>>(
     bytes: &[u8],
     subject: &str,
 ) -> Result<T, AdapterFailure> {
     serde_json::from_slice(bytes).map_err(|_| AdapterFailure::new("privateSchemaMismatch", subject))
 }
 
-pub(crate) fn encode(value: &impl Serialize) -> Result<Vec<u8>, AdapterFailure> {
+pub fn encode(value: &impl Serialize) -> Result<Vec<u8>, AdapterFailure> {
     serde_json::to_vec(value).map_err(|_| AdapterFailure::new("privateResult", "serialization"))
 }
 
-pub(crate) fn current_thread_runtime(
-    subject: &str,
-) -> Result<tokio::runtime::Runtime, AdapterFailure> {
+pub fn current_thread_runtime(subject: &str) -> Result<tokio::runtime::Runtime, AdapterFailure> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|_| AdapterFailure::new("runtimeUnavailable", subject))
 }
 
-pub(crate) fn source_access_failure(error: AdapterSourceAccessError) -> AdapterFailure {
+pub fn source_access_failure(error: AdapterSourceAccessError) -> AdapterFailure {
     match error {
         AdapterSourceAccessError::Revoked => {
             AdapterFailure::new("connectionRevisionRevoked", "source")
@@ -60,7 +58,7 @@ pub(crate) fn source_access_failure(error: AdapterSourceAccessError) -> AdapterF
 /// An Open, live read or Query requires the declared source authorities and
 /// a generation the output transaction; a projection or control requires
 /// none. The runtime narrows it to what the build compiles.
-pub(crate) fn declared_contribution(manifest: &PluginManifest) -> AdapterContribution {
+pub fn declared_contribution(manifest: &PluginManifest) -> AdapterContribution {
     let target = manifest.target_kind();
     let mut profiles = Vec::new();
     let operations = manifest
@@ -204,21 +202,21 @@ fn declared_operation(
     }
 }
 
-pub(crate) fn query_profile(profile: &PrivateProfileDeclaration) -> QueryProfileIdentityV1 {
+pub fn query_profile(profile: &PrivateProfileDeclaration) -> QueryProfileIdentityV1 {
     QueryProfileIdentityV1 {
         profile_id: profile.profile_id.clone(),
         sha256: profile.sha256.clone(),
     }
 }
 
-pub(crate) fn query_profile_identity(profile_id: &str) -> QueryProfileIdentityV1 {
+pub fn query_profile_identity(profile_id: &str) -> QueryProfileIdentityV1 {
     QueryProfileIdentityV1 {
         profile_id: profile_id.into(),
         sha256: digest(format!("prisena-default-worker:{profile_id}").as_bytes()),
     }
 }
 
-pub(crate) fn datafusion_setting_descriptors() -> Vec<QuerySettingDescriptorV1> {
+pub fn datafusion_setting_descriptors() -> Vec<QuerySettingDescriptorV1> {
     vec![
         QuerySettingDescriptorV1::NullableInteger {
             key: "queryEngine.memoryLimitMib".into(),
@@ -254,7 +252,7 @@ pub(crate) fn datafusion_setting_descriptors() -> Vec<QuerySettingDescriptorV1> 
     ]
 }
 
-pub(crate) fn profile(profile_id: &str, kind: PrivateProfileKind) -> PrivateProfileDeclaration {
+pub fn profile(profile_id: &str, kind: PrivateProfileKind) -> PrivateProfileDeclaration {
     PrivateProfileDeclaration {
         profile_id: profile_id.into(),
         kind,
@@ -262,13 +260,13 @@ pub(crate) fn profile(profile_id: &str, kind: PrivateProfileKind) -> PrivateProf
     }
 }
 
-pub(crate) fn digest(bytes: &[u8]) -> Sha256Digest {
+pub fn digest(bytes: &[u8]) -> Sha256Digest {
     Sha256Digest(format!("{:x}", Sha256::digest(bytes)))
 }
 
 /// A Session Revision as a bounded wire identifier: the published Revision
 /// when it already is one, otherwise a stable digest of it.
-pub(crate) fn query_revision(source_revision: &str) -> String {
+pub fn query_revision(source_revision: &str) -> String {
     if prisena_format_plugin_contract::grpc::valid_wire_id(source_revision, 160) {
         source_revision.to_owned()
     } else {
@@ -279,10 +277,9 @@ pub(crate) fn query_revision(source_revision: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use prisena_format_plugin_contract::{InspectionTargetShapeV1, PlatformIdentity};
+    use prisena_format_plugin_contract::InspectionTargetShapeV1;
 
     use super::*;
-    use crate::catalog::validate_adapter_catalog;
     use crate::plugin::{DeclaredFunction, PluginRecognition};
 
     const TARGET: InspectionTargetKindV1 = InspectionTargetKindV1::from_static("csvProbeFile");
@@ -366,14 +363,6 @@ mod tests {
         assert_eq!(open.operation.opened_target_kind, Some(TARGET));
         assert!(open.operation.query.is_none());
         assert_eq!(open.profiles.editor_profile_id, None);
-
-        let platform = PlatformIdentity {
-            operating_system: std::env::consts::OS.into(),
-            architecture: std::env::consts::ARCH.into(),
-        };
-        let mut compiled = contribution.clone();
-        compiled.retain_compiled(&MANIFEST);
-        validate_adapter_catalog(&platform, &compiled, Some(&MANIFEST)).unwrap();
     }
 
     #[test]
