@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v5",
+  "schemaVersion": "prisena-format-plugin-source-v6",
   "id": "parquet",
   "formatId": "parquet",
   "targetKind": "parquetFile",
@@ -57,11 +57,11 @@
     }
   },
   "frontend": {
-    "entry": "src/formats/frontend/parquet.ts",
+    "entry": "frontend/parquet.ts",
     "moduleExport": "parquetFrontend"
   },
   "generator": {
-    "entry": "src/formats/generator/parquet.ts",
+    "entry": "generator/parquet.ts",
     "moduleExport": "parquetGeneratorContribution"
   },
   "native": {

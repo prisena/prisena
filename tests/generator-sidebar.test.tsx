@@ -1,7 +1,7 @@
 import { FormatFrontendProvider, createFixedFormatCapabilityStore, createFormatCapabilities } from "../src/formats/frontend";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
-import { parquetGeneratorContribution } from "../src/formats/generator/parquet";
+import { parquetGeneratorContribution } from "../plugins/formats/parquet/generator/parquet";
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";

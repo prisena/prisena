@@ -26,9 +26,15 @@ interface Profile {
   generate: boolean;
 }
 
+/** A repository source the bundle may hold: the application's, or a plugin directory's. */
 function sourceModule(path: string): string | null {
   const sourcePath = relative(repositoryRoot, path).split(sep).join("/");
-  return sourcePath.startsWith("src/") ? sourcePath : null;
+  return sourcePath.startsWith("src/") || sourcePath.startsWith("plugins/formats/") ? sourcePath : null;
+}
+
+/** The plugin whose directory holds a source. */
+function pluginDirectoryOwner(source: string): string | null {
+  return source.match(/^plugins\/formats\/([^/]+)\//)?.[1] ?? null;
 }
 
 /** Heavy views the Workbench fetches after its first paint (P07). */
@@ -114,11 +120,15 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
     const catalogOwner = source.match(/^src\/i18n\/plugins\/([^/.]+)(?:\/|\.)/)?.[1];
     if (catalogOwner && bytes > 0) assert(plugins.includes(catalogOwner),
       `${profile.name}: unselected plugin message catalog was rendered: ${source}`);
+    // Nothing of an unselected plugin's directory enters a bundle.
+    const owner = pluginDirectoryOwner(source);
+    if (owner && bytes > 0) assert(plugins.includes(owner),
+      `${profile.name}: unselected plugin ${owner}'s ${source} was rendered`);
   }
   const requiredSources = [
     ...(plugins.includes("parquet")
-      ? ["src/formats/frontend/parquet.ts", "src/formats/frontend/parquetQuickLook.tsx"] : []),
-    ...(profile.generate ? ["src/formats/generator/parquet.ts"] : []),
+      ? ["plugins/formats/parquet/frontend/parquet.ts", "plugins/formats/parquet/frontend/parquetQuickLook.tsx"] : []),
+    ...(profile.generate ? ["plugins/formats/parquet/generator/parquet.ts"] : []),
   ];
   for (const source of requiredSources) {
     assert((rendered.get(source) ?? 0) > 0, `${profile.name}: required ${source} was removed`);
@@ -137,8 +147,8 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
   if (!plugins.includes("parquet")) {
     // A build without the default plugin carries none of its renderers, nor
     // the Quick Look picture only its renderer draws.
-    for (const source of ["src/formats/frontend/parquet.ts", "src/formats/frontend/parquetQuickLook.tsx",
-      "src/components/quicklook/QuickLookCard.tsx"]) {
+    for (const source of ["plugins/formats/parquet/frontend/parquet.ts",
+      "plugins/formats/parquet/frontend/parquetQuickLook.tsx", "src/components/quicklook/QuickLookCard.tsx"]) {
       assert.equal(rendered.get(source) ?? 0, 0,
         `${profile.name}: default Parquet ${source} entered a bundle without the parquet plugin`);
     }

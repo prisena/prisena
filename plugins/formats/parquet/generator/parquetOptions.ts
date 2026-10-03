@@ -3,7 +3,7 @@ import {
   numberField,
   type GenerationOptionField,
   type GenerationOptionIssue,
-} from "./types";
+} from "../../../../src/formats/generator/types";
 
 export type GenerationParquetCompression = "none" | "snappy" | "zstd" | "gzip";
 export type GenerationBloomColumns = "none" | "keys" | "all";

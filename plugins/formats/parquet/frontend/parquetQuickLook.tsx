@@ -1,29 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { Formatters } from "../../format";
-import { useI18n } from "../../i18n";
-import type { DocumentBlockRenderInput } from "../../components/document/documentBlockRenderer";
-import { QuickLookCard } from "../../components/quicklook/QuickLookCard";
-import { layoutRegionKey, regionIdentity } from "../../components/quicklook/quickLookFileLayout";
+import type { Formatters } from "../../../../src/format";
+import { useI18n } from "../../../../src/i18n";
+import type { DocumentBlockRenderInput } from "../../../../src/components/document/documentBlockRenderer";
+import { QuickLookCard } from "../../../../src/components/quicklook/QuickLookCard";
+import { layoutRegionKey, regionIdentity } from "../../../../src/components/quicklook/quickLookFileLayout";
 import {
   decodeQuickLookSeed,
   decodeQuickLookAccount,
   quickLookKey,
-} from "../../components/quicklook/quickLookDecode";
+} from "../../../../src/components/quicklook/quickLookDecode";
 import {
   cellKey,
   columnNodeKey,
   rowNodeKey,
   type QuickLookTranslate,
-} from "../../components/quicklook/quickLookModel";
+} from "../../../../src/components/quicklook/quickLookModel";
 import type {
   QuickLookAccount,
   QuickLookIdentity,
   QuickLookRequest,
   QuickLookState,
   QuickLookSubject,
-} from "../../components/quicklook/quickLookTypes";
-import { errorMessage } from "../../shared/errors";
-import type { DocumentPageDescriptor } from "../../types";
+} from "../../../../src/components/quicklook/quickLookTypes";
+import { errorMessage } from "../../../../src/shared/errors";
+import type { DocumentPageDescriptor } from "../../../../src/types";
 
 /**
  * The Parquet plugin's Quick Look block (ADR-0087 on ADR-0155 decision 5).
@@ -52,7 +52,7 @@ export function schemaFieldPageId(path: string): string {
 
 /**
  * The page one picture node opens, addressed exactly as the Worker's own
- * links address it (`plugins/formats/parquet/native/src/document.rs`), so a page opened from the picture
+ * links address it (`../native/src/document.rs`), so a page opened from the picture
  * and from a table is one page of the Session. It names the same level icons
  * as the Worker's descriptors, on the page and on every crumb, so the page
  * and its trail draw their levels before the page is projected, and the

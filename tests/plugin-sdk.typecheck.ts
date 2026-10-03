@@ -3,7 +3,7 @@
 import { defineDocumentPlugin, type DocumentPluginFrontend } from "../src/formats/frontend/documentPlugin";
 import { pluginDeclaration, type PluginDeclaration } from "../src/formats/frontend/pluginCapabilities";
 import { PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
-import { parquetGeneratorContribution } from "../src/formats/generator/parquet";
+import { parquetGeneratorContribution } from "../plugins/formats/parquet/generator/parquet";
 
 // Generated registration binds one manifest; every identity fact comes from it.
 const openOnlyDeclaration: PluginDeclaration = {

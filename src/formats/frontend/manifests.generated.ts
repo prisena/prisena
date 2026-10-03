@@ -44,11 +44,11 @@ export const PLUGIN_MANIFEST_PARQUET = Object.freeze({
     }
   },
   "frontend": {
-    "entry": "src/formats/frontend/parquet.ts",
+    "entry": "plugins/formats/parquet/frontend/parquet.ts",
     "moduleExport": "parquetFrontend"
   },
   "generator": {
-    "entry": "src/formats/generator/parquet.ts",
+    "entry": "plugins/formats/parquet/generator/parquet.ts",
     "moduleExport": "parquetGeneratorContribution"
   }
 } as const);

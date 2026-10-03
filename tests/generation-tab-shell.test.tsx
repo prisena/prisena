@@ -1,5 +1,5 @@
 import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
-import { parquetGeneratorContribution } from "../src/formats/generator/parquet";
+import { parquetGeneratorContribution } from "../plugins/formats/parquet/generator/parquet";
 import type { CompiledPlugin } from "../src/formats/frontend/pluginCapabilities";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
