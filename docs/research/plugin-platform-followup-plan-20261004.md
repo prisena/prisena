@@ -29,7 +29,7 @@
 
 | 阶段 | 范围 | 完成条件 | 状态 |
 | --- | --- | --- | --- |
-| 1 | 控制消息预算 | 结果摘要额度由 64 KiB 控制消息减去经测试证明的外层余量派生，Generation 与 Query envelope 共用；Generation 在 publication claim 前对候选摘要做真实序列化校验，超额为普通失败且不发布；Query 设置快照与 Submit 组合用真实 protobuf 编码测试，Host 在准备阶段把装不下的 Submit 拒为普通错误；G1–G6；owning docs 与 CHANGELOG | 进行中，draft PR 待回填 |
+| 1 | 控制消息预算 | 结果摘要额度由 64 KiB 控制消息减去经测试证明的外层余量派生，Generation 与 Query envelope 共用；Generation 在 publication claim 前对候选摘要做真实序列化校验，超额为普通失败且不发布；Query 设置快照与 Submit 组合用真实 protobuf 编码测试，Host 在准备阶段把装不下的 Submit 拒为普通错误；G1–G6；owning docs 与 CHANGELOG | [#590](https://github.com/prisena/prisena/pull/590)（draft，实现提交 `030bf147`），待 Lead 合入；[原生验收](plugin-followup-phase1-native-acceptance-20261004.md) |
 | 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | 未开始 |
 | 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。每项单独授权，未采用的写明理由 | 未开始 |
 | 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | 未开始 |
@@ -96,5 +96,12 @@
     `default-worker:check`、`format-host:check`、`marks:check` 与 `git diff --check` 通过。
   - 真实进程冒烟（`bun run worker:build` 后 `cargo test -p prisena-default-worker --lib spawned_worker -- --ignored`）：
     3 passed，覆盖 Job channel 上的 Open 与 Generate 发布。
-- **未覆盖**：原生 GUI（WKWebView）验收没有做。现有产品插件（TPC-H 至多 8 个短路径输出、Parquet 设置）
-  碰不到这些上界，所以界面上没有可见变化；超额路径只由单元测试与进程内通道测试驱动。
+- **原生验收**（[记录](plugin-followup-phase1-native-acceptance-20261004.md)）：2026-10-04，用 `030bf147` 构建隔离 debug app
+  与开发版 Worker（build `6dc498b34453fff7`）。以下用例全部通过，Host 日志无错误：
+  - 原生选择器 Open、浏览到 Page 明细、Preview 翻页；
+  - COUNT 与元数据表 Query、失败语句保留旧 Run、hold 后取消（含 Run 后立即取消）；
+  - Generate，DuckDB 独立回读，打开并查询产物；
+  - 生成取消与生成中关窗：都未发布，staging 已清除。
+- **未覆盖**：现有产品插件（TPC-H 至多 8 个短路径输出、Parquet 设置）碰不到这些上界，界面上没有可见变化。
+  超额路径（Generation envelope 超过 60 KiB、Submit 超过 64 KiB、接近 24 KiB 的设置快照）只由单元测试与进程内通道测试驱动。
+  Worker 丢失与 Retry、远程、多窗口、dark 与 release 包不在这次原生验收内。

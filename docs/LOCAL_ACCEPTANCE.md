@@ -94,6 +94,14 @@ inputs.
 
 ## Historical evidence
 
+The [2026-10-04 follow-up phase 1 verification](research/plugin-followup-phase1-native-acceptance-20261004.md)
+is the native pass for the control message budget (#590), against `030bf147`, in
+an isolated debug app with the development Worker. Open, Page detail, Preview
+paging, Query success, failure and cancel, a metadata-table Query, Generate
+with independent readback, and generation cancel and Window close passed. The
+over-budget paths are unit and in-process evidence only; Worker loss, remote,
+multi-Window, theme and release-bundle cases were not run.
+
 The [2026-10-04 plugin platform verification](research/plugin-platform-native-acceptance-20261004.md)
 is the native pass for the plugin platform plan, against `99dad8ce` (code of
 `70b37fe6`). It ran in an isolated debug app with the development Worker.

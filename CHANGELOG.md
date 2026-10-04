@@ -6,9 +6,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Every variable field of a Job channel message is now budgeted against the
-  one 64 KiB control message, so no single Job's size can end the channel
-  and with it every Session of that plugin.
+- A Job's result envelope and its submit now have bounds that fit the one
+  64 KiB control message carrying each Job channel message. A Generation
+  result past its budget, or a submit past the message, now fails on its own
+  instead of ending the channel and with it every Session of that plugin.
   - A Query Run or Generation result envelope is at most 60 KiB (was 128 and
     256 KiB, which no snapshot could carry): the message less a 4 KiB reserve
     that tests prove for the widest snapshot.
@@ -23,6 +24,8 @@ interfaces are still experimental.
   - The Host measures each submit as the channel sends it and, before
     staging anything, refuses one past the message as `payloadTooLarge`
     (`job-request`) instead of sending it.
+  - Credentials keep their own bounds (8 KiB access key, 16 KiB secret,
+    32 KiB session token); a test shows the widest credentials fit a message.
   - No current plugin could reach these limits: today's Parquet generation
     reports at most 8 short outputs.
 
