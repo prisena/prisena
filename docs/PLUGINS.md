@@ -1116,15 +1116,12 @@ Exactly one terminal event ends the stream; a dispatch refused without a Job
 pushes nothing. The watch (`src-tauri/src/job_events.rs`) runs one task per
 Worker connection epoch. It reads its Jobs at once when one joins, whenever
 the connection's Job channel pushes a snapshot, and at least every 150 ms; a
-channel Job's reading is the snapshot last pushed and costs no call. It
-answers credential requests on the channel and pushes changed readings. A Job
-named only by a submission lookup is read with batched `PollJobs` per Window
-(at most eight ids per Host batch), and an `uncertain` dispatch is still
-resolved by lookup: `submitted` when the Worker knows the Job, otherwise
-`failed` (`unseen`, `retired`) or `canceled` (fenced). It never resubmits.
-Cancellation is `cancel_format_job` for a named Job, sent on its channel, and
-`cancel_format_submission` before the Job is named; the outcome is the Job's
-own terminal event. `src/api/formatOperation.ts` is the one client
+reading is the snapshot last pushed and costs no call. It answers credential
+requests on the channel and pushes changed readings. A dispatch is never
+resubmitted. Cancellation is `cancel_format_job` for a named Job, sent on its
+channel, or `cancel_format_submission` by the dispatch's submission number,
+which cancels its Job or, before the submit, the prepared Job; the outcome
+is the Job's own terminal event. `src/api/formatOperation.ts` is the one client
 (`runFormatJob`): it validates every event and its order, resolves on
 `completed` and rejects on `failed` or `canceled` with the Host's code.
 
@@ -1133,7 +1130,8 @@ own terminal event. `src/api/formatOperation.ts` is the one client
 [ADR-0168](decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md)
 adds one ordered bidirectional stream per connection, `RunJobs`. The
 Workbench submits every Job on it and reads, cancels, answers and settles the
-Job through it. The unary calls it replaces remain until phase 9c of the
+Job through it; the Host keeps no submission ledger. The Worker still serves
+the unary calls the channel replaced until phase 9c of the
 [plugin platform plan](research/plugin-platform-plan-20261003.md) removes
 them.
 
@@ -1149,7 +1147,9 @@ them.
   its last; until it is sent, the Worker keeps the Job.
 - **Release.** Release, and the end of the channel, give a Job up as an owner
   release does: cancel it if unfinished, discard its available result.
-- **Failure.**
+- **Failure.** A channel Job's reading is local and cannot time out, so the
+  multi-step observation recovery of
+  [ADR-0162](decisions/0162-recover-known-job-observation-timeouts.md) is gone.
   - A connection has at most one open channel.
   - Request numbers that do not increase end the channel; a wrong call
     context fences the Worker.
@@ -1210,32 +1210,7 @@ fit ends the channel.
 The UI marks truncation and omission explicitly; performance logs carry no
 diagnostic message. See [verification](research/plugin-operation-diagnostics-acceptance-20261003.md).
 
-### Observation timeout recovery
-
-A channel Job's reading is local, so it cannot time out; a channel request
-the Worker leaves unanswered for the control timeout fails the connection
-instead ([the Job channel](#the-job-channel)). The recovery below still
-governs a Job read by `PollJobs`, until phase 9c removes it.
-
-A named Job's control-call timeout is an observation failure, not a Worker
-terminal state. The watch retains its Channel and cancellation route through
-an isolated timeout; a successful reading clears the consecutive timeout
-count. After three consecutive timeouts the Host requests cancellation of
-that same Job and continues observing, without submitting it again. A timed-out
-cancel can be retried idempotently; an acknowledged cancel is not sent again.
-An actual success, failure or canceled reading still determines the outcome.
-
-Unresolved cancellation recovery has an allowance of the Job's frozen
-cancel-drain budget plus two maximum control-call allowances (120 s): 150 s
-with the default drain and at most 420 s. If no authoritative terminal result
-can be recovered, the Host closes the original epoch's real lanes before
-reporting its failure; supervision then owns process cleanup. This final
-fence can affect other Jobs in that plugin process, but cannot target a new
-Retry epoch. Source/owner/epoch failures retain their terminal semantics;
-unknown-submission lookup and credential-resolution/supply behavior are
-unchanged. See [ADR-0162](decisions/0162-recover-known-job-observation-timeouts.md).
-
-### Results, acknowledgement and retirement
+### Results and acknowledgement
 
 `fetch_format_job_result {jobId, payloadKind}` returns one raw response,
 `[u32 big-endian envelope length][UTF-8 JSON envelope][payload]`: the
@@ -1250,26 +1225,14 @@ acknowledges (`acknowledge_format_job_result`; for an Open this attaches the
 Session, for a generation it installs the published binding) or discards
 (`discard_format_job_result`) what its decoder refused.
 
-Every prepared submission enters its connection's ledger. The ledger refuses a
-dispatch (`capacityExceeded`) when it holds 4,096 unretired submissions
-(`MAX_UNRETIRED_SUBMISSIONS`), or when its unreconciled submissions reach the
-frozen `queuedJobs` (default 64) or `queuedJobsPerWindow` (default 32) or
-would exceed `queuedParametersMib` (default 64 MiB); the Worker keeps a
-matching 4,096-entry window that also counts its owner and Window fences. The
-Host retires what has settled: the watch at every tick for each Window it
-reads, and the acknowledge and discard commands once they settle a result,
-call `Workbench::retire_settled_submissions`, which retires, contiguously,
-through the highest of the Window's own submissions on that connection below
-which every one has settled (a terminal Job whose result was acknowledged,
-discarded, attached or never produced, or a submission that ended without a
-Job and is reconciled). A result still waiting for acknowledgement holds the
-watermark below it until the Job's frozen `unclaimedResultSeconds` (default
-600 s) have passed since the Host read the Job terminal: the Worker has
-expired it by then, so it settles and its record is dropped. The connection
-refuses to pass another Window's submission whose outcome it does not know
-yet; the next pass retries. A late submit at or below the watermark is
-fenced. Retirement forgets submission identities only: the Worker keeps an
-available result until it is claimed, discarded or expires.
+A Window forgets a Job once nothing about it is left to settle: it finished
+without a result, its result was acknowledged, discarded or attached, or the
+Job's frozen `unclaimedResultSeconds` (default 600 s) have passed since the
+Host read it terminal, by which time the Worker has expired the result. The
+watch forgets for each Window it reads, and the acknowledge and discard
+commands once they settle a result (`Workbench::forget_settled_jobs`). A
+result still waiting for acknowledgement keeps its Job. Dropping the last
+record of a Job that had not settled releases it on the Worker.
 
 Successful acknowledgement transfers payload ownership to the Workbench; the
 Host drops its fetched raw bytes, including Open, Preview, Query and Generate
@@ -1277,9 +1240,9 @@ results. Decoded pages, windows and immutable Runs keep their existing frontend
 owners and remain available after Worker loss. Session source authority and the
 current published-generation binding are retained separately from payloads.
 
-To reconcile a lost acknowledgement reply after submission retirement, each
-Window keeps the exact settlement receipt for at most 120 seconds from its
-first settlement, bounded by 4,096 entries and 8 MiB of accounted metadata.
+To answer a retried acknowledgement or discard after the Window has forgotten
+the Job, each Window keeps the exact settlement receipt for at most 120
+seconds from its first settlement, bounded by 4,096 entries and 8 MiB of accounted metadata.
 Eviction is FIFO and retries refresh neither order nor expiry. The cache owns
 no payload or Worker connection. An old Open/Generate receipt can be returned
 without recreating a Session or replacing a newer generation binding; source

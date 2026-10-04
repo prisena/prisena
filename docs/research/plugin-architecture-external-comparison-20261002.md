@@ -47,7 +47,7 @@ DuckDB 的官方发布文档专门区分 in-tree、stable API 和 unstable API �
 
 **外部事实。** go-plugin 通过子进程和 RPC 隔离崩溃，并区分协议版本；其握手教程明确说 magic cookie 主要用于正确使用和友好报错，不是安全特性。LSP 要求取消的请求最终仍返回响应；`shutdown` 与进程 `exit` 分开，以保证关闭响应能到达。[go-plugin 架构](https://github.com/hashicorp/go-plugin)、[握手解释](https://github.com/hashicorp/go-plugin/blob/main/docs/extensive-go-plugin-tutorial.md)、[LSP 取消语义](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/specification.md#cancellation-support-arrow_right-arrow_left)、[LSP shutdown](https://raw.githubusercontent.com/microsoft/language-server-protocol/gh-pages/_includes/messages/3.17/shutdown.md)
 
-**Prisena 现状。** 私有继承 FD、双 lane、nonce、epoch fencing、明确取消终态、submission 去重与退休、Session producer 绑定、进程组回收，以及 Worker 丢失后保留已交付证据，都已经有具体合同。Retry 恢复 Callability，不自动重放 Job、重绑 Session 或再次发布生成物。这些机制解决的问题比简单 `spawn + RPC` 多，不能随意删成一个通用 RPC 客户端。[启动和 epoch](../PLUGINS.md#start-hello-and-epochs)、[Jobs](../PLUGINS.md#jobs-and-events)、[结果与退休](../PLUGINS.md#results-acknowledgement-and-retirement)
+**Prisena 现状。** 私有继承 FD、双 lane、nonce、epoch fencing、明确取消终态、submission 去重与退休、Session producer 绑定、进程组回收，以及 Worker 丢失后保留已交付证据，都已经有具体合同。Retry 恢复 Callability，不自动重放 Job、重绑 Session 或再次发布生成物。这些机制解决的问题比简单 `spawn + RPC` 多，不能随意删成一个通用 RPC 客户端。[启动和 epoch](../PLUGINS.md#start-hello-and-epochs)、[Jobs](../PLUGINS.md#jobs-and-events)、[结果与退休](../PLUGINS.md#results-and-acknowledgement)
 
 **验证差距。** 当前指南明确列出：自动测试使用 in-process runtime 和 scripted fake，没有启动真实 Worker 二进制；多 Window 首次并发、启动阶段取消、lane 丢失后的进程组回收等仍是 native 检查。[当前 checks 及未验证项](../PLUGINS.md#checks)
 

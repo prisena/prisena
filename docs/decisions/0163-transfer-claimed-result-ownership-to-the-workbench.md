@@ -1,5 +1,13 @@
 # ADR-0163: Transfer claimed result ownership to the Workbench
 
+> [!NOTE]
+> **Retirement replaced by
+> [ADR-0168](0168-carry-each-connections-jobs-on-one-ordered-channel.md).**
+> There is no submission retirement any more: a Window forgets a Job once
+> nothing about it is left to settle. The bounded settlement receipt below
+> stays and answers a retried acknowledgement or discard after that.
+> Ownership transfer is unchanged.
+
 - **Status:** Accepted for the owner-requested plugin reliability work
 - **Date:** 2026-10-02
 - **Extends:** ADR-0142 and ADR-0155 result acknowledgement and retirement;

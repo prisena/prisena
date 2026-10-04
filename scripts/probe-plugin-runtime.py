@@ -98,7 +98,7 @@ def main():
             subprocess.run(["bun", "run", "icon"], cwd=ROOT, env=env, check=True)
         output["probes"].append(run_probe("prisena", "job_events::tests::runtime_probe_watch_observation_lag", env))
     if "channel" in args.stages:
-        # The Job channel against polling; wire counting needs the trace flag.
+        # The Job channel's latency and bytes; wire counting needs the trace flag.
         output["probes"].append(run_probe("prisena-format-plugin-host", "operation::job_channel::tests::runtime_probe_job_channel_observation",
                                           dict(env, PRISENA_TRACE_PLUGIN_PERF="1")))
     if "flavor" in args.stages:
@@ -126,7 +126,7 @@ def main():
             probe["summaries"] = {transport: {
                 "adapter_return_to_observation_ms": summarize([sample["adapter_return_to_observation_ms"] for sample in probe["samples"] if sample["transport"] == transport]),
                 "control_bytes": summarize([sample["control_bytes"] for sample in probe["samples"] if sample["transport"] == transport]),
-            } for transport in ("channel", "poll")}
+            } for transport in ("channel",)}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(output, indent=2, ensure_ascii=False) + "\n")
     print(f"Saved {len(output['probes'])} measured probe records", flush=True)

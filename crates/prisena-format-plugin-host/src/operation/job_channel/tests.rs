@@ -25,8 +25,8 @@ use crate::contract::{
     PlatformIdentity, lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
 };
 use crate::{
-    HostChannelJob, HostJobRequest, MAX_UNRETIRED_SUBMISSIONS, PreparedHostJob, WorkerConnection,
-    WorkerConnectionConfig, WorkerConnectionError,
+    HostChannelJob, HostJobRequest, PreparedHostJob, WorkerConnection, WorkerConnectionConfig,
+    WorkerConnectionError,
 };
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, GrpcRuntimeError,
@@ -144,7 +144,6 @@ impl Hosted {
                 process_epoch: epoch.into(),
                 connection_epoch: 1,
                 policy: managed_operation_protocol_policy_v1(),
-                unretired_submissions: MAX_UNRETIRED_SUBMISSIONS,
             },
         )
         .unwrap();
@@ -436,37 +435,6 @@ fn a_rejected_submit_answers_its_status_and_keeps_the_channel() {
 }
 
 #[test]
-fn a_job_submitted_by_call_is_not_the_channels() {
-    let hosted = Hosted::start("epoch-channel-foreign");
-    let prepared = hosted.prepare_open(serde_json::json!({"holdMillis": 20_000}));
-    let submitted = hosted.connection.submit_prepared(&prepared).unwrap();
-    let job = submitted.job.unwrap();
-    // A channel Job's request may name only that Job, so a SubmitJob Job is
-    // steered by its own calls.
-    assert_eq!(
-        hosted
-            .connection
-            .cancel_job(None, Some(job.clone()))
-            .unwrap(),
-        AckDisposition::Fenced
-    );
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let polled = hosted.connection.poll_jobs(vec![job.clone()]).unwrap();
-        if polled.jobs.first().is_some_and(|snapshot| {
-            snapshot.submission.is_some() && state(snapshot) == JobState::Canceled
-        }) {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the SubmitJob Job was not canceled"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-#[test]
 fn the_channel_ends_with_its_connection() {
     let hosted = Hosted::start("epoch-channel-end");
     let mut held = hosted.submit(&hosted.prepare_open(serde_json::json!({"holdMillis": 20_000})));
@@ -489,16 +457,15 @@ fn the_channel_ends_with_its_connection() {
     assert_eq!(held.cancel(), Err(WorkerConnectionError::WorkerLost));
 }
 
-/// The channel against polling at the Host's watch interval: how long after
-/// the adapter returns the Host observes the finished Job, and the control
-/// lane bytes one Job costs from submission to its discarded result.
-/// `scripts/probe-plugin-runtime.py --stages channel` runs it with
-/// `PRISENA_TRACE_PLUGIN_PERF` set, which turns on wire counting.
+/// How long after the adapter returns the Host observes the finished Job on
+/// the channel, and the control lane bytes one Job costs from submission to
+/// its discarded result. Phase 9a compared these with polling (ADR-0168);
+/// the unary calls are gone since. `scripts/probe-plugin-runtime.py --stages
+/// channel` runs it with `PRISENA_TRACE_PLUGIN_PERF` set, which turns on wire
+/// counting.
 #[test]
 #[ignore = "actual in-process timing; use scripts/probe-plugin-runtime.py"]
 fn runtime_probe_job_channel_observation() {
-    // The interval at which the shell's Job event hub polls (job_events.rs).
-    const POLL_INTERVAL: Duration = Duration::from_millis(150);
     assert!(
         std::env::var_os("PRISENA_TRACE_PLUGIN_PERF").is_some(),
         "control bytes are counted only with PRISENA_TRACE_PLUGIN_PERF set"
@@ -515,49 +482,25 @@ fn runtime_probe_job_channel_observation() {
     let mut samples = Vec::new();
     for round in 0..rounds {
         for hold_ms in [10_u64, 40, 80, 120, 160, 200, 260] {
-            for transport in ["channel", "poll"] {
-                *hosted.adapter.returned.lock().unwrap() = None;
-                let prepared = hosted.prepare_open(serde_json::json!({"holdMillis": hold_ms}));
-                let before = control_bytes(&hosted);
-                let observed = if transport == "channel" {
-                    let mut job = hosted.submit(&prepared);
-                    let finished = Hosted::wait_for(&mut job, terminal);
-                    let observed = Instant::now();
-                    job.discard_result(finished.result.unwrap()).unwrap();
-                    Hosted::wait_for(&mut job, |snapshot| {
-                        snapshot.result_disposition == ResultDisposition::Discarded as i32
-                    });
-                    observed
-                } else {
-                    let job = hosted
-                        .connection
-                        .submit_prepared(&prepared)
-                        .unwrap()
-                        .job
-                        .unwrap();
-                    loop {
-                        let polled = hosted.connection.poll_jobs(vec![job.clone()]).unwrap();
-                        if let Some(finished) = polled.jobs.into_iter().find(terminal) {
-                            let observed = Instant::now();
-                            hosted
-                                .connection
-                                .discard_result(finished.result.unwrap())
-                                .unwrap();
-                            break observed;
-                        }
-                        std::thread::sleep(POLL_INTERVAL);
-                    }
-                };
-                let returned = hosted.adapter.returned.lock().unwrap().unwrap();
-                samples.push(serde_json::json!({
-                    "transport": transport,
-                    "requested_hold_ms": hold_ms,
-                    "round": round,
-                    "adapter_return_to_observation_ms":
-                        observed.duration_since(returned).as_secs_f64() * 1000.0,
-                    "control_bytes": control_bytes(&hosted) - before,
-                }));
-            }
+            *hosted.adapter.returned.lock().unwrap() = None;
+            let prepared = hosted.prepare_open(serde_json::json!({"holdMillis": hold_ms}));
+            let before = control_bytes(&hosted);
+            let mut job = hosted.submit(&prepared);
+            let finished = Hosted::wait_for(&mut job, terminal);
+            let observed = Instant::now();
+            job.discard_result(finished.result.unwrap()).unwrap();
+            Hosted::wait_for(&mut job, |snapshot| {
+                snapshot.result_disposition == ResultDisposition::Discarded as i32
+            });
+            let returned = hosted.adapter.returned.lock().unwrap().unwrap();
+            samples.push(serde_json::json!({
+                "transport": "channel",
+                "requested_hold_ms": hold_ms,
+                "round": round,
+                "adapter_return_to_observation_ms":
+                    observed.duration_since(returned).as_secs_f64() * 1000.0,
+                "control_bytes": control_bytes(&hosted) - before,
+            }));
         }
     }
     println!(
@@ -565,7 +508,6 @@ fn runtime_probe_job_channel_observation() {
         serde_json::json!({
             "schemaVersion": 1,
             "kind": "job_channel",
-            "poll_interval_ms": POLL_INTERVAL.as_millis() as u64,
             "samples": samples,
         })
     );

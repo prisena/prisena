@@ -220,18 +220,16 @@ length][JSON envelope][private payload]`: JSON payloads stay UTF-8 bytes the
 frontend parses once, tabular payloads stay Arrow-framed bytes, and no payload
 is base64-encoded or nested as JSON text. Requests carry private payloads as
 nested JSON objects. Cancellation, acknowledgement and discard remain
-commands. The event vocabulary, the watch, the framing and submission
-retirement are specified in the plugin guide's
+commands. The event vocabulary, the watch, the framing and when a Window
+forgets a settled Job are specified in the plugin guide's
 [Jobs and events](PLUGINS.md#jobs-and-events) and
-[results](PLUGINS.md#results-acknowledgement-and-retirement) sections.
+[results](PLUGINS.md#results-and-acknowledgement) sections.
 
-A channel Job's reading is local and cannot time out; a channel request the
-Worker leaves unanswered fails the connection. For a Job read by `PollJobs`,
-known-Job observation timeouts retain the watch and cancellation route. Three
-consecutive timeouts trigger idempotent cancellation of the original Job;
-only exhausted bounded recovery fences its actual old epoch. The watch never
-turns one transient read failure into a fabricated Worker outcome or replays
-the operation ([ADR-0162](decisions/0162-recover-known-job-observation-timeouts.md)).
+A Job's reading is local and cannot time out; a channel request the Worker
+leaves unanswered fails the connection, which replaces
+[ADR-0162](decisions/0162-recover-known-job-observation-timeouts.md)'s
+observation recovery. The watch never turns a read into a fabricated Worker
+outcome or replays the operation.
 
 Operation failures preserve stable code/subject and optional public diagnostics
 under [ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md).
@@ -357,8 +355,8 @@ Latest Run and a Run Tab can reference the same result. Removing the final
 Workbench reference retires that ownership, and native Session release is
 logically once. A successful result acknowledgement transfers payload ownership
 to those Workbench objects and releases the Host's fetched raw bytes. The Host
-keeps only an exact, bounded settlement receipt across submission retirement
-(4,096 entries, 8 MiB accounted metadata, 120 seconds from first settlement;
+keeps only an exact, bounded settlement receipt after the Window forgets the
+settled Job (4,096 entries, 8 MiB accounted metadata, 120 seconds from first settlement;
 FIFO eviction). Replaying it creates no new Session or generation binding.
 Native Session/source authority remains separate. This removes the historical
 owner-lived duplicate described in the [2026-09-26 measurements](research/parquet-plugin-sdk-acceptance-20260926.md#retention-resource-observations-and-s06-decision),

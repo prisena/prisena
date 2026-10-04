@@ -48,8 +48,9 @@ Numbered navigation notices are not decision bodies.
 - ADR-0102 and ADR-0117 retain settings and accepted-source-grant invariants;
   ADR-0142 owns Job scheduling, policy capture and effect timing. ADR-0168
   carries each connection's Jobs on one ordered Job channel, which the Host
-  submits and steers them on; ADR-0142's unary transport, ADR-0162 and
-  ADR-0163 stay in force for what phase 9c has not yet removed.
+  submits and steers them on. It supersedes ADR-0162's observation recovery
+  and ADR-0163's submission retirement; ADR-0163's ownership transfer and
+  settlement receipts stand.
 - ADR-0041/0045 and ADR-0075/0087/0131 retain bounded evidence, account identity
   and honest pictures. ADR-0156–0160 own the spec-sheet presentation, shortfall
   coverage, Properties Tool and Page detail reads.

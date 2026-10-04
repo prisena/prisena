@@ -30,9 +30,7 @@ use prisena_format_plugin_contract::grpc_wire::{JobState, SubmissionSnapshot};
 use prisena_format_plugin_contract::{
     WorkerJobSettingsV1, WorkerOpenReadPolicyV1, managed_operation_protocol_policy_v1,
 };
-use prisena_format_plugin_host::{
-    FrozenHostJobPolicy, MAX_UNRETIRED_SUBMISSIONS, WorkerConnection, WorkerConnectionConfig,
-};
+use prisena_format_plugin_host::{FrozenHostJobPolicy, WorkerConnection, WorkerConnectionConfig};
 use prisena_format_worker_runtime::{
     GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobRuntimePolicy,
 };
@@ -131,7 +129,6 @@ impl HostedPlugin {
                     process_epoch: process_epoch.clone(),
                     connection_epoch: 1,
                     policy: managed_operation_protocol_policy_v1(),
-                    unretired_submissions: MAX_UNRETIRED_SUBMISSIONS,
                 },
             )
             .unwrap(),
@@ -476,7 +473,7 @@ fn parquet_preview_and_query_claims_transfer_all_host_payload_bytes() {
     let mut claim = |job_id: &str| {
         let snapshot = hosted.wait_terminal(job_id);
         assert_eq!(state(&snapshot), JobState::Succeeded);
-        let worker = hosted.workbench.job_worker(job_id).unwrap();
+        assert!(hosted.workbench.job_worker(job_id).is_some());
         assert_eq!(
             hosted.workbench.ownership_snapshot().fetched_result_bytes,
             0
@@ -500,10 +497,7 @@ fn parquet_preview_and_query_claims_transfer_all_host_payload_bytes() {
             (0, 0)
         );
         assert!(hosted.workbench.fetch_result(job_id).unwrap().is_none());
-        hosted
-            .workbench
-            .retire_settled_submissions(&worker)
-            .unwrap();
+        // A settled Job leaves the Window at once.
         assert_eq!(hosted.workbench.ownership_snapshot().jobs, 0);
         result.private_result
     };
