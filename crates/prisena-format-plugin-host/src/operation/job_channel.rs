@@ -12,8 +12,8 @@ use std::time::Duration;
 use prisena_format_plugin_contract::grpc::valid_wire_id;
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, CallContext, CancelJobRequest, ControlAck, JobEvent, JobReference, JobRequest,
-    JobState, ResultDisposition, ResultReference, SubmissionSnapshot, SupplyCredentialsRequest,
-    job_ack, job_event, job_request,
+    JobSnapshot, JobState, ResultDisposition, ResultReference, SupplyCredentialsRequest, job_ack,
+    job_event, job_request,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -59,7 +59,7 @@ pub(super) struct Answer {
 /// What a channel Job's handle sees.
 #[derive(Clone, Debug, Default)]
 pub(super) struct JobView {
-    snapshot: Option<SubmissionSnapshot>,
+    snapshot: Option<JobSnapshot>,
     /// The channel ended before the Job settled.
     lost: Option<WorkerConnectionError>,
 }
@@ -287,7 +287,7 @@ impl JobChannel {
                     .and_then(|job| job.job_id.clone())
                     .ok_or(failure)?;
                 let view = state.jobs.get(&job_id).ok_or(failure)?;
-                if snapshot.submission.is_some() || !valid_job_snapshot(&snapshot, context) {
+                if !valid_job_snapshot(&snapshot, context) {
                     return Err(failure);
                 }
                 let settled = settled(&snapshot);
@@ -335,14 +335,13 @@ impl HostChannelJob {
 
     /// The latest snapshot the Worker pushed. A handle has one from the
     /// moment `submit_on_channel` returns it.
-    pub fn snapshot(&self) -> Option<SubmissionSnapshot> {
+    pub fn snapshot(&self) -> Option<JobSnapshot> {
         self.view.borrow().snapshot.clone()
     }
 
     /// The latest snapshot, unless the connection was lost before the Job
-    /// settled: what a poll of the Job would have read. A settled Job keeps
-    /// its last snapshot.
-    pub fn current(&self) -> Result<Option<SubmissionSnapshot>, WorkerConnectionError> {
+    /// settled. A settled Job keeps its last snapshot.
+    pub fn current(&self) -> Result<Option<JobSnapshot>, WorkerConnectionError> {
         let view = self.view.borrow();
         if let Some(error) = view.lost {
             return Err(error);
@@ -407,7 +406,6 @@ impl HostChannelJob {
         );
         let request = CancelJobRequest {
             context: Some(self.connection.inner.call_context.clone()),
-            submission: None,
             job: Some(self.job.clone()),
             cancellation_nonce: Some(nonce),
         };
@@ -523,7 +521,7 @@ impl Drop for HostChannelJob {
 }
 
 /// Finished with no result left to claim or discard: a Job's last snapshot.
-fn settled(snapshot: &SubmissionSnapshot) -> bool {
+fn settled(snapshot: &JobSnapshot) -> bool {
     matches!(
         JobState::try_from(snapshot.state),
         Ok(JobState::Succeeded | JobState::Failed | JobState::Canceled)

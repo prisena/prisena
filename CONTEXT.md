@@ -431,7 +431,7 @@ One epoch-scoped operation accepted by a Format Worker for a Window owner and, w
 _Avoid_: RPC lifetime, host request, Execution Run, synchronous structure page
 
 **Job Event**:
-One ordered message the native host pushes on a dispatched Worker Job's own Channel: `submitted` once the Job is known, `progress` whenever its nonterminal reading changes, then exactly one of `completed`, `failed` or `canceled`. The host watches the Job itself, answering credential requests and resolving an uncertain dispatch by its submission sequence; the WebView never reads a Job's state.
+One ordered message the native host pushes on a dispatched Worker Job's own Channel: `submitted` once the Job is known, `progress` whenever its nonterminal reading changes, then exactly one of `completed`, `failed` or `canceled`. The host watches the Job itself and answers its credential requests; the WebView never reads a Job's state.
 _Avoid_: poll result, Job snapshot, progress history, Availability Stream
 
 **Job Policy Snapshot**:

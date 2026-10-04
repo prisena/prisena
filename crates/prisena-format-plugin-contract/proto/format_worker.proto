@@ -5,14 +5,6 @@ package prisena.format_worker.v2;
 service ControlLane {
   rpc Hello(LaneHelloRequest) returns (LaneHelloReply);
   rpc WatchLane(WatchLaneRequest) returns (stream LaneWatchEvent);
-  rpc SubmitJob(SubmitJobRequest) returns (SubmitJobReply);
-  rpc LookupSubmission(LookupSubmissionRequest) returns (SubmissionSnapshot);
-  rpc RetireSubmissions(RetireSubmissionsRequest) returns (ControlAck);
-  rpc PollJobs(PollJobsRequest) returns (PollJobsReply);
-  rpc SupplyCredentials(SupplyCredentialsRequest) returns (ControlAck);
-  rpc CancelJob(CancelJobRequest) returns (ControlAck);
-  rpc AcknowledgeResult(ResultReference) returns (ControlAck);
-  rpc DiscardResult(ResultReference) returns (ControlAck);
   rpc ReleaseSession(ReleaseSessionRequest) returns (ControlAck);
   rpc ReleaseOwner(ReleaseOwnerRequest) returns (ControlAck);
   rpc RevokeConnectionRevision(RevokeConnectionRevisionRequest) returns (ControlAck);
@@ -97,11 +89,6 @@ message OwnerReference {
 
 message SessionReference { optional string session_id = 1; }
 message JobReference { optional string job_id = 1; }
-
-message SubmissionReference {
-  uint64 sequence = 1;
-  bytes envelope_sha256 = 2;
-}
 
 message TransferReference {
   optional string transfer_id = 1;
@@ -242,7 +229,9 @@ message DelegatedOutputAuthority {
 
 message SubmitJobRequest {
   optional CallContext context = 1;
-  optional SubmissionReference submission = 2;
+  // The Job channel's order and lifetime replaced the submission identity.
+  reserved 2;
+  reserved "submission";
   optional OwnerReference owner = 3;
   optional SessionReference session = 4;
   optional string operation_key = 5;
@@ -257,28 +246,6 @@ message SubmitJobRequest {
   optional SourceAuthority source_authority = 13;
   optional bytes query_settings_json = 14;
   optional DelegatedOutputAuthority output_authority = 15;
-}
-
-enum SubmissionDisposition {
-  SUBMISSION_DISPOSITION_UNSPECIFIED = 0;
-  SUBMISSION_DISPOSITION_ACCEPTED = 1;
-  SUBMISSION_DISPOSITION_DUPLICATE = 2;
-  SUBMISSION_DISPOSITION_FENCED = 3;
-}
-
-message SubmitJobReply {
-  SubmissionDisposition disposition = 1;
-  optional JobReference job = 2;
-}
-
-message LookupSubmissionRequest {
-  optional CallContext context = 1;
-  optional SubmissionReference submission = 2;
-}
-
-message RetireSubmissionsRequest {
-  optional CallContext context = 1;
-  uint64 contiguous_through = 2;
 }
 
 enum JobState {
@@ -357,8 +324,9 @@ message CredentialRequest {
   optional string connection_revision = 4;
 }
 
-message SubmissionSnapshot {
-  optional SubmissionReference submission = 1;
+message JobSnapshot {
+  reserved 1;
+  reserved "submission";
   optional JobReference job = 2;
   JobState state = 3;
   ResultDisposition result_disposition = 4;
@@ -379,12 +347,6 @@ message WorkerJobTiming {
   optional uint64 finalization_micros = 2;
   optional uint64 private_result_bytes = 3;
 }
-
-message PollJobsRequest {
-  optional CallContext context = 1;
-  repeated JobReference jobs = 2;
-}
-message PollJobsReply { repeated SubmissionSnapshot jobs = 1; }
 
 enum CredentialKind {
   CREDENTIAL_KIND_UNSPECIFIED = 0;
@@ -420,7 +382,8 @@ message SupplyCredentialsRequest {
 
 message CancelJobRequest {
   optional CallContext context = 1;
-  optional SubmissionReference submission = 2;
+  reserved 2;
+  reserved "submission";
   optional JobReference job = 3;
   optional string cancellation_nonce = 4;
 }
@@ -444,9 +407,8 @@ message ControlAck {
   optional string state_revision = 2;
 }
 
-// One Host request on a Job channel. Request numbers increase. A submit
-// carries no submission identity: the channel's order and lifetime replace
-// it. Every other request names a Job the channel submitted.
+// One Host request on a Job channel. Request numbers increase. Every
+// request but a submit names a Job the channel submitted.
 message JobRequest {
   uint64 request = 1;
   oneof body {
@@ -461,7 +423,7 @@ message JobRequest {
   }
 }
 
-// What a request on a Job channel would have returned as a status.
+// A refused Job channel request: its gRPC status code and message.
 message RejectedJobRequest {
   int32 code = 1;
   string message = 2;
@@ -481,10 +443,9 @@ message JobAck {
 message JobEvent {
   oneof event {
     JobAck ack = 1;
-    // A channel Job's snapshot, sent when it changes. Its submission is
-    // absent. The snapshot that shows the Job finished without an available
-    // result is its last.
-    SubmissionSnapshot snapshot = 2;
+    // A channel Job's snapshot, sent when it changes. The snapshot that
+    // shows the Job finished without an available result is its last.
+    JobSnapshot snapshot = 2;
   }
 }
 
@@ -509,13 +470,15 @@ message ReleaseSessionRequest {
   optional CallContext context = 1;
   optional OwnerReference owner = 2;
   optional SessionReference session = 3;
-  uint64 submission_fence_through = 4;
+  reserved 4;
+  reserved "submission_fence_through";
 }
 
 message ReleaseOwnerRequest {
   optional CallContext context = 1;
   optional OwnerReference owner = 2;
-  uint64 submission_fence_through = 3;
+  reserved 3;
+  reserved "submission_fence_through";
 }
 
 message RevokeConnectionRevisionRequest {

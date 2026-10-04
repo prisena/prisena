@@ -18,13 +18,14 @@ use prisena_core::application_preferences::{
     WorkerJobPolicyConstraint, WorkerJobPolicyState, plugin_setting_key,
 };
 use prisena_core::host_api::{
-    FormatDispatchRequest, FormatDispatchResponse, FormatGenerationRequest, FormatJobIdRequest,
-    FormatJobReceipt, FormatJobResultEnvelope, FormatJobResultRequest, FormatPayloadKind,
-    FormatQueryRequest, FormatSubmissionRequest, LocalOpenSourceRequest, LocalOpenSourceResponse,
-    LocalPickKind, LocalSourceSelectionKind, NativeMenuEventTarget, NewPluginOperationKind,
-    NewPluginOperationSelection, PickGenerationDirectoryResponse, PickWorkspaceRootResponse,
-    PluginPerformanceOperation, PluginPerformanceOutcome, PluginPerformanceStage,
-    PrivatePayloadObject, PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest,
+    FormatDispatchDisposition, FormatDispatchRequest, FormatDispatchResponse,
+    FormatGenerationRequest, FormatJobIdRequest, FormatJobReceipt, FormatJobResultEnvelope,
+    FormatJobResultRequest, FormatPayloadKind, FormatQueryRequest, FormatSubmissionRequest,
+    LocalOpenSourceRequest, LocalOpenSourceResponse, LocalPickKind, LocalSourceSelectionKind,
+    NativeMenuEventTarget, NewPluginOperationKind, NewPluginOperationSelection,
+    PickGenerationDirectoryResponse, PickWorkspaceRootResponse, PluginPerformanceOperation,
+    PluginPerformanceOutcome, PluginPerformanceStage, PrivatePayloadObject,
+    PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest,
     RetainedProjectionEnvelope, RetainedProjectionRequest, SessionPresentationResponse,
     SessionSourceReopenRequest, WorkspaceSourceRequest, encode_framed_response,
 };
@@ -525,8 +526,8 @@ fn submit_prepared_job(
     let submission = workbench.submit_prepared(sequence)?;
     Ok(FormatDispatchResponse {
         submission_sequence: submission.sequence,
-        disposition: submission.disposition.into(),
-        job_id: submission.job_id,
+        disposition: FormatDispatchDisposition::Accepted,
+        job_id: Some(submission.job_id),
     })
 }
 
@@ -1708,7 +1709,6 @@ mod tests {
 
     #[test]
     fn fenced_submission_omits_the_absent_job_identity() {
-        use prisena_core::host_api::FormatDispatchDisposition;
         let response = FormatDispatchResponse {
             submission_sequence: 7,
             disposition: FormatDispatchDisposition::Fenced,
@@ -1833,7 +1833,7 @@ mod tests {
             .unwrap();
         let workbench = state.workbench("main").unwrap();
         let sequence = prepare_open(&workbench, "open-framed", "{}");
-        let job_id = workbench.submit_prepared(sequence).unwrap().job_id.unwrap();
+        let job_id = workbench.submit_prepared(sequence).unwrap().job_id;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while workbench
             .poll_job(&job_id)
@@ -1890,11 +1890,12 @@ mod tests {
         assert_eq!(receipt["disposition"], "claimed");
         assert!(
             workbench.job_worker(&job_id).is_none(),
-            "the acknowledgement retires the settled submission before its IPC reply"
+            "the acknowledgement forgets the settled Job before its IPC reply"
         );
         assert_eq!(workbench.ownership_snapshot().fetched_result_bytes, 0);
         // The first IPC reply could have been lost. Replay the same command
-        // after retirement without fetching bytes or attaching a new Session.
+        // after the Job is forgotten, without fetching bytes or attaching a new
+        // Session.
         let replay = get_ipc_response(
             &webview,
             ipc_request(

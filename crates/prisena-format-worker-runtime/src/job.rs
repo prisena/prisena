@@ -7,18 +7,16 @@ use std::sync::{
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use prisena_format_plugin_contract::grpc::{
-    MAX_TRANSFER_OBJECT_BYTES, submission_envelope_sha256, valid_descriptor_ticket,
-    valid_sha256_hex, valid_wire_id,
+    MAX_TRANSFER_OBJECT_BYTES, valid_descriptor_ticket, valid_sha256_hex, valid_wire_id,
 };
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
     CallPolicySnapshot, CancelJobRequest, ControlAck, CredentialAvailability, CredentialKind,
     CredentialRequest, GenerationOutputDisposition, JobFailure, JobPolicySnapshot, JobProgress,
-    JobReference, JobState, LookupSubmissionRequest, OwnerKind, OwnerReference, PollJobsReply,
-    PollJobsRequest, ProjectRetainedRequest, ResourceReport, ResourceUsage, ResultDisposition,
-    ResultReference, RetireSubmissionsRequest, RevokeConnectionRevisionRequest, SessionReference,
-    SubmissionDisposition, SubmissionReference, SubmissionSnapshot, SubmitJobReply,
-    SubmitJobRequest, SupplyCredentialsRequest, TransferReference, WorkerJobTiming,
+    JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference, ProjectRetainedRequest,
+    ResourceReport, ResourceUsage, ResultDisposition, ResultReference,
+    RevokeConnectionRevisionRequest, SessionReference, SubmitJobRequest, SupplyCredentialsRequest,
+    TransferReference, WorkerJobTiming,
 };
 use prisena_format_plugin_contract::{
     GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
@@ -47,7 +45,6 @@ use crate::{
 #[cfg(test)]
 use prisena_format_plugin_contract::WorkerOpenReadPolicyV1;
 
-pub(crate) const MAX_POLL_JOBS: usize = 256;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 const MAX_PROGRESS_VALUE_BYTES: usize = 64;
 const MAX_FAILURE_VALUE_BYTES: usize = 96;
@@ -72,10 +69,8 @@ pub struct JobRuntimePolicy {
     pub generate_execution: Option<Duration>,
     pub result_payload_bytes: u64,
     pub unclaimed_result_ttl: Duration,
-    pub result_transfer_allowance: Duration,
     pub unclaimed_results: usize,
     pub unclaimed_result_bytes: u64,
-    pub unretired_submissions: usize,
     pub staged_input_ttl: Duration,
 }
 
@@ -96,10 +91,8 @@ impl Default for JobRuntimePolicy {
             generate_execution: None,
             result_payload_bytes: 8 * 1024 * 1024,
             unclaimed_result_ttl: Duration::from_secs(600),
-            result_transfer_allowance: Duration::from_secs(35),
             unclaimed_results: 64,
             unclaimed_result_bytes: 64 * 1024 * 1024,
-            unretired_submissions: 4_096,
             staged_input_ttl: Duration::from_secs(30),
         }
     }
@@ -135,11 +128,6 @@ impl JobRuntimePolicy {
             .checked_mul(MIB)
             .ok_or("result-payload-bytes")?;
         self.unclaimed_result_ttl = Duration::from_secs(settings.unclaimed_result_seconds);
-        self.result_transfer_allowance = settings
-            .control_timeout_seconds
-            .checked_add(settings.transfer_timeout_seconds)
-            .map(Duration::from_secs)
-            .ok_or("result-transfer-allowance")?;
         self.unclaimed_results =
             usize::try_from(settings.unclaimed_results).map_err(|_| "unclaimed-results")?;
         self.unclaimed_result_bytes = settings
@@ -170,11 +158,9 @@ impl JobRuntimePolicy {
                 .is_some_and(|timeout| timeout.is_zero())
             || self.result_payload_bytes == 0
             || self.unclaimed_result_ttl.is_zero()
-            || self.result_transfer_allowance.is_zero()
             || self.unclaimed_results == 0
             || self.unclaimed_result_bytes == 0
             || self.result_payload_bytes > self.unclaimed_result_bytes
-            || self.unretired_submissions == 0
             || self.staged_input_ttl.is_zero()
         {
             Err("job-runtime-policy")
@@ -508,21 +494,6 @@ impl OwnerKey {
     }
 }
 
-/// How a submission reached the Worker.
-#[derive(Clone, Copy)]
-enum Submitted<'a> {
-    /// A `SubmitJob` call, with its submission identity.
-    Call(&'a SubmissionReference),
-    /// The connection's Job channel with this number.
-    Channel(u64),
-}
-
-struct SubmissionRecord {
-    digest: Vec<u8>,
-    job_id: Option<String>,
-    fenced: bool,
-}
-
 enum StagedInputState {
     Receiving,
     Ready(Vec<u8>),
@@ -556,13 +527,10 @@ struct ResultData {
     query_run_envelope_json: Option<Vec<u8>>,
     generation_result_envelope_json: Option<Vec<u8>>,
     orphan_session_released: bool,
-    receipt_reconcile_deadline: Option<Instant>,
 }
 
 struct JobRecord {
     id: String,
-    submission_sequence: u64,
-    submission_digest: Vec<u8>,
     owner: OwnerReference,
     owner_key: OwnerKey,
     worker_group_id: String,
@@ -597,9 +565,8 @@ struct JobRecord {
     slot_reserved: bool,
     terminal_reserved: bool,
     owner_released: bool,
-    submission_retired: bool,
-    /// The Job channel that submitted the Job, if one did.
-    channel: Option<u64>,
+    /// The Job channel that submitted the Job.
+    channel: u64,
     /// That channel still reports the Job, so the Job is not reaped before
     /// the channel has sent its settled snapshot.
     channel_open: bool,
@@ -629,7 +596,7 @@ impl JobRecord {
         )
     }
 
-    fn snapshot(&self, context: &CallContext) -> SubmissionSnapshot {
+    fn snapshot(&self, context: &CallContext) -> JobSnapshot {
         let result = self.result.as_ref().map(|result| ResultReference {
             context: Some(context.clone()),
             job: Some(JobReference {
@@ -647,12 +614,7 @@ impl JobRecord {
             query_run_envelope_json: result.query_run_envelope_json.clone(),
             generation_result_envelope_json: result.generation_result_envelope_json.clone(),
         });
-        SubmissionSnapshot {
-            // A channel Job has no submission identity.
-            submission: (self.submission_sequence != 0).then(|| SubmissionReference {
-                sequence: self.submission_sequence,
-                envelope_sha256: self.submission_digest.clone(),
-            }),
+        JobSnapshot {
             job: Some(JobReference {
                 job_id: Some(self.id.clone()),
             }),
@@ -738,8 +700,6 @@ struct RuntimeState {
     admission_revision: u64,
     next_job: u64,
     next_readiness: u64,
-    retirement_watermark: u64,
-    submissions: BTreeMap<u64, SubmissionRecord>,
     jobs: BTreeMap<String, JobRecord>,
     queue: VecDeque<String>,
     staged_inputs: BTreeMap<String, StagedInput>,
@@ -748,8 +708,6 @@ struct RuntimeState {
     terminal_reservations: usize,
     result_reserved_bytes: u64,
     active: ActiveCounts,
-    owner_fences: BTreeMap<OwnerKey, u64>,
-    window_fences: BTreeMap<String, u64>,
     session_owners: BTreeMap<String, SessionOwner>,
     revoked_connection_revisions: BTreeSet<String>,
     retained_projection_active: u32,
@@ -805,8 +763,6 @@ impl JobRuntime {
                 admission_revision: 0,
                 next_job: 1,
                 next_readiness: 1,
-                retirement_watermark: 0,
-                submissions: BTreeMap::new(),
                 jobs: BTreeMap::new(),
                 queue: VecDeque::new(),
                 staged_inputs: BTreeMap::new(),
@@ -815,8 +771,6 @@ impl JobRuntime {
                 terminal_reservations: 0,
                 result_reserved_bytes: 0,
                 active: ActiveCounts::default(),
-                owner_fences: BTreeMap::new(),
-                window_fences: BTreeMap::new(),
                 session_owners: BTreeMap::new(),
                 revoked_connection_revisions: BTreeSet::new(),
                 retained_projection_active: 0,
@@ -924,115 +878,21 @@ impl JobRuntime {
         }
     }
 
-    pub(crate) fn submit(
-        self: &Arc<Self>,
-        request: SubmitJobRequest,
-    ) -> Result<SubmitJobReply, Status> {
-        let launch = {
-            let mut state = self.lock()?;
-            self.reap_locked(&mut state, Instant::now());
-            if state.shutting_down {
-                return Err(Status::unavailable("Worker is shutting down"));
-            }
-            let submission = request
-                .submission
-                .as_ref()
-                .ok_or_else(|| Status::invalid_argument("submission is required"))?;
-            if submission.sequence == 0 || submission.envelope_sha256.len() != 32 {
-                return Err(Status::invalid_argument("invalid submission identity"));
-            }
-            let observed_digest = submission_envelope_sha256(&request);
-            if submission.envelope_sha256 != observed_digest {
-                return Err(Status::invalid_argument(
-                    "submission envelope digest mismatch",
-                ));
-            }
-            if submission.sequence <= state.retirement_watermark {
-                return Ok(SubmitJobReply {
-                    disposition: SubmissionDisposition::Fenced as i32,
-                    job: None,
-                });
-            }
-            if let Some(existing) = state.submissions.get(&submission.sequence) {
-                if existing.digest != submission.envelope_sha256 {
-                    self.worker_shutdown.cancel();
-                    return Err(Status::failed_precondition(
-                        "submission identity was reused with changed bytes",
-                    ));
-                }
-                return Ok(SubmitJobReply {
-                    disposition: if existing.fenced {
-                        SubmissionDisposition::Fenced as i32
-                    } else {
-                        SubmissionDisposition::Duplicate as i32
-                    },
-                    job: existing.job_id.as_ref().map(|job_id| JobReference {
-                        job_id: Some(job_id.clone()),
-                    }),
-                });
-            }
-            if state
-                .submissions
-                .len()
-                .saturating_add(state.owner_fences.len())
-                .saturating_add(state.window_fences.len())
-                >= state.policy.unretired_submissions
-            {
-                return Err(Status::resource_exhausted(
-                    "unretired submission window is full",
-                ));
-            }
-            let Some((job_id, launches)) =
-                self.admit_locked(&mut state, &request, Submitted::Call(submission))?
-            else {
-                return Ok(SubmitJobReply {
-                    disposition: SubmissionDisposition::Fenced as i32,
-                    job: None,
-                });
-            };
-            state.submissions.insert(
-                submission.sequence,
-                SubmissionRecord {
-                    digest: submission.envelope_sha256.clone(),
-                    job_id: Some(job_id.clone()),
-                    fenced: false,
-                },
-            );
-            let reply = SubmitJobReply {
-                disposition: SubmissionDisposition::Accepted as i32,
-                job: Some(JobReference {
-                    job_id: Some(job_id),
-                }),
-            };
-            (reply, launches)
-        };
-        self.spawn_launches(launch.1);
-        self.state_changed.notify_waiters();
-        Ok(launch.0)
-    }
-
-    /// Admit a Job submitted on the connection's Job channel. It carries no
-    /// submission identity, so nothing deduplicates or sequence-fences it;
-    /// the channel reports it until it settles, and the Job is reaped only
-    /// after that. Returns the new Job's id.
+    /// Admit a Job submitted on the connection's Job channel `channel`. The
+    /// channel reports it until it settles, and the Job is reaped only after
+    /// that. Returns the new Job's id.
     pub(crate) fn submit_on_channel(
         self: &Arc<Self>,
         channel: u64,
         request: SubmitJobRequest,
     ) -> Result<String, Status> {
-        if request.submission.is_some() {
-            return Err(Status::invalid_argument(
-                "a channel submission carries no submission identity",
-            ));
-        }
         let (job_id, launches) = {
             let mut state = self.lock()?;
             self.reap_locked(&mut state, Instant::now());
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
             }
-            self.admit_locked(&mut state, &request, Submitted::Channel(channel))?
-                .ok_or_else(|| Status::internal("a channel submission was fenced"))?
+            self.admit_locked(&mut state, &request, channel)?
         };
         self.spawn_launches(launches);
         self.state_changed.notify_waiters();
@@ -1046,7 +906,7 @@ impl JobRuntime {
             .lock()?
             .jobs
             .get(job_id)
-            .is_some_and(|job| job.channel != Some(channel)))
+            .is_some_and(|job| job.channel != channel))
     }
 
     /// The snapshot of each of a channel's Jobs (`None` once one is gone), and
@@ -1055,7 +915,7 @@ impl JobRuntime {
     pub(crate) fn channel_view<'a>(
         &self,
         jobs: impl IntoIterator<Item = &'a String>,
-    ) -> Result<(Vec<Option<SubmissionSnapshot>>, Option<Instant>), Status> {
+    ) -> Result<(Vec<Option<JobSnapshot>>, Option<Instant>), Status> {
         let now = Instant::now();
         let mut state = self.lock()?;
         self.reap_locked(&mut state, now);
@@ -1121,54 +981,19 @@ impl JobRuntime {
         &self.state_changed
     }
 
-    /// Validate and queue one submission, returning the new Job's id and the
-    /// executions to launch. `None` when an owner or Window fence refuses a
-    /// `SubmitJob` call's sequence; a channel submission has no sequence for
-    /// a fence to refuse.
+    /// Validate and queue a submission of the Job channel `channel`,
+    /// returning the new Job's id and the executions to launch.
     fn admit_locked(
         self: &Arc<Self>,
         state: &mut RuntimeState,
         request: &SubmitJobRequest,
-        submitted: Submitted<'_>,
-    ) -> Result<Option<(String, Vec<ExecutionLaunch>)>, Status> {
-        let submission = match submitted {
-            Submitted::Call(submission) => Some(submission),
-            Submitted::Channel(_) => None,
-        };
-        if state
-            .jobs
-            .values()
-            .filter(|job| {
-                !job.terminal_reserved
-                    && job
-                        .result
-                        .as_ref()
-                        .is_some_and(|result| result.receipt_reconcile_deadline.is_some())
-            })
-            .count()
-            >= state.policy.unretired_submissions
-        {
-            return Err(Status::resource_exhausted(
-                "result receipt reconciliation window is full",
-            ));
-        }
+        channel: u64,
+    ) -> Result<(String, Vec<ExecutionLaunch>), Status> {
         let owner = request
             .owner
             .clone()
             .ok_or_else(|| Status::invalid_argument("owner is required"))?;
         let owner_key = OwnerKey::parse(&owner)?;
-        if let Some(submission) = submission
-            && (state
-                .owner_fences
-                .get(&owner_key)
-                .is_some_and(|through| submission.sequence <= *through)
-                || state
-                    .window_fences
-                    .get(&owner_key.window_id)
-                    .is_some_and(|through| submission.sequence <= *through))
-        {
-            return Ok(None);
-        }
         let operation_key = required_id(&request.operation_key, "operation key")?;
         let declaration = self
             .declarations
@@ -1495,9 +1320,6 @@ impl JobRuntime {
             job_id.clone(),
             JobRecord {
                 id: job_id.clone(),
-                submission_sequence: submission.map_or(0, |submission| submission.sequence),
-                submission_digest: submission
-                    .map_or_else(Vec::new, |submission| submission.envelope_sha256.clone()),
                 owner,
                 owner_key,
                 worker_group_id: self.worker_group_id.clone(),
@@ -1535,12 +1357,8 @@ impl JobRuntime {
                 slot_reserved: false,
                 terminal_reserved: true,
                 owner_released: false,
-                submission_retired: submission.is_none(),
-                channel: match submitted {
-                    Submitted::Call(_) => None,
-                    Submitted::Channel(channel) => Some(channel),
-                },
-                channel_open: submission.is_none(),
+                channel,
+                channel_open: true,
                 terminal_at: None,
                 execution_micros: None,
                 finalization_micros: None,
@@ -1548,94 +1366,7 @@ impl JobRuntime {
         );
         state.queue.push_back(job_id.clone());
         let launches = self.select_launches_locked(state)?;
-        Ok(Some((job_id, launches)))
-    }
-
-    pub(crate) fn lookup(
-        &self,
-        request: LookupSubmissionRequest,
-    ) -> Result<SubmissionSnapshot, Status> {
-        let submission = request
-            .submission
-            .ok_or_else(|| Status::invalid_argument("submission is required"))?;
-        if submission.sequence == 0 || submission.envelope_sha256.len() != 32 {
-            return Err(Status::invalid_argument("invalid submission identity"));
-        }
-        let mut state = self.lock()?;
-        self.reap_locked(&mut state, Instant::now());
-        if submission.sequence <= state.retirement_watermark {
-            return Ok(unseen_snapshot(submission, "retired"));
-        }
-        let Some(record) = state.submissions.get(&submission.sequence) else {
-            return Ok(unseen_snapshot(submission, "unseen"));
-        };
-        if record.digest != submission.envelope_sha256 {
-            self.worker_shutdown.cancel();
-            return Err(Status::failed_precondition(
-                "submission identity was reused with changed bytes",
-            ));
-        }
-        if record.fenced {
-            return Ok(unseen_snapshot(submission, "fenced"));
-        }
-        let job_id = record
-            .job_id
-            .as_ref()
-            .ok_or_else(|| Status::internal("accepted submission has no Job"))?;
-        let job = state
-            .jobs
-            .get(job_id)
-            .ok_or_else(|| Status::not_found("Job was retired"))?;
-        Ok(job.snapshot(&self.context))
-    }
-
-    pub(crate) fn poll(&self, request: PollJobsRequest) -> Result<PollJobsReply, Status> {
-        if request.jobs.len() > MAX_POLL_JOBS {
-            return Err(Status::resource_exhausted("poll page is too large"));
-        }
-        let mut state = self.lock()?;
-        self.reap_locked(&mut state, Instant::now());
-        let jobs = request
-            .jobs
-            .iter()
-            .filter_map(|reference| reference.job_id.as_deref())
-            .filter_map(|job_id| state.jobs.get(job_id))
-            .map(|job| job.snapshot(&self.context))
-            .collect();
-        prisena_format_plugin_contract::bound_poll_diagnostics(PollJobsReply { jobs })
-    }
-
-    pub(crate) fn retire(&self, request: RetireSubmissionsRequest) -> Result<ControlAck, Status> {
-        let mut state = self.lock()?;
-        if request.contiguous_through < state.retirement_watermark {
-            return Err(Status::failed_precondition(
-                "submission retirement watermark moved backwards",
-            ));
-        }
-        state.retirement_watermark = request.contiguous_through;
-        let retired = state
-            .submissions
-            .range(..=request.contiguous_through)
-            .map(|(sequence, record)| (*sequence, record.job_id.clone()))
-            .collect::<Vec<_>>();
-        for (sequence, job_id) in retired {
-            state.submissions.remove(&sequence);
-            if let Some(job_id) = job_id
-                && let Some(job) = state.jobs.get_mut(&job_id)
-            {
-                job.submission_retired = true;
-            }
-        }
-        let watermark = state.retirement_watermark;
-        state.owner_fences.retain(|_, through| *through > watermark);
-        state
-            .window_fences
-            .retain(|_, through| *through > watermark);
-        self.collect_releasable_locked(&mut state);
-        Ok(ack(
-            AckDisposition::Retired,
-            request.contiguous_through.to_string(),
-        ))
+        Ok((job_id, launches))
     }
 
     pub(crate) fn cancel(
@@ -1643,70 +1374,13 @@ impl JobRuntime {
         request: CancelJobRequest,
     ) -> Result<ControlAck, Status> {
         required_id(&request.cancellation_nonce, "cancellation nonce")?;
+        let job_id = request
+            .job
+            .and_then(|job| job.job_id)
+            .ok_or_else(|| Status::invalid_argument("Job is required for cancel"))?;
         let launches = {
             let mut state = self.lock()?;
             self.reap_locked(&mut state, Instant::now());
-            if let Some(submission) = request.submission.as_ref() {
-                if submission.sequence == 0 || submission.envelope_sha256.len() != 32 {
-                    return Err(Status::invalid_argument("invalid submission identity"));
-                }
-                if let Some(record) = state.submissions.get(&submission.sequence)
-                    && record.digest != submission.envelope_sha256
-                {
-                    self.worker_shutdown.cancel();
-                    return Err(Status::failed_precondition(
-                        "cancel reused a submission identity with changed bytes",
-                    ));
-                }
-            }
-            let requested_job_id = request.job.as_ref().and_then(|job| job.job_id.clone());
-            let submitted_job_id = request.submission.as_ref().and_then(|submission| {
-                state
-                    .submissions
-                    .get(&submission.sequence)
-                    .and_then(|record| record.job_id.clone())
-            });
-            if let (Some(requested), Some(submitted)) =
-                (requested_job_id.as_ref(), submitted_job_id.as_ref())
-                && requested != submitted
-            {
-                return Err(Status::failed_precondition(
-                    "cancel Job and submission do not match",
-                ));
-            }
-            let job_id = requested_job_id.or(submitted_job_id);
-            let Some(job_id) = job_id else {
-                let submission = request.submission.ok_or_else(|| {
-                    Status::invalid_argument("submission or Job is required for cancel")
-                })?;
-                if submission.sequence <= state.retirement_watermark {
-                    return Ok(ack(AckDisposition::AlreadyApplied, "retired"));
-                }
-                if state
-                    .submissions
-                    .len()
-                    .saturating_add(state.owner_fences.len())
-                    .saturating_add(state.window_fences.len())
-                    >= state.policy.unretired_submissions
-                {
-                    self.worker_shutdown.cancel();
-                    return Err(Status::unavailable(
-                        "cancel fence could not enter the unretired window",
-                    ));
-                }
-                if submission.envelope_sha256.len() != 32 {
-                    return Err(Status::invalid_argument("invalid submission identity"));
-                }
-                state.submissions.insert(
-                    submission.sequence,
-                    SubmissionRecord {
-                        digest: submission.envelope_sha256,
-                        job_id: None,
-                        fenced: true,
-                    },
-                );
-                return Ok(ack(AckDisposition::Fenced, "submission"));
-            };
             let Some(job) = state.jobs.get_mut(&job_id) else {
                 return Ok(ack(AckDisposition::NotFound, "job"));
             };
@@ -2040,56 +1714,6 @@ impl JobRuntime {
         Ok(())
     }
 
-    fn install_owner_fence_locked(
-        &self,
-        state: &mut RuntimeState,
-        owner: OwnerKey,
-        through: u64,
-    ) -> Result<(), Status> {
-        if through <= state.retirement_watermark {
-            return Ok(());
-        }
-        if !state.owner_fences.contains_key(&owner)
-            && unretired_identity_count(state) >= state.policy.unretired_submissions
-        {
-            self.worker_shutdown.cancel();
-            return Err(Status::unavailable(
-                "owner fence could not enter the unretired window",
-            ));
-        }
-        state
-            .owner_fences
-            .entry(owner)
-            .and_modify(|current| *current = (*current).max(through))
-            .or_insert(through);
-        Ok(())
-    }
-
-    fn install_window_fence_locked(
-        &self,
-        state: &mut RuntimeState,
-        window_id: String,
-        through: u64,
-    ) -> Result<(), Status> {
-        if through <= state.retirement_watermark {
-            return Ok(());
-        }
-        if !state.window_fences.contains_key(&window_id)
-            && unretired_identity_count(state) >= state.policy.unretired_submissions
-        {
-            self.worker_shutdown.cancel();
-            return Err(Status::unavailable(
-                "window fence could not enter the unretired window",
-            ));
-        }
-        state
-            .window_fences
-            .entry(window_id)
-            .and_modify(|current| *current = (*current).max(through))
-            .or_insert(through);
-        Ok(())
-    }
-
     fn release_jobs_locked(
         self: &Arc<Self>,
         state: &mut RuntimeState,
@@ -2110,7 +1734,6 @@ impl JobRuntime {
         self: &Arc<Self>,
         owner: OwnerReference,
         session: SessionReference,
-        submission_fence_through: u64,
     ) -> Result<ControlAck, Status> {
         let session_id = required_id(&session.session_id, "session id")?.to_owned();
         let owner_key = OwnerKey::parse(&owner)?;
@@ -2131,11 +1754,6 @@ impl JobRuntime {
             {
                 return Ok(ack(AckDisposition::NotFound, "session"));
             }
-            self.install_owner_fence_locked(
-                &mut state,
-                owner_key.clone(),
-                submission_fence_through,
-            )?;
             if let Some(session) = state.session_owners.remove(&session_id) {
                 session.source.release();
             }
@@ -2165,7 +1783,6 @@ impl JobRuntime {
     pub(crate) fn release_owner(
         self: &Arc<Self>,
         owner: OwnerReference,
-        submission_fence_through: u64,
     ) -> Result<ControlAck, Status> {
         let owner_key = OwnerKey::parse(&owner)?;
         let launches = {
@@ -2175,11 +1792,6 @@ impl JobRuntime {
             }
             let process_release = owner_key.kind == OwnerKind::Process;
             if process_release {
-                self.install_window_fence_locked(
-                    &mut state,
-                    owner_key.window_id.clone(),
-                    submission_fence_through,
-                )?;
                 state.session_owners.retain(|_, session| {
                     let retain = session.window_id != owner_key.window_id;
                     if !retain {
@@ -2187,17 +1799,10 @@ impl JobRuntime {
                     }
                     retain
                 });
-            } else {
-                self.install_owner_fence_locked(
-                    &mut state,
-                    owner_key.clone(),
-                    submission_fence_through,
-                )?;
-                if owner_key.kind == OwnerKind::Session
-                    && let Some(session) = state.session_owners.remove(&owner_key.owner_id)
-                {
-                    session.source.release();
-                }
+            } else if owner_key.kind == OwnerKind::Session
+                && let Some(session) = state.session_owners.remove(&owner_key.owner_id)
+            {
+                session.source.release();
             }
             let jobs = state
                 .jobs
@@ -3089,7 +2694,6 @@ impl JobRuntime {
             query_run_envelope_json,
             generation_result_envelope_json,
             orphan_session_released: false,
-            receipt_reconcile_deadline: None,
         });
         job.terminal_at = Some(Instant::now());
     }
@@ -3425,14 +3029,7 @@ impl JobRuntime {
                 "Call policy revision is not acknowledged",
             ));
         }
-        let now = Instant::now();
-        self.reap_locked(&mut state, now);
-        let receipt_allowance = call_policy
-            .values
-            .control_timeout_seconds
-            .checked_add(call_policy.values.transfer_timeout_seconds)
-            .map(Duration::from_secs)
-            .ok_or_else(|| Status::invalid_argument("Call policy allowance overflows"))?;
+        self.reap_locked(&mut state, Instant::now());
         let (disposition, released, terminal_released) = {
             let job = state
                 .jobs
@@ -3472,11 +3069,6 @@ impl JobRuntime {
                     }
                 }
             };
-            if let Some(result) = job.result.as_mut() {
-                result
-                    .receipt_reconcile_deadline
-                    .get_or_insert(now + receipt_allowance);
-            }
             let released = if matches!(
                 job.result_disposition,
                 ResultDisposition::Claimed
@@ -3549,7 +3141,6 @@ impl JobRuntime {
                     state.queued_parameter_bytes.saturating_sub(staged.total);
             }
         }
-        let receipt_allowance = state.policy.result_transfer_allowance;
         let mut expired_results = Vec::new();
         let mut terminal_releases = 0_usize;
         for job in state.jobs.values_mut() {
@@ -3568,11 +3159,6 @@ impl JobRuntime {
                 })
             {
                 job.result_disposition = ResultDisposition::Expired;
-                if let Some(result) = job.result.as_mut() {
-                    result
-                        .receipt_reconcile_deadline
-                        .get_or_insert(now + receipt_allowance);
-                }
                 if job.terminal_reserved {
                     job.terminal_reserved = false;
                     terminal_releases += 1;
@@ -3603,20 +3189,16 @@ impl JobRuntime {
     }
 
     fn collect_releasable_locked(&self, state: &mut RuntimeState) {
-        let now = Instant::now();
         let removable = state
             .jobs
             .iter()
             .filter(|(_, job)| {
-                job.submission_retired
-                    && !job.channel_open
+                !job.channel_open
                     && job.terminal()
-                    && job.result.as_ref().is_none_or(|result| {
-                        result.bytes.is_none()
-                            && result
-                                .receipt_reconcile_deadline
-                                .is_none_or(|deadline| deadline <= now)
-                    })
+                    && job
+                        .result
+                        .as_ref()
+                        .is_none_or(|result| result.bytes.is_none())
                     && job.result_disposition != ResultDisposition::Available
             })
             .map(|(id, _)| id.clone())
@@ -3702,13 +3284,6 @@ impl JobRuntime {
                 ),
                 resource_usage(
                     "worker",
-                    "unretired-identities",
-                    unretired_identity_count(state) as u64,
-                    0,
-                    state.policy.unretired_submissions as u64,
-                ),
-                resource_usage(
-                    "worker",
                     "retained-projections",
                     u64::from(state.retained_projection_active),
                     0,
@@ -3732,14 +3307,6 @@ fn class_limit(policy: &JobRuntimePolicy, class: ScheduleClass) -> u32 {
         ScheduleClass::Generate => policy.generate_concurrency,
         ScheduleClass::LiveRead => policy.live_read_concurrency,
     }
-}
-
-fn unretired_identity_count(state: &RuntimeState) -> usize {
-    state
-        .submissions
-        .len()
-        .saturating_add(state.owner_fences.len())
-        .saturating_add(state.window_fences.len())
 }
 
 fn result_reference_matches(result: &ResultData, reference: &ResultReference) -> bool {
@@ -4128,27 +3695,6 @@ fn decode_credential(
     }
 }
 
-fn unseen_snapshot(submission: SubmissionReference, reason: &str) -> SubmissionSnapshot {
-    SubmissionSnapshot {
-        submission: Some(submission),
-        job: None,
-        state: JobState::Unspecified as i32,
-        result_disposition: ResultDisposition::Unspecified as i32,
-        progress: None,
-        failure: Some(JobFailure {
-            code: Some(reason.into()),
-            subject: Some("submission".into()),
-            ..Default::default()
-        }),
-        result: None,
-        credential_request: None,
-        job_policy_revision: None,
-        admission_policy_revision: None,
-        generation_output_disposition: GenerationOutputDisposition::Unspecified as i32,
-        worker_timing: None,
-    }
-}
-
 fn ack(disposition: AckDisposition, revision: impl Into<String>) -> ControlAck {
     ControlAck {
         disposition: disposition as i32,
@@ -4213,10 +3759,9 @@ mod tests {
     };
     use prisena_format_plugin_contract::grpc_wire::{
         AwsRegionalEndpoint, ConnectionDefaultRegion, CredentialMaterial, DelegatedOutputAuthority,
-        LocalSourceAuthority, LocalSourceForm, PollJobsRequest, RemoteAddressing, RemoteEndpoint,
+        LocalSourceAuthority, LocalSourceForm, RemoteAddressing, RemoteEndpoint,
         RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity,
-        SourceAuthority, SubmissionReference, remote_endpoint, remote_region_binding,
-        source_authority,
+        SourceAuthority, remote_endpoint, remote_region_binding, source_authority,
     };
     use prisena_format_plugin_contract::{
         InspectionTargetKindV1, InspectionTargetShapeV1, PlatformIdentity,
@@ -4621,12 +4166,8 @@ mod tests {
             .unwrap();
         let output_authority = (declaration.class == OperationClassV1::Generation)
             .then(|| generation_output_authority(&owner, operation_key, &declaration.function_id));
-        let mut request = SubmitJobRequest {
+        SubmitJobRequest {
             context: None,
-            submission: Some(SubmissionReference {
-                sequence,
-                envelope_sha256: Vec::new(),
-            }),
             owner: Some(owner),
             session: session_id.map(|session_id| SessionReference {
                 session_id: Some(session_id.into()),
@@ -4669,9 +4210,7 @@ mod tests {
                 .map(default_query_settings_v1)
                 .map(|settings| serde_json::to_vec(&settings).unwrap()),
             output_authority,
-        };
-        request.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&request);
-        request
+        }
     }
 
     fn generation_output_authority(
@@ -4738,34 +4277,37 @@ mod tests {
     ) -> SubmitJobRequest {
         request.policy.as_mut().unwrap().values =
             prisena_format_plugin_contract::encode_worker_job_policy_v1(policy);
-        request.submission.as_mut().unwrap().envelope_sha256.clear();
-        request.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&request);
         request
     }
 
-    fn job_id(reply: &SubmitJobReply) -> String {
-        reply.job.as_ref().unwrap().job_id.clone().unwrap()
+    /// The Job channel the tests submit on.
+    const TEST_CHANNEL: u64 = 1;
+
+    /// Submit `request` on the test Job channel, answering with the Job's id.
+    fn submit(runtime: &Arc<JobRuntime>, request: SubmitJobRequest) -> Result<String, Status> {
+        runtime.submit_on_channel(TEST_CHANNEL, request)
+    }
+
+    /// The Job's snapshot as its channel reads it.
+    fn snapshot(runtime: &JobRuntime, job_id: &str) -> JobSnapshot {
+        runtime
+            .channel_view([&job_id.to_owned()])
+            .unwrap()
+            .0
+            .pop()
+            .flatten()
+            .expect("the Job is known")
+    }
+
+    /// Reap as reading the channel's view does.
+    fn reap(runtime: &JobRuntime) {
+        let mut state = runtime.lock().unwrap();
+        runtime.reap_locked(&mut state, Instant::now());
     }
 
     async fn wait_for_state(runtime: &JobRuntime, job_id: &str, expected: JobState) {
         tokio::time::timeout(Duration::from_secs(2), async {
-            loop {
-                let reply = runtime
-                    .poll(PollJobsRequest {
-                        context: None,
-                        jobs: vec![JobReference {
-                            job_id: Some(job_id.into()),
-                        }],
-                    })
-                    .unwrap();
-                if reply
-                    .jobs
-                    .first()
-                    .and_then(|job| JobState::try_from(job.state).ok())
-                    == Some(expected)
-                {
-                    return;
-                }
+            while JobState::try_from(snapshot(runtime, job_id).state).ok() != Some(expected) {
                 tokio::time::sleep(Duration::from_millis(2)).await;
             }
         })
@@ -4779,29 +4321,20 @@ mod tests {
         sequence: u64,
         window_id: &str,
     ) -> String {
-        let reply = runtime
-            .submit(request(
+        let id = submit(
+            runtime,
+            request(
                 catalog,
                 sequence,
                 "lifecycle.open",
                 owner(OwnerKind::Open, window_id, &format!("open-{sequence}")),
                 None,
                 b"open",
-            ))
-            .unwrap();
-        let id = job_id(&reply);
+            ),
+        )
+        .unwrap();
         wait_for_state(runtime, &id, JobState::Succeeded).await;
-        let result = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference { job_id: Some(id) }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap()
-            .result
-            .unwrap();
+        let result = snapshot(runtime, &id).result.unwrap();
         let session_id = result
             .published_session
             .as_ref()
@@ -4813,47 +4346,6 @@ mod tests {
             AckDisposition::Claimed
         );
         session_id
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn duplicate_submit_reuses_one_job_and_changed_bytes_fail_the_epoch() {
-        let adapter = TestAdapter::new();
-        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
-        let request = request(
-            &catalog,
-            1,
-            "lifecycle.open",
-            owner(OwnerKind::Open, "window-1", "open-1"),
-            None,
-            b"echo",
-        );
-        let first = runtime.submit(request.clone()).unwrap();
-        let duplicate = runtime.submit(request.clone()).unwrap();
-        assert_eq!(
-            SubmissionDisposition::try_from(first.disposition).unwrap(),
-            SubmissionDisposition::Accepted
-        );
-        assert_eq!(
-            SubmissionDisposition::try_from(duplicate.disposition).unwrap(),
-            SubmissionDisposition::Duplicate
-        );
-        assert_eq!(job_id(&first), job_id(&duplicate));
-        let snapshot = runtime
-            .lookup(LookupSubmissionRequest {
-                context: None,
-                submission: request.submission.clone(),
-            })
-            .unwrap();
-        assert_eq!(snapshot.submission, request.submission);
-
-        let mut changed = request;
-        changed.inline_private_json = b"changed".to_vec();
-        changed.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&changed);
-        assert_eq!(
-            runtime.submit(changed).unwrap_err().code(),
-            tonic::Code::FailedPrecondition
-        );
-        assert!(shutdown.is_cancelled());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -4870,9 +4362,8 @@ mod tests {
             b"echo",
         );
         missing.source_reference = None;
-        missing.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&missing);
         assert_eq!(
-            runtime.submit(missing).unwrap_err().code(),
+            submit(&runtime, missing).unwrap_err().code(),
             tonic::Code::FailedPrecondition
         );
     }
@@ -4895,27 +4386,20 @@ mod tests {
                 "invalidQueryRunEnvelope",
             ),
         ] {
-            let reply = runtime
-                .submit(request(
+            let id = submit(
+                &runtime,
+                request(
                     &catalog,
                     sequence,
                     "lifecycle.query",
                     owner(OwnerKind::Session, "window-1", &session_id),
                     Some(&session_id),
                     payload,
-                ))
-                .unwrap();
-            let id = job_id(&reply);
+                ),
+            )
+            .unwrap();
             wait_for_state(&runtime, &id, JobState::Failed).await;
-            let snapshot = runtime
-                .poll(PollJobsRequest {
-                    context: None,
-                    jobs: vec![JobReference { job_id: Some(id) }],
-                })
-                .unwrap()
-                .jobs
-                .pop()
-                .unwrap();
+            let snapshot = snapshot(&runtime, &id);
             assert_eq!(
                 snapshot.failure.and_then(|failure| failure.code).as_deref(),
                 Some(expected_code)
@@ -4938,22 +4422,21 @@ mod tests {
                 prisena_format_plugin_contract::encode_worker_job_policy_v1(
                     settings.job_policy(WorkerOpenReadPolicyV1::default()),
                 );
-            submit.submission.as_mut().unwrap().envelope_sha256 =
-                submission_envelope_sha256(&submit);
             submit
         };
 
-        let query = runtime
-            .submit(narrow(request(
+        let query = submit(
+            &runtime,
+            narrow(request(
                 &catalog,
                 2,
                 "lifecycle.query",
                 owner(OwnerKind::Session, "window-1", &session_id),
                 Some(&session_id),
                 b"echo",
-            )))
-            .unwrap();
-        let query = job_id(&query);
+            )),
+        )
+        .unwrap();
         // The adapter and its Run envelope both see the narrowed allowance.
         wait_for_state(&runtime, &query, JobState::Succeeded).await;
         assert_eq!(
@@ -4961,17 +4444,18 @@ mod tests {
             MIB
         );
 
-        let open = runtime
-            .submit(narrow(request(
+        let open = submit(
+            &runtime,
+            narrow(request(
                 &catalog,
                 3,
                 "lifecycle.open",
                 owner(OwnerKind::Open, "window-2", "open-2"),
                 None,
                 b"block",
-            )))
-            .unwrap();
-        let open = job_id(&open);
+            )),
+        )
+        .unwrap();
         wait_for_state(&runtime, &open, JobState::Running).await;
         assert_eq!(runtime.lock().unwrap().jobs[&open].result_reservation, MIB);
         adapter.release();
@@ -4988,17 +4472,18 @@ mod tests {
         let (runtime, _, catalog) = runtime(policy, Arc::clone(&adapter));
         let first_session = open_session(&runtime, &catalog, 1, "window-1").await;
         let second_session = open_session(&runtime, &catalog, 2, "window-2").await;
-        let first = runtime
-            .submit(request(
+        let first_id = submit(
+            &runtime,
+            request(
                 &catalog,
                 3,
                 "lifecycle.query",
                 owner(OwnerKind::Session, "window-1", &first_session),
                 Some(&first_session),
                 b"slow-cancel",
-            ))
-            .unwrap();
-        let first_id = job_id(&first);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &first_id, JobState::Running).await;
         let duplicate_session = request(
             &catalog,
@@ -5009,25 +4494,25 @@ mod tests {
             b"echo",
         );
         assert_eq!(
-            runtime.submit(duplicate_session).unwrap_err().code(),
+            submit(&runtime, duplicate_session).unwrap_err().code(),
             tonic::Code::AlreadyExists
         );
-        let second = runtime
-            .submit(request(
+        let second_id = submit(
+            &runtime,
+            request(
                 &catalog,
                 5,
                 "lifecycle.query",
                 owner(OwnerKind::Session, "window-2", &second_session),
                 Some(&second_session),
                 b"echo",
-            ))
-            .unwrap();
-        let second_id = job_id(&second);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &second_id, JobState::Queued).await;
         runtime
             .cancel(CancelJobRequest {
                 context: None,
-                submission: None,
                 job: Some(JobReference {
                     job_id: Some(first_id.clone()),
                 }),
@@ -5039,7 +4524,6 @@ mod tests {
                 runtime
                     .cancel(CancelJobRequest {
                         context: None,
-                        submission: None,
                         job: Some(JobReference {
                             job_id: Some(first_id.clone()),
                         }),
@@ -5051,17 +4535,7 @@ mod tests {
             .unwrap(),
             AckDisposition::AlreadyApplied
         );
-        let canceling = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(first_id.clone()),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap();
+        let canceling = snapshot(&runtime, &first_id);
         assert_eq!(
             JobState::try_from(canceling.state).unwrap(),
             JobState::Canceling
@@ -5076,23 +4550,23 @@ mod tests {
         let adapter = TestAdapter::new();
         let (runtime, shutdown, catalog) =
             runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
-        let reply = runtime
-            .submit(request(
+        let id = submit(
+            &runtime,
+            request(
                 &catalog,
                 1,
                 "lifecycle.open",
                 owner(OwnerKind::Open, "window-1", "open-1"),
                 None,
                 b"publish-after-cancel",
-            ))
-            .unwrap();
-        let id = job_id(&reply);
+            ),
+        )
+        .unwrap();
         let session_id = format!("session-{id}");
         wait_for_state(&runtime, &id, JobState::Running).await;
         runtime
             .cancel(CancelJobRequest {
                 context: None,
-                submission: None,
                 job: Some(JobReference {
                     job_id: Some(id.clone()),
                 }),
@@ -5134,24 +4608,10 @@ mod tests {
             b"publish-after-cancel",
         );
         open.source_authority = Some(remote_source("source-fenced", "revision-fenced"));
-        open.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&open);
-        let reply = runtime.submit(open).unwrap();
-        let id = job_id(&reply);
+        let id = submit(&runtime, open).unwrap();
         let session_id = format!("session-{id}");
         wait_for_state(&runtime, &id, JobState::AwaitingCredentials).await;
-        let readiness = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(id.clone()),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap()
-            .credential_request
-            .unwrap();
+        let readiness = snapshot(&runtime, &id).credential_request.unwrap();
         runtime
             .supply_credentials(SupplyCredentialsRequest {
                 context: None,
@@ -5202,15 +4662,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let snapshot = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference { job_id: Some(id) }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap();
+        let snapshot = snapshot(&runtime, &id);
         assert_eq!(
             snapshot.failure.unwrap().code.as_deref(),
             Some("connectionRevisionRevoked")
@@ -5223,43 +4675,47 @@ mod tests {
     async fn one_unfinished_generation_per_window_preserves_another_windows_fifo_place() {
         let adapter = TestAdapter::new();
         let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
-        let first = runtime
-            .submit(request(
+        let first_id = submit(
+            &runtime,
+            request(
                 &catalog,
                 1,
                 "lifecycle.generate",
                 owner(OwnerKind::Generation, "window-1", "generation-1"),
                 None,
                 b"block",
-            ))
-            .unwrap();
-        let first_id = job_id(&first);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &first_id, JobState::Running).await;
         assert_eq!(
-            runtime
-                .submit(request(
+            submit(
+                &runtime,
+                request(
                     &catalog,
                     2,
                     "lifecycle.generate",
                     owner(OwnerKind::Generation, "window-1", "generation-2"),
                     None,
                     b"echo",
-                ))
-                .unwrap_err()
-                .code(),
+                )
+            )
+            .unwrap_err()
+            .code(),
             tonic::Code::AlreadyExists
         );
-        let peer = runtime
-            .submit(request(
+        let peer_id = submit(
+            &runtime,
+            request(
                 &catalog,
                 3,
                 "lifecycle.generate",
                 owner(OwnerKind::Generation, "window-2", "generation-3"),
                 None,
                 b"echo",
-            ))
-            .unwrap();
-        let peer_id = job_id(&peer);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &peer_id, JobState::Queued).await;
         adapter.release();
         wait_for_state(&runtime, &first_id, JobState::Succeeded).await;
@@ -5271,29 +4727,31 @@ mod tests {
         let adapter = TestAdapter::new();
         let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
         let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
-        let query = runtime
-            .submit(request(
+        let query_id = submit(
+            &runtime,
+            request(
                 &catalog,
                 2,
                 "lifecycle.query",
                 owner(OwnerKind::Session, "window-1", &session_id),
                 Some(&session_id),
                 b"block",
-            ))
-            .unwrap();
-        let query_id = job_id(&query);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &query_id, JobState::Running).await;
-        let preview = runtime
-            .submit(request(
+        let preview_id = submit(
+            &runtime,
+            request(
                 &catalog,
                 3,
                 "lifecycle.logical-preview",
                 owner(OwnerKind::Session, "window-1", &session_id),
                 Some(&session_id),
                 b"echo",
-            ))
-            .unwrap();
-        let preview_id = job_id(&preview);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &preview_id, JobState::Queued).await;
         adapter.release();
         wait_for_state(&runtime, &query_id, JobState::Succeeded).await;
@@ -5301,51 +4759,32 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_channel_job_has_no_submission_identity_and_stays_until_its_channel_lets_go() {
+    async fn a_channel_job_stays_until_its_channel_lets_go() {
         let adapter = TestAdapter::new();
         let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
-        let called = job_id(
-            &runtime
-                .submit(request(
-                    &catalog,
-                    1,
-                    "lifecycle.open",
-                    owner(OwnerKind::Open, "window-1", "open-1"),
-                    None,
-                    b"block",
-                ))
-                .unwrap(),
-        );
-        let mut submitted = request(
-            &catalog,
-            2,
-            "lifecycle.open",
-            owner(OwnerKind::Open, "window-1", "open-2"),
-            None,
-            b"block",
-        );
-        assert_eq!(
-            runtime
-                .submit_on_channel(7, submitted.clone())
-                .unwrap_err()
-                .code(),
-            tonic::Code::InvalidArgument
-        );
-        submitted.submission = None;
-        let channeled = runtime.submit_on_channel(7, submitted).unwrap();
+        let open = |sequence: u64| {
+            request(
+                &catalog,
+                sequence,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", &format!("open-{sequence}")),
+                None,
+                b"block",
+            )
+        };
+        let other = runtime.submit_on_channel(8, open(1)).unwrap();
+        let channeled = runtime.submit_on_channel(7, open(2)).unwrap();
         // A channel answers for its own Jobs; a gone Job is the runtime's to
-        // answer, as a unary call would.
-        assert!(runtime.channel_foreign(7, &called).unwrap());
+        // answer.
+        assert!(runtime.channel_foreign(7, &other).unwrap());
         assert!(!runtime.channel_foreign(7, &channeled).unwrap());
         assert!(runtime.channel_foreign(8, &channeled).unwrap());
         assert!(!runtime.channel_foreign(7, "job-404").unwrap());
         let view =
             |runtime: &JobRuntime| runtime.channel_view([&channeled]).unwrap().0.pop().unwrap();
-        assert_eq!(view(&runtime).unwrap().submission, None);
         runtime
             .cancel(CancelJobRequest {
                 context: None,
-                submission: None,
                 job: Some(JobReference {
                     job_id: Some(channeled.clone()),
                 }),
@@ -5359,54 +4798,46 @@ mod tests {
         runtime.close_channel_job(&channeled);
         assert_eq!(view(&runtime), None);
         adapter.release();
-        wait_for_state(&runtime, &called, JobState::Succeeded).await;
+        wait_for_state(&runtime, &other, JobState::Succeeded).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn result_fetch_is_repeatable_and_receipt_is_idempotent() {
         let adapter = TestAdapter::new();
         let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), adapter);
-        let reply = runtime
-            .submit(request(
+        let id = submit(
+            &runtime,
+            request(
                 &catalog,
                 1,
                 "lifecycle.open",
                 owner(OwnerKind::Open, "window-1", "open-1"),
                 None,
                 b"result",
-            ))
-            .unwrap();
-        let id = job_id(&reply);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &id, JobState::Succeeded).await;
-        let snapshot = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(id.clone()),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap();
-        let result = snapshot.result.unwrap();
+        let result = snapshot(&runtime, &id).result.unwrap();
         let session_id = result
             .published_session
             .as_ref()
             .and_then(|session| session.session_id.clone())
             .unwrap();
         assert_eq!(
-            runtime
-                .submit(request(
+            submit(
+                &runtime,
+                request(
                     &catalog,
                     2,
                     "lifecycle.query",
                     owner(OwnerKind::Session, "window-1", &session_id),
                     Some(&session_id),
                     b"query",
-                ))
-                .unwrap_err()
-                .code(),
+                )
+            )
+            .unwrap_err()
+            .code(),
             tonic::Code::FailedPrecondition
         );
         assert_eq!(
@@ -5430,52 +4861,6 @@ mod tests {
             AckDisposition::Claimed
         );
         assert_eq!(
-            AckDisposition::try_from(runtime.acknowledge_result(result).unwrap().disposition)
-                .unwrap(),
-            AckDisposition::AlreadyApplied
-        );
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn receipt_retry_survives_submission_retirement_and_a_lost_acknowledgement() {
-        let adapter = TestAdapter::new();
-        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
-        let reply = runtime
-            .submit(request(
-                &catalog,
-                1,
-                "lifecycle.open",
-                owner(OwnerKind::Open, "window-1", "open-1"),
-                None,
-                b"block",
-            ))
-            .unwrap();
-        let id = job_id(&reply);
-        wait_for_state(&runtime, &id, JobState::Running).await;
-        runtime
-            .retire(RetireSubmissionsRequest {
-                context: None,
-                contiguous_through: 1,
-            })
-            .unwrap();
-        adapter.release();
-        wait_for_state(&runtime, &id, JobState::Succeeded).await;
-        let result = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(id.clone()),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap()
-            .result
-            .unwrap();
-        runtime.result_reference(&result).unwrap();
-        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
-        assert_eq!(
             AckDisposition::try_from(
                 runtime
                     .acknowledge_result(result.clone())
@@ -5483,103 +4868,15 @@ mod tests {
                     .disposition
             )
             .unwrap(),
-            AckDisposition::Claimed
-        );
-        assert!(runtime.state.lock().unwrap().jobs.contains_key(&id));
-        assert_eq!(
-            AckDisposition::try_from(runtime.acknowledge_result(result).unwrap().disposition)
-                .unwrap(),
             AckDisposition::AlreadyApplied
         );
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn receipt_reconciliation_records_are_bounded_and_reaped_after_their_deadline() {
-        let adapter = TestAdapter::new();
-        let (runtime, _, catalog) = runtime(
-            JobRuntimePolicy {
-                unretired_submissions: 1,
-                result_transfer_allowance: Duration::from_millis(20),
-                ..JobRuntimePolicy::default()
-            },
-            adapter,
-        );
-        let reply = runtime
-            .submit(request(
-                &catalog,
-                1,
-                "lifecycle.open",
-                owner(OwnerKind::Open, "window-1", "open-1"),
-                None,
-                b"first",
-            ))
-            .unwrap();
-        let id = job_id(&reply);
-        wait_for_state(&runtime, &id, JobState::Succeeded).await;
-        let result = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(id.clone()),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap()
-            .result
-            .unwrap();
-        runtime.result_reference(&result).unwrap();
-        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
-        runtime
-            .retire(RetireSubmissionsRequest {
-                context: None,
-                contiguous_through: 1,
-            })
-            .unwrap();
-        runtime.acknowledge_result(result).unwrap();
-        runtime
-            .state
-            .lock()
-            .unwrap()
-            .jobs
-            .get_mut(&id)
-            .unwrap()
-            .result
-            .as_mut()
-            .unwrap()
-            .receipt_reconcile_deadline = Some(Instant::now() + Duration::from_millis(20));
+        // Once its channel has sent the settled snapshot, nothing keeps the
+        // Job for a late receipt.
+        runtime.close_channel_job(&id);
+        assert!(!runtime.state.lock().unwrap().jobs.contains_key(&id));
         assert_eq!(
-            runtime
-                .submit(request(
-                    &catalog,
-                    2,
-                    "lifecycle.open",
-                    owner(OwnerKind::Open, "window-2", "open-2"),
-                    None,
-                    b"second",
-                ))
-                .unwrap_err()
-                .code(),
-            tonic::Code::ResourceExhausted
-        );
-        tokio::time::sleep(Duration::from_millis(30)).await;
-        assert_eq!(
-            SubmissionDisposition::try_from(
-                runtime
-                    .submit(request(
-                        &catalog,
-                        2,
-                        "lifecycle.open",
-                        owner(OwnerKind::Open, "window-2", "open-2"),
-                        None,
-                        b"second",
-                    ))
-                    .unwrap()
-                    .disposition
-            )
-            .unwrap(),
-            SubmissionDisposition::Accepted
+            runtime.acknowledge_result(result).unwrap_err().code(),
+            tonic::Code::NotFound
         );
     }
 
@@ -5587,29 +4884,20 @@ mod tests {
     async fn discarding_an_open_result_releases_its_orphan_session_once() {
         let adapter = TestAdapter::new();
         let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
-        let reply = runtime
-            .submit(request(
+        let id = submit(
+            &runtime,
+            request(
                 &catalog,
                 1,
                 "lifecycle.open",
                 owner(OwnerKind::Open, "window-1", "open-1"),
                 None,
                 b"result",
-            ))
-            .unwrap();
-        let id = job_id(&reply);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &id, JobState::Succeeded).await;
-        let result = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference { job_id: Some(id) }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap()
-            .result
-            .unwrap();
+        let result = snapshot(&runtime, &id).result.unwrap();
         assert_eq!(
             AckDisposition::try_from(runtime.discard_result(result.clone()).unwrap().disposition)
                 .unwrap(),
@@ -5642,17 +4930,18 @@ mod tests {
     async fn unclaimed_result_expiry_does_not_renew_on_poll() {
         let adapter = TestAdapter::new();
         let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
-        let reply = runtime
-            .submit(request(
+        let id = submit(
+            &runtime,
+            request(
                 &catalog,
                 1,
                 "lifecycle.open",
                 owner(OwnerKind::Open, "window-1", "open-1"),
                 None,
                 b"result",
-            ))
-            .unwrap();
-        let id = job_id(&reply);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &id, JobState::Succeeded).await;
         runtime
             .state
@@ -5666,15 +4955,7 @@ mod tests {
             .unwrap()
             .expires_at = Instant::now() + Duration::from_millis(25);
         tokio::time::sleep(Duration::from_millis(40)).await;
-        let snapshot = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference { job_id: Some(id) }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap();
+        let snapshot = snapshot(&runtime, &id);
         assert_eq!(
             ResultDisposition::try_from(snapshot.result_disposition).unwrap(),
             ResultDisposition::Expired
@@ -5702,22 +4983,19 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_transfer_crossing_expiry_gets_one_bounded_receipt_allowance() {
         let adapter = TestAdapter::new();
-        let policy = JobRuntimePolicy {
-            result_transfer_allowance: Duration::from_millis(100),
-            ..JobRuntimePolicy::default()
-        };
-        let (runtime, _, catalog) = runtime(policy, adapter);
-        let reply = runtime
-            .submit(request(
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let id = submit(
+            &runtime,
+            request(
                 &catalog,
                 1,
                 "lifecycle.open",
                 owner(OwnerKind::Open, "window-1", "open-1"),
                 None,
                 b"result",
-            ))
-            .unwrap();
-        let id = job_id(&reply);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &id, JobState::Succeeded).await;
         runtime
             .state
@@ -5730,37 +5008,11 @@ mod tests {
             .as_mut()
             .unwrap()
             .expires_at = Instant::now() + Duration::from_millis(25);
-        let result = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(id.clone()),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap()
-            .result
-            .unwrap();
+        let result = snapshot(&runtime, &id).result.unwrap();
         runtime.result_reference(&result).unwrap();
         tokio::time::sleep(Duration::from_millis(40)).await;
         assert_eq!(
-            ResultDisposition::try_from(
-                runtime
-                    .poll(PollJobsRequest {
-                        context: None,
-                        jobs: vec![JobReference {
-                            job_id: Some(id.clone()),
-                        }],
-                    })
-                    .unwrap()
-                    .jobs
-                    .pop()
-                    .unwrap()
-                    .result_disposition
-            )
-            .unwrap(),
+            ResultDisposition::try_from(snapshot(&runtime, &id).result_disposition).unwrap(),
             ResultDisposition::Available
         );
         assert_eq!(
@@ -5779,17 +5031,18 @@ mod tests {
     async fn an_in_flight_result_transfer_keeps_its_frozen_call_allowance() {
         let adapter = TestAdapter::new();
         let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), adapter);
-        let reply = runtime
-            .submit(request(
+        let id = submit(
+            &runtime,
+            request(
                 &catalog,
                 1,
                 "lifecycle.open",
                 owner(OwnerKind::Open, "window-1", "open-call-policy"),
                 None,
                 b"result",
-            ))
-            .unwrap();
-        let id = job_id(&reply);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &id, JobState::Succeeded).await;
         runtime
             .state
@@ -5802,19 +5055,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .expires_at = Instant::now() + Duration::from_millis(25);
-        let mut result = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(id.clone()),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap()
-            .result
-            .unwrap();
+        let mut result = snapshot(&runtime, &id).result.unwrap();
         result.call_policy = Some(call_policy_snapshot(
             0,
             WorkerJobSettingsV1::default().call_policy(),
@@ -5857,87 +5098,8 @@ mod tests {
         runtime.acknowledge_result(result).unwrap();
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn retirement_sustains_more_than_4096_submissions_around_one_live_job() {
-        let adapter = TestAdapter::new();
-        let policy = JobRuntimePolicy {
-            unretired_submissions: 8,
-            ..JobRuntimePolicy::default()
-        };
-        let (runtime, _, catalog) = runtime(policy, Arc::clone(&adapter));
-        let live = runtime
-            .submit(request(
-                &catalog,
-                1,
-                "lifecycle.open",
-                owner(OwnerKind::Open, "window-1", "open-1"),
-                None,
-                b"block",
-            ))
-            .unwrap();
-        let live_id = job_id(&live);
-        wait_for_state(&runtime, &live_id, JobState::Running).await;
-        runtime
-            .retire(RetireSubmissionsRequest {
-                context: None,
-                contiguous_through: 1,
-            })
-            .unwrap();
-        for sequence in 2..=5_000 {
-            let reference = SubmissionReference {
-                sequence,
-                envelope_sha256: vec![sequence as u8; 32],
-            };
-            runtime
-                .cancel(CancelJobRequest {
-                    context: None,
-                    submission: Some(reference),
-                    job: None,
-                    cancellation_nonce: Some(format!("cancel-{sequence}")),
-                })
-                .unwrap();
-            runtime
-                .retire(RetireSubmissionsRequest {
-                    context: None,
-                    contiguous_through: sequence,
-                })
-                .unwrap();
-        }
-        wait_for_state(&runtime, &live_id, JobState::Running).await;
-        adapter.release();
-        wait_for_state(&runtime, &live_id, JobState::Succeeded).await;
-    }
-
     #[test]
-    fn poll_page_and_diagnostic_text_bounds_are_exact() {
-        let adapter = TestAdapter::new();
-        let (runtime, _, _) = runtime(JobRuntimePolicy::default(), adapter);
-        let mut jobs = (0..MAX_POLL_JOBS)
-            .map(|index| JobReference {
-                job_id: Some(format!("job-{index}")),
-            })
-            .collect::<Vec<_>>();
-        assert!(
-            runtime
-                .poll(PollJobsRequest {
-                    context: None,
-                    jobs: jobs.clone(),
-                })
-                .is_ok()
-        );
-        jobs.push(JobReference {
-            job_id: Some("job-overflow".into()),
-        });
-        assert_eq!(
-            runtime
-                .poll(PollJobsRequest {
-                    context: None,
-                    jobs,
-                })
-                .unwrap_err()
-                .code(),
-            tonic::Code::ResourceExhausted
-        );
+    fn diagnostic_text_bounds_are_exact() {
         assert_eq!(safe_value(&"p".repeat(64), 64), "p".repeat(64));
         assert_eq!(safe_value(&"p".repeat(65), 64), "invalid");
         assert_eq!(
@@ -5976,12 +5138,7 @@ mod tests {
             )
             .unwrap();
         tokio::time::sleep(Duration::from_millis(30)).await;
-        runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: Vec::new(),
-            })
-            .unwrap();
+        reap(&runtime);
         let state = runtime.state.lock().unwrap();
         assert!(state.staged_inputs.is_empty());
         assert_eq!(state.queued_parameter_bytes, 0);
@@ -6003,12 +5160,7 @@ mod tests {
             .reserve_staged_input("input-receiving", bytes.len() as u64, &digest)
             .unwrap();
         tokio::time::sleep(Duration::from_millis(30)).await;
-        runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: Vec::new(),
-            })
-            .unwrap();
+        reap(&runtime);
         {
             let state = runtime.state.lock().unwrap();
             assert!(state.staged_inputs.contains_key("input-receiving"));
@@ -6019,97 +5171,6 @@ mod tests {
         assert!(state.staged_inputs.is_empty());
         assert_eq!(state.staged_transfer_active, 0);
         assert_eq!(state.queued_parameter_bytes, 0);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn owner_release_fences_only_the_bounded_unretired_submission_range() {
-        let adapter = TestAdapter::new();
-        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), adapter);
-        let released_owner = owner(OwnerKind::Open, "window-1", "open-released");
-        runtime
-            .release_owner(released_owner.clone(), 5_000)
-            .unwrap();
-        assert_eq!(runtime.state.lock().unwrap().owner_fences.len(), 1);
-        assert_eq!(
-            SubmissionDisposition::try_from(
-                runtime
-                    .submit(request(
-                        &catalog,
-                        4_000,
-                        "lifecycle.open",
-                        released_owner.clone(),
-                        None,
-                        b"old",
-                    ))
-                    .unwrap()
-                    .disposition
-            )
-            .unwrap(),
-            SubmissionDisposition::Fenced
-        );
-        runtime
-            .retire(RetireSubmissionsRequest {
-                context: None,
-                contiguous_through: 5_000,
-            })
-            .unwrap();
-        assert!(runtime.state.lock().unwrap().owner_fences.is_empty());
-        assert_eq!(
-            SubmissionDisposition::try_from(
-                runtime
-                    .submit(request(
-                        &catalog,
-                        5_001,
-                        "lifecycle.open",
-                        released_owner,
-                        None,
-                        b"new",
-                    ))
-                    .unwrap()
-                    .disposition
-            )
-            .unwrap(),
-            SubmissionDisposition::Accepted
-        );
-    }
-
-    #[test]
-    fn cancel_fence_capacity_failure_fails_the_worker_epoch() {
-        let adapter = TestAdapter::new();
-        let (runtime, shutdown, _) = runtime(
-            JobRuntimePolicy {
-                unretired_submissions: 1,
-                ..JobRuntimePolicy::default()
-            },
-            adapter,
-        );
-        runtime
-            .cancel(CancelJobRequest {
-                context: None,
-                submission: Some(SubmissionReference {
-                    sequence: 1,
-                    envelope_sha256: vec![1; 32],
-                }),
-                job: None,
-                cancellation_nonce: Some("cancel-1".into()),
-            })
-            .unwrap();
-        assert_eq!(
-            runtime
-                .cancel(CancelJobRequest {
-                    context: None,
-                    submission: Some(SubmissionReference {
-                        sequence: 2,
-                        envelope_sha256: vec![2; 32],
-                    }),
-                    job: None,
-                    cancellation_nonce: Some("cancel-2".into()),
-                })
-                .unwrap_err()
-                .code(),
-            tonic::Code::Unavailable
-        );
-        assert!(shutdown.is_cancelled());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -6148,10 +5209,7 @@ mod tests {
             b"remote",
         );
         remote_request.source_authority = Some(remote_source("source-1", "revision-1"));
-        remote_request.submission.as_mut().unwrap().envelope_sha256 =
-            submission_envelope_sha256(&remote_request);
-        let reply = runtime.submit(remote_request).unwrap();
-        let id = job_id(&reply);
+        let id = submit(&runtime, remote_request).unwrap();
         wait_for_state(&runtime, &id, JobState::AwaitingCredentials).await;
         let mut competitor = request(
             &catalog,
@@ -6162,21 +5220,9 @@ mod tests {
             b"remote-2",
         );
         competitor.source_authority = Some(remote_source("source-2", "revision-2"));
-        competitor.submission.as_mut().unwrap().envelope_sha256 =
-            submission_envelope_sha256(&competitor);
-        let competitor_id = job_id(&runtime.submit(competitor).unwrap());
+        let competitor_id = submit(&runtime, competitor).unwrap();
         wait_for_state(&runtime, &competitor_id, JobState::Queued).await;
-        let snapshot = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(id.clone()),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap();
+        let snapshot = snapshot(&runtime, &id);
         let readiness = snapshot.credential_request.unwrap();
         runtime
             .supply_credentials(SupplyCredentialsRequest {
@@ -6242,29 +5288,13 @@ mod tests {
                 b"remote",
             );
             request.source_authority = Some(remote_source(&format!("source-{sequence}"), revision));
-            request.submission.as_mut().unwrap().envelope_sha256 =
-                submission_envelope_sha256(&request);
-            job_id(&runtime.submit(request).unwrap())
+            submit(&runtime, request).unwrap()
         };
         let first_id = submit_remote(1, "revision-1");
         let second_id = submit_remote(2, "revision-2");
         wait_for_state(&runtime, &first_id, JobState::AwaitingCredentials).await;
         wait_for_state(&runtime, &second_id, JobState::AwaitingCredentials).await;
-        let readiness = |job_id: &str| {
-            runtime
-                .poll(PollJobsRequest {
-                    context: None,
-                    jobs: vec![JobReference {
-                        job_id: Some(job_id.into()),
-                    }],
-                })
-                .unwrap()
-                .jobs
-                .pop()
-                .unwrap()
-                .credential_request
-                .unwrap()
-        };
+        let readiness = |job_id: &str| snapshot(&runtime, job_id).credential_request.unwrap();
         let supply = |job_id: &str, readiness: CredentialRequest, generation: &str| {
             runtime.supply_credentials(SupplyCredentialsRequest {
                 context: None,
@@ -6350,9 +5380,7 @@ mod tests {
             b"remote",
         );
         remote_request.source_authority = Some(remote_source("source-revoke", "revision-revoke"));
-        remote_request.submission.as_mut().unwrap().envelope_sha256 =
-            submission_envelope_sha256(&remote_request);
-        let remote_id = job_id(&runtime.submit(remote_request).unwrap());
+        let remote_id = submit(&runtime, remote_request).unwrap();
         wait_for_state(&runtime, &remote_id, JobState::AwaitingCredentials).await;
 
         let acknowledgement = runtime
@@ -6371,17 +5399,7 @@ mod tests {
             ["revision-revoke"]
         );
         wait_for_state(&runtime, &remote_id, JobState::Failed).await;
-        let remote_snapshot = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(remote_id),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap();
+        let remote_snapshot = snapshot(&runtime, &remote_id);
         assert_eq!(
             remote_snapshot.failure.unwrap().code.as_deref(),
             Some("connectionRevisionRevoked")
@@ -6396,23 +5414,24 @@ mod tests {
             b"fenced",
         );
         fenced.source_authority = Some(remote_source("source-fenced", "revision-revoke"));
-        fenced.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&fenced);
         assert_eq!(
-            runtime.submit(fenced).unwrap_err().code(),
+            submit(&runtime, fenced).unwrap_err().code(),
             tonic::Code::PermissionDenied
         );
 
-        let local = runtime
-            .submit(request(
+        let local = submit(
+            &runtime,
+            request(
                 &catalog,
                 3,
                 "lifecycle.open",
                 owner(OwnerKind::Open, "window-3", "open-local"),
                 None,
                 b"local",
-            ))
-            .unwrap();
-        wait_for_state(&runtime, &job_id(&local), JobState::Succeeded).await;
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &local, JobState::Succeeded).await;
         assert!(!shutdown.is_cancelled());
     }
 
@@ -6450,29 +5469,33 @@ mod tests {
             ..JobRuntimePolicy::default()
         };
         let (runtime, _, catalog) = runtime(policy, Arc::clone(&adapter));
-        let first = runtime
-            .submit(request(
+        let first = submit(
+            &runtime,
+            request(
                 &catalog,
                 1,
                 "lifecycle.open",
                 owner(OwnerKind::Open, "window-1", "open-1"),
                 None,
                 b"block",
-            ))
-            .unwrap();
-        wait_for_state(&runtime, &job_id(&first), JobState::Running).await;
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &first, JobState::Running).await;
         assert_eq!(
-            runtime
-                .submit(request(
+            submit(
+                &runtime,
+                request(
                     &catalog,
                     2,
                     "lifecycle.open",
                     owner(OwnerKind::Open, "window-2", "open-2"),
                     None,
                     b"echo",
-                ))
-                .unwrap_err()
-                .code(),
+                )
+            )
+            .unwrap_err()
+            .code(),
             tonic::Code::ResourceExhausted
         );
         adapter.release();
@@ -6496,17 +5519,18 @@ mod tests {
             AckDisposition::Accepted
         );
 
-        let reply = runtime
-            .submit(request(
+        let id = submit(
+            &runtime,
+            request(
                 &catalog,
                 1,
                 "lifecycle.open",
                 owner(OwnerKind::Open, "window-1", "open-1"),
                 None,
                 b"block",
-            ))
-            .unwrap();
-        let id = job_id(&reply);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &id, JobState::Running).await;
 
         let reduced = WorkerJobSettingsV1 {
@@ -6555,8 +5579,9 @@ mod tests {
             unclaimed_result_seconds: 10,
             ..WorkerJobSettingsV1::default().job_policy(WorkerOpenReadPolicyV1::default())
         };
-        let reply = runtime
-            .submit(with_job_policy(
+        let id = submit(
+            &runtime,
+            with_job_policy(
                 request(
                     &catalog,
                     1,
@@ -6566,22 +5591,11 @@ mod tests {
                     b"block",
                 ),
                 accepted_policy,
-            ))
-            .unwrap();
-        let id = job_id(&reply);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &id, JobState::Running).await;
-        let accepted_admission_revision = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(id.clone()),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap()
-            .admission_policy_revision;
+        let accepted_admission_revision = snapshot(&runtime, &id).admission_policy_revision;
 
         let current = WorkerJobSettingsV1 {
             unclaimed_result_seconds: 5,
@@ -6596,30 +5610,10 @@ mod tests {
                 values: prisena_format_plugin_contract::encode_worker_job_settings_v1(&current),
             })
             .unwrap();
-        let running = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(id.clone()),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap();
+        let running = snapshot(&runtime, &id);
         adapter.release();
         wait_for_state(&runtime, &id, JobState::Succeeded).await;
-        let completed = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference {
-                    job_id: Some(id.clone()),
-                }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap();
+        let completed = snapshot(&runtime, &id);
         assert_eq!(
             running.admission_policy_revision,
             accepted_admission_revision
@@ -6640,8 +5634,9 @@ mod tests {
         adapter.ignore_cancel.store(true, Ordering::Release);
         let (runtime, shutdown, catalog) =
             runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
-        let reply = runtime
-            .submit(with_job_policy(
+        let id = submit(
+            &runtime,
+            with_job_policy(
                 request(
                     &catalog,
                     1,
@@ -6654,14 +5649,13 @@ mod tests {
                     cancel_drain_seconds: 1,
                     ..WorkerJobSettingsV1::default().job_policy(WorkerOpenReadPolicyV1::default())
                 },
-            ))
-            .unwrap();
-        let id = job_id(&reply);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &id, JobState::Running).await;
         runtime
             .cancel(CancelJobRequest {
                 context: None,
-                submission: None,
                 job: Some(JobReference { job_id: Some(id) }),
                 cancellation_nonce: Some("cancel-1".into()),
             })
@@ -6681,17 +5675,18 @@ mod tests {
         };
         let (runtime, shutdown, catalog) = runtime(policy, Arc::clone(&adapter));
         let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
-        let query = runtime
-            .submit(request(
+        let query_id = submit(
+            &runtime,
+            request(
                 &catalog,
                 2,
                 "lifecycle.query",
                 owner(OwnerKind::Session, "window-1", &session_id),
                 Some(&session_id),
                 b"slow-cancel",
-            ))
-            .unwrap();
-        let query_id = job_id(&query);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &query_id, JobState::Running).await;
         runtime
             .release_session(
@@ -6699,7 +5694,6 @@ mod tests {
                 SessionReference {
                     session_id: Some(session_id),
                 },
-                0,
             )
             .unwrap();
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -6849,7 +5843,6 @@ mod tests {
                 SessionReference {
                     session_id: Some(session_id),
                 },
-                0,
             )
             .unwrap();
         let started = Instant::now();
@@ -6863,8 +5856,9 @@ mod tests {
         let adapter = TestAdapter::new();
         let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
         let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
-        let reply = runtime
-            .submit(with_job_policy(
+        let id = submit(
+            &runtime,
+            with_job_policy(
                 request(
                     &catalog,
                     2,
@@ -6878,19 +5872,11 @@ mod tests {
                     cancel_drain_seconds: 1,
                     ..WorkerJobSettingsV1::default().job_policy(WorkerOpenReadPolicyV1::default())
                 },
-            ))
-            .unwrap();
-        let id = job_id(&reply);
+            ),
+        )
+        .unwrap();
         wait_for_state(&runtime, &id, JobState::Failed).await;
-        let snapshot = runtime
-            .poll(PollJobsRequest {
-                context: None,
-                jobs: vec![JobReference { job_id: Some(id) }],
-            })
-            .unwrap()
-            .jobs
-            .pop()
-            .unwrap();
+        let snapshot = snapshot(&runtime, &id);
         assert_eq!(
             snapshot.failure.and_then(|failure| failure.code).as_deref(),
             Some("executionTimeout")

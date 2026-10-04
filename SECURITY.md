@@ -124,9 +124,9 @@ other datagram and holds at most 64 unclaimed descriptors. The lanes have
 exact build/catalog/epoch correlation, explicit
 Protobuf validation and bounded private JSON. A method deadline does not
 cancel a Job. Missing explicit cancel/revoke acknowledgement or enforced
-cancel-drain failure fences that Worker's epoch. Duplicate submission,
-receipt/expiry and owner-loss rules prevent repeated execution and release
-unclaimed orphan Sessions. Fixed wire/parser bounds remain mandatory even when
+cancel-drain failure fences that Worker's epoch. Each prepared Job is
+submitted once, on its connection's ordered Job channel, and receipt/expiry
+and owner-loss rules release unclaimed orphan Sessions. Fixed wire/parser bounds remain mandatory even when
 Settings change the admitted Job/result policy. Policy snapshots and reports
 contain no secrets.
 
@@ -548,11 +548,10 @@ sandbox for hostile files or hostile SQL.
   to the Workbench; the Host's receipt cache is bounded separately by count,
   accounted bytes and age. Retained Sessions, unclaimed results, decoded Runs,
   caches, rendered views and allocator behavior still contribute memory.
-- Diagnostic omission enforces the existing 64 KiB control-response ceiling;
-  it does not guarantee every base snapshot fits. Each Job channel snapshot is
-  bounded on its own, and a poll reads eight Jobs per batch while the protocol
-  accepts 256; if removing all detail still cannot fit, the Worker refuses
-  with `ResourceExhausted` (a channel then ends). Oversized successful
+- Diagnostic omission enforces the 64 KiB control-message ceiling on each Job
+  channel snapshot; it does not guarantee every base snapshot fits. If
+  removing all detail still cannot fit, the Worker ends the channel with
+  `ResourceExhausted`. Oversized successful
   result-reference envelopes still need a separate transport design.
 - Twin Canvas can render two bounded Raw Artifacts or Projections at once. It
   does not increase IPC data, but WebView memory and rendering work remain

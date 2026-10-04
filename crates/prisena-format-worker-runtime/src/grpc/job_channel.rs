@@ -12,8 +12,8 @@ use std::time::Instant;
 use futures_util::{Stream, StreamExt};
 use prisena_format_plugin_contract::bound_job_snapshot_event;
 use prisena_format_plugin_contract::grpc_wire::{
-    AckDisposition, CallContext, ControlAck, JobAck, JobEvent, JobReference, JobRequest, JobState,
-    RejectedJobRequest, ResultDisposition, SubmissionSnapshot, job_ack, job_event, job_request,
+    AckDisposition, CallContext, ControlAck, JobAck, JobEvent, JobReference, JobRequest,
+    JobSnapshot, JobState, RejectedJobRequest, ResultDisposition, job_ack, job_event, job_request,
 };
 use tokio::sync::mpsc;
 use tonic::Status;
@@ -90,7 +90,7 @@ struct Channel {
     channel: u64,
     events: mpsc::Sender<Result<JobEvent, Status>>,
     /// The channel's unsettled Jobs and the snapshot last sent of each.
-    reported: BTreeMap<String, Option<SubmissionSnapshot>>,
+    reported: BTreeMap<String, Option<JobSnapshot>>,
     last_request: u64,
 }
 
@@ -208,14 +208,9 @@ impl Channel {
             job_request::Body::Cancel(request) => {
                 self.authorize(request.context.as_ref()).await?;
                 let named = named(request.job.as_ref());
-                let outcome = if request.submission.is_some() {
-                    Err(Status::invalid_argument(
-                        "a channel cancel names only its Job",
-                    ))
-                } else {
-                    self.owned(request.job.as_ref())
-                        .and_then(|_| jobs.cancel(request))
-                };
+                let outcome = self
+                    .owned(request.job.as_ref())
+                    .and_then(|_| jobs.cancel(request));
                 (named, outcome)
             }
             job_request::Body::Acknowledge(reference) => {
@@ -271,9 +266,9 @@ impl Channel {
         self.shared.require_call(context).await.map_err(End::Failed)
     }
 
-    /// The id of the Job a request names, unless another channel or a
-    /// `SubmitJob` call submitted it. A Job that is gone, as a settled one
-    /// soon is, is left to the runtime to answer as the unary call would.
+    /// The id of the Job a request names, unless another channel submitted
+    /// it. A Job that is gone, as a settled one soon is, is left to the
+    /// runtime to answer.
     fn owned(&self, job: Option<&JobReference>) -> Result<String, Status> {
         let job_id = job
             .and_then(|job| job.job_id.as_deref())
@@ -302,7 +297,7 @@ fn ack(disposition: AckDisposition, revision: &str) -> ControlAck {
 }
 
 /// Finished with no result left to settle: the Job's last snapshot.
-fn settled(snapshot: &SubmissionSnapshot) -> bool {
+fn settled(snapshot: &JobSnapshot) -> bool {
     matches!(
         JobState::try_from(snapshot.state),
         Ok(JobState::Succeeded | JobState::Failed | JobState::Canceled)

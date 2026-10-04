@@ -15,8 +15,8 @@ use prisena_format_plugin_contract::grpc::valid_wire_id;
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, CredentialAvailability, DelegatedOutputAuthority,
     GenerationOutputDisposition as WireGenerationOutputDisposition, JobFailure, JobReference,
-    JobState, OwnerKind, OwnerReference, ResultDisposition, ResultReference, SubmissionDisposition,
-    SubmissionSnapshot, SupplyCredentialsRequest,
+    JobSnapshot, JobState, OwnerKind, OwnerReference, ResultDisposition, ResultReference,
+    SupplyCredentialsRequest,
 };
 use prisena_format_plugin_contract::{
     GeneratedOutputV1, GenerationOutputDispositionV1, GenerationResultEnvelopeV1,
@@ -256,8 +256,7 @@ impl std::fmt::Debug for PendingCredentialResolution {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FormatJobSubmission {
     pub sequence: u64,
-    pub disposition: SubmissionDisposition,
-    pub job_id: Option<String>,
+    pub job_id: String,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -1019,7 +1018,7 @@ struct JobRecord {
     /// settles once the Job's frozen `unclaimed_result_seconds` have passed
     /// since then: by that time the Worker has expired it.
     terminal_observed_at: Option<Instant>,
-    last_snapshot: Option<SubmissionSnapshot>,
+    last_snapshot: Option<JobSnapshot>,
     generation_publication_fenced: bool,
     fetched_result: Option<HostJobResult>,
     result_validated: bool,
@@ -1040,7 +1039,7 @@ struct JobRecord {
 
 impl JobRecord {
     /// Record one validated Worker reading of this Job.
-    fn observe(&mut self, snapshot: &SubmissionSnapshot) {
+    fn observe(&mut self, snapshot: &JobSnapshot) {
         if snapshot_is_terminal(snapshot) && self.terminal_observed_at.is_none() {
             self.terminal_observed_at = Some(Instant::now());
         }
@@ -2605,7 +2604,7 @@ impl Workbench {
         self.submit_prepared(sequence)
     }
 
-    pub fn poll_job(&self, job_id: &str) -> Result<Option<SubmissionSnapshot>, SelectedHostError> {
+    pub fn poll_job(&self, job_id: &str) -> Result<Option<JobSnapshot>, SelectedHostError> {
         self.poll_jobs(&[job_id.to_owned()])
             .pop()
             .expect("one reading per requested Job")
@@ -2619,7 +2618,7 @@ impl Workbench {
     pub fn poll_jobs(
         &self,
         job_ids: &[String],
-    ) -> Vec<Result<Option<SubmissionSnapshot>, SelectedHostError>> {
+    ) -> Vec<Result<Option<JobSnapshot>, SelectedHostError>> {
         let records = match self
             .ensure_open()
             .and_then(|()| lock(&self.state))
@@ -2652,7 +2651,7 @@ impl Workbench {
         job_id: &str,
         record: &JobRecord,
         error: WorkerConnectionError,
-    ) -> Result<Option<SubmissionSnapshot>, SelectedHostError> {
+    ) -> Result<Option<JobSnapshot>, SelectedHostError> {
         if record.generation.is_none()
             || !matches!(
                 error,
@@ -2703,8 +2702,8 @@ impl Workbench {
         &self,
         job_id: &str,
         record: &JobRecord,
-        mut snapshot: Option<SubmissionSnapshot>,
-    ) -> Result<Option<SubmissionSnapshot>, SelectedHostError> {
+        mut snapshot: Option<JobSnapshot>,
+    ) -> Result<Option<JobSnapshot>, SelectedHostError> {
         if let Some(snapshot) = &snapshot {
             validate_worker_snapshot(record, snapshot)?;
         }
@@ -2804,7 +2803,7 @@ impl Workbench {
     pub fn credential_resolution_for(
         &self,
         job_id: &str,
-        snapshot: &SubmissionSnapshot,
+        snapshot: &JobSnapshot,
     ) -> Result<Option<PendingCredentialResolution>, SelectedHostError> {
         let Some(request) = snapshot.credential_request.clone() else {
             return Ok(None);
@@ -3325,7 +3324,8 @@ impl Workbench {
     }
 
     /// Settle by the Window-owned Host id. Receipt replay is independent of
-    /// Worker liveness and submission retirement; payload fetch is not.
+    /// Worker liveness and of the Window forgetting the Job; payload fetch is
+    /// not.
     pub fn settle_job_result(
         &self,
         job_id: &str,
@@ -4272,8 +4272,7 @@ impl Workbench {
         }
         Ok(FormatJobSubmission {
             sequence: record.prepared.sequence(),
-            disposition: SubmissionDisposition::Accepted,
-            job_id: Some(record.host_job_id.clone()),
+            job_id: record.host_job_id.clone(),
         })
     }
 
@@ -4309,7 +4308,7 @@ impl Drop for Workbench {
 }
 
 /// Finished with no result left to claim or discard.
-fn snapshot_is_settled(snapshot: &SubmissionSnapshot) -> bool {
+fn snapshot_is_settled(snapshot: &JobSnapshot) -> bool {
     snapshot_is_terminal(snapshot)
         && ResultDisposition::try_from(snapshot.result_disposition)
             .ok()
@@ -4323,11 +4322,10 @@ fn worker_identity_failure(route: &RoutedOperation, subject: &str) -> SelectedHo
 
 fn validate_worker_snapshot(
     record: &JobRecord,
-    snapshot: &SubmissionSnapshot,
+    snapshot: &JobSnapshot,
 ) -> Result<(), SelectedHostError> {
-    if snapshot.submission.is_some()
-        || snapshot.job.as_ref().and_then(|job| job.job_id.as_deref())
-            != Some(record.worker_job_id.as_str())
+    if snapshot.job.as_ref().and_then(|job| job.job_id.as_deref())
+        != Some(record.worker_job_id.as_str())
         || snapshot.result.as_ref().is_some_and(|result| {
             result.job.as_ref().and_then(|job| job.job_id.as_deref())
                 != Some(record.worker_job_id.as_str())
@@ -4367,7 +4365,7 @@ fn validate_worker_result_reference(
     Ok(())
 }
 
-fn snapshot_is_terminal(snapshot: &SubmissionSnapshot) -> bool {
+fn snapshot_is_terminal(snapshot: &JobSnapshot) -> bool {
     JobState::try_from(snapshot.state)
         .ok()
         .is_some_and(|state| {
@@ -4379,16 +4377,15 @@ fn snapshot_is_terminal(snapshot: &SubmissionSnapshot) -> bool {
 }
 
 fn generation_worker_loss_snapshot(
-    previous: Option<&SubmissionSnapshot>,
+    previous: Option<&JobSnapshot>,
     publication_fenced: bool,
     job_id: &str,
-) -> SubmissionSnapshot {
+) -> JobSnapshot {
     let prior_terminal = previous.filter(|snapshot| snapshot_is_terminal(snapshot));
     let mut snapshot = prior_terminal
         .cloned()
         .or_else(|| previous.cloned())
-        .unwrap_or_else(|| SubmissionSnapshot {
-            submission: None,
+        .unwrap_or_else(|| JobSnapshot {
             job: Some(JobReference {
                 job_id: Some(job_id.into()),
             }),
@@ -5075,8 +5072,7 @@ mod tests {
 
     #[test]
     fn generation_worker_loss_is_unknown_unless_a_terminal_outcome_was_observed() {
-        let running = SubmissionSnapshot {
-            submission: None,
+        let running = JobSnapshot {
             job: Some(JobReference {
                 job_id: Some("job-generation-loss".into()),
             }),
@@ -5425,8 +5421,7 @@ mod tests {
             )
             .unwrap();
         let submitted = workbench.submit_prepared(sequence).unwrap();
-        assert_eq!(submitted.disposition, SubmissionDisposition::Accepted);
-        let job_id = submitted.job_id.unwrap();
+        let job_id = submitted.job_id;
         let reference = wait_for_result(workbench, &job_id);
         let terminal = workbench.poll_job(&job_id).unwrap().unwrap();
         assert_eq!(
@@ -5607,7 +5602,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(conflict.code, SelectedHostErrorCode::OperationInFlight);
         let submitted = workbench.submit_prepared(pending).unwrap();
-        let pending_job_id = submitted.job_id.unwrap();
+        let pending_job_id = submitted.job_id;
         let pending_reference = wait_for_result(&workbench, &pending_job_id);
         workbench.poll_job(&pending_job_id).unwrap();
         let pending_result = workbench.fetch_result(&pending_job_id).unwrap().unwrap();
@@ -5676,11 +5671,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let delayed_job_id = workbench
-            .submit_prepared(delayed_sequence)
-            .unwrap()
-            .job_id
-            .unwrap();
+        let delayed_job_id = workbench.submit_prepared(delayed_sequence).unwrap().job_id;
         let delayed_reference = wait_for_result(&workbench, &delayed_job_id);
         workbench.poll_job(&delayed_job_id).unwrap();
         let delayed_result = workbench.fetch_result(&delayed_job_id).unwrap().unwrap();
@@ -5808,7 +5799,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let job_id = workbench.submit_prepared(sequence).unwrap().job_id.unwrap();
+        let job_id = workbench.submit_prepared(sequence).unwrap().job_id;
         for _ in 0..100 {
             let snapshot = workbench.poll_job(&job_id).unwrap().unwrap();
             if JobState::try_from(snapshot.state).unwrap() == JobState::Running {
@@ -6041,8 +6032,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap()
-            .job_id
-            .unwrap();
+            .job_id;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !snapshot_is_terminal(&workbench.poll_job(&second).unwrap().unwrap()) {
             assert!(std::time::Instant::now() < deadline, "Job did not finish");
@@ -6059,7 +6049,7 @@ mod tests {
         let readings =
             workbench.poll_jobs(&[second.clone(), "job-untracked".to_owned(), first.clone()]);
         assert_eq!(readings.len(), 3);
-        let job_of = |reading: &Result<Option<SubmissionSnapshot>, SelectedHostError>| {
+        let job_of = |reading: &Result<Option<JobSnapshot>, SelectedHostError>| {
             reading
                 .as_ref()
                 .unwrap()
@@ -6071,7 +6061,7 @@ mod tests {
         assert_eq!(job_of(&readings[0]), Some(second.clone()));
         assert!(matches!(readings[1], Ok(None)));
         assert_eq!(job_of(&readings[2]), Some(first.clone()));
-        let state_of = |reading: &Result<Option<SubmissionSnapshot>, SelectedHostError>| {
+        let state_of = |reading: &Result<Option<JobSnapshot>, SelectedHostError>| {
             JobState::try_from(reading.as_ref().unwrap().as_ref().unwrap().state).unwrap()
         };
         assert_eq!(state_of(&readings[0]), JobState::Failed);
@@ -6134,8 +6124,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap()
-            .job_id
-            .unwrap();
+            .job_id;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !snapshot_is_terminal(&second.poll_job(&failed).unwrap().unwrap()) {
             assert!(std::time::Instant::now() < deadline, "Job did not finish");
@@ -6346,8 +6335,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap()
-            .job_id
-            .unwrap();
+            .job_id;
         let mut changes = workbench
             .worker_job_changes(&workbench.job_worker(&job_id).unwrap())
             .unwrap();
@@ -6474,9 +6462,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let submitted = workbench.submit_prepared(sequence).unwrap();
-        assert_eq!(submitted.disposition, SubmissionDisposition::Accepted);
-        assert!(submitted.job_id.is_some());
+        workbench.submit_prepared(sequence).unwrap();
 
         workbench.fence();
         peer.fence();
@@ -6897,7 +6883,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let query_job = query.job_id.unwrap();
+        let query_job = query.job_id;
         let query_result = wait_for_result(&workbench, &query_job);
         let transferred = workbench.fetch_result(&query_job).unwrap().unwrap();
         workbench
@@ -7162,13 +7148,8 @@ mod tests {
         );
         assert!(worker.is_live());
 
-        // A channel snapshot never names a submission.
-        snapshot.submission = Some(
-            prisena_format_plugin_contract::grpc_wire::SubmissionReference {
-                sequence: 1,
-                envelope_sha256: vec![0; 32],
-            },
-        );
+        // A snapshot of the Job that names another Job is the Worker's.
+        snapshot.job.as_mut().unwrap().job_id = Some("peer-job".into());
         assert_eq!(
             validate_worker_snapshot(&record, &snapshot)
                 .unwrap_err()
@@ -7305,7 +7286,7 @@ mod tests {
                     frozen_policy(),
                 )
                 .unwrap();
-            let job = submitted.job_id.unwrap();
+            let job = submitted.job_id;
             let reference = wait_for_result(&workbench, &job);
             let result = workbench.fetch_result(&job).unwrap().unwrap();
             assert_eq!(result.query_run.as_ref().unwrap().run_id, "job-2");
@@ -7342,7 +7323,7 @@ mod tests {
                 .unwrap(),
             )
             .unwrap();
-        let continued_job = continued.job_id.unwrap();
+        let continued_job = continued.job_id;
         let continued_reference = wait_for_result(&workbench, &continued_job);
         workbench.fetch_result(&continued_job).unwrap().unwrap();
         workbench
@@ -7549,7 +7530,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let preview_job = preview.job_id.unwrap();
+        let preview_job = preview.job_id;
         let preview_result = wait_for_result(&workbench, &preview_job);
         workbench.fetch_result(&preview_job).unwrap().unwrap();
         workbench
@@ -7564,7 +7545,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let query_job = query.job_id.unwrap();
+        let query_job = query.job_id;
         let query_result = wait_for_result(&workbench, &query_job);
         workbench.fetch_result(&query_job).unwrap().unwrap();
         assert_eq!(workbench.job_worker(&query_job).unwrap(), attachment.worker);
@@ -7701,7 +7682,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let job_id = submission.job_id.unwrap();
+        let job_id = submission.job_id;
         let reference = wait_for_result(workbench, &job_id);
         let worker_session_id = reference
             .published_session

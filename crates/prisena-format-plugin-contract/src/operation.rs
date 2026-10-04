@@ -528,7 +528,7 @@ fn operation_contract_artifacts_with_policy_v1(
     let worker_job_policy_schema_sha256 = crate::worker_job_policy_schema_sha256_v1();
     let mut semantic_revisions = vec![
         named_revision("bounded-bulk-chunk-exact-total", "v3"),
-        named_revision("cancel-acknowledge-then-drain", "v2"),
+        named_revision("cancel-acknowledge-then-drain", "v3"),
         named_revision("constant-size-coalesced-progress", "v2"),
         named_revision("credential-readiness-available-unavailable", "v2"),
         named_revision("dual-inherited-unix-grpc-lanes", "v2"),
@@ -541,17 +541,17 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("query-evidence-independent-availability", "v1"),
         named_revision("query-owned-session-revision-binding", "v1"),
         named_revision("oldest-eligible-capacity-scheduling", "v1"),
+        named_revision("ordered-job-channel-reaps-after-last-snapshot", "v1"),
         named_revision("open-result-session-orphan-release", "v1"),
-        named_revision("owner-release-and-window-fence", "v2"),
+        named_revision("owner-and-window-release", "v3"),
         named_revision("per-call-worker-epoch-correlation", "v2"),
         named_revision("protobuf-presence-enum-and-bound-validation", "v2"),
         named_revision("retained-projection-bulk-admission", "v3"),
         named_revision("session-source-authority-and-job-credentials", "v1"),
         named_revision("result-pool-reservation-before-admission", "v1"),
-        named_revision("result-fetch-receipt-expiry", "v4"),
+        named_revision("result-fetch-receipt-expiry", "v5"),
         named_revision("scope-labelled-resource-report", "v2"),
         named_revision("shutdown-job-drain-before-process-reap", "v1"),
-        named_revision("submission-digest-idempotency-retirement", "v3"),
         named_revision("target-platform-sdk-identity", "v2"),
         named_revision("typed-control-ack-disposition", "v2"),
         named_revision("worker-epoch-owner-authority-correlation", "v2"),
@@ -725,29 +725,28 @@ mod tests {
                 })
             })
             .collect::<std::collections::BTreeMap<_, _>>();
-        for method in [
-            "Hello",
-            "WatchLane",
-            "SubmitJob",
-            "LookupSubmission",
-            "RetireSubmissions",
-            "PollJobs",
-            "SupplyCredentials",
-            "CancelJob",
-            "AcknowledgeResult",
-            "DiscardResult",
-            "ProjectRetained",
-            "ReleaseSession",
-            "ReleaseOwner",
-            "RevokeConnectionRevision",
-            "ApplyAdmissionPolicy",
-            "Shutdown",
-            "StageInput",
-            "FetchResult",
-            "RunJobs",
-        ] {
-            assert!(methods.contains_key(method), "missing RPC method {method}");
-        }
+        // Jobs travel only on the Job channel (ADR-0168).
+        assert_eq!(
+            methods
+                .keys()
+                .copied()
+                .collect::<std::collections::BTreeSet<_>>(),
+            [
+                "Hello",
+                "WatchLane",
+                "ProjectRetained",
+                "ReleaseSession",
+                "ReleaseOwner",
+                "RevokeConnectionRevision",
+                "ApplyAdmissionPolicy",
+                "Shutdown",
+                "StageInput",
+                "FetchResult",
+                "RunJobs",
+            ]
+            .into_iter()
+            .collect()
+        );
         assert_eq!(methods["StageInput"], (true, false));
         assert_eq!(methods["FetchResult"], (false, true));
         assert_eq!(methods["ProjectRetained"], (false, true));
@@ -800,7 +799,6 @@ mod tests {
         assert!(
             [
                 "context",
-                "submission",
                 "owner",
                 "session",
                 "operation_key",

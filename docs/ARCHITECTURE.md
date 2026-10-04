@@ -236,8 +236,8 @@ under [ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md).
 The contract crate owns the bounded diagnostic and projection status envelope;
 the shared Query executor classifies safe SQL/schema leaves, and Host admission
 validates them before the generated WebView boundary. Each pushed channel
-snapshot, and each polled batch of eight, omits detail explicitly to enforce
-64 KiB, or is refused as an oversized base response. This does not fragment large result references or
+snapshot omits detail explicitly to enforce 64 KiB, or ends the channel as an
+oversized base response. This does not fragment large result references or
 add SQL spans. The [plugin guide](PLUGINS.md#operation-failures) owns the exact
 whitelist, bounds and protocol-failure behavior.
 
@@ -610,7 +610,7 @@ The [runtime experiments](research/plugin-runtime-probes-20261002.md) compare
 fixed-plan Query executors, actual retained projections, the JobEventHub watch
 and default/development catalog pairing. They are debug, in-process evidence
 with raw samples and reproducible ignored unit probes. Production still uses
-its existing per-Job runtime and polling/lifecycle rules. A runtime choice needs
+its existing per-Job runtime and lifecycle rules. A runtime choice needs
 release-profile guarded-provider, multi-Window, RSS and complete Job-drain
 verification; a build behavior profile needs a separate admission decision and
 spawned-process tests. The measurements alone change neither contract.

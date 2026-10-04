@@ -51,7 +51,7 @@
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c 已合入 [#576](https://github.com/prisena/prisena/pull/576)，`7b6fa203` |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 已合入 [#577](https://github.com/prisena/prisena/pull/577)，`05527c67` |
 | 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b 已合入 [#579](https://github.com/prisena/prisena/pull/579)，`b1b6c481`；8c 已合入 [#580](https://github.com/prisena/prisena/pull/580)，`accf0a6d`；8d 已合入 [#581](https://github.com/prisena/prisena/pull/581)，`59579f05` |
-| 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 9a 已合入 [#582](https://github.com/prisena/prisena/pull/582)，`46826b94`；9b 已合入 [#583](https://github.com/prisena/prisena/pull/583)，`f2c769a5`；9c-1（删除 Host 侧账本、uncertain 派发与超时恢复）本 PR |
+| 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 9a 已合入 [#582](https://github.com/prisena/prisena/pull/582)，`46826b94`；9b 已合入 [#583](https://github.com/prisena/prisena/pull/583)，`f2c769a5`；9c-1 已合入 [#584](https://github.com/prisena/prisena/pull/584)，`02da450d`；9c-2（删除一元 Job 调用与 Worker 侧提交机制）本 PR |
 
 ## 第 1 阶段：真实进程冒烟
 
@@ -411,6 +411,23 @@
 - 测试：
   - 删除只针对超时恢复、`uncertain` 派发、提交查询和一元取消的测试。
   - 退休相关测试改写为：每个 Window 只忘自己已结清的 Job；未领取的结果到期后被忘；长会话中每个结清的 Job 都离开 Window。
+
+9c-2 做法：
+- 协议：
+  - 控制通道删除 8 个一元 Job 调用：`SubmitJob`、`LookupSubmission`、`RetireSubmissions`、`PollJobs`、
+    `SupplyCredentials`、`CancelJob`、`AcknowledgeResult`、`DiscardResult`，以及只有它们用的消息。
+  - `SubmitJobRequest`、`CancelJobRequest` 与快照的 `submission` 字段，两种释放请求的 `submission_fence_through`，
+    都改为保留编号；快照消息改名 `JobSnapshot`。描述符哈希重新固定。
+- Worker：
+  - 删除提交去重与信封摘要、退休水位、owner 与 Window 的序号栅栏、4,096 个标识的上限（`unretired_submissions`），
+    以及收据对账窗口和只为它存在的 `result_transfer_allowance`。
+  - Job 只能经通道提交。通道送出最后一个快照后，已结清的 Job 立即回收；之后再点名它，按未知 Job 应答。
+  - 删除每次轮询 256 个 Job 的上限与整批回复的 64 KiB 裁剪；每个推送的快照仍单独受 64 KiB 约束。
+- Host 与 core：提交结果只剩 Job 编号，不再带 disposition；释放请求不带栅栏。WebView 契约不变，留给 9c-3。
+- 文档：ADR-0142 标注 Job 传输部分被 ADR-0168 取代；ADR-0168 记录 9c-2；插件指南、架构、安全说明与决策索引同步。
+- 测试：
+  - 删除去重、退休、收据对账、owner 栅栏范围、取消栅栏容量与轮询分页的测试。
+  - 运行时测试改为经通道提交；新增断言：通道放手后，已领取结果的 Job 立即回收，之后的领取得到 `NotFound`。
 
 ## 不做的事
 

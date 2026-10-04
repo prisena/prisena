@@ -29,7 +29,7 @@ use prisena_core::{
     PendingCredentialResolution, SelectedHostError, SelectedHostErrorCode, Workbench,
     WorkerPresentationBinding,
 };
-use prisena_format_plugin_host::contract::grpc_wire::{JobState, SubmissionSnapshot};
+use prisena_format_plugin_host::contract::grpc_wire::{JobSnapshot, JobState};
 use tauri::ipc::Channel;
 use tokio::sync::Notify;
 
@@ -92,7 +92,7 @@ type WatchBatch = Vec<(u64, Arc<Workbench>, String)>;
 /// One reading of one watched Job, and the credential request it carries.
 struct Reading {
     job_id: String,
-    reading: Result<Option<SubmissionSnapshot>, SelectedHostError>,
+    reading: Result<Option<JobSnapshot>, SelectedHostError>,
     credentials: Result<Option<PendingCredentialResolution>, SelectedHostError>,
 }
 
@@ -362,11 +362,7 @@ impl WatchedJob {
 
     /// `progress` when the nonterminal reading differs from the last one sent,
     /// or the terminal event.
-    fn reading_events(
-        &mut self,
-        job_id: &str,
-        snapshot: &SubmissionSnapshot,
-    ) -> Vec<FormatJobEvent> {
+    fn reading_events(&mut self, job_id: &str, snapshot: &JobSnapshot) -> Vec<FormatJobEvent> {
         let event = reading_event(job_id, snapshot);
         if event.is_terminal() {
             return vec![event];
@@ -473,7 +469,7 @@ fn read(batch: WatchBatch, worker: &WorkerPresentationBinding) -> Vec<(u64, Read
     readings
 }
 
-fn observe_worker_diagnostics(workbench: &Workbench, job_id: &str, snapshot: &SubmissionSnapshot) {
+fn observe_worker_diagnostics(workbench: &Workbench, job_id: &str, snapshot: &JobSnapshot) {
     if snapshot.worker_timing.is_none() {
         return;
     }
@@ -484,7 +480,7 @@ fn observe_worker_diagnostics(workbench: &Workbench, job_id: &str, snapshot: &Su
 }
 
 /// The event one reading of a known Job states.
-fn reading_event(job_id: &str, snapshot: &SubmissionSnapshot) -> FormatJobEvent {
+fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
     let job_id = job_id.to_owned();
     let progress_state = match JobState::try_from(snapshot.state) {
         Ok(JobState::Succeeded) => return FormatJobEvent::Completed { job_id },
@@ -706,8 +702,8 @@ mod tests {
         let submission = workbench.submit_prepared(sequence).unwrap();
         FormatDispatchResponse {
             submission_sequence: submission.sequence,
-            disposition: submission.disposition.into(),
-            job_id: submission.job_id,
+            disposition: prisena_core::host_api::FormatDispatchDisposition::Accepted,
+            job_id: Some(submission.job_id),
         }
     }
 
@@ -817,7 +813,7 @@ mod tests {
             detail_omitted: false,
         }
         .to_wire();
-        let snapshot = |failure| SubmissionSnapshot {
+        let snapshot = |failure| JobSnapshot {
             state: JobState::Failed as i32,
             failure: Some(failure),
             ..Default::default()

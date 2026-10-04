@@ -102,7 +102,7 @@ The counters exclude kernel bookkeeping outside the inherited socket stream.
 The Worker reports `workerExecute` for the adapter call, including its own
 reading/execution and preparation of the private result, and `workerFinalize`
 for the runtime's result validation/publication bookkeeping. Its optional
-diagnostic fields ride in `SubmissionSnapshot` but do not change Job state,
+diagnostic fields ride in `JobSnapshot` but do not change Job state,
 publication, authority or the frontend's public Job reading. The Host logs
 each terminal Worker stage once under the same explicit trace mode, after
 validating its public Job correlation. `workerFinalize` also reports the
