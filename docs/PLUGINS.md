@@ -1163,8 +1163,10 @@ side keeps a submission ledger.
   before finalization takes the runtime's state lock; the checks against the
   Job's state (identity, policy, coverage, budget, source, cancellation,
   Session, publication) still run under it, so a cancel or source fence that
-  arrives meanwhile still wins. A large result therefore no longer holds up
-  the channel's other answers and snapshots for its digest, and the
+  arrives meanwhile still wins. There the contract validators still encode
+  the bounded envelope once (at most 60 KiB, and a Query's settings
+  snapshot) as finalization's backstop. A large result therefore no longer
+  holds up the channel's other answers and snapshots for its digest, and the
   reported `workerFinalize` still includes the preparation. The snapshot
   showing a Job finished with no result left to claim or discard is its last.
   Until it is sent the Worker keeps the Job; after that it reaps it, and a

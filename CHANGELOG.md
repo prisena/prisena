@@ -10,10 +10,15 @@ interfaces are still experimental.
   ([record](docs/research/plugin-followup-runtime-costs-20261004.md)):
   - A Worker no longer holds its Job state lock while it hashes a result.
     It prepares the result's SHA-256 and envelope JSON first, then checks the
-    Job and records the result under the lock as before. An 8 MiB result held
-    up that Worker's other requests and snapshots for about 23 ms (optimized
-    test build); now no hold over 20 µs is observed. The reported
-    `workerFinalize` still includes the hashing.
+    Job and records the result under the lock as before; the bounded
+    (at most 60 KiB) envelope check stays there. An 8 MiB result held up that
+    Worker's other requests and snapshots for about 23 ms (optimized test
+    build); now the probe's median shows no hold over its 20 µs threshold,
+    and no sample over 0.08 ms. The reported `workerFinalize` still includes
+    the hashing.
+  - A credential answer that panics now fails its Job once and cancels it on
+    the Worker, instead of leaving its Open slot held for the credential
+    wait.
   - Parquet's `row_groups`, `column_chunks` and `pages` build only the columns
     a statement reads. At 500,000 Pages a `COUNT(*)` builds nothing (its Job
     takes 1.7 instead of 67 ms) and a one-column read builds 3.8 instead of
