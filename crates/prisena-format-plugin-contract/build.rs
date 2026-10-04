@@ -8,7 +8,7 @@ use std::{
 // The descriptor is part of the Host/Worker operation contract. This is the
 // descriptor produced by the reference protoc 33.4 for format_worker.proto.
 const EXPECTED_DESCRIPTOR_SHA256: &str =
-    "0e8a7f9a1dd32733d6be0e9d07e6543005508c56d0745d586e9af79fed2bd6b4";
+    "9324132a9769fbd66710a5ce7cad4839724ecfc5fdc3ca978419f3e7114bf9eb";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=PROTOC");

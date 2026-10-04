@@ -128,7 +128,7 @@ pub(crate) fn observe(
 /// batched readings that covered the Job.
 pub(crate) fn observe_watch(
     started: Option<Instant>,
-    job_id: Option<&str>,
+    job_id: &str,
     readings: u64,
     outcome: Outcome,
 ) {
@@ -142,7 +142,7 @@ pub(crate) fn observe_watch(
         provider_id: None,
         epoch_reference: None,
         attempt_id: None,
-        job_id: job_id.map(str::to_owned),
+        job_id: Some(job_id.to_owned()),
         bytes: None,
         calls: Some(readings.min(MAX_CALLS)),
         outcome: Some(outcome),

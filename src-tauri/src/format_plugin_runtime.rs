@@ -704,7 +704,6 @@ mod selected_tests {
         );
         for command in [
             "cancel_format_job",
-            "cancel_format_submission",
             "acknowledge_format_job_result",
             "discard_format_job_result",
             "close_format_session",

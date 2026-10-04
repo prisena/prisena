@@ -107,8 +107,7 @@ struct CredentialTask {
 
 impl JobEventHub {
     /// Follow one dispatched Job on its Channel. The Job is announced with
-    /// `submitted` before this returns; a dispatch that names no Job
-    /// registers nothing and drops the Channel.
+    /// `submitted` before this returns.
     pub(crate) fn watch(
         &self,
         workbench: Arc<Workbench>,
@@ -116,16 +115,13 @@ impl JobEventHub {
         channel: JobEventChannel,
         credentials: Arc<dyn JobCredentials>,
     ) {
-        let Some(job_id) = dispatched.job_id.clone() else {
-            return;
-        };
+        let job_id = dispatched.job_id.clone();
         let _ = channel.send(FormatJobEvent::Submitted {
             job_id: job_id.clone(),
-            submission_sequence: dispatched.submission_sequence,
         });
         let Some(worker) = workbench.job_worker(&job_id) else {
             let _ = channel.send(host_failure(
-                Some(job_id),
+                job_id,
                 &SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"),
             ));
             return;
@@ -309,7 +305,7 @@ impl JobEventHub {
             ))
         });
         if let Err(error) = supplied {
-            self.finish_watch(worker, task.watch, host_failure(Some(task.job_id), &error));
+            self.finish_watch(worker, task.watch, host_failure(task.job_id, &error));
         }
     }
 
@@ -342,11 +338,11 @@ impl WatchedJob {
         } = reading;
         match (reading, credentials) {
             (Err(error), _) | (Ok(Some(_)), Err(error)) => {
-                (vec![host_failure(Some(job_id), &error)], None)
+                (vec![host_failure(job_id, &error)], None)
             }
             (Ok(None), _) => (
                 vec![host_failure(
-                    Some(job_id),
+                    job_id,
                     &SelectedHostError::new(SelectedHostErrorCode::ReferenceNotFound, "job"),
                 )],
                 None,
@@ -377,22 +373,17 @@ impl WatchedJob {
     fn observe_terminal(&self, event: Option<&FormatJobEvent>) {
         let (job_id, outcome) = match event {
             Some(FormatJobEvent::Completed { job_id }) => {
-                (Some(job_id), PluginPerformanceOutcome::Observed)
+                (job_id, PluginPerformanceOutcome::Observed)
             }
             Some(FormatJobEvent::Canceled { job_id }) => {
-                (job_id.as_ref(), PluginPerformanceOutcome::Canceled)
+                (job_id, PluginPerformanceOutcome::Canceled)
             }
             Some(FormatJobEvent::Failed { job_id, .. }) => {
-                (job_id.as_ref(), PluginPerformanceOutcome::Failed)
+                (job_id, PluginPerformanceOutcome::Failed)
             }
             _ => return,
         };
-        crate::plugin_performance::observe_watch(
-            self.started,
-            job_id.map(String::as_str),
-            self.readings,
-            outcome,
-        );
+        crate::plugin_performance::observe_watch(self.started, job_id, self.readings, outcome);
     }
 }
 
@@ -485,14 +476,12 @@ fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
     let progress_state = match JobState::try_from(snapshot.state) {
         Ok(JobState::Succeeded) => return FormatJobEvent::Completed { job_id },
         Ok(JobState::Canceled) => {
-            return FormatJobEvent::Canceled {
-                job_id: Some(job_id),
-            };
+            return FormatJobEvent::Canceled { job_id };
         }
         Ok(JobState::Failed) => {
             let failure = snapshot.failure.as_ref();
             return FormatJobEvent::Failed {
-                job_id: Some(job_id),
+                job_id,
                 code: failure
                     .and_then(|failure| failure.code.clone())
                     .unwrap_or_else(|| "unspecified".to_owned()),
@@ -512,7 +501,7 @@ fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
         Ok(JobState::Canceling) => FormatJobProgressState::Canceling,
         Ok(JobState::Unspecified) | Err(_) => {
             return host_failure(
-                Some(job_id),
+                job_id,
                 &SelectedHostError::new(SelectedHostErrorCode::InvalidState, "job-state"),
             );
         }
@@ -533,7 +522,7 @@ fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
 }
 
 /// A `failed` event carrying a Host error's fixed code and subject.
-fn host_failure(job_id: Option<String>, error: &SelectedHostError) -> FormatJobEvent {
+fn host_failure(job_id: String, error: &SelectedHostError) -> FormatJobEvent {
     FormatJobEvent::Failed {
         job_id,
         code: serde_json::to_value(error.code)
@@ -619,7 +608,7 @@ mod tests {
                     &serde_json::json!({"holdMillis":hold_ms}).to_string(),
                 );
                 let dispatched = submit(&workbench, sequence);
-                let job = dispatched.job_id.clone().unwrap();
+                let job = dispatched.job_id.clone();
                 let binding = workbench.job_worker(&job).unwrap();
                 hub.watch(
                     Arc::clone(&workbench),
@@ -699,11 +688,8 @@ mod tests {
     }
 
     fn submit(workbench: &Workbench, sequence: u64) -> FormatDispatchResponse {
-        let submission = workbench.submit_prepared(sequence).unwrap();
         FormatDispatchResponse {
-            submission_sequence: submission.sequence,
-            disposition: prisena_core::host_api::FormatDispatchDisposition::Accepted,
-            job_id: Some(submission.job_id),
+            job_id: workbench.submit_prepared(sequence).unwrap(),
         }
     }
 
@@ -768,12 +754,12 @@ mod tests {
         let hub = JobEventHub::default();
         let sequence = prepare_open(&workbench, "open-complete", r#"{"holdMillis":400}"#);
         let dispatched = submit(&workbench, sequence);
-        let job_id = dispatched.job_id.clone().unwrap();
+        let job_id = dispatched.job_id.clone();
         let events = watch(&hub, &workbench, &dispatched);
         let events = wait_until(&events, terminal);
         assert_eq!(
             events[0],
-            serde_json::json!({ "kind": "submitted", "jobId": job_id, "submissionSequence": sequence })
+            serde_json::json!({ "kind": "submitted", "jobId": job_id })
         );
         assert_eq!(
             events.last().unwrap(),
@@ -840,7 +826,7 @@ mod tests {
         let hub = JobEventHub::default();
         let sequence = prepare_open(&workbench, "open-failed", r#"{"fail":"sourceChanged"}"#);
         let dispatched = submit(&workbench, sequence);
-        let job_id = dispatched.job_id.clone().unwrap();
+        let job_id = dispatched.job_id.clone();
         let events = wait_until(&watch(&hub, &workbench, &dispatched), terminal);
         assert_eq!(events[0]["kind"], "submitted");
         assert_eq!(
@@ -859,7 +845,7 @@ mod tests {
         let hub = JobEventHub::default();
         let sequence = prepare_open(&workbench, "open-canceled", r#"{"holdUntilCanceled":true}"#);
         let dispatched = submit(&workbench, sequence);
-        let job_id = dispatched.job_id.clone().unwrap();
+        let job_id = dispatched.job_id.clone();
         let events = watch(&hub, &workbench, &dispatched);
         wait_until(&events, |events| {
             events.iter().any(|event| event["state"] == "running")
@@ -881,19 +867,19 @@ mod tests {
         );
     }
 
-    /// Dispatch one Open with `payload`, follow it on the hub to its terminal
-    /// event, and return its submission sequence and Host Job id.
+    /// Dispatch one Open, follow it on the hub to its terminal event, and
+    /// return its Host Job id.
     fn complete_open(
         hub: &JobEventHub,
         workbench: &Arc<Workbench>,
         open_request_id: &str,
-    ) -> (u64, String) {
+    ) -> String {
         let sequence = prepare_open(workbench, open_request_id, "{}");
         let dispatched = submit(workbench, sequence);
-        let job_id = dispatched.job_id.clone().unwrap();
+        let job_id = dispatched.job_id.clone();
         let events = wait_until(&watch(hub, workbench, &dispatched), terminal);
         assert_eq!(events.last().unwrap()["kind"], "completed", "{events:?}");
-        (sequence, job_id)
+        job_id
     }
 
     /// Settle a completed Job as the WebView does when it refuses a result:
@@ -910,8 +896,7 @@ mod tests {
         let hub = JobEventHub::default();
         // Each Job is settled after its watch ended and leaves the Window.
         for index in 0..12 {
-            let (_, job_id) =
-                complete_open(&hub, &workbench, &format!("open-long-session-{index}"));
+            let job_id = complete_open(&hub, &workbench, &format!("open-long-session-{index}"));
             discard(&workbench, &job_id);
             assert!(workbench.job_worker(&job_id).is_none());
         }
@@ -925,10 +910,10 @@ mod tests {
         let hub = JobEventHub::default();
         // The first result is neither acknowledged nor discarded yet; the
         // three after it are settled, each followed by a forgetting pass.
-        let (_, pending_job) = complete_open(&hub, &workbench, "open-pending");
+        let pending_job = complete_open(&hub, &workbench, "open-pending");
         let binding = workbench.job_worker(&pending_job).unwrap();
         for name in ["open-settled-1", "open-settled-2", "open-settled-3"] {
-            let (_, job_id) = complete_open(&hub, &workbench, name);
+            let job_id = complete_open(&hub, &workbench, name);
             discard(&workbench, &job_id);
             forget_settled(&workbench, &binding);
             assert!(workbench.job_worker(&job_id).is_none());
@@ -944,25 +929,13 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_dispatch_registers_nothing_and_a_closed_window_fails_its_jobs() {
+    fn a_closed_window_fails_its_jobs() {
         let worker = TestWorker::start("epoch-events-closed");
         let (_process, workbench) = worker.workbench("window-events-closed");
         let hub = JobEventHub::default();
-        let refused = watch(
-            &hub,
-            &workbench,
-            &FormatDispatchResponse {
-                submission_sequence: 1,
-                disposition: prisena_core::host_api::FormatDispatchDisposition::Fenced,
-                job_id: None,
-            },
-        );
-        assert_eq!(hub.watched(), 0);
-        assert!(refused.lock().unwrap().is_empty());
-
         let sequence = prepare_open(&workbench, "open-closed", r#"{"holdUntilCanceled":true}"#);
         let dispatched = submit(&workbench, sequence);
-        let job_id = dispatched.job_id.clone().unwrap();
+        let job_id = dispatched.job_id.clone();
         let events = watch(&hub, &workbench, &dispatched);
         wait_until(&events, |events| {
             events.iter().any(|event| event["state"] == "running")

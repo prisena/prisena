@@ -723,16 +723,9 @@ export type DocumentValueKind = ("text" | "number" | "bytes" | "duration" | "tim
  */
 export type EngineOptionDisposition = ("editable" | "unreachableUnderGuard" | "notConsulted" | "correctnessHazard" | "fixedPolicy");
 export type ExecutionBinding = ("planOnly" | "sameExecutionInstance");
-export type FormatAckDisposition = ("unspecified" | "accepted" | "installed" | "alreadyApplied" | "notFound" | "fenced" | "released" | "retired" | "claimed" | "discarded" | "unavailable");
+export type FormatAckDisposition = ("unspecified" | "accepted" | "installed" | "alreadyApplied" | "notFound" | "fenced" | "released" | "claimed" | "discarded" | "unavailable");
 /**
- * How a dispatch ended; `uncertain` names only a prepared sequence, whose outcome the Host resolves itself and reports on the dispatch's Channel.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "FormatDispatchDisposition".
- */
-export type FormatDispatchDisposition = ("accepted" | "duplicate" | "fenced" | "unspecified" | "uncertain");
-/**
- * One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. A dispatch whose submission the Host resolved without a Job ends with a terminal event that names no Job. Progress counters are exact decimals.
+ * One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. Every event names the dispatched Job. Progress counters are exact decimals.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatJobEvent".
@@ -740,7 +733,6 @@ export type FormatDispatchDisposition = ("accepted" | "duplicate" | "fenced" | "
 export type FormatJobEvent = ({
     readonly jobId: string;
     readonly kind: "submitted";
-    readonly submissionSequence: number;
 } | {
     readonly acknowledgedRows?: number;
     readonly completed?: string;
@@ -760,11 +752,11 @@ export type FormatJobEvent = ({
     readonly code: string;
     readonly detailOmitted?: boolean;
     readonly diagnostic?: OperationDiagnosticV1;
-    readonly jobId?: string;
+    readonly jobId: string;
     readonly kind: "failed";
     readonly subject?: string;
 } | {
-    readonly jobId?: string;
+    readonly jobId: string;
     readonly kind: "canceled";
 });
 /**
@@ -1289,7 +1281,6 @@ export interface WireRoots {
     readonly FormatJobResultEnvelope: FormatJobResultEnvelope;
     readonly FormatJobResultRequest: FormatJobResultRequest;
     readonly FormatQueryRequest: FormatQueryRequest;
-    readonly FormatSubmissionRequest: FormatSubmissionRequest;
     readonly LocalOpenSourceRequest: LocalOpenSourceRequest;
     readonly LocalOpenSourceResponse: LocalOpenSourceResponse;
     readonly LocalPluginDefaultView: LocalPluginDefaultView;
@@ -2199,15 +2190,13 @@ export interface FormatDispatchRequest {
     readonly target: FormatJobTarget;
 }
 /**
- * The reply of every dispatch.
+ * The reply of every dispatch: the Job the Host submitted. A dispatch the Host or its Worker refuses is the command's error.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatDispatchResponse".
  */
 export interface FormatDispatchResponse {
-    readonly disposition: FormatDispatchDisposition;
-    readonly jobId?: string;
-    readonly submissionSequence: number;
+    readonly jobId: string;
 }
 /**
  * `dispatch_format_generation`: one generation into a create-only output. The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.
@@ -2290,15 +2279,6 @@ export interface FormatQueryRequest {
         readonly [k: string]: unknown;
     };
     readonly sessionHandle: string;
-}
-/**
- * `cancel_format_submission`: fence a dispatch whose Job is not known yet.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "FormatSubmissionRequest".
- */
-export interface FormatSubmissionRequest {
-    readonly submissionSequence: number;
 }
 export interface GeneratedOutputV1 {
     readonly byteCount: number;

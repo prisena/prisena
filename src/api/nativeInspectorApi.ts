@@ -73,7 +73,6 @@ import {
   claimFormatJobBinaryResult,
   claimFormatJobResult,
   cancelFormatJob,
-  cancelFormatSubmission,
   discardFormatJobResult,
   closeFormatSession,
   dispatchFormatGeneration,
@@ -138,7 +137,6 @@ interface OpeningRecord {
   sourceName: string | null;
   status: "selecting" | "dispatching" | "running" | "succeeded" | "failed" | "canceled";
   jobId: string | null;
-  submissionSequence: number | null;
   latest: FormatJobReading | null;
   cancelRequested: boolean;
   dispatchedAt: number | null;
@@ -165,7 +163,6 @@ interface GenerationRecord {
   generationId: string;
   plugin: NonNullable<GenerationSnapshot["plugin"]>;
   jobId: string | null;
-  submissionSequence: number | null;
   request: GenerationRequest;
   destinationDisplayPath: string;
   latest: FormatJobReading | null;
@@ -377,7 +374,6 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       sourceName,
       status: "selecting",
       jobId: null,
-      submissionSequence: null,
       latest: null,
       cancelRequested: false,
       dispatchedAt: null,
@@ -435,27 +431,19 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       opening.status = "dispatching";
       opening.dispatchedAt = now();
       const outcome = await runFormatJob(
-        async (events) => {
-          const dispatched = await dispatchFormatOperation(
-            impl.operationKey,
-            { kind: "opening", openRequestId: opening.openRequestId },
-            {},
-            events,
-            transport,
-          );
-          // Until the Host names the Job, only its submission can be fenced.
-          opening.submissionSequence = dispatched.submissionSequence;
-          if (opening.cancelRequested && opening.jobId === null && dispatched.jobId === undefined) {
-            void cancelFormatSubmission(dispatched.submissionSequence, transport).catch(() => {});
-          }
-          return dispatched;
-        },
+        (events) => dispatchFormatOperation(
+          impl.operationKey,
+          { kind: "opening", openRequestId: opening.openRequestId },
+          {},
+          events,
+          transport,
+        ),
         {
           channel,
           performance: performanceContext,
-          onJob: (jobId, submissionSequence) => {
+          // A cancel asked for before the Host named the Job is sent now.
+          onJob: (jobId) => {
             opening.jobId = jobId;
-            opening.submissionSequence = submissionSequence;
             opening.status = "running";
             if (opening.cancelRequested) {
               void cancelFormatJob(jobId, transport).catch(() => {
@@ -709,9 +697,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     try {
       const outcome = await runFormatJob(dispatch, {
         channel,
-        onJob: (jobId, submissionSequence) => {
+        onJob: (jobId) => {
           active.jobId = jobId;
-          active.submissionSequence = submissionSequence;
           if (active.cancelRequested) {
             void cancelFormatJob(jobId, transport).catch(() => {});
           }
@@ -776,7 +763,6 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         generationId: createGenerationId(),
         plugin,
         jobId: null,
-        submissionSequence: null,
         request,
         destinationDisplayPath: `${destinationRoot}/${request.directoryName}`,
         latest: null,
@@ -807,7 +793,6 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
               formatOptions: request.formatOptions,
             },
           }, events, transport);
-          active.submissionSequence = dispatched.submissionSequence;
           settleDispatch.resolve(dispatched);
           return dispatched;
         } catch (error) {
@@ -828,8 +813,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       }
       const active = generation;
       active.cancelRequested = true;
+      // Before the Host names the Job, the cancel is sent once it does.
       if (active.jobId !== null) await cancelFormatJob(active.jobId, transport);
-      else if (active.submissionSequence !== null) await cancelFormatSubmission(active.submissionSequence, transport);
       if (active.phase === "preparing" || active.phase === "generating" || active.phase === "finalizing") {
         active.phase = "canceling";
       }
@@ -1059,9 +1044,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           ? "tooLate"
           : "accepted";
       }
-      if (opening.submissionSequence !== null) {
-        await cancelFormatSubmission(opening.submissionSequence, transport);
-      }
+      // The Job is sent its cancel once the Host names it.
       return "accepted";
     },
 

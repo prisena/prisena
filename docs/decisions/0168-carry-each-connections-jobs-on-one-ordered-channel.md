@@ -7,8 +7,8 @@
   each pushed snapshot. Phase 9c removes what the channel makes unnecessary:
   9c-1 removed the Host's submission ledger and retirement, uncertain
   dispatch and ADR-0162's recovery; 9c-2 removed the unary Job calls and the
-  Worker's submission machinery; 9c-3 removes the WebView's `uncertain`
-  handling.
+  Worker's submission machinery; 9c-3 removed what the WebView kept for
+  uncertain dispatches.
 - **Date:** 2026-10-04
 - **Builds on:** [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md)'s
   Job states, queue, cancellation and result receipt, which stay as they are.
@@ -126,6 +126,16 @@ once polled every 150 ms on the same connection.
   Host's settlement receipts answer the frontend's retries.
 - The 256-Job poll page and its 64 KiB reply bound are gone; each pushed
   snapshot is still bounded alone.
+
+**Removed in 9c-3.**
+- A dispatch's reply is the Host Job id alone; a refusal stays the command's
+  error. The `accepted`, `duplicate`, `fenced`, `unspecified` and `uncertain`
+  dispositions and the submission sequence are gone, and every Job event
+  names its Job.
+- `cancel_format_submission` is gone: the frontend learns a dispatch's Job
+  with its reply, and sends a cancel asked for earlier as soon as it does.
+- The acknowledgement vocabulary loses `retired`, which only submission
+  retirement answered; the proto reserves its number.
 
 **Consequences.**
 - After 9b, the Host learns of progress, credential requests and outcomes

@@ -1,38 +1,15 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "definitions": {
-    "FormatDispatchDisposition": {
-      "description": "How a dispatch ended; `uncertain` names only a prepared sequence, whose outcome the Host resolves itself and reports on the dispatch's Channel.",
-      "enum": [
-        "accepted",
-        "duplicate",
-        "fenced",
-        "unspecified",
-        "uncertain"
-      ],
-      "type": "string"
-    }
-  },
-  "description": "The reply of every dispatch.",
+  "description": "The reply of every dispatch: the Job the Host submitted. A dispatch the Host or its Worker refuses is the command's error.",
   "properties": {
-    "disposition": {
-      "$ref": "#/definitions/FormatDispatchDisposition"
-    },
     "jobId": {
       "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
       "type": "string"
-    },
-    "submissionSequence": {
-      "format": "uint64",
-      "maximum": 9007199254740991,
-      "minimum": 0,
-      "type": "integer"
     }
   },
   "required": [
-    "disposition",
-    "submissionSequence"
+    "jobId"
   ],
   "title": "FormatDispatchResponse",
   "type": "object",

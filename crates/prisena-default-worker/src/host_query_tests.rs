@@ -204,8 +204,7 @@ impl HostedPlugin {
                 PrivateFormatPayload::new(payload.to_vec()).unwrap(),
                 Self::policy(),
             )
-            .unwrap()
-            .job_id;
+            .unwrap();
         let snapshot = self.wait_terminal(&job_id);
         if state(&snapshot) != JobState::Succeeded {
             return Err(Box::new(snapshot));
@@ -237,7 +236,6 @@ impl HostedPlugin {
                 Self::policy(),
             )
             .unwrap()
-            .job_id
     }
 
     /// Run one Query to success and return its validated frame.
@@ -318,8 +316,7 @@ impl HostedPlugin {
                 PrivateFormatPayload::new(serde_json::to_vec(&request).unwrap()).unwrap(),
                 Self::policy(),
             )
-            .unwrap()
-            .job_id;
+            .unwrap();
         let snapshot = self.wait_terminal(&job_id);
         if state(&snapshot) != JobState::Succeeded {
             return Err(Box::new(snapshot));
@@ -511,8 +508,7 @@ fn parquet_preview_and_query_claims_transfer_all_host_payload_bytes() {
                 .unwrap(),
                 HostedPlugin::policy(),
             )
-            .unwrap()
-            .job_id;
+            .unwrap();
         let frame = claim(&job);
         let (header, schema, batches) = decode_frame(&frame);
         assert_eq!(header["offset"], offset);

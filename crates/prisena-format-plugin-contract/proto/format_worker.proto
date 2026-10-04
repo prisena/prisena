@@ -396,7 +396,9 @@ enum AckDisposition {
   ACK_DISPOSITION_NOT_FOUND = 4;
   ACK_DISPOSITION_FENCED = 5;
   ACK_DISPOSITION_RELEASED = 6;
-  ACK_DISPOSITION_RETIRED = 7;
+  // Acknowledged a submission retirement, which the Job channel replaced.
+  reserved 7;
+  reserved "ACK_DISPOSITION_RETIRED";
   ACK_DISPOSITION_CLAIMED = 8;
   ACK_DISPOSITION_DISCARDED = 9;
   ACK_DISPOSITION_UNAVAILABLE = 10;

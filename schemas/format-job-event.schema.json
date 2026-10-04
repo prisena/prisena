@@ -43,7 +43,7 @@
       "type": "string"
     }
   },
-  "description": "One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. A dispatch whose submission the Host resolved without a Job ends with a terminal event that names no Job. Progress counters are exact decimals.",
+  "description": "One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. Every event names the dispatched Job. Progress counters are exact decimals.",
   "oneOf": [
     {
       "additionalProperties": false,
@@ -57,18 +57,11 @@
             "submitted"
           ],
           "type": "string"
-        },
-        "submissionSequence": {
-          "format": "uint64",
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer"
         }
       },
       "required": [
         "jobId",
-        "kind",
-        "submissionSequence"
+        "kind"
       ],
       "type": "object"
     },
@@ -190,6 +183,7 @@
       },
       "required": [
         "code",
+        "jobId",
         "kind"
       ],
       "type": "object"
@@ -209,6 +203,7 @@
         }
       },
       "required": [
+        "jobId",
         "kind"
       ],
       "type": "object"

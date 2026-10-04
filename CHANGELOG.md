@@ -6,6 +6,23 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Each Worker connection now carries its Jobs on one ordered Job channel
+  (ADR-0168). The Worker pushes each Job's snapshot when it changes, so the
+  Host sees a finished Job about 1 ms after the adapter returns instead of
+  about 106 ms, its next poll.
+  - The Host submits, cancels, answers and settles every Job on the channel
+    and answers each request in order. A request the Worker leaves unanswered
+    for the control timeout fails the connection; no submission is left
+    uncertain.
+  - Removed with the polling: the unary Job calls, submission sequences and
+    deduplication on both sides, the retirement watermark, sequence fences,
+    the Worker's receipt reconciliation window and ADR-0162's observation
+    recovery. A Window forgets a Job once nothing is left to settle; the
+    settlement receipts of ADR-0163 still answer retried acknowledgements.
+  - A dispatch replies with its Host Job id alone, and every Job event names
+    the Job. `cancel_format_submission` is gone: a cancel asked for before
+    the Host names the Job is sent as soon as it does.
+
 - Each Worker process now confines itself with a Seatbelt profile before it
   reads its first request (ADR-0167), and exits if it cannot. The profile
   denies by default beyond Apple's base rules.

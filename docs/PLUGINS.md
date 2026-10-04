@@ -1098,29 +1098,26 @@ unfinished Query; one Window at most one unfinished Generation Request.
 `dispatch_format_generation` take a `tauri::ipc::Channel<FormatJobEvent>`
 beside the request (private payloads are nested JSON objects). The Host
 submits the Job on its connection's [Job channel](#the-job-channel), which
-accepts or refuses it outright. The reply is `accepted` with the submission
-sequence and the Host Job id; a refusal is the command's error. The wire
-vocabulary still has `duplicate`, `fenced`, `unspecified` and `uncertain`,
-which no channel submission produces. The Host then pushes, in order:
+accepts or refuses it outright. The reply is `{jobId}`, the Host Job it
+submitted; a refusal is the command's error and pushes nothing. Every event
+names that Job. The Host then pushes, in order:
 
 | Event | When |
 | --- | --- |
-| `submitted {jobId, submissionSequence}` | Once the Host knows the Job |
+| `submitted {jobId}` | Once the Host knows the Job |
 | `progress {jobId, state, phase?, completed?, total?, generation counters}` | Whenever a nonterminal reading differs from the last one pushed |
 | `completed {jobId}` | The Job succeeded; its result is ready to fetch |
-| `failed {jobId?, code, subject?, diagnostic?, detailOmitted?}` | The Worker's failure and optional bounded public detail, or the Host's own failure when it can no longer follow the Job |
-| `canceled {jobId?}` | The Job, or a submission fenced before its Job existed, was canceled |
+| `failed {jobId, code, subject?, diagnostic?, detailOmitted?}` | The Worker's failure and optional bounded public detail, or the Host's own failure when it can no longer follow the Job |
+| `canceled {jobId}` | The Job was canceled |
 
-Exactly one terminal event ends the stream; a dispatch refused without a Job
-pushes nothing. The watch (`src-tauri/src/job_events.rs`) runs one task per
+Exactly one terminal event ends the stream. The watch (`src-tauri/src/job_events.rs`) runs one task per
 Worker connection epoch. It reads its Jobs at once when one joins, whenever
 the connection's Job channel pushes a snapshot, and at least every 150 ms; a
 reading is the snapshot last pushed and costs no call. It answers credential
 requests on the channel and pushes changed readings. A dispatch is never
-resubmitted. Cancellation is `cancel_format_job` for a named Job, sent on its
-channel, or `cancel_format_submission` by the dispatch's submission number,
-which cancels its Job or, before the submit, the prepared Job; the outcome
-is the Job's own terminal event. `src/api/formatOperation.ts` is the one client
+resubmitted. Cancellation is `cancel_format_job`, sent on the Job's channel;
+the outcome is the Job's own terminal event. A cancel asked for before the
+Host names the Job is sent as soon as it does. `src/api/formatOperation.ts` is the one client
 (`runFormatJob`): it validates every event and its order, resolves on
 `completed` and rejects on `failed` or `canceled` with the Host's code.
 
