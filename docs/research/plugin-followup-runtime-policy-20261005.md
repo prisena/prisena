@@ -424,8 +424,8 @@
   - `WorkerJobSettingsV1` 增加字段，Worker policy 的 schema 摘要随之改变。Host 与 Worker 出自同一次构建，所以兼容；Settings 的界面、校验与文档要同步。
   - Query adapter 要拿到进程级的池，需要 SDK 暴露一个进程资源句柄，这是新的 SDK 接口。
   - 接口要写明谁拥有、谁持有：
-    - 共享池归 Worker 进程，由 Query engine 持有唯一的 `Arc<dyn MemoryPool>`；
-    - 每个 Query 的 `RuntimeEnv` 只借用它；
+    - 共享池的生命周期归 Worker 进程，由 Query engine 持有；
+    - 每个 Query 的 `RuntimeEnv` 持有指向同一底层池的 `Arc`，或持有转发到该池的 Query 记账包装；这是共享所有权，不是 Rust 借用。DataFusion 55.1.0 的 `RuntimeEnv::memory_pool` 与 `RuntimeEnvBuilder::with_memory_pool` 都使用 `Arc<dyn MemoryPool>`（`runtime_env.rs` 75、403）；
     - 这个 Query 的预留由它自己的算子与流持有。
 - **归还不变量**（要实现并验证，不是现成的结构保证）：一个 Query 在共享池里的预留，在它归还执行许可、报告终态之前归零。
   - drop runtime 只结束任务，不保证每个持有 `MemoryReservation` 的对象都已释放。
