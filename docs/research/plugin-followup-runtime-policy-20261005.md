@@ -33,7 +33,7 @@
    - CPU 聚合的执行 209 → 198 ms（约 −5%）；
    - 收尾 1.2 → 0.4 ms；
    - 结果帧 471 → 116 KB（计划证据随分区数增长），领取 3.5 → 1.1 ms，解码 1.0 → 0.4 ms。
-   - current-thread 下多分区没有带来并行：执行期间 Worker 的线程数不增加。
+   - 这次 current-thread 的自连接聚合中，多分区没有带来并行：执行期间 Worker 的线程数不增加。只是一组工作负载，不对所有计划下结论。
 5. **执行器候选实验**（cfg(test)，优化档，不是生产执行器）：
    - current-thread、2 线程、4 线程下，MD5 聚合 36.3 / 18.7 / 10.6 ms，hash join 5.0 / 3.3 / 2.5 ms，热缓存 Parquet 扫描都约 1.3 ms。
    - 2026-10-02 的 debug 数字是 551 / 277 / 147 ms 等：加速倍数相近，绝对值小 15–18 倍。
@@ -47,9 +47,10 @@
    - Tokio 的 blocking pool 默认有上限（每个 runtime 512 个线程），不是无界。
    - 第 2 阶段所说“优化档不是带 LTO 的 release profile”：release Worker 同样没有跨 crate LTO，两者的 codegen 选项相同。
 8. **两项设计**（§4、§5，均未实现）：
-   - 执行器：建议先评估“每个 Query 一个有界的多线程 runtime”。它保持今天“子任务排空后才归还许可”的结构；
-     它能否让第 2 条那样的计划更快变为 Canceled 还没有验证：runtime 的 drop 仍要等各线程完成当前的 poll。
+   - 执行器：建议先评估“每个 Query 一个多线程 runtime，async worker 数 k 有界”。k 不是这个 Query 或进程的线程总数：调用线程、blocking 与收尾另算。
+     drop runtime 仍要等它的任务结束，所以许可仍在任务结束之后归还；它能否让第 2 条那样的计划更快变为 Canceled 还没有验证。
    - 跨 Window 公平与进程资源预算：按 Window 轮转只改变排队次序；进程级的 Query 内存池与 CPU 预算需要新的设置与 SDK 接口。
+     共享池的预留在 Query 归还许可前归零，是要另外实现并验证的不变量，不能靠 drop runtime 保证。
    - 各种上限触发时是拒绝新工作、取消 Job 还是终止共享 Worker，逐项写明。
    - 本文不提出任何默认值；给所有者的取舍见 §6。
 
@@ -78,11 +79,14 @@
   - Running 的 Job 被取消后：token 取消，状态变为 Canceling，排空计时开始（`job.rs` 1466–1476）。
   - adapter 返回之前，class slot 与执行许可都不归还；它们在收尾时一起释放（`release_running_resources`，3662–3681）。
   - Query adapter 返回前 drop 它的 runtime：current-thread 调度器关闭时丢弃全部 async 任务；runtime 的 blocking pool 在 drop 时无限期等待已开始的 blocking 任务（tokio 1.53.1 `runtime/blocking/pool.rs` 244–286）。
-    所以“子任务排空后才归还许可”在今天是结构性的。
+    所以“Query 的任务在归还许可之前都已结束”在今天是结构性的。这只说任务，不涉及内存预留（§5.2）。
   - 超过 `cancelDrainSeconds`（默认 30 s）仍是 Canceling，整个 Worker epoch 失败（`job.rs` 2997–3012）：这个插件在所有 Window 的 Session 一起丢失。
   - biased `select!` 只有在 runtime 再次 poll 这个 future 时才能看到取消：执行 future 先要返回 Pending，current-thread 调度器还要先跑完正在运行、尚未让出的任务。
-    DataFusion 55 在叶子流里消耗 Tokio 的协作预算（例如 datafusion-physical-plan `memory.rs` 379 的 `cooperative`），join 与聚合的输出循环里没有。
-    §3.4 的长连接直到执行结束才看到取消；具体卡在哪个算子或任务是推断，没有插桩。
+  - 协作让出：
+    - DataFusion 55 在叶子流里消耗 Tokio 的协作预算（例如 datafusion-physical-plan `memory.rs` 379 的 `cooperative`），join 与聚合的输出循环里没有。
+    - 生产路径在 `enforce_batch_size_in_joins` 为真时（`query_engine.rs` 321–325）只给 `CrossJoinExec` 包上 `CooperativeExec`（`prisena-query` `lib.rs` 211–226），hash join 不在其中。
+      没有连接条件与过滤的内连接，DataFusion 规划为 `CrossJoinExec`（datafusion `physical_planner.rs` 1574–1577）；等值连接在默认设置下规划为 hash join（`prefer_hash_join` 默认为真）。本轮没有记录这几次的物理计划。
+  - §3.4 观察到长连接直到执行结束才变为 Canceled。长时间的 poll 与协作调度是原因候选，没有逐算子、逐任务定位；读数不能证明整个计划在结束前没有让出。
 
 ### 1.2 资源边界、触发时的动作与耦合
 
@@ -104,7 +108,7 @@
 - **执行许可等于 Query slot**：默认 1 个，所有 Window 共用；排在它后面的 Query 等它结束或被取消（§3.5）。
 - **结果预留 ↔ 准入**：未领取的结果占着池，别的 Window 的新 Query 会在 submit 时被拒。
 - **凭据 ↔ slot 与许可**：远程 Job 被选中启动时，先占 slot 与许可，再等凭据（`job.rs` 2235–2269），最长 `credentialWaitSeconds`。
-- **排空 ↔ 进程**：Canceling 期间 slot 与许可都不归还；不让出控制的计划会把取消拖到执行结束（§3.4）；超过排空时限则整个 Worker epoch 失败。
+- **排空 ↔ 进程**：Canceling 期间 slot 与许可都不归还；§3.4 中取消直到执行结束才生效，这段时间许可一直被占着；超过排空时限则整个 Worker epoch 失败。
 - **队列**：每个 Worker 进程一个，按提交顺序首个适配（`job.rs` 2205–2275）。
   class 已满或没有许可的 Job 被跳过，后面别的 class 的 Job 可以先启动；同一 class 内先来先服务，不按 Window 区分。
 
@@ -248,8 +252,8 @@
 | 终态后 500 ms 的 CPU（ms） | 0.78（整个测试进程） | 0.00 [0.00, 0.09]（Worker） |
 
 - 5 轮都在取消前确认仍是 Running，终态都是 Canceled，结果被丢弃。
-- 但被取消的执行比完整执行（576 ms）还长：取消没有中断这次计划，Worker 一直算到连接结束才返回，执行许可也一直被占着。
-  按 §1.1，取消要等执行 future 下一次让出控制；从读数看，这个计划在结束前没有让出。
+- 但被取消的执行不比完整执行（576 ms）短：取消没有缩短这次执行，Worker 一直算到连接结束才返回，执行许可也一直被占着。
+  长时间的 poll 与协作调度是原因候选（§1.1），没有逐算子定位；读数不能证明整个计划在结束前没有让出。
 - 终态之后，Worker 在 500 ms 内的 CPU 为 0：没有留下空转的任务。这不能证明所有子任务都已排空：不占 CPU 的等待看不出来，进程的后台活动也会混进读数。
 - 第 2 至第 4 阶段测过构造元数据表期间的取消（Page 上限处的自连接：优化档 132 ms，第 3、4 阶段按投影构造后 20–27 ms）。
   那里等的是规划期内的构造，与这里执行期的计算是两种情况。
@@ -316,33 +320,44 @@
 | 发信到 runtime drop 完成 | 1.11 [0.26, 2.28] | 0.62 [0.39, 0.85] | 1.18 [0.81, 1.41] |
 
 - CPU 密集的聚合随线程数接近线性加速（1.9 倍、3.4 倍），扫描没有收益。
-- 这个 cross join 在 current-thread 下 1.1 ms 内返回，§3.4 的插件 Query 却要等到执行结束：差别来自计划与调度，本轮没有逐算子定位。
-- 多线程下，顶层 future 在 `block_on` 线程上，所以取消在 0.1 ms 内被看到；但 runtime 的 drop 仍要等每个 worker 线程完成当前的 poll，不让出控制的任务会拉长这一段（设计 A，§4）。
+- 这个 cross join 在 current-thread 下 1.1 ms 内返回，§3.4 的插件 Query 却要等到执行结束。
+  这个 cross join 走的正是包上 `CooperativeExec` 的生产路径（§1.1），hash join 不在其中；这与两者的差别一致，但只是原因候选，本轮没有逐算子定位。
+- 多线程下，顶层 future 在 `block_on` 线程上，所以取消在 0.1 ms 内被看到；但 runtime 的 drop 仍要等每个 worker 线程完成当前的 poll，长时间的 poll 会拉长这一段（设计 A，§4）。
 
 ## 4. 设计 A：Query 执行器（未实现）
 
 ### 4.1 要解决的问题
 
-- **CPU 密集的 Query 只能用一个核**：§3.3 的执行时间等于 CPU 时间；§3.7 中同类工作负载在 4 线程下快 3.4 倍。
-- **默认 12 个分区在一个线程上交替**：只有开销（§3.3）。
-- **取消要等执行 future 让出**：§3.4 的长连接一直算到结束。
+- **CPU 密集的 Query 只能用一个核**：§3.3 中 Worker 的 CPU 时间与执行时间相当；§3.7 的 cfg(test) MD5 聚合在 4 线程下快 3.4 倍。
+- **多分区在一个线程上交替**：在这次 current-thread 的自连接聚合中，默认 12 个分区比 1 个分区慢约 5%，结果帧大 4 倍（§3.3）。
+  仅凭这一组差别，不对所有计划下结论。
+- **取消不一定缩短执行**：§3.4 的长连接一直算到结束才变为 Canceled（原因候选见 §1.1）。
 
 ### 4.2 候选
 
-**A1：每个 Query 一个有界的多线程 runtime（建议先评估）**
+**A1：每个 Query 一个多线程 runtime，async worker 数有界（建议先评估）**
 
+- **“有界”指什么**：只指这个 runtime 的 async worker 数 k（`worker_threads(k)`），不是这个 Query 或进程的线程总数。另算的有：
+  - 调用 `block_on` 的 Job 线程：顶层 future 在它上面运行，计划中直接由顶层 future 驱动的部分也在它上面计算；
+  - 这个 runtime 自己的 blocking pool：默认至多 512 个线程，可用 `max_blocking_threads` 收紧；
+  - adapter 返回后，在主 runtime 上的结果准备。
+
+  需要总 CPU 预算时，要按实际执行的各个阶段，核算这些线程能同时运行多少，以及 blocking 的上限。
 - **接口**：
-  - 新的引擎设置，暂名 `queryEngine.executorThreads`，默认 1，即今天的行为，不改默认值。
+  - 新的引擎设置，暂名 `queryEngine.executorThreads`，默认 1，不改默认值。
+    值为 1 时仍用今天的 current-thread builder，不是换成只有 1 个 worker 的多线程 runtime：两者的线程数与调度都不同。
   - 经现有的 Query 设置快照声明、校验与冻结。它改变 Parquet 与 CSV 的 Query 设置 schema，所以 catalog 摘要、Browser Mock 录制与设置 UI 要一起更新。
-  - SDK 的 `plugin_support` 增加按线程数构建 Query runtime 的函数；Query adapter 用它代替 `current_thread_runtime("query")`。Open、Preview 与 Page introspect 不变。
-- **资源所有权**：runtime 归 adapter 的 `execute` 调用所有，DataFusion 的任务都在它上面，它在 `execute` 返回前 drop。
-  多线程 runtime 的 worker 线程也由它自己的 blocking pool 运行，drop 时同样等它们退出（§1.1）。
-  所以排空仍是结构性的，许可仍在 adapter 返回之后才归还，顺序与今天相同。
-- **许可**：一个 Query 仍持有一个执行许可，却可能用 k 个线程。
-  要让 `queryConcurrency × k` 不超过可用核数，需要设计 B 的 CPU 预算（例如许可按线程计数），或者让 k 受 `queryConcurrency` 约束。
+  - SDK 的 `plugin_support` 增加按 k 构建 Query runtime 的函数：k 为 1 时返回 current-thread runtime，大于 1 时返回 `worker_threads(k)` 的多线程 runtime。
+    Query adapter 用它代替 `current_thread_runtime("query")`；Open、Preview 与 Page introspect 不变。
+- **任务的所有权**：
+  - runtime 归 adapter 的 `execute` 调用所有，DataFusion 用 `tokio::spawn` 派生的任务都在它上面，它在 `execute` 返回前 drop。
+  - 多线程 runtime 的 worker 线程也由它自己的 blocking pool 运行，drop 时同样等它们退出（§1.1）。
+  - 所以 Query 的任务仍在 adapter 返回前结束，许可仍在那之后才归还，顺序与今天相同。内存预留不在此列，见 §5.2。
+- **许可**：一个 Query 仍只持有一个执行许可，却可能同时用 k 个 worker，加上调用线程与 blocking 线程。
+  要让并发 Query 的 CPU 占用受控，需要设计 B 的 CPU 预算（例如许可按 k 计数，并把调用线程与 blocking 的上限算进去），或者让 k 受 `queryConcurrency` 约束。
 - **取消、失败与 epoch**：
-  - 取消在 `block_on` 线程上的 `select!` 里观察，不再与执行争同一个线程：§3.7 中 future 0.1 ms 内返回。
-  - 之后 drop runtime，要等 worker 线程完成当前的 poll。§3.7 中为 0.6–1.2 ms；对不让出控制的任务，当前的 poll 可能长得多。
+  - 取消在 `block_on` 线程上的 `select!` 里观察，不再与 worker 上的执行争同一个线程：§3.7 中 future 0.1 ms 内返回。
+  - 之后 drop runtime，要等 worker 线程完成当前的 poll。§3.7 中为 0.6–1.2 ms；长时间的 poll 会长得多。
     所以 A1 能否让 §3.4 这类计划更快变为 Canceled，要用那个工作负载实测。若改用不等待的 `shutdown_background` 提前归还许可，就会在线程仍在计算时把许可交给下一个 Query；本设计不采用。
   - Canceled 仍在 adapter 返回后发布；排空超时仍让 epoch 失败；任务 panic 经 DataFusion 的 JoinError 成为 Query 失败，与今天的 `queryExecutionFailed` 相同。
 - **代价**：每个 Query 新建 k 个线程（未测）；并发 Query 之间没有工作窃取；内存池仍按 Query 计。
@@ -350,14 +365,20 @@
 **A2：进程共享、有界的 Query runtime（不推荐作为第一步）**
 
 - 线程总数有界，在 Query 之间共享。
-- 但 DataFusion 用 `tokio::spawn` 把分区任务挂在当前 runtime 上，Prisena 无法按 Query 追踪它们。
-  - 取消只能丢弃顶层 stream，abort 要到下一次让出才生效，没有结构性的“这个 Query 的子任务都结束了”。
-  - 要在归还许可前确认排空，就需要逐任务计数：例如 DataFusion 55 的全局 `JoinSetTracer` 包装每次 spawn，或者给 ExecutionPlan 包一层计数。实现与验收成本都明显更高。
+- 但 DataFusion 把分区任务派生在当前 runtime 上，Prisena 无法按 Query 追踪它们。
+  取消只能丢弃顶层 stream，abort 要到下一次让出才生效，没有结构性的“这个 Query 的任务都结束了”。
+- 按 Query 确认排空，只有两个可行性候选，都没有验证：
+  - DataFusion 55 的 `JoinSetTracer`：
+    - 进程全局，只能设置一次（datafusion-common-runtime `trace_utils.rs` 92、110）；
+    - 只作用于经 `trace_future`、`trace_block` 派生的任务，即 `SpawnedTask` 与 DataFusion 的 `JoinSet`（`common.rs` 48、60，`join_set.rs` 69–117）；
+    - 直接调用 Tokio 派生的代码与 object_store 的 blocking 读取不经过它；
+    - 它能否把 Query 身份带到每个任务上、并据此确认排空，也没有证明。
+  - 给 ExecutionPlan 包一层：只看得到经过这一层的 `execute` 与流，看不到算子内部另行派生的任务，不能单凭它数清所有子任务。
 - Query 之间的公平由 Tokio 调度决定，没有按 Query 的 CPU 配额。
 
 **取消响应（与 A1、A2 独立）**：让长时间的执行循环让出控制，例如在 Prisena 自己的扫描里按批消耗协作预算。
-这只在从扫描拉数据的地方有效；§3.4 的时间多半花在 join 的输出上（推断），那里需要 DataFusion 自己支持。
-先用一个判别性的探针确认插件 Query 的计划在哪里不让出，再决定。
+这只在从扫描拉数据的地方有效。§3.4 的原因候选之一是 hash join 不在协作包装之内（§1.1）；若属实，那里需要 DataFusion 或计划层面的支持。
+先用一个判别性的探针确认插件 Query 在哪里长时间不让出，再决定。
 
 **不做**：
 
@@ -368,7 +389,11 @@
 
 - 在 release Worker 上复跑本阶段的 spawned 探针与执行器探针：CPU 聚合与长连接的耗时，Worker 的 CPU、footprint 与线程数，取消到终态的时间不劣于今天。
 - 判别性测试：一个 Query 的子任务持有 guard，取消后，在 Host 看到 Canceled 之前 guard 已经释放。A2 下这一条最难成立。
-- 线程数上界：Worker 的线程数不超过基线、运行中 Query 的 Σk 与其他 blocking 任务之和，用采样验证。
+- 线程与许可边界：用配置和测试中的计数证明，进程线程的采样只作旁证。
+  - 配置：k 与 blocking 上限写在 runtime 的构建参数里（`worker_threads`、`max_blocking_threads`）。
+  - 计数：测试用 Tokio 稳定的 `on_thread_start` / `on_thread_stop` 统计每个 Query runtime 启动过的线程，并与许可计数对照。
+    调用 `block_on` 的 Job 线程、额外的 blocking 线程与结果准备都要明确算进去。
+  - `executorThreads = 1` 时，测试断言用的仍是 current-thread builder，行为与今天相同。
 
 ## 5. 设计 B：跨 Window 公平与进程资源预算（未实现）
 
@@ -393,15 +418,22 @@
 
 - **内容**：
   1. **共享 Query 内存池**：一个 Worker 进程内的所有 Query 共用一个 DataFusion `MemoryPool`（例如 `FairSpillPool`），总额由新的 Worker 设置给出；每个 Query 的 `RuntimeEnv` 引用它。今天 N 个并发 Query 的上限是 N × limit，且默认无界。
-  2. **CPU 预算**：与 A1 配合，许可按线程计数，申请 k 个线程的 Query 消耗 k 个单位。
+  2. **CPU 预算**：与 A1 配合，许可按 k 计数，申请 k 个 worker 的 Query 消耗 k 个单位；调用线程与 blocking 的上限按 A1 另行核算。
   3. **结果预留可见**：Settings 写明“同时被接纳的 Query 上限 = 池字节 ÷ 每个 Query 的预留”。
 - **接口**：
   - `WorkerJobSettingsV1` 增加字段，Worker policy 的 schema 摘要随之改变。Host 与 Worker 出自同一次构建，所以兼容；Settings 的界面、校验与文档要同步。
   - Query adapter 要拿到进程级的池，需要 SDK 暴露一个进程资源句柄，这是新的 SDK 接口。
-- **资源所有权**：
-  - 池归 Worker 进程所有（默认 Worker 的 Query engine 持有一个实例）。
-  - 每个 Query 的 `MemoryReservation` 由它的算子持有，随算子 drop 归还。
-  - runtime 在 adapter 返回前 drop，所以归还许可之前预留已经归零，这一点是结构性的。
+  - 接口要写明谁拥有、谁持有：
+    - 共享池归 Worker 进程，由 Query engine 持有唯一的 `Arc<dyn MemoryPool>`；
+    - 每个 Query 的 `RuntimeEnv` 只借用它；
+    - 这个 Query 的预留由它自己的算子与流持有。
+- **归还不变量**（要实现并验证，不是现成的结构保证）：一个 Query 在共享池里的预留，在它归还执行许可、报告终态之前归零。
+  - drop runtime 只结束任务，不保证每个持有 `MemoryReservation` 的对象都已释放。
+    例如 hash join 把 build 侧连同它的 reservation 缓存在计划节点里（datafusion-physical-plan `joins/hash_join/exec.rs` 194–211、759）：计划的 Arc 还在，预留就还在。
+  - 所以 adapter 返回前，要 drop 这个 Query 的 SessionContext、物理计划与所有流。
+    结果与计划证据只以 Arrow 批和纯数据带出，不得引用计划、流或 reservation，也就不能把 Query 的预留带过终态。
+  - 验证：给每个 Query 包一层只记账、转发到共享池的池，收尾前断言这个 Query 的预留为 0；再用判别性测试证明，结果或证据意外持有计划时断言会失败。
+    断言失败时的动作（让这个 Query 失败、停止 Worker，或只记录）由实现时决定。
 - **各种上限触发时的动作**（台账要求写明是拒绝新工作、取消 Job 还是终止共享 Worker）：
   - 池耗尽：能 spill 的算子 spill；不能的让这个 Query 失败（DataFusion 的 ResourcesExhausted），不影响其他 Job，不终止 Worker。
   - 准入：仍在 submit 时拒绝新工作。
@@ -413,7 +445,7 @@
 - **验收**：
   - 两个并发 Query 的预留之和不超过总额；
   - 池耗尽只让申请的 Query 失败；
-  - 取消后、Canceled 之前预留归零；
+  - 取消、失败与成功三种终态之前，这个 Query 的预留都已归零；
   - Worker footprint 的采样作为旁证。
 
 ## 6. 给所有者的取舍
@@ -425,10 +457,13 @@
   - 两个长的 CPU 密集 Query 同时运行时，CPU 与内存峰值会叠加，未测。
   - 每多一个并发 Query，就多一个 DataFusion 内存池；默认无界。
 - **`queryExecutionSeconds`**（默认无时限）：
-  - 设了时限，长 Query 会被取消，§3.5 的等待也就有了上限；
-  - 但合法的长 Query 也会失败；而且时限到了走的是取消的路径，许可要等 adapter 返回才释放（§3.4）。
+  - 设了时限，超时的 Query 走取消的路径。但这不给其他 Window 的总等待一个固定上界：
+    - 计时从 adapter 启动算起，不含排队的时间；
+    - 超时后还要排空，许可要等 adapter 返回才释放；§3.4 中取消直到执行结束才生效；
+    - 排空超过 `cancelDrainSeconds` 时终止共享 Worker，这个插件所有 Window 的 Session 一起丢失。
+  - 合法的长 Query 也会因此失败。
 - **`targetPartitions`**（默认 0，即可用并行度）：
-  - 在今天的 current-thread 执行器上，1 个分区快约 5%，结果帧小 4 倍；
+  - 在这次 current-thread 的自连接聚合中，1 个分区快约 5%，结果帧小 4 倍；只是一组工作负载，不对所有计划下结论；
   - 但改它会改变计划文本与证据；采用多线程执行器（A1）后也要重新测，那时多个分区才可能带来并行。
 - **`memoryLimitMib`**（默认无界）：§3.6 的 footprint 只覆盖这几个 fixture，不足以给出默认值。
 - 是否进入设计 A1 与 B1、B2，以及 RSS 看门狗采用哪种动作。
@@ -460,7 +495,7 @@ python3 scripts/probe-plugin-runtime.py --profile optimized \
 - **样本**：每项 5 轮，Open 与启动只有 1 次。没有清 OS page cache，没有控制机器负载。
 - **采样**：状态与内存都是采样：状态 1 ms，内存与线程 10 ms，峰值可能漏掉。lifetime max 单调累计，不归到单项。
 - **两种模式的读数口径不同**：进程内的 CPU、内存与线程含 Host 与测试代码；spawned 的 `harness_*` 是测试进程，不是 release app。
-- **取消**：只观察到取消直到执行结束才生效；原因是推断，算子与任务都没有插桩。
+- **取消**：只观察到取消直到执行结束才生效。长时间的 poll 与协作调度只是原因候选，算子与任务都没有插桩，读数不能证明整个计划在结束前没有让出。
 - **两个 Window**：只测了“长 Query + 短 Query”；两个长的 CPU 密集 Query 同时运行的代价没有测。
 - **执行器实验**：MemTable 与 ListingTable，不是插件的受控读取器；它的记录标签写死为 debug。
 

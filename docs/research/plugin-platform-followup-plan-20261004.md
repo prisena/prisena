@@ -33,7 +33,7 @@
 | 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | [#591](https://github.com/prisena/prisena/pull/591) 已合入（`9b6afb32`）；[测量记录](plugin-followup-runtime-measurements-20261004.md) |
 | 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。由 Lead 在现有阶段授权内逐项取舍，涉及产品默认值的由所有者决定；未采用的写明理由 | [#592](https://github.com/prisena/prisena/pull/592) 已合入（`927200dc`），原生验收通过；[实现与复测](plugin-followup-runtime-costs-20261004.md) |
 | 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | [#593](https://github.com/prisena/prisena/pull/593)，已变基到 `main`（`927200dc`），复核与原生验收通过；见下文“第 4 阶段” |
-| 5 | 执行器、公平与资源策略 | Query executor 线程模型、跨 Window 公平和整体资源策略另立设计，依据 release 与真实进程测量；涉及默认值或上限时说明是拒绝新工作、取消 Job 还是终止共享 Worker | test/docs 已在本地提交，待 Lead 建 stacked draft PR（base 为第 4 阶段分支）；[测量与设计](plugin-followup-runtime-policy-20261005.md)，两项设计未实现；见下文“第 5 阶段” |
+| 5 | 执行器、公平与资源策略 | Query executor 线程模型、跨 Window 公平和整体资源策略另立设计，依据 release 与真实进程测量；涉及默认值或上限时说明是拒绝新工作、取消 Job 还是终止共享 Worker | [#594](https://github.com/prisena/prisena/pull/594)（stacked draft，base 为第 4 阶段分支），等待第 3、4 阶段的原生验收与按顺序合入，以及 Lead 复核；[测量与设计](plugin-followup-runtime-policy-20261005.md)，两项设计未实现；见下文“第 5 阶段” |
 
 ## 不做的事
 
@@ -309,6 +309,8 @@
 
 ## 第 5 阶段：执行器、公平与资源策略
 
+- **PR**：[#594](https://github.com/prisena/prisena/pull/594)，stacked draft，base `claude/followup-4-authoring-helpers`。
+  等待第 3、4 阶段的原生验收与按顺序合入，以及 Lead 复核，未合入。
 - **范围**（Lead 决定）：一个 test/docs PR，stacked 在第 4 阶段分支上。
   - 用有界的真实 SQL 对照 spawned release Worker 与进程内的优化档；`queryConcurrency=2` 与 `targetPartitions=1` 只作测试设置对照。
   - 现有执行器探针在优化档重跑一次，作为 cfg(test) 的候选实验，不是生产执行器。
@@ -323,7 +325,8 @@
     采样线程与第二个 Window 在插件之前 drop；测试最后断言没有残留的 Worker 子进程。
   - 探针脚本新增需要显式点名的 `spawned` 阶段：在独立 target 里按默认配置构建 release Worker（不含 test controls），并记录两边实际的 rustc codegen 选项、二进制的 SHA-256、buildId 与 fixture 摘要。
     脚本开头“从不构建产品二进制”“test profile 所以没有 LTO”的表述按实际情况改正。
-  - `open_in`、`wait_for_in` 与 spawned、fixture 两组辅助函数改为共用，没有复制。
+  - `HostedPlugin` 的 Open 与等待循环提取为接受 Workbench 的 `open_in`、`wait_for_in`，供第二个 Window 共用，原有调用的行为不变。
+    spawned 与 fixture 辅助函数只放宽了可见性。
 - **测量**（提交 `895be4af`，工作区干净，探针摘要 `ebed2e68…`；release Worker 的 SHA-256 `3df08339…`、buildId `6dc498b34453fff7`；Apple M2 Max；详见[记录](plugin-followup-runtime-policy-20261005.md)）：
   - 两边的 codegen 选项相同（`-C opt-level=3 -C embed-bitcode=no -C strip=debuginfo`，都没有跨 crate LTO）。同一 Query 在两种模式下的执行时间相当：CPU 聚合 212 / 209 ms，长连接 580 / 576 ms。
   - 运行中的取消：Ack 0.14 ms，但 Canceled 在取消后 384 ms 才出现。被取消的执行（590 ms）不比完整执行短：取消在执行结束时才生效。之后 Worker 不再占 CPU，但这不证明子任务都已排空。
@@ -332,8 +335,11 @@
   - 执行器探针（优化档）：MD5 聚合在 current-thread、2 线程、4 线程下为 36.3 / 18.7 / 10.6 ms。
   - spawned Worker 的 footprint：启动 15 MB，开三个文件后 150 MB，峰值 241 MB；线程 6–7 个。
 - **设计**（未实现，见记录 §4–§6）：
-  - A：Query 执行器。建议先评估每个 Query 一个有界的多线程 runtime，它保持子任务排空后才归还许可的结构；不让出控制的计划需要另外处理。进程共享 runtime 不作为第一步。
-  - B：跨 Window 公平与进程资源预算。按 Window 轮转只改变排队次序；进程级的 Query 内存池与 CPU 预算需要新的 Worker 设置与 SDK 接口；每种上限写明是拒绝新工作、取消 Job 还是终止共享 Worker。
+  - A：Query 执行器。建议先评估每个 Query 一个多线程 runtime，有界的是 async worker 数 k；调用 `block_on` 的 Job 线程、blocking（默认 512）与收尾另算。
+    `executorThreads=1` 保持 current-thread builder。drop runtime 仍等任务结束，所以许可仍在任务结束之后归还；它能否让长连接那样的计划更快变为 Canceled 未验证。
+    进程共享 runtime 不作为第一步：`JoinSetTracer` 与计划包装只是可行性候选。
+  - B：跨 Window 公平与进程资源预算。按 Window 轮转只改变排队次序；进程级的 Query 内存池与 CPU 预算需要新的 Worker 设置与 SDK 接口。
+    共享池的预留在 Query 归还许可前归零，是要实现并验证的不变量，不能靠 drop runtime 保证。每种上限写明是拒绝新工作、取消 Job 还是终止共享 Worker。
   - 默认值只列出给所有者的取舍，不提出数值。
 - **更正**（写在新记录 §1.1、§2.5，历史记录不改）：
   - 第 2 阶段所说“优化档不是带 LTO 的 release profile”：release 同样没有跨 crate LTO，两边的 codegen 选项相同。
@@ -346,5 +352,14 @@
   - 探针脚本通过 `py_compile` 与 `--help`。spawned 阶段先在未提交的工作区跑了两次 quick，再在 `895be4af` 上做一次预热加 5 轮的完整运行，同时跑了 `query` 阶段。
   - `git diff --check` 与改动文档的相对链接检查通过。
   - 没有生产、桥接或前端改动，所以没有重跑 workspace 全量测试、前端门禁与 `format-host:check`，也不做第 5 阶段的原生验收。
+- **复核修正**（Lead 复核 #594 后，只改文档与 PR 正文；探针、脚本、数字以及 `895be4af`、`ebed2e68…` 的绑定都不变）：
+  - A1 的“有界”只指 async worker 数 k。总 CPU 预算要核算调用线程、blocking 上限与收尾；线程与许可边界用配置和测试计数证明，采样只作旁证。
+  - B2 的预留归零改为要实现并验证的归还不变量，写明共享池与预留由谁拥有、持有，结果与证据不能把预留带过终态。
+  - A2 的 `JoinSetTracer` 与计划包装改称可行性候选，写明各自覆盖不到的任务。
+  - 推断限定在观察到的范围：
+    - 12 个分区的开销只针对这次自连接聚合；
+    - 取消直到执行结束才生效是观察，长 poll 与协作调度只是原因候选；
+    - `queryExecutionSeconds` 不给其他 Window 的总等待固定上界。
+  - PR 正文改正：`open_in` 与 `wait_for_in` 是提取出来的测试辅助，行为不变；只有 spawned 与 fixture 辅助是改了可见性。
 - **原生验收**：本阶段只有测试与文档，没有行为变化，不需要原生验收。
   第 3、4 阶段的原生验收仍未运行：屏幕自 2026-10-04 22:20 起锁定，2026-10-05 02:02 检查时仍锁定，之后没有收到解锁消息。
