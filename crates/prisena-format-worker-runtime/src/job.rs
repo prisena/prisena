@@ -6423,4 +6423,377 @@ mod tests {
             tonic::Code::InvalidArgument
         );
     }
+
+    /// Ignored measurements of the runtime's state lock (plugin follow-up
+    /// phase 2), not product tests: how long a finished Job's finalization
+    /// holds the lock as its result grows and what a waiter meanwhile waits,
+    /// and what the channel's view costs inside the lock as more Jobs hold
+    /// results. `scripts/probe-plugin-runtime.py --stages lock` runs them.
+    mod runtime_probes {
+        use super::*;
+        use std::sync::TryLockError;
+
+        const MIB: usize = 1024 * 1024;
+
+        fn elapsed_ms(since: Instant) -> f64 {
+            since.elapsed().as_secs_f64() * 1000.0
+        }
+
+        fn milliseconds(duration: Duration) -> f64 {
+            duration.as_secs_f64() * 1000.0
+        }
+
+        /// Opens return a result of the size their request states and record
+        /// when they returned it.
+        #[derive(Default)]
+        struct PayloadAdapter {
+            returned: Mutex<Option<Instant>>,
+        }
+
+        impl FormatWorkerAdapter for PayloadAdapter {
+            fn execute(
+                &self,
+                job: AdapterJob,
+                _context: JobExecutionContext,
+            ) -> Result<AdapterResult, AdapterFailure> {
+                let bytes = std::str::from_utf8(&job.private_request)
+                    .unwrap()
+                    .parse::<usize>()
+                    .unwrap();
+                let private_result = vec![b' '; bytes];
+                *self.returned.lock().unwrap() = Some(Instant::now());
+                Ok(AdapterResult {
+                    private_result,
+                    published_session_id: Some(format!("session-{}", job.job_id)),
+                    query_run: None,
+                    generation_result: None,
+                })
+            }
+
+            fn project_retained(
+                &self,
+                _: RetainedProjectionRequest,
+            ) -> Result<AdapterResult, AdapterFailure> {
+                Err(AdapterFailure::new("unsupported", "projection"))
+            }
+        }
+
+        /// Every interval of more than 20 µs during which the state lock was
+        /// held by someone else, seen by spinning on `try_lock`.
+        struct LockSpinner {
+            stop: Arc<AtomicBool>,
+            thread: Option<std::thread::JoinHandle<Vec<(Instant, Instant)>>>,
+        }
+
+        impl LockSpinner {
+            fn start(runtime: Arc<JobRuntime>) -> Self {
+                let stop = Arc::new(AtomicBool::new(false));
+                let stopping = Arc::clone(&stop);
+                let thread = std::thread::spawn(move || {
+                    let mut holds = Vec::new();
+                    let mut held_since = None;
+                    while !stopping.load(Ordering::Acquire) {
+                        match runtime.state.try_lock() {
+                            Ok(guard) => {
+                                drop(guard);
+                                if let Some(since) = held_since.take() {
+                                    let until = Instant::now();
+                                    if until - since > Duration::from_micros(20) {
+                                        holds.push((since, until));
+                                    }
+                                }
+                            }
+                            Err(TryLockError::WouldBlock) => {
+                                held_since.get_or_insert_with(Instant::now);
+                            }
+                            Err(TryLockError::Poisoned(_)) => panic!("the state lock is poisoned"),
+                        }
+                        std::hint::spin_loop();
+                    }
+                    holds
+                });
+                Self {
+                    stop,
+                    thread: Some(thread),
+                }
+            }
+
+            fn finish(mut self) -> Vec<(Instant, Instant)> {
+                self.stop.store(true, Ordering::Release);
+                self.thread.take().unwrap().join().unwrap()
+            }
+        }
+
+        /// A reader that takes the lock as the channel's report does, every
+        /// 200 µs, recording how long each read took.
+        struct LockWaiter {
+            stop: Arc<AtomicBool>,
+            thread: Option<std::thread::JoinHandle<Vec<f64>>>,
+        }
+
+        impl LockWaiter {
+            fn start(runtime: Arc<JobRuntime>) -> Self {
+                let stop = Arc::new(AtomicBool::new(false));
+                let stopping = Arc::clone(&stop);
+                let thread = std::thread::spawn(move || {
+                    let mut reads = Vec::new();
+                    let none: Vec<String> = Vec::new();
+                    while !stopping.load(Ordering::Acquire) {
+                        let started = Instant::now();
+                        runtime.channel_view(&none).unwrap();
+                        reads.push(elapsed_ms(started));
+                        std::thread::sleep(Duration::from_micros(200));
+                    }
+                    reads
+                });
+                Self {
+                    stop,
+                    thread: Some(thread),
+                }
+            }
+
+            fn finish(mut self) -> Vec<f64> {
+                self.stop.store(true, Ordering::Release);
+                self.thread.take().unwrap().join().unwrap()
+            }
+        }
+
+        fn wide_policy() -> JobRuntimePolicy {
+            JobRuntimePolicy {
+                queued_jobs: 1_024,
+                queued_jobs_per_window: 1_024,
+                result_payload_bytes: 64 * MIB as u64,
+                unclaimed_results: 1_024,
+                unclaimed_result_bytes: 1_024 * MIB as u64,
+                ..JobRuntimePolicy::default()
+            }
+        }
+
+        fn job_policy(result_payload_mib: u64) -> WorkerJobPolicyV1 {
+            WorkerJobSettingsV1 {
+                result_payload_mib,
+                unclaimed_result_mib: 1_024,
+                ..WorkerJobSettingsV1::default()
+            }
+            .job_policy(WorkerOpenReadPolicyV1::default())
+        }
+
+        async fn wait_terminal(runtime: &JobRuntime, job_id: &str) -> (JobSnapshot, Instant) {
+            let deadline = Instant::now() + Duration::from_secs(120);
+            loop {
+                let snapshot = snapshot(runtime, job_id);
+                if matches!(
+                    JobState::try_from(snapshot.state),
+                    Ok(JobState::Succeeded | JobState::Failed | JobState::Canceled)
+                ) {
+                    return (snapshot, Instant::now());
+                }
+                assert!(Instant::now() < deadline, "Job {job_id} did not finish");
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        #[ignore = "state lock measurements; use scripts/probe-plugin-runtime.py"]
+        async fn runtime_probe_state_lock() {
+            let rounds = std::env::var("PRISENA_PROBE_ROUNDS")
+                .ok()
+                .and_then(|rounds| rounds.parse::<usize>().ok())
+                .unwrap_or(5)
+                .clamp(1, 11);
+
+            // Finalization against result size: an Open declaring the largest
+            // response the contract allows.
+            let mut wide = catalog();
+            for operation in &mut wide.operations {
+                if operation.operation_key == "lifecycle.open" {
+                    operation.max_response_bytes = u32::try_from(64 * MIB).unwrap();
+                }
+            }
+            let adapter = Arc::new(PayloadAdapter::default());
+            let runtime = JobRuntime::new(
+                &wide,
+                wide_policy(),
+                Arc::clone(&adapter) as Arc<dyn FormatWorkerAdapter>,
+                CallContext {
+                    worker_epoch: Some("test-epoch".into()),
+                    connection_epoch: 1,
+                },
+                "test.worker".into(),
+                CancellationToken::new(),
+                test_inbox(),
+            )
+            .unwrap();
+            let mut finalization = Vec::new();
+            let mut sequence = 1;
+            for bytes in [64 * 1024, MIB, 8 * MIB, 64 * MIB] {
+                let mut samples = Vec::new();
+                for round in 0..rounds {
+                    *adapter.returned.lock().unwrap() = None;
+                    let spinner = LockSpinner::start(Arc::clone(&runtime));
+                    let waiter = LockWaiter::start(Arc::clone(&runtime));
+                    sequence += 1;
+                    let id = submit(
+                        &runtime,
+                        with_job_policy(
+                            request(
+                                &wide,
+                                sequence,
+                                "lifecycle.open",
+                                owner(OwnerKind::Open, "window-lock", &format!("open-{sequence}")),
+                                None,
+                                bytes.to_string().as_bytes(),
+                            ),
+                            job_policy(64),
+                        ),
+                    )
+                    .unwrap();
+                    let (finished, seen) = wait_terminal(&runtime, &id).await;
+                    let holds = spinner.finish();
+                    let reads = waiter.finish();
+                    assert_eq!(
+                        JobState::try_from(finished.state),
+                        Ok(JobState::Succeeded),
+                        "{finished:?}"
+                    );
+                    let returned = adapter.returned.lock().unwrap().unwrap();
+                    let hold = holds
+                        .iter()
+                        .filter(|(since, until)| *until > returned && *since < seen)
+                        .map(|(since, until)| milliseconds(*until - *since))
+                        .fold(0.0, f64::max);
+                    let payload = vec![b' '; bytes];
+                    let hashed = Instant::now();
+                    let digest = Sha256::digest(&payload);
+                    let sha256_ms = elapsed_ms(hashed);
+                    assert_eq!(digest.len(), 32);
+                    samples.push(serde_json::json!({
+                        "round": round,
+                        "longest_hold_ms": hold,
+                        "worker_finalization_ms": finished
+                            .worker_timing
+                            .as_ref()
+                            .and_then(|timing| timing.finalization_micros)
+                            .map(|micros| micros as f64 / 1000.0),
+                        "sha256_ms": sha256_ms,
+                        "waiter_reads": reads.len(),
+                        "waiter_longest_ms": reads.iter().copied().fold(0.0, f64::max),
+                        "adapter_return_to_terminal_seen_ms": milliseconds(seen - returned),
+                    }));
+                    runtime.discard_result(finished.result.unwrap()).unwrap();
+                }
+                finalization.push(serde_json::json!({"result_bytes": bytes, "samples": samples}));
+            }
+
+            // The channel's view, in the lock, of N Jobs holding results.
+            let mut views = Vec::new();
+            for (kind, counts) in [
+                ("open", &[1_usize, 64, 256, 1_024][..]),
+                ("query", &[1, 64, 256, 1_024][..]),
+                ("generation_at_budget", &[1, 16, 64, 128][..]),
+            ] {
+                for &count in counts {
+                    let adapter = TestAdapter::new();
+                    let (runtime, _, catalog) = super::runtime(wide_policy(), adapter);
+                    let session = if kind == "query" {
+                        Some(open_session(&runtime, &catalog, 1, "window-view").await)
+                    } else {
+                        None
+                    };
+                    let mut ids = Vec::with_capacity(count);
+                    for index in 0..count {
+                        let sequence = 10 + index as u64;
+                        let request = match kind {
+                            "open" => request(
+                                &catalog,
+                                sequence,
+                                "lifecycle.open",
+                                owner(OwnerKind::Open, "window-view", &format!("open-{sequence}")),
+                                None,
+                                b"open",
+                            ),
+                            "query" => {
+                                let session = session.as_deref().unwrap();
+                                request(
+                                    &catalog,
+                                    sequence,
+                                    "lifecycle.query",
+                                    owner(OwnerKind::Session, "window-view", session),
+                                    Some(session),
+                                    b"query",
+                                )
+                            }
+                            _ => request(
+                                &catalog,
+                                sequence,
+                                "lifecycle.generate",
+                                owner(
+                                    OwnerKind::Generation,
+                                    &format!("window-{index}"),
+                                    &format!("generation-{index}"),
+                                ),
+                                None,
+                                b"at-budget",
+                            ),
+                        };
+                        let id = submit(&runtime, with_job_policy(request, job_policy(1))).unwrap();
+                        // A Session runs one Query at a time.
+                        if kind == "query" {
+                            wait_terminal(&runtime, &id).await;
+                        }
+                        ids.push(id);
+                    }
+                    for id in &ids {
+                        let (finished, _) = wait_terminal(&runtime, id).await;
+                        assert_eq!(
+                            JobState::try_from(finished.state),
+                            Ok(JobState::Succeeded),
+                            "{finished:?}"
+                        );
+                    }
+                    let mut view_ms = Vec::new();
+                    for _ in 0..rounds {
+                        let started = Instant::now();
+                        runtime.channel_view(&ids).unwrap();
+                        view_ms.push(elapsed_ms(started));
+                    }
+                    let (snapshots, _) = runtime.channel_view(&ids).unwrap();
+                    let snapshots = snapshots
+                        .into_iter()
+                        .map(Option::unwrap)
+                        .collect::<Vec<_>>();
+                    let cloned = Instant::now();
+                    let copies = snapshots.clone();
+                    let clone_ms = elapsed_ms(cloned);
+                    let encoded = Instant::now();
+                    let events = copies
+                        .into_iter()
+                        .map(|snapshot| bound_job_snapshot_event(snapshot).unwrap())
+                        .collect::<Vec<_>>();
+                    let encode_ms = elapsed_ms(encoded);
+                    let event_bytes = events.iter().map(encoded_message_bytes).sum::<usize>();
+                    views.push(serde_json::json!({
+                        "kind": kind,
+                        "jobs": count,
+                        "view_in_lock_ms": view_ms,
+                        "clone_ms": clone_ms,
+                        "bound_and_encode_check_ms": encode_ms,
+                        "event_bytes": event_bytes,
+                        "mean_event_bytes": event_bytes / count,
+                    }));
+                }
+            }
+            println!(
+                "PRISENA_RUNTIME_PROBE {}",
+                serde_json::json!({
+                    "schemaVersion": 1,
+                    "kind": "state_lock",
+                    "rounds": rounds,
+                    "finalization": finalization,
+                    "channel_view": views,
+                    "scope": "JobRuntime in-process on a two-worker Tokio runtime as the Worker's; holds seen by a thread spinning on try_lock (gaps over 20 µs), waits by a thread reading the channel view every 200 µs; worker_finalization_ms is the runtime's own lock wait plus finalization, not the hold",
+                })
+            );
+        }
+    }
 }

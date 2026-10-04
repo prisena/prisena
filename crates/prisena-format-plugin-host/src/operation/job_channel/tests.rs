@@ -40,10 +40,11 @@ const WAIT: Duration = Duration::from_secs(10);
 
 /// Opens follow their private request: `{"holdMillis": n}` holds, checking
 /// cancellation, before succeeding; `{"fail": code}` fails. Each reports
-/// progress, publishes a fresh Session and records when it returned; the
-/// adapter counts the holds it saw canceled. A Generation writes as many
-/// outputs as a plan may state, every path and key at its bound, which no
-/// result envelope can carry.
+/// progress (and again every `progressEveryMillis` while it holds),
+/// publishes a fresh Session with a result of `resultBytes` when stated, and
+/// records when it returned; the adapter counts the holds it saw canceled. A
+/// Generation writes as many outputs as a plan may state, every path and key
+/// at its bound, which no result envelope can carry.
 #[derive(Default)]
 struct ChannelAdapter {
     next_session: AtomicU64,
@@ -124,18 +125,36 @@ impl FormatWorkerAdapter for ChannelAdapter {
         if let Some(code) = request["fail"].as_str() {
             return Err(AdapterFailure::new(code, "source"));
         }
-        let deadline =
-            Instant::now() + Duration::from_millis(request["holdMillis"].as_u64().unwrap_or(0));
+        let started = Instant::now();
+        let deadline = started + Duration::from_millis(request["holdMillis"].as_u64().unwrap_or(0));
+        let every = request["progressEveryMillis"]
+            .as_u64()
+            .map(Duration::from_millis);
+        let mut next_progress = every.map(|every| started + every);
         while Instant::now() < deadline {
             context.check_cancelled().inspect_err(|_| {
                 self.canceled.fetch_add(1, Ordering::Relaxed);
             })?;
+            if let (Some(every), Some(next)) = (every, next_progress)
+                && Instant::now() >= next
+            {
+                context.report_progress("hold", started.elapsed().as_millis() as u64, None);
+                next_progress = Some(next + every);
+            }
             std::thread::sleep(Duration::from_millis(1));
         }
+        let private_result = match request["resultBytes"].as_u64() {
+            Some(bytes) => {
+                let mut result = b"{}".to_vec();
+                result.resize(usize::try_from(bytes).unwrap(), b' ');
+                result
+            }
+            None => br#"{"opened":true}"#.to_vec(),
+        };
         let session = self.next_session.fetch_add(1, Ordering::Relaxed);
         *self.returned.lock().unwrap() = Some(Instant::now());
         Ok(AdapterResult {
-            private_result: br#"{"opened":true}"#.to_vec(),
+            private_result,
             published_session_id: Some(format!("session-{session}")),
             query_run: None,
             generation_result: None,
@@ -167,10 +186,31 @@ struct Hosted {
 
 impl Hosted {
     fn start(epoch: &str) -> Self {
-        let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+        Self::start_with_policy(epoch, JobRuntimePolicy::default())
+    }
+
+    fn start_with_policy(epoch: &str, policy: JobRuntimePolicy) -> Self {
+        Self::start_configured(epoch, policy, None)
+    }
+
+    /// Serve the lifecycle catalog under `policy`, its Open declaring
+    /// `open_response_bytes` as its largest response when given.
+    fn start_configured(
+        epoch: &str,
+        policy: JobRuntimePolicy,
+        open_response_bytes: Option<u32>,
+    ) -> Self {
+        let mut catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
             operating_system: std::env::consts::OS.into(),
             architecture: std::env::consts::ARCH.into(),
         });
+        if let Some(bytes) = open_response_bytes {
+            for operation in &mut catalog.operations {
+                if operation.operation_key == "lifecycle.open" {
+                    operation.max_response_bytes = bytes;
+                }
+            }
+        }
         let launch_nonce = "b".repeat(64);
         let (host_control, worker_control) = UnixStream::pair().unwrap();
         let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
@@ -187,7 +227,7 @@ impl Hosted {
                 process_epoch: epoch.into(),
                 connection_epoch: 1,
             },
-            JobRuntimePolicy::default(),
+            policy,
             Arc::clone(&adapter) as Arc<dyn FormatWorkerAdapter>,
         )
         .unwrap()
@@ -650,6 +690,481 @@ fn runtime_probe_job_channel_observation() {
             "schemaVersion": 1,
             "kind": "job_channel",
             "samples": samples,
+        })
+    );
+}
+
+/// The latencies' order statistics, in milliseconds, and the samples.
+fn latency_summary(mut samples: Vec<f64>) -> serde_json::Value {
+    samples.sort_by(f64::total_cmp);
+    let rank = |quantile: f64| {
+        samples
+            .get(((samples.len() as f64 * quantile).ceil() as usize).saturating_sub(1))
+            .copied()
+    };
+    serde_json::json!({
+        "n": samples.len(),
+        "p50_ms": rank(0.50),
+        "p99_ms": rank(0.99),
+        "max_ms": samples.last().copied(),
+        "samples_ms": samples,
+    })
+}
+
+fn elapsed_ms(since: Instant) -> f64 {
+    since.elapsed().as_secs_f64() * 1000.0
+}
+
+/// The most requests the Host had waiting for answers, and the most Jobs it
+/// was routing snapshots to, read every 100 µs under the channel's own lock
+/// (a sampled peak: a briefer one can be missed).
+struct ChannelSampler {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<JoinHandle<(usize, usize, u64)>>,
+}
+
+impl ChannelSampler {
+    fn start(channel: Arc<super::JobChannel>) -> Self {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopping = Arc::clone(&stop);
+        let thread = std::thread::spawn(move || {
+            let (mut pending, mut jobs, mut reads) = (0, 0, 0_u64);
+            while !stopping.load(Ordering::Acquire) {
+                {
+                    let state = channel.state.lock().unwrap();
+                    pending = pending.max(state.pending.len());
+                    jobs = jobs.max(state.jobs.len());
+                }
+                reads += 1;
+                std::thread::sleep(Duration::from_micros(100));
+            }
+            (pending, jobs, reads)
+        });
+        Self {
+            stop,
+            thread: Some(thread),
+        }
+    }
+
+    fn finish(mut self) -> serde_json::Value {
+        self.stop.store(true, Ordering::Release);
+        let (pending, jobs, reads) = self.thread.take().unwrap().join().unwrap();
+        serde_json::json!({"peak_pending_requests": pending, "peak_routed_jobs": jobs, "reads": reads})
+    }
+}
+
+/// The snapshots delivered and control bytes moved between two readings.
+struct Traffic {
+    changes: tokio::sync::watch::Receiver<u64>,
+    snapshots: u64,
+    bytes: u64,
+    at: Instant,
+}
+
+impl Traffic {
+    fn start(hosted: &Hosted) -> Self {
+        let changes = hosted.connection.job_changes();
+        let snapshots = *changes.borrow();
+        let counts = hosted.connection.wire_counts();
+        Self {
+            changes,
+            snapshots,
+            bytes: counts.control_read_bytes + counts.control_written_bytes,
+            at: Instant::now(),
+        }
+    }
+
+    fn finish(self, hosted: &Hosted) -> serde_json::Value {
+        let seconds = self.at.elapsed().as_secs_f64();
+        let snapshots = *self.changes.borrow() - self.snapshots;
+        let counts = hosted.connection.wire_counts();
+        let bytes = counts.control_read_bytes + counts.control_written_bytes - self.bytes;
+        serde_json::json!({
+            "seconds": seconds,
+            "snapshots": snapshots,
+            "snapshots_per_second": snapshots as f64 / seconds,
+            "control_bytes": bytes,
+            "control_bytes_per_second": bytes as f64 / seconds,
+        })
+    }
+}
+
+/// Ack latency, snapshot rate and the Host's in-flight requests when the Job
+/// channel carries as many Jobs as the composed admission budget admits.
+/// First, how many Jobs admission takes for three declared response sizes
+/// and result pools. Then, with every class and pool setting at its allowed
+/// maximum and the Host's default Job policy: admission up to the first
+/// refusal, held Jobs reporting progress, a cancel burst from eight threads,
+/// Jobs finishing with the largest result the lifecycle declaration allows
+/// and then settled in a burst, and an artificial stall of the Host's
+/// channel state. In-process test build, not a spawned Worker.
+#[test]
+#[ignore = "actual in-process channel pressure; use scripts/probe-plugin-runtime.py"]
+fn runtime_probe_job_channel_pressure() {
+    const MIB: u64 = 1024 * 1024;
+    const THREADS: usize = 8;
+    assert!(
+        std::env::var_os("PRISENA_TRACE_PLUGIN_PERF").is_some(),
+        "control bytes are counted only with PRISENA_TRACE_PLUGIN_PERF set"
+    );
+    let policy = JobRuntimePolicy {
+        open_concurrency: 16,
+        queued_jobs: 1_024,
+        queued_jobs_per_window: 1_024,
+        unclaimed_results: 1_024,
+        unclaimed_result_bytes: 1_024 * MIB,
+        result_payload_bytes: 64 * MIB,
+        ..JobRuntimePolicy::default()
+    };
+    // How many held Jobs admission takes before it refuses, for the Open's
+    // declared response (a lifecycle Open's, or as large as an
+    // engine-backed Query's) and the result pool at its default and maximum.
+    let mut admission_matrix = Vec::new();
+    for (declared, results, pool_bytes) in [
+        (2 * MIB, 64, 64 * MIB),
+        (64 * MIB, 64, 64 * MIB),
+        (64 * MIB, 1_024, 1_024 * MIB),
+    ] {
+        let hosted = Hosted::start_configured(
+            "epoch-channel-admission",
+            JobRuntimePolicy {
+                queued_jobs: 1_024,
+                queued_jobs_per_window: 1_024,
+                unclaimed_results: results,
+                unclaimed_result_bytes: pool_bytes,
+                result_payload_bytes: 64 * MIB,
+                ..JobRuntimePolicy::default()
+            },
+            Some(u32::try_from(declared).unwrap()),
+        );
+        let mut admitted = Vec::new();
+        let refusal = loop {
+            let prepared = hosted.prepare_open(serde_json::json!({"holdMillis": 600_000}));
+            match hosted.connection.submit_on_channel(&prepared) {
+                Ok(job) => admitted.push(job),
+                Err(error) => break format!("{error:?}"),
+            }
+            assert!(admitted.len() <= 1_024, "admission had no bound");
+        };
+        admission_matrix.push(serde_json::json!({
+            "declared_open_response_bytes": declared,
+            "unclaimed_results": results,
+            "unclaimed_result_bytes": pool_bytes,
+            "admitted": admitted.len(),
+            "refusal": refusal,
+        }));
+        for job in &admitted {
+            job.cancel().unwrap();
+        }
+    }
+
+    let hosted = Hosted::start_with_policy("epoch-channel-pressure", policy.clone());
+    let declared_response_bytes = hosted
+        .connection
+        .operation_declarations()
+        .find(|operation| operation.operation_key == "lifecycle.open")
+        .unwrap()
+        .max_response_bytes as u64;
+    let host_result_payload_mib =
+        prisena_format_plugin_contract::WorkerJobSettingsV1::default().result_payload_mib;
+    let reservation = declared_response_bytes.min(host_result_payload_mib * MIB);
+    let channel = hosted.connection.job_channel().unwrap();
+
+    // Admission: held Jobs, each reporting progress every 5 ms, until the
+    // Worker refuses one.
+    let sampler = ChannelSampler::start(Arc::clone(&channel));
+    let traffic = Traffic::start(&hosted);
+    let mut held = Vec::new();
+    let mut submit_ms = Vec::new();
+    let refusal = loop {
+        let prepared = hosted
+            .prepare_open(serde_json::json!({"holdMillis": 600_000, "progressEveryMillis": 5}));
+        let started = Instant::now();
+        match hosted.connection.submit_on_channel(&prepared) {
+            Ok(job) => {
+                submit_ms.push(elapsed_ms(started));
+                held.push(job);
+            }
+            Err(error) => break (format!("{error:?}"), elapsed_ms(started)),
+        }
+        assert!(held.len() <= 1_024, "admission had no bound");
+    };
+    let admission = serde_json::json!({
+        "admitted": held.len(),
+        "refusal": refusal.0,
+        "refusal_ack_ms": refusal.1,
+        "submit": latency_summary(submit_ms),
+        "traffic": traffic.finish(&hosted),
+        "host": sampler.finish(),
+    });
+
+    // Steady: 16 Jobs run and report progress; rejected submits measure the
+    // channel's round trip meanwhile.
+    std::thread::sleep(Duration::from_millis(500));
+    let sampler = ChannelSampler::start(Arc::clone(&channel));
+    let traffic = Traffic::start(&hosted);
+    let mut rejected_ms = Vec::new();
+    let steady_until = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < steady_until {
+        let prepared = hosted.prepare_remote_open();
+        let started = Instant::now();
+        let outcome = hosted.connection.submit_on_channel(&prepared);
+        rejected_ms.push(elapsed_ms(started));
+        assert_eq!(outcome.err(), Some(WorkerConnectionError::CapacityExceeded));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let steady = serde_json::json!({
+        "running": policy.open_concurrency,
+        "progress_every_ms": 5,
+        "rejected_submit": latency_summary(rejected_ms),
+        "traffic": traffic.finish(&hosted),
+        "host": sampler.finish(),
+    });
+
+    // Cancel burst: every admitted Job, from eight threads at once.
+    let sampler = ChannelSampler::start(Arc::clone(&channel));
+    let traffic = Traffic::start(&hosted);
+    let burst = Instant::now();
+    let chunk = held.len().div_ceil(THREADS);
+    let mut groups = Vec::new();
+    while !held.is_empty() {
+        let rest = held.split_off(held.len().saturating_sub(chunk));
+        groups.push(rest);
+    }
+    let (cancel_ms, mut held): (Vec<f64>, Vec<HostChannelJob>) = std::thread::scope(|scope| {
+        let tasks = groups
+            .into_iter()
+            .map(|group| {
+                scope.spawn(move || {
+                    let mut latencies = Vec::new();
+                    for job in &group {
+                        let started = Instant::now();
+                        job.cancel().unwrap();
+                        latencies.push(elapsed_ms(started));
+                    }
+                    (latencies, group)
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut latencies = Vec::new();
+        let mut jobs = Vec::new();
+        for task in tasks {
+            let (group_latencies, group) = task.join().unwrap();
+            latencies.extend(group_latencies);
+            jobs.extend(group);
+        }
+        (latencies, jobs)
+    });
+    let calls_done_ms = elapsed_ms(burst);
+    for job in &mut held {
+        Hosted::wait_for(job, terminal);
+    }
+    let all_canceled_ms = elapsed_ms(burst);
+    let cancel = serde_json::json!({
+        "threads": THREADS,
+        "jobs": held.len(),
+        "cancel": latency_summary(cancel_ms),
+        "calls_done_ms": calls_done_ms,
+        "all_terminal_ms": all_canceled_ms,
+        "traffic": traffic.finish(&hosted),
+        "host": sampler.finish(),
+    });
+    drop(held);
+
+    // Largest declared results: 64 Jobs return the lifecycle Open's
+    // declared maximum, so each finalization hashes it under the Worker's
+    // state lock. Their own submits, then empty Opens until all finished,
+    // measure the round trip meanwhile.
+    let finishing = 64;
+    let sampler = ChannelSampler::start(Arc::clone(&channel));
+    let traffic = Traffic::start(&hosted);
+    let started = Instant::now();
+    let mut result_submit_ms = Vec::new();
+    let mut results = (0..finishing)
+        .map(|_| {
+            let prepared =
+                hosted.prepare_open(serde_json::json!({"resultBytes": declared_response_bytes}));
+            let submitted = Instant::now();
+            let job = hosted.submit(&prepared);
+            result_submit_ms.push(elapsed_ms(submitted));
+            job
+        })
+        .collect::<Vec<_>>();
+    let submitted_ms = elapsed_ms(started);
+    let mut canary_ms = Vec::new();
+    let mut canaries = Vec::new();
+    while results
+        .iter()
+        .any(|job| !job.snapshot().as_ref().is_some_and(terminal))
+    {
+        let prepared = hosted.prepare_open(serde_json::json!({}));
+        let submitted = Instant::now();
+        canaries.push(hosted.submit(&prepared));
+        canary_ms.push(elapsed_ms(submitted));
+        std::thread::sleep(Duration::from_millis(2));
+        assert!(started.elapsed() < WAIT * 6, "the results did not finish");
+    }
+    let finished_ms = elapsed_ms(started);
+    let finalization_ms = results
+        .iter_mut()
+        .map(|job| {
+            Hosted::wait_for(job, terminal)
+                .worker_timing
+                .and_then(|timing| timing.finalization_micros)
+                .map_or(f64::NAN, |micros| micros as f64 / 1000.0)
+        })
+        .collect::<Vec<_>>();
+    let largest = serde_json::json!({
+        "jobs": finishing,
+        "result_bytes": declared_response_bytes,
+        "all_submitted_ms": submitted_ms,
+        "all_terminal_ms": finished_ms,
+        "worker_finalization": latency_summary(finalization_ms),
+        "result_submit": latency_summary(result_submit_ms),
+        "later_submit": latency_summary(canary_ms),
+        "traffic": traffic.finish(&hosted),
+        "host": sampler.finish(),
+    });
+
+    // Settle burst: half discarded, half released, from eight threads.
+    let sampler = ChannelSampler::start(Arc::clone(&channel));
+    let traffic = Traffic::start(&hosted);
+    results.extend(canaries);
+    for job in &mut results {
+        Hosted::wait_for(job, terminal);
+    }
+    let chunk = results.len().div_ceil(THREADS);
+    let mut groups = Vec::new();
+    while !results.is_empty() {
+        let rest = results.split_off(results.len().saturating_sub(chunk));
+        groups.push(rest);
+    }
+    let (discard_ms, release_ms) = std::thread::scope(|scope| {
+        let tasks = groups
+            .into_iter()
+            .map(|group| {
+                scope.spawn(move || {
+                    let (mut discards, mut releases) = (Vec::new(), Vec::new());
+                    for (index, job) in group.into_iter().enumerate() {
+                        let reference = job.snapshot().unwrap().result.unwrap();
+                        let started = Instant::now();
+                        if index % 2 == 0 {
+                            job.discard_result(reference).unwrap();
+                            discards.push(elapsed_ms(started));
+                        } else {
+                            job.release().unwrap();
+                            releases.push(elapsed_ms(started));
+                        }
+                    }
+                    (discards, releases)
+                })
+            })
+            .collect::<Vec<_>>();
+        let (mut discards, mut releases) = (Vec::new(), Vec::new());
+        for task in tasks {
+            let (group_discards, group_releases) = task.join().unwrap();
+            discards.extend(group_discards);
+            releases.extend(group_releases);
+        }
+        (discards, releases)
+    });
+    let settle = serde_json::json!({
+        "threads": THREADS,
+        "discard": latency_summary(discard_ms),
+        "release": latency_summary(release_ms),
+        "traffic": traffic.finish(&hosted),
+        "host": sampler.finish(),
+    });
+
+    // An artificial Host stall: the channel's state held for 500 ms while
+    // 16 Jobs report progress, so its reader can deliver nothing; a submit
+    // starts 10 ms in. Only the failure shape of a stalled Host, not
+    // WebView back-pressure, which never reaches this reader.
+    let mut running =
+        (0..16)
+            .map(|_| {
+                hosted.submit(&hosted.prepare_open(
+                    serde_json::json!({"holdMillis": 600_000, "progressEveryMillis": 5}),
+                ))
+            })
+            .collect::<Vec<_>>();
+    std::thread::sleep(Duration::from_millis(500));
+    // The snapshots delivered so far, read every 10 ms from 100 ms before
+    // the stall to 500 ms after it.
+    let changes = hosted.connection.job_changes();
+    let timeline_start = Instant::now();
+    let recorder = std::thread::spawn(move || {
+        let mut readings = Vec::new();
+        while timeline_start.elapsed() < Duration::from_millis(1_100) {
+            readings.push(serde_json::json!([
+                elapsed_ms(timeline_start).round(),
+                *changes.borrow()
+            ]));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        readings
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    let stalled = Arc::clone(&channel);
+    let stall = std::thread::spawn(move || {
+        let state = stalled.state.lock().unwrap();
+        let held_at = Instant::now();
+        std::thread::sleep(Duration::from_millis(500));
+        drop(state);
+        held_at
+    });
+    std::thread::sleep(Duration::from_millis(10));
+    let prepared = hosted.prepare_remote_open();
+    let submitted = Instant::now();
+    let remote = hosted.submit(&prepared);
+    let stalled_submit_ms = elapsed_ms(submitted);
+    let held_at = stall.join().unwrap();
+    let timeline = recorder.join().unwrap();
+    let stall_record = serde_json::json!({
+        "stall_ms": 500,
+        "stall_began_ms": held_at.saturating_duration_since(timeline_start).as_secs_f64() * 1000.0,
+        "submit_started_after_stall_began_ms": submitted.saturating_duration_since(held_at).as_secs_f64() * 1000.0,
+        "submit_ms": stalled_submit_ms,
+        "delivered_snapshots_timeline": timeline,
+        "connection_live": hosted.connection.is_live(),
+        "longer_than_control_timeout": "not run: a request in flight when the reader stalls past the control timeout fails with ControlTimeout and fails the connection (source); the caller waiting for the lock is not timed",
+    });
+    remote.cancel().unwrap();
+    for job in &mut running {
+        job.cancel().unwrap();
+    }
+    for job in &mut running {
+        Hosted::wait_for(job, terminal);
+    }
+
+    println!(
+        "PRISENA_RUNTIME_PROBE {}",
+        serde_json::json!({
+            "schemaVersion": 1,
+            "kind": "job_channel_pressure",
+            "worker_policy": {
+                "open_concurrency": policy.open_concurrency,
+                "queued_jobs": policy.queued_jobs,
+                "queued_jobs_per_window": policy.queued_jobs_per_window,
+                "unclaimed_results": policy.unclaimed_results,
+                "unclaimed_result_bytes": policy.unclaimed_result_bytes,
+                "result_payload_bytes": policy.result_payload_bytes,
+            },
+            "admission_matrix": admission_matrix,
+            "reservation": {
+                "declared_max_response_bytes": declared_response_bytes,
+                "host_job_policy_result_payload_mib": host_result_payload_mib,
+                "per_job_bytes": reservation,
+                "bound_by_count": policy.unclaimed_results,
+                "bound_by_bytes": policy.unclaimed_result_bytes / reservation,
+            },
+            "admission": admission,
+            "steady": steady,
+            "cancel_burst": cancel,
+            "largest_results": largest,
+            "settle_burst": settle,
+            "host_stall": stall_record,
+            "scope": "Host WorkerConnection + in-process Worker runtime (lifecycle catalog) over Unix-stream gRPC; Ack latency is the caller's call duration (a submit also waits for the Job's first snapshot)",
         })
     );
 }

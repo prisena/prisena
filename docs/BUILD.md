@@ -217,6 +217,19 @@ compiled catalogs, not spawned mixed binaries or release-bundle acceptance.
 python3 scripts/probe-plugin-runtime.py --quick --output /tmp/prisena-runtime-check.json
 ```
 
+`--profile` selects the build, each in its own target with two Cargo jobs:
+`unoptimized` (the default, opt-level 0) or `optimized` (opt-level 3 without
+debug assertions or overflow checks). Both apply to dependencies; `optimized`
+is still the test profile, not the release profile. The default stages are the
+2026-10-02 ones. The metadata-table, Job channel pressure, state lock and
+JobEventHub stages run only when named; their results are in the
+[2026-10-04 measurements](research/plugin-followup-runtime-measurements-20261004.md).
+
+```sh
+python3 scripts/probe-plugin-runtime.py --profile optimized \
+  --stages metadata pressure lock hub --output target/runtime-probes-optimized.json
+```
+
 The recorded historical baseline and source digest stay immutable when later
 changes integrate these probes. A new run reports its own checkout revision
 and harness digest. Never share a Cargo target between different checkouts.

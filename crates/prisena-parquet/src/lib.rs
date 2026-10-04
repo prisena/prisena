@@ -8,6 +8,8 @@ mod capture;
 mod column_storage;
 mod contained;
 mod inspection;
+#[cfg(test)]
+mod metadata_probes;
 pub mod metadata_tables;
 #[cfg(test)]
 mod mutation_tests;

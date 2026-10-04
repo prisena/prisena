@@ -45,6 +45,10 @@ mod spawned_worker;
 #[path = "host_runtime_probes.rs"]
 mod runtime_probes;
 
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
+#[path = "host_metadata_probes.rs"]
+mod metadata_probes;
+
 /// One compiled plugin served in-process and registered with a Host.
 struct HostedPlugin {
     workbench: Workbench,
@@ -74,6 +78,37 @@ impl HostedPlugin {
             .find(|plugin| plugin.id() == plugin_id)
             .unwrap_or_else(|| panic!("{plugin_id} is compiled into this test build"));
         let assembly = plugin.assemble(&platform).unwrap();
+        Self::serve(plugin_id, plugin.provider_id(), assembly, host_catalog)
+    }
+
+    /// Serve a compiled plugin's adapter as `wrap` returns it, so a probe can
+    /// observe the calls the runtime makes of it; the assembly and connection
+    /// are otherwise `start`'s.
+    fn start_with_adapter(
+        plugin_id: &str,
+        wrap: impl FnOnce(
+            Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter>,
+        ) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter>,
+    ) -> Self {
+        let compiled = crate::plugin_factories::COMPILED
+            .iter()
+            .find(|plugin| plugin.manifest.id == plugin_id)
+            .unwrap_or_else(|| panic!("{plugin_id} is compiled into this test build"));
+        let adapter = wrap((compiled.create)(Arc::new(
+            prisena_plugin_sdk::session_admission::SessionAdmission::default(),
+        )));
+        let assembly =
+            crate::adapter::assemble_worker(&native_platform(), adapter, Some(&compiled.manifest))
+                .unwrap();
+        Self::serve(plugin_id, compiled.manifest.provider_id(), assembly, None)
+    }
+
+    fn serve(
+        plugin_id: &str,
+        worker_group_id: String,
+        assembly: crate::adapter::WorkerAssembly,
+        host_catalog: Option<prisena_format_plugin_contract::OperationCatalogV1>,
+    ) -> Self {
         let catalog = assembly.catalog().operation_catalog().clone();
         let functions = catalog
             .operations
@@ -88,7 +123,6 @@ impl HostedPlugin {
             })
             .map(|operation| operation.function_id.clone())
             .collect::<Vec<_>>();
-        let worker_group_id = plugin.provider_id();
         let launch_nonce = "e".repeat(64);
         let process_epoch = format!("epoch-e2e-{plugin_id}");
         let (host_control, worker_control) = UnixStream::pair().unwrap();
