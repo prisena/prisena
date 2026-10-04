@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Run ignored, in-process runtime experiments; never build product binaries.
+"""Run ignored runtime experiments, each build in a Cargo target of its own.
 
 Uses only Python's standard library and existing Rust dependencies. Each
-profile builds in its own Cargo target, isolated from normal Cargo output:
-`unoptimized` (opt-level 0, the 2026-10-02 baseline's) and `optimized`
-(opt-level 3 without debug assertions or overflow checks; still the test
-profile, not the release profile, so no LTO). Both apply to dependencies too.
-Result files contain measurements and public build facts, never source paths
-or user SQL/data.
+profile builds the test harness in its own Cargo target, isolated from normal
+Cargo output: `unoptimized` (opt-level 0, the 2026-10-02 baseline's) and
+`optimized` (opt-level 3 without debug assertions, overflow checks or
+incremental compilation). Both apply to dependencies too, and both are test
+profiles, not the release profile. Only the opt-in `spawned` stage builds a
+product binary: the Worker, as `scripts/build-worker.ts --release` builds it
+for the default configuration, in a third target, recording the rustc flags
+the Worker and the harness were actually compiled with (this workspace sets
+no release profile, so the Worker gets Cargo's default one). Result files
+contain measurements and public build facts, never source paths or user
+SQL/data.
 """
 
 import argparse
@@ -16,6 +21,7 @@ import json
 import os
 import pathlib
 import platform
+import shlex
 import statistics
 import subprocess
 import tempfile
@@ -42,6 +48,13 @@ PROFILES = {
 # `profile` names the build that actually ran.
 NEW_STAGES = ["metadata", "pressure", "lock", "hub"]
 OLD_STAGES = ["query", "projection", "watch", "channel", "flavor"]
+# The follow-up phase 5 stage builds the release Worker and spawns it, so it
+# runs only when named; it reuses the metadata stage's fixtures.
+SPAWNED_STAGES = ["spawned"]
+WORKER = "prisena-default-worker"
+# Environment that would change how the release Worker is compiled.
+BUILD_OVERRIDES = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "PRISENA_BUILD_CONFIG",
+                   "TAURI_ENV_TARGET_TRIPLE")
 
 
 def summarize(samples):
@@ -78,6 +91,106 @@ def run_probe(package, test, env, features=None):
     return records[0]
 
 
+def summarize_runs(runs):
+    """Per workload, the measured rounds' numeric fields. Warm-up rounds, and
+    rounds whose cancel or contention did not form, are counted, not summarized."""
+    summaries = {}
+    for workload in dict.fromkeys(run["workload"] for run in runs):
+        measured = [run for run in runs if run["workload"] == workload and not run["warmup"]]
+        formed = [run for run in measured if run.get("cancel_formed", True) and run.get("contention_formed", True)]
+        fields = {}
+        for name in dict.fromkeys(name for run in formed for name in run):
+            values = [run[name] for run in formed
+                      if isinstance(run.get(name), (int, float)) and not isinstance(run.get(name), bool)]
+            if values and name != "round":
+                fields[name] = summarize(values)
+        summaries[workload] = {"measured_rounds": len(measured), "formed_rounds": len(formed), "fields": fields}
+    return summaries
+
+
+def rustc_flags(log, unit):
+    """The codegen options and features of the rustc call that compiled
+    `unit` ("bin" or "test" of the Worker crate) in a verbose Cargo log,
+    without paths or hashes."""
+    for line in log.splitlines():
+        if "Running `" not in line or f"--crate-name {WORKER.replace('-', '_')} " not in line:
+            continue
+        arguments = shlex.split(line[line.index("`") + 1:line.rindex("`")])
+        if (unit == "test") != ("--test" in arguments) or unit == "bin" and "bin" not in arguments:
+            continue
+        codegen, features = {}, []
+        for flag, value in zip(arguments, arguments[1:]):
+            if flag == "-C":
+                key, _, setting = value.partition("=")
+                if key == "incremental":
+                    setting = "on"
+                if key not in ("metadata", "extra-filename", "linker"):
+                    codegen[key] = setting
+            elif flag == "--cfg" and value.startswith("feature="):
+                features.append(value.split("=", 1)[1].strip('"'))
+        return {"codegenOptions": codegen, "features": sorted(features),
+                "absentOptionsMeanRustcDefaults": True}
+    raise RuntimeError(f"no rustc call for the Worker {unit} in the build log; was it fresh?")
+
+
+def cargo_configuration():
+    """Whether anything besides the command could set the release profile or
+    rustc flags: the workspace manifest and Cargo configuration files."""
+    cargo_home = pathlib.Path(os.environ.get("CARGO_HOME", pathlib.Path.home() / ".cargo"))
+    configs = [directory / ".cargo" / name for directory in (ROOT, *ROOT.parents) for name in ("config.toml", "config")]
+    configs += [cargo_home / "config.toml", cargo_home / "config"]
+    return {"workspaceReleaseProfile": "[profile.release]" in (ROOT / "Cargo.toml").read_text(),
+            "cargoConfigFiles": sum(path.is_file() for path in configs)}
+
+
+def build_release_worker(env, target_dir):
+    """Build the Worker as the product build does: default configuration,
+    release profile, no profile or flag overrides. Its package is cleaned
+    first, so the log holds the rustc call that produced this binary."""
+    build = {key: value for key, value in env.items()
+             if not key.startswith("CARGO_PROFILE_") and key not in BUILD_OVERRIDES}
+    build.update({"CARGO_TARGET_DIR": str(target_dir), "CARGO_BUILD_JOBS": "2", "CARGO_NET_OFFLINE": "true",
+                  "CARGO_TERM_VERBOSE": "true"})
+    command = ["bun", "run", "scripts/build-worker.ts", "--config", "build-configs/default.json", "--release"]
+    print("Building the release Worker", flush=True)
+    clean = subprocess.run(["cargo", "clean", "--release", "-p", WORKER], cwd=ROOT, env=build, text=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    completed = subprocess.run(command, cwd=ROOT, env=build, text=True, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    (target_dir / "prisena-probe-worker-build.log").write_text(clean.stdout + completed.stdout)
+    if clean.returncode or completed.returncode:
+        raise RuntimeError((clean.stdout + completed.stdout)[-16000:])
+    binary = target_dir / "release" / WORKER
+    description = subprocess.check_output([str(binary), "--describe"], text=True)
+    described = json.loads(description)
+    return binary, {"buildCommand": " ".join(command), "cargoEnvironment": {"CARGO_BUILD_JOBS": "2", "CARGO_NET_OFFLINE": "true"},
+                    "profile": "release", "configuration": cargo_configuration(),
+                    "rustcFlags": rustc_flags(completed.stdout, "bin"), "bytes": binary.stat().st_size,
+                    "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "buildId": described["buildId"],
+                    "protocolVersion": described["protocolVersion"], "plugins": [plugin["id"] for plugin in described["plugins"]],
+                    "describeSha256": hashlib.sha256(description.encode()).hexdigest()}
+
+
+def build_harness(env):
+    """Rebuild the probe's test harness verbosely, for the rustc flags it was
+    compiled with; its package is cleaned first, as the Worker's is."""
+    verbose = dict(env, CARGO_TERM_VERBOSE="true")
+    clean = subprocess.run(["cargo", "clean", "-p", WORKER], cwd=ROOT, env=verbose, text=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    print("Building the test harness", flush=True)
+    completed = subprocess.run(["cargo", "test", "-p", WORKER, "--lib", "--locked", "--no-default-features", "--features",
+                                FEATURES, "--no-run"], cwd=ROOT, env=verbose, text=True, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT)
+    if clean.returncode or completed.returncode:
+        raise RuntimeError((clean.stdout + completed.stdout)[-16000:])
+    return {"rustcFlags": rustc_flags(completed.stdout, "test")}
+
+
+def file_facts(path):
+    return {"bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
 def cargo_profile_env(profile):
     env = {}
     for key, value in PROFILES[profile]["env"].items():
@@ -101,7 +214,9 @@ def main():
                         help="synthetic Parquet files of the metadata stage, shared by both profiles")
     parser.add_argument("--output", type=pathlib.Path, required=True)
     parser.add_argument("--quick", action="store_true", help="validate harnesses with fewer rows/rounds; do not mix with full-run samples")
-    parser.add_argument("--stages", nargs="+", choices=OLD_STAGES + NEW_STAGES, default=OLD_STAGES)
+    parser.add_argument("--release-target-dir", type=pathlib.Path, default=ROOT / "target/runtime-probes-release",
+                        help="the spawned stage's release Worker build, apart from normal release output")
+    parser.add_argument("--stages", nargs="+", choices=OLD_STAGES + NEW_STAGES + SPAWNED_STAGES, default=OLD_STAGES)
     args = parser.parse_args()
     target_dir = args.target_dir or ROOT / PROFILES[args.profile]["target"]
     env = dict(os.environ)
@@ -118,7 +233,9 @@ def main():
                "crates/prisena-default-worker/src/host_runtime_probes.rs", "src-tauri/src/job_events.rs", "src-tauri/src/test_worker.rs",
                "crates/prisena-format-plugin-host/src/operation/job_channel/tests.rs",
                "crates/prisena-default-worker/src/host_metadata_probes.rs", "crates/prisena-parquet/src/metadata_probes.rs",
-               "crates/prisena-format-worker-runtime/src/job.rs"]
+               "crates/prisena-format-worker-runtime/src/job.rs", "crates/prisena-default-worker/src/host_policy_probes.rs",
+               "crates/prisena-default-worker/src/host_query_tests/spawned_worker.rs", "scripts/build-worker.ts",
+               "build-configs/default.json"]
     digest = hashlib.sha256()
     for source in sorted(sources):
         digest.update(source.encode())
@@ -135,8 +252,12 @@ def main():
                           "targetDirectory": os.path.relpath(target_dir.resolve(), ROOT) if target_dir.resolve().is_relative_to(ROOT) else "outside the checkout",
                           "buildJobs": 2},
               "quick": args.quick,
-              "limitations": ["in-process tests, not spawned Worker or WKWebView measurements", "RSS only as the test process peak where stated",
-                              "OS page cache not flushed", "background machine load not controlled; load average recorded at start and end"],
+              "limitations": [("stages other than spawned are " if "spawned" in args.stages else "") + "in-process tests, not spawned Worker or WKWebView measurements",
+                              "RSS only as the test process peak where stated", "OS page cache not flushed",
+                              "background machine load not controlled; load average recorded at start and end"]
+                             + (["spawned: the Worker is the release binary under the Host's supervision and Seatbelt, but the Host is the test "
+                                 "harness at this profile, not the release app; no WKWebView, Tauri Channel or JobEventHub takes part"]
+                                if "spawned" in args.stages else []),
               "probes": []}
     if "metadata" in args.stages:
         args.fixture_dir.mkdir(parents=True, exist_ok=True)
@@ -146,6 +267,19 @@ def main():
                                   for path in sorted(args.fixture_dir.glob("*.parquet"))}
         output["probes"].append(run_probe("prisena-default-worker", "host_query_tests::metadata_probes::runtime_probe_metadata_queries",
                                           fixtures, FEATURES))
+    if "spawned" in args.stages:
+        if not (args.fixture_dir / "manifest.json").is_file():
+            raise RuntimeError("the spawned stage reuses the metadata stage's fixtures; run that stage first")
+        offline = dict(env, CARGO_NET_OFFLINE="true", PRISENA_PROBE_FIXTURE_DIR=str(args.fixture_dir.resolve()))
+        binary, output["spawnedWorker"] = build_release_worker(env, args.release_target_dir.resolve())
+        output["harnessBuild"] = build_harness(offline)
+        output["rustcVersion"] = subprocess.check_output(["rustc", "-vV"], cwd=ROOT, text=True).strip().splitlines()
+        output["cargoVersion"] = subprocess.check_output(["cargo", "--version"], cwd=ROOT, text=True).strip()
+        output["spawnedFixtureFiles"] = {name: file_facts(args.fixture_dir / name)
+                                         for name in ("manifest.json", "pages_at_cap.parquet", "representative.parquet")}
+        output["spawnedFixtureFiles"]["prisena-demo.parquet"] = file_facts(ROOT / "test-data/prisena-demo.parquet")
+        output["probes"].append(run_probe("prisena-default-worker", "host_query_tests::policy_probes::runtime_probe_runtime_policy",
+                                          dict(offline, PRISENA_SMOKE_WORKER=str(binary)), FEATURES))
     if "pressure" in args.stages:
         output["probes"].append(run_probe("prisena-format-plugin-host", "operation::job_channel::tests::runtime_probe_job_channel_pressure",
                                           dict(env, PRISENA_TRACE_PLUGIN_PERF="1")))
@@ -191,6 +325,9 @@ def main():
     for probe in output["probes"]:
         if probe["kind"] == "watch_lag":
             probe["adapter_return_to_channel_ms_summary"] = summarize([sample["adapter_return_to_channel_ms"] for sample in probe["samples"]])
+        if probe["kind"] == "runtime_policy":
+            for mode in probe["modes"]:
+                mode["summaries"] = summarize_runs(mode["runs"])
         if probe["kind"] == "job_channel":
             probe["summaries"] = {transport: {
                 "adapter_return_to_observation_ms": summarize([sample["adapter_return_to_observation_ms"] for sample in probe["samples"] if sample["transport"] == transport]),
