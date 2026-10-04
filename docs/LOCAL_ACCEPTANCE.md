@@ -94,6 +94,19 @@ inputs.
 
 ## Historical evidence
 
+The [2026-10-04 plugin platform verification](research/plugin-platform-native-acceptance-20261004.md)
+is the native pass for the plugin platform plan, against `99dad8ce` (code of
+`70b37fe6`). It ran in an isolated debug app with the development Worker.
+Passed:
+- native picker Open, browsing to a Page detail read, and Preview paging;
+- Query success, failure and cancel (including a cancel pressed right after
+  Run), and a metadata-table Query;
+- Generate, opening and querying its output, and generation cancel and
+  Window close with nothing published;
+- Worker confinement, Worker loss with Retry and Reopen;
+- the Row Group colour against a pre-phase-6 screenshot.
+Remote, multi-Window, theme and release-bundle cases were not run.
+
 The [2026-10-03 authoring verification](research/plugin-authoring-verification-20261003.md#completed-native-follow-up-2026-10-03)
 records fresh isolated debug Open, Schema and Preview paging against `728dbb01`
 plus documentation-only verification notes. The 19-node Schema tree and Preview
