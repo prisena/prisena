@@ -1,5 +1,13 @@
 # ADR-0162: Recover known-Job observation timeouts before abandoning execution
 
+> [!NOTE]
+> **Superseded by
+> [ADR-0168](0168-carry-each-connections-jobs-on-one-ordered-channel.md).**
+> The Host reads each Job from the snapshots its connection's Job channel
+> pushes, so a reading cannot time out, and a channel request the Worker
+> leaves unanswered fails the connection. Phase 9c of the plugin platform
+> plan removed this recovery.
+
 - **Status:** Accepted for the owner-requested plugin reliability implementation
 - **Date:** 2026-10-02
 - **Extends:** ADR-0142's distinction between an RPC lifetime and a Worker Job;

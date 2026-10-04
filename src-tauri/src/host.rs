@@ -894,9 +894,9 @@ async fn change_format_job_result<R: Runtime>(
         let receipt = workbench
             .settle_job_result(&request.job_id, acknowledge)
             .map_err(command_error)?;
-        // The settled result may complete what its connection can retire.
+        // The Window forgets what this settlement, or an expiry, settled.
         if let Some(worker) = worker {
-            crate::job_events::retire_settled(&workbench, &worker);
+            crate::job_events::forget_settled(&workbench, &worker);
         }
         Ok::<_, String>(receipt)
     })
@@ -2053,9 +2053,7 @@ mod tests {
                 PlatformIdentity, lifecycle_test_operation_catalog_v1,
                 managed_operation_protocol_policy_v1,
             };
-            use prisena_format_plugin_host::{
-                MAX_UNRETIRED_SUBMISSIONS, WorkerConnection, WorkerConnectionConfig,
-            };
+            use prisena_format_plugin_host::{WorkerConnection, WorkerConnectionConfig};
             use prisena_format_worker_runtime::{GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
             use std::os::unix::net::UnixStream;
             let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
@@ -2096,7 +2094,6 @@ mod tests {
                     process_epoch: "epoch-1".into(),
                     connection_epoch: 1,
                     policy: managed_operation_protocol_policy_v1(),
-                    unretired_submissions: MAX_UNRETIRED_SUBMISSIONS,
                 },
             )
             .unwrap();

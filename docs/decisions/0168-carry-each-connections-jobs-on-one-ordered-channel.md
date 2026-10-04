@@ -4,8 +4,10 @@
   Phase 9a added the channel beside `SubmitJob` and `PollJobs`. Phase 9b
   moved the Host onto it: the Workbench submits every Job on the channel and
   reads, cancels, answers and settles it there, and the shell's watch wakes on
-  each pushed snapshot. Phase 9c removes what the channel makes unnecessary
-  and records which parts of ADR-0142, ADR-0162 and ADR-0163 it supersedes.
+  each pushed snapshot. Phase 9c removes what the channel makes unnecessary:
+  9c-1 removed the Host's submission ledger and retirement, uncertain
+  dispatch and ADR-0162's recovery; 9c-2 removes the unary Job calls and the
+  Worker's submission machinery; 9c-3 the WebView's `uncertain` handling.
 - **Date:** 2026-10-04
 - **Builds on:** [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md)'s
   Job states, queue, cancellation and result receipt, which stay as they are.
@@ -92,6 +94,20 @@ once polled every 150 ms on the same connection.
   call. From the adapter's return to the WebView Channel's `completed`, the
   shell's watch probe measured a median of 0.87 ms (0.2 to 2.0 ms, 21
   samples), against about 106 ms when it polled.
+
+**Removed in 9c-1.**
+- The Host keeps no submission ledger: a prepared Job is numbered for the
+  Window only, submitted once, and its record leaves the prepared set.
+- A Window forgets a Job as soon as nothing is left to settle, instead of
+  retiring submissions contiguously. ADR-0163's settlement receipts answer a
+  retried acknowledgement or discard after that.
+- No dispatch is `uncertain`, so the watch has no submission lookups, and a
+  prepared Job canceled before its submit is simply dropped: nothing on the
+  Worker needs fencing.
+- ADR-0162's recovery is gone. A reading is local; a channel request left
+  unanswered fails the connection.
+- Owner and Session releases carry no submission fence: the Host gives up an
+  owner's channel Jobs by dropping their handles.
 
 **Consequences.**
 - After 9b, the Host learns of progress, credential requests and outcomes

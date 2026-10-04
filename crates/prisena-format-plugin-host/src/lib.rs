@@ -31,8 +31,8 @@ pub use description::{WorkerDescription, describe_worker_binary, worker_executab
 pub use descriptor_lane::open_without_links;
 pub use operation::{
     FrozenHostJobPolicy, HostChannelJob, HostJobRequest, HostJobResult, HostResultStream,
-    HostSubmission, MAX_UNRETIRED_SUBMISSIONS, PreparedHostJob, RetainedProjectionError,
-    WorkerConnection, WorkerConnectionConfig, WorkerConnectionError, WorkerWireCounts,
+    PreparedHostJob, RetainedProjectionError, WorkerConnection, WorkerConnectionConfig,
+    WorkerConnectionError, WorkerWireCounts,
 };
 pub use recognition::{
     RecognitionCatalog, RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode,

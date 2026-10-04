@@ -117,7 +117,7 @@ schema registration、图标、i18n、fixtures 和 custom renderer。
 **事实。** Host 的 `delivered_results` 是 Window 状态中的 Vec。Open attach 和成功 ack 都会登记结果；
 正常清理在 Window teardown。文档明确：关闭最后一个 Session 引用不等于清空已交付结果，自动 eviction 尚未实现。
 [`host.rs` L1194、L3653、L3770、L4190](../../crates/prisena-core/src/host.rs)，
-[结果保留契约](../PLUGINS.md#results-acknowledgement-and-retirement)
+[结果保留契约](../PLUGINS.md#results-and-acknowledgement)
 
 **已有保护。** 单次结果有 byte bound；未领取结果有期限与池限制；Worker Session 有
 [`SessionAdmission`](../../crates/prisena-default-worker/src/session_admission.rs)；

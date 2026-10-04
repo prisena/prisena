@@ -51,7 +51,7 @@
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c 已合入 [#576](https://github.com/prisena/prisena/pull/576)，`7b6fa203` |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 已合入 [#577](https://github.com/prisena/prisena/pull/577)，`05527c67` |
 | 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b 已合入 [#579](https://github.com/prisena/prisena/pull/579)，`b1b6c481`；8c 已合入 [#580](https://github.com/prisena/prisena/pull/580)，`accf0a6d`；8d 已合入 [#581](https://github.com/prisena/prisena/pull/581)，`59579f05` |
-| 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 9a 已合入 [#582](https://github.com/prisena/prisena/pull/582)，`46826b94`；9b（Host 改用通道）本 PR |
+| 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 9a 已合入 [#582](https://github.com/prisena/prisena/pull/582)，`46826b94`；9b 已合入 [#583](https://github.com/prisena/prisena/pull/583)，`f2c769a5`；9c-1（删除 Host 侧账本、uncertain 派发与超时恢复）本 PR |
 
 ## 第 1 阶段：真实进程冒烟
 
@@ -391,6 +391,26 @@
   - 已有测试按新语义调整三处：断连后已结清的 Job 保留读数；重复提交返回已有 Job；
     对已知 Job 查询提交直接读本地。
   - 真实进程冒烟：Open、Preview、Query、Generate、进程丢失与重试，现在全部经通道。
+
+9c 拆成三步：9c-1 Host 侧，9c-2 协议与 Worker，9c-3 前端。收据缓存保留：它服务前端重试领取或丢弃，与 Worker 无关。
+
+9c-1 做法：
+- Host 连接：
+  - 删除提交账本（准入预检、对账、退休水位），删除一元的提交、查询、轮询、退休、取消、补凭据、领取与丢弃调用。
+  - 准备好的 Job 只带 Host 自己的编号。释放 owner 与 Session 时不再带提交栅栏。
+- Workbench：
+  - 通道句柄成为 Job 记录的必备项。
+  - 提交时把准备记录取出，同一个准备好的 Job 只提交一次。
+  - 退休水位改为“结清即忘”：Job 结束且没有待领取的结果，或领取、丢弃之后，Window 就删掉它的记录；
+    未领取的结果过了 `unclaimedResultSeconds` 也算结清。
+  - 删除提交查询、观察超时恢复，以及取消、凭据、领取、丢弃的一元回退。
+    提交前取消准备好的 Job，直接丢弃，不用在 Worker 上设栅栏。
+- shell 事件中心：
+  - 删除对 `uncertain` 派发的查询和 ADR-0162 的超时恢复（含看门狗），每次读取后忘掉已结清的 Job。
+- 文档：ADR-0162 标注被 ADR-0168 取代；ADR-0163 标注退休已替换，所有权转移与收据缓存不变；ADR-0168 记录 9c-1。
+- 测试：
+  - 删除只针对超时恢复、`uncertain` 派发、提交查询和一元取消的测试。
+  - 退休相关测试改写为：每个 Window 只忘自己已结清的 Job；未领取的结果到期后被忘；长会话中每个结清的 Job 都离开 Window。
 
 ## 不做的事
 
