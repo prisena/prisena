@@ -182,8 +182,7 @@ fn read<T>(
                 HostedPlugin::policy(),
             )
             .unwrap()
-            .job_id
-            .unwrap();
+            .job_id;
         claim(hosted, &job, |result| decode(&result.private_result)).0
     }
 }
@@ -267,8 +266,7 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
                 HostedPlugin::policy(),
             )
             .unwrap()
-            .job_id
-            .unwrap();
+            .job_id;
         let (open, receipt) = claim(&hosted, &job, |result| {
             let open: OpenDocumentResultV1 =
                 serde_json::from_slice(&result.private_result).unwrap();
@@ -695,12 +693,7 @@ fn parquet_generation(
             HostedPlugin::policy(),
         )
         .unwrap();
-    let job = hosted
-        .workbench
-        .submit_prepared(sequence)
-        .unwrap()
-        .job_id
-        .unwrap();
+    let job = hosted.workbench.submit_prepared(sequence).unwrap().job_id;
     let (_, receipt) = claim(hosted, &job, |result| {
         let payload: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
         assert_eq!(

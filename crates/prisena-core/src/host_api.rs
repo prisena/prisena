@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use prisena_format_plugin_host::contract::grpc_wire::{AckDisposition, SubmissionDisposition};
+use prisena_format_plugin_host::contract::grpc_wire::AckDisposition;
 use prisena_format_plugin_host::contract::{
     GenerationResultEnvelopeV1, MAX_OPERATION_PRIVATE_PAYLOAD_BYTES, QueryRunEnvelopeV1,
 };
@@ -193,17 +193,6 @@ pub enum FormatDispatchDisposition {
     Fenced,
     Unspecified,
     Uncertain,
-}
-
-impl From<SubmissionDisposition> for FormatDispatchDisposition {
-    fn from(disposition: SubmissionDisposition) -> Self {
-        match disposition {
-            SubmissionDisposition::Accepted => Self::Accepted,
-            SubmissionDisposition::Duplicate => Self::Duplicate,
-            SubmissionDisposition::Fenced => Self::Fenced,
-            SubmissionDisposition::Unspecified => Self::Unspecified,
-        }
-    }
 }
 
 /// The reply of every dispatch.

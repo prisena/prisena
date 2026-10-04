@@ -335,7 +335,6 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
         job.wait_changed(remaining).unwrap();
     };
     assert_eq!(state(&finished), JobState::Succeeded, "{finished:?}");
-    assert_eq!(finished.submission, None);
     let reference = finished.result.unwrap();
     assert!(
         !hosted
@@ -438,12 +437,7 @@ fn spawned_worker_generates_into_the_directory_the_host_delivered() {
             HostedPlugin::policy(),
         )
         .unwrap();
-    let job = hosted
-        .workbench
-        .submit_prepared(sequence)
-        .unwrap()
-        .job_id
-        .unwrap();
+    let job = hosted.workbench.submit_prepared(sequence).unwrap().job_id;
     let snapshot = hosted.wait_terminal(&job);
     assert_eq!(state(&snapshot), JobState::Succeeded, "{snapshot:?}");
     let result = hosted.workbench.fetch_result(&job).unwrap().unwrap();

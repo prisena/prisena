@@ -17,13 +17,11 @@ use prisena_format_plugin_contract::{
         valid_sha256_hex, valid_wire_id,
     },
     grpc_wire::{
-        ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext, CancelJobRequest,
-        ControlAck, FetchResultRequest, JobEvent, JobRequest, Lane, LaneBinding, LaneHelloReply,
-        LaneHelloRequest, LaneWatchEvent, LookupSubmissionRequest, PollJobsReply, PollJobsRequest,
-        ProjectRetainedRequest, ProjectionChunk, ReleaseOwnerRequest, ReleaseSessionRequest,
-        ResultReference, RetireSubmissionsRequest, RevokeConnectionRevisionRequest, ShutdownReply,
-        ShutdownRequest, SubmissionSnapshot, SubmitJobReply, SubmitJobRequest,
-        SupplyCredentialsRequest, TransferChunk, TransferReceipt, WatchLaneRequest,
+        ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext, ControlAck,
+        FetchResultRequest, JobEvent, JobRequest, Lane, LaneBinding, LaneHelloReply,
+        LaneHelloRequest, LaneWatchEvent, ProjectRetainedRequest, ProjectionChunk,
+        ReleaseOwnerRequest, ReleaseSessionRequest, RevokeConnectionRevisionRequest, ShutdownReply,
+        ShutdownRequest, TransferChunk, TransferReceipt, WatchLaneRequest,
         bulk_lane_server::{BulkLane, BulkLaneServer},
         control_lane_server::{ControlLane, ControlLaneServer},
     },
@@ -577,84 +575,6 @@ impl ControlLane for ControlService {
         self.0.watch(request.into_inner(), Lane::Control).await
     }
 
-    async fn submit_job(
-        &self,
-        request: Request<SubmitJobRequest>,
-    ) -> Result<Response<SubmitJobReply>, Status> {
-        let request = request.into_inner();
-        self.0.require_call(request.context.as_ref()).await?;
-        self.0.jobs.submit(request).map(Response::new)
-    }
-
-    async fn lookup_submission(
-        &self,
-        request: Request<LookupSubmissionRequest>,
-    ) -> Result<Response<SubmissionSnapshot>, Status> {
-        let request = request.into_inner();
-        self.0.require_call(request.context.as_ref()).await?;
-        self.0.jobs.lookup(request).map(Response::new)
-    }
-
-    async fn retire_submissions(
-        &self,
-        request: Request<RetireSubmissionsRequest>,
-    ) -> Result<Response<ControlAck>, Status> {
-        let request = request.into_inner();
-        self.0.require_call(request.context.as_ref()).await?;
-        self.0.jobs.retire(request).map(Response::new)
-    }
-
-    async fn poll_jobs(
-        &self,
-        request: Request<PollJobsRequest>,
-    ) -> Result<Response<PollJobsReply>, Status> {
-        let request = request.into_inner();
-        self.0.require_call(request.context.as_ref()).await?;
-        self.0.jobs.poll(request).map(Response::new)
-    }
-
-    async fn supply_credentials(
-        &self,
-        request: Request<SupplyCredentialsRequest>,
-    ) -> Result<Response<ControlAck>, Status> {
-        let request = request.into_inner();
-        self.0.require_call(request.context.as_ref()).await?;
-        self.0.jobs.supply_credentials(request).map(Response::new)
-    }
-
-    async fn cancel_job(
-        &self,
-        request: Request<CancelJobRequest>,
-    ) -> Result<Response<ControlAck>, Status> {
-        let request = request.into_inner();
-        self.0.require_call(request.context.as_ref()).await?;
-        self.0.jobs.cancel(request).map(Response::new)
-    }
-
-    async fn acknowledge_result(
-        &self,
-        request: Request<ResultReference>,
-    ) -> Result<Response<ControlAck>, Status> {
-        let request = request.into_inner();
-        self.0.require_call(request.context.as_ref()).await?;
-        if request.call_policy.is_none() {
-            return Err(Status::invalid_argument("Call policy is required"));
-        }
-        self.0.jobs.acknowledge_result(request).map(Response::new)
-    }
-
-    async fn discard_result(
-        &self,
-        request: Request<ResultReference>,
-    ) -> Result<Response<ControlAck>, Status> {
-        let request = request.into_inner();
-        self.0.require_call(request.context.as_ref()).await?;
-        if request.call_policy.is_none() {
-            return Err(Status::invalid_argument("Call policy is required"));
-        }
-        self.0.jobs.discard_result(request).map(Response::new)
-    }
-
     async fn release_session(
         &self,
         request: Request<ReleaseSessionRequest>,
@@ -669,7 +589,7 @@ impl ControlLane for ControlService {
             .ok_or_else(|| Status::invalid_argument("Session is required"))?;
         self.0
             .jobs
-            .release_session(owner, session, request.submission_fence_through)
+            .release_session(owner, session)
             .map(Response::new)
     }
 
@@ -682,10 +602,7 @@ impl ControlLane for ControlService {
         let owner = request
             .owner
             .ok_or_else(|| Status::invalid_argument("owner is required"))?;
-        self.0
-            .jobs
-            .release_owner(owner, request.submission_fence_through)
-            .map(Response::new)
+        self.0.jobs.release_owner(owner).map(Response::new)
     }
 
     async fn revoke_connection_revision(
@@ -1264,12 +1181,13 @@ mod tests {
     }
 
     fn channel_cancel(request: u64, context: CallContext, job_id: &str) -> JobRequest {
-        use prisena_format_plugin_contract::grpc_wire::{JobReference, job_request};
+        use prisena_format_plugin_contract::grpc_wire::{
+            CancelJobRequest, JobReference, job_request,
+        };
         JobRequest {
             request,
             body: Some(job_request::Body::Cancel(CancelJobRequest {
                 context: Some(context),
-                submission: None,
                 job: Some(JobReference {
                     job_id: Some(job_id.into()),
                 }),
@@ -1293,7 +1211,7 @@ mod tests {
             .send(Ok(channel_cancel(2, state.call_context(), "job-404")))
             .await
             .unwrap();
-        // A Job that is gone is answered as a unary cancel would answer.
+        // A Job that is gone is answered as for any unknown Job.
         let Some(job_event::Event::Ack(answer)) = events.recv().await.unwrap().unwrap().event
         else {
             panic!("an answer");
@@ -1341,17 +1259,25 @@ mod tests {
 
     #[tokio::test]
     async fn every_control_call_checks_epoch_before_job_behavior() {
+        use prisena_format_plugin_contract::grpc_wire::{
+            AckDisposition, OwnerKind, OwnerReference,
+        };
+        let release = |context| ReleaseOwnerRequest {
+            context: Some(context),
+            owner: Some(OwnerReference {
+                kind: OwnerKind::Open as i32,
+                window_id: Some("window-1".into()),
+                owner_id: Some("open-1".into()),
+            }),
+        };
         let state = new_state();
         bind_both(&state).await;
         let service = ControlService(Arc::clone(&state));
         let error = service
-            .poll_jobs(Request::new(PollJobsRequest {
-                context: Some(CallContext {
-                    worker_epoch: Some("old-epoch".into()),
-                    connection_epoch: 1,
-                }),
-                jobs: Vec::new(),
-            }))
+            .release_owner(Request::new(release(CallContext {
+                worker_epoch: Some("old-epoch".into()),
+                connection_epoch: 1,
+            })))
             .await
             .unwrap_err();
         assert_eq!(error.code(), tonic::Code::FailedPrecondition);
@@ -1360,14 +1286,12 @@ mod tests {
         let state = new_state();
         bind_both(&state).await;
         let service = ControlService(Arc::clone(&state));
-        let response = service
-            .poll_jobs(Request::new(PollJobsRequest {
-                context: Some(state.call_context()),
-                jobs: Vec::new(),
-            }))
+        let acknowledgement = service
+            .release_owner(Request::new(release(state.call_context())))
             .await
-            .unwrap();
-        assert!(response.into_inner().jobs.is_empty());
+            .unwrap()
+            .into_inner();
+        assert_eq!(acknowledgement.disposition, AckDisposition::Released as i32);
         assert!(!state.shutdown.is_cancelled());
     }
 }

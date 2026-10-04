@@ -38,11 +38,11 @@ use prisena_format_plugin_contract::{
     grpc_wire::{
         AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
         CallPolicySnapshot, ContractIdentity, ControlAck, DelegatedOutputAuthority,
-        FetchResultRequest, GenerationOutputDisposition, JobPolicySnapshot, JobReference, JobState,
-        Lane, LaneBinding, LaneHelloRequest, OwnerKind, OwnerReference, ProjectRetainedRequest,
-        ReleaseOwnerRequest, ReleaseSessionRequest, ResultDisposition, ResultReference,
-        RevokeConnectionRevisionRequest, SessionReference, ShutdownRequest, SourceAuthority,
-        SubmissionSnapshot, SubmitJobRequest, TransferChunk, TransferReference, WatchLaneRequest,
+        FetchResultRequest, GenerationOutputDisposition, JobPolicySnapshot, JobReference,
+        JobSnapshot, JobState, Lane, LaneBinding, LaneHelloRequest, OwnerKind, OwnerReference,
+        ProjectRetainedRequest, ReleaseOwnerRequest, ReleaseSessionRequest, ResultDisposition,
+        ResultReference, RevokeConnectionRevisionRequest, SessionReference, ShutdownRequest,
+        SourceAuthority, SubmitJobRequest, TransferChunk, TransferReference, WatchLaneRequest,
         bulk_lane_client::BulkLaneClient, control_lane_client::ControlLaneClient,
     },
     managed_operation_protocol_policy_v1, operation_catalog_sha256, validate_operation_catalog_v1,
@@ -774,7 +774,6 @@ impl WorkerConnection {
         }
         let wire = SubmitJobRequest {
             context: None,
-            submission: None,
             owner: Some(request.owner),
             session: request.session_id.map(|session_id| SessionReference {
                 session_id: Some(session_id),
@@ -1045,9 +1044,8 @@ impl WorkerConnection {
         })
     }
 
-    /// Release a Session the Worker published. The Host gives up the
-    /// owner's channel Jobs on their channel, whose order puts each release
-    /// after its submit, so the Worker installs no submission fence.
+    /// Release a Session the Worker published: the Worker cancels the
+    /// Session's unfinished Jobs and discards their available results.
     pub fn release_session(
         &self,
         owner: OwnerReference,
@@ -1061,7 +1059,6 @@ impl WorkerConnection {
                     session: Some(SessionReference {
                         session_id: Some(session_id),
                     }),
-                    submission_fence_through: 0,
                 });
                 request.set_timeout(timeout);
                 async move { client.release_session(request).await }
@@ -1070,7 +1067,7 @@ impl WorkerConnection {
     }
 
     /// Release an owner: the Worker cancels its unfinished Jobs and discards
-    /// their available results. As for a Session, no submission fence.
+    /// their available results.
     pub fn release_owner(
         &self,
         owner: OwnerReference,
@@ -1080,7 +1077,6 @@ impl WorkerConnection {
                 let mut request = tonic::Request::new(ReleaseOwnerRequest {
                     context: Some(self.inner.call_context.clone()),
                     owner: Some(owner),
-                    submission_fence_through: 0,
                 });
                 request.set_timeout(timeout);
                 async move { client.release_owner(request).await }
@@ -1791,9 +1787,8 @@ fn map_bulk_status(status: Status) -> WorkerConnectionError {
     }
 }
 
-/// The checks every snapshot of a known Job passes, whether a lookup, a poll
-/// or a Job channel reported it.
-fn valid_job_snapshot(snapshot: &SubmissionSnapshot, context: &CallContext) -> bool {
+/// The checks every snapshot the Job channel pushes for a known Job passes.
+fn valid_job_snapshot(snapshot: &JobSnapshot, context: &CallContext) -> bool {
     if snapshot.failure.as_ref().is_some_and(|failure| {
         prisena_format_plugin_contract::OperationFailureV1::from_wire(failure).is_err()
     }) {
@@ -1937,10 +1932,8 @@ fn streams_are_distinct(left: &StdUnixStream, right: &StdUnixStream) -> io::Resu
 mod tests {
     use super::*;
     use prisena_format_plugin_contract::grpc_wire::{
-        CancelJobRequest, JobAck, JobEvent, JobRequest, LaneHelloReply, LaneWatchEvent,
-        LookupSubmissionRequest, PollJobsReply, PollJobsRequest, ProjectionChunk,
-        RejectedJobRequest, RetireSubmissionsRequest, ShutdownReply, SubmissionReference,
-        SubmitJobReply, SupplyCredentialsRequest, TransferReceipt,
+        JobAck, JobEvent, JobRequest, LaneHelloReply, LaneWatchEvent, ProjectionChunk,
+        RejectedJobRequest, ShutdownReply, TransferReceipt,
         bulk_lane_server::{BulkLane, BulkLaneServer},
         control_lane_server::{ControlLane, ControlLaneServer},
         job_ack, job_event,
@@ -2014,14 +2007,6 @@ mod tests {
 
     fake_control_lane! {
         hello(LaneHelloRequest) -> LaneHelloReply,
-        submit_job(SubmitJobRequest) -> SubmitJobReply,
-        lookup_submission(LookupSubmissionRequest) -> SubmissionSnapshot,
-        retire_submissions(RetireSubmissionsRequest) -> ControlAck,
-        poll_jobs(PollJobsRequest) -> PollJobsReply,
-        supply_credentials(SupplyCredentialsRequest) -> ControlAck,
-        cancel_job(CancelJobRequest) -> ControlAck,
-        acknowledge_result(ResultReference) -> ControlAck,
-        discard_result(ResultReference) -> ControlAck,
         release_session(ReleaseSessionRequest) -> ControlAck,
         release_owner(ReleaseOwnerRequest) -> ControlAck,
         revoke_connection_revision(RevokeConnectionRevisionRequest) -> ControlAck,
@@ -2192,7 +2177,7 @@ mod tests {
             detail_omitted: false,
         }
         .to_wire();
-        let snapshot = SubmissionSnapshot {
+        let snapshot = JobSnapshot {
             job: Some(JobReference {
                 job_id: Some("job-1".into()),
             }),
@@ -2270,10 +2255,9 @@ mod tests {
         }
     }
 
-    fn channel_snapshot(job_id: &str, submission: Option<SubmissionReference>) -> JobEvent {
+    fn channel_snapshot(job_id: &str) -> JobEvent {
         JobEvent {
-            event: Some(job_event::Event::Snapshot(Box::new(SubmissionSnapshot {
-                submission,
+            event: Some(job_event::Event::Snapshot(Box::new(JobSnapshot {
                 job: Some(JobReference {
                     job_id: Some(job_id.into()),
                 }),
@@ -2296,22 +2280,7 @@ mod tests {
             ),
             (
                 "a snapshot of a Job it never submitted",
-                Arc::new(|_| vec![channel_snapshot("job-9", None)]),
-            ),
-            (
-                "a snapshot with a submission identity",
-                Arc::new(|request| {
-                    vec![
-                        channel_answer(request.request, Some("job-1")),
-                        channel_snapshot(
-                            "job-1",
-                            Some(SubmissionReference {
-                                sequence: 1,
-                                envelope_sha256: vec![0; 32],
-                            }),
-                        ),
-                    ]
-                }),
+                Arc::new(|_| vec![channel_snapshot("job-9")]),
             ),
             (
                 "a rejection with an OK status",

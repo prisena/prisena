@@ -1,5 +1,16 @@
 # ADR-0142: Run Worker operations as asynchronous jobs
 
+> [!NOTE]
+> **Job transport superseded by
+> [ADR-0168](0168-carry-each-connections-jobs-on-one-ordered-channel.md).**
+> Each connection's Jobs are submitted, steered and reported on one ordered
+> Job channel. The unary SubmitJob, LookupSubmission, retirement, PollJobs,
+> SupplyCredentials, CancelJob and AcknowledgeResult/DiscardResult calls are
+> gone, and with them the submission identities, deduplication, retirement
+> watermark, sequence fences and receipt reconciliation described below. Job
+> states, scheduling, cancellation and drain, results and receipts, and the
+> other calls remain.
+
 > **Generation follow-up accepted in
 > [ADR-0146](0146-own-generation-publication-and-helpers-in-the-worker.md).**
 > Generate uses this Job state, queue, cancel/drain and result receipt contract;

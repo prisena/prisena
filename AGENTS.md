@@ -66,7 +66,7 @@ build contracts; consult the ledger when reviewing that migration.
   Git branch `archive/v1-formats-20260926` with their adoption decisions
   (ADR-0022, ADR-0066, ADR-0082 through ADR-0086, ADR-0090). Do not resurrect
   their adapters, frontend, fixtures or documentation as current.
-- For Worker source/output authority, Sessions, Jobs, submission retirement,
+- For Worker source/output authority, Sessions, Jobs and the Job channel,
   Query, generation, admission, Hello, recognition, registration and live
   Callability, read the matching section of `docs/PLUGINS.md`; for build
   selection and the build identity, read `docs/BUILD.md`. The five former

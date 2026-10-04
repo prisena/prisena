@@ -1045,10 +1045,10 @@ exit.
   inside the profile, any path open fails.
 
 Host and Worker then speak tonic/prost gRPC over two private inherited Unix
-streams: the control lane (Hello, lane watch, submit, lookup, retirement,
-poll, credentials, cancel, acknowledge/discard, release, revocation, policy,
-shutdown, and the [Job channel](#the-job-channel)) and the bulk lane (Hello,
-lane watch, staged input, result fetch, retained projections). There is no TCP port, socket path or reconnect. The
+streams: the control lane (Hello, lane watch, the
+[Job channel](#the-job-channel), Session and owner release, revocation, policy,
+shutdown) and the bulk lane (Hello, lane watch, staged input, result fetch,
+retained projections). There is no TCP port, socket path or reconnect. The
 fourth inherited descriptor is a Unix datagram socket, the descriptor lane:
 before submitting a local Open the Host sends the source descriptor it opened
 there, as `SCM_RIGHTS` with a fresh 32-hex-digit ticket as the datagram's
@@ -1098,11 +1098,10 @@ unfinished Query; one Window at most one unfinished Generation Request.
 `dispatch_format_generation` take a `tauri::ipc::Channel<FormatJobEvent>`
 beside the request (private payloads are nested JSON objects). The Host
 submits the Job on its connection's [Job channel](#the-job-channel), which
-accepts or refuses it outright. The reply is the disposition (`accepted`, or
-`duplicate` for a prepared Job submitted before) with the submission sequence
-and the Host Job id; a refusal is the command's error. The wire vocabulary
-still has `fenced`, `unspecified` and `uncertain`, which no channel
-submission produces. The Host then pushes, in order:
+accepts or refuses it outright. The reply is `accepted` with the submission
+sequence and the Host Job id; a refusal is the command's error. The wire
+vocabulary still has `duplicate`, `fenced`, `unspecified` and `uncertain`,
+which no channel submission produces. The Host then pushes, in order:
 
 | Event | When |
 | --- | --- |
@@ -1128,23 +1127,22 @@ is the Job's own terminal event. `src/api/formatOperation.ts` is the one client
 ### The Job channel
 
 [ADR-0168](decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md)
-adds one ordered bidirectional stream per connection, `RunJobs`. The
-Workbench submits every Job on it and reads, cancels, answers and settles the
-Job through it; the Host keeps no submission ledger. The Worker still serves
-the unary calls the channel replaced until phase 9c of the
-[plugin platform plan](research/plugin-platform-plan-20261003.md) removes
-them.
+carries each connection's Jobs on one ordered bidirectional stream,
+`RunJobs`. It is the only way to submit a Job and to read, cancel, answer and
+settle it; results still come from the bulk lane's `FetchResult`. Neither
+side keeps a submission ledger.
 
-- **Requests.** `JobRequest`s are numbered in increasing order: submit (no
-  submission identity), credentials, cancel, acknowledge, discard and release.
-  A request other than submit may name only a Job this channel submitted.
+- **Requests.** `JobRequest`s are numbered in increasing order: submit,
+  credentials, cancel, acknowledge, discard and release. A request other than
+  submit may name only a Job this channel submitted.
 - **Answers.** The Worker answers each request with one `JobAck`, in request
-  order: the accepted `ControlAck`, or the status the unary call would have
-  returned. A submit's answer names its new Job.
+  order: the accepted `ControlAck`, or a rejection with its gRPC status code
+  and message. A submit's answer names its new Job.
 - **Snapshots.** Between answers the Worker pushes each of the channel's Jobs'
-  snapshots when they change. A channel snapshot carries no submission. The
-  snapshot showing a Job finished with no result left to claim or discard is
-  its last; until it is sent, the Worker keeps the Job.
+  snapshots when they change. The snapshot showing a Job finished with no
+  result left to claim or discard is its last. Until it is sent the Worker
+  keeps the Job; after that it reaps it, and a request naming it is answered
+  as for any unknown Job.
 - **Release.** Release, and the end of the channel, give a Job up as an owner
   release does: cancel it if unfinished, discard its available result.
 - **Failure.** A channel Job's reading is local and cannot time out, so the
@@ -1163,9 +1161,10 @@ them.
 the latest pushed snapshot, waits for the next, and sends the Job's requests;
 dropping it before the Job settles releases the Job.
 `WorkerConnection::job_changes` changes with every pushed snapshot and when
-the channel ends; the shell's watch waits on it. The Host crate's `src/operation/job_channel/tests.rs` runs
-it against the real Worker runtime. Its ignored probe compares the channel
-with polling:
+the channel ends; the shell's watch waits on it. The Host crate's
+`src/operation/job_channel/tests.rs` runs it against the real Worker runtime.
+Its ignored probe measures each Job's latency and control-lane bytes on the
+channel:
 
 ```sh
 python3 scripts/probe-plugin-runtime.py --stages channel --output target/probes/channel.json
@@ -1194,19 +1193,14 @@ status details. The Host validates it before adding `operationFailure` to the
 existing `SelectedHostError`; the outer code/subject remain compatible.
 Unmarked status text is not domain evidence. Malformed marked failures fence
 the connection on either the initial RPC or stream; invalid Job diagnostics
-are rejected by channel, polling and lookup admission and also fence. A valid domain refusal
+are rejected by the channel's admission and also fence. A valid domain refusal
 does not fence the Worker. Both the failed event and the command-error envelope
 use Rust-generated frontend validators plus UTF-8/coherence checks.
 
-The protocol still admits up to 256 requested Jobs per poll. Before sending,
-the Worker measures the entire protobuf reply against 64 KiB and removes later
-diagnostic detail first, setting `detailOmitted`, until it fits. It does not
-discard snapshots or their code/subject to make room. If the base reply remains
-oversized, it returns fixed `ResourceExhausted`; large successful envelopes
-are not fragmented. The Host's batches of eight leave room for maximum bounded
-failure snapshots but do not promise that every possible base response fits.
-A Job channel bounds each pushed snapshot alone the same way; one that cannot
-fit ends the channel.
+Before pushing a snapshot, the Worker measures it against 64 KiB. One that
+does not fit loses its diagnostic detail, with `detailOmitted` set; its code
+and subject stay. If it still does not fit, the channel ends with
+`ResourceExhausted`; large successful envelopes are not fragmented.
 The UI marks truncation and omission explicitly; performance logs carry no
 diagnostic message. See [verification](research/plugin-operation-diagnostics-acceptance-20261003.md).
 
@@ -1403,8 +1397,8 @@ and `tests/native-inspector-api.test.ts` cover the Job client over a
 Channel-emulating host fake. On the Rust side, the host, runtime and contract
 crates unit-test description admission, Hello refusals, launch and Retry
 rules; `src-tauri/src/job_events.rs` drives the watch over the lifecycle test
-Worker (event order, uncertain and fenced dispatch, retirement past the
-ceiling, unacknowledged results held); and `host_query_tests.rs` drives the
+Worker (event order, a refused dispatch, forgetting each settled Job in a long
+session, unacknowledged results held); and `host_query_tests.rs` drives the
 real Parquet and CSV adapters through the Host API over an in-process gRPC
 runtime, from Open to a Page's detail read, rows windows and Query frames, and with
 `query-test-controls` the test controls (`default-worker:check` runs both
@@ -1483,6 +1477,6 @@ scope.
 | `wire:check` reports drift | A Rust wire type changed: run `bun run wire:write` and review `schemas/` and `src/generated/wire/` together |
 | `--describe` fails with `manifestMismatch` | The contribution disagrees with its declaration (format, target or Functions); the whole description fails, so at startup the directory root reports `workerLaunchFailed` and the log line carries the code |
 | An entry is `repairRequired` at startup | Read the `prisena format worker:` log line; rebuild after changing the Worker and restart |
-| Dispatch fails with `capacityExceeded` | A limit is full: queued Jobs or parameters (clears as queued work runs), the Worker's pool of unclaimed results (acknowledge or discard them), or the 4,096-submission ledger, whose retirement stops at the oldest unacknowledged result or another Window's unresolved submission until that settles (an unclaimed result settles after `unclaimedResultSeconds`) |
+| Dispatch fails with `capacityExceeded` | A limit is full: queued Jobs or parameters (clears as queued work runs), or the Worker's pool of unclaimed results (acknowledge or discard them; an unclaimed result expires after `unclaimedResultSeconds`) |
 | An unselected frontend appears in a bundle | Check import-boundary violations and `@__PURE__` annotations; rerun `frontend-selection:check` |
 | Retry succeeds but a File stays lost | Reopen the File; Retry changes the epoch and rebinds nothing |

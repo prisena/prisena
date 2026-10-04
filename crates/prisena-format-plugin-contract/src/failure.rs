@@ -6,8 +6,6 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_OPERATION_DIAGNOSTIC_BYTES: usize = 2 * 1024;
 pub const MAX_OPERATION_FAILURE_VALUE_BYTES: usize = 96;
-/// Small normal Host polling batches leave room for maximum-size failure detail.
-pub const HOST_DIAGNOSTIC_POLL_BATCH: usize = 8;
 pub const OPERATION_FAILURE_STATUS: &str = "prisena-operation-failure-v1";
 const MAX_STATUS_FAILURE_BYTES: usize = MAX_OPERATION_DIAGNOSTIC_BYTES + 512;
 const DETAIL_PATTERN: &str = r"^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]+$";
@@ -174,37 +172,11 @@ impl OperationFailureV1 {
     }
 }
 
-/// Keep every original snapshot/code/subject. Prefer earlier requested detail
-/// deterministically; an omitted detail is explicit. This bounds the whole
-/// control reply, not merely each diagnostic string. Oversized base evidence
-/// is refused rather than partially reporting Jobs as missing.
-pub fn bound_poll_diagnostics(
-    mut reply: wire::PollJobsReply,
-) -> Result<wire::PollJobsReply, tonic::Status> {
-    for index in (0..reply.jobs.len()).rev() {
-        if reply.encoded_len() <= CONTROL_ENCODED_MESSAGE_BYTES {
-            return Ok(reply);
-        }
-        if let Some(failure) = &mut reply.jobs[index].failure
-            && failure.diagnostic.take().is_some()
-        {
-            failure.detail_omitted = true;
-        }
-    }
-    if reply.encoded_len() <= CONTROL_ENCODED_MESSAGE_BYTES {
-        Ok(reply)
-    } else {
-        Err(tonic::Status::resource_exhausted(
-            "poll response exceeds its encoded bound",
-        ))
-    }
-}
-
 /// One Job channel snapshot event within the control message bound: its
 /// failure detail is omitted, explicitly, only when the event would exceed
 /// the bound with it.
 pub fn bound_job_snapshot_event(
-    mut snapshot: wire::SubmissionSnapshot,
+    mut snapshot: wire::JobSnapshot,
 ) -> Result<wire::JobEvent, tonic::Status> {
     let event = |snapshot| wire::JobEvent {
         event: Some(wire::job_event::Event::Snapshot(Box::new(snapshot))),
@@ -256,7 +228,7 @@ mod tests {
     }
     #[test]
     fn a_job_snapshot_event_omits_detail_only_when_it_would_exceed_the_bound() {
-        let snapshot = |envelope_bytes: usize| wire::SubmissionSnapshot {
+        let snapshot = |envelope_bytes: usize| wire::JobSnapshot {
             job: Some(wire::JobReference {
                 job_id: Some("job-1".into()),
             }),
@@ -287,92 +259,40 @@ mod tests {
         );
     }
     #[test]
-    fn maximum_poll_batch_omits_details_without_losing_failures() {
-        let reply = wire::PollJobsReply {
-            jobs: (0..256)
-                .map(|index| wire::SubmissionSnapshot {
-                    job: Some(wire::JobReference {
-                        job_id: Some(format!("job-{index}")),
-                    }),
-                    failure: Some(failure()),
-                    ..Default::default()
-                })
-                .collect(),
-        };
-        let bounded = bound_poll_diagnostics(reply).unwrap();
-        assert!(bounded.encoded_len() <= CONTROL_ENCODED_MESSAGE_BYTES);
-        assert_eq!(bounded.jobs.len(), 256);
-        assert!(
-            bounded
-                .jobs
-                .iter()
-                .any(|v| v.failure.as_ref().unwrap().detail_omitted)
-        );
-        for value in bounded.jobs {
-            let error = value.failure.unwrap();
-            assert_eq!(error.code.as_deref(), Some("queryPlanningFailed"));
-            assert_eq!(error.subject.as_deref(), Some("sql"));
-            assert_eq!(error.detail_omitted, error.diagnostic.is_none());
-        }
-    }
-    #[test]
-    fn ordinary_host_batch_holds_maximum_failure_values_and_diagnostics() {
+    fn a_maximal_ordinary_snapshot_keeps_its_failure_detail() {
         let mut f = failure();
         f.code = Some("c".repeat(96));
         f.subject = Some("s".repeat(96));
-        let reply = wire::PollJobsReply {
-            jobs: (0..HOST_DIAGNOSTIC_POLL_BATCH)
-                .map(|_| wire::SubmissionSnapshot {
-                    submission: Some(wire::SubmissionReference {
-                        sequence: u64::MAX,
-                        envelope_sha256: vec![0; 32],
-                    }),
-                    job: Some(wire::JobReference {
-                        job_id: Some("j".repeat(128)),
-                    }),
-                    failure: Some(f.clone()),
-                    job_policy_revision: Some("r".repeat(96)),
-                    admission_policy_revision: Some("r".repeat(96)),
-                    progress: Some(wire::JobProgress {
-                        phase: Some("p".repeat(64)),
-                        completed: Some(u64::MAX.to_string()),
-                        total: Some(u64::MAX.to_string()),
-                        current_table: Some("t".repeat(96)),
-                        current_format: Some("f".repeat(96)),
-                        acknowledged_rows: Some(u64::MAX),
-                        completed_outputs: Some(u32::MAX),
-                        total_outputs: Some(u32::MAX),
-                    }),
-                    worker_timing: Some(wire::WorkerJobTiming {
-                        execution_micros: Some(u64::MAX),
-                        finalization_micros: Some(u64::MAX),
-                        private_result_bytes: None,
-                    }),
-                    ..Default::default()
-                })
-                .collect(),
+        let snapshot = wire::JobSnapshot {
+            job: Some(wire::JobReference {
+                job_id: Some("j".repeat(128)),
+            }),
+            failure: Some(f),
+            job_policy_revision: Some("r".repeat(96)),
+            admission_policy_revision: Some("r".repeat(96)),
+            progress: Some(wire::JobProgress {
+                phase: Some("p".repeat(64)),
+                completed: Some(u64::MAX.to_string()),
+                total: Some(u64::MAX.to_string()),
+                current_table: Some("t".repeat(96)),
+                current_format: Some("f".repeat(96)),
+                acknowledged_rows: Some(u64::MAX),
+                completed_outputs: Some(u32::MAX),
+                total_outputs: Some(u32::MAX),
+            }),
+            worker_timing: Some(wire::WorkerJobTiming {
+                execution_micros: Some(u64::MAX),
+                finalization_micros: Some(u64::MAX),
+                private_result_bytes: None,
+            }),
+            ..Default::default()
         };
-        assert!(reply.encoded_len() < CONTROL_ENCODED_MESSAGE_BYTES);
-        assert!(
-            bound_poll_diagnostics(reply)
-                .unwrap()
-                .jobs
-                .iter()
-                .all(|v| !v.failure.as_ref().unwrap().detail_omitted)
-        );
-    }
-    #[test]
-    fn an_oversized_base_reply_is_refused() {
-        let reply = wire::PollJobsReply {
-            jobs: vec![wire::SubmissionSnapshot {
-                job_policy_revision: Some("x".repeat(CONTROL_ENCODED_MESSAGE_BYTES)),
-                ..Default::default()
-            }],
+        let Some(wire::job_event::Event::Snapshot(bounded)) =
+            bound_job_snapshot_event(snapshot).unwrap().event
+        else {
+            panic!("a snapshot event");
         };
-        assert_eq!(
-            bound_poll_diagnostics(reply).unwrap_err().code(),
-            tonic::Code::ResourceExhausted
-        );
+        assert!(!bounded.failure.unwrap().detail_omitted);
     }
     #[test]
     fn marked_projection_failures_round_trip_and_unmarked_details_do_not() {

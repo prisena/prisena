@@ -154,7 +154,7 @@ pub(crate) fn observe_watch(
 /// public Host Job handle correlates them to the WebView without interpreting
 /// them as admission, publication or cancellation facts.
 pub(crate) fn observe_worker_timing(
-    snapshot: &prisena_format_plugin_host::contract::grpc_wire::SubmissionSnapshot,
+    snapshot: &prisena_format_plugin_host::contract::grpc_wire::JobSnapshot,
     host_job_id: &str,
 ) {
     if !enabled() || !safe_id(host_job_id) {
@@ -442,7 +442,7 @@ mod tests {
         if !enabled() {
             return;
         }
-        let snapshot = prisena_format_plugin_host::contract::grpc_wire::SubmissionSnapshot {
+        let snapshot = prisena_format_plugin_host::contract::grpc_wire::JobSnapshot {
             worker_timing: Some(
                 prisena_format_plugin_host::contract::grpc_wire::WorkerJobTiming {
                     execution_micros: Some(2_500),

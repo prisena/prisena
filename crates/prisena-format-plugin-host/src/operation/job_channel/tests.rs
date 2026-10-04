@@ -15,11 +15,11 @@ use std::time::{Duration, Instant};
 
 use crate::contract::grpc_wire::{
     AckDisposition, AwsRegionalEndpoint, ConnectionDefaultRegion, CredentialAvailability,
-    CredentialKind, CredentialMaterial, JobState, LocalSourceAuthority, LocalSourceForm, OwnerKind,
-    OwnerReference, RemoteAddressing, RemoteEndpoint, RemoteRegionBinding, RemoteSelectionKind,
-    RemoteSourceAuthority, RemoteTransportSecurity, ResultDisposition, SourceAuthority,
-    SubmissionSnapshot, SupplyCredentialsRequest, remote_endpoint, remote_region_binding,
-    source_authority,
+    CredentialKind, CredentialMaterial, JobSnapshot, JobState, LocalSourceAuthority,
+    LocalSourceForm, OwnerKind, OwnerReference, RemoteAddressing, RemoteEndpoint,
+    RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity,
+    ResultDisposition, SourceAuthority, SupplyCredentialsRequest, remote_endpoint,
+    remote_region_binding, source_authority,
 };
 use crate::contract::{
     PlatformIdentity, lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
@@ -234,10 +234,7 @@ impl Hosted {
     }
 
     /// Wait until the Worker reports `job` reaching `reached`.
-    fn wait_for(
-        job: &mut HostChannelJob,
-        reached: impl Fn(&SubmissionSnapshot) -> bool,
-    ) -> SubmissionSnapshot {
+    fn wait_for(job: &mut HostChannelJob, reached: impl Fn(&JobSnapshot) -> bool) -> JobSnapshot {
         let deadline = Instant::now() + WAIT;
         loop {
             if let Some(snapshot) = job.snapshot().filter(|snapshot| reached(snapshot)) {
@@ -263,11 +260,11 @@ impl Drop for Hosted {
     }
 }
 
-fn state(snapshot: &SubmissionSnapshot) -> JobState {
+fn state(snapshot: &JobSnapshot) -> JobState {
     JobState::try_from(snapshot.state).unwrap()
 }
 
-fn terminal(snapshot: &SubmissionSnapshot) -> bool {
+fn terminal(snapshot: &JobSnapshot) -> bool {
     matches!(
         state(snapshot),
         JobState::Succeeded | JobState::Failed | JobState::Canceled
@@ -280,7 +277,6 @@ fn a_channel_job_pushes_its_result_and_settles_when_the_result_is_claimed() {
     let mut job = hosted.submit(&hosted.prepare_open(serde_json::json!({"holdMillis": 30})));
     let finished = Hosted::wait_for(&mut job, terminal);
     assert_eq!(state(&finished), JobState::Succeeded, "{finished:?}");
-    assert_eq!(finished.submission, None, "a channel Job has no submission");
     assert_eq!(finished.job.as_ref(), Some(job.job()));
     assert_eq!(
         finished.result_disposition,

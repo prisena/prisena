@@ -6,8 +6,9 @@
   reads, cancels, answers and settles it there, and the shell's watch wakes on
   each pushed snapshot. Phase 9c removes what the channel makes unnecessary:
   9c-1 removed the Host's submission ledger and retirement, uncertain
-  dispatch and ADR-0162's recovery; 9c-2 removes the unary Job calls and the
-  Worker's submission machinery; 9c-3 the WebView's `uncertain` handling.
+  dispatch and ADR-0162's recovery; 9c-2 removed the unary Job calls and the
+  Worker's submission machinery; 9c-3 removes the WebView's `uncertain`
+  handling.
 - **Date:** 2026-10-04
 - **Builds on:** [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md)'s
   Job states, queue, cancellation and result receipt, which stay as they are.
@@ -47,7 +48,7 @@ orders each connection's Job requests, which per-Job streams do not.
   submission record for it, or apply sequence fences to it.
 - A request on the channel may name only a Job the channel submitted. A
   request naming a Job that is gone, as a settled one soon is, is answered as
-  the unary call would answer it.
+  for any unknown Job.
 - The Worker keeps the Job until the channel has sent its last snapshot. Only
   then may the Job be reaped, so the Host always sees how it ended.
 - Release, and the channel's end, give the Job up as an owner release does:
@@ -61,8 +62,8 @@ orders each connection's Job requests, which per-Job streams do not.
   with `InvalidArgument`.
 - The Host fails the connection when the channel ends while the connection is
   live. It also fails it when the Worker breaks the channel's order: an
-  answer to anything but the oldest pending request, a snapshot of a Job the
-  channel does not report, or a snapshot with a submission identity.
+  answer to anything but the oldest pending request, or a snapshot of a Job
+  the channel does not report.
 - A request the Worker does not answer within the control timeout fails the
   connection as well: every later request waits behind it, so this replaces
   ADR-0162's multi-step recovery with its final step.
@@ -108,6 +109,23 @@ once polled every 150 ms on the same connection.
   unanswered fails the connection.
 - Owner and Session releases carry no submission fence: the Host gives up an
   owner's channel Jobs by dropping their handles.
+
+**Removed in 9c-2.**
+- The control lane has no unary Job calls: `SubmitJob`, `LookupSubmission`,
+  `RetireSubmissions`, `PollJobs`, `SupplyCredentials`, `CancelJob`,
+  `AcknowledgeResult` and `DiscardResult` are gone, with the messages only
+  they used. The `submission` fields and the releases'
+  `submission_fence_through` are reserved, and the snapshot message is
+  `JobSnapshot`.
+- The Worker keeps no submission ledger: no deduplication or envelope digest,
+  no retirement watermark, no owner or Window sequence fences, and no 4,096
+  identity bound (`unretired_submissions`).
+- The Worker reaps a settled Job once its channel has sent the last snapshot,
+  instead of keeping an acknowledged, discarded or expired result's Job for a
+  receipt reconciliation window. A later request naming it finds no Job; the
+  Host's settlement receipts answer the frontend's retries.
+- The 256-Job poll page and its 64 KiB reply bound are gone; each pushed
+  snapshot is still bounded alone.
 
 **Consequences.**
 - After 9b, the Host learns of progress, credential requests and outcomes

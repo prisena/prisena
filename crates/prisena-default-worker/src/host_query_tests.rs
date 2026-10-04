@@ -26,7 +26,7 @@ use prisena_core::{
     FormatJobTarget, FormatWorkerRegistry, LocalSourceSelection, PrivateFormatPayload,
     ProcessWorkbenchRuntime, Workbench,
 };
-use prisena_format_plugin_contract::grpc_wire::{JobState, SubmissionSnapshot};
+use prisena_format_plugin_contract::grpc_wire::{JobSnapshot, JobState};
 use prisena_format_plugin_contract::{
     WorkerJobSettingsV1, WorkerOpenReadPolicyV1, managed_operation_protocol_policy_v1,
 };
@@ -186,7 +186,7 @@ impl HostedPlugin {
         open_operation: &str,
         path: &std::path::Path,
         payload: &[u8],
-    ) -> Result<(String, Vec<u8>), Box<SubmissionSnapshot>> {
+    ) -> Result<(String, Vec<u8>), Box<JobSnapshot>> {
         self.workbench
             .accept_local_source(
                 open_operation,
@@ -205,8 +205,7 @@ impl HostedPlugin {
                 Self::policy(),
             )
             .unwrap()
-            .job_id
-            .unwrap();
+            .job_id;
         let snapshot = self.wait_terminal(&job_id);
         if state(&snapshot) != JobState::Succeeded {
             return Err(Box::new(snapshot));
@@ -239,7 +238,6 @@ impl HostedPlugin {
             )
             .unwrap()
             .job_id
-            .unwrap()
     }
 
     /// Run one Query to success and return its validated frame.
@@ -309,7 +307,7 @@ impl HostedPlugin {
         operation: &str,
         session_handle: &str,
         request: serde_json::Value,
-    ) -> Result<Vec<u8>, Box<SubmissionSnapshot>> {
+    ) -> Result<Vec<u8>, Box<JobSnapshot>> {
         let job_id = self
             .workbench
             .submit_job(
@@ -321,8 +319,7 @@ impl HostedPlugin {
                 Self::policy(),
             )
             .unwrap()
-            .job_id
-            .unwrap();
+            .job_id;
         let snapshot = self.wait_terminal(&job_id);
         if state(&snapshot) != JobState::Succeeded {
             return Err(Box::new(snapshot));
@@ -347,7 +344,7 @@ impl HostedPlugin {
         serde_json::from_slice(payload.as_bytes()).unwrap()
     }
 
-    fn wait_terminal(&self, job_id: &str) -> SubmissionSnapshot {
+    fn wait_terminal(&self, job_id: &str) -> JobSnapshot {
         self.wait_for(job_id, |snapshot| {
             matches!(
                 state(snapshot),
@@ -356,11 +353,7 @@ impl HostedPlugin {
         })
     }
 
-    fn wait_for(
-        &self,
-        job_id: &str,
-        reached: impl Fn(&SubmissionSnapshot) -> bool,
-    ) -> SubmissionSnapshot {
+    fn wait_for(&self, job_id: &str, reached: impl Fn(&JobSnapshot) -> bool) -> JobSnapshot {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let snapshot = self.workbench.poll_job(job_id).unwrap().unwrap();
@@ -401,14 +394,14 @@ fn fixture(name: &str) -> PathBuf {
         .unwrap()
 }
 
-fn failure_code(snapshot: &SubmissionSnapshot) -> Option<String> {
+fn failure_code(snapshot: &JobSnapshot) -> Option<String> {
     snapshot
         .failure
         .as_ref()
         .and_then(|failure| failure.code.clone())
 }
 
-fn state(snapshot: &SubmissionSnapshot) -> JobState {
+fn state(snapshot: &JobSnapshot) -> JobState {
     JobState::try_from(snapshot.state).unwrap_or(JobState::Unspecified)
 }
 
@@ -519,8 +512,7 @@ fn parquet_preview_and_query_claims_transfer_all_host_payload_bytes() {
                 HostedPlugin::policy(),
             )
             .unwrap()
-            .job_id
-            .unwrap();
+            .job_id;
         let frame = claim(&job);
         let (header, schema, batches) = decode_frame(&frame);
         assert_eq!(header["offset"], offset);
