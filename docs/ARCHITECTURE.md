@@ -75,10 +75,13 @@ is one `plugins/formats/<id>/plugin.json` declaration (schema
 its native crate beside it, whose adapter implements the trait generated from
 its Functions, one `plugin-<id>` feature line and, optionally, a frontend
 module.
-Nothing else in the repository enumerates formats. Every plugin, Parquet
+Nothing else the application compiles enumerates formats; as test data, the
+Worker crate's operation conformance driver holds one entry per compiled
+plugin ([PLUGINS.md](PLUGINS.md#how-to-add-a-format)). Every plugin, Parquet
 included, is presented through the generic Inspection Document path (phases
 P5a and P5b of `docs/SIMPLIFICATION_PLAN.md`), and a disposable `csv-probe`
-plugin proved the path with exactly one hand-written shared edit.
+plugin proved the path with exactly one hand-written shared edit to what the
+Worker compiles, before that conformance gate existed.
 
 `defineDocumentPlugin(declaration, frontend?, generator?)`
 (`src/formats/frontend/documentPlugin.ts`) is the one same-build authoring

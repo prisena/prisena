@@ -32,7 +32,7 @@
 | 1 | 控制消息预算 | 结果摘要额度由 64 KiB 控制消息减去经测试证明的外层余量派生，Generation 与 Query envelope 共用；Generation 在 publication claim 前对候选摘要做真实序列化校验，超额为普通失败且不发布；Query 设置快照与 Submit 组合用真实 protobuf 编码测试，Host 在准备阶段把装不下的 Submit 拒为普通错误；G1–G6；owning docs 与 CHANGELOG | [#590](https://github.com/prisena/prisena/pull/590) 已合入（`318dc378`）；[原生验收](plugin-followup-phase1-native-acceptance-20261004.md) |
 | 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | [#591](https://github.com/prisena/prisena/pull/591) 已合入（`9b6afb32`）；[测量记录](plugin-followup-runtime-measurements-20261004.md) |
 | 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。由 Lead 在现有阶段授权内逐项取舍，涉及产品默认值的由所有者决定；未采用的写明理由 | [#592](https://github.com/prisena/prisena/pull/592)（draft），原生验收已补，待 Lead 合入；[实现与复测](plugin-followup-runtime-costs-20261004.md) |
-| 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | 未开始 |
+| 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | 实现在分支 `claude/followup-4-authoring-helpers`，待独立 PR（先以第 3 阶段分支为 base，第 3 阶段合入后变基到 main）；见下文“第 4 阶段” |
 | 5 | 执行器、公平与资源策略 | Query executor 线程模型、跨 Window 公平和整体资源策略另立设计，依据 release 与真实进程测量；涉及默认值或上限时说明是拒绝新工作、取消 Job 还是终止共享 Worker | 未开始 |
 
 ## 不做的事
@@ -226,3 +226,76 @@
   - Vite/app/Worker 与临时 caffeinate 已清理，正式 `app.prisena.desktop` 目录 metadata 与正常 `target/debug` 二进制摘要未变。
 - **此前阻碍保留为历史**：2026-10-04 22:20–2026-10-05 01:22 屏幕锁定，任何界面用例都未运行；最终配对 app 当时已构建但未启动。
   2026-10-05 09:39–09:44 的再尝试仍实际锁屏，只核验产物/启动描述，没有运行界面用例。最早 `acbe521d` app 也不作为证据；这些尝试均不计入上面的通过。
+
+## 第 4 阶段：Authoring helpers
+
+- **评估**（只读，基于 `5ec62084`）：
+  - 元数据表的 schema 与按下标的 builder 分开维护：只有 Parquet 有固定列的保留表。CSV 在 `data` 之外不登记表，它的列在 Open 时推断。
+    同类型、同可空性的两列在字段表里换了位置而 builder 没跟着改，Arrow 不会报错；按投影对照整表的测试两边出自同一组 builder，也看不出来。
+  - fixture、catalog 与请求构造：lifecycle catalog 已经只在 contract 定义一次。进程内 Worker 接线有 5 处、分属 4 个 crate，各自的 adapter、policy、catalog 与 epoch 是刻意不同的；
+    要共享它，就得让一个 crate 的普通依赖同时到达 Worker runtime 与 Host 的 `WorkerConnection`：Host 的 crate 由 `format-host:check` 禁止，Worker crate 由 `default-worker:check` 禁止；否则只能新建测试 crate。
+    脚本化 adapter、Host 与 Worker 两层的请求、source authority 的构造，也各自在测不同的 authority 或上限。
+  - 文档 recipe：“一处共享编辑”写于 #517，早于 #559 的 conformance 门禁；没有列出 SDK 的 test-support、保留表的写法和各类改动该跑的检查。
+- **取舍**（Lead 决定）：
+  - 采纳：Parquet 三张元数据表的私有列定义，加按列名对照 parquet-rs 独立读数的测试；owning docs 的 recipe 修正；conformance 里 Parquet 的 Query 拆成自己的 case。
+  - 不采纳：SDK 的列注册 API、新的 test-support 或 Worker runtime 普通依赖边、新的测试 crate、万能 adapter。
+    row_groups 中恒等的 `uncompressed_bytes` 与 `total_byte_size`、配置里冗余的 `operation_contract` 字段，以及第 5 阶段的默认值，都不在本阶段处理。
+- **实现**（`ea19981d`、`3b271014`）：
+  - `prisena_parquet::metadata_tables`：每张表一份私有列表，每列一条 `Column`，写明 SQL 名称、Arrow 类型、可空性和从保留行构造该列的函数；schema 由列表派生，投影按列表位置构造。
+    删掉了按下标的 match、不可达的 `no_such_column` 和各表各自的收集闭包，换成按 Arrow 类型的五个收集函数。
+    `METADATA_TABLES`、`ParquetMetadataTable`、各 `*_schema`、`*_batch`、`*_projected` 与 SDK 的 `RetainedTable::projected` 不变。
+    行仍在第一列被构造时才收集；重复的列只构造一次；空投影保留真实行数且不收集；越界的投影在构造之前失败。
+  - 行数（实测）：生产部分由 410 行变为 468 行。42 列各成一条三行的定义，加上五个收集函数，比原来的字段表加下标分支多 58 行；收益在于名称与读数不再分处，而不是行数。
+  - conformance：共享的 `query_count` 只数 `data` 与 Open 声明的每张表；Parquet 的 Query case 指向 `parquet_query_count`，先跑共享部分，再断言 Row Group 行数之和与 Page 和 Column Chunk 的连接。CSV 的 case 不变，没有新 trait 或注册权威。
+  - 协议、DTO、schema 的列名、类型、可空性与顺序、值与行序、投影与统计、预算、authority 和呈现都不变；依赖、feature、锁文件、生成器、CI、fixture 与 mock 也不变。
+- **测试**（`prisena-parquet` 的 `metadata_tables`）：
+  - `the_structure_tables_state_the_footer_by_column_name`：row_groups 的 10 列、column_chunks 的 17 列，按列名对照 parquet-rs 在 Open 之外独立读出的 footer。
+    `logical_type` 只要求非空：它是 Inspection 自己的标签规则，没有独立读数。
+    对照两份文件：tracked demo 文件（12 个 Row Group 都是 500 行、15 列），以及测试时写出的 varied 文件。
+    varied 文件的 3 个 Row Group 分别有 2、5、9 行，带排序声明；`name` 依次有 1、2、3 个 null 和 bloom filter；`score` 不写统计，所以它的计数与上下界是 NULL，而不是空串；
+    另有重复列 `tags`；Page header 为版本 2，每个数据 Page 至多两行。
+  - `the_pages_table_states_the_footer_and_offset_index_by_column_name`：
+    - 每个 Column Chunk 的 Page 头与正文之和，等于它的压缩与未压缩大小；数据 Page 的值数之和，等于 Chunk 的值数。
+    - 数据 Page 的位置、首行，以及头加压缩正文，与 offset index 相同；字典 Page 位于 footer 记录的字典偏移处，不算数据 Page。
+    - 只有版本 2 的 header 声明行数：行数之和等于 Row Group 的行数，null 数之和等于 Chunk 统计中的 null 数。
+    - 逐页的 header 字段（`header_bytes`、逐页的 `num_values` 与 `uncompressed_bytes`、版本 1 的 null 数、`previewable` 的依据）是 inventory 的事实。
+      它们由 `inspection.rs` 的 Page header 测试（`page_header_preserves_raw_crc_and_statistics_exactness`、`local_page_header_reads_one_prefix_but_reports_only_consumed_header_bytes` 等）
+      与 `lib.rs` 的 `exposes_dictionary_and_data_pages_as_the_deepest_parquet_level`、`random_access_page_detail_matches_the_local_live_read_projection` 覆盖。
+  - `a_column_is_built_once_and_only_when_projected` 改用测试表：未投影的列一旦被构造就 panic；空投影不收集行；重复的列只构造一次；越界的投影先失败。
+  - 原有的投影对照、空表与按结构计数的测试，native 的 SQL 语料（25 条 × 3 种配置），以及经 Host 的元数据 Query 测试，都没有改动。
+- **判别性 mutation**（本地，未提交）：每次只在一张表的列表里交换两条同类型列的名称，制造名称与读数错配，跑 `metadata_tables` 的测试，然后恢复原文件。11 次交换中，10 次让新测试失败：
+  - row_groups：`num_columns`↔`file_offset`、`compressed_bytes`↔`total_byte_size`；
+  - column_chunks：`physical_type`↔`codec`、`compressed_bytes`↔`uncompressed_bytes`、`min_value`↔`max_value`、`num_values`↔`compressed_bytes`；
+  - pages：`header_bytes`↔`compressed_bytes`、`num_values`↔`num_rows`、`file_offset`↔`uncompressed_bytes`、`null_count`↔`first_row_index`。
+  - 其中只有 3 次也让原有测试（`every_retained_structure_is_one_row_of_its_table`）失败，pages 的 4 次全靠新测试发现。
+  - 唯一没有被发现的是 row_groups 的 `uncompressed_bytes`↔`total_byte_size`：两列取自 footer 的同一个字段，值恒等，交换不改变任何值。
+  - 每次之后都恢复原文件，工作区没有差异。
+  - conformance 的拆分另做一次核对：在 `parquet_query_count` 末尾临时加 panic，Parquet 的 Query case 在它之前的结构断言全部通过之后失败。证明该 case 确实执行，随后恢复。
+- **一次性 schema 与 Open 证据核对**：在 worktree 里按文档的两条命令重录 Browser Mock（`plugin-parquet,query` 与 `plugin-csv,query`）。
+  - Parquet 的 75 个录制文件中，74 个逐字节相同，其中包括携带三张表列名与类型的 `open.json`。只有 `query-run.bin` 不同：
+    Arrow 行和计划证据以外的 header 字段逐字节相同；计划证据遮掉时间戳、时长、指标值和字节数之后也相同。
+  - CSV 不链接 `prisena-parquet`，它的 `query-run.bin` 同样只差计划证据：运行时噪声、一个 `elapsed_compute` 记为 `NOT RECORDED`，以及扫描对象名由中性路径变成 `source`。
+    后者来自 #579 的 `SCAN_LOCATION`，晚于这份录制所在的 #577，与本阶段无关。
+  - 录制已恢复，没有提交任何录制或 fixture 差异。
+- **复测**（优化档，只跑 metadata 阶段）：
+  - 条件：
+    - 与第 2、3 阶段同一脚本、同一构建档、2 个 Cargo job，worktree 用自己的 target；合成 fixture 的 SHA-256 与第 3 阶段逐个相同。
+    - 提交 `3b271014`，工作区干净。探针摘要 `f28a8c61…`，与第 3 阶段复核 Hub 时相同，探针源码自 `5ec62084` 未变。
+    - 原始样本 `target/runtime-probes-followup4-optimized.json`，未入库。
+  - 与第 3 阶段（`acbe521d`）逐条对照：每个 fixture、每条语句的构造次数、实际构造的列、构造字节数和 Run 的计划算子都相同；`COUNT(*)` 仍然构造 0 列、0 字节。
+  - Page 上限处的耗时中位数没有变差：
+    - 直接构造：整表 66.9 → 53.4 ms，单列 4.7 → 3.5 ms，三列 11.8 → 8.4 ms；
+    - 经 Host 的 Job：`COUNT(*)` 1.7 → 1.3 ms，窄列 6.8 → 6.2 ms，`SELECT *` 67.0 → 56.7 ms；
+    - 构造期间的取消：26–27 → 20–21 ms。
+  - 两次运行开始时的负载不同（2.9 对 1.3），这些下降不作为本阶段的性能结论。
+- **验证**：
+  - 条件：实现提交 `3b271014`，工作区只差文档。用 worktree 自己的 target，`CARGO_BUILD_JOBS=2`；为节省磁盘设了 `CARGO_PROFILE_DEV_DEBUG=0`、`CARGO_PROFILE_TEST_DEBUG=0` 与 `CARGO_INCREMENTAL=0`。
+  - `cargo fmt --all -- --check` 与 `cargo clippy --workspace --all-targets --locked -- -D warnings` 通过。
+  - `cargo test --workspace --locked`：625 passed、0 failed、10 ignored。比第 3 阶段多 2 个测试，即两项按列名的对照；改写的 `a_column_is_built_once_and_only_when_projected` 不算新增。
+  - leaf 与 native：`cargo test -p prisena-parquet --lib` 83 passed、1 ignored；`cargo test -p prisena-plugin-parquet --all-features --lib` 19 passed，含 SQL 语料。
+  - `default-worker:check` 通过：各插件选择的 check、test 与 clippy，测试合计 491 passed、0 failed、61 ignored。
+  - `format-host:check`、`format-plugins:check`、`wire:check` 通过；`git diff --check` 与相对链接检查通过。
+  - 前端没有改动，不重跑 `bun test` 与前端构建，沿用第 3 阶段的前端门禁。
+- **原生验收**：未运行。屏幕自 2026-10-04 22:20 起锁定，到 2026-10-05 01:22 监视结束时仍然锁定。
+  所有者解锁后，先补做第 3 阶段的原生验收；再用本阶段实现配对构建的隔离 app，重跑元数据 `COUNT(*)`、窄列与 `SELECT *` 三条 Query 及其计划。
+  不以第 3 阶段的产物、本阶段的单元测试或 Browser Mock 代替。
