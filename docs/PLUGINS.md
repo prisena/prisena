@@ -342,8 +342,10 @@ To write such a table, keep each column's SQL name, Arrow type, nullability
 and the function that builds it from the retained rows in one list, and derive
 the schema from that list, as `prisena_parquet::metadata_tables` does. A field
 list kept apart from a builder chosen by schema index can put one reading
-under another column's name with no error: Arrow rejects a batch only for a
-mismatched type or an actual null in a non-null field. The closure given to
+under another column's name with no error. Arrow checks a batch's structure
+against its schema (column count, lengths and row count, types) and a
+non-null field's nulls, but it cannot tell whether a column of the right type
+and nullability holds the reading its name states. The closure given to
 `RetainedTable::projected` builds only the columns it is asked for, in that
 order, a repeated column once; for no column it returns a batch of zero
 columns that keeps the row count (`RecordBatchOptions::with_row_count`), from

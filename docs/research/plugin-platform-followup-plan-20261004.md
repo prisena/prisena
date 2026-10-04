@@ -32,7 +32,7 @@
 | 1 | 控制消息预算 | 结果摘要额度由 64 KiB 控制消息减去经测试证明的外层余量派生，Generation 与 Query envelope 共用；Generation 在 publication claim 前对候选摘要做真实序列化校验，超额为普通失败且不发布；Query 设置快照与 Submit 组合用真实 protobuf 编码测试，Host 在准备阶段把装不下的 Submit 拒为普通错误；G1–G6；owning docs 与 CHANGELOG | [#590](https://github.com/prisena/prisena/pull/590) 已合入（`318dc378`）；[原生验收](plugin-followup-phase1-native-acceptance-20261004.md) |
 | 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | [#591](https://github.com/prisena/prisena/pull/591) 已合入（`9b6afb32`）；[测量记录](plugin-followup-runtime-measurements-20261004.md) |
 | 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。由 Lead 在现有阶段授权内逐项取舍，涉及产品默认值的由所有者决定；未采用的写明理由 | [#592](https://github.com/prisena/prisena/pull/592)（draft），原生验收已补，待 Lead 合入；[实现与复测](plugin-followup-runtime-costs-20261004.md) |
-| 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | 实现在分支 `claude/followup-4-authoring-helpers`，待独立 PR（先以第 3 阶段分支为 base，第 3 阶段合入后变基到 main）；见下文“第 4 阶段” |
+| 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | [#593](https://github.com/prisena/prisena/pull/593)（stacked draft，base 为第 3 阶段分支），等待第 3 阶段合入、原生验收与 Lead 合入；第 3 阶段合入后变基到 main；见下文“第 4 阶段” |
 | 5 | 执行器、公平与资源策略 | Query executor 线程模型、跨 Window 公平和整体资源策略另立设计，依据 release 与真实进程测量；涉及默认值或上限时说明是拒绝新工作、取消 Job 还是终止共享 Worker | 未开始 |
 
 ## 不做的事
@@ -229,6 +229,7 @@
 
 ## 第 4 阶段：Authoring helpers
 
+- **PR**：[#593](https://github.com/prisena/prisena/pull/593)，stacked draft，base `claude/followup-3-runtime-costs`。等待第 3 阶段合入、两阶段的原生验收与 Lead 复核合入，未合入。
 - **评估**（只读，基于 `5ec62084`）：
   - 元数据表的 schema 与按下标的 builder 分开维护：只有 Parquet 有固定列的保留表。CSV 在 `data` 之外不登记表，它的列在 Open 时推断。
     同类型、同可空性的两列在字段表里换了位置而 builder 没跟着改，Arrow 不会报错；按投影对照整表的测试两边出自同一组 builder，也看不出来。
@@ -299,3 +300,6 @@
 - **原生验收**：未运行。屏幕自 2026-10-04 22:20 起锁定，到 2026-10-05 01:22 监视结束时仍然锁定。
   所有者解锁后，先补做第 3 阶段的原生验收；再用本阶段实现配对构建的隔离 app，重跑元数据 `COUNT(*)`、窄列与 `SELECT *` 三条 Query 及其计划。
   不以第 3 阶段的产物、本阶段的单元测试或 Browser Mock 代替。
+- **复核修正**（Lead 复核 #593 后，只改文档）：
+  `PLUGINS.md` 原称 Arrow 只因类型不符或非空字段出现 null 而拒绝批次，范围太宽。
+  改为：Arrow 按 schema 校验批次结构（列数、长度与行数、类型）与非空字段的 null，但无法判断类型与可空性都相同的列是否放在正确的名字下。
