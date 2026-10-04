@@ -1096,10 +1096,13 @@ unfinished Query; one Window at most one unfinished Generation Request.
 
 `dispatch_format_operation`, `dispatch_format_query` and
 `dispatch_format_generation` take a `tauri::ipc::Channel<FormatJobEvent>`
-beside the request (private payloads are nested JSON objects). The reply is
-the disposition (`accepted`, `duplicate`, `fenced`, `unspecified` or
-`uncertain`) with the submission sequence and, when known, the Host Job id.
-The Host then pushes, in order:
+beside the request (private payloads are nested JSON objects). The Host
+submits the Job on its connection's [Job channel](#the-job-channel), which
+accepts or refuses it outright. The reply is the disposition (`accepted`, or
+`duplicate` for a prepared Job submitted before) with the submission sequence
+and the Host Job id; a refusal is the command's error. The wire vocabulary
+still has `fenced`, `unspecified` and `uncertain`, which no channel
+submission produces. The Host then pushes, in order:
 
 | Event | When |
 | --- | --- |
@@ -1111,13 +1114,15 @@ The Host then pushes, in order:
 
 Exactly one terminal event ends the stream; a dispatch refused without a Job
 pushes nothing. The watch (`src-tauri/src/job_events.rs`) runs one task per
-Worker connection epoch: it reads a joining Job at once, then every 150 ms
-reads watched Jobs with batched `PollJobs` per Window (at most eight ids per
-Host batch), answers credential requests, and pushes changed readings. An
-`uncertain` dispatch is resolved by submission lookup: `submitted` when the
-Worker knows the Job, otherwise `failed` (`unseen`, `retired`) or `canceled`
-(fenced); a submission the Worker never saw is fenced so a late copy cannot
-run. It never resubmits. Cancellation is `cancel_format_job` for a named Job and
+Worker connection epoch. It reads its Jobs at once when one joins, whenever
+the connection's Job channel pushes a snapshot, and at least every 150 ms; a
+channel Job's reading is the snapshot last pushed and costs no call. It
+answers credential requests on the channel and pushes changed readings. A Job
+named only by a submission lookup is read with batched `PollJobs` per Window
+(at most eight ids per Host batch), and an `uncertain` dispatch is still
+resolved by lookup: `submitted` when the Worker knows the Job, otherwise
+`failed` (`unseen`, `retired`) or `canceled` (fenced). It never resubmits.
+Cancellation is `cancel_format_job` for a named Job, sent on its channel, and
 `cancel_format_submission` before the Job is named; the outcome is the Job's
 own terminal event. `src/api/formatOperation.ts` is the one client
 (`runFormatJob`): it validates every event and its order, resolves on
@@ -1126,10 +1131,11 @@ own terminal event. `src/api/formatOperation.ts` is the one client
 ### The Job channel
 
 [ADR-0168](decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md)
-adds one ordered bidirectional stream per connection, `RunJobs`, beside the
-unary calls. The shell's watch does not use it yet: it still polls as above,
-until phase 9b of the [plugin platform plan](research/plugin-platform-plan-20261003.md)
-moves it.
+adds one ordered bidirectional stream per connection, `RunJobs`. The
+Workbench submits every Job on it and reads, cancels, answers and settles the
+Job through it. The unary calls it replaces remain until phase 9c of the
+[plugin platform plan](research/plugin-platform-plan-20261003.md) removes
+them.
 
 - **Requests.** `JobRequest`s are numbered in increasing order: submit (no
   submission identity), credentials, cancel, acknowledge, discard and release.
@@ -1153,9 +1159,11 @@ moves it.
     timeout.
 
 `WorkerConnection::submit_on_channel` submits a prepared Job and returns a
-`HostChannelJob`. The handle reads the latest pushed snapshot, waits for the
-next, and sends the Job's requests; dropping it before the Job settles
-releases the Job. The Host crate's `src/operation/job_channel/tests.rs` runs
+`HostChannelJob` once the Job's first snapshot has arrived. The handle reads
+the latest pushed snapshot, waits for the next, and sends the Job's requests;
+dropping it before the Job settles releases the Job.
+`WorkerConnection::job_changes` changes with every pushed snapshot and when
+the channel ends; the shell's watch waits on it. The Host crate's `src/operation/job_channel/tests.rs` runs
 it against the real Worker runtime. Its ignored probe compares the channel
 with polling:
 
@@ -1186,7 +1194,7 @@ status details. The Host validates it before adding `operationFailure` to the
 existing `SelectedHostError`; the outer code/subject remain compatible.
 Unmarked status text is not domain evidence. Malformed marked failures fence
 the connection on either the initial RPC or stream; invalid Job diagnostics
-are rejected by polling/lookup admission and also fence. A valid domain refusal
+are rejected by channel, polling and lookup admission and also fence. A valid domain refusal
 does not fence the Worker. Both the failed event and the command-error envelope
 use Rust-generated frontend validators plus UTF-8/coherence checks.
 
@@ -1197,10 +1205,17 @@ discard snapshots or their code/subject to make room. If the base reply remains
 oversized, it returns fixed `ResourceExhausted`; large successful envelopes
 are not fragmented. The Host's batches of eight leave room for maximum bounded
 failure snapshots but do not promise that every possible base response fits.
+A Job channel bounds each pushed snapshot alone the same way; one that cannot
+fit ends the channel.
 The UI marks truncation and omission explicitly; performance logs carry no
 diagnostic message. See [verification](research/plugin-operation-diagnostics-acceptance-20261003.md).
 
 ### Observation timeout recovery
+
+A channel Job's reading is local, so it cannot time out; a channel request
+the Worker leaves unanswered for the control timeout fails the connection
+instead ([the Job channel](#the-job-channel)). The recovery below still
+governs a Job read by `PollJobs`, until phase 9c removes it.
 
 A named Job's control-call timeout is an observation failure, not a Worker
 terminal state. The watch retains its Channel and cancellation route through

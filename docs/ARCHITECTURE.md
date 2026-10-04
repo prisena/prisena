@@ -212,7 +212,9 @@ application events (capability directory, settings, Connections, vault,
 native menu and window changes) and one Tauri Channel per dispatched Job. The
 Host watches every dispatched Job itself and pushes `submitted`, `progress`
 and one terminal event (`completed`, `failed` or `canceled`) on that Job's
-Channel; nothing in the WebView polls. A completed Job's result and a retained
+Channel; nothing in the WebView polls. The Host submits each Job on its
+connection's ordered Job channel, where the Worker pushes the Job's snapshots
+as they change ([ADR-0168](decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md)). A completed Job's result and a retained
 projection each return as one framed raw response, `[u32 BE envelope
 length][JSON envelope][private payload]`: JSON payloads stay UTF-8 bytes the
 frontend parses once, tabular payloads stay Arrow-framed bytes, and no payload
@@ -223,7 +225,9 @@ retirement are specified in the plugin guide's
 [Jobs and events](PLUGINS.md#jobs-and-events) and
 [results](PLUGINS.md#results-acknowledgement-and-retirement) sections.
 
-Known-Job observation timeouts retain the watch and cancellation route. Three
+A channel Job's reading is local and cannot time out; a channel request the
+Worker leaves unanswered fails the connection. For a Job read by `PollJobs`,
+known-Job observation timeouts retain the watch and cancellation route. Three
 consecutive timeouts trigger idempotent cancellation of the original Job;
 only exhausted bounded recovery fences its actual old epoch. The watch never
 turns one transient read failure into a fabricated Worker outcome or replays
@@ -233,9 +237,9 @@ Operation failures preserve stable code/subject and optional public diagnostics
 under [ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md).
 The contract crate owns the bounded diagnostic and projection status envelope;
 the shared Query executor classifies safe SQL/schema leaves, and Host admission
-validates them before the generated WebView boundary. Host polling uses batches
-of eight; Worker replies omit detail explicitly to enforce 64 KiB, or refuse
-an oversized base response. This does not fragment large result references or
+validates them before the generated WebView boundary. Each pushed channel
+snapshot, and each polled batch of eight, omits detail explicitly to enforce
+64 KiB, or is refused as an oversized base response. This does not fragment large result references or
 add SQL spans. The [plugin guide](PLUGINS.md#operation-failures) owns the exact
 whitelist, bounds and protocol-failure behavior.
 

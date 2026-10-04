@@ -549,9 +549,10 @@ sandbox for hostile files or hostile SQL.
   accounted bytes and age. Retained Sessions, unclaimed results, decoded Runs,
   caches, rendered views and allocator behavior still contribute memory.
 - Diagnostic omission enforces the existing 64 KiB control-response ceiling;
-  it does not guarantee every base snapshot fits. The Host polls eight Jobs per
-  batch, while the protocol accepts 256; if removing all detail still cannot
-  fit a reply, the Worker returns `ResourceExhausted`. Oversized successful
+  it does not guarantee every base snapshot fits. Each Job channel snapshot is
+  bounded on its own, and a poll reads eight Jobs per batch while the protocol
+  accepts 256; if removing all detail still cannot fit, the Worker refuses
+  with `ResourceExhausted` (a channel then ends). Oversized successful
   result-reference envelopes still need a separate transport design.
 - Twin Canvas can render two bounded Raw Artifacts or Projections at once. It
   does not increase IPC data, but WebView memory and rendering work remain

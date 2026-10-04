@@ -18,14 +18,13 @@ use prisena_core::application_preferences::{
     WorkerJobPolicyConstraint, WorkerJobPolicyState, plugin_setting_key,
 };
 use prisena_core::host_api::{
-    FormatDispatchDisposition, FormatDispatchRequest, FormatDispatchResponse,
-    FormatGenerationRequest, FormatJobIdRequest, FormatJobReceipt, FormatJobResultEnvelope,
-    FormatJobResultRequest, FormatPayloadKind, FormatQueryRequest, FormatSubmissionRequest,
-    LocalOpenSourceRequest, LocalOpenSourceResponse, LocalPickKind, LocalSourceSelectionKind,
-    NativeMenuEventTarget, NewPluginOperationKind, NewPluginOperationSelection,
-    PickGenerationDirectoryResponse, PickWorkspaceRootResponse, PluginPerformanceOperation,
-    PluginPerformanceOutcome, PluginPerformanceStage, PrivatePayloadObject,
-    PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest,
+    FormatDispatchRequest, FormatDispatchResponse, FormatGenerationRequest, FormatJobIdRequest,
+    FormatJobReceipt, FormatJobResultEnvelope, FormatJobResultRequest, FormatPayloadKind,
+    FormatQueryRequest, FormatSubmissionRequest, LocalOpenSourceRequest, LocalOpenSourceResponse,
+    LocalPickKind, LocalSourceSelectionKind, NativeMenuEventTarget, NewPluginOperationKind,
+    NewPluginOperationSelection, PickGenerationDirectoryResponse, PickWorkspaceRootResponse,
+    PluginPerformanceOperation, PluginPerformanceOutcome, PluginPerformanceStage,
+    PrivatePayloadObject, PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest,
     RetainedProjectionEnvelope, RetainedProjectionRequest, SessionPresentationResponse,
     SessionSourceReopenRequest, WorkspaceSourceRequest, encode_framed_response,
 };
@@ -517,27 +516,18 @@ fn private_payload(object: &PrivatePayloadObject) -> Result<PrivateFormatPayload
     PrivateFormatPayload::new(bytes).map_err(command_error)
 }
 
-/// Submit one prepared Job. A control timeout leaves the submission
-/// `uncertain`: the Job event watch then resolves it by its sequence.
+/// Submit one prepared Job on its connection's Job channel (ADR-0168), which
+/// accepts or refuses it outright: no submission is left `uncertain`.
 fn submit_prepared_job(
     workbench: &Workbench,
     sequence: u64,
 ) -> Result<FormatDispatchResponse, SelectedHostError> {
-    match workbench.submit_prepared(sequence) {
-        Ok(submission) => Ok(FormatDispatchResponse {
-            submission_sequence: submission.sequence,
-            disposition: submission.disposition.into(),
-            job_id: submission.job_id,
-        }),
-        Err(error) if error.code == prisena_core::SelectedHostErrorCode::OperationInFlight => {
-            Ok(FormatDispatchResponse {
-                submission_sequence: sequence,
-                disposition: FormatDispatchDisposition::Uncertain,
-                job_id: None,
-            })
-        }
-        Err(error) => Err(error),
-    }
+    let submission = workbench.submit_prepared(sequence)?;
+    Ok(FormatDispatchResponse {
+        submission_sequence: submission.sequence,
+        disposition: submission.disposition.into(),
+        job_id: submission.job_id,
+    })
 }
 
 #[tauri::command]
@@ -1718,6 +1708,7 @@ mod tests {
 
     #[test]
     fn fenced_submission_omits_the_absent_job_identity() {
+        use prisena_core::host_api::FormatDispatchDisposition;
         let response = FormatDispatchResponse {
             submission_sequence: 7,
             disposition: FormatDispatchDisposition::Fenced,
