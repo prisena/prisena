@@ -157,6 +157,31 @@ async fn run(context: &SessionContext, sql: &str) -> (Vec<RecordBatch>, String) 
     (rows, text)
 }
 
+/// Each row as text, sorted: rows compared as a multiset, for a statement
+/// whose order the plan leaves to its partitions.
+fn sorted_rows(batch: &RecordBatch) -> Vec<String> {
+    let options = datafusion::arrow::util::display::FormatOptions::default().with_null("NULL");
+    let formatters = batch
+        .columns()
+        .iter()
+        .map(|column| {
+            datafusion::arrow::util::display::ArrayFormatter::try_new(column.as_ref(), &options)
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    let mut rows = (0..batch.num_rows())
+        .map(|row| {
+            formatters
+                .iter()
+                .map(|formatter| formatter.value(row).to_string())
+                .collect::<Vec<_>>()
+                .join("|")
+        })
+        .collect::<Vec<_>>();
+    rows.sort();
+    rows
+}
+
 /// The rows as one batch, so batch boundaries are not compared.
 fn concatenated(rows: &[RecordBatch], plan: &str) -> RecordBatch {
     let schema = rows.first().map_or_else(
@@ -173,7 +198,9 @@ fn compare(subject: &ParquetSubject, label: &str) {
         .enable_all()
         .build()
         .unwrap();
-    for (batch_size, partitions) in [(8192, 4), (7, 3)] {
+    // One partition fixes every statement's row order; several partitions
+    // leave an unordered statement's order to the partitions' interleaving.
+    for (batch_size, partitions) in [(8192, 1), (8192, 4), (7, 3)] {
         let projected_built = Arc::new(Built::default());
         let whole_built = Arc::new(Built::default());
         let projected = context(
@@ -199,15 +226,19 @@ fn compare(subject: &ParquetSubject, label: &str) {
                 let context = format!("{label}, batch {batch_size}: {sql}");
                 assert_eq!(projected_plan, whole_plan, "{context}");
                 assert_eq!(registered_plan, whole_plan, "{context}");
-                assert_eq!(
-                    concatenated(&registered_rows, &registered_plan),
-                    concatenated(&whole_rows, &whole_plan),
-                    "{context}"
-                );
-                let projected_rows = concatenated(&projected_rows, &projected_plan);
+                let ordered = partitions == 1 || sql.contains("ORDER BY");
                 let whole_rows = concatenated(&whole_rows, &whole_plan);
-                assert_eq!(projected_rows.schema(), whole_rows.schema(), "{context}");
-                assert_eq!(projected_rows, whole_rows, "{context}");
+                for rows in [
+                    concatenated(&projected_rows, &projected_plan),
+                    concatenated(&registered_rows, &registered_plan),
+                ] {
+                    assert_eq!(rows.schema(), whole_rows.schema(), "{context}");
+                    if ordered {
+                        assert_eq!(rows, whole_rows, "{context}");
+                    } else {
+                        assert_eq!(sorted_rows(&rows), sorted_rows(&whole_rows), "{context}");
+                    }
+                }
                 let (projected_builds, projected_bytes) = projected_built.take();
                 let (whole_builds, whole_bytes) = whole_built.take();
                 assert_eq!(projected_builds, whole_builds, "{context}");

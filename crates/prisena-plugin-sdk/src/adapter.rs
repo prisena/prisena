@@ -346,7 +346,12 @@ mod tests {
                 RecordBatch::try_new(Arc::clone(&schema), columns.clone())
             })
         };
-        let context = SessionContext::new_with_config(SessionConfig::new().with_batch_size(4));
+        // One partition, so the rows of both tables arrive in one order.
+        let context = SessionContext::new_with_config(
+            SessionConfig::new()
+                .with_batch_size(4)
+                .with_target_partitions(1),
+        );
         context
             .register_table("projected", Arc::new(projected))
             .unwrap();
