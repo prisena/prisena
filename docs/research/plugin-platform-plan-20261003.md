@@ -50,8 +50,8 @@
 | 5 | 插件自包含目录 | 新建 SDK crate；`plugins/formats/<id>/` 下放独立 native crate（只依赖 SDK）、前端模块、Generator 选项和插件专属 i18n；Quick Look 的 Rust 类型、组件、CSS 与 i18n 迁入 Parquet 插件；import 门禁按插件目录检查 | 5a 已合入 [#570](https://github.com/prisena/prisena/pull/570)，`d1720b28`；5b 已合入 [#571](https://github.com/prisena/prisena/pull/571)，`c3d5a03c`；5c 已合入 [#572](https://github.com/prisena/prisena/pull/572)，`f2c48ee8`；5d 已合入 [#573](https://github.com/prisena/prisena/pull/573)，`d2ad9498` |
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c 已合入 [#576](https://github.com/prisena/prisena/pull/576)，`7b6fa203` |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 已合入 [#577](https://github.com/prisena/prisena/pull/577)，`05527c67` |
-| 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b 已合入 [#579](https://github.com/prisena/prisena/pull/579)，`b1b6c481`；8c 已合入 [#580](https://github.com/prisena/prisena/pull/580)，`accf0a6d`；8d（Worker 的 Seatbelt 沙箱，ADR-0167）本 PR |
-| 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 待开始 |
+| 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b 已合入 [#579](https://github.com/prisena/prisena/pull/579)，`b1b6c481`；8c 已合入 [#580](https://github.com/prisena/prisena/pull/580)，`accf0a6d`；8d 已合入 [#581](https://github.com/prisena/prisena/pull/581)，`59579f05` |
+| 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 9a（每连接一条有序 Job 通道，与轮询并存，ADR-0168）本 PR |
 
 ## 第 1 阶段：真实进程冒烟
 
@@ -315,6 +315,59 @@
   - 真实进程冒烟：Open、Preview、Query、Generate、进程丢失与重试全部在沙箱内通过，退出后临时目录已删。
 - 不覆盖：`system.sb` 允许的系统服务；远程插件能连接的主机不受限；Host 与 WebView 不受约束；
   解码器耗尽内存或 CPU。
+
+## 第 9 阶段：Job 协议流式化
+
+分三步，每步都单独合入，并跑真实进程冒烟：
+- 9a：新增通道，与 `SubmitJob`/`PollJobs` 并存，测量；
+- 9b：Host 改用通道；
+- 9c：删除通道用不上的部分，判定收据缓存去留，并在旧 ADR 上注明被取代的部分。
+
+调整：范围原写“每 Job 一条双向流”，改为每个连接一条有序通道，承载该连接上的全部 Job
+（[ADR-0168](../decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md)）。原因：
+- 控制通道只允许 16 条并发 HTTP/2 流，每条预留 64 KiB 缓冲；
+- 一个 Worker 最多可挂 1,024 个未领取的 Job（`unclaimedResults` 上限）；
+- 按 Job 开流，要么把流上限和缓冲预算放大约 64 倍，要么新 Job 和其后的普通控制调用排队等流；
+- 一条通道还让同一连接的提交、取消、释放有了先后。9c 靠这个顺序去掉序号栅栏。
+
+9a 做法：
+- 协议：控制通道新增 `RunJobs(stream JobRequest) returns (stream JobEvent)`。
+  - 请求编号递增，有 submit、credentials、cancel、acknowledge、discard、release 六种。
+  - Worker 按请求顺序逐一应答（`JobAck`：接受的 `ControlAck`，或一元调用本会返回的状态）。
+  - 两次应答之间，通道上每个 Job 的快照一变就推送。
+  - 结果仍经 bulk 通道的 `FetchResult` 取回。
+  - proto 描述符哈希重新固定，协议仍是未发布的 v3。
+- Worker：
+  - 提交逻辑拆成共用的准入核心，`SubmitJob` 与通道各自调用。
+  - 通道 Job 没有提交身份：不去重，不记提交记录，不受序号栅栏约束，快照不带 `submission`。
+  - 通道发出某 Job 的最后一个快照（结束且没有待领取的结果）之前，运行时不回收它。
+  - release 与通道结束都按 owner 释放的语义放弃 Job：未结束的取消，可领取的结果丢弃，
+    无人领取的 Session 随之释放。
+  - 请求只能指名本通道提交的 Job；已回收的 Job 按一元调用的方式应答。
+  - 每个连接同时只有一条通道；请求编号不递增则结束通道；调用上下文不符仍隔离 Worker。
+  - 顺带补上几处状态变化后的通知：领取或丢弃结果、释放 Session 或 owner、应用准入策略之后。
+    轮询不受影响，推送依赖它们。
+- Host：
+  - `WorkerConnection::submit_on_channel` 返回 `HostChannelJob`。句柄可以读最新快照、等待下一个，
+    并发出凭据、取消、领取、丢弃和释放请求；句柄在 Job 结清前被丢弃，就释放该 Job。
+  - 读线程按顺序匹配应答，并把快照分发给各 Job 的句柄。
+  - 以下情况让连接失效：通道在连接存活时结束、Worker 乱序应答、汇报不属于通道的 Job、
+    请求超过控制超时仍未应答。
+  - 9a 期间 shell 的事件中心仍然轮询。
+- 测量：`prisena-format-plugin-host` 的 `operation/job_channel/tests.rs` 探针，由 `scripts/probe-plugin-runtime.py --stages channel` 运行。
+  条件：进程内、debug 构建，跑两轮，每轮 35 个本地 Open，各持续 10–260 ms；同一连接上一次走通道、一次按 150 ms 轮询。
+  - 从适配器返回到 Host 看到结束：通道中位数 0.9–1.1 ms，所有样本都在 2 ms 内；轮询中位数 83–110 ms（1–157 ms）。
+  - 每个 Job 从提交到丢弃结果的控制通道字节：通道中位数约 1,580，轮询约 1,890。
+    轮询随时长增加：150 ms 以内约 1,865，160–260 ms 约 2,110。
+- 验证：
+  - Host 的 6 个端到端测试，跑真实 Worker 运行时：推送结果并在领取后结清；凭据与取消；
+    丢弃句柄即释放（无人领取的 Session 一并释放）；被拒的提交不影响通道；
+    `SubmitJob` 的 Job 不归通道；连接断开时通道随之结束。
+  - Host 用假 Worker 测协议违规让连接失效：乱序应答、接受的提交缺 Job、未知 Job 的快照、
+    带提交身份的快照、以 OK 状态拒绝、请求超时。
+  - Worker 有通道协议测试（按序应答、编号回退结束通道、上下文不符隔离 Worker），
+    运行时有通道 Job 测试（无提交身份、只听本通道、回收前保留）。
+  - 真实进程冒烟新增一步：经通道在真实子进程上打开 demo Parquet，等推送的快照到结束，取回结果后在通道上丢弃并结清。
 
 ## 不做的事
 

@@ -1,0 +1,500 @@
+//! The Host end of a connection's Job channel (ADR-0168). Requests go out in
+//! order on one `RunJobs` stream; a reader thread matches the Worker's
+//! in-order answers to them and routes each pushed snapshot to its Job's
+//! handle. The channel lives as long as the connection: its loss fails the
+//! connection, and a request the Worker does not answer within the control
+//! timeout does too, since every later request waits behind it.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use prisena_format_plugin_contract::grpc::valid_wire_id;
+use prisena_format_plugin_contract::grpc_wire::{
+    AckDisposition, CallContext, CancelJobRequest, ControlAck, JobEvent, JobReference, JobRequest,
+    JobState, ResultDisposition, ResultReference, SubmissionSnapshot, SupplyCredentialsRequest,
+    job_ack, job_event, job_request,
+};
+use tokio::runtime::Runtime;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio_stream::wrappers::UnboundedReceiverStream;
+use tonic::{Code, Status};
+
+use super::{
+    WorkerConnection, WorkerConnectionError, decode_ack, map_rpc_status, random_nonce,
+    valid_job_snapshot,
+};
+
+pub(super) struct JobChannel {
+    runtime: Arc<Runtime>,
+    /// Unbounded: every request is a Host action, and each but a release
+    /// waits for its answer.
+    requests: mpsc::UnboundedSender<JobRequest>,
+    state: Mutex<ChannelState>,
+}
+
+#[derive(Default)]
+struct ChannelState {
+    next_request: u64,
+    /// Requests awaiting their answers, which arrive in request order.
+    pending: BTreeMap<u64, Pending>,
+    /// The view of each unsettled Job, by Worker Job id.
+    jobs: BTreeMap<String, watch::Sender<JobView>>,
+    ended: Option<WorkerConnectionError>,
+}
+
+struct Pending {
+    /// The Job the request names; a submit names none.
+    job: Option<String>,
+    reply: oneshot::Sender<Answer>,
+}
+
+/// The Worker's answer to one request; an accepted submit's also carries
+/// the new Job's id and view.
+pub(super) struct Answer {
+    pub(super) outcome: Result<ControlAck, Status>,
+    pub(super) submitted: Option<(String, watch::Receiver<JobView>)>,
+}
+
+/// What a channel Job's handle sees.
+#[derive(Clone, Debug, Default)]
+pub(super) struct JobView {
+    snapshot: Option<SubmissionSnapshot>,
+    /// The channel ended before the Job settled.
+    lost: Option<WorkerConnectionError>,
+}
+
+impl JobChannel {
+    /// Open the channel on `connection`'s control lane and start its reader.
+    pub(super) fn open(connection: &WorkerConnection) -> Result<Arc<Self>, WorkerConnectionError> {
+        let inner = &connection.inner;
+        let timeout = connection.control_timeout()?;
+        let mut client = inner
+            .control
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .clone();
+        let (requests, receiver) = mpsc::unbounded_channel();
+        let mut stream = inner
+            .runtime
+            .block_on(async {
+                tokio::time::timeout(
+                    timeout,
+                    client.run_jobs(UnboundedReceiverStream::new(receiver)),
+                )
+                .await
+            })
+            .map_err(|_| WorkerConnectionError::ControlTimeout)?
+            .map_err(map_rpc_status)?
+            .into_inner();
+        let channel = Arc::new(Self {
+            runtime: Arc::clone(&inner.runtime),
+            requests,
+            state: Mutex::default(),
+        });
+        let reader = Arc::clone(&channel);
+        let runtime = Arc::clone(&inner.runtime);
+        let context = inner.call_context.clone();
+        let stop = inner.monitor_stop.clone();
+        let connection = Arc::downgrade(inner);
+        // A thread, as for the lane monitors: the last connection runtime
+        // reference must not be dropped inside that runtime.
+        std::thread::spawn(move || {
+            let ended = runtime.block_on(async {
+                loop {
+                    let event = tokio::select! {
+                        () = stop.cancelled() => return None,
+                        event = stream.message() => event,
+                    };
+                    match event {
+                        Ok(Some(event)) => {
+                            if let Err(error) = reader.deliver(event, &context) {
+                                return Some(error);
+                            }
+                        }
+                        Ok(None) | Err(_) => return Some(WorkerConnectionError::WorkerLost),
+                    }
+                }
+            });
+            // The channel ended without the Host retiring the lanes: fail the
+            // connection before anyone waiting on the channel learns of it.
+            if ended.is_some()
+                && let Some(connection) = connection.upgrade()
+            {
+                connection
+                    .live
+                    .store(false, std::sync::atomic::Ordering::Release);
+                connection.retire_lanes();
+            }
+            reader.end(ended.unwrap_or(WorkerConnectionError::WorkerLost));
+        });
+        Ok(channel)
+    }
+
+    /// Fail with the channel's ending once it has ended.
+    pub(super) fn usable(&self) -> Result<(), WorkerConnectionError> {
+        match self.state.lock() {
+            Ok(state) => state.ended.map_or(Ok(()), Err),
+            Err(_) => Err(WorkerConnectionError::ProtocolFailure),
+        }
+    }
+
+    /// Send one request and wait up to `timeout` for its answer.
+    pub(super) fn call(
+        &self,
+        body: job_request::Body,
+        job: Option<String>,
+        timeout: Duration,
+    ) -> Result<Answer, WorkerConnectionError> {
+        let answer = self.request(body, job)?;
+        match self
+            .runtime
+            .block_on(async { tokio::time::timeout(timeout, answer).await })
+        {
+            Ok(Ok(answer)) => Ok(answer),
+            Ok(Err(_)) => Err(self
+                .usable()
+                .err()
+                .unwrap_or(WorkerConnectionError::WorkerLost)),
+            Err(_) => Err(WorkerConnectionError::ControlTimeout),
+        }
+    }
+
+    /// Send one request; its answer arrives on the returned receiver.
+    fn request(
+        &self,
+        body: job_request::Body,
+        job: Option<String>,
+    ) -> Result<oneshot::Receiver<Answer>, WorkerConnectionError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        self.request_locked(&mut state, body, job)
+    }
+
+    /// Number and send a request under the state lock, so request numbers
+    /// increase in sending order.
+    fn request_locked(
+        &self,
+        state: &mut ChannelState,
+        body: job_request::Body,
+        job: Option<String>,
+    ) -> Result<oneshot::Receiver<Answer>, WorkerConnectionError> {
+        if let Some(error) = state.ended {
+            return Err(error);
+        }
+        let request = state
+            .next_request
+            .checked_add(1)
+            .ok_or(WorkerConnectionError::ProtocolFailure)?;
+        self.requests
+            .send(JobRequest {
+                request,
+                body: Some(body),
+            })
+            .map_err(|_| WorkerConnectionError::WorkerLost)?;
+        state.next_request = request;
+        let (reply, answer) = oneshot::channel();
+        state.pending.insert(request, Pending { job, reply });
+        Ok(answer)
+    }
+
+    /// Apply one Worker event; an error is a protocol failure that ends the
+    /// channel.
+    fn deliver(&self, event: JobEvent, context: &CallContext) -> Result<(), WorkerConnectionError> {
+        let failure = WorkerConnectionError::ProtocolFailure;
+        let mut state = self.state.lock().map_err(|_| failure)?;
+        match event.event.ok_or(failure)? {
+            job_event::Event::Ack(acknowledgement) => {
+                // Answers arrive in request order. The request stays pending
+                // until its answer proves valid, so a protocol failure fails
+                // the connection before its requester learns of it.
+                let (&oldest, pending) = state.pending.first_key_value().ok_or(failure)?;
+                if acknowledgement.request != oldest {
+                    return Err(failure);
+                }
+                let named = pending.job.clone();
+                let outcome = match acknowledgement.outcome.ok_or(failure)? {
+                    job_ack::Outcome::Accepted(accepted) => {
+                        decode_ack(accepted.clone())?;
+                        Ok(accepted)
+                    }
+                    job_ack::Outcome::Rejected(rejected) => match Code::from(rejected.code) {
+                        Code::Ok => return Err(failure),
+                        code => Err(Status::new(code, rejected.message)),
+                    },
+                };
+                let answered = acknowledgement.job.and_then(|job| job.job_id);
+                let submitted = match (&named, &outcome) {
+                    (None, Ok(_)) => Some(
+                        answered
+                            .filter(|job_id| {
+                                valid_wire_id(job_id, 128) && !state.jobs.contains_key(job_id)
+                            })
+                            .ok_or(failure)?,
+                    ),
+                    (None, Err(_)) if answered.is_some() => return Err(failure),
+                    (Some(named), _) if answered.as_ref() != Some(named) => return Err(failure),
+                    _ => None,
+                };
+                let pending = state.pending.remove(&oldest).ok_or(failure)?;
+                // A released Job sends no further snapshot.
+                if let Some(named) = &named
+                    && outcome.as_ref().is_ok_and(|accepted| {
+                        accepted.disposition == AckDisposition::Released as i32
+                    })
+                {
+                    state.jobs.remove(named);
+                }
+                let submitted = submitted.map(|job_id| {
+                    let (view, receiver) = watch::channel(JobView::default());
+                    state.jobs.insert(job_id.clone(), view);
+                    (job_id, receiver)
+                });
+                let abandoned = submitted.as_ref().map(|(job_id, _)| job_id.clone());
+                if pending.reply.send(Answer { outcome, submitted }).is_err()
+                    && let Some(job_id) = abandoned
+                {
+                    // Its submitter stopped waiting: give the Job up.
+                    let release = job_request::Body::Release(JobReference {
+                        job_id: Some(job_id.clone()),
+                    });
+                    self.request_locked(&mut state, release, Some(job_id))?;
+                }
+            }
+            job_event::Event::Snapshot(snapshot) => {
+                let job_id = snapshot
+                    .job
+                    .as_ref()
+                    .and_then(|job| job.job_id.clone())
+                    .ok_or(failure)?;
+                let view = state.jobs.get(&job_id).ok_or(failure)?;
+                if snapshot.submission.is_some() || !valid_job_snapshot(&snapshot, context) {
+                    return Err(failure);
+                }
+                let settled = settled(&snapshot);
+                view.send_replace(JobView {
+                    snapshot: Some(*snapshot),
+                    lost: None,
+                });
+                if settled {
+                    state.jobs.remove(&job_id);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The channel ended: fail every waiting request and every unsettled
+    /// Job's view.
+    fn end(&self, error: WorkerConnectionError) {
+        if let Ok(mut state) = self.state.lock() {
+            state.ended.get_or_insert(error);
+            state.pending.clear();
+            for (_, view) in std::mem::take(&mut state.jobs) {
+                view.send_modify(|view| view.lost = Some(error));
+            }
+        }
+    }
+}
+
+/// A Job submitted on a connection's Job channel: the latest snapshot the
+/// Worker pushed, and the requests that steer the Job. Dropping the handle
+/// before the Job settles releases it.
+pub struct HostChannelJob {
+    pub(super) connection: WorkerConnection,
+    pub(super) channel: Arc<JobChannel>,
+    pub(super) job: JobReference,
+    pub(super) job_id: String,
+    pub(super) view: watch::Receiver<JobView>,
+    pub(super) released: bool,
+}
+
+impl HostChannelJob {
+    pub fn job(&self) -> &JobReference {
+        &self.job
+    }
+
+    /// The latest snapshot the Worker pushed; `None` before the first.
+    pub fn snapshot(&self) -> Option<SubmissionSnapshot> {
+        self.view.borrow().snapshot.clone()
+    }
+
+    /// Whether the Worker sent the Job's last snapshot: the Job finished and
+    /// has no result left to claim or discard.
+    pub fn settled(&self) -> bool {
+        self.view.borrow().snapshot.as_ref().is_some_and(settled)
+    }
+
+    /// Wait up to `timeout` for a snapshot newer than the last this handle
+    /// saw; whether one arrived. Fails with the channel's loss if the
+    /// channel ended before the Job settled.
+    pub fn wait_changed(&mut self, timeout: Duration) -> Result<bool, WorkerConnectionError> {
+        let runtime = Arc::clone(&self.channel.runtime);
+        let outcome =
+            runtime.block_on(async { tokio::time::timeout(timeout, self.view.changed()).await });
+        self.observe(outcome.ok().map(|changed| changed.is_ok()))
+    }
+
+    /// Wait for a snapshot newer than the last this handle saw; `false` once
+    /// none can arrive (the Job settled or was released).
+    pub async fn changed(&mut self) -> Result<bool, WorkerConnectionError> {
+        let changed = self.view.changed().await.is_ok();
+        self.observe(Some(changed))
+    }
+
+    fn observe(&mut self, changed: Option<bool>) -> Result<bool, WorkerConnectionError> {
+        if let Some(error) = self.view.borrow_and_update().lost {
+            return Err(error);
+        }
+        Ok(changed == Some(true))
+    }
+
+    pub fn supply_credentials(
+        &self,
+        mut request: SupplyCredentialsRequest,
+    ) -> Result<AckDisposition, WorkerConnectionError> {
+        request.context = Some(self.connection.inner.call_context.clone());
+        request.job = Some(self.job.clone());
+        let timeout = self.connection.control_timeout()?;
+        let outcome = self.call(job_request::Body::Credentials(request), timeout)?;
+        decode_ack(outcome.map_err(map_rpc_status)?)
+    }
+
+    /// Cancel the Job; one that settled ignores it.
+    pub fn cancel(&self) -> Result<AckDisposition, WorkerConnectionError> {
+        if self.settled() {
+            return Ok(AckDisposition::AlreadyApplied);
+        }
+        let nonce = format!(
+            "cancel-{}",
+            random_nonce().map_err(|_| WorkerConnectionError::InvalidConfiguration)?
+        );
+        let request = CancelJobRequest {
+            context: Some(self.connection.inner.call_context.clone()),
+            submission: None,
+            job: Some(self.job.clone()),
+            cancellation_nonce: Some(nonce),
+        };
+        let timeout = self.connection.control_timeout()?;
+        let disposition = match self.call(job_request::Body::Cancel(request), timeout)? {
+            Ok(acknowledgement) => decode_ack(acknowledgement)?,
+            Err(status) => {
+                return match map_rpc_status(status) {
+                    error @ (WorkerConnectionError::InvalidRequest
+                    | WorkerConnectionError::Conflict
+                    | WorkerConnectionError::NotFound
+                    | WorkerConnectionError::FailedPrecondition
+                    | WorkerConnectionError::PermissionDenied) => Err(error),
+                    _ => Err(self.fail()),
+                };
+            }
+        };
+        // A Job that settled meanwhile may already be gone.
+        if matches!(
+            disposition,
+            AckDisposition::Fenced | AckDisposition::AlreadyApplied | AckDisposition::NotFound
+        ) {
+            Ok(disposition)
+        } else {
+            Err(self.fail())
+        }
+    }
+
+    /// Claim the fetched result, as `WorkerConnection::acknowledge_result`.
+    pub fn acknowledge_result(
+        &self,
+        reference: ResultReference,
+    ) -> Result<AckDisposition, WorkerConnectionError> {
+        self.settle_result(reference, true)
+    }
+
+    /// Discard the result, as `WorkerConnection::discard_result`.
+    pub fn discard_result(
+        &self,
+        reference: ResultReference,
+    ) -> Result<AckDisposition, WorkerConnectionError> {
+        self.settle_result(reference, false)
+    }
+
+    fn settle_result(
+        &self,
+        mut reference: ResultReference,
+        acknowledge: bool,
+    ) -> Result<AckDisposition, WorkerConnectionError> {
+        reference.context = Some(self.connection.inner.call_context.clone());
+        let call_policy = self.connection.attach_call_policy(&mut reference)?;
+        let body = if acknowledge {
+            job_request::Body::Acknowledge(reference)
+        } else {
+            job_request::Body::Discard(reference)
+        };
+        let outcome = self.call(
+            body,
+            Duration::from_secs(call_policy.control_timeout_seconds),
+        )?;
+        decode_ack(outcome.map_err(map_rpc_status)?)
+    }
+
+    /// Give the Job up and wait for the Worker to confirm: it cancels the Job
+    /// if unfinished, discards its available result, and sends no more
+    /// snapshots. A settled Job has nothing to give up.
+    pub fn release(mut self) -> Result<(), WorkerConnectionError> {
+        self.released = true;
+        if self.settled() {
+            return Ok(());
+        }
+        let timeout = self.connection.control_timeout()?;
+        let outcome = self.call(job_request::Body::Release(self.job.clone()), timeout)?;
+        match decode_ack(outcome.map_err(map_rpc_status)?)? {
+            AckDisposition::Released => Ok(()),
+            _ => Err(self.fail()),
+        }
+    }
+
+    fn call(
+        &self,
+        body: job_request::Body,
+        timeout: Duration,
+    ) -> Result<Result<ControlAck, Status>, WorkerConnectionError> {
+        match self.channel.call(body, Some(self.job_id.clone()), timeout) {
+            Ok(answer) => Ok(answer.outcome),
+            Err(error @ WorkerConnectionError::ControlTimeout) => {
+                self.connection.fail_protocol();
+                Err(error)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn fail(&self) -> WorkerConnectionError {
+        self.connection.fail_protocol();
+        WorkerConnectionError::WorkerLost
+    }
+}
+
+impl Drop for HostChannelJob {
+    fn drop(&mut self) {
+        let unsettled = {
+            let view = self.view.borrow();
+            view.lost.is_none() && !view.snapshot.as_ref().is_some_and(settled)
+        };
+        if !self.released && unsettled {
+            // Without waiting: a handle may be dropped anywhere.
+            let release = job_request::Body::Release(self.job.clone());
+            let _ = self.channel.request(release, Some(self.job_id.clone()));
+        }
+    }
+}
+
+/// Finished with no result left to claim or discard: a Job's last snapshot.
+fn settled(snapshot: &SubmissionSnapshot) -> bool {
+    matches!(
+        JobState::try_from(snapshot.state),
+        Ok(JobState::Succeeded | JobState::Failed | JobState::Canceled)
+    ) && snapshot.result_disposition != ResultDisposition::Available as i32
+}
+
+#[cfg(test)]
+mod tests;

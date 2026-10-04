@@ -18,6 +18,10 @@ service ControlLane {
   rpc RevokeConnectionRevision(RevokeConnectionRevisionRequest) returns (ControlAck);
   rpc ApplyAdmissionPolicy(ApplyAdmissionPolicyRequest) returns (ApplyAdmissionPolicyReply);
   rpc Shutdown(ShutdownRequest) returns (ShutdownReply);
+  // The connection's ordered Job channel: the Host submits and steers Jobs
+  // through it, and the Worker answers each request in order and pushes the
+  // snapshot of each of the channel's Jobs whenever it changes.
+  rpc RunJobs(stream JobRequest) returns (stream JobEvent);
 }
 
 service BulkLane {
@@ -438,6 +442,50 @@ enum AckDisposition {
 message ControlAck {
   AckDisposition disposition = 1;
   optional string state_revision = 2;
+}
+
+// One Host request on a Job channel. Request numbers increase. A submit
+// carries no submission identity: the channel's order and lifetime replace
+// it. Every other request names a Job the channel submitted.
+message JobRequest {
+  uint64 request = 1;
+  oneof body {
+    SubmitJobRequest submit = 2;
+    SupplyCredentialsRequest credentials = 3;
+    CancelJobRequest cancel = 4;
+    ResultReference acknowledge = 5;
+    ResultReference discard = 6;
+    // Stop the Job's events and give it up: cancel it if unfinished and
+    // discard a result it has or produces.
+    JobReference release = 7;
+  }
+}
+
+// What a request on a Job channel would have returned as a status.
+message RejectedJobRequest {
+  int32 code = 1;
+  string message = 2;
+}
+
+// The answer to one Job channel request, sent in request order.
+message JobAck {
+  uint64 request = 1;
+  // The Job the request submitted or named.
+  optional JobReference job = 2;
+  oneof outcome {
+    ControlAck accepted = 3;
+    RejectedJobRequest rejected = 4;
+  }
+}
+
+message JobEvent {
+  oneof event {
+    JobAck ack = 1;
+    // A channel Job's snapshot, sent when it changes. Its submission is
+    // absent. The snapshot that shows the Job finished without an available
+    // result is its last.
+    SubmissionSnapshot snapshot = 2;
+  }
 }
 
 message ProjectRetainedRequest {

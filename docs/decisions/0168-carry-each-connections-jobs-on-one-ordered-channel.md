@@ -1,0 +1,100 @@
+# ADR-0168: Carry each connection's Jobs on one ordered channel
+
+- **Status:** Accepted for the owner-requested plugin platform plan (phase 9).
+  Phase 9a adds the channel beside `SubmitJob` and `PollJobs`; the Host does
+  not use it yet. Phase 9b moves the Host onto it, and 9c removes what the
+  channel makes unnecessary and records which parts of ADR-0142, ADR-0162 and
+  ADR-0163 it supersedes.
+- **Date:** 2026-10-04
+- **Builds on:** [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md)'s
+  Job states, queue, cancellation and result receipt, which stay as they are.
+
+The Host learns what a Job does by asking. The shell's watch polls each
+connection every 150 ms, so it sees a finished Job about 106 ms late (median,
+[probe](../research/plugin-runtime-probes-20261002.md)). Every control call is
+a separate RPC that can time out with its effect unknown, and about 3.1k lines
+of non-test code exist for that:
+- submission sequences, envelope digests and deduplication;
+- the contiguous retirement watermark and its ledger on both sides;
+- lookup of an uncertain submit, and fences against a late copy;
+- ADR-0162's recovery after three poll timeouts;
+- the Worker's receipt reconciliation window.
+
+**One channel per connection.** The control lane gains
+`RunJobs(stream JobRequest) returns (stream JobEvent)`. The Host opens it once
+per connection and submits and steers every Job through it: submit, supply
+credentials, cancel, acknowledge or discard a result, and release. Requests
+are numbered in increasing order, and the Worker answers each with one
+`JobAck` in the same order: an accepted `ControlAck`, or the gRPC status the
+unary call would have returned. Between answers the Worker pushes the
+snapshot of each of the channel's Jobs whenever it changes, with no
+submission identity in it. The snapshot that shows a Job finished with no
+result left to claim or discard is its last. Results still travel on the bulk
+lane's `FetchResult`.
+
+**Why not one stream per Job.** The control lane admits 16 concurrent HTTP/2
+streams and buffers one 64 KiB message for each. A Worker may hold up to 1,024
+unclaimed Jobs (`unclaimedResults`). Per-Job streams would need the limit and
+the buffer budget raised about 64-fold. Otherwise new Jobs, and the unary
+control calls behind them, would wait for a free stream. One channel also
+orders each connection's Job requests, which per-Job streams do not.
+
+**A channel Job.**
+- It has no submission identity. The Worker does not deduplicate it, keep a
+  submission record for it, or apply sequence fences to it.
+- A request on the channel may name only a Job the channel submitted. A
+  request naming a Job that is gone, as a settled one soon is, is answered as
+  the unary call would answer it.
+- The Worker keeps the Job until the channel has sent its last snapshot. Only
+  then may the Job be reaped, so the Host always sees how it ended.
+- Release, and the channel's end, give the Job up as an owner release does:
+  an unfinished Job is canceled and an available result is discarded, which
+  releases a Session an Open published and nobody claimed.
+
+**Failure.** A connection has at most one open channel.
+- A request whose call context is wrong fences the Worker, as on any control
+  call.
+- Request numbers that do not increase, or an empty request, end the channel
+  with `InvalidArgument`.
+- The Host fails the connection when the channel ends while the connection is
+  live. It also fails it when the Worker breaks the channel's order: an
+  answer to anything but the oldest pending request, a snapshot of a Job the
+  channel does not report, or a snapshot with a submission identity.
+- A request the Worker does not answer within the control timeout fails the
+  connection as well: every later request waits behind it, so this replaces
+  ADR-0162's multi-step recovery with its final step.
+
+**Measured in 9a.** The probe is in the Host crate's
+`src/operation/job_channel/tests.rs`: in-process, debug build, two runs of 35
+local Opens holding 10 to 260 ms, each Job measured once on the channel and
+once polled every 150 ms on the same connection.
+- From the adapter's return to the Host seeing the finished Job: a median of
+  0.9 to 1.1 ms on the channel, every sample under 2 ms, against 83 to 110 ms
+  polling (1 to 157 ms).
+- Control-lane bytes per Job, from submission to its discarded result: a
+  median of about 1,580 on the channel against 1,890 polling. Polling grows
+  with the Job's length: about 1,865 bytes under 150 ms and 2,110 from 160
+  to 260 ms. The channel sends only changes.
+
+**Consequences.**
+- After 9b, the Host learns of progress, credential requests and outcomes
+  when they happen.
+- After 9c, no Job request is left uncertain on a live connection, so lookup,
+  sequence deduplication, the retirement watermark and its ledger, the
+  Worker's receipt reconciliation and ADR-0162's recovery go. The shell's
+  settlement receipts for frontend retries are a Host-to-frontend concern
+  and are decided separately in 9c.
+- Owner and Window fences lose their sequences in 9c. The Host releases an
+  owner's Jobs on the channel, whose order puts each release after its
+  submit.
+- The proto descriptor hash is re-pinned; Host and Worker still rebuild
+  together under `prisena-worker-protocol-v3`, which no release has shipped.
+
+**Rejected.**
+- One stream per Job: the stream limit and buffer budget above.
+- A server-streaming watch beside the unary calls: snapshots would be pushed,
+  but submit and cancel would stay uncertain and keep the deduplication.
+- Raising the poll rate: it trades latency for wire traffic and keeps every
+  uncertain call.
+
+Current behavior is owned by [the plugin guide](../PLUGINS.md#the-job-channel).

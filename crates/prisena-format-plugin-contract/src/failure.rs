@@ -200,6 +200,31 @@ pub fn bound_poll_diagnostics(
     }
 }
 
+/// One Job channel snapshot event within the control message bound: its
+/// failure detail is omitted, explicitly, only when the event would exceed
+/// the bound with it.
+pub fn bound_job_snapshot_event(
+    mut snapshot: wire::SubmissionSnapshot,
+) -> Result<wire::JobEvent, tonic::Status> {
+    let event = |snapshot| wire::JobEvent {
+        event: Some(wire::job_event::Event::Snapshot(Box::new(snapshot))),
+    };
+    if event(snapshot.clone()).encoded_len() > CONTROL_ENCODED_MESSAGE_BYTES
+        && let Some(failure) = &mut snapshot.failure
+        && failure.diagnostic.take().is_some()
+    {
+        failure.detail_omitted = true;
+    }
+    let event = event(snapshot);
+    if event.encoded_len() <= CONTROL_ENCODED_MESSAGE_BYTES {
+        Ok(event)
+    } else {
+        Err(tonic::Status::resource_exhausted(
+            "Job snapshot exceeds its encoded bound",
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +252,38 @@ mod tests {
         assert!(
             OperationDiagnosticV1::public_message(OperationFailureStage::Planning, "a\0b")
                 .is_none()
+        );
+    }
+    #[test]
+    fn a_job_snapshot_event_omits_detail_only_when_it_would_exceed_the_bound() {
+        let snapshot = |envelope_bytes: usize| wire::SubmissionSnapshot {
+            job: Some(wire::JobReference {
+                job_id: Some("job-1".into()),
+            }),
+            failure: Some(failure()),
+            result: Some(wire::ResultReference {
+                query_run_envelope_json: Some(vec![b'x'; envelope_bytes]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let detail = |event: wire::JobEvent| match event.event {
+            Some(wire::job_event::Event::Snapshot(snapshot)) => snapshot.failure.unwrap(),
+            other => panic!("a snapshot event, not {other:?}"),
+        };
+        let small = detail(bound_job_snapshot_event(snapshot(1024)).unwrap());
+        assert!(small.diagnostic.is_some() && !small.detail_omitted);
+        let event =
+            bound_job_snapshot_event(snapshot(CONTROL_ENCODED_MESSAGE_BYTES - 1024)).unwrap();
+        assert!(event.encoded_len() <= CONTROL_ENCODED_MESSAGE_BYTES);
+        let large = detail(event);
+        assert!(large.diagnostic.is_none() && large.detail_omitted);
+        assert_eq!(large.code.as_deref(), Some("queryPlanningFailed"));
+        assert_eq!(
+            bound_job_snapshot_event(snapshot(CONTROL_ENCODED_MESSAGE_BYTES))
+                .unwrap_err()
+                .code(),
+            tonic::Code::ResourceExhausted
         );
     }
     #[test]

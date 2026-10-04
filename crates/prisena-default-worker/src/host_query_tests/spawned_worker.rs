@@ -4,9 +4,9 @@
 //! `prisena-default-worker` the way the application does: `--describe`,
 //! `posix_spawn` with the inherited startup and lane streams and the
 //! descriptor lane, the startup Hello, Open and Generate Jobs on descriptors
-//! the Host opened, retained projections over both gRPC lanes, result
-//! claims, Shutdown and process-group reaping, and Worker loss followed by
-//! Retry. They are ignored by default because they need that binary, built
+//! the Host opened, a Job on the connection's Job channel, retained
+//! projections over both gRPC lanes, result claims, Shutdown and
+//! process-group reaping, and Worker loss followed by Retry. They are ignored by default because they need that binary, built
 //! for a configuration that compiles `parquet` with Query and Generate (the
 //! default does):
 //!
@@ -19,18 +19,23 @@
 //! native picker takes part; those remain native checks.
 
 use std::ffi::OsStr;
+use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use datafusion::arrow::array::{Array, Int64Array};
 use prisena_core::SessionPresentationState;
+use prisena_format_plugin_contract::grpc_wire::{
+    AckDisposition, LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference,
+    SourceAuthority, source_authority,
+};
 use prisena_format_plugin_contract::{
     OperationClassV1, WorkerAvailabilityStatusV1, WorkerCapabilityEntryV1, WorkerRecoveryStateV1,
     plugin_provider_id,
 };
 use prisena_format_plugin_host::{
-    FormatCapabilitySupervisor, ReadyWorker, RecognitionOutcome, RecognitionRoot,
+    FormatCapabilitySupervisor, HostJobRequest, ReadyWorker, RecognitionOutcome, RecognitionRoot,
     describe_worker_binary,
 };
 
@@ -279,6 +284,76 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
             .state,
         SessionPresentationState::Live
     );
+
+    // The connection's Job channel (ADR-0168) carries an Open through the
+    // real process: the Worker pushes its snapshots, and its result settles
+    // on the channel.
+    let demo = demo_fixture().canonicalize().unwrap();
+    let opened = std::fs::File::open(&demo).unwrap();
+    let ticket = hosted
+        .connection
+        .deliver_descriptor(opened.as_fd())
+        .unwrap();
+    let prepared = hosted
+        .connection
+        .prepare_job(HostJobRequest {
+            operation_key: hosted.spawned().open_operation.clone(),
+            owner: OwnerReference {
+                kind: OwnerKind::Open as i32,
+                window_id: Some("window-channel".into()),
+                owner_id: Some("open-channel".into()),
+            },
+            session_id: None,
+            private_request: b"{}".to_vec(),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: Some(SourceAuthority {
+                source_reference: Some("source-channel".into()),
+                scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
+                    form: LocalSourceForm::StandaloneFile as i32,
+                    canonical_path: demo.as_os_str().as_bytes().to_vec(),
+                    canonical_metadata_path: Vec::new(),
+                    descriptor_ticket: Some(ticket),
+                })),
+            }),
+            output_authority: None,
+        })
+        .unwrap();
+    let mut job = hosted.connection.submit_on_channel(&prepared).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let finished = loop {
+        if let Some(snapshot) = job.snapshot().filter(|snapshot| {
+            matches!(
+                state(snapshot),
+                JobState::Succeeded | JobState::Failed | JobState::Canceled
+            )
+        }) {
+            break snapshot;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining.is_zero(), "the channel Open did not finish");
+        job.wait_changed(remaining).unwrap();
+    };
+    assert_eq!(state(&finished), JobState::Succeeded, "{finished:?}");
+    assert_eq!(finished.submission, None);
+    let reference = finished.result.unwrap();
+    assert!(
+        !hosted
+            .connection
+            .fetch_result(reference.clone())
+            .unwrap()
+            .private_result
+            .is_empty()
+    );
+    assert_eq!(
+        job.discard_result(reference).unwrap(),
+        AckDisposition::Discarded
+    );
+    while !job.settled() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining.is_zero(), "the discarded Open did not settle");
+        job.wait_changed(remaining).unwrap();
+    }
 
     // The described recognition accepts a Hive-style name without an
     // extension by its `PAR1` magic, and that file opens and queries.

@@ -65,6 +65,11 @@ use tonic::{
 };
 use tower::service_fn;
 
+mod job_channel;
+
+pub use job_channel::HostChannelJob;
+use job_channel::JobChannel;
+
 const NONCE_BYTES: usize = 32;
 const INLINE_PRIVATE_JSON_BYTES: usize = 32 * 1024;
 /// The Host's fixed ceiling on one connection's unretired submissions: a
@@ -239,6 +244,8 @@ struct ConnectionInner {
     policies: Mutex<HostPolicyState>,
     /// The Host end of the descriptor lane (ADR-0165), once attached.
     descriptors: Mutex<Option<StdUnixDatagram>>,
+    /// The connection's Job channel (ADR-0168), once opened.
+    job_channel: Mutex<Option<Arc<JobChannel>>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -622,6 +629,7 @@ impl WorkerConnection {
                 maximum_accepted_cancel_drain_seconds: 0,
             }),
             descriptors: Mutex::new(None),
+            job_channel: Mutex::new(None),
         });
         monitor_lane(Arc::downgrade(&inner), control_watch, monitor_stop.clone());
         monitor_lane(Arc::downgrade(&inner), bulk_watch, monitor_stop);
@@ -877,6 +885,75 @@ impl WorkerConnection {
                 Err(error)
             }
         }
+    }
+
+    /// Submit a prepared Job on the connection's Job channel instead of
+    /// `SubmitJob` (ADR-0168). The Worker pushes the Job's snapshots to the
+    /// returned handle, which steers the Job. The channel leaves nothing
+    /// uncertain, so the submission is reconciled whatever the outcome; a
+    /// submit the Worker does not answer in time fails the connection.
+    pub fn submit_on_channel(
+        &self,
+        prepared: &PreparedHostJob,
+    ) -> Result<HostChannelJob, WorkerConnectionError> {
+        let timeout = self.control_timeout()?;
+        let outcome = self.refresh_staged_input(prepared).and_then(|()| {
+            let channel = self.job_channel()?;
+            let mut request = prepared.request.clone();
+            request.context = Some(self.inner.call_context.clone());
+            request.submission = None;
+            channel
+                .call(
+                    prisena_format_plugin_contract::grpc_wire::job_request::Body::Submit(Box::new(
+                        request,
+                    )),
+                    None,
+                    timeout,
+                )
+                .map(|answer| (channel, answer))
+        });
+        self.reconcile_submission(prepared.submission().sequence);
+        let (channel, answer) = match outcome {
+            Ok(submitted) => submitted,
+            Err(error @ WorkerConnectionError::ControlTimeout) => {
+                self.fail_protocol();
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
+        answer.outcome.map_err(map_rpc_status)?;
+        let (job_id, view) = answer
+            .submitted
+            .ok_or(WorkerConnectionError::ProtocolFailure)?;
+        Ok(HostChannelJob {
+            connection: self.clone(),
+            channel,
+            job: JobReference {
+                job_id: Some(job_id.clone()),
+            },
+            job_id,
+            view,
+            released: false,
+        })
+    }
+
+    /// The connection's Job channel, opened on first use.
+    fn job_channel(&self) -> Result<Arc<JobChannel>, WorkerConnectionError> {
+        if !self.is_live() {
+            return Err(WorkerConnectionError::WorkerLost);
+        }
+        let mut slot = self
+            .inner
+            .job_channel
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        if let Some(channel) = slot.as_ref() {
+            channel.usable()?;
+            return Ok(Arc::clone(channel));
+        }
+        let channel = JobChannel::open(self)?;
+        *slot = Some(Arc::clone(&channel));
+        Ok(channel)
     }
 
     pub fn lookup_submission(
@@ -2270,6 +2347,19 @@ fn valid_submission_snapshot(
                 .and_then(|failure| failure.code.as_deref())
                 .is_some_and(|code| matches!(code, "unseen" | "retired" | "fenced"));
     }
+    valid_job_snapshot(snapshot, context)
+}
+
+/// The checks every snapshot of a known Job passes, whether a lookup, a poll
+/// or a Job channel reported it.
+fn valid_job_snapshot(snapshot: &SubmissionSnapshot, context: &CallContext) -> bool {
+    if snapshot.failure.as_ref().is_some_and(|failure| {
+        prisena_format_plugin_contract::OperationFailureV1::from_wire(failure).is_err()
+    }) {
+        return false;
+    }
+    let state = JobState::try_from(snapshot.state).ok();
+    let disposition = ResultDisposition::try_from(snapshot.result_disposition).ok();
     let Some(job_id) = snapshot
         .job
         .as_ref()
@@ -2406,11 +2496,16 @@ fn streams_are_distinct(left: &StdUnixStream, right: &StdUnixStream) -> io::Resu
 mod tests {
     use super::*;
     use prisena_format_plugin_contract::grpc_wire::{
-        LaneHelloReply, LaneWatchEvent, ProjectionChunk, ShutdownReply, TransferReceipt,
+        JobAck, JobEvent, JobRequest, LaneHelloReply, LaneWatchEvent, ProjectionChunk,
+        RejectedJobRequest, ShutdownReply, TransferReceipt,
         bulk_lane_server::{BulkLane, BulkLaneServer},
         control_lane_server::{ControlLane, ControlLaneServer},
+        job_ack, job_event,
     };
     use prisena_format_plugin_contract::{PlatformIdentity, lifecycle_test_operation_catalog_v1};
+
+    /// A fake Worker's events in answer to one Job channel request.
+    type JobScript = Arc<dyn Fn(&JobRequest) -> Vec<JobEvent> + Send + Sync>;
 
     #[derive(Clone, Default)]
     struct DelayedCancelServer {
@@ -2419,6 +2514,7 @@ mod tests {
         submissions: Arc<AtomicU64>,
         projection_failure: Arc<Mutex<Option<Status>>>,
         projection_failure_in_stream: Arc<AtomicBool>,
+        job_script: Arc<Mutex<Option<JobScript>>>,
     }
 
     // Only cancellation is under test. The real tonic server still decodes
@@ -2462,6 +2558,35 @@ mod tests {
                 ) -> Result<tonic::Response<SubmitJobReply>, Status> {
                     self.submissions.fetch_add(1, Ordering::SeqCst);
                     Err(Status::unimplemented("recovery must not submit"))
+                }
+
+                type RunJobsStream =
+                    Pin<Box<dyn tokio_stream::Stream<Item = Result<JobEvent, Status>> + Send>>;
+
+                async fn run_jobs(
+                    &self,
+                    request: tonic::Request<tonic::Streaming<JobRequest>>,
+                ) -> Result<tonic::Response<Self::RunJobsStream>, Status> {
+                    let script = self
+                        .job_script
+                        .lock()
+                        .unwrap()
+                        .clone()
+                        .ok_or_else(|| Status::unimplemented("not used by cancellation"))?;
+                    let mut requests = request.into_inner();
+                    let (events, received) = tokio::sync::mpsc::channel(8);
+                    tokio::spawn(async move {
+                        while let Ok(Some(request)) = requests.message().await {
+                            for event in script(&request) {
+                                if events.send(Ok(event)).await.is_err() {
+                                    return;
+                                }
+                            }
+                        }
+                    });
+                    Ok(tonic::Response::new(Box::pin(
+                        tokio_stream::wrappers::ReceiverStream::new(received),
+                    )))
                 }
 
                 $(async fn $method(
@@ -2595,6 +2720,7 @@ mod tests {
                     maximum_accepted_cancel_drain_seconds: 0,
                 }),
                 descriptors: Mutex::new(None),
+                job_channel: Mutex::new(None),
             }),
         };
         (connection, server)
@@ -2689,6 +2815,144 @@ mod tests {
                 "lookup accepted malformed diagnostic {kind}"
             );
         }
+    }
+
+    /// A connection to a fake Worker that answers each Job channel request
+    /// with `script`, and an Open prepared on it.
+    fn scripted_channel_connection(script: JobScript) -> (WorkerConnection, PreparedHostJob) {
+        let (mut connection, server) = delayed_cancel_connection();
+        let open = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        })
+        .operations
+        .into_iter()
+        .find(|operation| operation.operation_key == "lifecycle.open")
+        .unwrap();
+        Arc::get_mut(&mut connection.inner)
+            .unwrap()
+            .declarations
+            .insert(open.operation_key.clone(), open);
+        *server.job_script.lock().unwrap() = Some(script);
+        let prepared = connection
+            .prepare_job(HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: OwnerReference {
+                    kind: OwnerKind::Open as i32,
+                    window_id: Some("window-1".into()),
+                    owner_id: Some("open-1".into()),
+                },
+                session_id: None,
+                private_request: b"{}".to_vec(),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: None,
+                output_authority: None,
+            })
+            .unwrap();
+        (connection, prepared)
+    }
+
+    fn channel_answer(request: u64, job: Option<&str>) -> JobEvent {
+        JobEvent {
+            event: Some(job_event::Event::Ack(JobAck {
+                request,
+                job: job.map(|job_id| JobReference {
+                    job_id: Some(job_id.into()),
+                }),
+                outcome: Some(job_ack::Outcome::Accepted(ControlAck {
+                    disposition: AckDisposition::Accepted as i32,
+                    state_revision: Some("job".into()),
+                })),
+            })),
+        }
+    }
+
+    fn channel_snapshot(job_id: &str, submission: Option<SubmissionReference>) -> JobEvent {
+        JobEvent {
+            event: Some(job_event::Event::Snapshot(Box::new(SubmissionSnapshot {
+                submission,
+                job: Some(JobReference {
+                    job_id: Some(job_id.into()),
+                }),
+                state: JobState::Queued as i32,
+                ..Default::default()
+            }))),
+        }
+    }
+
+    #[test]
+    fn a_job_channel_that_breaks_its_protocol_fails_the_connection() {
+        let scripts: Vec<(&str, JobScript)> = vec![
+            (
+                "an answer to a later request",
+                Arc::new(|request| vec![channel_answer(request.request + 1, Some("job-1"))]),
+            ),
+            (
+                "an accepted submit without its Job",
+                Arc::new(|request| vec![channel_answer(request.request, None)]),
+            ),
+            (
+                "a snapshot of a Job it never submitted",
+                Arc::new(|_| vec![channel_snapshot("job-9", None)]),
+            ),
+            (
+                "a rejection with an OK status",
+                Arc::new(|request| {
+                    vec![JobEvent {
+                        event: Some(job_event::Event::Ack(JobAck {
+                            request: request.request,
+                            job: None,
+                            outcome: Some(job_ack::Outcome::Rejected(RejectedJobRequest {
+                                code: 0,
+                                message: String::new(),
+                            })),
+                        })),
+                    }]
+                }),
+            ),
+        ];
+        for (case, script) in scripts {
+            let (connection, prepared) = scripted_channel_connection(script);
+            assert_eq!(
+                connection.submit_on_channel(&prepared).err(),
+                Some(WorkerConnectionError::ProtocolFailure),
+                "{case}"
+            );
+            assert!(!connection.is_live(), "{case} left the connection live");
+        }
+        // An accepted Job whose snapshot claims a submission identity.
+        let (connection, prepared) = scripted_channel_connection(Arc::new(|request| {
+            vec![
+                channel_answer(request.request, Some("job-1")),
+                channel_snapshot(
+                    "job-1",
+                    Some(SubmissionReference {
+                        sequence: 1,
+                        envelope_sha256: vec![0; 32],
+                    }),
+                ),
+            ]
+        }));
+        let mut job = connection.submit_on_channel(&prepared).unwrap();
+        assert_eq!(
+            job.wait_changed(Duration::from_secs(5)),
+            Err(WorkerConnectionError::ProtocolFailure)
+        );
+        assert!(!connection.is_live());
+    }
+
+    #[test]
+    fn an_unanswered_job_channel_request_fails_the_connection() {
+        let (connection, prepared) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let started = Instant::now();
+        assert_eq!(
+            connection.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::ControlTimeout)
+        );
+        // The control timeout of the fake Worker's connection.
+        assert!(started.elapsed() >= Duration::from_secs(1));
+        assert!(!connection.is_live());
     }
 
     #[test]

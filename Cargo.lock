@@ -4299,6 +4299,7 @@ dependencies = [
  "hyper-util",
  "libc",
  "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
  "rustix",
  "serde",
  "serde_json",

@@ -508,6 +508,15 @@ impl OwnerKey {
     }
 }
 
+/// How a submission reached the Worker.
+#[derive(Clone, Copy)]
+enum Submitted<'a> {
+    /// A `SubmitJob` call, with its submission identity.
+    Call(&'a SubmissionReference),
+    /// The connection's Job channel with this number.
+    Channel(u64),
+}
+
 struct SubmissionRecord {
     digest: Vec<u8>,
     job_id: Option<String>,
@@ -589,6 +598,11 @@ struct JobRecord {
     terminal_reserved: bool,
     owner_released: bool,
     submission_retired: bool,
+    /// The Job channel that submitted the Job, if one did.
+    channel: Option<u64>,
+    /// That channel still reports the Job, so the Job is not reaped before
+    /// the channel has sent its settled snapshot.
+    channel_open: bool,
     terminal_at: Option<Instant>,
     execution_micros: Option<u64>,
     finalization_micros: Option<u64>,
@@ -634,7 +648,8 @@ impl JobRecord {
             generation_result_envelope_json: result.generation_result_envelope_json.clone(),
         });
         SubmissionSnapshot {
-            submission: Some(SubmissionReference {
+            // A channel Job has no submission identity.
+            submission: (self.submission_sequence != 0).then(|| SubmissionReference {
                 sequence: self.submission_sequence,
                 envelope_sha256: self.submission_digest.clone(),
             }),
@@ -967,365 +982,13 @@ impl JobRuntime {
                     "unretired submission window is full",
                 ));
             }
-            if state
-                .jobs
-                .values()
-                .filter(|job| {
-                    !job.terminal_reserved
-                        && job
-                            .result
-                            .as_ref()
-                            .is_some_and(|result| result.receipt_reconcile_deadline.is_some())
-                })
-                .count()
-                >= state.policy.unretired_submissions
-            {
-                return Err(Status::resource_exhausted(
-                    "result receipt reconciliation window is full",
-                ));
-            }
-            let owner = request
-                .owner
-                .clone()
-                .ok_or_else(|| Status::invalid_argument("owner is required"))?;
-            let owner_key = OwnerKey::parse(&owner)?;
-            if state
-                .owner_fences
-                .get(&owner_key)
-                .is_some_and(|through| submission.sequence <= *through)
-                || state
-                    .window_fences
-                    .get(&owner_key.window_id)
-                    .is_some_and(|through| submission.sequence <= *through)
-            {
+            let Some((job_id, launches)) =
+                self.admit_locked(&mut state, &request, Submitted::Call(submission))?
+            else {
                 return Ok(SubmitJobReply {
                     disposition: SubmissionDisposition::Fenced as i32,
                     job: None,
                 });
-            }
-            let operation_key = required_id(&request.operation_key, "operation key")?;
-            let declaration = self
-                .declarations
-                .get(operation_key)
-                .cloned()
-                .ok_or_else(|| Status::not_found("unknown operation"))?;
-            if request.function_id.as_deref() != Some(declaration.function_id.as_str()) {
-                return Err(Status::failed_precondition(
-                    "operation declaration identity mismatch",
-                ));
-            }
-            let class = ScheduleClass::from_declaration(&declaration)?;
-            validate_owner_for_class(class, &owner_key, request.session.as_ref())?;
-            let query_settings = match (
-                class,
-                declaration.query.as_ref(),
-                request.query_settings_json.as_deref(),
-            ) {
-                (ScheduleClass::Query, Some(query), Some(encoded))
-                    if encoded.len() <= MAX_QUERY_SETTINGS_SNAPSHOT_BYTES =>
-                {
-                    let settings: QuerySettingsSnapshotV1 = serde_json::from_slice(encoded)
-                        .map_err(|_| Status::invalid_argument("Query settings are invalid"))?;
-                    validate_query_settings_v1(query, &settings).map_err(|_| {
-                        Status::failed_precondition("Query settings do not match the declaration")
-                    })?;
-                    Some(settings)
-                }
-                (ScheduleClass::Query, _, _) => {
-                    return Err(Status::failed_precondition(
-                        "Query settings snapshot is required",
-                    ));
-                }
-                (_, _, None) => None,
-                (_, _, Some(_)) => {
-                    return Err(Status::invalid_argument(
-                        "non-Query Job carries Query settings",
-                    ));
-                }
-            };
-            let session_id = request
-                .session
-                .as_ref()
-                .and_then(|session| session.session_id.clone());
-            let mut session_target_kind = None;
-            let source =
-                if let Some(session_id) = &session_id {
-                    if request.source_authority.is_some() {
-                        return Err(Status::invalid_argument(
-                            "Session Job carries a new source authority",
-                        ));
-                    }
-                    let source = match state.session_owners.get(session_id) {
-                        Some(session) if session.window_id != owner_key.window_id => {
-                            return Err(Status::permission_denied(
-                                "Session belongs to another Window",
-                            ));
-                        }
-                        Some(session) if !session.claimed => {
-                            return Err(Status::failed_precondition(
-                                "Session result has not been claimed",
-                            ));
-                        }
-                        Some(session) => {
-                            session_target_kind = Some(session.target_kind.clone());
-                            session.source.clone()
-                        }
-                        None => return Err(Status::not_found("unknown Session")),
-                    };
-                    if request.source_reference.as_deref() != Some(source.source_reference())
-                        || request.connection_revision.as_deref() != source.connection_revision()
-                    {
-                        return Err(Status::failed_precondition(
-                            "Session source correlation mismatch",
-                        ));
-                    }
-                    Some(source)
-                } else if class == ScheduleClass::Open {
-                    if request.source_reference.is_some() || request.connection_revision.is_some() {
-                        return Err(Status::invalid_argument(
-                            "Open source correlation must be carried by its authority",
-                        ));
-                    }
-                    let source = AdapterSourceAuthority::decode(
-                        request
-                            .source_authority
-                            .clone()
-                            .ok_or_else(|| Status::invalid_argument("Open source is required"))?,
-                        &self.descriptors,
-                    )?;
-                    if state.jobs.values().any(|job| {
-                        job.source.as_ref().is_some_and(|existing| {
-                            existing.source_reference() == source.source_reference()
-                        })
-                    }) || state.session_owners.values().any(|session| {
-                        session.source.source_reference() == source.source_reference()
-                    }) {
-                        return Err(Status::already_exists("source reference is already owned"));
-                    }
-                    Some(source)
-                } else {
-                    if request.source_authority.is_some()
-                        || request.source_reference.is_some()
-                        || request.connection_revision.is_some()
-                    {
-                        return Err(Status::invalid_argument(
-                            "source-free Job carries source authority",
-                        ));
-                    }
-                    None
-                };
-            if class == ScheduleClass::Query {
-                let query = declaration
-                    .query
-                    .as_ref()
-                    .ok_or_else(|| Status::failed_precondition("Query declaration is missing"))?;
-                let target_kind = session_target_kind.as_ref().ok_or_else(|| {
-                    Status::failed_precondition("Query requires an owned Session Revision")
-                })?;
-                if !query.default_for_owned_session
-                    || !query
-                        .source_binding_kinds
-                        .contains(&QuerySourceBindingKindV1::OwnedSessionRevision)
-                    || !query.accepted_target_kinds.contains(target_kind)
-                {
-                    return Err(Status::failed_precondition(
-                        "Query declaration does not match the owned Session target",
-                    ));
-                }
-            }
-            if source
-                .as_ref()
-                .is_some_and(|source| !source_allowed_for_declaration(source, &declaration))
-                || source.is_none()
-                    && declaration.required_authority.iter().any(|authority| {
-                        matches!(
-                            authority,
-                            OperationAuthorityKindV1::LocalFileRead
-                                | OperationAuthorityKindV1::LocalDirectoryRead
-                                | OperationAuthorityKindV1::RemoteRead
-                        )
-                    })
-            {
-                return Err(Status::permission_denied(
-                    "source authority does not satisfy the operation declaration",
-                ));
-            }
-            let process_epoch = self
-                .context
-                .worker_epoch
-                .clone()
-                .ok_or_else(|| Status::internal("Worker epoch is absent"))?;
-            let (output_authority, publication) = match (class, request.output_authority.clone()) {
-                (ScheduleClass::Generate, Some(authority)) => {
-                    // The parent directory the Host opened and delivered
-                    // ahead of this Job (ADR-0166).
-                    let ticket = authority
-                        .descriptor_ticket
-                        .as_deref()
-                        .filter(|ticket| valid_descriptor_ticket(ticket))
-                        .ok_or_else(|| {
-                            Status::invalid_argument("output descriptor ticket is required")
-                        })?;
-                    let parent = File::from(self.descriptors.claim(ticket).map_err(|_| {
-                        Status::failed_precondition("delegated output directory is unavailable")
-                    })?);
-                    // A confined Worker writes beneath the parent only under
-                    // the extension the Host issued for it (ADR-0167).
-                    let extension = if crate::sandbox::is_confined() {
-                        Some(
-                            authority
-                                .sandbox_extension
-                                .as_deref()
-                                .and_then(SandboxExtension::consume)
-                                .ok_or_else(|| {
-                                    Status::failed_precondition(
-                                        "output directory is not granted to the confined Worker",
-                                    )
-                                })?,
-                        )
-                    } else {
-                        None
-                    };
-                    let authority = AdapterOutputAuthority::decode(
-                        authority,
-                        parent,
-                        extension,
-                        &owner_key.window_id,
-                        &owner_key.owner_id,
-                        &self.worker_group_id,
-                        &process_epoch,
-                        &declaration.function_id,
-                        &declaration.operation_key,
-                    )
-                    .map_err(|_| {
-                        Status::invalid_argument("Generation output authority is invalid")
-                    })?;
-                    (
-                        Some(authority),
-                        Some(Arc::new(GenerationPublicationControl::default())),
-                    )
-                }
-                (ScheduleClass::Generate, None) => {
-                    return Err(Status::invalid_argument(
-                        "Generation output authority is required",
-                    ));
-                }
-                (_, Some(_)) => {
-                    return Err(Status::invalid_argument(
-                        "non-Generation Job carries output authority",
-                    ));
-                }
-                (_, None) => (None, None),
-            };
-            let source_reference = source
-                .as_ref()
-                .map(|source| source.source_reference().to_owned());
-            let connection_revision = source
-                .as_ref()
-                .and_then(AdapterSourceAuthority::connection_revision)
-                .map(str::to_owned);
-            if connection_revision
-                .as_ref()
-                .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
-            {
-                return Err(Status::permission_denied("Connection Revision is revoked"));
-            }
-            if class == ScheduleClass::Query
-                && state.jobs.values().any(|job| {
-                    job.class == ScheduleClass::Query
-                        && !job.terminal()
-                        && job.session_id == session_id
-                })
-            {
-                return Err(Status::already_exists(
-                    "Session already has an unfinished Query",
-                ));
-            }
-            if class == ScheduleClass::Generate
-                && state.jobs.values().any(|job| {
-                    job.class == ScheduleClass::Generate
-                        && !job.terminal()
-                        && job.owner_key.window_id == owner_key.window_id
-                })
-            {
-                return Err(Status::already_exists(
-                    "Window already has an unfinished Generation",
-                ));
-            }
-            let queued = state
-                .jobs
-                .values()
-                .filter(|job| job.state == JobState::Queued)
-                .count();
-            let queued_for_window = state
-                .jobs
-                .values()
-                .filter(|job| {
-                    job.state == JobState::Queued && job.owner_key.window_id == owner_key.window_id
-                })
-                .count();
-            if queued >= state.policy.queued_jobs
-                || queued_for_window >= state.policy.queued_jobs_per_window
-            {
-                return Err(Status::resource_exhausted("Job queue is full"));
-            }
-            let policy = validate_job_policy(request.policy.as_ref())?;
-            if policy.document_revision > state.admission_revision {
-                return Err(Status::failed_precondition(
-                    "Job policy revision is not acknowledged",
-                ));
-            }
-            if policy.values.result_payload_mib.checked_mul(MIB).is_none() {
-                return Err(Status::invalid_argument("result payload policy overflows"));
-            }
-            let result_allowance = result_allowance(&declaration, policy.values.result_payload_mib);
-            if state.terminal_reservations >= state.policy.unclaimed_results
-                || state
-                    .result_reserved_bytes
-                    .checked_add(result_allowance)
-                    .is_none_or(|bytes| bytes > state.policy.unclaimed_result_bytes)
-            {
-                return Err(Status::resource_exhausted("result pool is full"));
-            }
-            let job_id = format!("job-{}", state.next_job);
-            let next_job = state
-                .next_job
-                .checked_add(1)
-                .ok_or_else(|| Status::resource_exhausted("Job identity exhausted"))?;
-            let query_settings_bytes = request
-                .query_settings_json
-                .as_ref()
-                .map_or(0_u64, |encoded| encoded.len() as u64);
-            let inline_private_bytes = request.inline_private_json.len() as u64;
-            let additional_queued_bytes = if request.staged_input.is_some() {
-                query_settings_bytes
-            } else {
-                inline_private_bytes.saturating_add(query_settings_bytes)
-            };
-            if state
-                .queued_parameter_bytes
-                .checked_add(additional_queued_bytes)
-                .is_none_or(|bytes| bytes > state.policy.queued_parameter_bytes)
-            {
-                return Err(Status::resource_exhausted(
-                    "queued parameter byte capacity is full",
-                ));
-            }
-            let claim = claim_private_request(&mut state, &request, &declaration)?;
-            let was_staged = claim.staged;
-            let parameter_bytes = claim
-                .total
-                .checked_add(query_settings_bytes)
-                .ok_or_else(|| Status::resource_exhausted("queued parameter byte overflow"))?;
-            let private_request = claim.bytes;
-            state.next_job = next_job;
-            let cancellation = CancellationToken::new();
-            state.terminal_reservations += 1;
-            state.result_reserved_bytes += result_allowance;
-            state.queued_parameter_bytes += if was_staged {
-                query_settings_bytes
-            } else {
-                parameter_bytes
             };
             state.submissions.insert(
                 submission.sequence,
@@ -1335,69 +998,557 @@ impl JobRuntime {
                     fenced: false,
                 },
             );
-            let admission_policy_revision = worker_policy_revision_v1(state.admission_revision);
-            state.jobs.insert(
-                job_id.clone(),
-                JobRecord {
-                    id: job_id.clone(),
-                    submission_sequence: submission.sequence,
-                    submission_digest: submission.envelope_sha256.clone(),
-                    owner,
-                    owner_key,
-                    worker_group_id: self.worker_group_id.clone(),
-                    process_epoch,
-                    admission_policy_revision,
-                    target_kind: declaration
-                        .opened_target_kind
-                        .clone()
-                        .or(session_target_kind),
-                    session_id,
-                    source_reference,
-                    connection_revision,
-                    source,
-                    output_authority,
-                    publication,
-                    credential_generation: None,
-                    declaration,
-                    class,
-                    private_request: Some(private_request),
-                    query_settings,
-                    parameter_bytes,
-                    result_reservation: result_allowance,
-                    policy,
-                    state: JobState::Queued,
-                    result_disposition: ResultDisposition::Unspecified,
-                    progress: None,
-                    pending_progress: None,
-                    progress_updated_at: None,
-                    progress_flush_scheduled: false,
-                    failure: None,
-                    result: None,
-                    credential_request: None,
-                    credential: None,
-                    cancellation,
-                    slot_reserved: false,
-                    terminal_reserved: true,
-                    owner_released: false,
-                    submission_retired: false,
-                    terminal_at: None,
-                    execution_micros: None,
-                    finalization_micros: None,
-                },
-            );
-            state.queue.push_back(job_id.clone());
             let reply = SubmitJobReply {
                 disposition: SubmissionDisposition::Accepted as i32,
                 job: Some(JobReference {
                     job_id: Some(job_id),
                 }),
             };
-            let launches = self.select_launches_locked(&mut state)?;
             (reply, launches)
         };
         self.spawn_launches(launch.1);
         self.state_changed.notify_waiters();
         Ok(launch.0)
+    }
+
+    /// Admit a Job submitted on the connection's Job channel. It carries no
+    /// submission identity, so nothing deduplicates or sequence-fences it;
+    /// the channel reports it until it settles, and the Job is reaped only
+    /// after that. Returns the new Job's id.
+    pub(crate) fn submit_on_channel(
+        self: &Arc<Self>,
+        channel: u64,
+        request: SubmitJobRequest,
+    ) -> Result<String, Status> {
+        if request.submission.is_some() {
+            return Err(Status::invalid_argument(
+                "a channel submission carries no submission identity",
+            ));
+        }
+        let (job_id, launches) = {
+            let mut state = self.lock()?;
+            self.reap_locked(&mut state, Instant::now());
+            if state.shutting_down {
+                return Err(Status::unavailable("Worker is shutting down"));
+            }
+            self.admit_locked(&mut state, &request, Submitted::Channel(channel))?
+                .ok_or_else(|| Status::internal("a channel submission was fenced"))?
+        };
+        self.spawn_launches(launches);
+        self.state_changed.notify_waiters();
+        Ok(job_id)
+    }
+
+    /// Whether the Worker knows `job_id` as a Job that the Job channel
+    /// `channel` did not submit.
+    pub(crate) fn channel_foreign(&self, channel: u64, job_id: &str) -> Result<bool, Status> {
+        Ok(self
+            .lock()?
+            .jobs
+            .get(job_id)
+            .is_some_and(|job| job.channel != Some(channel)))
+    }
+
+    /// The snapshot of each of a channel's Jobs (`None` once one is gone), and
+    /// the next instant at which an available result of theirs may expire,
+    /// when the channel must look again.
+    pub(crate) fn channel_view<'a>(
+        &self,
+        jobs: impl IntoIterator<Item = &'a String>,
+    ) -> Result<(Vec<Option<SubmissionSnapshot>>, Option<Instant>), Status> {
+        let now = Instant::now();
+        let mut state = self.lock()?;
+        self.reap_locked(&mut state, now);
+        let mut recheck_at: Option<Instant> = None;
+        let snapshots = jobs
+            .into_iter()
+            .map(|job_id| {
+                let job = state.jobs.get(job_id)?;
+                if job.result_disposition == ResultDisposition::Available
+                    && let Some(result) = &job.result
+                {
+                    for instant in [
+                        Some(result.expires_at),
+                        result.transfer_allowance_deadline,
+                        result.receipt_deadline,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .filter(|instant| *instant > now)
+                    {
+                        recheck_at = Some(recheck_at.map_or(instant, |at| at.min(instant)));
+                    }
+                }
+                Some(job.snapshot(&self.context))
+            })
+            .collect();
+        Ok((snapshots, recheck_at))
+    }
+
+    /// The channel sent the Job's settled snapshot, after which the Job may
+    /// be reaped.
+    pub(crate) fn close_channel_job(&self, job_id: &str) {
+        if let Ok(mut state) = self.state.lock() {
+            if let Some(job) = state.jobs.get_mut(job_id) {
+                job.channel_open = false;
+            }
+            self.collect_releasable_locked(&mut state);
+        }
+    }
+
+    /// Give up Jobs of a channel that released them or ended: each
+    /// unfinished one is canceled and an available result discarded, as an
+    /// owner release does, and none is reported any longer.
+    pub(crate) fn release_channel_jobs(self: &Arc<Self>, jobs: Vec<String>) -> Result<(), Status> {
+        let launches = {
+            let mut state = self.lock()?;
+            for job_id in &jobs {
+                if let Some(job) = state.jobs.get_mut(job_id) {
+                    job.channel_open = false;
+                }
+            }
+            let (launches, _) = self.release_jobs_locked(&mut state, jobs)?;
+            self.collect_releasable_locked(&mut state);
+            launches
+        };
+        self.spawn_launches(launches);
+        self.state_changed.notify_waiters();
+        Ok(())
+    }
+
+    /// Notified after every change to a Job.
+    pub(crate) fn state_changed(&self) -> &Notify {
+        &self.state_changed
+    }
+
+    /// Validate and queue one submission, returning the new Job's id and the
+    /// executions to launch. `None` when an owner or Window fence refuses a
+    /// `SubmitJob` call's sequence; a channel submission has no sequence for
+    /// a fence to refuse.
+    fn admit_locked(
+        self: &Arc<Self>,
+        state: &mut RuntimeState,
+        request: &SubmitJobRequest,
+        submitted: Submitted<'_>,
+    ) -> Result<Option<(String, Vec<ExecutionLaunch>)>, Status> {
+        let submission = match submitted {
+            Submitted::Call(submission) => Some(submission),
+            Submitted::Channel(_) => None,
+        };
+        if state
+            .jobs
+            .values()
+            .filter(|job| {
+                !job.terminal_reserved
+                    && job
+                        .result
+                        .as_ref()
+                        .is_some_and(|result| result.receipt_reconcile_deadline.is_some())
+            })
+            .count()
+            >= state.policy.unretired_submissions
+        {
+            return Err(Status::resource_exhausted(
+                "result receipt reconciliation window is full",
+            ));
+        }
+        let owner = request
+            .owner
+            .clone()
+            .ok_or_else(|| Status::invalid_argument("owner is required"))?;
+        let owner_key = OwnerKey::parse(&owner)?;
+        if let Some(submission) = submission
+            && (state
+                .owner_fences
+                .get(&owner_key)
+                .is_some_and(|through| submission.sequence <= *through)
+                || state
+                    .window_fences
+                    .get(&owner_key.window_id)
+                    .is_some_and(|through| submission.sequence <= *through))
+        {
+            return Ok(None);
+        }
+        let operation_key = required_id(&request.operation_key, "operation key")?;
+        let declaration = self
+            .declarations
+            .get(operation_key)
+            .cloned()
+            .ok_or_else(|| Status::not_found("unknown operation"))?;
+        if request.function_id.as_deref() != Some(declaration.function_id.as_str()) {
+            return Err(Status::failed_precondition(
+                "operation declaration identity mismatch",
+            ));
+        }
+        let class = ScheduleClass::from_declaration(&declaration)?;
+        validate_owner_for_class(class, &owner_key, request.session.as_ref())?;
+        let query_settings = match (
+            class,
+            declaration.query.as_ref(),
+            request.query_settings_json.as_deref(),
+        ) {
+            (ScheduleClass::Query, Some(query), Some(encoded))
+                if encoded.len() <= MAX_QUERY_SETTINGS_SNAPSHOT_BYTES =>
+            {
+                let settings: QuerySettingsSnapshotV1 = serde_json::from_slice(encoded)
+                    .map_err(|_| Status::invalid_argument("Query settings are invalid"))?;
+                validate_query_settings_v1(query, &settings).map_err(|_| {
+                    Status::failed_precondition("Query settings do not match the declaration")
+                })?;
+                Some(settings)
+            }
+            (ScheduleClass::Query, _, _) => {
+                return Err(Status::failed_precondition(
+                    "Query settings snapshot is required",
+                ));
+            }
+            (_, _, None) => None,
+            (_, _, Some(_)) => {
+                return Err(Status::invalid_argument(
+                    "non-Query Job carries Query settings",
+                ));
+            }
+        };
+        let session_id = request
+            .session
+            .as_ref()
+            .and_then(|session| session.session_id.clone());
+        let mut session_target_kind = None;
+        let source = if let Some(session_id) = &session_id {
+            if request.source_authority.is_some() {
+                return Err(Status::invalid_argument(
+                    "Session Job carries a new source authority",
+                ));
+            }
+            let source = match state.session_owners.get(session_id) {
+                Some(session) if session.window_id != owner_key.window_id => {
+                    return Err(Status::permission_denied(
+                        "Session belongs to another Window",
+                    ));
+                }
+                Some(session) if !session.claimed => {
+                    return Err(Status::failed_precondition(
+                        "Session result has not been claimed",
+                    ));
+                }
+                Some(session) => {
+                    session_target_kind = Some(session.target_kind.clone());
+                    session.source.clone()
+                }
+                None => return Err(Status::not_found("unknown Session")),
+            };
+            if request.source_reference.as_deref() != Some(source.source_reference())
+                || request.connection_revision.as_deref() != source.connection_revision()
+            {
+                return Err(Status::failed_precondition(
+                    "Session source correlation mismatch",
+                ));
+            }
+            Some(source)
+        } else if class == ScheduleClass::Open {
+            if request.source_reference.is_some() || request.connection_revision.is_some() {
+                return Err(Status::invalid_argument(
+                    "Open source correlation must be carried by its authority",
+                ));
+            }
+            let source = AdapterSourceAuthority::decode(
+                request
+                    .source_authority
+                    .clone()
+                    .ok_or_else(|| Status::invalid_argument("Open source is required"))?,
+                &self.descriptors,
+            )?;
+            if state.jobs.values().any(|job| {
+                job.source.as_ref().is_some_and(|existing| {
+                    existing.source_reference() == source.source_reference()
+                })
+            }) || state
+                .session_owners
+                .values()
+                .any(|session| session.source.source_reference() == source.source_reference())
+            {
+                return Err(Status::already_exists("source reference is already owned"));
+            }
+            Some(source)
+        } else {
+            if request.source_authority.is_some()
+                || request.source_reference.is_some()
+                || request.connection_revision.is_some()
+            {
+                return Err(Status::invalid_argument(
+                    "source-free Job carries source authority",
+                ));
+            }
+            None
+        };
+        if class == ScheduleClass::Query {
+            let query = declaration
+                .query
+                .as_ref()
+                .ok_or_else(|| Status::failed_precondition("Query declaration is missing"))?;
+            let target_kind = session_target_kind.as_ref().ok_or_else(|| {
+                Status::failed_precondition("Query requires an owned Session Revision")
+            })?;
+            if !query.default_for_owned_session
+                || !query
+                    .source_binding_kinds
+                    .contains(&QuerySourceBindingKindV1::OwnedSessionRevision)
+                || !query.accepted_target_kinds.contains(target_kind)
+            {
+                return Err(Status::failed_precondition(
+                    "Query declaration does not match the owned Session target",
+                ));
+            }
+        }
+        if source
+            .as_ref()
+            .is_some_and(|source| !source_allowed_for_declaration(source, &declaration))
+            || source.is_none()
+                && declaration.required_authority.iter().any(|authority| {
+                    matches!(
+                        authority,
+                        OperationAuthorityKindV1::LocalFileRead
+                            | OperationAuthorityKindV1::LocalDirectoryRead
+                            | OperationAuthorityKindV1::RemoteRead
+                    )
+                })
+        {
+            return Err(Status::permission_denied(
+                "source authority does not satisfy the operation declaration",
+            ));
+        }
+        let process_epoch = self
+            .context
+            .worker_epoch
+            .clone()
+            .ok_or_else(|| Status::internal("Worker epoch is absent"))?;
+        let (output_authority, publication) = match (class, request.output_authority.clone()) {
+            (ScheduleClass::Generate, Some(authority)) => {
+                // The parent directory the Host opened and delivered
+                // ahead of this Job (ADR-0166).
+                let ticket = authority
+                    .descriptor_ticket
+                    .as_deref()
+                    .filter(|ticket| valid_descriptor_ticket(ticket))
+                    .ok_or_else(|| {
+                        Status::invalid_argument("output descriptor ticket is required")
+                    })?;
+                let parent = File::from(self.descriptors.claim(ticket).map_err(|_| {
+                    Status::failed_precondition("delegated output directory is unavailable")
+                })?);
+                // A confined Worker writes beneath the parent only under
+                // the extension the Host issued for it (ADR-0167).
+                let extension = if crate::sandbox::is_confined() {
+                    Some(
+                        authority
+                            .sandbox_extension
+                            .as_deref()
+                            .and_then(SandboxExtension::consume)
+                            .ok_or_else(|| {
+                                Status::failed_precondition(
+                                    "output directory is not granted to the confined Worker",
+                                )
+                            })?,
+                    )
+                } else {
+                    None
+                };
+                let authority = AdapterOutputAuthority::decode(
+                    authority,
+                    parent,
+                    extension,
+                    &owner_key.window_id,
+                    &owner_key.owner_id,
+                    &self.worker_group_id,
+                    &process_epoch,
+                    &declaration.function_id,
+                    &declaration.operation_key,
+                )
+                .map_err(|_| Status::invalid_argument("Generation output authority is invalid"))?;
+                (
+                    Some(authority),
+                    Some(Arc::new(GenerationPublicationControl::default())),
+                )
+            }
+            (ScheduleClass::Generate, None) => {
+                return Err(Status::invalid_argument(
+                    "Generation output authority is required",
+                ));
+            }
+            (_, Some(_)) => {
+                return Err(Status::invalid_argument(
+                    "non-Generation Job carries output authority",
+                ));
+            }
+            (_, None) => (None, None),
+        };
+        let source_reference = source
+            .as_ref()
+            .map(|source| source.source_reference().to_owned());
+        let connection_revision = source
+            .as_ref()
+            .and_then(AdapterSourceAuthority::connection_revision)
+            .map(str::to_owned);
+        if connection_revision
+            .as_ref()
+            .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
+        {
+            return Err(Status::permission_denied("Connection Revision is revoked"));
+        }
+        if class == ScheduleClass::Query
+            && state.jobs.values().any(|job| {
+                job.class == ScheduleClass::Query && !job.terminal() && job.session_id == session_id
+            })
+        {
+            return Err(Status::already_exists(
+                "Session already has an unfinished Query",
+            ));
+        }
+        if class == ScheduleClass::Generate
+            && state.jobs.values().any(|job| {
+                job.class == ScheduleClass::Generate
+                    && !job.terminal()
+                    && job.owner_key.window_id == owner_key.window_id
+            })
+        {
+            return Err(Status::already_exists(
+                "Window already has an unfinished Generation",
+            ));
+        }
+        let queued = state
+            .jobs
+            .values()
+            .filter(|job| job.state == JobState::Queued)
+            .count();
+        let queued_for_window = state
+            .jobs
+            .values()
+            .filter(|job| {
+                job.state == JobState::Queued && job.owner_key.window_id == owner_key.window_id
+            })
+            .count();
+        if queued >= state.policy.queued_jobs
+            || queued_for_window >= state.policy.queued_jobs_per_window
+        {
+            return Err(Status::resource_exhausted("Job queue is full"));
+        }
+        let policy = validate_job_policy(request.policy.as_ref())?;
+        if policy.document_revision > state.admission_revision {
+            return Err(Status::failed_precondition(
+                "Job policy revision is not acknowledged",
+            ));
+        }
+        if policy.values.result_payload_mib.checked_mul(MIB).is_none() {
+            return Err(Status::invalid_argument("result payload policy overflows"));
+        }
+        let result_allowance = result_allowance(&declaration, policy.values.result_payload_mib);
+        if state.terminal_reservations >= state.policy.unclaimed_results
+            || state
+                .result_reserved_bytes
+                .checked_add(result_allowance)
+                .is_none_or(|bytes| bytes > state.policy.unclaimed_result_bytes)
+        {
+            return Err(Status::resource_exhausted("result pool is full"));
+        }
+        let job_id = format!("job-{}", state.next_job);
+        let next_job = state
+            .next_job
+            .checked_add(1)
+            .ok_or_else(|| Status::resource_exhausted("Job identity exhausted"))?;
+        let query_settings_bytes = request
+            .query_settings_json
+            .as_ref()
+            .map_or(0_u64, |encoded| encoded.len() as u64);
+        let inline_private_bytes = request.inline_private_json.len() as u64;
+        let additional_queued_bytes = if request.staged_input.is_some() {
+            query_settings_bytes
+        } else {
+            inline_private_bytes.saturating_add(query_settings_bytes)
+        };
+        if state
+            .queued_parameter_bytes
+            .checked_add(additional_queued_bytes)
+            .is_none_or(|bytes| bytes > state.policy.queued_parameter_bytes)
+        {
+            return Err(Status::resource_exhausted(
+                "queued parameter byte capacity is full",
+            ));
+        }
+        let claim = claim_private_request(state, request, &declaration)?;
+        let was_staged = claim.staged;
+        let parameter_bytes = claim
+            .total
+            .checked_add(query_settings_bytes)
+            .ok_or_else(|| Status::resource_exhausted("queued parameter byte overflow"))?;
+        let private_request = claim.bytes;
+        state.next_job = next_job;
+        let cancellation = CancellationToken::new();
+        state.terminal_reservations += 1;
+        state.result_reserved_bytes += result_allowance;
+        state.queued_parameter_bytes += if was_staged {
+            query_settings_bytes
+        } else {
+            parameter_bytes
+        };
+        let admission_policy_revision = worker_policy_revision_v1(state.admission_revision);
+        state.jobs.insert(
+            job_id.clone(),
+            JobRecord {
+                id: job_id.clone(),
+                submission_sequence: submission.map_or(0, |submission| submission.sequence),
+                submission_digest: submission
+                    .map_or_else(Vec::new, |submission| submission.envelope_sha256.clone()),
+                owner,
+                owner_key,
+                worker_group_id: self.worker_group_id.clone(),
+                process_epoch,
+                admission_policy_revision,
+                target_kind: declaration
+                    .opened_target_kind
+                    .clone()
+                    .or(session_target_kind),
+                session_id,
+                source_reference,
+                connection_revision,
+                source,
+                output_authority,
+                publication,
+                credential_generation: None,
+                declaration,
+                class,
+                private_request: Some(private_request),
+                query_settings,
+                parameter_bytes,
+                result_reservation: result_allowance,
+                policy,
+                state: JobState::Queued,
+                result_disposition: ResultDisposition::Unspecified,
+                progress: None,
+                pending_progress: None,
+                progress_updated_at: None,
+                progress_flush_scheduled: false,
+                failure: None,
+                result: None,
+                credential_request: None,
+                credential: None,
+                cancellation,
+                slot_reserved: false,
+                terminal_reserved: true,
+                owner_released: false,
+                submission_retired: submission.is_none(),
+                channel: match submitted {
+                    Submitted::Call(_) => None,
+                    Submitted::Channel(channel) => Some(channel),
+                },
+                channel_open: submission.is_none(),
+                terminal_at: None,
+                execution_micros: None,
+                finalization_micros: None,
+            },
+        );
+        state.queue.push_back(job_id.clone());
+        let launches = self.select_launches_locked(state)?;
+        Ok(Some((job_id, launches)))
     }
 
     pub(crate) fn lookup(
@@ -1861,7 +2012,9 @@ impl JobRuntime {
         mut reference: ResultReference,
     ) -> Result<ControlAck, Status> {
         self.attach_current_call_policy(&mut reference)?;
-        self.change_result_disposition(reference, true)
+        let acknowledgement = self.change_result_disposition(reference, true);
+        self.state_changed.notify_waiters();
+        acknowledgement
     }
 
     pub(crate) fn discard_result(
@@ -1869,7 +2022,9 @@ impl JobRuntime {
         mut reference: ResultReference,
     ) -> Result<ControlAck, Status> {
         self.attach_current_call_policy(&mut reference)?;
-        self.change_result_disposition(reference, false)
+        let acknowledgement = self.change_result_disposition(reference, false);
+        self.state_changed.notify_waiters();
+        acknowledgement
     }
 
     fn attach_current_call_policy(&self, reference: &mut ResultReference) -> Result<(), Status> {
@@ -2003,6 +2158,7 @@ impl JobRuntime {
             launches
         };
         self.spawn_launches(launches);
+        self.state_changed.notify_waiters();
         Ok(ack(AckDisposition::Released, "session"))
     }
 
@@ -2061,6 +2217,7 @@ impl JobRuntime {
             launches
         };
         self.spawn_launches(launches);
+        self.state_changed.notify_waiters();
         Ok(ack(AckDisposition::Released, "owner"))
     }
 
@@ -2224,6 +2381,7 @@ impl JobRuntime {
             (reply, launches)
         };
         self.spawn_launches(launches);
+        self.state_changed.notify_waiters();
         Ok(reply)
     }
 
@@ -3451,6 +3609,7 @@ impl JobRuntime {
             .iter()
             .filter(|(_, job)| {
                 job.submission_retired
+                    && !job.channel_open
                     && job.terminal()
                     && job.result.as_ref().is_none_or(|result| {
                         result.bytes.is_none()
@@ -5139,6 +5298,68 @@ mod tests {
         adapter.release();
         wait_for_state(&runtime, &query_id, JobState::Succeeded).await;
         wait_for_state(&runtime, &preview_id, JobState::Succeeded).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_channel_job_has_no_submission_identity_and_stays_until_its_channel_lets_go() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let called = job_id(
+            &runtime
+                .submit(request(
+                    &catalog,
+                    1,
+                    "lifecycle.open",
+                    owner(OwnerKind::Open, "window-1", "open-1"),
+                    None,
+                    b"block",
+                ))
+                .unwrap(),
+        );
+        let mut submitted = request(
+            &catalog,
+            2,
+            "lifecycle.open",
+            owner(OwnerKind::Open, "window-1", "open-2"),
+            None,
+            b"block",
+        );
+        assert_eq!(
+            runtime
+                .submit_on_channel(7, submitted.clone())
+                .unwrap_err()
+                .code(),
+            tonic::Code::InvalidArgument
+        );
+        submitted.submission = None;
+        let channeled = runtime.submit_on_channel(7, submitted).unwrap();
+        // A channel answers for its own Jobs; a gone Job is the runtime's to
+        // answer, as a unary call would.
+        assert!(runtime.channel_foreign(7, &called).unwrap());
+        assert!(!runtime.channel_foreign(7, &channeled).unwrap());
+        assert!(runtime.channel_foreign(8, &channeled).unwrap());
+        assert!(!runtime.channel_foreign(7, "job-404").unwrap());
+        let view =
+            |runtime: &JobRuntime| runtime.channel_view([&channeled]).unwrap().0.pop().unwrap();
+        assert_eq!(view(&runtime).unwrap().submission, None);
+        runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                submission: None,
+                job: Some(JobReference {
+                    job_id: Some(channeled.clone()),
+                }),
+                cancellation_nonce: Some("cancel-channel".into()),
+            })
+            .unwrap();
+        wait_for_state(&runtime, &channeled, JobState::Canceled).await;
+        // Settled, yet kept while its channel still reports it.
+        let canceled = view(&runtime).unwrap();
+        assert_eq!(canceled.state, JobState::Canceled as i32);
+        runtime.close_channel_job(&channeled);
+        assert_eq!(view(&runtime), None);
+        adapter.release();
+        wait_for_state(&runtime, &called, JobState::Succeeded).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
