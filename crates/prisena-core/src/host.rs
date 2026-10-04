@@ -248,6 +248,12 @@ impl PendingCredentialResolution {
     pub fn intent(&self) -> SessionAccessIntent {
         self.intent.clone()
     }
+
+    /// The Worker's readiness attempt this request answers: a Job asks once
+    /// per attempt, and the Workbench hands each attempt out once.
+    pub fn readiness_nonce(&self) -> &str {
+        &self.readiness_nonce
+    }
 }
 
 impl std::fmt::Debug for PendingCredentialResolution {

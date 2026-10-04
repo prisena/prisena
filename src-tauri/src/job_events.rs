@@ -5,11 +5,15 @@
 //! It reads all of that connection's watched Jobs at once when a Job joins,
 //! whenever the connection's Job channel pushes a snapshot (ADR-0168), and
 //! at least every [`JOB_EVENT_INTERVAL`]; a reading is the snapshot last
-//! pushed and costs no call. The hub answers credential requests and pushes
-//! each Job's events in order: `submitted`, `progress` whenever the reading
-//! changed, then exactly one terminal event, after which the Job leaves the
-//! watch and its Channel is dropped. A lost connection fails the Jobs it
-//! carried that had not settled.
+//! pushed and costs no call. The hub pushes each Job's events in order:
+//! `submitted`, `progress` whenever the reading changed, then exactly one
+//! terminal event, after which the Job leaves the watch and its Channel is
+//! dropped. A lost connection fails the Jobs it carried that had not settled.
+//!
+//! The hub also answers the credential requests its readings carry. Each
+//! answer (resolve, then supply) runs as a task the connection's watch owns,
+//! so a slow resolution holds back no other Job's events; the watch settles
+//! each answer in its own loop and abandons one whose Job left the watch.
 //!
 //! The watch also forgets what has settled (see [`forget_settled`]): at every
 //! read for each Window it reads, and again whenever a result is
@@ -45,8 +49,9 @@ pub(crate) type JobEventChannel = Channel<FormatJobEvent>;
 pub(crate) type CredentialFuture =
     Pin<Box<dyn Future<Output = Result<AccessLease, &'static str>> + Send>>;
 
-/// Resolves the fresh credentials a remote Job asks for at readiness. Local
-/// and anonymous Jobs never ask.
+/// Resolves the fresh credentials a remote Job asks for at readiness. Every
+/// remote Job asks, one on an anonymous connection too (and receives an
+/// anonymous generation); a local Job never asks.
 pub(crate) trait JobCredentials: Send + Sync + 'static {
     fn resolve(&self, intent: SessionAccessIntent) -> CredentialFuture;
 }
@@ -103,6 +108,104 @@ struct CredentialTask {
     workbench: Arc<Workbench>,
     credentials: Arc<dyn JobCredentials>,
     pending: PendingCredentialResolution,
+}
+
+/// The credential answers one connection's watch has in flight: at most one
+/// per watched Job, for the readiness attempt the Workbench handed out (it
+/// hands each attempt out once). Each resolves and supplies as a task of
+/// this set while the watch keeps reading and pushing the connection's
+/// events. The watch settles each answer in its own loop, so its events stay
+/// in order, and aborts the answer of a Job that left the watch (terminal,
+/// canceled, its Window closed or its connection lost): a resolution still
+/// pending is dropped with whatever it held, and nothing is supplied for it.
+/// Dropping the set, when the watch retires, aborts every answer.
+#[derive(Default)]
+struct CredentialAnswers {
+    tasks: tokio::task::JoinSet<Answered>,
+    /// Each watched Job's answer: its readiness attempt and its task.
+    in_flight: BTreeMap<u64, (String, tokio::task::AbortHandle)>,
+}
+
+/// One finished answer: the supply's outcome for one readiness attempt.
+struct Answered {
+    watch: u64,
+    readiness_nonce: String,
+    job_id: String,
+    supplied: Result<(), SelectedHostError>,
+}
+
+impl CredentialAnswers {
+    /// Answer `task` unless its readiness attempt is already answered; a new
+    /// attempt of the same Job replaces the one before it.
+    fn start(&mut self, task: CredentialTask) {
+        let readiness_nonce = task.pending.readiness_nonce().to_owned();
+        if let Some((current, previous)) = self.in_flight.get(&task.watch) {
+            if *current == readiness_nonce {
+                return;
+            }
+            previous.abort();
+        }
+        let watch = task.watch;
+        let handle = self.tasks.spawn(answer(task, readiness_nonce.clone()));
+        self.in_flight.insert(watch, (readiness_nonce, handle));
+    }
+
+    /// Abort the answers of Jobs the watch no longer has.
+    fn retain(&mut self, watched: &std::collections::BTreeSet<u64>) {
+        self.in_flight.retain(|watch, (_, handle)| {
+            let keep = watched.contains(watch);
+            if !keep {
+                handle.abort();
+            }
+            keep
+        });
+    }
+
+    /// The answer that finished, if it is still its Job's current one; an
+    /// aborted or replaced answer settles nothing.
+    fn finished(&mut self, joined: Result<Answered, tokio::task::JoinError>) -> Option<Answered> {
+        let answered = joined.ok()?;
+        match self.in_flight.get(&answered.watch) {
+            Some((current, _)) if *current == answered.readiness_nonce => {
+                self.in_flight.remove(&answered.watch);
+                Some(answered)
+            }
+            _ => None,
+        }
+    }
+
+    /// Resolves with the next finished answer; never while none is in flight.
+    async fn next(&mut self) -> Result<Answered, tokio::task::JoinError> {
+        match self.tasks.join_next().await {
+            Some(joined) => joined,
+            None => std::future::pending().await,
+        }
+    }
+}
+
+/// Resolve one credential request and supply the outcome to the Worker. An
+/// unavailable credential is itself an answer the Worker fails the Job with.
+async fn answer(task: CredentialTask, readiness_nonce: String) -> Answered {
+    let resolution = task.credentials.resolve(task.pending.intent()).await;
+    let workbench = Arc::clone(&task.workbench);
+    let pending = task.pending;
+    let supplied = tauri::async_runtime::spawn_blocking(move || match resolution {
+        Ok(lease) => workbench.supply_resolved_credentials(pending, lease),
+        Err(code) => workbench.supply_unavailable_credentials(pending, code),
+    })
+    .await
+    .unwrap_or_else(|_| {
+        Err(SelectedHostError::new(
+            SelectedHostErrorCode::WorkerFailure,
+            "credential-supply",
+        ))
+    });
+    Answered {
+        watch: task.watch,
+        readiness_nonce,
+        job_id: task.job_id,
+        supplied: supplied.map(|_| ()),
+    }
 }
 
 impl JobEventHub {
@@ -174,6 +277,7 @@ impl JobEventHub {
     async fn run(self, worker: WorkerPresentationBinding) {
         // What the connection's Job channel delivers wakes the watch at once.
         let mut pushed = None;
+        let mut answers = CredentialAnswers::default();
         loop {
             let Some((batch, wake)) = self.batch(&worker) else {
                 return;
@@ -192,8 +296,9 @@ impl JobEventHub {
                 .await
                 .unwrap_or_default();
             for task in self.apply(&worker, readings) {
-                self.answer_credentials(&worker, task).await;
+                answers.start(task);
             }
+            answers.retain(&self.watched_ids(&worker));
             if self.retire_if_idle(&worker) {
                 return;
             }
@@ -201,8 +306,27 @@ impl JobEventHub {
                 () = wake.notified() => {}
                 () = next_push(&mut pushed) => {}
                 () = tokio::time::sleep(JOB_EVENT_INTERVAL) => {}
+                joined = answers.next() => {
+                    if let Some(answered) = answers.finished(joined) {
+                        self.settle_answer(&worker, answered);
+                    }
+                }
             }
         }
+    }
+
+    /// The watch ids this connection still watches.
+    fn watched_ids(&self, worker: &WorkerPresentationBinding) -> std::collections::BTreeSet<u64> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|state| {
+                state
+                    .connections
+                    .get(worker)
+                    .map(|watch| watch.jobs.iter().map(|job| job.id).collect())
+            })
+            .unwrap_or_default()
     }
 
     /// What this read covers, or `None` once the connection has no Job left
@@ -286,26 +410,15 @@ impl JobEventHub {
         tasks
     }
 
-    /// Resolve one credential request and supply the outcome to the Worker.
-    /// An unavailable credential is itself an answer the Worker fails the
-    /// Job with; only a Host that cannot supply ends the watch here.
-    async fn answer_credentials(&self, worker: &WorkerPresentationBinding, task: CredentialTask) {
-        let resolution = task.credentials.resolve(task.pending.intent()).await;
-        let workbench = Arc::clone(&task.workbench);
-        let pending = task.pending;
-        let supplied = tauri::async_runtime::spawn_blocking(move || match resolution {
-            Ok(lease) => workbench.supply_resolved_credentials(pending, lease),
-            Err(code) => workbench.supply_unavailable_credentials(pending, code),
-        })
-        .await
-        .unwrap_or_else(|_| {
-            Err(SelectedHostError::new(
-                SelectedHostErrorCode::WorkerFailure,
-                "credential-supply",
-            ))
-        });
-        if let Err(error) = supplied {
-            self.finish_watch(worker, task.watch, host_failure(task.job_id, &error));
+    /// Only a Host that could not supply an answer ends the watch here; a
+    /// supplied answer's outcome arrives with the Job's next reading.
+    fn settle_answer(&self, worker: &WorkerPresentationBinding, answered: Answered) {
+        if let Err(error) = answered.supplied {
+            self.finish_watch(
+                worker,
+                answered.watch,
+                host_failure(answered.job_id, &error),
+            );
         }
     }
 
@@ -946,6 +1059,249 @@ mod tests {
         assert_eq!(last["kind"], "failed");
         assert_eq!(last["jobId"], job_id);
         assert!(last["code"].is_string());
+    }
+
+    /// Credentials whose every resolution waits until the gate opens, then
+    /// answers unavailable. They count the resolutions started and finished,
+    /// and the ones dropped before they finished (abandoned).
+    struct GatedCredentials {
+        open: tokio::sync::watch::Receiver<bool>,
+        counts: Arc<GateCounts>,
+    }
+
+    #[derive(Default)]
+    struct GateCounts {
+        started: std::sync::atomic::AtomicUsize,
+        finished: std::sync::atomic::AtomicUsize,
+        abandoned: std::sync::atomic::AtomicUsize,
+    }
+
+    impl GateCounts {
+        fn read(&self) -> (usize, usize, usize) {
+            use std::sync::atomic::Ordering::SeqCst;
+            (
+                self.started.load(SeqCst),
+                self.finished.load(SeqCst),
+                self.abandoned.load(SeqCst),
+            )
+        }
+    }
+
+    /// A resolution in progress: counted abandoned if dropped unfinished.
+    struct Unfinished(Option<Arc<GateCounts>>);
+
+    impl Drop for Unfinished {
+        fn drop(&mut self) {
+            if let Some(counts) = self.0.take() {
+                counts
+                    .abandoned
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+    }
+
+    impl JobCredentials for GatedCredentials {
+        fn resolve(&self, _intent: SessionAccessIntent) -> CredentialFuture {
+            let mut open = self.open.clone();
+            let counts = Arc::clone(&self.counts);
+            Box::pin(async move {
+                counts
+                    .started
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut unfinished = Unfinished(Some(Arc::clone(&counts)));
+                while !*open.borrow_and_update() {
+                    if open.changed().await.is_err() {
+                        break;
+                    }
+                }
+                unfinished.0 = None;
+                counts
+                    .finished
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Err("credential-unavailable")
+            })
+        }
+    }
+
+    /// A closed gate and credentials that wait on it.
+    fn gated() -> (
+        tokio::sync::watch::Sender<bool>,
+        Arc<GateCounts>,
+        Arc<dyn JobCredentials>,
+    ) {
+        let (gate, open) = tokio::sync::watch::channel(false);
+        let counts = Arc::new(GateCounts::default());
+        let credentials = Arc::new(GatedCredentials {
+            open,
+            counts: Arc::clone(&counts),
+        });
+        (gate, counts, credentials)
+    }
+
+    fn wait_for(condition: impl Fn() -> bool, what: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !condition() {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// The events pushed for `label`, which must be `submitted`, then
+    /// progress, then exactly one terminal event.
+    fn label_events(timeline: &Timeline, label: &str) -> Vec<serde_json::Value> {
+        let events = timeline
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, owner, _)| owner == label)
+            .map(|(_, _, event)| event.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(events[0]["kind"], "submitted", "{events:?}");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| terminal(std::slice::from_ref(event)))
+                .count(),
+            1,
+            "{events:?}"
+        );
+        assert!(terminal(&events), "{events:?}");
+        events
+    }
+
+    fn job_id_of(timeline: &Timeline, label: &str) -> String {
+        timeline
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, owner, event)| owner == label && event["kind"] == "submitted")
+            .and_then(|(_, _, event)| event["jobId"].as_str().map(str::to_owned))
+            .unwrap()
+    }
+
+    fn has_terminal(timeline: &Timeline, label: &str) -> bool {
+        timeline
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, owner, event)| owner == label && terminal(std::slice::from_ref(event)))
+    }
+
+    /// While a remote Job's credentials resolve, the same connection's local
+    /// Job runs and its completion is pushed; the remote Job's answer comes
+    /// once its resolution finishes.
+    #[test]
+    fn a_slow_credential_answer_holds_back_no_other_job() {
+        let worker = TestWorker::start("epoch-events-slow-credentials");
+        let (_process, workbenches) = windows(&worker, &["window-slow-credentials"]);
+        let workbench = &workbenches[0];
+        let (_settings, source) = remote_source();
+        let (gate, counts, credentials) = gated();
+        let hub = JobEventHub::default();
+        let timeline: Timeline = Arc::default();
+        dispatch_remote(&hub, workbench, &timeline, "remote", &source, credentials);
+        wait_for(|| counts.read().0 == 1, "the remote resolution to start");
+        dispatch_local(&hub, workbench, &timeline, "local", 0);
+        wait_for(
+            || has_terminal(&timeline, "local"),
+            "the local completion while the resolution waits",
+        );
+        assert_eq!(
+            label_events(&timeline, "local").last().unwrap()["kind"],
+            "completed"
+        );
+        assert_eq!(counts.read(), (1, 0, 0));
+        assert!(!has_terminal(&timeline, "remote"));
+        gate.send(true).unwrap();
+        wait_terminal_labels(&timeline, &["remote".into()]);
+        let remote = label_events(&timeline, "remote");
+        assert_eq!(remote.last().unwrap()["code"], "credentialUnavailable");
+        assert_eq!(counts.read(), (1, 1, 0));
+    }
+
+    /// Two remote Jobs on one connection are answered at once, each readiness
+    /// attempt exactly once however often the watch reads it.
+    #[test]
+    fn two_remote_attempts_are_answered_at_once_and_once_each() {
+        let worker = TestWorker::start("epoch-events-two-remote");
+        let (_process, workbenches) = windows(&worker, &["window-two-remote"]);
+        let workbench = &workbenches[0];
+        let (_settings, source) = remote_source();
+        let (gate, counts, credentials) = gated();
+        let hub = JobEventHub::default();
+        let timeline: Timeline = Arc::default();
+        for label in ["remote-a", "remote-b"] {
+            dispatch_remote(
+                &hub,
+                workbench,
+                &timeline,
+                label,
+                &source,
+                Arc::clone(&credentials),
+            );
+        }
+        wait_for(|| counts.read().0 == 2, "both resolutions to start");
+        std::thread::sleep(JOB_EVENT_INTERVAL * 4);
+        assert_eq!(counts.read(), (2, 0, 0));
+        gate.send(true).unwrap();
+        wait_terminal_labels(&timeline, &["remote-a".into(), "remote-b".into()]);
+        for label in ["remote-a", "remote-b"] {
+            assert_eq!(
+                label_events(&timeline, label).last().unwrap()["kind"],
+                "failed"
+            );
+        }
+        assert_eq!(counts.read(), (2, 2, 0));
+    }
+
+    /// The answer of a Job that leaves the watch while its credentials
+    /// resolve is abandoned: the resolution is dropped unfinished, so nothing
+    /// is supplied for it, and the Job ends with exactly one terminal event.
+    fn abandons_the_answer_when(epoch: &str, end: impl FnOnce(&TestWorker, &Workbench, &str)) {
+        let worker = TestWorker::start(epoch);
+        let (_process, workbenches) = windows(&worker, &[&format!("window-{epoch}")]);
+        let workbench = &workbenches[0];
+        let (_settings, source) = remote_source();
+        let (gate, counts, credentials) = gated();
+        let hub = JobEventHub::default();
+        let timeline: Timeline = Arc::default();
+        dispatch_remote(&hub, workbench, &timeline, "remote", &source, credentials);
+        wait_for(|| counts.read().0 == 1, "the resolution to start");
+        end(&worker, workbench, &job_id_of(&timeline, "remote"));
+        wait_terminal_labels(&timeline, &["remote".into()]);
+        wait_for(|| counts.read().2 == 1, "the answer to be abandoned");
+        // Opening the gate finds no resolution left to wake: the hub dropped
+        // the abandoned one and, with the Job's watch, its credentials.
+        assert!(gate.send(true).is_err());
+        std::thread::sleep(JOB_EVENT_INTERVAL * 2);
+        assert_eq!(counts.read(), (1, 0, 1));
+        label_events(&timeline, "remote");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !hub.inner.lock().unwrap().connections.is_empty() {
+            assert!(Instant::now() < deadline, "the watch was not retired");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_canceled_job_abandons_its_credential_answer() {
+        abandons_the_answer_when("epoch-events-cancel-credentials", |_, workbench, job_id| {
+            workbench.cancel_job(job_id).unwrap();
+        });
+    }
+
+    #[test]
+    fn a_closed_window_abandons_its_credential_answer() {
+        abandons_the_answer_when("epoch-events-close-credentials", |_, workbench, _| {
+            workbench.fence();
+        });
+    }
+
+    #[test]
+    fn epoch_loss_abandons_the_credential_answer() {
+        abandons_the_answer_when("epoch-events-lost-credentials", |worker, _, _| {
+            worker.connection.abort();
+        });
     }
 
     /// Credentials that answer after `delay`, always unavailable, recording

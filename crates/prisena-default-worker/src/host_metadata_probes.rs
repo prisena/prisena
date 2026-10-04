@@ -93,6 +93,9 @@ struct ScanRecord {
     rows: usize,
     array_bytes: usize,
     projected_columns: Option<usize>,
+    /// The columns of the batch the scan actually built, which since the
+    /// follow-up's phase 3 are the projected ones, not the schema's.
+    built_columns: usize,
     table_columns: usize,
 }
 
@@ -141,22 +144,23 @@ impl std::fmt::Debug for ProbeLog {
     }
 }
 
-/// The rows and Arrow memory of what a metadata table's scan built: its one
-/// batch, read in slices that share its buffers, so the first slice's memory
-/// is the whole batch's.
-fn built(plan: &Arc<dyn ExecutionPlan>) -> (usize, usize) {
+/// The rows, Arrow memory and columns of what a metadata table's scan
+/// built: its one batch, read in slices that share its buffers, so the first
+/// slice's memory is the whole batch's.
+fn built(plan: &Arc<dyn ExecutionPlan>) -> (usize, usize, usize) {
     let Some(source) = plan
         .downcast_ref::<DataSourceExec>()
         .and_then(|exec| exec.data_source().downcast_ref::<MemorySourceConfig>())
     else {
-        return (0, 0);
+        return (0, 0, 0);
     };
     let slices = source.partitions().iter().flatten().collect::<Vec<_>>();
     let rows = slices.iter().map(|slice| slice.num_rows()).sum();
     let bytes = slices
         .first()
         .map_or(0, |slice| slice.get_array_memory_size());
-    (rows, bytes)
+    let columns = slices.first().map_or(0, |slice| slice.num_columns());
+    (rows, bytes, columns)
 }
 
 impl TableProvider for CountingTable {
@@ -211,7 +215,7 @@ impl TableProvider for CountingTable {
             }
             let plan = self.inner.scan(state, projection, filters, limit).await;
             let finished = Instant::now();
-            let (rows, array_bytes) = plan.as_ref().map(built).unwrap_or_default();
+            let (rows, array_bytes, built_columns) = plan.as_ref().map(built).unwrap_or_default();
             self.log.state.lock().unwrap().scans.push(ScanRecord {
                 table: self.name,
                 started,
@@ -219,6 +223,7 @@ impl TableProvider for CountingTable {
                 rows,
                 array_bytes,
                 projected_columns: projection.map(Vec::len),
+                built_columns,
                 table_columns: self.inner.schema().fields().len(),
             });
             plan
@@ -460,6 +465,7 @@ fn scans_json(scans: &[ScanRecord], origin: Instant) -> Vec<Value> {
                 "rows": scan.rows,
                 "array_bytes": scan.array_bytes,
                 "projected_columns": scan.projected_columns,
+                "built_columns": scan.built_columns,
                 "table_columns": scan.table_columns,
             })
         })
