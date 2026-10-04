@@ -30,8 +30,8 @@
 | 阶段 | 范围 | 完成条件 | 状态 |
 | --- | --- | --- | --- |
 | 1 | 控制消息预算 | 结果摘要额度由 64 KiB 控制消息减去经测试证明的外层余量派生，Generation 与 Query envelope 共用；Generation 在 publication claim 前对候选摘要做真实序列化校验，超额为普通失败且不发布；Query 设置快照与 Submit 组合用真实 protobuf 编码测试，Host 在准备阶段把装不下的 Submit 拒为普通错误；G1–G6；owning docs 与 CHANGELOG | [#590](https://github.com/prisena/prisena/pull/590) 已合入（`318dc378`）；[原生验收](plugin-followup-phase1-native-acceptance-20261004.md) |
-| 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | [#591](https://github.com/prisena/prisena/pull/591)（draft），待 Lead 合入；[测量记录](plugin-followup-runtime-measurements-20261004.md) |
-| 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。由 Lead 在现有阶段授权内逐项取舍，涉及产品默认值的由所有者决定；未采用的写明理由 | 未开始 |
+| 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | [#591](https://github.com/prisena/prisena/pull/591) 已合入（`9b6afb32`）；[测量记录](plugin-followup-runtime-measurements-20261004.md) |
+| 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。由 Lead 在现有阶段授权内逐项取舍，涉及产品默认值的由所有者决定；未采用的写明理由 | 已实现，待开 draft PR（分支 `claude/followup-3-runtime-costs`）；[实现与复测](plugin-followup-runtime-costs-20261004.md)；原生验收待补 |
 | 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | 未开始 |
 | 5 | 执行器、公平与资源策略 | Query executor 线程模型、跨 Window 公平和整体资源策略另立设计，依据 release 与真实进程测量；涉及默认值或上限时说明是拒绝新工作、取消 Job 还是终止共享 Worker | 未开始 |
 
@@ -161,3 +161,48 @@
     “主要是 SHA-256”保留为推断，不是性能承诺。
   - 在途峰值只在 submit 与 cancel 条件下与调用者数相同，丢弃与释放时为 12 / 13；不再概括为等于调用者数或固定上界。
   - 授权表述改为由 Lead 在阶段授权内逐项取舍，涉及产品默认值的才由所有者决定。
+
+## 第 3 阶段：运行时成本
+
+- **取舍**（Lead 复核 #591 后，在阶段授权内决定；不涉及产品默认值）：
+  - 采纳：摘要移出 state 锁、M1 按投影构造列、JobEventHub 凭据应答与事件读取解耦。
+  - M2 待 M1 后的数字再评估，结果为暂缓（见下）。
+  - 不采纳：只为变化的 Job 生成快照、C1、`pending` 上限。
+  - Query 默认并发与时限、Open slot、跨 Window 公平与资源策略留给第 5 阶段；authoring helper 留给第 4 阶段。
+- **实现**（提交 `acbe521d`；详见[实现与复测](plugin-followup-runtime-costs-20261004.md)）：
+  - Worker runtime：成功结果在 Tokio 已有的 blocking pool 上准备（对原样保留的字节算 SHA-256，并序列化 Query 或 Generation envelope），之后才取 state 锁。
+    锁内照旧核对 identity、policy、coverage、预算、源、取消、Session、publication 与终态。执行时限仍只覆盖 adapter。
+    准备 panic 时按 fail-stop 停止 Worker。`finalization_micros` 包含准备。
+  - M1：Parquet leaf 为三张表各写了一个私有的逐列 builder；SDK 新增 `RetainedTable::projected`，仍规划 `MemorySourceConfig`；整表 helper 保留。不是第 4 阶段的通用 helper。
+  - JobEventHub：凭据应答是连接 watch 拥有的 `JoinSet` 任务，应答结果在 watch 循环里处理；每个 readiness 尝试只应答一次。
+    Job 离开 watch 时它的应答被中止，未完成的解析被丢弃，不 supply。trait 文档改正：远程匿名 Job 也请求凭据。
+  - 协议 v3、DTO/wire、静态插件、一个 Worker 二进制与每插件一进程、源 Revision 与只读语义、Generation claim 与 rename、结果额度、TTL、准入、凭据 vault 策略都不变。
+    依赖、锁文件、fixture、mock、Tauri 权限、CSP 与 CI 也不变。
+- **测试**：
+  - 准备期间的 cancel、源 fence、owner 释放与已发布 Generation 的竞态。
+  - 摘要与 envelope JSON 的对应。
+  - “准备不占锁”的判别性测试：把准备放回锁内即失败。
+  - leaf 与 SDK 的投影语义。
+  - 整表与按投影构造的 SQL 语料对照：tracked fixture 与合成文件，两种 batch size。
+  - 经 Host 的元数据 `COUNT(*)` 与 `sourceChanged`。
+  - 用可控假凭据与闸门的 Hub 测试：取消、关窗、连接失效时放弃应答；逐个 `await` 时前两项失败。
+- **复测**（与第 2 阶段同一探针、构建档与 fixture；优化 / 未优化）：
+  - 8 MiB 结果期间外部观察到的锁不可获得区间：23 / 234 ms → 未观察到超过 20 µs 的区间。
+  - Page 上限处：`COUNT(*)` 的 Job 67 → 1.7 ms，单列构造 61.8 → 3.8 MiB，自连接 152 → 47 ms。构造期间的取消 132 → 27 ms。
+  - 64 个 2 MiB 结果的突发 387 → 45 ms。
+  - 同连接本地 Job 的完成不再等远程凭据解析（返回后 0.2 ms 推出）。
+  - 构造次数、Run 的 `tables` 与计划算子与第 2 阶段逐条相同。
+  - 通道 Ack 与第 2 阶段相当。
+- **M2 暂缓**：M1 之后重复构造只剩自连接第二侧（Page 上限约 12 ms，占该 Job 的四分之一）与 CTE 的一列（合计 4.7 ms），不足以引入 Query 内列缓存的生命周期与内存成本。
+- **证据边界**：
+  - 复测是进程内测量。
+  - 远程（S3）凭据、HEAD 与读取仍未测：凭据改动只由假凭据与进程内 Worker 证明，真实解析耗时未测。
+  - 锁与在途峰值是外部采样，生产代码没有插桩。
+- **验证**（`acbe521d`，工作区只差文档）：
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 通过。
+  - `cargo test --workspace --locked`：618 passed、0 failed、10 ignored（新增 17 个测试，ignored 仍是那 10 个探针）。
+  - `bun run build` 通过；`bun test tests`：1431 pass。
+  - `wire:check`、`format-plugins:check`、`plugin-imports:check`、`frontend-selection:check`、`default-worker:check`、`format-host:check`、`marks:check` 与 `git diff --check` 通过。
+  - 真实进程冒烟（`bun run worker:build` 后 `cargo test -p prisena-default-worker --lib spawned_worker -- --ignored`）：3 passed。
+- **原生验收**：待补。隔离的 debug app（identifier `app.prisena.followup3-smoke-20261004`，开发服务器端口 1437）与开发版 Worker 已用 `acbe521d` 构建并签名；
+  2026-10-04 22:20 起屏幕处于锁定状态，Accessibility 操作与截图无法进行，所以尚未运行任何界面用例。

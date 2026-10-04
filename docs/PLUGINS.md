@@ -315,10 +315,16 @@ bytes) other than `data`, listed once; otherwise the executor refuses the
 Query with `queryTableInvalid` before planning. These tables hold what the
 Session retained and read no source: the SDK's `RetainedTable` takes a schema
 and a closure, builds its one batch only when a plan scans the table, and
-reads it in slices of the Query's batch size. The Job's source binding and
+reads it in slices of the Query's batch size. `RetainedTable::projected`
+builds only the columns the scan projects, in its order; a projection of no
+column keeps the table's row count, so a `COUNT(*)` is still answered from
+it. `RetainedTable::new` builds every column and lets the plan project them.
+Both plan a `MemorySourceConfig`: nothing is streamed, cached across scans
+or filtered and limited at the table. The Job's source binding and
 the guard's final Revision check are unchanged, so a statement that reads
 only metadata still fails when the file changed after Open. Parquet registers
-`row_groups`, `column_chunks` and `pages` (`prisena_parquet::metadata_tables`):
+`row_groups`, `column_chunks` and `pages` (`prisena_parquet::metadata_tables`),
+each built column by column for the scan's projection:
 one row per retained Row Group, Column Chunk and Page, with the readings the
 Inspection pages state under SQL names, and `NULL` where the footer or a Page
 header declares none. A plugin states the same tables at Open with
@@ -1123,9 +1129,16 @@ Exactly one terminal event ends the stream. The watch (`src-tauri/src/job_events
 Worker connection epoch. It reads its Jobs at once when one joins, whenever
 the connection's Job channel pushes a snapshot, and at least every 150 ms; a
 reading is the snapshot last pushed and costs no call. It answers credential
-requests on the channel and pushes changed readings. A dispatch is never
-resubmitted. Cancellation is `cancel_format_job`, sent on the Job's channel;
-the outcome is the Job's own terminal event. A cancel asked for before the
+requests on the channel and pushes changed readings. Each credential answer
+(resolve, then supply) runs as a task the connection's watch owns, so a slow
+resolution holds back no other Job's events: the watch answers each
+readiness attempt once, settles answers in its own loop, and abandons the
+answer of a Job that leaves the watch (canceled, its Window closed, its
+connection lost): a resolution still pending is dropped, so nothing is
+supplied for it. Every remote Job asks, one on an anonymous connection too; a
+local Job never asks. A dispatch is never resubmitted. Cancellation is
+`cancel_format_job`, sent on the Job's channel; the outcome is the Job's own
+terminal event. A cancel asked for before the
 Host names the Job is sent as soon as it does. `src/api/formatOperation.ts` is the one client
 (`runFormatJob`): it validates every event and its order, resolves on
 `completed` and rejects on `failed` or `canceled` with the Host's code.
@@ -1145,10 +1158,17 @@ side keeps a submission ledger.
   order: the accepted `ControlAck`, or a rejection with its gRPC status code
   and message. A submit's answer names its new Job.
 - **Snapshots.** Between answers the Worker pushes each of the channel's Jobs'
-  snapshots when they change. The snapshot showing a Job finished with no
-  result left to claim or discard is its last. Until it is sent the Worker
-  keeps the Job; after that it reaps it, and a request naming it is answered
-  as for any unknown Job.
+  snapshots when they change. A successful result's SHA-256 (of its exact
+  bytes) and its envelope's JSON are prepared on the Worker's blocking pool
+  before finalization takes the runtime's state lock; the checks against the
+  Job's state (identity, policy, coverage, budget, source, cancellation,
+  Session, publication) still run under it, so a cancel or source fence that
+  arrives meanwhile still wins. A large result therefore no longer holds up
+  the channel's other answers and snapshots for its digest, and the
+  reported `workerFinalize` still includes the preparation. The snapshot
+  showing a Job finished with no result left to claim or discard is its last.
+  Until it is sent the Worker keeps the Job; after that it reaps it, and a
+  request naming it is answered as for any unknown Job.
 - **Release.** Release, and the end of the channel, give a Job up as an owner
   release does: cancel it if unfinished, discard its available result.
 - **Message budget.** Every request, answer and snapshot is one control

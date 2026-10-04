@@ -291,8 +291,9 @@ Query executes as a Worker Job: read-only DataFusion SQL against the fixed
 table `data`, bound to the Session's exact source revision, with bounded
 results and one immutable producer-owned Run Tab per successful execution.
 Beside `data` a plugin may register metadata tables its Session retained,
-built only when a plan scans them and read with no source I/O (Parquet's
-`row_groups`, `column_chunks` and `pages`); the Open names them with their
+built only when a plan scans them, in the columns it projects, and read with
+no source I/O (Parquet's `row_groups`, `column_chunks` and `pages`); the Open
+names them with their
 columns for completion, and the Run header names the tables a statement read.
 Since phase P4 of `docs/SIMPLIFICATION_PLAN.md` (2026-09-27) Query is a runtime
 service: a plugin supplies a DataFusion `TableProvider` for its Session
@@ -625,3 +626,8 @@ its existing per-Job runtime and lifecycle rules. A runtime choice needs
 release-profile guarded-provider, multi-Window, RSS and complete Job-drain
 verification; a build behavior profile needs a separate admission decision and
 spawned-process tests. The measurements alone change neither contract.
+The 2026-10-04 [follow-up measurements](research/plugin-followup-runtime-measurements-20261004.md)
+led to three runtime changes, each re-measured in
+[its own record](research/plugin-followup-runtime-costs-20261004.md): result
+digests are prepared before a Worker's Job state lock is taken, metadata tables
+build only projected columns, and the Host answers credentials concurrently.

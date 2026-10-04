@@ -6,6 +6,24 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Three runtime costs measured in the follow-up's phase 2 are gone
+  ([record](docs/research/plugin-followup-runtime-costs-20261004.md)):
+  - A Worker no longer holds its Job state lock while it hashes a result.
+    It prepares the result's SHA-256 and envelope JSON first, then checks the
+    Job and records the result under the lock as before. An 8 MiB result held
+    up that Worker's other requests and snapshots for about 23 ms (optimized
+    test build); now no hold over 20 µs is observed. The reported
+    `workerFinalize` still includes the hashing.
+  - Parquet's `row_groups`, `column_chunks` and `pages` build only the columns
+    a statement reads. At 500,000 Pages a `COUNT(*)` builds nothing (its Job
+    takes 1.7 instead of 67 ms) and a one-column read builds 3.8 instead of
+    61.8 MiB; results, plans and the Run's `tables` are unchanged. The SDK's
+    `RetainedTable::projected` offers the same to any plugin.
+  - The Host answers each remote Job's credentials as a task of its own, so a
+    slow resolution no longer holds back other Jobs' events on the same
+    Worker connection. A Job that ends, is canceled, loses its Window or its
+    connection while its credentials resolve has its answer abandoned.
+
 - More reproducible ignored unit probes measure Parquet metadata-table
   construction near the default Open budget, Job channel pressure, the Worker
   runtime's state lock and JobEventHub credential waits. The probe script's new
