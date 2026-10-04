@@ -161,8 +161,10 @@ The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-
 changed what a local grant means, so it is `prisena-worker-protocol-v3`; the
 output grant's descriptor ticket ([ADR-0166](decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md))
 and sandbox extension ([ADR-0167](decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md))
-joined v3 before any release. There is still no separate plugin version
-negotiation.
+joined v3 before any release. The control-message budget of 2026-10-04
+([plugin guide](PLUGINS.md#the-job-channel)) changed contract bounds and the
+operation contract's semantic revisions, not the descriptor, so it stayed v3.
+There is still no separate plugin version negotiation.
 
 This is the identity of the contract sources, not of the whole application or
 the Worker executable. Adapter/model/runtime-only changes, dependency lockfile

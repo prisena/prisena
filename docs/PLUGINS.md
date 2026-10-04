@@ -357,6 +357,15 @@ and reads each back through `open_file`. The confined Worker may write there
 only under the sandbox extension the Host issued for the Job
 (`DelegatedOutputAuthority.sandbox_extension`, ADR-0167); without one it
 refuses the grant, and if the directory moves during the Job its writes fail.
+Every fallible step precedes the publication claim. That includes the result
+envelope the Job will report (its outputs, totals and binding): the Worker
+builds and validates it, as JSON of at most the result envelope budget of
+60 KiB (`MAX_GENERATION_RESULT_ENVELOPE_BYTES`, see
+[the Job channel](#the-job-channel)), before it claims. An envelope past the
+budget fails the Job `resultTooLarge` (`result-envelope`) with nothing
+published and the staging removed. The 64 outputs and 512-byte paths a plan
+may state can exceed the budget, so it is the bound that binds first. After
+the rename nothing fails the Job.
 Cancellation and publication race at one
 Worker-local claim; the disposition is `notPublished`, `published` or
 `unknown`, and nothing retries, adopts, overwrites or deletes after a lost
@@ -1142,6 +1151,32 @@ side keeps a submission ledger.
   as for any unknown Job.
 - **Release.** Release, and the end of the channel, give a Job up as an owner
   release does: cancel it if unfinished, discard its available result.
+- **Message budget.** Every request, answer and snapshot is one control
+  message of at most 64 KiB (`CONTROL_ENCODED_MESSAGE_BYTES`), and one that
+  does not fit would end the channel, so the variable fields are budgeted
+  against it. The contract derives each bound from the message, and the
+  contract and Worker runtime tests encode the widest message of each kind:
+  - A result snapshot carries one Query Run or Generation result envelope of
+    at most `MAX_RESULT_ENVELOPE_BYTES` (60 KiB): the message less a 4 KiB
+    reserve (`RESULT_SNAPSHOT_RESERVE_BYTES`) for the rest of the snapshot,
+    which takes under 2 KiB at its widest. The Worker validates an envelope
+    against the budget before it reports it, a Generation's before its
+    publication claim, and the Host fails the connection on one past it, as
+    on any malformed result.
+  - A submit carries its private request inline up to 32 KiB
+    (`MAX_INLINE_PRIVATE_REQUEST_BYTES`); a larger one is staged on the bulk
+    lane first. A Query submit also carries its settings snapshot, at most
+    24 KiB (`MAX_QUERY_SETTINGS_SNAPSHOT_BYTES`): the message less the inline
+    request and an 8 KiB reserve (`QUERY_SUBMIT_RESERVE_BYTES`) for the rest
+    of the submit, which takes under 2 KiB at its widest. That bound is per
+    field, and above the widest snapshot a declaration admits (64 settings,
+    each key and choice at its bound: about 21 KiB). The whole message is a
+    separate check: the Host measures each submit as the channel will send
+    it and, while preparing it and before staging anything, refuses one past
+    the message as `payloadTooLarge` (`job-request`); the connection stays
+    live.
+  - Credentials at their widest (an 8 KiB access key, a 16 KiB secret and a
+    32 KiB session token) fit one message.
 - **Failure.** A channel Job's reading is local and cannot time out, so the
   multi-step observation recovery of
   [ADR-0162](decisions/0162-recover-known-job-observation-timeouts.md) is gone.
@@ -1197,7 +1232,9 @@ use Rust-generated frontend validators plus UTF-8/coherence checks.
 Before pushing a snapshot, the Worker measures it against 64 KiB. One that
 does not fit loses its diagnostic detail, with `detailOmitted` set; its code
 and subject stay. If it still does not fit, the channel ends with
-`ResourceExhausted`; large successful envelopes are not fragmented.
+`ResourceExhausted`; large successful envelopes are not fragmented, so a
+result envelope is held to the budget that keeps its snapshots within the
+message (see [the Job channel](#the-job-channel)).
 The UI marks truncation and omission explicitly; performance logs carry no
 diagnostic message. See [verification](research/plugin-operation-diagnostics-acceptance-20261003.md).
 
@@ -1475,5 +1512,7 @@ scope.
 | `--describe` fails with `manifestMismatch` | The contribution disagrees with its declaration (format, target or Functions); the whole description fails, so at startup the directory root reports `workerLaunchFailed` and the log line carries the code |
 | An entry is `repairRequired` at startup | Read the `prisena format worker:` log line; rebuild after changing the Worker and restart |
 | Dispatch fails with `capacityExceeded` | A limit is full: queued Jobs or parameters (clears as queued work runs), or the Worker's pool of unclaimed results (acknowledge or discard them; an unclaimed result expires after `unclaimedResultSeconds`) |
+| Dispatch fails with `payloadTooLarge (job-request)` | The submit would not fit its 64 KiB control message; nothing was sent. Shorten what it carries inline beside the private request (settings, authority paths) |
+| A Generation fails `resultTooLarge (result-envelope)` | Its result envelope would pass the 60 KiB budget; nothing was published. State fewer outputs or shorter keys and paths |
 | An unselected frontend appears in a bundle | Check import-boundary violations and `@__PURE__` annotations; rerun `frontend-selection:check` |
 | Retry succeeds but a File stays lost | Reopen the File; Retry changes the epoch and rebinds nothing |

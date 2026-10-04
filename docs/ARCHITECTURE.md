@@ -238,8 +238,14 @@ the shared Query executor classifies safe SQL/schema leaves, and Host admission
 validates them before the generated WebView boundary. Each pushed channel
 snapshot omits detail explicitly to enforce 64 KiB, or ends the channel as an
 oversized base response. This does not fragment large result references or
-add SQL spans. The [plugin guide](PLUGINS.md#operation-failures) owns the exact
-whitelist, bounds and protocol-failure behavior.
+add SQL spans. Instead the contract derives every variable field of a channel
+message from that one bound: a Query Run or Generation result envelope is at
+most 60 KiB, validated before it is reported (a Generation's before its
+publication claim), and the Host refuses a submit that would not fit while
+preparing it, as `payloadTooLarge`, so neither ends the channel. The
+[plugin guide](PLUGINS.md#the-job-channel) owns the message budget and
+[its failures](PLUGINS.md#operation-failures) the exact whitelist, bounds and
+protocol-failure behavior.
 
 Host and Worker communicate through two tonic/prost gRPC connections over
 private inherited connected Unix streams. The control connection handles
@@ -593,9 +599,14 @@ whole-application memory ceiling.
 Directory-backed datasets, an unknown-format extension proof beyond the
 `csv-probe` exercise, and signing/notarization/remote-release acceptance are
 not implemented. `docs/SIMPLIFICATION_PLAN.md` records each phase and what it
-verified. A WKWebView click-through of the Channel transport has not
-been recorded; the Host's Job watch and framed responses are covered by unit
-tests without a WebView. The
+verified. The local WKWebView path of the Channel transport was clicked
+through on 2026-10-04 at `99dad8ce`
+([native verification](research/plugin-platform-native-acceptance-20261004.md)):
+Open, Preview, Query, Generate, cancellation, and Worker loss and recovery.
+Remote sources, several Windows, detached Editor windows, Settings, the dark
+theme and the release bundle were not covered, and later changes to the
+bridge or backend need their own native pass; unit tests cover the Host's Job
+watch and framed responses without a WebView. The
 [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
 and [P09 native report](research/parquet-plugin-p09-native-acceptance-20260926.md)
 remain evidence for their own recorded builds, from before ADR-0155; behavior

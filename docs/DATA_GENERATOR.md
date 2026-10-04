@@ -17,7 +17,10 @@ the Parquet writer, staging, validation, cancellation/drain and no-replace
 publication. The grant's parent arrives as the directory descriptor the Host
 holds, and the Worker and its writer create, check and rename only relative
 to descriptors
-([ADR-0166](decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md)). The host owns the picker, Window presentation, Finder Reveal
+([ADR-0166](decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md)).
+Every fallible step precedes the publication claim, including the result
+envelope's 60 KiB budget, so an output set too large to report fails with
+nothing published ([plugin guide](PLUGINS.md#generation)). The host owns the picker, Window presentation, Finder Reveal
 and ordinary fresh Open. Existing Sessions and SQL remain read-only.
 [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
 records the retained Worker lifecycle and

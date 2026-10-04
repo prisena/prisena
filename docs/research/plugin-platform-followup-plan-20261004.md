@@ -1,0 +1,107 @@
+# 插件平台后续计划，2026-10-04
+
+仓库所有者在 2026-10-04 读完[插件架构复评](plugin-architecture-assessment-20261004.md)后要求：
+“开始做吧，一个阶段一个 PR，和协同 agent 协作。”
+本文是这一轮的执行台账，记录授权、基线、各阶段范围、完成条件和状态；它不是原生验收记录。
+已完成的九个阶段另有[台账](plugin-platform-plan-20261003.md)，本文不改写它。
+
+## 授权与基线
+
+- 基线：`daa73e844f9a17e1c932bdf6d0fe8810a1b8a584`（#589）。
+- 每个阶段一个 PR。所有者对插件平台计划的授权覆盖提交、推送、建 PR 与 squash 合入。
+  本轮由 Orca Worker 实现并开 draft PR，Lead 复核后合入；合入后回填 PR 与提交。
+- 依据：复评 §6 的实施次序、§7.2.3 的 Generation 方案和 §7.3 的收敛结论。
+
+## 原则
+
+- 保留静态组合、一个 Worker 二进制、每插件一个进程、Inspection Document、`TableProvider`，
+  以及现有的只读与源 Revision 语义。
+- 不新增 CI workflow、pre-push hook 或 integration-test target。新覆盖写成 crate 内单元测试；
+  需要真实进程或测量的，写成默认 ignored 的测试，经现有探针脚本或文档中的命令运行。
+- 不改依赖、锁文件、数据库/vault/锁策略或 canonical fixtures。
+- 测量结论注明构建档与机器。debug 数字只用于定位；未测量的量级与可达性如实标为估算。
+- 不制造默认产品方向。Query 默认并发与执行时限、跨 Window 公平策略等，
+  只有在证据显示问题并经所有者决定后才改。
+- 只有不可逆的跨层契约或安全边界才写新 ADR；修正已有大小契约的实现，更新 owning docs 与 `CHANGELOG.md`。
+- 行为变更的原生验收按 [Local Acceptance](../LOCAL_ACCEPTANCE.md)；没做时在 PR 中写明，Browser Mock 不能代替。
+
+## 阶段
+
+| 阶段 | 范围 | 完成条件 | 状态 |
+| --- | --- | --- | --- |
+| 1 | 控制消息预算 | 结果摘要额度由 64 KiB 控制消息减去经测试证明的外层余量派生，Generation 与 Query envelope 共用；Generation 在 publication claim 前对候选摘要做真实序列化校验，超额为普通失败且不发布；Query 设置快照与 Submit 组合用真实 protobuf 编码测试，Host 在准备阶段把装不下的 Submit 拒为普通错误；G1–G6；owning docs 与 CHANGELOG | [#590](https://github.com/prisena/prisena/pull/590)（draft，实现提交 `030bf147`），待 Lead 合入；[原生验收](plugin-followup-phase1-native-acceptance-20261004.md) |
+| 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | 未开始 |
+| 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。每项单独授权，未采用的写明理由 | 未开始 |
+| 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | 未开始 |
+| 5 | 执行器、公平与资源策略 | Query executor 线程模型、跨 Window 公平和整体资源策略另立设计，依据 release 与真实进程测量；涉及默认值或上限时说明是拒绝新工作、取消 Job 还是终止共享 Worker | 未开始 |
+
+## 不做的事
+
+- 第三方插件、WASM、热替换、版本区间协商、独立查询进程；多源 JOIN 等产品需求确认后再设计。
+- 流式 ExecutionPlan（M3）、Session 级整表缓存、未经语义证明的 filter/limit 下推。
+- `pending` 显式上限或新的拒绝路径；除非第 2 阶段的证据支持，也不做 Window round-robin 或独立的 credential-wait 容量。
+- 每操作类型化 request、schema 注册生成。
+- 把 Generation 摘要移到 bulk lane：只有未来插件需要超过单条控制消息的摘要时才评估。
+
+## 第 1 阶段：控制消息预算
+
+- **契约**（`prisena-format-plugin-contract`）：
+  - `RESULT_SNAPSHOT_RESERVE_BYTES` 为 4 KiB；`MAX_RESULT_ENVELOPE_BYTES` = 64 KiB − 4 KiB = 60 KiB。
+    `MAX_GENERATION_RESULT_ENVELOPE_BYTES` 与 `MAX_QUERY_RUN_ENVELOPE_BYTES` 都由它派生（原为 256 KiB 与 128 KiB）。
+  - `MAX_INLINE_PRIVATE_REQUEST_BYTES`（32 KiB）从 Host 移入契约，并新增 `QUERY_SUBMIT_RESERVE_BYTES`（8 KiB）。
+    `MAX_QUERY_SETTINGS_SNAPSHOT_BYTES` = 64 − 32 − 8 = 24 KiB（原 64 KiB）。
+  - 64 个输出、512 B 路径等单字段上限保留，由聚合额度先行约束。
+  - `submit_fits_control_message` 与 `encoded_message_bytes` 按通道实际发送的 protobuf 形式测量。
+  - 语义修订：`generation-worker-local-publication-claim` 升到 v2，新增 `result-envelope-within-one-control-message` v1。
+    proto 与描述符未变，协议仍是 v3。
+- **Worker runtime**：`execute_generation_job` 在输出校验与私有结果大小检查之后、claim 之前构造候选 envelope，
+  先用真实 `serde_json` 序列化检查额度，再过契约校验器。超额为 `resultTooLarge`（`result-envelope`），
+  其他不合法为 `invalidGenerationResultEnvelope`；两者都清理 staging，disposition 为 `NotPublished`，Worker 不关停。
+  claim 与 rename 之后只返回已校验的 envelope；`finish_success_locked` 的校验保留为后备，行为不变。
+- **Host 与 Core**：`prepare_job` 在 staging 之前，按通道实际发送的形式（含 call context 与最宽请求号）测量整条 Submit；
+  装不下时返回新的 `WorkerConnectionError::RequestTooLarge`，Core 映射为 `payloadTooLarge`（`job-request`），连接保持 live。
+  staged input 机制与设置语义不变：staged 的 Submit 先用与 staging 返回值等大的引用测量，通过后才 staging。
+- **余量的实测证明**（debug 单元测试，arm64 macOS，Rust 1.98.1，本分支）：
+
+  | 消息 | 编码大小 | 余量或上界 |
+  | --- | --- | --- |
+  | 生产 `JobRecord::snapshot` 构造的最宽结果快照，envelope 恰为 60 KiB（Query 与 Generation 相同） | 63,149 B，envelope 以外 1,709 B | 外层余量 4,096 B；消息 65,536 B |
+  | 最宽 Query submit：32 KiB 内联请求 + 24 KiB 设置 + 其余字段最宽 | 59,065 B，其余 1,721 B | Query submit 余量 8,192 B |
+  | 声明允许的最宽设置快照（64 个设置，键与选项都到上界） | 21,458 B | 24,576 B |
+  | 含该设置快照、各字段都到上界的 Run envelope | 27,163 B | 61,440 B |
+  | 最宽本地 Open、远程 Open、Generation submit（各带 32 KiB 内联请求） | 42,823 B、40,656 B、41,660 B | 65,536 B |
+  | 最宽凭据（8 KiB 访问键、16 KiB 密钥、32 KiB 会话令牌） | 58,190 B | 65,536 B |
+
+  最宽结果快照的测试对 `JobSnapshot`、`ResultReference`、`JobProgress`、`CredentialRequest` 和 `WorkerJobTiming`
+  逐字段穷尽解构，逐一断言宽度。快照消息新增字段时测试无法编译，必须先把新字段的最宽值放进夹具；
+  编译通过本身不算余量证明。
+- **验收映射**：
+  - G1：`the_widest_result_snapshot_fits_one_control_message`。
+  - G2：`an_undeliverable_generation_fails_before_it_publishes`，用 64 个输出、路径与键都到上界的合法计划，
+    在 claim 前失败；staging 与目标都不存在、`NotPublished`，Worker 未关停，随后的 Generation 正常发布。
+  - G3：`a_generation_at_the_envelope_budget_delivers_what_it_stated`（envelope 恰为额度），
+    契约侧 `the_result_budget_bounds_the_whole_envelope`（额度内有效、多 1 字节 `BoundsExceeded`）。
+  - G4：Host 通道测试 `an_undeliverable_generation_fails_alone_and_the_channel_carries_on`，
+    超额 Generation 只得到普通失败快照，同一连接随后的 Open 成功，连接保持 live。
+  - G5：`result_envelopes_are_held_to_the_shared_budget`，Host 接受恰为额度的 envelope，拒绝多 1 字节的。
+  - G6：现有 cancel fence、no-replace rename、staging 清理等 Generation 测试全部通过。
+  - Submit：契约测试 `a_query_submit_at_its_bounds_fits_one_control_message`、`authorities_at_their_bounds_fit_one_control_message`，
+    Host 测试 `a_submit_past_its_control_message_is_refused_before_staging`。
+  - 判别性：临时去掉 claim 前的校验后，G2 与 G4 都会失败。
+- **验证**：
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 通过。
+  - `cargo test --workspace --locked`：601 passed、0 failed、6 ignored。
+  - `bun run build` 通过；`bun test tests`：1431 pass。
+  - `wire:check`（schemas 未变）、`format-plugins:check`、`plugin-imports:check`、`frontend-selection:check`、
+    `default-worker:check`、`format-host:check`、`marks:check` 与 `git diff --check` 通过。
+  - 真实进程冒烟（`bun run worker:build` 后 `cargo test -p prisena-default-worker --lib spawned_worker -- --ignored`）：
+    3 passed，覆盖 Job channel 上的 Open 与 Generate 发布。
+- **原生验收**（[记录](plugin-followup-phase1-native-acceptance-20261004.md)）：2026-10-04，用 `030bf147` 构建隔离 debug app
+  与开发版 Worker（build `6dc498b34453fff7`）。以下用例全部通过，Host 日志无错误：
+  - 原生选择器 Open、浏览到 Page 明细、Preview 翻页；
+  - COUNT 与元数据表 Query、失败语句保留旧 Run、hold 后取消（含 Run 后立即取消）；
+  - Generate，DuckDB 独立回读，打开并查询产物；
+  - 生成取消与生成中关窗：都未发布，staging 已清除。
+- **未覆盖**：现有产品插件（TPC-H 至多 8 个短路径输出、Parquet 设置）碰不到这些上界，界面上没有可见变化。
+  超额路径（Generation envelope 超过 60 KiB、Submit 超过 64 KiB、接近 24 KiB 的设置快照）只由单元测试与进程内通道测试驱动。
+  Worker 丢失与 Retry、远程、多窗口、dark 与 release 包不在这次原生验收内。

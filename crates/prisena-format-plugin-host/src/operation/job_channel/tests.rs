@@ -15,23 +15,25 @@ use std::time::{Duration, Instant};
 
 use crate::contract::grpc_wire::{
     AckDisposition, AwsRegionalEndpoint, ConnectionDefaultRegion, CredentialAvailability,
-    CredentialKind, CredentialMaterial, JobSnapshot, JobState, LocalSourceAuthority,
-    LocalSourceForm, OwnerKind, OwnerReference, RemoteAddressing, RemoteEndpoint,
-    RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity,
-    ResultDisposition, SourceAuthority, SupplyCredentialsRequest, remote_endpoint,
-    remote_region_binding, source_authority,
+    CredentialKind, CredentialMaterial, DelegatedOutputAuthority, GenerationOutputDisposition,
+    JobSnapshot, JobState, LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference,
+    RemoteAddressing, RemoteEndpoint, RemoteRegionBinding, RemoteSelectionKind,
+    RemoteSourceAuthority, RemoteTransportSecurity, ResultDisposition, SourceAuthority,
+    SupplyCredentialsRequest, remote_endpoint, remote_region_binding, source_authority,
 };
 use crate::contract::{
-    PlatformIdentity, lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
+    InspectionTargetKindV1, InspectionTargetShapeV1, MAX_GENERATED_OUTPUTS, PlatformIdentity,
+    lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
 };
 use crate::{
     HostChannelJob, HostJobRequest, PreparedHostJob, WorkerConnection, WorkerConnectionConfig,
     WorkerConnectionError,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, GrpcRuntimeError,
-    GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobExecutionContext, JobRuntimePolicy,
-    RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, GenerationExecution,
+    GenerationOutputIdentity, GenerationPlan, GenerationStaging, GenerationWrittenOutput,
+    GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobExecutionContext,
+    JobRuntimePolicy, RetainedProjectionRequest, execute_generation_job,
 };
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -39,7 +41,9 @@ const WAIT: Duration = Duration::from_secs(10);
 /// Opens follow their private request: `{"holdMillis": n}` holds, checking
 /// cancellation, before succeeding; `{"fail": code}` fails. Each reports
 /// progress, publishes a fresh Session and records when it returned; the
-/// adapter counts the holds it saw canceled.
+/// adapter counts the holds it saw canceled. A Generation writes as many
+/// outputs as a plan may state, every path and key at its bound, which no
+/// result envelope can carry.
 #[derive(Default)]
 struct ChannelAdapter {
     next_session: AtomicU64,
@@ -48,12 +52,72 @@ struct ChannelAdapter {
     released_sessions: Mutex<Vec<String>>,
 }
 
+/// The widest outputs a Generation plan may state.
+fn widest_outputs() -> Vec<GenerationWrittenOutput> {
+    (0..MAX_GENERATED_OUTPUTS)
+        .map(|ordinal| {
+            let path = (0..4)
+                .map(|component| format!("{ordinal:02}{component}{}", "p".repeat(124)))
+                .collect::<Vec<_>>()
+                .join("/");
+            GenerationWrittenOutput {
+                output_key: format!("o{ordinal:02}{}", "k".repeat(125)),
+                table: format!("t{ordinal:02}{}", "t".repeat(125)),
+                format: "parquet".into(),
+                target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+                target_shape: InspectionTargetShapeV1::File,
+                row_count: 1,
+                byte_count: 1,
+                relative_output_path: path.clone(),
+                relative_open_path: path,
+            }
+        })
+        .collect()
+}
+
 impl FormatWorkerAdapter for ChannelAdapter {
     fn execute(
         &self,
         job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
+        if job.operation_key == "lifecycle.generate" {
+            let outputs = widest_outputs();
+            let plan = GenerationPlan {
+                outputs: outputs
+                    .iter()
+                    .map(|output| GenerationOutputIdentity {
+                        output_key: output.output_key.clone(),
+                        table: output.table.clone(),
+                        format: output.format.clone(),
+                        target_kind: output.target_kind.clone(),
+                        target_shape: output.target_shape,
+                        relative_output_path: output.relative_output_path.clone(),
+                        relative_open_path: output.relative_open_path.clone(),
+                    })
+                    .collect(),
+            };
+            return execute_generation_job(
+                &job,
+                &context,
+                plan,
+                &move |_: &GenerationPlan,
+                       staging: &GenerationStaging<'_>,
+                       _: &JobExecutionContext| {
+                    for output in &outputs {
+                        std::io::Write::write_all(
+                            &mut staging.create_file(&output.relative_output_path)?,
+                            b"x",
+                        )
+                        .map_err(|_| AdapterFailure::new("writeFailed", "output"))?;
+                    }
+                    Ok(GenerationExecution {
+                        private_result: b"{}".to_vec(),
+                        outputs: outputs.clone(),
+                    })
+                },
+            );
+        }
         let request =
             serde_json::from_slice::<serde_json::Value>(&job.private_request).unwrap_or_default();
         context.report_progress("capture", 1, Some(2));
@@ -225,6 +289,56 @@ impl Hosted {
                     scope: Some(scope),
                 }),
                 output_authority: None,
+            })
+            .unwrap()
+    }
+
+    /// Prepare a Generation into a new child of `parent`, the parent
+    /// delivered as the Host delivers it.
+    fn prepare_generation(&self, parent: &std::path::Path, generation_id: &str) -> PreparedHostJob {
+        use std::os::unix::fs::MetadataExt;
+        let parent = parent.canonicalize().unwrap();
+        let metadata = parent.metadata().unwrap();
+        let directory = std::fs::File::open(&parent).unwrap();
+        let ticket = self
+            .connection
+            .deliver_descriptor(directory.as_fd())
+            .unwrap();
+        let function_id = self
+            .connection
+            .operation_declarations()
+            .find(|operation| operation.operation_key == "lifecycle.generate")
+            .unwrap()
+            .function_id
+            .clone();
+        self.connection
+            .prepare_job(HostJobRequest {
+                operation_key: "lifecycle.generate".into(),
+                owner: OwnerReference {
+                    kind: OwnerKind::Generation as i32,
+                    window_id: Some("window-channel".into()),
+                    owner_id: Some(generation_id.into()),
+                },
+                session_id: None,
+                private_request: b"{}".to_vec(),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: None,
+                output_authority: Some(DelegatedOutputAuthority {
+                    authority_id: Some(format!("authority-{generation_id}")),
+                    owner_window_id: Some("window-channel".into()),
+                    generation_id: Some(generation_id.into()),
+                    worker_group_id: Some("test.channel.worker".into()),
+                    process_epoch: self.connection.process_epoch().map(str::to_owned),
+                    function_id: Some(function_id),
+                    operation_key: Some("lifecycle.generate".into()),
+                    canonical_parent: parent.as_os_str().as_bytes().to_vec(),
+                    parent_device: metadata.dev(),
+                    parent_inode: metadata.ino(),
+                    child_name: Some(format!("generated-{generation_id}")),
+                    descriptor_ticket: Some(ticket),
+                    sandbox_extension: None,
+                }),
             })
             .unwrap()
     }
@@ -451,6 +565,37 @@ fn the_channel_ends_with_its_connection() {
         }
     }
     assert_eq!(held.cancel(), Err(WorkerConnectionError::WorkerLost));
+}
+
+/// A Generation whose result envelope no snapshot could carry fails as an
+/// ordinary Job before it publishes anything: the channel delivers that
+/// failure, and the connection carries the next Job.
+#[test]
+fn an_undeliverable_generation_fails_alone_and_the_channel_carries_on() {
+    let hosted = Hosted::start("epoch-channel-envelope");
+    let parent = tempfile::tempdir().unwrap();
+    let mut generation = hosted.submit(&hosted.prepare_generation(parent.path(), "generation-1"));
+    let finished = Hosted::wait_for(&mut generation, terminal);
+    assert_eq!(state(&finished), JobState::Failed);
+    let failure = finished.failure.clone().unwrap();
+    assert_eq!(
+        (failure.code.as_deref(), failure.subject.as_deref()),
+        (Some("resultTooLarge"), Some("result-envelope"))
+    );
+    assert_eq!(
+        GenerationOutputDisposition::try_from(finished.generation_output_disposition),
+        Ok(GenerationOutputDisposition::NotPublished)
+    );
+    // Neither the child nor its staging sibling remains.
+    assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
+    assert!(hosted.connection.is_live());
+
+    let mut open = hosted.submit(&hosted.prepare_open(serde_json::json!({})));
+    assert_eq!(
+        state(&Hosted::wait_for(&mut open, terminal)),
+        JobState::Succeeded
+    );
+    assert!(hosted.connection.is_live());
 }
 
 /// How long after the adapter returns the Host observes the finished Job on
