@@ -24,6 +24,9 @@ pub(crate) fn run(
         operation_catalog: assembly.catalog().operation_catalog().clone(),
         job_policy: JobRuntimePolicy::default(),
     };
+    // The process is confined before it reads a request (ADR-0167); load
+    // what it can no longer reach then.
+    prisena_plugin_sdk::prepare_confined_process();
     run_native_worker_process(config, assembly.runtime_adapter(), descriptor_arguments)
         .map_err(|error| NativeWorkerError::new(error.code(), error.subject()))
 }

@@ -231,6 +231,9 @@ message DelegatedOutputAuthority {
   // The ticket of the parent directory descriptor the Host sent on the
   // descriptor lane for this grant.
   optional string descriptor_ticket = 12;
+  // The sandbox extension the Host issued for the parent, which lets a
+  // confined Worker create and write beneath it for this Job.
+  optional string sandbox_extension = 13;
 }
 
 message SubmitJobRequest {

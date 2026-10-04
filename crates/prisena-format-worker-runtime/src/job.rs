@@ -40,6 +40,7 @@ use zeroize::Zeroizing;
 use crate::{
     descriptor_lane::DescriptorInbox,
     generation::{AdapterOutputAuthority, GenerationPublicationControl, PublicationFenceOutcome},
+    sandbox::SandboxExtension,
     source::{AdapterLocalSourceForm, AdapterSourceAccessError, AdapterSourceAuthority},
 };
 
@@ -1168,9 +1169,27 @@ impl JobRuntime {
                     let parent = File::from(self.descriptors.claim(ticket).map_err(|_| {
                         Status::failed_precondition("delegated output directory is unavailable")
                     })?);
+                    // A confined Worker writes beneath the parent only under
+                    // the extension the Host issued for it (ADR-0167).
+                    let extension = if crate::sandbox::is_confined() {
+                        Some(
+                            authority
+                                .sandbox_extension
+                                .as_deref()
+                                .and_then(SandboxExtension::consume)
+                                .ok_or_else(|| {
+                                    Status::failed_precondition(
+                                        "output directory is not granted to the confined Worker",
+                                    )
+                                })?,
+                        )
+                    } else {
+                        None
+                    };
                     let authority = AdapterOutputAuthority::decode(
                         authority,
                         parent,
+                        extension,
                         &owner_key.window_id,
                         &owner_key.owner_id,
                         &self.worker_group_id,
@@ -4520,6 +4539,7 @@ mod tests {
             parent_inode: metadata.ino(),
             child_name: Some(format!("generated-{suffix}")),
             descriptor_ticket: Some(deliver(&parent)),
+            sandbox_extension: None,
         }
     }
 

@@ -574,6 +574,13 @@ fn build_context(settings: &DataFusionSettings) -> datafusion::error::Result<Ses
         runtime = runtime.with_disk_manager_builder(
             DiskManagerBuilder::default().with_mode(DiskManagerMode::Disabled),
         );
+    } else if let Some(scratch) = prisena_format_worker_runtime::scratch_directory() {
+        // A confined Worker spills only into its own scratch directory
+        // (ADR-0167).
+        runtime = runtime.with_disk_manager_builder(
+            DiskManagerBuilder::default()
+                .with_mode(DiskManagerMode::Directories(vec![scratch.to_owned()])),
+        );
     }
     Ok(SessionContext::new_with_config_rt(
         config,
