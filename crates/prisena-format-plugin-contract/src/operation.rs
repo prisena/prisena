@@ -744,6 +744,7 @@ mod tests {
             "Shutdown",
             "StageInput",
             "FetchResult",
+            "RunJobs",
         ] {
             assert!(methods.contains_key(method), "missing RPC method {method}");
         }
@@ -751,6 +752,7 @@ mod tests {
         assert_eq!(methods["FetchResult"], (false, true));
         assert_eq!(methods["ProjectRetained"], (false, true));
         assert_eq!(methods["WatchLane"], (false, true));
+        assert_eq!(methods["RunJobs"], (true, true));
         assert!(
             methods
                 .iter()
@@ -759,6 +761,7 @@ mod tests {
                         && **name != "FetchResult"
                         && **name != "ProjectRetained"
                         && **name != "WatchLane"
+                        && **name != "RunJobs"
                 })
                 .all(|(_, modes)| *modes == (false, false))
         );
@@ -818,6 +821,29 @@ mod tests {
             ["source_reference", "local", "remote"]
                 .into_iter()
                 .all(|field| message_fields["SourceAuthority"].contains(field))
+        );
+        assert!(
+            [
+                "request",
+                "submit",
+                "credentials",
+                "cancel",
+                "acknowledge",
+                "discard",
+                "release",
+            ]
+            .into_iter()
+            .all(|field| message_fields["JobRequest"].contains(field))
+        );
+        assert!(
+            ["request", "job", "accepted", "rejected"]
+                .into_iter()
+                .all(|field| message_fields["JobAck"].contains(field))
+        );
+        assert!(
+            ["ack", "snapshot"]
+                .into_iter()
+                .all(|field| message_fields["JobEvent"].contains(field))
         );
         assert!(
             [

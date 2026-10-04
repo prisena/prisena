@@ -1047,8 +1047,8 @@ exit.
 Host and Worker then speak tonic/prost gRPC over two private inherited Unix
 streams: the control lane (Hello, lane watch, submit, lookup, retirement,
 poll, credentials, cancel, acknowledge/discard, release, revocation, policy,
-shutdown) and the bulk lane (Hello, lane watch, staged input, result fetch,
-retained projections). There is no TCP port, socket path or reconnect. The
+shutdown, and the [Job channel](#the-job-channel)) and the bulk lane (Hello,
+lane watch, staged input, result fetch, retained projections). There is no TCP port, socket path or reconnect. The
 fourth inherited descriptor is a Unix datagram socket, the descriptor lane:
 before submitting a local Open the Host sends the source descriptor it opened
 there, as `SCM_RIGHTS` with a fresh 32-hex-digit ticket as the datagram's
@@ -1122,6 +1122,46 @@ run. It never resubmits. Cancellation is `cancel_format_job` for a named Job and
 own terminal event. `src/api/formatOperation.ts` is the one client
 (`runFormatJob`): it validates every event and its order, resolves on
 `completed` and rejects on `failed` or `canceled` with the Host's code.
+
+### The Job channel
+
+[ADR-0168](decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md)
+adds one ordered bidirectional stream per connection, `RunJobs`, beside the
+unary calls. The shell's watch does not use it yet: it still polls as above,
+until phase 9b of the [plugin platform plan](research/plugin-platform-plan-20261003.md)
+moves it.
+
+- **Requests.** `JobRequest`s are numbered in increasing order: submit (no
+  submission identity), credentials, cancel, acknowledge, discard and release.
+  A request other than submit may name only a Job this channel submitted.
+- **Answers.** The Worker answers each request with one `JobAck`, in request
+  order: the accepted `ControlAck`, or the status the unary call would have
+  returned. A submit's answer names its new Job.
+- **Snapshots.** Between answers the Worker pushes each of the channel's Jobs'
+  snapshots when they change. A channel snapshot carries no submission. The
+  snapshot showing a Job finished with no result left to claim or discard is
+  its last; until it is sent, the Worker keeps the Job.
+- **Release.** Release, and the end of the channel, give a Job up as an owner
+  release does: cancel it if unfinished, discard its available result.
+- **Failure.**
+  - A connection has at most one open channel.
+  - Request numbers that do not increase end the channel; a wrong call
+    context fences the Worker.
+  - The Host fails the connection when the channel ends while the connection
+    is live, when the Worker answers out of order or reports a Job the channel
+    does not report, and when a request goes unanswered for the control
+    timeout.
+
+`WorkerConnection::submit_on_channel` submits a prepared Job and returns a
+`HostChannelJob`. The handle reads the latest pushed snapshot, waits for the
+next, and sends the Job's requests; dropping it before the Job settles
+releases the Job. The Host crate's `src/operation/job_channel/tests.rs` runs
+it against the real Worker runtime. Its ignored probe compares the channel
+with polling:
+
+```sh
+python3 scripts/probe-plugin-runtime.py --stages channel --output target/probes/channel.json
+```
 
 ### Operation failures
 
@@ -1432,7 +1472,8 @@ The ignored `spawned_worker` tests run the built binary through the Host's own
 supervision instead of an in-process runtime: `--describe`, `posix_spawn` with
 the inherited startup and lane streams and the descriptor lane, a Worker
 confined by its profile with its scratch directory removed when it stops, the
-startup Hello, Open, a retained projection, a Preview window, a Query, a Query after
+startup Hello, Open, a retained projection, a Preview window, a Query, an Open
+on the Job channel whose result settles there, a Query after
 another file was renamed over the opened path (it still reads the opened
 file), a Generate written beneath the delivered output directory and
 published, Shutdown with process-group reaping,

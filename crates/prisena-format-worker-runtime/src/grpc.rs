@@ -18,8 +18,8 @@ use prisena_format_plugin_contract::{
     },
     grpc_wire::{
         ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext, CancelJobRequest,
-        ControlAck, FetchResultRequest, Lane, LaneBinding, LaneHelloReply, LaneHelloRequest,
-        LaneWatchEvent, LookupSubmissionRequest, PollJobsReply, PollJobsRequest,
+        ControlAck, FetchResultRequest, JobEvent, JobRequest, Lane, LaneBinding, LaneHelloReply,
+        LaneHelloRequest, LaneWatchEvent, LookupSubmissionRequest, PollJobsReply, PollJobsRequest,
         ProjectRetainedRequest, ProjectionChunk, ReleaseOwnerRequest, ReleaseSessionRequest,
         ResultReference, RetireSubmissionsRequest, RevokeConnectionRevisionRequest, ShutdownReply,
         ShutdownRequest, SubmissionSnapshot, SubmitJobReply, SubmitJobRequest,
@@ -41,6 +41,8 @@ use tonic::{Request, Response, Status, transport::Server};
 
 use crate::descriptor_lane::DescriptorInbox;
 use crate::job::{FormatWorkerAdapter, JobRuntime, JobRuntimePolicy, rejecting_adapter};
+
+mod job_channel;
 
 const _: () = assert!(
     CONTROL_CONCURRENT_STREAMS as usize * CONTROL_ENCODED_MESSAGE_BYTES
@@ -287,6 +289,7 @@ impl GrpcWorkerRuntime {
             shutdown: shutdown.clone(),
             jobs,
             bulk_buffer: Arc::new(Semaphore::new(AGGREGATE_BULK_BUFFER_BYTES)),
+            job_channel: job_channel::JobChannelSlot::default(),
         });
         let control_incoming = stream::iter([Ok::<_, io::Error>(ObservedUnixStream {
             stream: control,
@@ -341,6 +344,7 @@ struct SharedState {
     shutdown: CancellationToken,
     jobs: Arc<JobRuntime>,
     bulk_buffer: Arc<Semaphore>,
+    job_channel: job_channel::JobChannelSlot,
 }
 
 impl SharedState {
@@ -728,6 +732,24 @@ impl ControlLane for ControlService {
             clean,
         }))
     }
+
+    type RunJobsStream = ReceiverStream<Result<JobEvent, Status>>;
+
+    async fn run_jobs(
+        &self,
+        request: Request<tonic::Streaming<JobRequest>>,
+    ) -> Result<Response<Self::RunJobsStream>, Status> {
+        self.0.require_both_lanes().await?;
+        let channel = self.0.job_channel.claim()?;
+        let (events, receiver) = mpsc::channel(job_channel::JOB_CHANNEL_EVENTS);
+        tokio::spawn(job_channel::serve(
+            Arc::clone(&self.0),
+            channel,
+            request.into_inner(),
+            events,
+        ));
+        Ok(Response::new(ReceiverStream::new(receiver)))
+    }
 }
 
 #[derive(Clone)]
@@ -1114,6 +1136,7 @@ mod tests {
             shutdown,
             jobs,
             bulk_buffer: Arc::new(Semaphore::new(AGGREGATE_BULK_BUFFER_BYTES)),
+            job_channel: job_channel::JobChannelSlot::default(),
         })
     }
 
@@ -1217,6 +1240,103 @@ mod tests {
             assert_eq!(error.code(), tonic::Code::InvalidArgument);
             assert!(state.shutdown.is_cancelled());
         }
+    }
+
+    /// A test's end of a Job channel: the requests it sends and the events
+    /// it reads.
+    type TestJobChannel = (
+        mpsc::Sender<Result<JobRequest, Status>>,
+        mpsc::Receiver<Result<JobEvent, Status>>,
+    );
+
+    /// Serve a claimed Job channel on `state` from the requests a test sends.
+    fn open_job_channel(state: &Arc<SharedState>) -> TestJobChannel {
+        let channel = state.job_channel.claim().unwrap();
+        let (requests, request_stream) = mpsc::channel(8);
+        let (events, received) = mpsc::channel(job_channel::JOB_CHANNEL_EVENTS);
+        tokio::spawn(job_channel::serve(
+            Arc::clone(state),
+            channel,
+            ReceiverStream::new(request_stream),
+            events,
+        ));
+        (requests, received)
+    }
+
+    fn channel_cancel(request: u64, context: CallContext, job_id: &str) -> JobRequest {
+        use prisena_format_plugin_contract::grpc_wire::{JobReference, job_request};
+        JobRequest {
+            request,
+            body: Some(job_request::Body::Cancel(CancelJobRequest {
+                context: Some(context),
+                submission: None,
+                job: Some(JobReference {
+                    job_id: Some(job_id.into()),
+                }),
+                cancellation_nonce: Some(format!("cancel-{request}")),
+            })),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_job_channel_answers_in_order_and_ends_on_a_request_out_of_order() {
+        use prisena_format_plugin_contract::grpc_wire::{AckDisposition, job_ack, job_event};
+        let state = new_state();
+        bind_both(&state).await;
+        let (requests, mut events) = open_job_channel(&state);
+        // One channel per connection.
+        assert_eq!(
+            state.job_channel.claim().unwrap_err().code(),
+            tonic::Code::FailedPrecondition
+        );
+        requests
+            .send(Ok(channel_cancel(2, state.call_context(), "job-404")))
+            .await
+            .unwrap();
+        // A Job that is gone is answered as a unary cancel would answer.
+        let Some(job_event::Event::Ack(answer)) = events.recv().await.unwrap().unwrap().event
+        else {
+            panic!("an answer");
+        };
+        assert_eq!(answer.request, 2);
+        assert_eq!(
+            answer.job.and_then(|job| job.job_id).as_deref(),
+            Some("job-404")
+        );
+        let Some(job_ack::Outcome::Accepted(acknowledgement)) = answer.outcome else {
+            panic!("an accepted request");
+        };
+        assert_eq!(acknowledgement.disposition, AckDisposition::NotFound as i32);
+        requests
+            .send(Ok(channel_cancel(2, state.call_context(), "job-404")))
+            .await
+            .unwrap();
+        assert_eq!(
+            events.recv().await.unwrap().unwrap_err().code(),
+            tonic::Code::InvalidArgument
+        );
+        assert!(events.recv().await.is_none());
+        assert!(!state.shutdown.is_cancelled());
+        // The ended channel left its slot.
+        state.job_channel.claim().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_job_channel_request_from_another_epoch_fences_the_worker() {
+        let state = new_state();
+        bind_both(&state).await;
+        let (requests, mut events) = open_job_channel(&state);
+        let stale = CallContext {
+            worker_epoch: Some("old-epoch".into()),
+            connection_epoch: 1,
+        };
+        requests
+            .send(Ok(channel_cancel(1, stale, "job-1")))
+            .await
+            .unwrap();
+        // The fenced Worker's shutdown ends the channel either way.
+        assert!(events.recv().await.unwrap().is_err());
+        assert!(state.shutdown.is_cancelled());
     }
 
     #[tokio::test]
