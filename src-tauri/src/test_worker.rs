@@ -211,7 +211,7 @@ pub(crate) fn job_policy() -> FrozenHostJobPolicy {
 }
 
 /// Accept a local source for `open_request_id` and prepare its Open with the
-/// adapter request `payload`; returns the prepared submission sequence.
+/// adapter request `payload`; returns the prepared Job's number.
 pub(crate) fn prepare_open(workbench: &Workbench, open_request_id: &str, payload: &str) -> u64 {
     let source = std::env::current_exe().unwrap().canonicalize().unwrap();
     workbench

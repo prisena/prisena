@@ -203,7 +203,6 @@ export interface FakeHostScript {
 
 interface FakeJob {
   jobId: string;
-  submissionSequence: number;
   kind: "opening" | "session" | "generation" | "query";
   openRequestId: string | null;
   generationId: string | null;
@@ -315,7 +314,7 @@ export function createFakeHost(script: FakeHostScript) {
     let release!: () => void;
     const released = new Promise<void>((resolve) => { release = resolve; });
     const job: FakeJob = {
-      jobId, submissionSequence: sequence, kind, outcome, channel, events: [],
+      jobId, kind, outcome, channel, events: [],
       canceled: false, terminal: false, fetched: false, acknowledged: false, release,
       openRequestId: ids.openRequestId ?? null,
       generationId: ids.generationId ?? null,
@@ -323,10 +322,9 @@ export function createFakeHost(script: FakeHostScript) {
     jobs.set(jobId, job);
     // The Host announces a known Job before its dispatch replies; like a Tauri
     // Channel message, it arrives on a later turn than the call that sent it.
-    const submissionSequence = sequence;
-    queueMicrotask(() => push(job, { kind: "submitted", jobId, submissionSequence }));
+    queueMicrotask(() => push(job, { kind: "submitted", jobId }));
     void drive(job, released);
-    return { submissionSequence: sequence, disposition: "accepted", jobId };
+    return { jobId };
   }
 
   const transport: FormatOperationTransport = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {

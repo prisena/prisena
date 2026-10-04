@@ -18,14 +18,13 @@ use prisena_core::application_preferences::{
     WorkerJobPolicyConstraint, WorkerJobPolicyState, plugin_setting_key,
 };
 use prisena_core::host_api::{
-    FormatDispatchDisposition, FormatDispatchRequest, FormatDispatchResponse,
-    FormatGenerationRequest, FormatJobIdRequest, FormatJobReceipt, FormatJobResultEnvelope,
-    FormatJobResultRequest, FormatPayloadKind, FormatQueryRequest, FormatSubmissionRequest,
-    LocalOpenSourceRequest, LocalOpenSourceResponse, LocalPickKind, LocalSourceSelectionKind,
-    NativeMenuEventTarget, NewPluginOperationKind, NewPluginOperationSelection,
-    PickGenerationDirectoryResponse, PickWorkspaceRootResponse, PluginPerformanceOperation,
-    PluginPerformanceOutcome, PluginPerformanceStage, PrivatePayloadObject,
-    PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest,
+    FormatDispatchRequest, FormatDispatchResponse, FormatGenerationRequest, FormatJobIdRequest,
+    FormatJobReceipt, FormatJobResultEnvelope, FormatJobResultRequest, FormatPayloadKind,
+    FormatQueryRequest, LocalOpenSourceRequest, LocalOpenSourceResponse, LocalPickKind,
+    LocalSourceSelectionKind, NativeMenuEventTarget, NewPluginOperationKind,
+    NewPluginOperationSelection, PickGenerationDirectoryResponse, PickWorkspaceRootResponse,
+    PluginPerformanceOperation, PluginPerformanceOutcome, PluginPerformanceStage,
+    PrivatePayloadObject, PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest,
     RetainedProjectionEnvelope, RetainedProjectionRequest, SessionPresentationResponse,
     SessionSourceReopenRequest, WorkspaceSourceRequest, encode_framed_response,
 };
@@ -489,26 +488,6 @@ fn fetched_worker_job_id(reference: &ResultReference) -> Result<String, &'static
         .ok_or("formatPluginPrivateResponseInvalid")
 }
 
-#[tauri::command]
-async fn cancel_format_submission<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    request: FormatSubmissionRequest,
-) -> Result<FormatJobReceipt, String> {
-    let workbench = state.workbench(window.label())?;
-    let disposition = tauri::async_runtime::spawn_blocking(move || {
-        workbench.cancel_submission(request.submission_sequence)
-    })
-    .await
-    .map_err(|_| "formatPluginCancelFailed".to_owned())?
-    .map_err(command_error)?;
-    Ok(FormatJobReceipt {
-        disposition: disposition.into(),
-        attachment: None,
-        published_generation: None,
-    })
-}
-
 /// The JSON encoding of one plugin-private request object, within the
 /// private payload bound.
 fn private_payload(object: &PrivatePayloadObject) -> Result<PrivateFormatPayload, String> {
@@ -518,16 +497,13 @@ fn private_payload(object: &PrivatePayloadObject) -> Result<PrivateFormatPayload
 }
 
 /// Submit one prepared Job on its connection's Job channel (ADR-0168), which
-/// accepts or refuses it outright: no submission is left `uncertain`.
+/// accepts or refuses it outright.
 fn submit_prepared_job(
     workbench: &Workbench,
     sequence: u64,
 ) -> Result<FormatDispatchResponse, SelectedHostError> {
-    let submission = workbench.submit_prepared(sequence)?;
     Ok(FormatDispatchResponse {
-        submission_sequence: submission.sequence,
-        disposition: FormatDispatchDisposition::Accepted,
-        job_id: Some(submission.job_id),
+        job_id: workbench.submit_prepared(sequence)?,
     })
 }
 
@@ -599,7 +575,7 @@ async fn dispatch_format_operation<R: Runtime>(
         diagnostic_started,
         diagnostic_operation,
         PluginPerformanceStage::NativeDispatch,
-        response.job_id.as_deref(),
+        Some(response.job_id.as_str()),
         None,
         PluginPerformanceOutcome::Observed,
     );
@@ -702,7 +678,7 @@ async fn dispatch_format_query<R: Runtime>(
         diagnostic_started,
         PluginPerformanceOperation::Query,
         PluginPerformanceStage::NativeDispatch,
-        response.job_id.as_deref(),
+        Some(response.job_id.as_str()),
         None,
         PluginPerformanceOutcome::Observed,
     );
@@ -1519,7 +1495,6 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         dispatch_format_operation,
         dispatch_format_generation,
         dispatch_format_query,
-        cancel_format_submission,
         cancel_format_job,
         fetch_format_job_result,
         acknowledge_format_job_result,
@@ -1708,15 +1683,14 @@ mod tests {
     }
 
     #[test]
-    fn fenced_submission_omits_the_absent_job_identity() {
+    fn a_dispatch_reply_names_only_its_job() {
         let response = FormatDispatchResponse {
-            submission_sequence: 7,
-            disposition: FormatDispatchDisposition::Fenced,
-            job_id: None,
+            job_id: "job-7".into(),
         };
-        let value = serde_json::to_value(response).unwrap();
-        assert_eq!(value["submissionSequence"], 7);
-        assert!(value.get("jobId").is_none());
+        assert_eq!(
+            serde_json::to_value(response).unwrap(),
+            serde_json::json!({ "jobId": "job-7" })
+        );
     }
 
     #[test]
@@ -1833,7 +1807,7 @@ mod tests {
             .unwrap();
         let workbench = state.workbench("main").unwrap();
         let sequence = prepare_open(&workbench, "open-framed", "{}");
-        let job_id = workbench.submit_prepared(sequence).unwrap().job_id;
+        let job_id = workbench.submit_prepared(sequence).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while workbench
             .poll_job(&job_id)

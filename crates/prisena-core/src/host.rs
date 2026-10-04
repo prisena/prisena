@@ -253,12 +253,6 @@ impl std::fmt::Debug for PendingCredentialResolution {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FormatJobSubmission {
-    pub sequence: u64,
-    pub job_id: String,
-}
-
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorkbenchOwnershipSnapshot {
     pub prepared_submissions: usize,
@@ -1009,8 +1003,6 @@ struct JobRecord {
     /// snapshots and carries its requests. Dropping the last record of an
     /// unsettled Job releases it.
     channel_job: Arc<HostChannelJob>,
-    /// The Host's number for the prepared Job this one was submitted from.
-    submission_sequence: u64,
     /// Nothing about the Job is left to settle: it finished without a result,
     /// or its result was acknowledged, discarded or attached.
     settled: bool,
@@ -2502,7 +2494,8 @@ impl Workbench {
         Ok(sequence)
     }
 
-    pub fn submit_prepared(&self, sequence: u64) -> Result<FormatJobSubmission, SelectedHostError> {
+    /// Submit a prepared Job and answer with the Host Job id it now has.
+    pub fn submit_prepared(&self, sequence: u64) -> Result<String, SelectedHostError> {
         self.ensure_open()?;
         // Taken out of the prepared records, so the prepared Job is submitted
         // once: the Worker does not deduplicate channel submissions.
@@ -2587,7 +2580,7 @@ impl Workbench {
         target: &FormatJobTarget,
         private_payload: PrivateFormatPayload,
         policy: FrozenHostJobPolicy,
-    ) -> Result<FormatJobSubmission, SelectedHostError> {
+    ) -> Result<String, SelectedHostError> {
         let sequence = self.prepare_job(operation_key, target, private_payload, policy)?;
         self.submit_prepared(sequence)
     }
@@ -2598,7 +2591,7 @@ impl Workbench {
         session_handle: &str,
         private_payload: PrivateFormatPayload,
         policy: FrozenHostJobPolicy,
-    ) -> Result<FormatJobSubmission, SelectedHostError> {
+    ) -> Result<String, SelectedHostError> {
         let sequence =
             self.prepare_session_query(function_id, session_handle, private_payload, policy)?;
         self.submit_prepared(sequence)
@@ -3017,27 +3010,6 @@ impl Workbench {
             }
         }
         Ok(disposition)
-    }
-
-    /// Cancel a dispatch by its prepared number: the Job submitted from it,
-    /// or the prepared Job itself, which then never runs.
-    pub fn cancel_submission(&self, sequence: u64) -> Result<AckDisposition, SelectedHostError> {
-        let job_id = {
-            let mut state = lock(&self.state)?;
-            if let Some(record) = state.prepared.remove(&sequence) {
-                Self::end_unfinished_generation(&mut state, &record);
-                return Ok(AckDisposition::Fenced);
-            }
-            state
-                .jobs
-                .iter()
-                .find(|(_, job)| job.submission_sequence == sequence)
-                .map(|(job_id, _)| job_id.clone())
-                .ok_or_else(|| {
-                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "submission")
-                })?
-        };
-        self.cancel_job(&job_id)
     }
 
     /// Forget this Window's Jobs on one Worker connection epoch that have
@@ -4222,7 +4194,7 @@ impl Workbench {
         state: &mut WorkbenchState,
         record: &PreparedRecord,
         channel_job: Arc<HostChannelJob>,
-    ) -> Result<FormatJobSubmission, SelectedHostError> {
+    ) -> Result<String, SelectedHostError> {
         let worker_job_id = channel_job
             .job()
             .job_id
@@ -4243,7 +4215,6 @@ impl Workbench {
                 worker_job_id,
                 route: record.route.clone(),
                 channel_job,
-                submission_sequence: record.prepared.sequence(),
                 settled: false,
                 terminal_observed_at: None,
                 last_snapshot: None,
@@ -4270,10 +4241,7 @@ impl Workbench {
         {
             opening.job_id = Some(record.host_job_id.clone());
         }
-        Ok(FormatJobSubmission {
-            sequence: record.prepared.sequence(),
-            job_id: record.host_job_id.clone(),
-        })
+        Ok(record.host_job_id.clone())
     }
 
     /// Forget a Job the Window has nothing left to settle.
@@ -5420,8 +5388,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let submitted = workbench.submit_prepared(sequence).unwrap();
-        let job_id = submitted.job_id;
+        let job_id = workbench.submit_prepared(sequence).unwrap();
         let reference = wait_for_result(workbench, &job_id);
         let terminal = workbench.poll_job(&job_id).unwrap().unwrap();
         assert_eq!(
@@ -5556,30 +5523,6 @@ mod tests {
             directory_id: selection.directory_id.clone(),
         };
 
-        let canceled_before_submit = workbench
-            .prepare_generation(
-                "lifecycle.generate",
-                "generation-canceled-before-submit",
-                &destination,
-                "canceled-before-submit",
-                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
-                frozen_policy(),
-            )
-            .unwrap();
-        assert_eq!(
-            workbench.cancel_submission(canceled_before_submit).unwrap(),
-            AckDisposition::Fenced
-        );
-        // A prepared Job canceled before its submit never runs, and frees the
-        // Window's one unfinished Generation for the next request.
-        assert_eq!(
-            workbench
-                .submit_prepared(canceled_before_submit)
-                .unwrap_err()
-                .code,
-            SelectedHostErrorCode::OwnerMismatch
-        );
-
         let pending = workbench
             .prepare_generation(
                 "lifecycle.generate",
@@ -5601,8 +5544,12 @@ mod tests {
             )
             .unwrap_err();
         assert_eq!(conflict.code, SelectedHostErrorCode::OperationInFlight);
-        let submitted = workbench.submit_prepared(pending).unwrap();
-        let pending_job_id = submitted.job_id;
+        let pending_job_id = workbench.submit_prepared(pending).unwrap();
+        // A prepared Job is submitted once: the Worker does not deduplicate.
+        assert_eq!(
+            workbench.submit_prepared(pending).unwrap_err().code,
+            SelectedHostErrorCode::OwnerMismatch
+        );
         let pending_reference = wait_for_result(&workbench, &pending_job_id);
         workbench.poll_job(&pending_job_id).unwrap();
         let pending_result = workbench.fetch_result(&pending_job_id).unwrap().unwrap();
@@ -5671,7 +5618,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let delayed_job_id = workbench.submit_prepared(delayed_sequence).unwrap().job_id;
+        let delayed_job_id = workbench.submit_prepared(delayed_sequence).unwrap();
         let delayed_reference = wait_for_result(&workbench, &delayed_job_id);
         workbench.poll_job(&delayed_job_id).unwrap();
         let delayed_result = workbench.fetch_result(&delayed_job_id).unwrap().unwrap();
@@ -5799,7 +5746,7 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let job_id = workbench.submit_prepared(sequence).unwrap().job_id;
+        let job_id = workbench.submit_prepared(sequence).unwrap();
         for _ in 0..100 {
             let snapshot = workbench.poll_job(&job_id).unwrap().unwrap();
             if JobState::try_from(snapshot.state).unwrap() == JobState::Running {
@@ -6031,8 +5978,7 @@ mod tests {
                 PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
                 frozen_policy(),
             )
-            .unwrap()
-            .job_id;
+            .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !snapshot_is_terminal(&workbench.poll_job(&second).unwrap().unwrap()) {
             assert!(std::time::Instant::now() < deadline, "Job did not finish");
@@ -6123,8 +6069,7 @@ mod tests {
                 PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
                 frozen_policy(),
             )
-            .unwrap()
-            .job_id;
+            .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !snapshot_is_terminal(&second.poll_job(&failed).unwrap().unwrap()) {
             assert!(std::time::Instant::now() < deadline, "Job did not finish");
@@ -6334,8 +6279,7 @@ mod tests {
                 PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
                 frozen_policy(),
             )
-            .unwrap()
-            .job_id;
+            .unwrap();
         let mut changes = workbench
             .worker_job_changes(&workbench.job_worker(&job_id).unwrap())
             .unwrap();
@@ -6875,7 +6819,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(peer_error.code, SelectedHostErrorCode::OwnerMismatch);
 
-        let query = workbench
+        let query_job = workbench
             .submit_session_query(
                 "parquet.query",
                 &first_attachment.session_handle,
@@ -6883,7 +6827,6 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let query_job = query.job_id;
         let query_result = wait_for_result(&workbench, &query_job);
         let transferred = workbench.fetch_result(&query_job).unwrap().unwrap();
         workbench
@@ -7219,12 +7162,6 @@ mod tests {
             Some("job-1")
         );
         assert_eq!(first_private_session, second_private_session);
-        // A prepared Job is submitted once: the Worker does not deduplicate.
-        let sequence = lock(&workbench.state).unwrap().jobs[&first_job].submission_sequence;
-        assert_eq!(
-            workbench.submit_prepared(sequence).unwrap_err().code,
-            SelectedHostErrorCode::OwnerMismatch
-        );
         assert!(workbench.fetch_result(&first_job).unwrap().is_some());
         assert_eq!(
             workbench.cancel_job(&second_job).unwrap(),
@@ -7278,7 +7215,7 @@ mod tests {
 
         let mut query_jobs = Vec::new();
         for attachment in [&first_attachment, &second_attachment] {
-            let submitted = workbench
+            let job = workbench
                 .submit_session_query(
                     "parquet.query",
                     &attachment.session_handle,
@@ -7286,7 +7223,6 @@ mod tests {
                     frozen_policy(),
                 )
                 .unwrap();
-            let job = submitted.job_id;
             let reference = wait_for_result(&workbench, &job);
             let result = workbench.fetch_result(&job).unwrap().unwrap();
             assert_eq!(result.query_run.as_ref().unwrap().run_id, "job-2");
@@ -7310,7 +7246,7 @@ mod tests {
                 .is_some()
         );
         // B acknowledges independently even though A cannot receive the new revision.
-        let continued = workbench
+        let continued_job = workbench
             .submit_session_query(
                 "parquet.query",
                 &second_attachment.session_handle,
@@ -7323,7 +7259,6 @@ mod tests {
                 .unwrap(),
             )
             .unwrap();
-        let continued_job = continued.job_id;
         let continued_reference = wait_for_result(&workbench, &continued_job);
         workbench.fetch_result(&continued_job).unwrap().unwrap();
         workbench
@@ -7520,7 +7455,7 @@ mod tests {
             serde_json::from_slice::<serde_json::Value>(projected.as_bytes()).unwrap()["items"],
             serde_json::json!(["retained"])
         );
-        let preview = workbench
+        let preview_job = workbench
             .submit_job(
                 "lifecycle.logical-preview",
                 &FormatJobTarget::Session {
@@ -7530,14 +7465,13 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let preview_job = preview.job_id;
         let preview_result = wait_for_result(&workbench, &preview_job);
         workbench.fetch_result(&preview_job).unwrap().unwrap();
         workbench
             .accept_decoded_result(&preview_job, preview_result)
             .unwrap();
 
-        let query = workbench
+        let query_job = workbench
             .submit_session_query(
                 "parquet.query",
                 &attachment.session_handle,
@@ -7545,7 +7479,6 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let query_job = query.job_id;
         let query_result = wait_for_result(&workbench, &query_job);
         workbench.fetch_result(&query_job).unwrap().unwrap();
         assert_eq!(workbench.job_worker(&query_job).unwrap(), attachment.worker);
@@ -7672,7 +7605,7 @@ mod tests {
         _worker: &WorkerConnection,
         open_request_id: &str,
     ) -> (String, ResultReference, String) {
-        let submission = workbench
+        let job_id = workbench
             .submit_job(
                 "lifecycle.open",
                 &FormatJobTarget::Opening {
@@ -7682,7 +7615,6 @@ mod tests {
                 frozen_policy(),
             )
             .unwrap();
-        let job_id = submission.job_id;
         let reference = wait_for_result(workbench, &job_id);
         let worker_session_id = reference
             .published_session

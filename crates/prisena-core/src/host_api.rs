@@ -167,13 +167,6 @@ pub struct FormatJobResultRequest {
     pub payload_kind: FormatPayloadKind,
 }
 
-/// `cancel_format_submission`: fence a dispatch whose Job is not known yet.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct FormatSubmissionRequest {
-    pub submission_sequence: u64,
-}
-
 /// `project_retained_format_evidence`: one zero-I/O projection.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -183,27 +176,13 @@ pub struct RetainedProjectionRequest {
     pub private_payload: PrivatePayloadObject,
 }
 
-/// How a dispatch ended; `uncertain` names only a prepared sequence, whose
-/// outcome the Host resolves itself and reports on the dispatch's Channel.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum FormatDispatchDisposition {
-    Accepted,
-    Duplicate,
-    Fenced,
-    Unspecified,
-    Uncertain,
-}
-
-/// The reply of every dispatch.
+/// The reply of every dispatch: the Job the Host submitted. A dispatch the
+/// Host or its Worker refuses is the command's error.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FormatDispatchResponse {
-    pub submission_sequence: u64,
-    pub disposition: FormatDispatchDisposition,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "HOST_ID_PATTERN")]
-    pub job_id: Option<String>,
+    pub job_id: String,
 }
 
 /// A nonterminal Job state, as a `progress` event reports it.
@@ -220,9 +199,8 @@ pub enum FormatJobProgressState {
 /// command's Channel (`onEvent`) until the Job is terminal: `submitted` once
 /// the Host knows the Job, `progress` whenever a newer nonterminal reading
 /// differs from the last one sent, then exactly one terminal event —
-/// `completed` (the result is ready to fetch), `failed` or `canceled`. A
-/// dispatch whose submission the Host resolved without a Job ends with a
-/// terminal event that names no Job. Progress counters are exact decimals.
+/// `completed` (the result is ready to fetch), `failed` or `canceled`. Every
+/// event names the dispatched Job. Progress counters are exact decimals.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FormatJobEvent {
@@ -230,7 +208,6 @@ pub enum FormatJobEvent {
     Submitted {
         #[schemars(regex = "HOST_ID_PATTERN")]
         job_id: String,
-        submission_sequence: u64,
     },
     #[serde(rename_all = "camelCase")]
     Progress {
@@ -269,9 +246,8 @@ pub enum FormatJobEvent {
     /// source).
     #[serde(rename_all = "camelCase")]
     Failed {
-        #[serde(skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "HOST_ID_PATTERN")]
-        job_id: Option<String>,
+        job_id: String,
         #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
         code: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -284,9 +260,8 @@ pub enum FormatJobEvent {
     },
     #[serde(rename_all = "camelCase")]
     Canceled {
-        #[serde(skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "HOST_ID_PATTERN")]
-        job_id: Option<String>,
+        job_id: String,
     },
 }
 
@@ -330,7 +305,6 @@ pub enum FormatAckDisposition {
     NotFound,
     Fenced,
     Released,
-    Retired,
     Claimed,
     Discarded,
     Unavailable,
@@ -346,7 +320,6 @@ impl From<AckDisposition> for FormatAckDisposition {
             AckDisposition::NotFound => Self::NotFound,
             AckDisposition::Fenced => Self::Fenced,
             AckDisposition::Released => Self::Released,
-            AckDisposition::Retired => Self::Retired,
             AckDisposition::Claimed => Self::Claimed,
             AckDisposition::Discarded => Self::Discarded,
             AckDisposition::Unavailable => Self::Unavailable,
@@ -1912,7 +1885,6 @@ mod tests {
         let events = [
             FormatJobEvent::Submitted {
                 job_id: "job-1".into(),
-                submission_sequence: 4,
             },
             FormatJobEvent::Progress {
                 job_id: "job-1".into(),
@@ -1930,14 +1902,14 @@ mod tests {
                 job_id: "job-1".into(),
             },
             FormatJobEvent::Failed {
-                job_id: None,
-                code: "unseen".into(),
-                subject: Some("submission".into()),
+                job_id: "job-1".into(),
+                code: "workerEpochFailed".into(),
+                subject: None,
                 diagnostic: None,
                 detail_omitted: false,
             },
             FormatJobEvent::Canceled {
-                job_id: Some("job-2".into()),
+                job_id: "job-2".into(),
             },
         ];
         let encoded = events
@@ -1947,13 +1919,13 @@ mod tests {
         assert_eq!(
             encoded,
             [
-                serde_json::json!({ "kind": "submitted", "jobId": "job-1", "submissionSequence": 4 }),
+                serde_json::json!({ "kind": "submitted", "jobId": "job-1" }),
                 serde_json::json!({
                     "kind": "progress", "jobId": "job-1", "state": "running",
                     "phase": "capture", "completed": "1", "total": "2",
                 }),
                 serde_json::json!({ "kind": "completed", "jobId": "job-1" }),
-                serde_json::json!({ "kind": "failed", "code": "unseen", "subject": "submission" }),
+                serde_json::json!({ "kind": "failed", "jobId": "job-1", "code": "workerEpochFailed" }),
                 serde_json::json!({ "kind": "canceled", "jobId": "job-2" }),
             ]
         );

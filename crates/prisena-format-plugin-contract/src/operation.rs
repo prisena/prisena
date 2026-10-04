@@ -553,7 +553,7 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("scope-labelled-resource-report", "v2"),
         named_revision("shutdown-job-drain-before-process-reap", "v1"),
         named_revision("target-platform-sdk-identity", "v2"),
-        named_revision("typed-control-ack-disposition", "v2"),
+        named_revision("typed-control-ack-disposition", "v3"),
         named_revision("worker-epoch-owner-authority-correlation", "v2"),
         named_revision("worker-job-settings-snapshot-and-admission-policy", "v1"),
         named_revision("worker-loss-no-reconnect-or-replay", "v2"),

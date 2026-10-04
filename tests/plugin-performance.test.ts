@@ -27,7 +27,7 @@ function pushedJob(events: unknown[]) {
     setTimeout(() => {
       for (const event of events) target.onmessage(event);
     }, 0);
-    return { disposition: "accepted", submissionSequence: 1, jobId: "job-1" };
+    return { jobId: "job-1" };
   };
 }
 
@@ -102,7 +102,7 @@ describe("opt-in plugin performance evidence", () => {
       throw new Error(`unexpected command ${command}`);
     };
     const result = await runFormatJob(pushedJob([
-      { kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+      { kind: "submitted", jobId: "job-1" },
       { kind: "progress", jobId: "job-1", state: "running", phase: "execute" },
       { kind: "completed", jobId: "job-1" },
     ]), { channel, performance: diagnostics });
@@ -149,7 +149,7 @@ describe("opt-in plugin performance evidence", () => {
     const log = new PluginPerformanceLog();
     log.setEnabled(true);
     await expect(runFormatJob(pushedJob([
-      { kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+      { kind: "submitted", jobId: "job-1" },
       { kind: "failed", jobId: "job-1", code: "sourceChanged", subject: "/private/secret.parquet" },
     ]), { channel, performance: context(log) })).rejects.toThrow("sourceChanged");
     const terminal = log.snapshot().records.find(item => item.stage === "terminalObserved");
@@ -172,7 +172,7 @@ describe("opt-in plugin performance evidence", () => {
 
   test("a broken diagnostic sink cannot change a successful Job", async () => {
     const result = await runFormatJob(pushedJob([
-      { kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+      { kind: "submitted", jobId: "job-1" },
       { kind: "completed", jobId: "job-1" },
     ]), { channel, performance: {
       operation: "query", log: { record() { throw new Error("sink failed"); } },

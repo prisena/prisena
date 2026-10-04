@@ -437,7 +437,7 @@ fn spawned_worker_generates_into_the_directory_the_host_delivered() {
             HostedPlugin::policy(),
         )
         .unwrap();
-    let job = hosted.workbench.submit_prepared(sequence).unwrap().job_id;
+    let job = hosted.workbench.submit_prepared(sequence).unwrap();
     let snapshot = hosted.wait_terminal(&job);
     assert_eq!(state(&snapshot), JobState::Succeeded, "{snapshot:?}");
     let result = hosted.workbench.fetch_result(&job).unwrap().unwrap();

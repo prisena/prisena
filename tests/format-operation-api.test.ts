@@ -67,10 +67,10 @@ function jobResult(payload: Uint8Array, fields: Record<string, unknown> = {}, ki
 describe("Worker Job protocol primitives", () => {
   test("a failed Query exposes its bounded planning evidence without replacing the stable code", async () => {
     const { transport } = scripted({ dispatch_format_query: (args) => {
-      pushLater(args, [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+      pushLater(args, [{ kind: "submitted", jobId: "job-1" },
         { kind: "failed", jobId: "job-1", code: "queryPlanningFailed", subject: "sql",
           diagnostic: { stage: "planning", message: "No field named missing_column.", truncated: false } }]);
-      return { disposition: "accepted", jobId: "job-1", submissionSequence: 1 };
+      return { jobId: "job-1" };
     } });
     const { factory } = testChannel();
     await expect(runFormatJob(events => dispatchFormatQuery("parquet.query.v1", "session-1", { sql: "SELECT missing_column FROM data" }, events, transport),
@@ -119,7 +119,7 @@ describe("Worker Job protocol primitives", () => {
 
   test("dispatches one closed request whose private payload is a nested object, with its event Channel", async () => {
     const { calls, transport } = scripted({
-      dispatch_format_operation: [{ submissionSequence: 4, disposition: "accepted", jobId: "job-1" }],
+      dispatch_format_operation: [{ jobId: "job-1" }],
     });
     const { channel } = testChannel();
     const response = await dispatchFormatOperation(
@@ -129,7 +129,7 @@ describe("Worker Job protocol primitives", () => {
       channel,
       transport,
     );
-    expect(response).toEqual({ submissionSequence: 4, disposition: "accepted", jobId: "job-1" });
+    expect(response).toEqual({ jobId: "job-1" });
     expect(calls).toEqual([{
       command: "dispatch_format_operation",
       args: {
@@ -164,23 +164,23 @@ describe("Worker Job protocol primitives", () => {
 
   test("resolves on the terminal event and fans every pushed reading out", async () => {
     const readings: FormatJobReading[] = [];
-    const jobs: Array<[string, number]> = [];
+    const jobs: string[] = [];
     const { calls, transport } = scripted({
       dispatch_format_operation: (args) => {
         // The Host names the Job before its reply; the rest arrives later.
-        (args?.onEvent as FormatJobChannel).onmessage({ kind: "submitted", jobId: "job-1", submissionSequence: 3 });
+        (args?.onEvent as FormatJobChannel).onmessage({ kind: "submitted", jobId: "job-1" });
         pushLater(args, [
           { kind: "progress", jobId: "job-1", state: "queued" },
           { kind: "progress", jobId: "job-1", state: "running", phase: "capture", completed: "1", total: "2" },
           { kind: "completed", jobId: "job-1" },
         ]);
-        return { submissionSequence: 3, disposition: "accepted", jobId: "job-1" };
+        return { jobId: "job-1" };
       },
     });
     const { factory } = testChannel();
     const outcome = await runFormatJob(
       (channel) => dispatchFormatOperation("parquet.open.v1", { kind: "opening", openRequestId: "open-1" }, {}, channel, transport),
-      { channel: factory, onReading: (reading) => readings.push(reading), onJob: (jobId, sequence) => jobs.push([jobId, sequence]) },
+      { channel: factory, onReading: (reading) => readings.push(reading), onJob: (jobId) => jobs.push(jobId) },
     );
     expect(outcome).toEqual({
       jobId: "job-1",
@@ -188,7 +188,7 @@ describe("Worker Job protocol primitives", () => {
     });
     expect(readings.map((reading) => reading.state)).toEqual(["queued", "running", "succeeded"]);
     expect(readings[1]).toEqual({ state: "running", phase: "capture", completed: "1", total: "2" });
-    expect(jobs).toEqual([["job-1", 3]]);
+    expect(jobs).toEqual(["job-1"]);
     // Nothing reads the Job: its events are pushed.
     expect(calls.map((call) => call.command)).toEqual(["dispatch_format_operation"]);
   });
@@ -200,8 +200,8 @@ describe("Worker Job protocol primitives", () => {
     ];
     const { transport } = scripted({
       dispatch_format_operation: (args) => {
-        pushLater(args, [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 }, ...outcomes.shift()!]);
-        return { submissionSequence: 1, disposition: "accepted", jobId: "job-1" };
+        pushLater(args, [{ kind: "submitted", jobId: "job-1" }, ...outcomes.shift()!]);
+        return { jobId: "job-1" };
       },
     });
     const run = () => runFormatJob(
@@ -229,11 +229,11 @@ describe("Worker Job protocol primitives", () => {
     const { transport } = scripted({
       dispatch_format_operation: (args) => {
         pushLater(args, [
-          { kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+          { kind: "submitted", jobId: "job-1" },
           { kind: "progress", jobId: "job-1", ...progress },
           terminals.shift()!,
         ]);
-        return { submissionSequence: 1, disposition: "accepted", jobId: "job-1" };
+        return { jobId: "job-1" };
       },
     });
     const run = async () => {
@@ -251,44 +251,16 @@ describe("Worker Job protocol primitives", () => {
     expect(await run()).toEqual({ ...made, state: "canceled" });
   });
 
-  test("an uncertain dispatch waits for the Host to name its Job, or ends without one", async () => {
-    const replies = [
-      [{ kind: "submitted", jobId: "job-9", submissionSequence: 9 }, { kind: "completed", jobId: "job-9" }],
-      [{ kind: "failed", code: "unseen", subject: "submission" }],
-      [{ kind: "canceled" }],
-    ];
-    const { calls, transport } = scripted({
-      dispatch_format_operation: (args) => {
-        pushLater(args, replies.shift()!);
-        return { submissionSequence: 9, disposition: "uncertain" };
-      },
-    });
-    const run = () => runFormatJob(
-      (channel) => dispatchFormatOperation("parquet.open.v1", { kind: "opening", openRequestId: "open-9" }, {}, channel, transport),
-      { channel: testChannel().factory },
-    );
-    expect((await run()).jobId).toBe("job-9");
-    const unseen = await run().catch((error: unknown) => error) as FormatJobFailure;
-    expect(unseen).toBeInstanceOf(FormatJobFailure);
-    expect([unseen.jobId, unseen.state, unseen.code, unseen.subject]).toEqual(["", "failed", "unseen", "submission"]);
-    const fenced = await run().catch((error: unknown) => error) as FormatJobFailure;
-    expect([fenced.jobId, fenced.state]).toEqual(["", "canceled"]);
-    // The Host resolved every uncertain submission itself.
-    expect(calls.map((call) => call.command)).toEqual([
-      "dispatch_format_operation", "dispatch_format_operation", "dispatch_format_operation",
-    ]);
-  });
-
   test("cancellation stays a command; the Job then ends with its canceled event", async () => {
     let channel: FormatJobChannel | null = null;
     const { calls, transport } = scripted({
       dispatch_format_query: (args) => {
         channel = args?.onEvent as FormatJobChannel;
         pushLater(args, [
-          { kind: "submitted", jobId: "job-4", submissionSequence: 4 },
+          { kind: "submitted", jobId: "job-4" },
           { kind: "progress", jobId: "job-4", state: "running", phase: "execute" },
         ]);
-        return { submissionSequence: 4, disposition: "accepted", jobId: "job-4" };
+        return { jobId: "job-4" };
       },
       cancel_format_job: (args) => {
         expect(args).toEqual({ request: { jobId: "job-4" } });
@@ -318,33 +290,40 @@ describe("Worker Job protocol primitives", () => {
 
   test("refused dispatches and malformed event streams never settle as success", async () => {
     const streams: unknown[][] = [
-      [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 }, { kind: "completed", jobId: "job-2" }],
+      [{ kind: "submitted", jobId: "job-2" }, { kind: "completed", jobId: "job-2" }],
+      [{ kind: "submitted", jobId: "job-1" }, { kind: "completed", jobId: "job-2" }],
       [{ kind: "progress", jobId: "job-1", state: "running" }],
-      [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+      [{ kind: "submitted", jobId: "job-1" },
         { kind: "progress", jobId: "job-1", state: "running", completed: "3", total: "2" }],
-      [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 }, { kind: "result", jobId: "job-1" }],
-      [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 }, { kind: "completed" }],
+      [{ kind: "submitted", jobId: "job-1" }, { kind: "result", jobId: "job-1" }],
+      [{ kind: "submitted", jobId: "job-1" }, { kind: "completed" }],
+      [{ kind: "submitted", jobId: "job-1" }, { kind: "failed", code: "unseen", subject: "submission" }],
+      [{ kind: "submitted", jobId: "job-1" }, { kind: "canceled" }],
     ];
     const { transport } = scripted({
-      dispatch_format_operation: [{ submissionSequence: 1, disposition: "fenced" }],
+      dispatch_format_operation: [{ submissionSequence: 1, disposition: "uncertain" }],
       dispatch_format_query: (args) => {
         pushLater(args, streams.shift()!);
-        return { submissionSequence: 1, disposition: "accepted", jobId: "job-1" };
+        return { jobId: "job-1" };
       },
     });
     await expect(runFormatJob(
       (channel) => dispatchFormatOperation("parquet.open.v1", { kind: "opening", openRequestId: "open-1" }, {}, channel, transport),
       { channel: testChannel().factory },
-    )).rejects.toThrow("fenced");
+    )).rejects.toThrow("Job dispatch");
     const query = () => runFormatJob(
       (channel) => dispatchFormatQuery("parquet.query", "session-handle-1", { sql: "select 1" }, channel, transport),
       { channel: testChannel().factory },
     );
+    // The reply and the events name different Jobs.
+    await expect(query()).rejects.toThrow("names a second submission");
     await expect(query()).rejects.toThrow("does not name the submitted Job");
     await expect(query()).rejects.toThrow("names a Job the Host has not submitted");
     await expect(query()).rejects.toThrow("progress exceeds its total");
-    await expect(query()).rejects.toThrow("Job event");
-    await expect(query()).rejects.toThrow("Job event");
+    // Every event names its Job, terminal ones included.
+    for (let remaining = 4; remaining > 0; remaining -= 1) {
+      await expect(query()).rejects.toThrow("Job event");
+    }
   });
 
   test("splits one framed response without copying its payload", () => {

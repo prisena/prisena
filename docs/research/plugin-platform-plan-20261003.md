@@ -51,7 +51,7 @@
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c 已合入 [#576](https://github.com/prisena/prisena/pull/576)，`7b6fa203` |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 已合入 [#577](https://github.com/prisena/prisena/pull/577)，`05527c67` |
 | 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b 已合入 [#579](https://github.com/prisena/prisena/pull/579)，`b1b6c481`；8c 已合入 [#580](https://github.com/prisena/prisena/pull/580)，`accf0a6d`；8d 已合入 [#581](https://github.com/prisena/prisena/pull/581)，`59579f05` |
-| 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 9a 已合入 [#582](https://github.com/prisena/prisena/pull/582)，`46826b94`；9b 已合入 [#583](https://github.com/prisena/prisena/pull/583)，`f2c769a5`；9c-1 已合入 [#584](https://github.com/prisena/prisena/pull/584)，`02da450d`；9c-2（删除一元 Job 调用与 Worker 侧提交机制）本 PR |
+| 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 9a 已合入 [#582](https://github.com/prisena/prisena/pull/582)，`46826b94`；9b 已合入 [#583](https://github.com/prisena/prisena/pull/583)，`f2c769a5`；9c-1 已合入 [#584](https://github.com/prisena/prisena/pull/584)，`02da450d`；9c-2 已合入 [#585](https://github.com/prisena/prisena/pull/585)，`2e0dc381`；9c-3（WebView 去掉 uncertain 派发与按提交号取消）本 PR |
 
 ## 第 1 阶段：真实进程冒烟
 
@@ -428,6 +428,20 @@
 - 测试：
   - 删除去重、退休、收据对账、owner 栅栏范围、取消栅栏容量与轮询分页的测试。
   - 运行时测试改为经通道提交；新增断言：通道放手后，已领取结果的 Job 立即回收，之后的领取得到 `NotFound`。
+
+9c-3 做法：
+- WebView 契约：
+  - 派发的回复只剩 Host Job 编号 `{jobId}`；拒绝仍是命令错误。删除 `accepted`、`duplicate`、`fenced`、`unspecified`、`uncertain`
+    五种派发结果与提交序号；`submitted` 事件不再带序号；`failed` 与 `canceled` 必须带 `jobId`。
+  - 删除 `cancel_format_submission` 命令与 `FormatSubmissionRequest`。前端随回复得知 Job，
+    在此之前请求的取消，等 Host 报出 Job 后立即发出。
+  - 确认值去掉 `retired`（只有提交退休会返回它）；proto 保留其编号，描述符哈希重新固定。
+- Host 与 core：`submit_prepared` 直接返回 Host Job 编号；删除按提交号取消（`cancel_submission`）
+  与 Job 记录里的提交序号；shell 事件中心的终态事件都带 Job。
+- 前端：`runFormatJob` 不再处理 uncertain 与 fenced 派发；`onJob` 只给 Job 编号；Open 与 Generation 去掉按提交号取消。
+- 文档：插件指南的派发与事件表、ADR-0168 记录 9c-3；CHANGELOG 记录第 9 阶段整体。
+- 测试：删除 uncertain 派发测试；畸形事件流测试补上缺 `jobId` 的 `failed` 与 `canceled`；
+  shell 派发回复测试改为只含 `jobId`；core 中“同一个准备好的 Job 只提交一次”移到 Generation 测试。
 
 ## 不做的事
 

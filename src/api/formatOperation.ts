@@ -15,7 +15,6 @@ import type {
   FormatJobTarget,
   FormatPayloadKind,
   FormatQueryRequest,
-  FormatSubmissionRequest,
   GenerationResultEnvelopeV1,
   QueryRunEnvelopeV1,
   RetainedProjectionEnvelope,
@@ -73,7 +72,6 @@ const OPERATION_KEY = /^[a-z][a-z0-9._-]{0,127}$/;
 
 export type {
   FormatAckDisposition,
-  FormatDispatchDisposition,
   FormatDispatchResponse,
   FormatJobEvent,
   FormatJobProgressState,
@@ -334,17 +332,6 @@ export async function dispatchFormatGeneration(
     } satisfies FormatGenerationRequest,
     onEvent: channel,
   }));
-}
-
-/** Fence a dispatch whose Job the Host has not named yet (an uncertain one). */
-export async function cancelFormatSubmission(
-  submissionSequence: number,
-  transport: FormatOperationTransport = invoke,
-): Promise<FormatAckDisposition> {
-  sequence(submissionSequence);
-  return receipt(await hostCommand(transport, "cancel_format_submission", {
-    request: { submissionSequence } satisfies FormatSubmissionRequest,
-  })).disposition;
 }
 
 export async function cancelFormatJob(
@@ -620,7 +607,7 @@ export interface FormatJobRunPorts {
   /** Every Job reading the Host pushes, including the terminal one. */
   onReading?(reading: FormatJobReading): void;
   /** The Job identity, as soon as the Host names it. */
-  onJob?(jobId: string, submissionSequence: number): void;
+  onJob?(jobId: string): void;
   /** Opt-in local timings; never part of the public Job state. */
   performance?: PluginPerformanceContext;
 }
@@ -634,9 +621,8 @@ export interface FormatJobOutcome {
 /**
  * Dispatch one Job with a fresh Channel and resolve on its terminal event:
  * `completed` resolves, `failed` and `canceled` reject with a
- * `FormatJobFailure`. Events may arrive before the dispatch reply; the Host
- * resolves an `uncertain` dispatch itself and announces the Job with
- * `submitted`, or ends it with a terminal event that names no Job.
+ * `FormatJobFailure`. Events may arrive before the dispatch reply, which
+ * names the same Job; a refused dispatch rejects without events.
  */
 export async function runFormatJob(
   dispatch: (channel: FormatJobChannel) => Promise<FormatDispatchResponse>,
@@ -717,8 +703,8 @@ async function followFormatJob(
       rejectTerminal(failure);
     }
   };
-  const requireJob = (named: string | undefined) => {
-    if (named === undefined ? follow.jobId !== null : named !== follow.jobId) {
+  const requireJob = (named: string) => {
+    if (named !== follow.jobId) {
       throw new WireValidationError("Job event", follow.jobId === null
         ? "names a Job the Host has not submitted"
         : "does not name the submitted Job");
@@ -731,7 +717,7 @@ async function followFormatJob(
           throw new WireValidationError("Job event", "names a second submission");
         }
         follow.jobId = event.jobId;
-        ports.onJob?.(event.jobId, event.submissionSequence);
+        ports.onJob?.(event.jobId);
         return;
       case "progress":
         requireJob(event.jobId);
@@ -757,14 +743,14 @@ async function followFormatJob(
         requireJob(event.jobId);
         const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "failed", failureCode: event.code });
         record(reading);
-        finish(reading, new FormatJobFailure(follow.jobId ?? "", "failed", event.code, event.subject ?? null, event.diagnostic, event.detailOmitted));
+        finish(reading, new FormatJobFailure(event.jobId, "failed", event.code, event.subject ?? null, event.diagnostic, event.detailOmitted));
         return;
       }
       case "canceled": {
         requireJob(event.jobId);
         const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "canceled" });
         record(reading);
-        finish(reading, new FormatJobFailure(follow.jobId ?? "", "canceled", null));
+        finish(reading, new FormatJobFailure(event.jobId, "canceled", null));
       }
     }
   };
@@ -792,17 +778,11 @@ async function followFormatJob(
     observePluginPerformance(context, "dispatch", startedAt, { calls: 1, outcome: "failed" });
     throw error;
   }
-  if (dispatched.jobId === undefined && dispatched.disposition !== "uncertain") {
+  if (follow.jobId !== null && follow.jobId !== dispatched.jobId) {
     follow.settled = true;
-    throw new Error(`The host ${dispatched.disposition === "fenced" ? "fenced" : "refused"} the Job dispatch`);
+    throw new WireValidationError("Job dispatch", "names another Job than its events");
   }
-  if (dispatched.jobId !== undefined) {
-    if (follow.jobId !== null && follow.jobId !== dispatched.jobId) {
-      follow.settled = true;
-      throw new WireValidationError("Job dispatch", "names another Job than its events");
-    }
-    follow.replyJobId = dispatched.jobId;
-  }
+  follow.replyJobId = dispatched.jobId;
   return terminal;
 }
 
@@ -886,13 +866,7 @@ async function claimFetched<R, T>(
 // ---------------------------------------------------------------------------
 
 function dispatchResponse(raw: unknown): FormatDispatchResponse {
-  return validateWire(raw, validateFormatDispatchResponse, "Job dispatch", {
-    check: (response) => {
-      if (response.disposition === "uncertain" && response.jobId !== undefined) {
-        throw new WireValidationError("Job dispatch", "cannot name a Job when it is uncertain");
-      }
-    },
-  });
+  return validateWire(raw, validateFormatDispatchResponse, "Job dispatch");
 }
 
 function jobEvent(raw: unknown): FormatJobEvent {
@@ -939,11 +913,5 @@ function reference(value: unknown, subject: string): string {
 function operationKeyValue(value: string): void {
   if (!OPERATION_KEY.test(value) || value.includes("..")) {
     throw new Error("Format operation key is invalid");
-  }
-}
-
-function sequence(value: number): void {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new Error("Format submission sequence is invalid");
   }
 }
