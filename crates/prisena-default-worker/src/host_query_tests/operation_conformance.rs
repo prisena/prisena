@@ -97,7 +97,7 @@ fn driver(plugin: &str) -> Driver {
                 case(
                     "parquet.query.v1",
                     OperationClassV1::EngineExecution,
-                    query_count,
+                    parquet_query_count,
                 ),
                 #[cfg(feature = "generate")]
                 case(
@@ -585,22 +585,30 @@ fn query_count(
     for table in driver.query_tables {
         assert!(single_count(hosted, session, operation, table) > 0);
     }
-    if driver.query_tables.contains(&"row_groups") {
-        // The structure states what the rows are: the Row Groups' row counts
-        // add up to `data`'s, and a Column Chunk's Pages join their chunk.
-        let sql = "SELECT CAST(SUM(num_rows) AS BIGINT) AS n FROM row_groups";
-        assert_eq!(
-            query_value(hosted, session, operation, sql, &["row_groups"]),
-            driver.rows
-        );
-        let sql = "SELECT COUNT(*) AS n FROM pages p JOIN column_chunks c \
-                   ON p.row_group = c.row_group AND p.column = c.column";
-        let pages = single_count(hosted, session, operation, "pages");
-        assert_eq!(
-            query_value(hosted, session, operation, sql, &["column_chunks", "pages"]),
-            pages
-        );
-    }
+}
+
+/// Parquet's Query states the counts every Query does, and its structure
+/// states what the rows are: the Row Groups' row counts add up to `data`'s,
+/// and a Column Chunk's Pages join their chunk.
+fn parquet_query_count(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    driver: &Driver,
+) {
+    query_count(hosted, session, operation, driver);
+    let sql = "SELECT CAST(SUM(num_rows) AS BIGINT) AS n FROM row_groups";
+    assert_eq!(
+        query_value(hosted, session, operation, sql, &["row_groups"]),
+        driver.rows
+    );
+    let sql = "SELECT COUNT(*) AS n FROM pages p JOIN column_chunks c \
+               ON p.row_group = c.row_group AND p.column = c.column";
+    let pages = single_count(hosted, session, operation, "pages");
+    assert_eq!(
+        query_value(hosted, session, operation, sql, &["column_chunks", "pages"]),
+        pages
+    );
 }
 
 /// `COUNT(*)` of one Session table, whose Run names that table alone.
