@@ -252,12 +252,14 @@ pub struct AdapterResult {
 }
 
 /// A successful adapter result with what its finalization computes from the
-/// result alone: the SHA-256 of its exact bytes and the JSON of its envelope.
-/// It is prepared on the blocking pool before `finish_execution` takes the
-/// state lock, so a large result's digest no longer holds the lock or an
-/// async worker. Everything that depends on the Job's state (identity,
+/// result alone: the SHA-256 of its exact bytes and the JSON its envelope is
+/// carried as. It is prepared on the blocking pool before `finish_execution`
+/// takes the state lock, so a large result's digest no longer holds the lock
+/// or an async worker. Everything that depends on the Job's state (identity,
 /// policy, coverage, budget, source, cancellation, Session, publication) is
-/// still checked under the lock.
+/// still checked under the lock, where the contract validators still encode
+/// the bounded envelope (at most 60 KiB, and a Query's settings snapshot) as
+/// finalization's backstop.
 struct PreparedResult {
     private_result: Vec<u8>,
     object_sha256: Vec<u8>,
@@ -2392,7 +2394,8 @@ impl JobRuntime {
         })
         .await;
         prepared.map_err(|_| {
-            // The runtime's own preparation cannot fail. A panic there
+            // Preparation keeps an envelope that does not serialize for
+            // finalization to fail as before; only a panic ends here. That
             // breaks an invariant, and the result it held may already be
             // published (a Session, a Generation's outputs), so the Worker
             // stops rather than report a failure that leaves them behind.

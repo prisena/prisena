@@ -122,16 +122,38 @@ struct CredentialTask {
 #[derive(Default)]
 struct CredentialAnswers {
     tasks: tokio::task::JoinSet<Answered>,
-    /// Each watched Job's answer: its readiness attempt and its task.
-    in_flight: BTreeMap<u64, (String, tokio::task::AbortHandle)>,
+    /// Each watched Job's current answer.
+    in_flight: BTreeMap<u64, InFlight>,
+}
+
+/// One watched Job's current answer: the readiness attempt it answers, its
+/// task, and what the watch needs to end the Job should that task fail.
+struct InFlight {
+    readiness_nonce: String,
+    task: tokio::task::AbortHandle,
+    job_id: String,
+    workbench: Arc<Workbench>,
 }
 
 /// One finished answer: the supply's outcome for one readiness attempt.
 struct Answered {
     watch: u64,
-    readiness_nonce: String,
     job_id: String,
     supplied: Result<(), SelectedHostError>,
+}
+
+/// How a Job's current answer ended, for its watch to settle.
+enum Settled {
+    /// It resolved and supplied, or could not supply.
+    Answered(Answered),
+    /// Its task panicked. The readiness attempt it held is spent (the
+    /// Workbench hands each out once), so the Worker would wait out its
+    /// credential wait for an answer that will not come.
+    Panicked {
+        watch: u64,
+        job_id: String,
+        workbench: Arc<Workbench>,
+    },
 }
 
 impl CredentialAnswers {
@@ -139,44 +161,83 @@ impl CredentialAnswers {
     /// attempt of the same Job replaces the one before it.
     fn start(&mut self, task: CredentialTask) {
         let readiness_nonce = task.pending.readiness_nonce().to_owned();
-        if let Some((current, previous)) = self.in_flight.get(&task.watch) {
-            if *current == readiness_nonce {
+        let (watch, job_id, workbench) =
+            (task.watch, task.job_id.clone(), Arc::clone(&task.workbench));
+        self.track(watch, readiness_nonce, job_id, workbench, answer(task));
+    }
+
+    /// Run `answering` as `watch`'s answer to `readiness_nonce`, aborting an
+    /// answer to an earlier attempt; the same attempt is not answered twice.
+    fn track(
+        &mut self,
+        watch: u64,
+        readiness_nonce: String,
+        job_id: String,
+        workbench: Arc<Workbench>,
+        answering: impl Future<Output = Answered> + Send + 'static,
+    ) {
+        if let Some(current) = self.in_flight.get(&watch) {
+            if current.readiness_nonce == readiness_nonce {
                 return;
             }
-            previous.abort();
+            current.task.abort();
         }
-        let watch = task.watch;
-        let handle = self.tasks.spawn(answer(task, readiness_nonce.clone()));
-        self.in_flight.insert(watch, (readiness_nonce, handle));
+        let task = self.tasks.spawn(answering);
+        self.in_flight.insert(
+            watch,
+            InFlight {
+                readiness_nonce,
+                task,
+                job_id,
+                workbench,
+            },
+        );
     }
 
     /// Abort the answers of Jobs the watch no longer has.
     fn retain(&mut self, watched: &std::collections::BTreeSet<u64>) {
-        self.in_flight.retain(|watch, (_, handle)| {
+        self.in_flight.retain(|watch, current| {
             let keep = watched.contains(watch);
             if !keep {
-                handle.abort();
+                current.task.abort();
             }
             keep
         });
     }
 
-    /// The answer that finished, if it is still its Job's current one; an
-    /// aborted or replaced answer settles nothing.
-    fn finished(&mut self, joined: Result<Answered, tokio::task::JoinError>) -> Option<Answered> {
-        let answered = joined.ok()?;
-        match self.in_flight.get(&answered.watch) {
-            Some((current, _)) if *current == answered.readiness_nonce => {
-                self.in_flight.remove(&answered.watch);
-                Some(answered)
-            }
-            _ => None,
+    /// How a finished task settles. Only a Job's current answer settles
+    /// anything, identified by its task: an aborted (retired or replaced)
+    /// answer, whatever it finished with, writes nothing to the Job's newer
+    /// attempt or to another Job.
+    fn finished(
+        &mut self,
+        joined: Result<(tokio::task::Id, Answered), tokio::task::JoinError>,
+    ) -> Option<Settled> {
+        let id = match &joined {
+            Ok((id, _)) => *id,
+            Err(error) => error.id(),
+        };
+        let watch = self
+            .in_flight
+            .iter()
+            .find_map(|(watch, current)| (current.task.id() == id).then_some(*watch))?;
+        let current = self.in_flight.remove(&watch)?;
+        match joined {
+            Ok((_, answered)) => Some(Settled::Answered(answered)),
+            Err(error) if error.is_panic() => Some(Settled::Panicked {
+                watch,
+                job_id: current.job_id,
+                workbench: current.workbench,
+            }),
+            // Canceled while current: only the runtime shutting down does
+            // that, and the watch ends with it.
+            Err(_) => None,
         }
     }
 
-    /// Resolves with the next finished answer; never while none is in flight.
-    async fn next(&mut self) -> Result<Answered, tokio::task::JoinError> {
-        match self.tasks.join_next().await {
+    /// Resolves with the next finished task; never while none is in flight.
+    async fn next(&mut self) -> Result<(tokio::task::Id, Answered), tokio::task::JoinError> {
+        match self.tasks.join_next_with_id().await {
             Some(joined) => joined,
             None => std::future::pending().await,
         }
@@ -185,7 +246,7 @@ impl CredentialAnswers {
 
 /// Resolve one credential request and supply the outcome to the Worker. An
 /// unavailable credential is itself an answer the Worker fails the Job with.
-async fn answer(task: CredentialTask, readiness_nonce: String) -> Answered {
+async fn answer(task: CredentialTask) -> Answered {
     let resolution = task.credentials.resolve(task.pending.intent()).await;
     let workbench = Arc::clone(&task.workbench);
     let pending = task.pending;
@@ -202,7 +263,6 @@ async fn answer(task: CredentialTask, readiness_nonce: String) -> Answered {
     });
     Answered {
         watch: task.watch,
-        readiness_nonce,
         job_id: task.job_id,
         supplied: supplied.map(|_| ()),
     }
@@ -306,10 +366,12 @@ impl JobEventHub {
                 () = wake.notified() => {}
                 () = next_push(&mut pushed) => {}
                 () = tokio::time::sleep(JOB_EVENT_INTERVAL) => {}
-                joined = answers.next() => {
-                    if let Some(answered) = answers.finished(joined) {
-                        self.settle_answer(&worker, answered);
+                joined = answers.next() => match answers.finished(joined) {
+                    Some(Settled::Answered(answered)) => self.settle_answer(&worker, answered),
+                    Some(Settled::Panicked { watch, job_id, workbench }) => {
+                        self.settle_panic(&worker, watch, job_id, workbench).await;
                     }
+                    None => {}
                 }
             }
         }
@@ -420,6 +482,23 @@ impl JobEventHub {
                 host_failure(answered.job_id, &error),
             );
         }
+    }
+
+    /// A Job whose answer panicked can get no answer for its spent readiness
+    /// attempt. Its watch ends with one Host failure, and the Job is canceled
+    /// on the Worker so it does not hold its slot until the credential wait
+    /// ends; the Worker's canceled snapshot finds no watch left to push to.
+    async fn settle_panic(
+        &self,
+        worker: &WorkerPresentationBinding,
+        watch: u64,
+        job_id: String,
+        workbench: Arc<Workbench>,
+    ) {
+        let failure =
+            SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "credential-supply");
+        self.finish_watch(worker, watch, host_failure(job_id.clone(), &failure));
+        let _ = tauri::async_runtime::spawn_blocking(move || workbench.cancel_job(&job_id)).await;
     }
 
     fn finish_watch(&self, worker: &WorkerPresentationBinding, id: u64, event: FormatJobEvent) {
@@ -1304,6 +1383,321 @@ mod tests {
         });
     }
 
+    /// A Job's current answer is the only one that settles, matched by its
+    /// task: one replaced by a newer attempt settles nothing whatever it
+    /// ends with, and leaves the newer attempt current; a current answer
+    /// whose task panics settles once as a panic and is no longer current;
+    /// the same attempt is not answered twice; retiring a watch aborts its
+    /// answer, which then settles nothing.
+    #[test]
+    fn only_the_current_answer_settles_and_a_panic_clears_it() {
+        let worker = TestWorker::start("epoch-events-answer-identity");
+        let (_process, workbenches) = windows(&worker, &["window-answer-identity"]);
+        let workbench = &workbenches[0];
+        tauri::async_runtime::block_on(async {
+            let mut answers = CredentialAnswers::default();
+            let track = |answers: &mut CredentialAnswers,
+                         watch: u64,
+                         attempt: &str,
+                         answering: std::pin::Pin<Box<dyn Future<Output = Answered> + Send>>| {
+                answers.track(
+                    watch,
+                    attempt.to_owned(),
+                    format!("job-{watch}"),
+                    Arc::clone(workbench),
+                    answering,
+                );
+            };
+            // Watch 1's first attempt panics before a newer attempt replaces it.
+            track(
+                &mut answers,
+                1,
+                "readiness-1",
+                Box::pin(async { panic!("a stale answer fails") }),
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            track(
+                &mut answers,
+                1,
+                "readiness-2",
+                Box::pin(std::future::pending()),
+            );
+            track(
+                &mut answers,
+                1,
+                "readiness-2",
+                Box::pin(async { panic!("never spawned") }),
+            );
+            assert_eq!(answers.tasks.len(), 2);
+            let stale = answers.next().await;
+            assert!(stale.as_ref().is_err_and(tokio::task::JoinError::is_panic));
+            assert!(answers.finished(stale).is_none());
+            assert_eq!(answers.in_flight[&1].readiness_nonce, "readiness-2");
+            // Watch 2's current answer panics.
+            track(
+                &mut answers,
+                2,
+                "readiness-1",
+                Box::pin(async { panic!("a current answer fails") }),
+            );
+            let joined = answers.next().await;
+            match answers.finished(joined) {
+                Some(Settled::Panicked {
+                    watch: 2, job_id, ..
+                }) => assert_eq!(job_id, "job-2"),
+                _ => panic!("the current answer's panic settles as a panic"),
+            }
+            assert!(!answers.in_flight.contains_key(&2));
+            // Watch 3's current answer settles with what it supplied.
+            track(
+                &mut answers,
+                3,
+                "readiness-1",
+                Box::pin(async {
+                    Answered {
+                        watch: 3,
+                        job_id: "job-3".into(),
+                        supplied: Ok(()),
+                    }
+                }),
+            );
+            let joined = answers.next().await;
+            assert!(matches!(
+                answers.finished(joined),
+                Some(Settled::Answered(Answered {
+                    watch: 3,
+                    supplied: Ok(()),
+                    ..
+                }))
+            ));
+            // Retiring watch 1 aborts its answer, which then settles nothing.
+            answers.retain(&std::collections::BTreeSet::new());
+            let aborted = answers.next().await;
+            assert!(
+                aborted
+                    .as_ref()
+                    .is_err_and(tokio::task::JoinError::is_cancelled)
+            );
+            assert!(answers.finished(aborted).is_none());
+            assert!(answers.in_flight.is_empty() && answers.tasks.is_empty());
+        });
+    }
+
+    /// Credentials whose resolution panics.
+    struct PanickingCredentials;
+
+    impl JobCredentials for PanickingCredentials {
+        fn resolve(&self, _intent: SessionAccessIntent) -> CredentialFuture {
+            Box::pin(async { panic!("the fake credential resolution panics") })
+        }
+    }
+
+    /// Remote Jobs whose credential answers panic each end with one Host
+    /// failure and are canceled on the Worker at once, so the Open slots
+    /// they held free long before the 15 s credential wait: the local Job
+    /// queued behind them runs and completes.
+    #[test]
+    fn a_panicked_answer_fails_its_job_once_and_frees_its_slot() {
+        let worker = TestWorker::start("epoch-events-panicked-answer");
+        let (_process, workbenches) = windows(&worker, &["window-panicked-answer"]);
+        let workbench = &workbenches[0];
+        let (_settings, source) = remote_source();
+        let hub = JobEventHub::default();
+        let timeline: Timeline = Arc::default();
+        let dispatched = Instant::now();
+        for label in ["remote-a", "remote-b"] {
+            dispatch_remote(
+                &hub,
+                workbench,
+                &timeline,
+                label,
+                &source,
+                Arc::new(PanickingCredentials),
+            );
+        }
+        dispatch_local(&hub, workbench, &timeline, "local", 0);
+        wait_terminal_labels(
+            &timeline,
+            &["remote-a".into(), "remote-b".into(), "local".into()],
+        );
+        assert!(dispatched.elapsed() < Duration::from_secs(5));
+        assert_eq!(
+            label_events(&timeline, "local").last().unwrap()["kind"],
+            "completed"
+        );
+        for label in ["remote-a", "remote-b"] {
+            let events = label_events(&timeline, label);
+            let last = events.last().unwrap();
+            assert_eq!(
+                (&last["kind"], &last["code"]),
+                (
+                    &serde_json::json!("failed"),
+                    &serde_json::json!("workerFailure")
+                )
+            );
+            assert_eq!(last["subject"], "credential-supply");
+            let job_id = job_id_of(&timeline, label);
+            wait_for(
+                || {
+                    workbench
+                        .poll_job(&job_id)
+                        .unwrap()
+                        .is_some_and(|snapshot| {
+                            JobState::try_from(snapshot.state) == Ok(JobState::Canceled)
+                        })
+                },
+                "the Worker to cancel the Job",
+            );
+        }
+        std::thread::sleep(JOB_EVENT_INTERVAL * 2);
+        for label in ["remote-a", "remote-b"] {
+            label_events(&timeline, label);
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !hub.inner.lock().unwrap().connections.is_empty() {
+            assert!(Instant::now() < deadline, "the watch was not retired");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Credentials resolved as the application's registry resolves them:
+    /// the retained Revision's lease reserved under the registry, then, once
+    /// the gate opens, resolved outside it (an anonymous generation). They
+    /// count resolutions as [`GatedCredentials`] does.
+    struct RegistryCredentials {
+        authority: Arc<Mutex<prisena_core::connection_registry::ConnectionAuthority>>,
+        open: tokio::sync::watch::Receiver<bool>,
+        counts: Arc<GateCounts>,
+    }
+
+    impl JobCredentials for RegistryCredentials {
+        fn resolve(&self, intent: SessionAccessIntent) -> CredentialFuture {
+            let authority = Arc::clone(&self.authority);
+            let mut open = self.open.clone();
+            let counts = Arc::clone(&self.counts);
+            Box::pin(async move {
+                counts
+                    .started
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut unfinished = Unfinished(Some(Arc::clone(&counts)));
+                let reserved = authority.lock().unwrap().begin_reacquire_session(intent);
+                let resolution = reserved.map_err(|_| "credential-unavailable")?;
+                while !*open.borrow_and_update() {
+                    if open.changed().await.is_err() {
+                        break;
+                    }
+                }
+                let lease = resolution
+                    .resolve()
+                    .await
+                    .map_err(|_| "credential-unavailable");
+                unfinished.0 = None;
+                counts
+                    .finished
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                lease
+            })
+        }
+    }
+
+    fn registry_credentials(
+        registry: &RemoteRegistry,
+    ) -> (
+        tokio::sync::watch::Sender<bool>,
+        Arc<GateCounts>,
+        Arc<dyn JobCredentials>,
+    ) {
+        let (gate, open) = tokio::sync::watch::channel(false);
+        let counts = Arc::new(GateCounts::default());
+        let credentials = Arc::new(RegistryCredentials {
+            authority: Arc::clone(&registry.authority),
+            open,
+            counts: Arc::clone(&counts),
+        });
+        (gate, counts, credentials)
+    }
+
+    /// A fresh registry's source Revision holds one lease: its own binding.
+    #[test]
+    fn a_bound_source_alone_holds_one_lease() {
+        assert_eq!(retained_leases(&remote_registry()), 1);
+    }
+
+    /// A remote Job's anonymous lease, resolved as the registry resolves it,
+    /// is supplied by the watch while the same connection's local Job
+    /// completes; the remote Job then completes once, and the lease is
+    /// released with the supply.
+    #[test]
+    fn a_resolved_lease_is_supplied_once_and_released() {
+        let worker = TestWorker::start("epoch-events-resolved-lease");
+        let (_process, workbenches) = windows(&worker, &["window-resolved-lease"]);
+        let workbench = &workbenches[0];
+        let registry = remote_registry();
+        let (gate, counts, credentials) = registry_credentials(&registry);
+        let hub = JobEventHub::default();
+        let timeline: Timeline = Arc::default();
+        dispatch_remote(
+            &hub,
+            workbench,
+            &timeline,
+            "remote",
+            &registry.source,
+            credentials,
+        );
+        wait_for(|| counts.read().0 == 1, "the resolution to start");
+        dispatch_local(&hub, workbench, &timeline, "local", 0);
+        wait_for(
+            || has_terminal(&timeline, "local"),
+            "the local completion while the resolution waits",
+        );
+        assert!(!has_terminal(&timeline, "remote"));
+        gate.send(true).unwrap();
+        wait_terminal_labels(&timeline, &["remote".into()]);
+        assert_eq!(
+            label_events(&timeline, "remote").last().unwrap()["kind"],
+            "completed"
+        );
+        assert_eq!(counts.read(), (1, 1, 0));
+        assert_eq!(retained_leases(&registry), 1);
+    }
+
+    /// A Job whose source Revision is revoked while its credentials resolve
+    /// ends once; the late resolution is abandoned unfinished, so nothing is
+    /// supplied for it, and the lease it had reserved is released.
+    #[test]
+    fn a_revoked_revision_abandons_the_late_answer_and_releases_its_lease() {
+        let worker = TestWorker::start("epoch-events-revoked-lease");
+        let (_process, workbenches) = windows(&worker, &["window-revoked-lease"]);
+        let workbench = &workbenches[0];
+        let registry = remote_registry();
+        let (gate, counts, credentials) = registry_credentials(&registry);
+        let hub = JobEventHub::default();
+        let timeline: Timeline = Arc::default();
+        dispatch_remote(
+            &hub,
+            workbench,
+            &timeline,
+            "remote",
+            &registry.source,
+            credentials,
+        );
+        wait_for(|| counts.read().0 == 1, "the resolution to start");
+        workbench
+            .revoke_connection_revision(&registry.connection_revision)
+            .unwrap();
+        wait_terminal_labels(&timeline, &["remote".into()]);
+        assert_eq!(
+            label_events(&timeline, "remote").last().unwrap()["kind"],
+            "failed"
+        );
+        wait_for(|| counts.read().2 == 1, "the late answer to be abandoned");
+        assert!(gate.send(true).is_err());
+        std::thread::sleep(JOB_EVENT_INTERVAL * 2);
+        assert_eq!(counts.read(), (1, 0, 1));
+        label_events(&timeline, "remote");
+        assert_eq!(retained_leases(&registry), 1);
+    }
+
     /// Credentials that answer after `delay`, always unavailable, recording
     /// when each resolution started and ended. A remote Open fails on the
     /// answer; what is observed is the hub's wait for it.
@@ -1373,6 +1767,22 @@ mod tests {
         tempfile::TempDir,
         Arc<prisena_core::connection_registry::SessionSourceAuthority>,
     ) {
+        let registry = remote_registry();
+        (registry.settings, registry.source)
+    }
+
+    /// An isolated registry with one anonymous Connection, its mounted root
+    /// and the Session binding of that root; the registry is kept, so its
+    /// leases can be reserved and counted.
+    struct RemoteRegistry {
+        settings: tempfile::TempDir,
+        authority: Arc<Mutex<prisena_core::connection_registry::ConnectionAuthority>>,
+        source: Arc<prisena_core::connection_registry::SessionSourceAuthority>,
+        connection_id: String,
+        connection_revision: String,
+    }
+
+    fn remote_registry() -> RemoteRegistry {
         use prisena_core::application_settings::{
             Addressing, ConnectionEndpoint, NativeSettings, RegionBinding, SettingsStartup,
             TransportSecurity,
@@ -1429,12 +1839,59 @@ mod tests {
         };
         let source = authority
             .bind_session_source(AccessIntent {
-                connection_id,
-                connection_revision,
+                connection_id: connection_id.clone(),
+                connection_revision: connection_revision.clone(),
                 target: RegistryDerivedTarget::MountedRoot { mount_id },
             })
             .unwrap();
-        (directory, Arc::new(source))
+        RemoteRegistry {
+            settings: directory,
+            authority: Arc::new(Mutex::new(authority)),
+            source: Arc::new(source),
+            connection_id,
+            connection_revision,
+        }
+    }
+
+    /// The leases still held on the registry's source Revision, its own
+    /// Session binding counting one. Read by publishing a new Revision of the
+    /// Connection and revoking the earlier ones, so it ends the source's use.
+    fn retained_leases(registry: &RemoteRegistry) -> usize {
+        use prisena_core::application_settings::{
+            Addressing, ConnectionEndpoint, TransportSecurity,
+        };
+        use prisena_core::connection_registry::{
+            ConnectionChangeIntent, ConnectionMutationOutcome, ConnectionMutationTarget,
+            CredentialChangeIntent,
+        };
+        let mut authority = registry.authority.lock().unwrap();
+        let ConnectionMutationOutcome::Applied(revised) = authority
+            .apply(ConnectionChangeIntent::ReplaceConnectionAccess {
+                expected_document_revision: 2,
+                connection_id: registry.connection_id.clone(),
+                expected_connection_revision: registry.connection_revision.clone(),
+                endpoint: ConnectionEndpoint::AwsRegional {
+                    region: "us-west-2".into(),
+                },
+                addressing: Addressing::VirtualHostedStyle,
+                transport: TransportSecurity::HttpsSystemTrust,
+                credential: CredentialChangeIntent::KeepCurrent,
+            })
+            .unwrap()
+        else {
+            panic!("an anonymous access edit applies directly")
+        };
+        let ConnectionMutationTarget::Connection {
+            connection_revision: current,
+            ..
+        } = revised.target
+        else {
+            panic!("an access edit names the new Connection Revision")
+        };
+        authority
+            .revoke_previous(&registry.connection_id, &current)
+            .unwrap()
+            .affected_active_lease_count
     }
 
     /// One process with this Worker registered and a Workbench per Window.
