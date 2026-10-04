@@ -53,10 +53,10 @@
 | 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b 已合入 [#579](https://github.com/prisena/prisena/pull/579)，`b1b6c481`；8c 已合入 [#580](https://github.com/prisena/prisena/pull/580)，`accf0a6d`；8d 已合入 [#581](https://github.com/prisena/prisena/pull/581)，`59579f05` |
 | 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 9a 已合入 [#582](https://github.com/prisena/prisena/pull/582)，`46826b94`；9b 已合入 [#583](https://github.com/prisena/prisena/pull/583)，`f2c769a5`；9c-1 已合入 [#584](https://github.com/prisena/prisena/pull/584)，`02da450d`；9c-2 已合入 [#585](https://github.com/prisena/prisena/pull/585)，`2e0dc381`；9c-3 已合入 [#586](https://github.com/prisena/prisena/pull/586)，`70b37fe6` |
 
-九个阶段已于 2026-10-04 全部合入（#563–#586）。仍待所有者处理：
-- 原生 GUI（WKWebView）验收：每个 PR 都没有做。最值得复查的是第 6 阶段的配色映射，
-  以及第 9 阶段的派发与取消（Open、Query、Generate 在派发途中取消）。
-- 是否向上游报告第 8 阶段变异测试发现的三处 parquet-rs/arrow-rs panic。
+九个阶段已于 2026-10-04 全部合入（#563–#586）。原生 GUI（WKWebView）验收已于同日在隔离 app 中补做并通过，
+见[验收记录](plugin-platform-native-acceptance-20261004.md)；远程、多窗口、主题与 release 包不在其内。
+仍待所有者处理：是否向上游报告第 8 阶段的 panic。三处已复现，
+其中两处在 parquet/arrow 60.0.0 已修复，见 [#588](https://github.com/prisena/prisena/issues/588)。
 
 ## 第 1 阶段：真实进程冒烟
 
