@@ -1,10 +1,11 @@
 # ADR-0168: Carry each connection's Jobs on one ordered channel
 
 - **Status:** Accepted for the owner-requested plugin platform plan (phase 9).
-  Phase 9a adds the channel beside `SubmitJob` and `PollJobs`; the Host does
-  not use it yet. Phase 9b moves the Host onto it, and 9c removes what the
-  channel makes unnecessary and records which parts of ADR-0142, ADR-0162 and
-  ADR-0163 it supersedes.
+  Phase 9a added the channel beside `SubmitJob` and `PollJobs`. Phase 9b
+  moved the Host onto it: the Workbench submits every Job on the channel and
+  reads, cancels, answers and settles it there, and the shell's watch wakes on
+  each pushed snapshot. Phase 9c removes what the channel makes unnecessary
+  and records which parts of ADR-0142, ADR-0162 and ADR-0163 it supersedes.
 - **Date:** 2026-10-04
 - **Builds on:** [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md)'s
   Job states, queue, cancellation and result receipt, which stay as they are.
@@ -75,6 +76,22 @@ once polled every 150 ms on the same connection.
   median of about 1,580 on the channel against 1,890 polling. Polling grows
   with the Job's length: about 1,865 bytes under 150 ms and 2,110 from 160
   to 260 ms. The channel sends only changes.
+
+**Moved in 9b.**
+- A Workbench Job record holds its channel handle. A reading is the last
+  pushed snapshot with the Host's submission identity attached, so
+  validation, retirement and the shell's events are unchanged. Dropping the
+  last record of an unsettled Job releases it.
+- A settled Job keeps its final reading after the connection is lost; an
+  unsettled one reads as lost, as a failed poll did.
+- A repeated submit of a prepared Job answers with the Job already recorded:
+  the Worker no longer deduplicates.
+- A submit the Worker leaves unanswered has failed the connection, so the
+  dispatch fails as `workerEpochFailed` instead of returning `uncertain`.
+- The watch still reads at least every 150 ms, which costs a channel Job no
+  call. From the adapter's return to the WebView Channel's `completed`, the
+  shell's watch probe measured a median of 0.87 ms (0.2 to 2.0 ms, 21
+  samples), against about 106 ms when it polled.
 
 **Consequences.**
 - After 9b, the Host learns of progress, credential requests and outcomes

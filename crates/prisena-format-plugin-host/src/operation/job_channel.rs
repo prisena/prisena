@@ -64,6 +64,16 @@ pub(super) struct JobView {
     lost: Option<WorkerConnectionError>,
 }
 
+impl JobView {
+    pub(super) fn has_snapshot_or_loss(&self) -> bool {
+        self.snapshot.is_some() || self.lost.is_some()
+    }
+
+    pub(super) fn loss(&self) -> Option<WorkerConnectionError> {
+        self.lost
+    }
+}
+
 impl JobChannel {
     /// Open the channel on `connection`'s control lane and start its reader.
     pub(super) fn open(connection: &WorkerConnection) -> Result<Arc<Self>, WorkerConnectionError> {
@@ -96,6 +106,7 @@ impl JobChannel {
         let runtime = Arc::clone(&inner.runtime);
         let context = inner.call_context.clone();
         let stop = inner.monitor_stop.clone();
+        let changes = Arc::clone(&inner.job_changes);
         let connection = Arc::downgrade(inner);
         // A thread, as for the lane monitors: the last connection runtime
         // reference must not be dropped inside that runtime.
@@ -107,11 +118,11 @@ impl JobChannel {
                         event = stream.message() => event,
                     };
                     match event {
-                        Ok(Some(event)) => {
-                            if let Err(error) = reader.deliver(event, &context) {
-                                return Some(error);
-                            }
-                        }
+                        Ok(Some(event)) => match reader.deliver(event, &context) {
+                            Ok(true) => changes.send_modify(|count| *count += 1),
+                            Ok(false) => {}
+                            Err(error) => return Some(error),
+                        },
                         Ok(None) | Err(_) => return Some(WorkerConnectionError::WorkerLost),
                     }
                 }
@@ -127,6 +138,7 @@ impl JobChannel {
                 connection.retire_lanes();
             }
             reader.end(ended.unwrap_or(WorkerConnectionError::WorkerLost));
+            changes.send_modify(|count| *count += 1);
         });
         Ok(channel)
     }
@@ -200,9 +212,13 @@ impl JobChannel {
         Ok(answer)
     }
 
-    /// Apply one Worker event; an error is a protocol failure that ends the
-    /// channel.
-    fn deliver(&self, event: JobEvent, context: &CallContext) -> Result<(), WorkerConnectionError> {
+    /// Apply one Worker event: whether it was a snapshot. An error is a
+    /// protocol failure that ends the channel.
+    fn deliver(
+        &self,
+        event: JobEvent,
+        context: &CallContext,
+    ) -> Result<bool, WorkerConnectionError> {
         let failure = WorkerConnectionError::ProtocolFailure;
         let mut state = self.state.lock().map_err(|_| failure)?;
         match event.event.ok_or(failure)? {
@@ -262,6 +278,7 @@ impl JobChannel {
                     });
                     self.request_locked(&mut state, release, Some(job_id))?;
                 }
+                Ok(false)
             }
             job_event::Event::Snapshot(snapshot) => {
                 let job_id = snapshot
@@ -281,9 +298,9 @@ impl JobChannel {
                 if settled {
                     state.jobs.remove(&job_id);
                 }
+                Ok(true)
             }
         }
-        Ok(())
     }
 
     /// The channel ended: fail every waiting request and every unsettled
@@ -316,9 +333,26 @@ impl HostChannelJob {
         &self.job
     }
 
-    /// The latest snapshot the Worker pushed; `None` before the first.
+    /// The latest snapshot the Worker pushed. A handle has one from the
+    /// moment `submit_on_channel` returns it.
     pub fn snapshot(&self) -> Option<SubmissionSnapshot> {
         self.view.borrow().snapshot.clone()
+    }
+
+    /// The latest snapshot, unless the connection was lost before the Job
+    /// settled: what a poll of the Job would have read. A settled Job keeps
+    /// its last snapshot.
+    pub fn current(&self) -> Result<Option<SubmissionSnapshot>, WorkerConnectionError> {
+        let view = self.view.borrow();
+        if let Some(error) = view.lost {
+            return Err(error);
+        }
+        // The channel may not have noticed a connection the Host already
+        // fenced.
+        if !self.connection.is_live() && !view.snapshot.as_ref().is_some_and(settled) {
+            return Err(WorkerConnectionError::WorkerLost);
+        }
+        Ok(view.snapshot.clone())
     }
 
     /// Whether the Worker sent the Job's last snapshot: the Job finished and

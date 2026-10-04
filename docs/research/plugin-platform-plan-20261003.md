@@ -51,7 +51,7 @@
 | 6 | 共享层去 Parquet 词汇 | 层级由 `plugin.json` 声明，Document 引用层级而不是固定枚举；Workbench 按声明顺序映射到固定色板槽位，Parquet 颜色不变；Open 预算与 Query 引擎设置改为插件声明，Settings 按描述符渲染 | 6a 已合入 [#574](https://github.com/prisena/prisena/pull/574)，`9160f8a7`；6b 已合入 [#575](https://github.com/prisena/prisena/pull/575)，`0bcaa532`；6c 已合入 [#576](https://github.com/prisena/prisena/pull/576)，`7b6fa203` |
 | 7 | 元数据即 SQL 表 | `table_provider` 扩展为多表；Parquet 额外注册零 I/O 的 `row_groups`、`column_chunks` 等；补全与 Run 呈现识别多表；只读守卫不变 | 已合入 [#577](https://github.com/prisena/prisena/pull/577)，`05527c67` |
 | 8 | 描述符化源授权与解析加固 | 运行时提供统一的源读取接口（修订号、受检范围读取、取消与截止），本地实现基于 Host 经 `SCM_RIGHTS` 传来的 fd，修订号取同一 fd 的 `fstat`；生成输出使用目录 fd；评估并实施 Worker 的 macOS 沙箱；对 Open 与 Page 明细加种子变异测试；新 ADR | 8a 已合入 [#578](https://github.com/prisena/prisena/pull/578)，`cf871940`；8b 已合入 [#579](https://github.com/prisena/prisena/pull/579)，`b1b6c481`；8c 已合入 [#580](https://github.com/prisena/prisena/pull/580)，`accf0a6d`；8d 已合入 [#581](https://github.com/prisena/prisena/pull/581)，`59579f05` |
-| 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 9a（每连接一条有序 Job 通道，与轮询并存，ADR-0168）本 PR |
+| 9 | Job 协议流式化 | 每 Job 一条双向流，推送进度、凭据请求与终态；先与 `PollJobs` 并存并测量，再切换；删除不再需要的轮询、账本、水位、uncertain dispatch 与收据缓存；新 ADR 取代 ADR-0142 相应部分、ADR-0162 与 ADR-0163 的传输部分 | 9a 已合入 [#582](https://github.com/prisena/prisena/pull/582)，`46826b94`；9b（Host 改用通道）本 PR |
 
 ## 第 1 阶段：真实进程冒烟
 
@@ -368,6 +368,29 @@
   - Worker 有通道协议测试（按序应答、编号回退结束通道、上下文不符隔离 Worker），
     运行时有通道 Job 测试（无提交身份、只听本通道、回收前保留）。
   - 真实进程冒烟新增一步：经通道在真实子进程上打开 demo Parquet，等推送的快照到结束，取回结果后在通道上丢弃并结清。
+
+9b 做法：
+- Workbench：
+  - 每个 Job 都经通道提交，记录里持有通道句柄；最后一份记录被丢弃且 Job 尚未结清时，就释放该 Job。
+  - 读取不再调用 `PollJobs`，直接取最近推送的快照，并补上 Host 自己的提交身份，
+    所以校验、退休水位和发往前端的事件都不用改。
+  - 取消、补凭据、领取和丢弃结果都走通道。
+  - 只经提交查询得知的 Job 没有句柄，仍走一元调用；9c 删除这条路径。
+- 语义变化：
+  - 连接断开后，已结清的 Job 保留最终读数，未结清的读为丢失（与原来轮询失败一致）。
+  - 同一个已准备的 Job 再次提交，返回已记录的 Job：Worker 不再去重。
+  - 提交时 Worker 不应答会让连接失效，于是派发直接以 `workerEpochFailed` 失败，
+    不再返回 `uncertain`。shell 不再把超时转成 `uncertain`。
+- 事件中心：
+  - 订阅连接的 `job_changes`，有推送就立即读取。
+  - 仍保留至少每 150 ms 读一次的兜底；读通道 Job 不发起调用。
+- 测量：沿用 shell 的探针 `runtime_probe_watch_observation_lag`，测从适配器返回到 WebView Channel 收到 `completed`。
+  中位数 0.87 ms（0.2–2.0 ms，21 个样本）；原来轮询时约 106 ms。
+- 验证：
+  - core 新增测试：远程 Open 的凭据请求经推送到达，凭据应答经通道送回，Job 以 `credentialUnavailable` 失败。
+  - 已有测试按新语义调整三处：断连后已结清的 Job 保留读数；重复提交返回已有 Job；
+    对已知 Job 查询提交直接读本地。
+  - 真实进程冒烟：Open、Preview、Query、Generate、进程丢失与重试，现在全部经通道。
 
 ## 不做的事
 

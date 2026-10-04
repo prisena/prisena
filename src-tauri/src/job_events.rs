@@ -1,17 +1,18 @@
 //! Host-owned delivery of Worker Job events (ADR-0155 decision 7).
 //!
 //! A dispatch command hands its Job and the WebView's Channel to the
-//! [`JobEventHub`]. The hub runs one watch task per Worker connection epoch:
-//! at once when a Job joins, then every [`JOB_EVENT_INTERVAL`], it reads all
-//! of that connection's watched Jobs with one batched `PollJobs` call per
-//! owning Window, answers credential requests, and pushes each Job's events in
-//! order: `submitted`, `progress` whenever the reading changed, then exactly
-//! one terminal event, after which the Job leaves the watch and its Channel is
-//! dropped. The Worker's `WatchLane` stream carries only lane liveness, so the
-//! Host keeps polling its private lane; a lost connection fails the Jobs it
-//! carried. An uncertain dispatch is resolved here through its submission
-//! sequence, so the WebView never looks a submission up itself; one the
-//! Worker never saw is fenced so that no late copy can run.
+//! [`JobEventHub`]. The hub runs one watch task per Worker connection epoch.
+//! It reads all of that connection's watched Jobs at once when a Job joins,
+//! whenever the connection's Job channel pushes a snapshot (ADR-0168), and
+//! at least every [`JOB_EVENT_INTERVAL`]. A channel Job reads the snapshot
+//! last pushed, without a call; any other Job is read with one batched
+//! `PollJobs` call per owning Window. The hub answers credential requests and
+//! pushes each Job's events in order: `submitted`, `progress` whenever the
+//! reading changed, then exactly one terminal event, after which the Job
+//! leaves the watch and its Channel is dropped. A lost connection fails the
+//! Jobs it carried. An uncertain dispatch is resolved here through its
+//! submission sequence, so the WebView never looks a submission up itself;
+//! one the Worker never saw is fenced so that no late copy can run.
 //!
 //! The watch also retires what has settled (see [`retire_settled`]): at every
 //! tick for each Window it reads, and again whenever a result is
@@ -38,8 +39,10 @@ use prisena_format_plugin_host::contract::grpc_wire::{JobState, SubmissionSnapsh
 use tauri::ipc::Channel;
 use tokio::sync::{Notify, oneshot};
 
-/// How often the Host reads a connection's watched Jobs; a Job that joins a
-/// watch is read at once.
+/// How often the Host reads a connection's watched Jobs when nothing wakes
+/// it sooner. A Job that joins a watch is read at once, and so is every
+/// snapshot the connection's Job channel pushes (ADR-0168); a channel Job's
+/// reading costs no call.
 pub(crate) const JOB_EVENT_INTERVAL: Duration = Duration::from_millis(150);
 
 /// One timeout may be a delayed read. Three consecutive timeouts justify
@@ -253,10 +256,21 @@ impl JobEventHub {
     }
 
     async fn run(self, worker: WorkerPresentationBinding) {
+        // What the connection's Job channel delivers wakes the watch at once.
+        let mut pushed = None;
         loop {
             let Some((batch, wake)) = self.batch(&worker) else {
                 return;
             };
+            if pushed.is_none() {
+                pushed = batch
+                    .iter()
+                    .find_map(|(_, workbench, _)| workbench.worker_job_changes(&worker));
+            }
+            // Mark what arrived so far as read before reading it.
+            if let Some(pushed) = &mut pushed {
+                pushed.borrow_and_update();
+            }
             let reader = worker.clone();
             #[cfg(test)]
             let read_override = self.read_override.clone();
@@ -286,7 +300,11 @@ impl JobEventHub {
             if self.retire_if_idle(&worker) {
                 return;
             }
-            let _ = tokio::time::timeout(JOB_EVENT_INTERVAL, wake.notified()).await;
+            tokio::select! {
+                () = wake.notified() => {}
+                () = next_push(&mut pushed) => {}
+                () = tokio::time::sleep(JOB_EVENT_INTERVAL) => {}
+            }
         }
     }
 
@@ -695,6 +713,20 @@ impl WatchedJob {
             self.readings,
             outcome,
         );
+    }
+}
+
+/// Resolves when the connection's Job channel delivers a snapshot or ends;
+/// never without a subscription, or once the connection is gone.
+async fn next_push(pushed: &mut Option<tokio::sync::watch::Receiver<u64>>) {
+    match pushed {
+        Some(receiver) => {
+            if receiver.changed().await.is_err() {
+                *pushed = None;
+                std::future::pending::<()>().await;
+            }
+        }
+        None => std::future::pending().await,
     }
 }
 

@@ -246,6 +246,8 @@ struct ConnectionInner {
     descriptors: Mutex<Option<StdUnixDatagram>>,
     /// The connection's Job channel (ADR-0168), once opened.
     job_channel: Mutex<Option<Arc<JobChannel>>>,
+    /// Counts what the channel delivered: each pushed snapshot and its end.
+    job_changes: Arc<tokio::sync::watch::Sender<u64>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -630,6 +632,7 @@ impl WorkerConnection {
             }),
             descriptors: Mutex::new(None),
             job_channel: Mutex::new(None),
+            job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
         });
         monitor_lane(Arc::downgrade(&inner), control_watch, monitor_stop.clone());
         monitor_lane(Arc::downgrade(&inner), bulk_watch, monitor_stop);
@@ -922,9 +925,28 @@ impl WorkerConnection {
             Err(error) => return Err(error),
         };
         answer.outcome.map_err(map_rpc_status)?;
-        let (job_id, view) = answer
+        let (job_id, mut view) = answer
             .submitted
             .ok_or(WorkerConnectionError::ProtocolFailure)?;
+        // The Job's first snapshot follows its answer at once; waiting for it
+        // means a handle always has a reading.
+        let first = self.inner.runtime.block_on(async {
+            tokio::time::timeout(timeout, async {
+                view.wait_for(|view| view.has_snapshot_or_loss())
+                    .await
+                    .map(|view| view.loss())
+            })
+            .await
+        });
+        match first {
+            Ok(Ok(None)) => {}
+            Ok(Ok(Some(error))) => return Err(error),
+            Ok(Err(_)) => return Err(WorkerConnectionError::WorkerLost),
+            Err(_) => {
+                self.fail_protocol();
+                return Err(WorkerConnectionError::ControlTimeout);
+            }
+        }
         Ok(HostChannelJob {
             connection: self.clone(),
             channel,
@@ -935,6 +957,13 @@ impl WorkerConnection {
             view,
             released: false,
         })
+    }
+
+    /// Changes whenever the Worker pushes a snapshot of one of the
+    /// connection's channel Jobs, and when the channel ends: a watch waits on
+    /// it instead of polling, then reads each handle's latest snapshot.
+    pub fn job_changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.inner.job_changes.subscribe()
     }
 
     /// The connection's Job channel, opened on first use.
@@ -2721,6 +2750,7 @@ mod tests {
                 }),
                 descriptors: Mutex::new(None),
                 job_channel: Mutex::new(None),
+                job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
             }),
         };
         (connection, server)
@@ -2897,6 +2927,21 @@ mod tests {
                 Arc::new(|_| vec![channel_snapshot("job-9", None)]),
             ),
             (
+                "a snapshot with a submission identity",
+                Arc::new(|request| {
+                    vec![
+                        channel_answer(request.request, Some("job-1")),
+                        channel_snapshot(
+                            "job-1",
+                            Some(SubmissionReference {
+                                sequence: 1,
+                                envelope_sha256: vec![0; 32],
+                            }),
+                        ),
+                    ]
+                }),
+            ),
+            (
                 "a rejection with an OK status",
                 Arc::new(|request| {
                     vec![JobEvent {
@@ -2921,38 +2966,29 @@ mod tests {
             );
             assert!(!connection.is_live(), "{case} left the connection live");
         }
-        // An accepted Job whose snapshot claims a submission identity.
-        let (connection, prepared) = scripted_channel_connection(Arc::new(|request| {
-            vec![
-                channel_answer(request.request, Some("job-1")),
-                channel_snapshot(
-                    "job-1",
-                    Some(SubmissionReference {
-                        sequence: 1,
-                        envelope_sha256: vec![0; 32],
-                    }),
-                ),
-            ]
-        }));
-        let mut job = connection.submit_on_channel(&prepared).unwrap();
-        assert_eq!(
-            job.wait_changed(Duration::from_secs(5)),
-            Err(WorkerConnectionError::ProtocolFailure)
-        );
-        assert!(!connection.is_live());
     }
 
     #[test]
     fn an_unanswered_job_channel_request_fails_the_connection() {
-        let (connection, prepared) = scripted_channel_connection(Arc::new(|_| Vec::new()));
-        let started = Instant::now();
-        assert_eq!(
-            connection.submit_on_channel(&prepared).err(),
-            Some(WorkerConnectionError::ControlTimeout)
-        );
-        // The control timeout of the fake Worker's connection.
-        assert!(started.elapsed() >= Duration::from_secs(1));
-        assert!(!connection.is_live());
+        let scripts: Vec<(&str, JobScript)> = vec![
+            ("no answer", Arc::new(|_| Vec::new())),
+            (
+                "an answer without the Job's first snapshot",
+                Arc::new(|request| vec![channel_answer(request.request, Some("job-1"))]),
+            ),
+        ];
+        for (case, script) in scripts {
+            let (connection, prepared) = scripted_channel_connection(script);
+            let started = Instant::now();
+            assert_eq!(
+                connection.submit_on_channel(&prepared).err(),
+                Some(WorkerConnectionError::ControlTimeout),
+                "{case}"
+            );
+            // The control timeout of the fake Worker's connection.
+            assert!(started.elapsed() >= Duration::from_secs(1), "{case}");
+            assert!(!connection.is_live(), "{case} left the connection live");
+        }
     }
 
     #[test]
