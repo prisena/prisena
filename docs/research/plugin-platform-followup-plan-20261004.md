@@ -9,7 +9,7 @@
 
 - 基线：`daa73e844f9a17e1c932bdf6d0fe8810a1b8a584`（#589）。
 - 每个阶段一个 PR。所有者对插件平台计划的授权覆盖提交、推送、建 PR 与 squash 合入。
-  本轮由 Orca Worker 实现并开 draft PR，Lead 复核后合入；合入后回填 PR 与提交。
+  本轮由 Orca Worker 实现，draft PR 经 Lead 复核后合入；合入后回填 PR 与提交。
 - 依据：复评 §6 的实施次序、§7.2.3 的 Generation 方案和 §7.3 的收敛结论。
 
 ## 原则
@@ -29,8 +29,8 @@
 
 | 阶段 | 范围 | 完成条件 | 状态 |
 | --- | --- | --- | --- |
-| 1 | 控制消息预算 | 结果摘要额度由 64 KiB 控制消息减去经测试证明的外层余量派生，Generation 与 Query envelope 共用；Generation 在 publication claim 前对候选摘要做真实序列化校验，超额为普通失败且不发布；Query 设置快照与 Submit 组合用真实 protobuf 编码测试，Host 在准备阶段把装不下的 Submit 拒为普通错误；G1–G6；owning docs 与 CHANGELOG | [#590](https://github.com/prisena/prisena/pull/590)（draft，实现提交 `030bf147`），待 Lead 合入；[原生验收](plugin-followup-phase1-native-acceptance-20261004.md) |
-| 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | 未开始 |
+| 1 | 控制消息预算 | 结果摘要额度由 64 KiB 控制消息减去经测试证明的外层余量派生，Generation 与 Query envelope 共用；Generation 在 publication claim 前对候选摘要做真实序列化校验，超额为普通失败且不发布；Query 设置快照与 Submit 组合用真实 protobuf 编码测试，Host 在准备阶段把装不下的 Submit 拒为普通错误；G1–G6；owning docs 与 CHANGELOG | [#590](https://github.com/prisena/prisena/pull/590) 已合入（`318dc378`）；[原生验收](plugin-followup-phase1-native-acceptance-20261004.md) |
+| 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | 已实现，待开 draft PR（分支 `claude/followup-2-runtime-measurements`）；[测量记录](plugin-followup-runtime-measurements-20261004.md) |
 | 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。每项单独授权，未采用的写明理由 | 未开始 |
 | 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | 未开始 |
 | 5 | 执行器、公平与资源策略 | Query executor 线程模型、跨 Window 公平和整体资源策略另立设计，依据 release 与真实进程测量；涉及默认值或上限时说明是拒绝新工作、取消 Job 还是终止共享 Worker | 未开始 |
@@ -105,3 +105,48 @@
 - **未覆盖**：现有产品插件（TPC-H 至多 8 个短路径输出、Parquet 设置）碰不到这些上界，界面上没有可见变化。
   超额路径（Generation envelope 超过 60 KiB、Submit 超过 64 KiB、接近 24 KiB 的设置快照）只由单元测试与进程内通道测试驱动。
   Worker 丢失与 Retry、远程、多窗口、dark 与 release 包不在这次原生验收内。
+
+## 第 2 阶段：测量
+
+- **交付**：5 个默认 ignored 的进程内探针与探针脚本参数。生产代码、公共契约、wire/proto、依赖、权限与 fixture 都不变；
+  计数、计时与锁采样只在测试代码里。
+  - `prisena-parquet`：写合成 fixture，在默认 Open 预算下 capture，直接给三张元数据表的 batch 函数计时。
+  - `prisena-default-worker`：经 Host API 服务真实 Parquet adapter。外包一层只转发的探针 adapter，记录每张元数据表的实际 scan 与构造；
+    运行 12 条有界语料、规划与执行分段，以及构造期间的取消。
+  - `prisena-format-plugin-host`（通道压力）、`prisena-format-worker-runtime`（state 锁）、`prisena`（JobEventHub 凭据串行与跨 Window）。
+  - 测试辅助的改动：Host 查询测试可以包一层 adapter；通道测试可以按给定的 Worker 策略与 Open 最大响应启动；新增执行器分段计时函数。
+  - `scripts/probe-plugin-runtime.py`：去掉写死的 opt-level 0，改为 `--profile unoptimized|optimized`，两档各用独立 target，
+    `CARGO_BUILD_JOBS=2`。新增 `metadata`、`pressure`、`lock`、`hub` 阶段，默认仍是 2026-10-02 的五个；
+    输出记录构建档、机器、负载、探针源码摘要与 fixture 摘要。
+  - 文档：`docs/BUILD.md` 写明 `--profile` 与新阶段；`CHANGELOG.md` 记一条。
+- **运行**：2026-10-04，Apple M2 Max（arm64，12 个逻辑 CPU），`318dc378` 加本分支探针（源码摘要 `2c887adc…`）。
+  两档各完整运行一次，原始 JSON 留在 `target/`。命令、样本数与局限见[测量记录](plugin-followup-runtime-measurements-20261004.md)。
+- **主要数字**（优化 / 未优化；未注明的是中位数）：
+  - 默认 Open 预算保留了 500,000 个 Page（148.4 MB）。Column Chunk 先撞上单 subject 192 MiB：本文形状下 237,632 个可保留，
+    247,344 与 262,144 个被拒。
+  - 每次 scan 都构造整张表。Page 上限处 `pages` 每次构造 62 / 187 ms、61.8 MiB，而除 `SELECT *` 外计划只投影 0–3 列。
+    自连接、重复 CTE、`UNION ALL` 各构造 2 次，`information_schema` 0 次。
+  - 构造期间的取消：Ack 在 0.1 / 0.26 ms 内返回，但 Canceled 要等计划里的构造全部完成（Page 上限处自连接 132 / 460 ms）。
+  - 结果收尾在全局 state 锁内计算 SHA-256：8 MiB 持锁 23 / 234 ms，64 MiB 为 177 / 1,873 ms，读 channel 视图的线程等满整段。
+    1,024 个 Job 的锁内快照构造只要 0.3–0.8 / 1.1–1.2 ms。
+  - 通道：8 个线程取消 512 个 Job 时，cancel 的 p99 为 2.0 / 7.1 ms，在途峰值等于并发调用者数；250 ms 的进度节流成立。
+  - 默认结果池先被字节数卡住：同一 Worker 至多接纳 8 个 Query（声明 64 MiB）或 32 个其他 Job（声明 2 MiB）。
+  - JobEventHub 逐个等待凭据，期间同一连接的事件推送都停下；两个等凭据的远程 Job 占满 2 个 Open slot。
+    另一 Window 的短 Job 在两个 1.5 s 的长 Job 后面排队约 1.4 s。
+  - 附带观察：Host 拒绝不合语法的凭据错误码时，Worker 上的 Job 占着 Open slot，直到 `credentialWaitSeconds`（15 s）到期。
+    没有找到能走到这一路径的生产输入，记为可能的小修复点。
+- **第 3 阶段候选排序**（每项仍需单独授权；数字只作依据，不作门槛）：
+  1. 把结果摘要（SHA-256 与 envelope 序列化）移出全局 state 锁。推荐首先做：锁外计算，锁内只核对与写入；行为、协议与快照内容不变。
+  2. M1 按投影构造列。推荐，附复评 §7.2.4 的语义验收，含 0 列投影时 `COUNT(*)` 仍由统计回答。
+  3. JobEventHub 的凭据应答不阻塞同连接的事件推送。不在原第 3 阶段清单内，请所有者决定；生产中的解析耗时未测。
+  4. M2 Query 内逐列 memo：只惠及自连接、重复 CTE 与 `UNION`，随 M1 评估。
+  - 不采纳：只为变化的 Job 生成快照（锁内成本不超过 1.2 ms，不是瓶颈）；拆分请求处理与快照输出（C1）
+    与 `pending` 显式上限（Ack 为毫秒级，在途峰值等于并发调用者数）。
+  - 留给第 5 阶段：准入的字节耦合、跨 Window 排队与凭据等待占 slot，属于默认值与产品决策。
+- **验证**：
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 通过。
+  - `cargo test --workspace --locked`：601 passed、0 failed、10 ignored，多出的 4 个 ignored 是新探针。
+  - `default-worker:check`（含元数据 Query 探针所在的 `plugin-parquet,query,generate`：28 passed、8 ignored）与 `format-host:check` 通过。
+  - 探针脚本两档各完整运行一次，每个探针都输出了终态记录；`git diff --check` 与相对链接检查通过。
+- **未覆盖**：spawned Worker、WKWebView、release 包与 x86_64；远程（S3）的凭据、HEAD 与读取；
+  超过控制超时的 Host 停顿；大规模 handle drop 突发。

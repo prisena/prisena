@@ -361,3 +361,69 @@ fn runtime_probe_query_executor() {
         "sources":"four-partition MemTable for CPU/join; generated Parquet ListingTable for warm-cache scan, not the plugin guarded-reader/Host path"})
     );
 }
+
+/// One Query's executor steps, each timed: SQL to a logical plan, logical
+/// optimization, physical planning (where a metadata table builds its batch)
+/// and execution to the last batch. The steps are `execute_query_async`'s
+/// own calls in its order, with its context and read-only SQL options, on a
+/// fresh current-thread runtime as a Query Job runs; the Run's plan evidence
+/// and row retention are left out.
+pub(crate) struct QuerySegments {
+    pub sql_to_logical_ms: f64,
+    pub logical_optimize_ms: f64,
+    pub physical_plan_ms: f64,
+    pub execute_ms: f64,
+    pub output_rows: u64,
+}
+
+pub(crate) fn segment_query(
+    provider: Arc<dyn TableProvider>,
+    metadata: &[MetadataTable],
+    sql: &str,
+    snapshot: &QuerySettingsSnapshotV1,
+    declared: &[DeclaredQuerySetting],
+) -> QuerySegments {
+    use datafusion::physical_plan::execute_stream;
+    use futures_util::StreamExt;
+
+    let mut settings =
+        DataFusionSettings::decode(snapshot, declared).expect("the Run's frozen settings decode");
+    // As `execute_query_job` sets it for every Query Job.
+    settings.enforce_batch_size_in_joins = true;
+    let runtime = current_thread_runtime("probe").unwrap();
+    runtime.block_on(async {
+        let context = build_context(&settings).unwrap();
+        context.register_table("data", provider).unwrap();
+        for table in metadata {
+            context
+                .register_table(table.name, Arc::clone(&table.provider))
+                .unwrap();
+        }
+        let options = SQLOptions::new()
+            .with_allow_ddl(false)
+            .with_allow_dml(false)
+            .with_allow_statements(false);
+        let started = Instant::now();
+        let dataframe = context.sql_with_options(sql, options).await.unwrap();
+        let sql_to_logical_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        dataframe.clone().into_optimized_plan().unwrap();
+        let logical_optimize_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        let physical = dataframe.create_physical_plan().await.unwrap();
+        let physical_plan_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        let mut stream = execute_stream(physical, context.task_ctx()).unwrap();
+        let mut output_rows = 0_u64;
+        while let Some(batch) = stream.next().await {
+            output_rows += batch.unwrap().num_rows() as u64;
+        }
+        QuerySegments {
+            sql_to_logical_ms,
+            logical_optimize_ms,
+            physical_plan_ms,
+            execute_ms: started.elapsed().as_secs_f64() * 1000.0,
+            output_rows,
+        }
+    })
+}

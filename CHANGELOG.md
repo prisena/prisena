@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- More reproducible ignored unit probes measure Parquet metadata-table
+  construction near the default Open budget, Job channel pressure, the Worker
+  runtime's state lock and JobEventHub credential waits. The probe script's new
+  `--profile` builds them unoptimized or optimized, each in its own target.
+  Production behavior is unchanged.
+
 - A Job's result envelope and its submit now have bounds that fit the one
   64 KiB control message carrying each Job channel message. A Generation
   result past its budget, or a submit past the message, now fails on its own

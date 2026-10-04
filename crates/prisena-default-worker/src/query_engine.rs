@@ -51,7 +51,7 @@ use prisena_query::{
 
 #[cfg(all(test, feature = "plugin-parquet", feature = "query"))]
 #[path = "query_runtime_probes.rs"]
-mod runtime_probes;
+pub(crate) mod runtime_probes;
 
 const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
 

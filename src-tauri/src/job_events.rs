@@ -947,4 +947,424 @@ mod tests {
         assert_eq!(last["jobId"], job_id);
         assert!(last["code"].is_string());
     }
+
+    /// Credentials that answer after `delay`, always unavailable, recording
+    /// when each resolution started and ended. A remote Open fails on the
+    /// answer; what is observed is the hub's wait for it.
+    struct DelayedCredentials {
+        delay: Duration,
+        resolutions: Arc<Mutex<Vec<(Instant, Instant)>>>,
+    }
+
+    impl JobCredentials for DelayedCredentials {
+        fn resolve(&self, _intent: SessionAccessIntent) -> CredentialFuture {
+            let delay = self.delay;
+            let resolutions = Arc::clone(&self.resolutions);
+            Box::pin(async move {
+                let started = Instant::now();
+                tokio::time::sleep(delay).await;
+                resolutions.lock().unwrap().push((started, Instant::now()));
+                // A code the production registry answers with.
+                Err("credential-unavailable")
+            })
+        }
+    }
+
+    /// The lifecycle adapter, recording when each Open returned by the
+    /// `label` its request names.
+    struct LabeledAdapter {
+        inner: crate::test_worker::LifecycleTestAdapter,
+        returned: Arc<Mutex<BTreeMap<String, Instant>>>,
+    }
+
+    impl prisena_format_worker_runtime::FormatWorkerAdapter for LabeledAdapter {
+        fn execute(
+            &self,
+            job: prisena_format_worker_runtime::AdapterJob,
+            context: prisena_format_worker_runtime::JobExecutionContext,
+        ) -> Result<
+            prisena_format_worker_runtime::AdapterResult,
+            prisena_format_worker_runtime::AdapterFailure,
+        > {
+            let label = serde_json::from_slice::<serde_json::Value>(&job.private_request)
+                .ok()
+                .and_then(|request| request["label"].as_str().map(str::to_owned));
+            let result = self.inner.execute(job, context);
+            if let Some(label) = label {
+                self.returned.lock().unwrap().insert(label, Instant::now());
+            }
+            result
+        }
+
+        fn project_retained(
+            &self,
+            request: prisena_format_worker_runtime::RetainedProjectionRequest,
+        ) -> Result<
+            prisena_format_worker_runtime::AdapterResult,
+            prisena_format_worker_runtime::AdapterFailure,
+        > {
+            self.inner.project_retained(request)
+        }
+
+        fn release_session(&self, session: &str) {
+            self.inner.release_session(session);
+        }
+    }
+
+    /// A remote source bound through an isolated settings directory, as the
+    /// core's own tests bind one: an anonymous connection and its root.
+    fn remote_source() -> (
+        tempfile::TempDir,
+        Arc<prisena_core::connection_registry::SessionSourceAuthority>,
+    ) {
+        use prisena_core::application_settings::{
+            Addressing, ConnectionEndpoint, NativeSettings, RegionBinding, SettingsStartup,
+            TransportSecurity,
+        };
+        use prisena_core::connection_registry::{
+            AccessIntent, ConnectionAuthority, ConnectionChangeIntent, ConnectionMutationOutcome,
+            ConnectionMutationTarget, CredentialSourceIntent, RegistryDerivedTarget,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let SettingsStartup::FirstRun(settings) = NativeSettings::open(directory.path()).unwrap()
+        else {
+            panic!("isolated settings start empty")
+        };
+        let mut authority = ConnectionAuthority::new(settings);
+        let ConnectionMutationOutcome::Applied(created) = authority
+            .apply(ConnectionChangeIntent::CreateConnection {
+                expected_document_revision: 0,
+                display_name: "Remote".into(),
+                presentation_order: 0,
+                endpoint: ConnectionEndpoint::AwsRegional {
+                    region: "us-east-1".into(),
+                },
+                addressing: Addressing::VirtualHostedStyle,
+                transport: TransportSecurity::HttpsSystemTrust,
+                credential_source: CredentialSourceIntent::Anonymous,
+            })
+            .unwrap()
+        else {
+            panic!("an anonymous connection applies directly")
+        };
+        let ConnectionMutationTarget::Connection {
+            connection_id,
+            connection_revision,
+            ..
+        } = created.target
+        else {
+            panic!("a connection mutation names its connection")
+        };
+        let ConnectionMutationOutcome::Applied(mounted) = authority
+            .apply(ConnectionChangeIntent::CreateMountedRoot {
+                expected_document_revision: 1,
+                connection_id: connection_id.clone(),
+                display_name: "Remote root".into(),
+                bucket: "bucket".into(),
+                prefix: String::new(),
+                region_binding: RegionBinding::ConnectionDefault,
+            })
+            .unwrap()
+        else {
+            panic!("a mount applies directly")
+        };
+        let ConnectionMutationTarget::MountedRoot { mount_id, .. } = mounted.target else {
+            panic!("a mount mutation names its root")
+        };
+        let source = authority
+            .bind_session_source(AccessIntent {
+                connection_id,
+                connection_revision,
+                target: RegistryDerivedTarget::MountedRoot { mount_id },
+            })
+            .unwrap();
+        (directory, Arc::new(source))
+    }
+
+    /// One process with this Worker registered and a Workbench per Window.
+    fn windows(
+        worker: &TestWorker,
+        names: &[&str],
+    ) -> (
+        Arc<prisena_core::ProcessWorkbenchRuntime>,
+        Vec<Arc<Workbench>>,
+    ) {
+        let registry = Arc::new(prisena_core::FormatWorkerRegistry::default());
+        registry
+            .register_connection(
+                crate::test_worker::WORKER_GROUP.into(),
+                worker.entry_reference.clone(),
+                worker.epoch_reference.clone(),
+                Arc::clone(&worker.connection),
+            )
+            .unwrap();
+        let process = Arc::new(prisena_core::ProcessWorkbenchRuntime::new(registry));
+        let workbenches = names
+            .iter()
+            .map(|name| Arc::new(process.create_workbench(name).unwrap()))
+            .collect();
+        (process, workbenches)
+    }
+
+    /// Every event the hub pushed, with when and for which labelled Job.
+    type Timeline = Arc<Mutex<Vec<(Instant, String, serde_json::Value)>>>;
+
+    fn labelled_channel(timeline: &Timeline, label: &str) -> JobEventChannel {
+        let timeline = Arc::clone(timeline);
+        let label = label.to_owned();
+        Channel::new(move |body| {
+            let InvokeResponseBody::Json(json) = body else {
+                panic!("a Job event is JSON");
+            };
+            let event = serde_json::from_str::<serde_json::Value>(&json).unwrap();
+            timeline
+                .lock()
+                .unwrap()
+                .push((Instant::now(), label.clone(), event));
+            Ok(())
+        })
+    }
+
+    /// Dispatch one local Open of `label` on `workbench` and watch it.
+    fn dispatch_local(
+        hub: &JobEventHub,
+        workbench: &Arc<Workbench>,
+        timeline: &Timeline,
+        label: &str,
+        hold_millis: u64,
+    ) {
+        let sequence = prepare_open(
+            workbench,
+            &format!("open-{label}"),
+            &serde_json::json!({"label": label, "holdMillis": hold_millis}).to_string(),
+        );
+        hub.watch(
+            Arc::clone(workbench),
+            &submit(workbench, sequence),
+            labelled_channel(timeline, label),
+            Arc::new(NoCredentials),
+        );
+    }
+
+    /// Dispatch one remote Open of `label`, its credentials answered by
+    /// `credentials`, and watch it.
+    fn dispatch_remote(
+        hub: &JobEventHub,
+        workbench: &Arc<Workbench>,
+        timeline: &Timeline,
+        label: &str,
+        source: &Arc<prisena_core::connection_registry::SessionSourceAuthority>,
+        credentials: Arc<dyn JobCredentials>,
+    ) {
+        let request = format!("open-{label}");
+        workbench
+            .accept_remote_source(
+                "lifecycle.open",
+                &request,
+                Arc::clone(source),
+                prisena_core::RemoteSourceSelection::Object {
+                    relative_key: "data.parquet".into(),
+                },
+            )
+            .unwrap();
+        let sequence = workbench
+            .prepare_job(
+                "lifecycle.open",
+                &prisena_core::FormatJobTarget::Opening {
+                    open_request_id: request,
+                },
+                prisena_core::PrivateFormatPayload::new(
+                    serde_json::json!({"label": label}).to_string().into_bytes(),
+                )
+                .unwrap(),
+                crate::test_worker::job_policy(),
+            )
+            .unwrap();
+        hub.watch(
+            Arc::clone(workbench),
+            &submit(workbench, sequence),
+            labelled_channel(timeline, label),
+            credentials,
+        );
+    }
+
+    fn wait_terminal_labels(timeline: &Timeline, labels: &[String]) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let done = {
+                let events = timeline.lock().unwrap();
+                labels.iter().all(|label| {
+                    events.iter().any(|(_, owner, event)| {
+                        owner == label
+                            && matches!(
+                                event["kind"].as_str(),
+                                Some("completed" | "failed" | "canceled")
+                            )
+                    })
+                })
+            };
+            if done {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the watched Jobs did not finish");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The events as `[ms since origin, label, kind, state, failure code]`, in
+    /// order.
+    fn ordered(timeline: &Timeline, origin: Instant) -> Vec<serde_json::Value> {
+        timeline
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(at, label, event)| {
+                serde_json::json!([
+                    (at.saturating_duration_since(origin).as_secs_f64() * 1000.0 * 10.0).round()
+                        / 10.0,
+                    label,
+                    event["kind"],
+                    event["state"],
+                    event["code"]
+                ])
+            })
+            .collect()
+    }
+
+    /// When the hub pushed `label`'s first event of `kind` (and `state`).
+    fn first_event(
+        timeline: &Timeline,
+        label: &str,
+        kind: &str,
+        state: Option<&str>,
+    ) -> Option<Instant> {
+        timeline
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, owner, event)| {
+                owner == label
+                    && event["kind"] == kind
+                    && state.is_none_or(|state| event["state"] == state)
+            })
+            .map(|(at, _, _)| *at)
+    }
+
+    fn since_ms(later: Option<Instant>, earlier: Instant) -> Option<f64> {
+        later.map(|later| later.saturating_duration_since(earlier).as_secs_f64() * 1000.0)
+    }
+
+    /// The JobEventHub under contention (plugin follow-up phase 2): K remote
+    /// Opens whose credentials answer only after a configurable delay and one
+    /// local Open on the same connection; then one Window's long Jobs and
+    /// another Window's short one. The default Job policy holds (two Open
+    /// slots); credentials are artificial and the Opens are lifecycle ones,
+    /// so nothing here is a real S3 read or a WebView measurement.
+    #[test]
+    #[ignore = "actual in-process hub contention; use scripts/probe-plugin-runtime.py"]
+    fn runtime_probe_job_event_hub_contention() {
+        let returned = Arc::new(Mutex::new(BTreeMap::new()));
+        let worker = TestWorker::start_with_adapter(
+            "epoch-hub-probe",
+            Arc::new(LabeledAdapter {
+                inner: crate::test_worker::LifecycleTestAdapter::default(),
+                returned: Arc::clone(&returned),
+            }),
+        );
+        let (_settings, source) = remote_source();
+        let mut credential_runs = Vec::new();
+        for remote in [1_usize, 2] {
+            for delay_ms in [250_u64, 1_000] {
+                let (_process, workbenches) = windows(
+                    &worker,
+                    &[&format!("window-credentials-{remote}-{delay_ms}")],
+                );
+                let workbench = &workbenches[0];
+                let hub = JobEventHub::default();
+                let timeline: Timeline = Arc::default();
+                let resolutions = Arc::new(Mutex::new(Vec::new()));
+                let credentials: Arc<dyn JobCredentials> = Arc::new(DelayedCredentials {
+                    delay: Duration::from_millis(delay_ms),
+                    resolutions: Arc::clone(&resolutions),
+                });
+                let origin = Instant::now();
+                let mut labels = Vec::new();
+                for index in 0..remote {
+                    let label = format!("remote-{remote}-{delay_ms}-{index}");
+                    dispatch_remote(
+                        &hub,
+                        workbench,
+                        &timeline,
+                        &label,
+                        &source,
+                        Arc::clone(&credentials),
+                    );
+                    labels.push(label);
+                }
+                let local = format!("local-{remote}-{delay_ms}");
+                dispatch_local(&hub, workbench, &timeline, &local, 20);
+                labels.push(local.clone());
+                wait_terminal_labels(&timeline, &labels);
+                let local_returned = returned.lock().unwrap().get(&local).copied();
+                let completed = first_event(&timeline, &local, "completed", None);
+                credential_runs.push(serde_json::json!({
+                    "remote_jobs": remote,
+                    "credential_delay_ms": delay_ms,
+                    "local_running_ms": since_ms(first_event(&timeline, &local, "progress", Some("running")), origin),
+                    "local_adapter_return_ms": local_returned.and_then(|at| since_ms(Some(at), origin)),
+                    "local_completed_ms": since_ms(completed, origin),
+                    "local_return_to_completed_ms": local_returned.and_then(|at| since_ms(completed, at)),
+                    "credential_resolutions_ms": resolutions.lock().unwrap().iter().map(|(started, ended)| {
+                        serde_json::json!([since_ms(Some(*started), origin), since_ms(Some(*ended), origin)])
+                    }).collect::<Vec<_>>(),
+                    "events": ordered(&timeline, origin),
+                }));
+            }
+        }
+        let mut window_runs = Vec::new();
+        for long_jobs in [1_usize, 2] {
+            let (_process, workbenches) = windows(
+                &worker,
+                &[
+                    &format!("window-a-{long_jobs}"),
+                    &format!("window-b-{long_jobs}"),
+                ],
+            );
+            let hub = JobEventHub::default();
+            let timeline: Timeline = Arc::default();
+            let origin = Instant::now();
+            let mut labels = Vec::new();
+            for index in 0..long_jobs {
+                let label = format!("a-long-{long_jobs}-{index}");
+                dispatch_local(&hub, &workbenches[0], &timeline, &label, 1_500);
+                labels.push(label);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            let short = format!("b-short-{long_jobs}");
+            let dispatched = Instant::now();
+            dispatch_local(&hub, &workbenches[1], &timeline, &short, 10);
+            labels.push(short.clone());
+            wait_terminal_labels(&timeline, &labels);
+            window_runs.push(serde_json::json!({
+                "window_a_long_jobs": long_jobs,
+                "long_hold_ms": 1_500,
+                "short_dispatched_ms": since_ms(Some(dispatched), origin),
+                "short_running_after_dispatch_ms": since_ms(first_event(&timeline, &short, "progress", Some("running")), dispatched),
+                "short_completed_after_dispatch_ms": since_ms(first_event(&timeline, &short, "completed", None), dispatched),
+                "events": ordered(&timeline, origin),
+            }));
+        }
+        println!(
+            "PRISENA_RUNTIME_PROBE {}",
+            serde_json::json!({
+                "schemaVersion": 1,
+                "kind": "job_event_hub",
+                "open_slots": prisena_format_worker_runtime::JobRuntimePolicy::default().open_concurrency,
+                "watch_interval_ms": JOB_EVENT_INTERVAL.as_millis(),
+                "credentials": credential_runs,
+                "windows": window_runs,
+                "scope": "actual JobEventHub + in-process lifecycle Worker + recording Channels; artificial credentials (always unavailable after the delay); lifecycle Opens, not Queries or S3 reads",
+            })
+        );
+    }
 }
