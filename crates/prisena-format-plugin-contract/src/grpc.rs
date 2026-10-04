@@ -4,6 +4,25 @@
 use sha2::{Digest, Sha256};
 
 pub const CONTROL_ENCODED_MESSAGE_BYTES: usize = 64 * 1024;
+/// Everything one result snapshot carries besides its result envelope, at
+/// its widest, with protobuf framing: the Job, its progress and credential
+/// request, revisions, timing and the rest of the result reference. The
+/// Worker runtime's `the_widest_result_snapshot_fits_one_control_message`
+/// test builds that snapshot as the Job channel does, encodes it and holds it
+/// to this reserve.
+pub const RESULT_SNAPSHOT_RESERVE_BYTES: usize = 4 * 1024;
+/// The largest Query run or Generation result envelope (JSON): what one
+/// control message leaves after [`RESULT_SNAPSHOT_RESERVE_BYTES`], so every
+/// snapshot of a result fits one message (ADR-0168).
+pub const MAX_RESULT_ENVELOPE_BYTES: usize =
+    CONTROL_ENCODED_MESSAGE_BYTES - RESULT_SNAPSHOT_RESERVE_BYTES;
+/// The largest private request a submit carries inline; the Host stages a
+/// larger one on the bulk lane before it submits.
+pub const MAX_INLINE_PRIVATE_REQUEST_BYTES: usize = 32 * 1024;
+/// Everything a Query submit carries besides its inline private request and
+/// its settings snapshot, at its widest, with protobuf framing. The tests
+/// below encode that submit and hold it to this reserve.
+pub const QUERY_SUBMIT_RESERVE_BYTES: usize = 8 * 1024;
 pub const BULK_ENCODED_MESSAGE_BYTES: usize = 256 * 1024;
 pub const BULK_CHUNK_ENVELOPE_BYTES: usize = 1024;
 pub const BULK_CHUNK_PAYLOAD_BYTES: usize = BULK_ENCODED_MESSAGE_BYTES - BULK_CHUNK_ENVELOPE_BYTES;
@@ -69,6 +88,30 @@ pub const FILE_DESCRIPTOR_SET: &[u8] =
 
 pub fn in_memory_job_policy_schema_sha256() -> String {
     crate::worker_job_policy_schema_sha256_v1().0
+}
+
+/// The encoded size of one lane message: what the lanes' message bounds
+/// limit.
+pub fn encoded_message_bytes(message: &impl prost::Message) -> usize {
+    message.encoded_len()
+}
+
+/// Whether `submit` fits one control message as the Job channel sends it:
+/// carrying `context`, under the widest request number. A submit that does
+/// not would end the channel, so the Host refuses it before staging anything.
+pub fn submit_fits_control_message(
+    submit: &wire::SubmitJobRequest,
+    context: &wire::CallContext,
+) -> bool {
+    encoded_message_bytes(&wire::JobRequest {
+        request: u64::MAX,
+        body: Some(wire::job_request::Body::Submit(Box::new(
+            wire::SubmitJobRequest {
+                context: Some(context.clone()),
+                ..submit.clone()
+            },
+        ))),
+    }) <= CONTROL_ENCODED_MESSAGE_BYTES
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -201,6 +244,216 @@ mod tests {
         wire::CallContext {
             worker_epoch: Some("worker-epoch".into()),
             connection_epoch: 1,
+        }
+    }
+
+    /// A wire identity of exactly `bytes` bytes.
+    fn widest_id(prefix: &str, bytes: usize) -> String {
+        format!("{prefix}{}", "9".repeat(bytes - prefix.len()))
+    }
+
+    fn widest_context() -> wire::CallContext {
+        wire::CallContext {
+            worker_epoch: Some(widest_id("epoch-", crate::MAX_PROCESS_EPOCH_BYTES)),
+            connection_epoch: u64::MAX,
+        }
+    }
+
+    /// Every Job policy value at its widest encoding.
+    fn widest_policy() -> wire::JobPolicySnapshot {
+        let policy = crate::WorkerJobPolicyV1 {
+            credential_wait_seconds: u64::MAX,
+            cancel_drain_seconds: u64::MAX,
+            query_execution_seconds: Some(u64::MAX),
+            generate_execution_seconds: Some(u64::MAX),
+            result_rows: u64::MAX,
+            result_batch_summaries: u64::MAX,
+            result_cell_characters: u64::MAX,
+            result_payload_mib: u64::MAX,
+            unclaimed_result_seconds: u64::MAX,
+            open_read: crate::WorkerOpenReadPolicyV1 {
+                session_retained_mib: u64::MAX,
+                process_retained_mib: u64::MAX,
+                process_sessions: u64::MAX,
+                open_deadline_seconds: u64::MAX,
+                evidence_window_rows: u64::MAX,
+            },
+        };
+        wire::JobPolicySnapshot {
+            settings_revision: Some(widest_id("revision-", 128)),
+            policy_schema_sha256: Some("f".repeat(64)),
+            values: crate::encode_worker_job_policy_v1(policy),
+        }
+    }
+
+    /// A submit with every field a submit of any class carries at its widest,
+    /// beside the inline request, the settings and the authorities given.
+    fn widest_submit(
+        inline_private_json: Vec<u8>,
+        query_settings_json: Option<Vec<u8>>,
+        source_authority: Option<wire::SourceAuthority>,
+        output_authority: Option<wire::DelegatedOutputAuthority>,
+    ) -> wire::SubmitJobRequest {
+        wire::SubmitJobRequest {
+            context: None,
+            owner: Some(wire::OwnerReference {
+                kind: wire::OwnerKind::Generation as i32,
+                window_id: Some(widest_id("window-", 96)),
+                owner_id: Some(widest_id("owner-", 96)),
+            }),
+            session: Some(wire::SessionReference {
+                session_id: Some(widest_id("session-", 96)),
+            }),
+            operation_key: Some(widest_id("operation-", crate::MAX_OPERATION_KEY_BYTES)),
+            function_id: Some(format!(
+                "format.{}",
+                "f".repeat(crate::MAX_FUNCTION_ID_BYTES - "format.".len())
+            )),
+            inline_private_json,
+            staged_input: Some(wire::TransferReference {
+                transfer_id: Some(widest_id("input-", 96)),
+                encoded_bytes: u64::MAX,
+                object_sha256: vec![0xff; 32],
+            }),
+            policy: Some(widest_policy()),
+            source_reference: Some(widest_id("source-", 96)),
+            connection_revision: Some(widest_id("revision-", 96)),
+            source_authority,
+            query_settings_json,
+            output_authority,
+        }
+    }
+
+    /// The control message the Job channel sends for `submit`.
+    fn submit_message_bytes(submit: &wire::SubmitJobRequest) -> usize {
+        encoded_message_bytes(&wire::JobRequest {
+            request: u64::MAX,
+            body: Some(wire::job_request::Body::Submit(Box::new(
+                wire::SubmitJobRequest {
+                    context: Some(widest_context()),
+                    ..submit.clone()
+                },
+            ))),
+        })
+    }
+
+    /// A Query submit carries the widest inline request beside the widest
+    /// settings snapshot in one control message, with the rest of the submit
+    /// inside its reserve; past the message bound, the Host refuses it.
+    #[test]
+    fn a_query_submit_at_its_bounds_fits_one_control_message() {
+        let submit = widest_submit(
+            vec![b'x'; MAX_INLINE_PRIVATE_REQUEST_BYTES],
+            Some(vec![b'x'; crate::MAX_QUERY_SETTINGS_SNAPSHOT_BYTES]),
+            None,
+            None,
+        );
+        assert!(submit_fits_control_message(&submit, &widest_context()));
+        let bytes = submit_message_bytes(&submit);
+        let rest =
+            bytes - MAX_INLINE_PRIVATE_REQUEST_BYTES - crate::MAX_QUERY_SETTINGS_SNAPSHOT_BYTES;
+        assert!(
+            rest <= QUERY_SUBMIT_RESERVE_BYTES,
+            "the rest of a Query submit takes {rest} bytes"
+        );
+        println!("widest Query submit: {bytes} bytes, {rest} beside its request and settings");
+
+        let past = widest_submit(
+            vec![b'x'; MAX_INLINE_PRIVATE_REQUEST_BYTES],
+            Some(vec![
+                b'x';
+                CONTROL_ENCODED_MESSAGE_BYTES
+                    - MAX_INLINE_PRIVATE_REQUEST_BYTES
+            ]),
+            None,
+            None,
+        );
+        assert!(submit_message_bytes(&past) > CONTROL_ENCODED_MESSAGE_BYTES);
+        assert!(!submit_fits_control_message(&past, &widest_context()));
+    }
+
+    /// An Open's source authority and a Generation's output authority, each
+    /// at its widest beside the widest inline request, fit one message.
+    #[test]
+    fn authorities_at_their_bounds_fit_one_control_message() {
+        let local = wire::SourceAuthority {
+            source_reference: Some(widest_id("source-", 96)),
+            scope: Some(wire::source_authority::Scope::Local(
+                wire::LocalSourceAuthority {
+                    form: wire::LocalSourceForm::TableRootWithMetadata as i32,
+                    canonical_path: vec![b'p'; crate::MAX_SOURCE_PATH_BYTES],
+                    canonical_metadata_path: vec![b'm'; crate::MAX_SOURCE_PATH_BYTES],
+                    descriptor_ticket: Some("a".repeat(DESCRIPTOR_TICKET_BYTES)),
+                },
+            )),
+        };
+        let remote = wire::SourceAuthority {
+            source_reference: Some(widest_id("source-", 96)),
+            scope: Some(wire::source_authority::Scope::Remote(Box::new(
+                wire::RemoteSourceAuthority {
+                    connection_id: Some(widest_id("connection-", 128)),
+                    connection_revision: Some(widest_id("revision-", 128)),
+                    credential_binding_id: Some(widest_id("binding-", 128)),
+                    mount_id: Some(widest_id("mount-", 128)),
+                    endpoint: Some(wire::RemoteEndpoint {
+                        kind: Some(wire::remote_endpoint::Kind::Custom(wire::CustomEndpoint {
+                            base_url: Some("u".repeat(crate::MAX_REMOTE_ENDPOINT_BYTES)),
+                            signing_region: Some("r".repeat(128)),
+                            default_bucket_region: Some("r".repeat(128)),
+                        })),
+                    }),
+                    addressing: wire::RemoteAddressing::VirtualHostedStyle as i32,
+                    transport: wire::RemoteTransportSecurity::HttpsSystemTrust as i32,
+                    region_binding: Some(wire::RemoteRegionBinding {
+                        kind: Some(wire::remote_region_binding::Kind::Fixed(
+                            wire::FixedRegion {
+                                region: Some("r".repeat(128)),
+                            },
+                        )),
+                    }),
+                    bucket: Some("b".repeat(crate::MAX_REMOTE_LOCATION_BYTES)),
+                    authorized_prefix: Some("p".repeat(crate::MAX_REMOTE_LOCATION_BYTES)),
+                    selection_kind: wire::RemoteSelectionKind::Table as i32,
+                    selected_key: Some("k".repeat(crate::MAX_REMOTE_LOCATION_BYTES)),
+                },
+            ))),
+        };
+        let output = wire::DelegatedOutputAuthority {
+            authority_id: Some(widest_id("authority-", 128)),
+            owner_window_id: Some(widest_id("window-", 128)),
+            generation_id: Some(widest_id("generation-", 128)),
+            worker_group_id: Some(widest_id("worker-", 128)),
+            process_epoch: Some(widest_id("epoch-", 128)),
+            function_id: Some(widest_id("function-", crate::MAX_FUNCTION_ID_BYTES)),
+            operation_key: Some(widest_id("operation-", crate::MAX_OPERATION_KEY_BYTES)),
+            canonical_parent: vec![b'p'; crate::MAX_SOURCE_PATH_BYTES],
+            parent_device: u64::MAX,
+            parent_inode: u64::MAX,
+            child_name: Some("c".repeat(crate::MAX_GENERATION_CHILD_NAME_BYTES)),
+            descriptor_ticket: Some("a".repeat(DESCRIPTOR_TICKET_BYTES)),
+            sandbox_extension: Some("x".repeat(MAX_SANDBOX_EXTENSION_BYTES)),
+        };
+        let inline = || vec![b'x'; MAX_INLINE_PRIVATE_REQUEST_BYTES];
+        for (class, submit) in [
+            (
+                "local Open",
+                widest_submit(inline(), None, Some(local), None),
+            ),
+            (
+                "remote Open",
+                widest_submit(inline(), None, Some(remote), None),
+            ),
+            (
+                "Generation",
+                widest_submit(inline(), None, None, Some(output)),
+            ),
+        ] {
+            let bytes = submit_message_bytes(&submit);
+            assert!(
+                submit_fits_control_message(&submit, &widest_context()),
+                "the widest {class} submit takes {bytes} bytes"
+            );
+            println!("widest {class} submit: {bytes} bytes");
         }
     }
 

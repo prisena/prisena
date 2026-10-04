@@ -185,8 +185,9 @@ descriptor and its staging directory, never through a path or a link; writers
 receive the staging directory, not a path. The confined Worker can write there
 only under the sandbox extension the Host issued for that Job, so the grant is
 enforced by the OS as well as by the Worker. It conveys no existing-table
-write, Session or remote credential authority. Worker-local cancellation/publication and complete output validation
-precede no-replace publication. Host receipt does not authorize publication or
+write, Session or remote credential authority. Worker-local cancellation/publication, complete output validation
+and validation of the result envelope against its budget precede no-replace
+publication. Host receipt does not authorize publication or
 deletion. Ambiguous Worker loss cannot trigger automatic adoption, retry,
 overwrite or cleanup. The selected Rust writer (Parquet only in the default
 build) runs in its owning Worker. Distribution acceptance remains separate.
@@ -549,10 +550,15 @@ sandbox for hostile files or hostile SQL.
   accounted bytes and age. Retained Sessions, unclaimed results, decoded Runs,
   caches, rendered views and allocator behavior still contribute memory.
 - Diagnostic omission enforces the 64 KiB control-message ceiling on each Job
-  channel snapshot; it does not guarantee every base snapshot fits. If
-  removing all detail still cannot fit, the Worker ends the channel with
-  `ResourceExhausted`. Oversized successful
-  result-reference envelopes still need a separate transport design.
+  channel snapshot. A successful result's snapshot fits because its envelope
+  is held to a 60 KiB budget that leaves a reserve for the rest of the
+  snapshot at its widest, which tests encode; a Generation checks it before
+  its publication claim, so an envelope too large fails that Job with
+  nothing published. The Host refuses a submit too large for one message
+  before sending it. If a snapshot still cannot fit after all detail is
+  removed, a broken invariant, the Worker ends the channel with
+  `ResourceExhausted`. A result envelope larger than one control message
+  would need a separate transport design.
 - Twin Canvas can render two bounded Raw Artifacts or Projections at once. It
   does not increase IPC data, but WebView memory and rendering work remain
   dependent on both captured Artifacts.

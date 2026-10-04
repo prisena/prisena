@@ -119,6 +119,9 @@ impl From<WorkerConnectionError> for SelectedHostError {
             WorkerConnectionError::CapacityExceeded => {
                 (SelectedHostErrorCode::CapacityExceeded, "worker-capacity")
             }
+            WorkerConnectionError::RequestTooLarge => {
+                (SelectedHostErrorCode::PayloadTooLarge, "job-request")
+            }
             WorkerConnectionError::ControlTimeout | WorkerConnectionError::TransferTimeout => {
                 (SelectedHostErrorCode::OperationInFlight, "worker-deadline")
             }
@@ -5498,6 +5501,9 @@ mod tests {
         let denied = SelectedHostError::from(WorkerConnectionError::PermissionDenied);
         assert_eq!(denied.code, SelectedHostErrorCode::PermissionDenied);
         assert_eq!(denied.subject, "worker-owner");
+        let oversized = SelectedHostError::from(WorkerConnectionError::RequestTooLarge);
+        assert_eq!(oversized.code, SelectedHostErrorCode::PayloadTooLarge);
+        assert_eq!(oversized.subject, "job-request");
     }
 
     #[test]

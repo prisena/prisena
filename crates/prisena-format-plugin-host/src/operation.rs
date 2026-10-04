@@ -32,8 +32,9 @@ use prisena_format_plugin_contract::{
     encode_worker_call_policy_v1, encode_worker_job_policy_v1, encode_worker_job_settings_v1,
     grpc::{
         BULK_CHUNK_PAYLOAD_BYTES, BULK_ENCODED_MESSAGE_BYTES, CONTROL_ENCODED_MESSAGE_BYTES,
-        HANDSHAKE_TIMEOUT_MILLIS, HTTP2_FLOW_CONTROL_WINDOW_BYTES, MAX_TRANSFER_OBJECT_BYTES,
-        TransferValidator, valid_wire_id,
+        HANDSHAKE_TIMEOUT_MILLIS, HTTP2_FLOW_CONTROL_WINDOW_BYTES,
+        MAX_INLINE_PRIVATE_REQUEST_BYTES, MAX_TRANSFER_OBJECT_BYTES, TransferValidator,
+        submit_fits_control_message, valid_wire_id,
     },
     grpc_wire::{
         AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
@@ -68,7 +69,6 @@ pub use job_channel::HostChannelJob;
 use job_channel::JobChannel;
 
 const NONCE_BYTES: usize = 32;
-const INLINE_PRIVATE_JSON_BYTES: usize = 32 * 1024;
 const STAGED_INPUT_TTL: Duration = Duration::from_secs(30);
 /// Numbers prepared Jobs across the process, so a Window can name one before
 /// its Worker does.
@@ -152,6 +152,9 @@ pub enum WorkerConnectionError {
     FailedPrecondition,
     PermissionDenied,
     CapacityExceeded,
+    /// A request too large for the one control message that would carry
+    /// it, refused before it was sent.
+    RequestTooLarge,
     ProtocolFailure,
     WorkerLost,
 }
@@ -731,8 +734,9 @@ impl WorkerConnection {
             return Err(WorkerConnectionError::InvalidRequest);
         }
         let sequence = next_identity(&NEXT_PREPARED_JOB)?;
-        let retryable_staged_input = (request.private_request.len() > INLINE_PRIVATE_JSON_BYTES)
-            .then(|| {
+        let private_request_bytes = request.private_request.len() as u64;
+        let retryable_staged_input =
+            (request.private_request.len() > MAX_INLINE_PRIVATE_REQUEST_BYTES).then(|| {
                 Arc::new(RetryableStagedInput {
                     transfer_id: format!(
                         "input-{}-{sequence}",
@@ -755,24 +759,7 @@ impl WorkerConnection {
         {
             return Err(WorkerConnectionError::InvalidRequest);
         }
-        let staged_input = if let Some(retryable) = &retryable_staged_input {
-            let bytes = retryable
-                .bytes
-                .lock()
-                .map_err(|_| WorkerConnectionError::ProtocolFailure)?
-                .clone()
-                .ok_or(WorkerConnectionError::ProtocolFailure)?;
-            Some(self.stage_input(retryable.transfer_id.clone(), bytes.as_slice())?)
-        } else {
-            None
-        };
-        if let Some(retryable) = &retryable_staged_input {
-            *retryable
-                .staged_at
-                .lock()
-                .map_err(|_| WorkerConnectionError::ProtocolFailure)? = Instant::now();
-        }
-        let wire = SubmitJobRequest {
+        let mut wire = SubmitJobRequest {
             context: None,
             owner: Some(request.owner),
             session: request.session_id.map(|session_id| SessionReference {
@@ -780,12 +767,20 @@ impl WorkerConnection {
             }),
             operation_key: Some(declaration.operation_key.clone()),
             function_id: Some(declaration.function_id.clone()),
-            inline_private_json: if staged_input.is_some() {
+            inline_private_json: if retryable_staged_input.is_some() {
                 Vec::new()
             } else {
                 request.private_request
             },
-            staged_input,
+            // Until it is staged, the reference staging will return: the
+            // same transfer id and byte count, and a digest's 32 bytes.
+            staged_input: retryable_staged_input
+                .as_ref()
+                .map(|retryable| TransferReference {
+                    transfer_id: Some(retryable.transfer_id.clone()),
+                    encoded_bytes: private_request_bytes,
+                    object_sha256: vec![0; 32],
+                }),
             policy: Some(JobPolicySnapshot {
                 settings_revision: Some(settings_revision),
                 policy_schema_sha256: Some(worker_job_policy_schema_sha256_v1().0),
@@ -797,6 +792,25 @@ impl WorkerConnection {
             query_settings_json,
             output_authority: request.output_authority,
         };
+        // Refused here, a submit too large for its control message fails
+        // alone; sent, it would end the Job channel and the connection.
+        if !submit_fits_control_message(&wire, &self.inner.call_context) {
+            return Err(WorkerConnectionError::RequestTooLarge);
+        }
+        if let Some(retryable) = &retryable_staged_input {
+            let bytes = retryable
+                .bytes
+                .lock()
+                .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+                .clone()
+                .ok_or(WorkerConnectionError::ProtocolFailure)?;
+            wire.staged_input =
+                Some(self.stage_input(retryable.transfer_id.clone(), bytes.as_slice())?);
+            *retryable
+                .staged_at
+                .lock()
+                .map_err(|_| WorkerConnectionError::ProtocolFailure)? = Instant::now();
+        }
         let mut policy = self
             .inner
             .policies
@@ -1195,7 +1209,7 @@ impl WorkerConnection {
         if private_request.len() > declaration.max_request_bytes as usize {
             return Err(WorkerConnectionError::CapacityExceeded.into());
         }
-        let staged_input = if private_request.len() > INLINE_PRIVATE_JSON_BYTES {
+        let staged_input = if private_request.len() > MAX_INLINE_PRIVATE_REQUEST_BYTES {
             let input_transfer_id = format!(
                 "projection-input-{}-{}",
                 self.inner.call_context.connection_epoch,
@@ -2202,6 +2216,195 @@ mod tests {
                 "accepted malformed diagnostic {kind}"
             );
         }
+    }
+
+    /// The Host holds a result envelope to the budget the Worker holds it
+    /// to: one of exactly the budget is accepted, one byte more fails the
+    /// connection as any malformed result does.
+    #[test]
+    fn result_envelopes_are_held_to_the_shared_budget() {
+        use prisena_format_plugin_contract::grpc::MAX_RESULT_ENVELOPE_BYTES;
+        use prisena_format_plugin_contract::{
+            GenerationWorkerBindingV1, QueryEngineBindingV1, QueryEngineVersionV1,
+            QueryExecutionLocusV1, QueryProfileIdentityV1, QueryResultCoverageV1,
+            QueryTargetBindingV1, QueryWorkerBindingV1, Sha256Digest,
+        };
+        assert_eq!(MAX_QUERY_RUN_ENVELOPE_BYTES, MAX_RESULT_ENVELOPE_BYTES);
+        assert_eq!(
+            MAX_GENERATION_RESULT_ENVELOPE_BYTES,
+            MAX_RESULT_ENVELOPE_BYTES
+        );
+        let profile = QueryProfileIdentityV1 {
+            profile_id: "profile-1".into(),
+            sha256: Sha256Digest("0".repeat(64)),
+        };
+        let query = serde_json::to_vec(&QueryRunEnvelopeV1 {
+            schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
+            run_id: "job-1".into(),
+            function_id: "lifecycle.query".into(),
+            worker: QueryWorkerBindingV1 {
+                worker_group_id: "worker-1".into(),
+                process_epoch: "epoch-1".into(),
+                operation_key: "lifecycle.query".into(),
+            },
+            target: QueryTargetBindingV1 {
+                target_kind: InspectionTargetKindV1::from_static("lifecycleFile"),
+                private_binding_schema: profile.clone(),
+                revision: "revision-1".into(),
+            },
+            engine: QueryEngineBindingV1 {
+                engine_id: "datafusion".into(),
+                version: QueryEngineVersionV1::Available {
+                    version: "55.1.0".into(),
+                },
+                execution_locus: QueryExecutionLocusV1::WorkerProcess,
+            },
+            job_policy_revision: "policy-1".into(),
+            job_policy: WorkerJobPolicyV1::default(),
+            admission_policy_revision: "policy-1".into(),
+            settings: QuerySettingsSnapshotV1 {
+                schema: profile,
+                values: Vec::new(),
+            },
+            result_coverage: QueryResultCoverageV1 {
+                total_rows: 0,
+                retained_rows: 0,
+                total_batches: 0,
+                retained_batch_summaries: 0,
+                total_cells: 0,
+                retained_cells: 0,
+                total_plan_artifacts: 0,
+                retained_plan_artifacts: 0,
+                cell_character_limit: 1,
+                result_payload_bytes: 2,
+                result_payload_limit_bytes: 2,
+                complete_execution: true,
+            },
+            evidence: Vec::new(),
+        })
+        .unwrap();
+        let generation = serde_json::to_vec(&GenerationResultEnvelopeV1 {
+            schema_version: GENERATION_RESULT_ENVELOPE_SCHEMA_V1.into(),
+            generation_id: "generation-1".into(),
+            function_id: "lifecycle.generate".into(),
+            worker: GenerationWorkerBindingV1 {
+                worker_group_id: "worker-1".into(),
+                process_epoch: "epoch-1".into(),
+                operation_key: "lifecycle.generate".into(),
+            },
+            output_authority_id: "authority-1".into(),
+            directory_name: "generated".into(),
+            output_disposition:
+                prisena_format_plugin_contract::GenerationOutputDispositionV1::Published,
+            job_policy_revision: "policy-1".into(),
+            job_policy: WorkerJobPolicyV1::default(),
+            admission_policy_revision: "policy-1".into(),
+            total_rows: 0,
+            total_bytes: 0,
+            outputs: Vec::new(),
+        })
+        .unwrap();
+        let context = CallContext::default();
+        let accepted = |query: Option<Vec<u8>>, generation: Option<Vec<u8>>| {
+            valid_result_reference(
+                &ResultReference {
+                    context: Some(context.clone()),
+                    job: Some(JobReference {
+                        job_id: Some("job-1".into()),
+                    }),
+                    result_id: Some("result-job-1".into()),
+                    encoded_bytes: 2,
+                    object_sha256: vec![0; 32],
+                    published_session: None,
+                    call_policy: None,
+                    query_run_envelope_json: query,
+                    generation_result_envelope_json: generation,
+                },
+                "job-1",
+                &context,
+            )
+        };
+        // JSON whitespace pads a valid envelope to an exact length.
+        let padded = |envelope: &[u8], bytes: usize| {
+            let mut padded = envelope.to_vec();
+            padded.resize(bytes, b' ');
+            padded
+        };
+        let budget = MAX_RESULT_ENVELOPE_BYTES;
+        assert!(accepted(Some(padded(&query, budget)), None));
+        assert!(!accepted(Some(padded(&query, budget + 1)), None));
+        assert!(accepted(None, Some(padded(&generation, budget))));
+        assert!(!accepted(None, Some(padded(&generation, budget + 1))));
+    }
+
+    /// A submit too large for its control message is refused while it is
+    /// prepared, before anything is staged: the request fails alone and the
+    /// connection stays live.
+    #[test]
+    fn a_submit_past_its_control_message_is_refused_before_staging() {
+        let (mut connection, _server) = fake_worker_connection();
+        let open = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        })
+        .operations
+        .into_iter()
+        .find(|operation| operation.operation_key == "lifecycle.open")
+        .unwrap();
+        Arc::get_mut(&mut connection.inner)
+            .unwrap()
+            .declarations
+            .insert(open.operation_key.clone(), open);
+        let request = |private_request: Vec<u8>, path_bytes: usize| {
+            HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: OwnerReference {
+                kind: OwnerKind::Open as i32,
+                window_id: Some("window-1".into()),
+                owner_id: Some("open-1".into()),
+            },
+            session_id: None,
+            private_request,
+            source_reference: None,
+            connection_revision: None,
+            source_authority: Some(SourceAuthority {
+                source_reference: Some("source-1".into()),
+                scope: Some(
+                    prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(
+                        prisena_format_plugin_contract::grpc_wire::LocalSourceAuthority {
+                            form: prisena_format_plugin_contract::grpc_wire::LocalSourceForm::StandaloneFile
+                                as i32,
+                            canonical_path: vec![b'p'; path_bytes],
+                            canonical_metadata_path: Vec::new(),
+                            descriptor_ticket: None,
+                        },
+                    ),
+                ),
+            }),
+            output_authority: None,
+        }
+        };
+        // The widest inline request leaves room for any valid source path.
+        connection
+            .prepare_job(request(
+                vec![b' '; MAX_INLINE_PRIVATE_REQUEST_BYTES],
+                prisena_format_plugin_contract::MAX_SOURCE_PATH_BYTES,
+            ))
+            .unwrap();
+        // Past the message, inline or staged: refused before the staging
+        // transfer, which this fake Worker would fail otherwise.
+        for private_request in [
+            vec![b' '; MAX_INLINE_PRIVATE_REQUEST_BYTES],
+            vec![b' '; MAX_INLINE_PRIVATE_REQUEST_BYTES + 1],
+        ] {
+            assert_eq!(
+                connection
+                    .prepare_job(request(private_request, CONTROL_ENCODED_MESSAGE_BYTES))
+                    .err(),
+                Some(WorkerConnectionError::RequestTooLarge)
+            );
+        }
+        assert!(connection.is_live());
     }
 
     /// A connection to a fake Worker that answers each Job channel request

@@ -3757,22 +3757,30 @@ mod tests {
         GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationStaging,
         GenerationWrittenOutput, execute_generation_job,
     };
+    use prisena_format_plugin_contract::grpc::{
+        CONTROL_ENCODED_MESSAGE_BYTES, MAX_RESULT_ENVELOPE_BYTES, RESULT_SNAPSHOT_RESERVE_BYTES,
+        encoded_message_bytes,
+    };
     use prisena_format_plugin_contract::grpc_wire::{
         AwsRegionalEndpoint, ConnectionDefaultRegion, CredentialMaterial, DelegatedOutputAuthority,
-        LocalSourceAuthority, LocalSourceForm, RemoteAddressing, RemoteEndpoint,
+        JobRequest, LocalSourceAuthority, LocalSourceForm, RemoteAddressing, RemoteEndpoint,
         RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity,
-        SourceAuthority, remote_endpoint, remote_region_binding, source_authority,
+        SourceAuthority, job_request, remote_endpoint, remote_region_binding, source_authority,
     };
     use prisena_format_plugin_contract::{
-        InspectionTargetKindV1, InspectionTargetShapeV1, PlatformIdentity,
-        QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryEngineBindingV1, QueryEngineVersionV1,
-        QueryEvidenceAvailabilityV1, QueryEvidenceOutcomeV1, QueryExecutionLocusV1,
-        QueryProfileIdentityV1, QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1,
-        QueryWorkerBindingV1, Sha256Digest, default_query_settings_v1,
+        InspectionTargetKindV1, InspectionTargetShapeV1, MAX_GENERATION_RESULT_ENVELOPE_BYTES,
+        MAX_PROCESS_EPOCH_BYTES, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
+        QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1,
+        QueryEvidenceOutcomeV1, QueryExecutionLocusV1, QueryProfileIdentityV1,
+        QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1, QueryWorkerBindingV1,
+        Sha256Digest, bound_job_snapshot_event, default_query_settings_v1,
         lifecycle_test_operation_catalog_v1,
     };
-    use std::os::{unix::ffi::OsStrExt, unix::fs::MetadataExt};
-    use std::path::Path;
+    use std::os::{
+        unix::ffi::{OsStrExt, OsStringExt},
+        unix::fs::MetadataExt,
+    };
+    use std::path::{Path, PathBuf};
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
@@ -3873,6 +3881,8 @@ mod tests {
         released_sessions: Mutex<Vec<String>>,
         revoked_revisions: Mutex<Vec<String>>,
         cleanup_delay_millis: AtomicUsize,
+        /// The result envelope the last Generation stated before publishing.
+        stated_envelope: Mutex<Option<GenerationResultEnvelopeV1>>,
     }
 
     impl TestAdapter {
@@ -3885,6 +3895,7 @@ mod tests {
                 released_sessions: Mutex::new(Vec::new()),
                 revoked_revisions: Mutex::new(Vec::new()),
                 cleanup_delay_millis: AtomicUsize::new(0),
+                stated_envelope: Mutex::new(None),
             })
         }
 
@@ -3902,7 +3913,11 @@ mod tests {
             self.executions.fetch_add(1, Ordering::Relaxed);
             self.last_result_payload_bytes
                 .store(job.result_policy.payload_bytes, Ordering::Release);
-            context.report_progress("running", 1, Some(2));
+            // A Generation reports its own phases; any other progress from it
+            // fails the Worker.
+            if job.operation_key != "lifecycle.generate" {
+                context.report_progress("running", 1, Some(2));
+            }
             if matches!(
                 job.private_request.as_slice(),
                 b"block" | b"slow-cancel" | b"ignore-cancel" | b"publish-after-cancel"
@@ -3926,16 +3941,25 @@ mod tests {
             }
             if job.operation_key == "lifecycle.generate" {
                 let private_result = job.private_request.clone();
+                let outputs = generated_outputs(&job);
+                if job.private_request == b"at-budget" {
+                    let authority = job.output_authority.as_ref().unwrap();
+                    *self.stated_envelope.lock().unwrap() =
+                        Some(stated_envelope(&job, authority, &outputs));
+                }
                 let plan = GenerationPlan {
-                    outputs: vec![GenerationOutputIdentity {
-                        output_key: "region-parquet".into(),
-                        table: "region".into(),
-                        format: "parquet".into(),
-                        target_kind: InspectionTargetKindV1::from_static("parquetFile"),
-                        target_shape: InspectionTargetShapeV1::File,
-                        relative_output_path: "parquet/region.parquet".into(),
-                        relative_open_path: "parquet/region.parquet".into(),
-                    }],
+                    outputs: outputs
+                        .iter()
+                        .map(|output| GenerationOutputIdentity {
+                            output_key: output.output_key.clone(),
+                            table: output.table.clone(),
+                            format: output.format.clone(),
+                            target_kind: output.target_kind.clone(),
+                            target_shape: output.target_shape,
+                            relative_output_path: output.relative_output_path.clone(),
+                            relative_open_path: output.relative_open_path.clone(),
+                        })
+                        .collect(),
                 };
                 return execute_generation_job(
                     &job,
@@ -3945,24 +3969,16 @@ mod tests {
                            staging: &GenerationStaging<'_>,
                            context: &JobExecutionContext| {
                         context.check_cancelled()?;
-                        std::io::Write::write_all(
-                            &mut staging.create_file("parquet/region.parquet")?,
-                            b"fake",
-                        )
-                        .map_err(|_| AdapterFailure::new("writeFailed", "output"))?;
+                        for output in &outputs {
+                            std::io::Write::write_all(
+                                &mut staging.create_file(&output.relative_output_path)?,
+                                &vec![b'x'; output.byte_count as usize],
+                            )
+                            .map_err(|_| AdapterFailure::new("writeFailed", "output"))?;
+                        }
                         Ok(GenerationExecution {
                             private_result: private_result.clone(),
-                            outputs: vec![GenerationWrittenOutput {
-                                output_key: "region-parquet".into(),
-                                table: "region".into(),
-                                format: "parquet".into(),
-                                target_kind: InspectionTargetKindV1::from_static("parquetFile"),
-                                target_shape: InspectionTargetShapeV1::File,
-                                row_count: 5,
-                                byte_count: 4,
-                                relative_output_path: "parquet/region.parquet".into(),
-                                relative_open_path: "parquet/region.parquet".into(),
-                            }],
+                            outputs: outputs.clone(),
                         })
                     },
                 );
@@ -4026,6 +4042,108 @@ mod tests {
                 .unwrap()
                 .push(connection_revision.into());
             Ok(())
+        }
+    }
+
+    /// One output under its own root: two path components long, `fill`
+    /// characters in its file name (each in both of its paths) and `pad` in
+    /// its key.
+    fn budget_output(ordinal: usize, fill: usize, pad: usize) -> GenerationWrittenOutput {
+        let path = format!(
+            "d{ordinal:02}/{}/{}/f{}.parquet",
+            "a".repeat(120),
+            "b".repeat(120),
+            "c".repeat(fill)
+        );
+        GenerationWrittenOutput {
+            output_key: format!("o{ordinal:02}{}", "k".repeat(pad)),
+            table: format!("t{ordinal:02}"),
+            format: "parquet".into(),
+            target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+            target_shape: InspectionTargetShapeV1::File,
+            row_count: 1,
+            byte_count: 1,
+            relative_output_path: path.clone(),
+            relative_open_path: path,
+        }
+    }
+
+    /// The envelope a Generation of `outputs` states before it publishes.
+    fn stated_envelope(
+        job: &AdapterJob,
+        authority: &crate::AdapterOutputAuthority,
+        outputs: &[GenerationWrittenOutput],
+    ) -> GenerationResultEnvelopeV1 {
+        crate::generation::result_envelope(
+            job,
+            authority,
+            outputs.iter().map(|output| output.row_count).sum(),
+            outputs.iter().map(|output| output.byte_count).sum(),
+            outputs.to_vec(),
+        )
+    }
+
+    /// What a lifecycle Generation writes: one region file; for
+    /// `over-budget`, as many outputs as a plan may state, every path and key
+    /// at its bound, which no result envelope can carry; for `at-budget`, as
+    /// many outputs sized so that the envelope is exactly the budget.
+    fn generated_outputs(job: &AdapterJob) -> Vec<GenerationWrittenOutput> {
+        match job.private_request.as_slice() {
+            b"over-budget" => (0..MAX_GENERATED_OUTPUTS)
+                .map(|ordinal| {
+                    let path = (0..4)
+                        .map(|component| format!("{ordinal:02}{component}{}", "p".repeat(124)))
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    GenerationWrittenOutput {
+                        output_key: format!("o{ordinal:02}{}", "k".repeat(125)),
+                        table: format!("t{ordinal:02}{}", "t".repeat(125)),
+                        relative_output_path: path.clone(),
+                        relative_open_path: path,
+                        ..budget_output(ordinal, 0, 0)
+                    }
+                })
+                .collect(),
+            b"at-budget" => {
+                let authority = job.output_authority.as_ref().unwrap();
+                let bytes = |outputs: &[GenerationWrittenOutput]| {
+                    serde_json::to_vec(&stated_envelope(job, authority, outputs))
+                        .unwrap()
+                        .len()
+                };
+                let build = |fills: &[usize], pads: &[usize]| {
+                    (0..MAX_GENERATED_OUTPUTS)
+                        .map(|ordinal| budget_output(ordinal, fills[ordinal], pads[ordinal]))
+                        .collect::<Vec<_>>()
+                };
+                let mut fills = [0; MAX_GENERATED_OUTPUTS];
+                let mut pads = [0; MAX_GENERATED_OUTPUTS];
+                let mut missing =
+                    MAX_GENERATION_RESULT_ENVELOPE_BYTES - bytes(&build(&fills, &pads));
+                for fill in &mut fills {
+                    *fill = (missing / 2).min(119);
+                    missing -= 2 * *fill;
+                }
+                for pad in &mut pads {
+                    *pad = missing.min(125);
+                    missing -= *pad;
+                }
+                assert_eq!(missing, 0, "the budget is out of this shape's reach");
+                let outputs = build(&fills, &pads);
+                assert_eq!(bytes(&outputs), MAX_GENERATION_RESULT_ENVELOPE_BYTES);
+                outputs
+            }
+            _ => vec![GenerationWrittenOutput {
+                output_key: "region-parquet".into(),
+                table: "region".into(),
+                format: "parquet".into(),
+                target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+                target_shape: InspectionTargetShapeV1::File,
+                row_count: 5,
+                byte_count: 4,
+                relative_output_path: "parquet/region.parquet".into(),
+                relative_open_path: "parquet/region.parquet".into(),
+            }],
         }
     }
 
@@ -4219,9 +4337,19 @@ mod tests {
         function_id: &str,
     ) -> DelegatedOutputAuthority {
         static DIRECTORY: OnceLock<tempfile::TempDir> = OnceLock::new();
-        static NEXT: AtomicU64 = AtomicU64::new(1);
         let directory = DIRECTORY.get_or_init(|| tempfile::tempdir().unwrap());
-        let parent = directory.path().canonicalize().unwrap();
+        generation_output_authority_in(directory.path(), owner, operation_key, function_id)
+    }
+
+    /// A grant of a new child of `parent`, delivered as the Host delivers it.
+    fn generation_output_authority_in(
+        parent: &Path,
+        owner: &OwnerReference,
+        operation_key: &str,
+        function_id: &str,
+    ) -> DelegatedOutputAuthority {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let parent = parent.canonicalize().unwrap();
         let metadata = parent.metadata().unwrap();
         let suffix = NEXT.fetch_add(1, Ordering::Relaxed);
         DelegatedOutputAuthority {
@@ -4720,6 +4848,399 @@ mod tests {
         adapter.release();
         wait_for_state(&runtime, &first_id, JobState::Succeeded).await;
         wait_for_state(&runtime, &peer_id, JobState::Succeeded).await;
+    }
+
+    /// A Generation whose result envelope no snapshot could carry fails
+    /// before its publication claim: nothing is published or left staged,
+    /// the Worker keeps running and the next Generation publishes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_undeliverable_generation_fails_before_it_publishes() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let parent = tempfile::tempdir().unwrap();
+        let generation = |sequence: u64, payload: &[u8]| {
+            let mut submitted = request(
+                &catalog,
+                sequence,
+                "lifecycle.generate",
+                owner(
+                    OwnerKind::Generation,
+                    "window-1",
+                    &format!("generation-{sequence}"),
+                ),
+                None,
+                payload,
+            );
+            submitted.output_authority = Some(generation_output_authority_in(
+                parent.path(),
+                submitted.owner.as_ref().unwrap(),
+                "lifecycle.generate",
+                submitted.function_id.as_deref().unwrap(),
+            ));
+            submitted
+        };
+
+        let refused = submit(&runtime, generation(1, b"over-budget")).unwrap();
+        wait_for_state(&runtime, &refused, JobState::Failed).await;
+        let reading = snapshot(&runtime, &refused);
+        let failure = reading.failure.unwrap();
+        assert_eq!(
+            (failure.code.as_deref(), failure.subject.as_deref()),
+            (Some("resultTooLarge"), Some("result-envelope"))
+        );
+        assert_eq!(
+            GenerationOutputDisposition::try_from(reading.generation_output_disposition),
+            Ok(GenerationOutputDisposition::NotPublished)
+        );
+        // Neither the child nor its staging sibling remains.
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
+        assert!(!shutdown.is_cancelled());
+
+        let next = submit(&runtime, generation(2, b"echo")).unwrap();
+        wait_for_state(&runtime, &next, JobState::Succeeded).await;
+        assert_eq!(
+            GenerationOutputDisposition::try_from(
+                snapshot(&runtime, &next).generation_output_disposition
+            ),
+            Ok(GenerationOutputDisposition::Published)
+        );
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// A Generation whose result envelope is exactly the budget publishes,
+    /// delivers the envelope it stated before its claim, and its snapshot is
+    /// sent.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_generation_at_the_envelope_budget_delivers_what_it_stated() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let submitted = request(
+            &catalog,
+            1,
+            "lifecycle.generate",
+            owner(OwnerKind::Generation, "window-1", "generation-1"),
+            None,
+            b"at-budget",
+        );
+        let authority = submitted.output_authority.clone().unwrap();
+        let job_id = submit(&runtime, submitted).unwrap();
+        wait_for_state(&runtime, &job_id, JobState::Succeeded).await;
+
+        let reading = snapshot(&runtime, &job_id);
+        assert_eq!(
+            GenerationOutputDisposition::try_from(reading.generation_output_disposition),
+            Ok(GenerationOutputDisposition::Published)
+        );
+        let delivered = reading
+            .result
+            .as_ref()
+            .and_then(|result| result.generation_result_envelope_json.clone())
+            .unwrap();
+        let stated = adapter.stated_envelope.lock().unwrap().clone().unwrap();
+        assert_eq!(delivered.len(), MAX_GENERATION_RESULT_ENVELOPE_BYTES);
+        assert_eq!(delivered, serde_json::to_vec(&stated).unwrap());
+        bound_job_snapshot_event(reading).expect("its snapshot is sent");
+        let published = PathBuf::from(std::ffi::OsString::from_vec(authority.canonical_parent))
+            .join(authority.child_name.unwrap());
+        for output in &stated.outputs {
+            assert!(published.join(&output.relative_output_path).is_file());
+        }
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// A wire identity of exactly `bytes` bytes.
+    fn widest(prefix: &str, bytes: usize) -> String {
+        format!("{prefix}{}", "9".repeat(bytes - prefix.len()))
+    }
+
+    /// A finished Job whose every snapshot field is at its widest, its result
+    /// carrying an envelope of the whole budget: a Query's Run envelope, or a
+    /// Generation's result envelope.
+    fn widest_result_record(query: bool) -> JobRecord {
+        let catalog = catalog();
+        let operation_key = if query {
+            "lifecycle.query"
+        } else {
+            "lifecycle.generate"
+        };
+        let declaration = catalog
+            .operations
+            .iter()
+            .find(|operation| operation.operation_key == operation_key)
+            .unwrap()
+            .clone();
+        let id = widest("job-", 128);
+        let owner = owner(OwnerKind::Generation, "window-1", "generation-1");
+        let publication = Arc::new(GenerationPublicationControl::default());
+        publication.claim().unwrap();
+        publication.mark_published().unwrap();
+        let envelope = vec![b'x'; MAX_RESULT_ENVELOPE_BYTES];
+        JobRecord {
+            owner_key: OwnerKey::parse(&owner).unwrap(),
+            owner,
+            worker_group_id: "test.worker".into(),
+            process_epoch: "test-epoch".into(),
+            admission_policy_revision: widest("admission-", 128),
+            target_kind: None,
+            session_id: None,
+            source_reference: None,
+            connection_revision: None,
+            source: None,
+            output_authority: None,
+            // A Query has no publication; stating one only widens it.
+            publication: Some(publication),
+            credential_generation: None,
+            class: ScheduleClass::from_declaration(&declaration).unwrap(),
+            declaration,
+            private_request: None,
+            query_settings: None,
+            parameter_bytes: 0,
+            result_reservation: 0,
+            policy: AcceptedJobPolicy {
+                revision: widest("policy-", 128),
+                document_revision: 0,
+                values: WorkerJobPolicyV1::default(),
+            },
+            state: JobState::Succeeded,
+            result_disposition: ResultDisposition::Available,
+            progress: Some(JobProgress {
+                phase: Some("p".repeat(MAX_PROGRESS_VALUE_BYTES)),
+                completed: Some(u64::MAX.to_string()),
+                total: Some(u64::MAX.to_string()),
+                current_table: Some("t".repeat(MAX_PROGRESS_VALUE_BYTES)),
+                current_format: Some("f".repeat(MAX_PROGRESS_VALUE_BYTES)),
+                acknowledged_rows: Some(u64::MAX),
+                completed_outputs: Some(u32::MAX),
+                total_outputs: Some(u32::MAX),
+            }),
+            pending_progress: None,
+            progress_updated_at: None,
+            progress_flush_scheduled: false,
+            failure: None,
+            result: Some(ResultData {
+                result_id: format!("result-{id}"),
+                bytes: None,
+                encoded_bytes: u64::MAX,
+                object_sha256: vec![0xff; 32],
+                expires_at: Instant::now() + Duration::from_secs(3_600),
+                transfer_allowance_deadline: None,
+                receipt_allowance: None,
+                receipt_deadline: None,
+                transfers: 0,
+                transfer_completed: false,
+                // Only an Open's result publishes a Session; stating one only
+                // widens the snapshot.
+                published_session_id: Some(widest("session-", 96)),
+                query_run_envelope_json: query.then(|| envelope.clone()),
+                generation_result_envelope_json: (!query).then_some(envelope),
+                orphan_session_released: false,
+            }),
+            // Installed credentials clear the request; stating it only widens
+            // the snapshot.
+            credential_request: Some(CredentialRequest {
+                job: Some(JobReference {
+                    job_id: Some(id.clone()),
+                }),
+                readiness_nonce: Some(widest("readiness-", 128)),
+                source_reference: Some(widest("source-", 96)),
+                connection_revision: Some(widest("revision-", 96)),
+            }),
+            credential: None,
+            cancellation: CancellationToken::new(),
+            slot_reserved: false,
+            terminal_reserved: true,
+            owner_released: false,
+            channel: TEST_CHANNEL,
+            channel_open: true,
+            terminal_at: Some(Instant::now()),
+            execution_micros: Some(u64::MAX),
+            finalization_micros: Some(u64::MAX),
+            id,
+        }
+    }
+
+    /// Every snapshot of a result fits one control message: the channel's
+    /// own `JobRecord::snapshot` builds the widest one, with an envelope of
+    /// the whole budget, and the channel's bound encodes it. The exhaustive
+    /// patterns fail to compile when a snapshot message gains a field; give
+    /// it its widest value in `widest_result_record` before naming it here.
+    #[test]
+    fn the_widest_result_snapshot_fits_one_control_message() {
+        let context = CallContext {
+            worker_epoch: Some(widest("epoch-", MAX_PROCESS_EPOCH_BYTES)),
+            connection_epoch: u64::MAX,
+        };
+        for query in [false, true] {
+            let snapshot = widest_result_record(query).snapshot(&context);
+            // State and dispositions are one-byte enumerations.
+            let JobSnapshot {
+                job,
+                state: _,
+                result_disposition: _,
+                progress,
+                failure,
+                result,
+                credential_request,
+                job_policy_revision,
+                admission_policy_revision,
+                generation_output_disposition,
+                worker_timing,
+            } = &snapshot;
+            assert_eq!(
+                job.as_ref()
+                    .and_then(|job| job.job_id.as_deref())
+                    .map(str::len),
+                Some(128)
+            );
+            let JobProgress {
+                phase,
+                completed,
+                total,
+                current_table,
+                current_format,
+                acknowledged_rows,
+                completed_outputs,
+                total_outputs,
+            } = progress.as_ref().unwrap();
+            for value in [phase, current_table, current_format] {
+                assert_eq!(
+                    value.as_deref().map(str::len),
+                    Some(MAX_PROGRESS_VALUE_BYTES)
+                );
+            }
+            for value in [completed, total] {
+                assert_eq!(value.as_deref(), Some("18446744073709551615"));
+            }
+            assert_eq!(
+                (*acknowledged_rows, *completed_outputs, *total_outputs),
+                (Some(u64::MAX), Some(u32::MAX), Some(u32::MAX))
+            );
+            // A Job fails without a result, so a result snapshot carries no
+            // failure; `bound_job_snapshot_event` bounds a failure's detail.
+            assert!(failure.is_none());
+            let ResultReference {
+                context: result_context,
+                job: result_job,
+                result_id,
+                encoded_bytes,
+                object_sha256,
+                published_session,
+                call_policy,
+                query_run_envelope_json,
+                generation_result_envelope_json,
+            } = result.as_ref().unwrap();
+            assert_eq!(result_context.as_ref(), Some(&context));
+            assert_eq!(result_job, job);
+            assert_eq!(result_id.as_deref().map(str::len), Some(135));
+            assert_eq!((*encoded_bytes, object_sha256.len()), (u64::MAX, 32));
+            assert_eq!(
+                published_session
+                    .as_ref()
+                    .and_then(|session| session.session_id.as_deref())
+                    .map(str::len),
+                Some(96)
+            );
+            // Requests carry a call policy; a snapshot never does.
+            assert!(call_policy.is_none());
+            let (carried, absent) = if query {
+                (query_run_envelope_json, generation_result_envelope_json)
+            } else {
+                (generation_result_envelope_json, query_run_envelope_json)
+            };
+            assert_eq!(
+                carried.as_ref().map(Vec::len),
+                Some(MAX_RESULT_ENVELOPE_BYTES)
+            );
+            assert!(absent.is_none());
+            let CredentialRequest {
+                job: requested,
+                readiness_nonce,
+                source_reference,
+                connection_revision,
+            } = credential_request.as_ref().unwrap();
+            assert_eq!(requested, job);
+            assert_eq!(
+                [readiness_nonce, source_reference, connection_revision]
+                    .map(|value| value.as_deref().map(str::len)),
+                [Some(128), Some(96), Some(96)]
+            );
+            assert_eq!(
+                [job_policy_revision, admission_policy_revision]
+                    .map(|value| value.as_deref().map(str::len)),
+                [Some(128), Some(128)]
+            );
+            assert_eq!(
+                GenerationOutputDisposition::try_from(*generation_output_disposition),
+                Ok(GenerationOutputDisposition::Published)
+            );
+            let WorkerJobTiming {
+                execution_micros,
+                finalization_micros,
+                private_result_bytes,
+            } = worker_timing.as_ref().unwrap();
+            assert_eq!(
+                [
+                    *execution_micros,
+                    *finalization_micros,
+                    *private_result_bytes
+                ],
+                [Some(u64::MAX); 3]
+            );
+
+            let event =
+                bound_job_snapshot_event(snapshot.clone()).expect("the widest snapshot is sent");
+            let bytes = encoded_message_bytes(&event);
+            let rest = bytes - MAX_RESULT_ENVELOPE_BYTES;
+            assert!(bytes <= CONTROL_ENCODED_MESSAGE_BYTES);
+            assert!(
+                rest <= RESULT_SNAPSHOT_RESERVE_BYTES,
+                "the rest of a result snapshot takes {rest} bytes"
+            );
+            println!(
+                "widest {} result snapshot: {bytes} bytes, {rest} beside its envelope",
+                if query { "Query" } else { "Generation" }
+            );
+        }
+    }
+
+    /// The widest credentials the runtime accepts fit the one control
+    /// message that carries them.
+    #[test]
+    fn the_widest_credentials_fit_one_control_message() {
+        let request = JobRequest {
+            request: u64::MAX,
+            body: Some(job_request::Body::Credentials(SupplyCredentialsRequest {
+                context: Some(CallContext {
+                    worker_epoch: Some(widest("epoch-", MAX_PROCESS_EPOCH_BYTES)),
+                    connection_epoch: u64::MAX,
+                }),
+                job: Some(JobReference {
+                    job_id: Some(widest("job-", 128)),
+                }),
+                readiness_nonce: Some(widest("readiness-", 128)),
+                source_reference: Some(widest("source-", 96)),
+                connection_revision: Some(widest("revision-", 96)),
+                credential_generation: Some(widest("generation-", 128)),
+                availability: CredentialAvailability::Available as i32,
+                material: Some(CredentialMaterial {
+                    kind: CredentialKind::AwsStatic as i32,
+                    access_key_id: vec![b'a'; MAX_CREDENTIAL_ACCESS_KEY_BYTES],
+                    secret_access_key: vec![b's'; MAX_CREDENTIAL_SECRET_BYTES],
+                    session_token: vec![b't'; MAX_CREDENTIAL_TOKEN_BYTES],
+                    expires_unix_seconds: Some(u64::MAX),
+                }),
+                // Only unavailable credentials name a code; stating one only
+                // widens the request.
+                unavailable_code: Some(widest("code-", 96)),
+            })),
+        };
+        let bytes = encoded_message_bytes(&request);
+        assert!(
+            bytes <= CONTROL_ENCODED_MESSAGE_BYTES,
+            "the widest credentials take {bytes} bytes"
+        );
+        println!("widest credentials: {bytes} bytes");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -6,6 +6,26 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Every variable field of a Job channel message is now budgeted against the
+  one 64 KiB control message, so no single Job's size can end the channel
+  and with it every Session of that plugin.
+  - A Query Run or Generation result envelope is at most 60 KiB (was 128 and
+    256 KiB, which no snapshot could carry): the message less a 4 KiB reserve
+    that tests prove for the widest snapshot.
+  - A Generation builds and validates its result envelope before its
+    publication claim. One past the budget fails that Job `resultTooLarge`
+    (`result-envelope`) with nothing published and its staging removed.
+    Within the 64-output and 512-byte path bounds such a plan was valid, but
+    after publishing it would have ended the channel.
+  - A Query's settings snapshot is at most 24 KiB (was 64 KiB), so it fits
+    one submit beside a 32 KiB inline request. That is above the widest
+    snapshot a declaration admits.
+  - The Host measures each submit as the channel sends it and, before
+    staging anything, refuses one past the message as `payloadTooLarge`
+    (`job-request`) instead of sending it.
+  - No current plugin could reach these limits: today's Parquet generation
+    reports at most 8 short outputs.
+
 - Each Worker connection now carries its Jobs on one ordered Job channel
   (ADR-0168). The Worker pushes each Job's snapshot when it changes, so the
   Host sees a finished Job about 1 ms after the adapter returns instead of

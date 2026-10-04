@@ -19,8 +19,16 @@ pub const MAX_QUERY_SOURCE_BINDINGS: usize = 8;
 pub const MAX_QUERY_SETTINGS: usize = 64;
 pub const MAX_QUERY_SETTING_CHOICES: usize = 32;
 pub const MAX_QUERY_EVIDENCE_KINDS: usize = 16;
-pub const MAX_QUERY_RUN_ENVELOPE_BYTES: usize = 128 * 1024;
-pub const MAX_QUERY_SETTINGS_SNAPSHOT_BYTES: usize = 64 * 1024;
+/// A Run envelope rides in its result's Job snapshots.
+pub const MAX_QUERY_RUN_ENVELOPE_BYTES: usize = crate::grpc::MAX_RESULT_ENVELOPE_BYTES;
+/// A settings snapshot rides inline in its Query's submit, beside a private
+/// request of up to [`crate::grpc::MAX_INLINE_PRIVATE_REQUEST_BYTES`], and in
+/// its Run envelope. The widest snapshot a declaration admits
+/// ([`MAX_QUERY_SETTINGS`] values, each key and choice at its bound) is
+/// smaller; the tests below encode both.
+pub const MAX_QUERY_SETTINGS_SNAPSHOT_BYTES: usize = crate::grpc::CONTROL_ENCODED_MESSAGE_BYTES
+    - crate::grpc::MAX_INLINE_PRIVATE_REQUEST_BYTES
+    - crate::grpc::QUERY_SUBMIT_RESERVE_BYTES;
 const MAX_SETTING_KEY_BYTES: usize = 128;
 const MAX_DISPLAY_BYTES: usize = 160;
 const MAX_ENGINE_VERSION_BYTES: usize = 96;
@@ -788,6 +796,207 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    /// A Query identity of exactly the widest the contract admits.
+    fn widest_id(prefix: &str) -> String {
+        format!("{prefix}{}", "9".repeat(160 - prefix.len()))
+    }
+
+    fn widest_profile(prefix: &str) -> QueryProfileIdentityV1 {
+        QueryProfileIdentityV1 {
+            profile_id: widest_id(prefix),
+            sha256: Sha256Digest("f".repeat(64)),
+        }
+    }
+
+    /// The widest target kind: a lower-camel identifier at its bound.
+    fn widest_target() -> InspectionTargetKindV1 {
+        InspectionTargetKindV1::new(format!("t{}", "x".repeat(63))).unwrap()
+    }
+
+    /// The widest declaration the contract admits: every setting a choice
+    /// among the most and widest choices under the widest key, and every
+    /// evidence kind once.
+    fn widest_declaration() -> QueryImplementationDeclarationV1 {
+        let evidence = |kind, execution_binding| QueryEvidenceDeclarationV1 {
+            kind,
+            profile: widest_profile("evidence-"),
+            execution_binding,
+            required: false,
+        };
+        QueryImplementationDeclarationV1 {
+            accepted_target_kinds: vec![widest_target()],
+            engine_id: widest_id("engine-"),
+            engine_display_name: "E".repeat(MAX_DISPLAY_BYTES),
+            execution_locus: QueryExecutionLocusV1::WorkerProcess,
+            source_binding_kinds: vec![QuerySourceBindingKindV1::OwnedSessionRevision],
+            default_for_owned_session: true,
+            settings_schema: widest_profile("settings-"),
+            settings: (0..MAX_QUERY_SETTINGS)
+                .map(|setting| {
+                    let choices = (0..MAX_QUERY_SETTING_CHOICES)
+                        .map(|choice| widest_id(&format!("c{choice:02}-")))
+                        .collect::<Vec<_>>();
+                    QuerySettingDescriptorV1::Choice {
+                        key: format!("s{setting:02}{}", "k".repeat(MAX_SETTING_KEY_BYTES - 3)),
+                        display_name: "S".repeat(MAX_DISPLAY_BYTES),
+                        default: choices[0].clone(),
+                        choices,
+                    }
+                })
+                .collect(),
+            editor_profile: widest_profile("editor-"),
+            evidence: vec![
+                evidence(
+                    QueryEvidenceKindV1::Raw,
+                    QueryEvidenceBindingV1::SameExecution,
+                ),
+                evidence(
+                    QueryEvidenceKindV1::Map,
+                    QueryEvidenceBindingV1::SameExecution,
+                ),
+                evidence(
+                    QueryEvidenceKindV1::Profile,
+                    QueryEvidenceBindingV1::SameExecution,
+                ),
+                evidence(
+                    QueryEvidenceKindV1::Metrics,
+                    QueryEvidenceBindingV1::SameExecution,
+                ),
+                evidence(
+                    QueryEvidenceKindV1::PlanOnly,
+                    QueryEvidenceBindingV1::PlanOnly,
+                ),
+            ],
+        }
+    }
+
+    /// The widest settings snapshot `declaration` admits: each value the
+    /// widest choice.
+    fn widest_settings(declaration: &QueryImplementationDeclarationV1) -> QuerySettingsSnapshotV1 {
+        QuerySettingsSnapshotV1 {
+            schema: declaration.settings_schema.clone(),
+            values: declaration
+                .settings
+                .iter()
+                .map(|descriptor| match descriptor {
+                    QuerySettingDescriptorV1::Choice { key, choices, .. } => {
+                        QuerySettingValueV1::Choice {
+                            key: key.clone(),
+                            value: choices.last().unwrap().clone(),
+                        }
+                    }
+                    _ => unreachable!("the widest declaration states only choices"),
+                })
+                .collect(),
+        }
+    }
+
+    /// The widest settings snapshot the contract admits stays within the
+    /// snapshot bound, so the bound never refuses a declared snapshot.
+    #[test]
+    fn the_widest_settings_snapshot_fits_its_bound() {
+        let declaration = widest_declaration();
+        validate_query_implementation_v1(&declaration).unwrap();
+        let settings = widest_settings(&declaration);
+        validate_query_settings_v1(&declaration, &settings).unwrap();
+        let bytes = serde_json::to_vec(&settings).unwrap().len();
+        assert!(bytes <= MAX_QUERY_SETTINGS_SNAPSHOT_BYTES);
+        println!("widest settings snapshot: {bytes} of {MAX_QUERY_SETTINGS_SNAPSHOT_BYTES} bytes");
+    }
+
+    /// The widest Run envelope the contract admits, every field at its bound
+    /// and the widest settings inside, fits the result envelope budget.
+    #[test]
+    fn the_widest_run_envelope_fits_the_result_budget() {
+        let declaration = widest_declaration();
+        let function_id = format!(
+            "{}.{}",
+            "a".repeat(40),
+            "b".repeat(crate::MAX_FUNCTION_ID_BYTES - 41)
+        );
+        let envelope = QueryRunEnvelopeV1 {
+            schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
+            run_id: widest_id("run-"),
+            function_id: function_id.clone(),
+            worker: QueryWorkerBindingV1 {
+                worker_group_id: widest_id("worker-"),
+                process_epoch: widest_id("epoch-"),
+                operation_key: widest_id("operation-"),
+            },
+            target: QueryTargetBindingV1 {
+                target_kind: widest_target(),
+                private_binding_schema: widest_profile("target-"),
+                revision: widest_id("revision-"),
+            },
+            engine: QueryEngineBindingV1 {
+                engine_id: declaration.engine_id.clone(),
+                version: QueryEngineVersionV1::Unavailable {
+                    reason: widest_id("reason-"),
+                },
+                execution_locus: QueryExecutionLocusV1::WorkerProcess,
+            },
+            job_policy_revision: widest_id("policy-"),
+            job_policy: WorkerJobPolicyV1 {
+                credential_wait_seconds: 300,
+                cancel_drain_seconds: crate::MAX_CANCEL_DRAIN_SECONDS,
+                query_execution_seconds: Some(86_400),
+                generate_execution_seconds: Some(86_400),
+                result_rows: 100_000,
+                result_batch_summaries: 4_096,
+                result_cell_characters: 65_536,
+                result_payload_mib: 64,
+                unclaimed_result_seconds: 86_400,
+                open_read: crate::WorkerOpenReadPolicyV1 {
+                    session_retained_mib: crate::MAX_SESSION_RETAINED_MIB,
+                    process_retained_mib: crate::MAX_PROCESS_RETAINED_MIB,
+                    process_sessions: crate::MAX_PROCESS_SESSIONS,
+                    open_deadline_seconds: crate::MAX_OPEN_DEADLINE_SECONDS,
+                    evidence_window_rows: crate::MAX_EVIDENCE_WINDOW_ROWS,
+                },
+            },
+            admission_policy_revision: widest_id("admission-"),
+            settings: widest_settings(&declaration),
+            result_coverage: QueryResultCoverageV1 {
+                total_rows: u64::MAX,
+                retained_rows: u64::MAX,
+                total_batches: u64::MAX,
+                retained_batch_summaries: u64::MAX,
+                total_cells: u64::MAX,
+                retained_cells: u64::MAX,
+                total_plan_artifacts: u64::MAX,
+                retained_plan_artifacts: u64::MAX,
+                cell_character_limit: u64::MAX,
+                result_payload_bytes: u64::MAX,
+                result_payload_limit_bytes: u64::MAX,
+                complete_execution: true,
+            },
+            evidence: declaration
+                .evidence
+                .iter()
+                .map(|item| QueryEvidenceOutcomeV1 {
+                    kind: item.kind,
+                    profile: item.profile.clone(),
+                    execution_binding: item.execution_binding,
+                    availability: QueryEvidenceAvailabilityV1::NotRetained,
+                    reason: Some("R".repeat(MAX_DISPLAY_BYTES)),
+                })
+                .collect(),
+        };
+        validate_query_run_envelope_v1(
+            &envelope,
+            &declaration,
+            &envelope.worker.operation_key,
+            &function_id,
+            &envelope.worker.worker_group_id,
+            &envelope.worker.process_epoch,
+            &widest_target(),
+        )
+        .unwrap();
+        let bytes = serde_json::to_vec(&envelope).unwrap().len();
+        assert!(bytes <= MAX_QUERY_RUN_ENVELOPE_BYTES);
+        println!("widest Run envelope: {bytes} of {MAX_QUERY_RUN_ENVELOPE_BYTES} bytes");
     }
 
     #[test]

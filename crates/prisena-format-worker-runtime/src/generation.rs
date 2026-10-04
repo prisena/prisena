@@ -25,9 +25,10 @@ use std::{
 use prisena_format_plugin_contract::{
     GENERATION_RESULT_ENVELOPE_SCHEMA_V1, GeneratedOutputV1, GenerationOutputDispositionV1,
     GenerationResultEnvelopeV1, GenerationWorkerBindingV1, InspectionTargetKindV1,
-    InspectionTargetShapeV1, MAX_GENERATED_OUTPUTS, grpc::valid_wire_id,
-    grpc_wire::DelegatedOutputAuthority, valid_format_identifier, valid_generation_child_name_v1,
-    valid_generation_relative_path_v1,
+    InspectionTargetShapeV1, MAX_GENERATED_OUTPUTS, MAX_GENERATION_RESULT_ENVELOPE_BYTES,
+    grpc::valid_wire_id, grpc_wire::DelegatedOutputAuthority, valid_format_identifier,
+    valid_generation_child_name_v1, valid_generation_relative_path_v1,
+    validate_generation_result_envelope_v1,
 };
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use rustix::io::Errno;
@@ -460,7 +461,18 @@ pub fn execute_generation_job(
 
     // Finish every fallible accounting step before the publication claim. Once
     // the no-replace rename wins, no later validation error may turn a
-    // published directory into an apparently failed Job.
+    // published directory into an apparently failed Job. That includes the
+    // result envelope, which must also fit the snapshots that deliver it.
+    let envelope = match validated_result_envelope(result_envelope(
+        job,
+        authority,
+        total_rows,
+        total_bytes,
+        execution.outputs,
+    )) {
+        Ok(envelope) => envelope,
+        Err(failure) => return Err(cleanup_after_failure(&transaction, failure)),
+    };
     context.report_generation_progress(
         "publishing",
         None,
@@ -479,7 +491,24 @@ pub fn execute_generation_job(
     if let Err(failure) = transaction.publish(&publication) {
         return Err(cleanup_after_failure(&transaction, failure));
     }
-    let envelope = GenerationResultEnvelopeV1 {
+    Ok(AdapterResult {
+        private_result: execution.private_result,
+        published_session_id: None,
+        query_run: None,
+        generation_result: Some(envelope),
+    })
+}
+
+/// The envelope a generation that publishes `outputs` returns. It states the
+/// publication it will report, and is built before the claim.
+pub(crate) fn result_envelope(
+    job: &AdapterJob,
+    authority: &AdapterOutputAuthority,
+    total_rows: u64,
+    total_bytes: u64,
+    outputs: Vec<GenerationWrittenOutput>,
+) -> GenerationResultEnvelopeV1 {
+    GenerationResultEnvelopeV1 {
         schema_version: GENERATION_RESULT_ENVELOPE_SCHEMA_V1.into(),
         generation_id: authority.generation_id.clone(),
         function_id: job.function_id.clone(),
@@ -496,8 +525,7 @@ pub fn execute_generation_job(
         admission_policy_revision: job.admission_policy_revision.clone(),
         total_rows,
         total_bytes,
-        outputs: execution
-            .outputs
+        outputs: outputs
             .into_iter()
             .map(|output| GeneratedOutputV1 {
                 output_key: output.output_key,
@@ -511,13 +539,33 @@ pub fn execute_generation_job(
                 relative_open_path: output.relative_open_path,
             })
             .collect(),
-    };
-    Ok(AdapterResult {
-        private_result: execution.private_result,
-        published_session_id: None,
-        query_run: None,
-        generation_result: Some(envelope),
-    })
+    }
+}
+
+/// `envelope` as the runtime accepts every result envelope: one that would
+/// not fit the snapshots that deliver it is `resultTooLarge`. Its route is
+/// the Job's by construction; the runtime still compares it with the Job's
+/// record when the Job finishes.
+fn validated_result_envelope(
+    envelope: GenerationResultEnvelopeV1,
+) -> Result<GenerationResultEnvelopeV1, AdapterFailure> {
+    let encoded = serde_json::to_vec(&envelope)
+        .map_err(|_| AdapterFailure::new("invalidGenerationResultEnvelope", "serialization"))?;
+    if encoded.len() > MAX_GENERATION_RESULT_ENVELOPE_BYTES {
+        return Err(AdapterFailure::new("resultTooLarge", "result-envelope"));
+    }
+    validate_generation_result_envelope_v1(
+        &envelope,
+        &envelope.worker.operation_key,
+        &envelope.function_id,
+        &envelope.worker.worker_group_id,
+        &envelope.worker.process_epoch,
+        &envelope.generation_id,
+        &envelope.output_authority_id,
+        &envelope.directory_name,
+    )
+    .map_err(|_| AdapterFailure::new("invalidGenerationResultEnvelope", "generation"))?;
+    Ok(envelope)
 }
 
 #[derive(Debug)]
