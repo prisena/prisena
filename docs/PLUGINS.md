@@ -1594,6 +1594,13 @@ bun run worker:build
 cargo test -p prisena-default-worker --lib spawned_worker -- --ignored
 ```
 
+The ignored runtime-policy probe (`host_query_tests::policy_probes`) uses the
+same seam to time bounded Queries, cancellation and two Windows' waits against
+a release Worker and in-process, with the Worker's CPU, footprint and threads.
+Run it through `scripts/probe-plugin-runtime.py --stages spawned`
+([Runtime experiments](BUILD.md#runtime-experiments)), which builds that
+Worker in a target of its own.
+
 **Not verified automatically:** concurrent first use across Windows,
 cancellation during every startup phase, the multi-realm directory UI, both
 macOS architectures, and a WKWebView click-through of the Channel transport.
