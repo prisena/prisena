@@ -30,8 +30,8 @@
 | 阶段 | 范围 | 完成条件 | 状态 |
 | --- | --- | --- | --- |
 | 1 | 控制消息预算 | 结果摘要额度由 64 KiB 控制消息减去经测试证明的外层余量派生，Generation 与 Query envelope 共用；Generation 在 publication claim 前对候选摘要做真实序列化校验，超额为普通失败且不发布；Query 设置快照与 Submit 组合用真实 protobuf 编码测试，Host 在准备阶段把装不下的 Submit 拒为普通错误；G1–G6；owning docs 与 CHANGELOG | [#590](https://github.com/prisena/prisena/pull/590) 已合入（`318dc378`）；[原生验收](plugin-followup-phase1-native-acceptance-20261004.md) |
-| 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | 已实现，待开 draft PR（分支 `claude/followup-2-runtime-measurements`）；[测量记录](plugin-followup-runtime-measurements-20261004.md) |
-| 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。每项单独授权，未采用的写明理由 | 未开始 |
+| 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | [#591](https://github.com/prisena/prisena/pull/591)（draft），待 Lead 合入；[测量记录](plugin-followup-runtime-measurements-20261004.md) |
+| 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。由 Lead 在现有阶段授权内逐项取舍，涉及产品默认值的由所有者决定；未采用的写明理由 | 未开始 |
 | 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | 未开始 |
 | 5 | 执行器、公平与资源策略 | Query executor 线程模型、跨 Window 公平和整体资源策略另立设计，依据 release 与真实进程测量；涉及默认值或上限时说明是拒绝新工作、取消 Job 还是终止共享 Worker | 未开始 |
 
@@ -127,22 +127,27 @@
   - 每次 scan 都构造整张表。Page 上限处 `pages` 每次构造 62 / 187 ms、61.8 MiB，而除 `SELECT *` 外计划只投影 0–3 列。
     自连接、重复 CTE、`UNION ALL` 各构造 2 次，`information_schema` 0 次。
   - 构造期间的取消：Ack 在 0.1 / 0.26 ms 内返回，但 Canceled 要等计划里的构造全部完成（Page 上限处自连接 132 / 460 ms）。
-  - 结果收尾在全局 state 锁内计算 SHA-256：8 MiB 持锁 23 / 234 ms，64 MiB 为 177 / 1,873 ms，读 channel 视图的线程等满整段。
-    1,024 个 Job 的锁内快照构造只要 0.3–0.8 / 1.1–1.2 ms。
-  - 通道：8 个线程取消 512 个 Job 时，cancel 的 p99 为 2.0 / 7.1 ms，在途峰值等于并发调用者数；250 ms 的进度节流成立。
+  - 结果收尾在全局 state 锁内计算 SHA-256（源码如此）。外部采样观察到的最长锁不可获得区间：8 MiB 约 23 / 234 ms，64 MiB 约 177 / 1,873 ms。
+    它与运行时自报的收尾时长（含等锁）、同期 channel 视图的最慢调用以及同尺寸 SHA-256 一致；这是观察与推断，不是锁内的精确计时。
+    无竞争时为 1,024 个 Job 调用 channel 视图只要 0.3–0.8 / 1.1–1.2 ms。
+  - 通道：8 个线程取消 512 个 Job 时，cancel 的 p99 为 2.0 / 7.1 ms；250 ms 的进度节流成立。
+    采样的在途峰值在 submit 与 cancel 时与并发调用者数相同（1 与 8），丢弃与释放时为 12 / 13，超过 8 个线程；handle drop 未专测，不能据此认定固定上界。
   - 默认结果池先被字节数卡住：同一 Worker 至多接纳 8 个 Query（声明 64 MiB）或 32 个其他 Job（声明 2 MiB）。
   - JobEventHub 逐个等待凭据，期间同一连接的事件推送都停下；两个等凭据的远程 Job 占满 2 个 Open slot。
     另一 Window 的短 Job 在两个 1.5 s 的长 Job 后面排队约 1.4 s。
+    生产中经 `ApplicationRegistryState` 与 SQLCipher vault 的实际解析耗时未测。
   - 附带观察：Host 拒绝不合语法的凭据错误码时，Worker 上的 Job 占着 Open slot，直到 `credentialWaitSeconds`（15 s）到期。
     没有找到能走到这一路径的生产输入，记为可能的小修复点。
-- **第 3 阶段候选排序**（每项仍需单独授权；数字只作依据，不作门槛）：
+- **第 3 阶段候选排序**（数字只作依据，不作门槛；由 Lead 在现有阶段授权内逐项取舍，涉及产品默认值的才由所有者决定）：
   1. 把结果摘要（SHA-256 与 envelope 序列化）移出全局 state 锁。推荐首先做：锁外计算，锁内只核对与写入；行为、协议与快照内容不变。
   2. M1 按投影构造列。推荐，附复评 §7.2.4 的语义验收，含 0 列投影时 `COUNT(*)` 仍由统计回答。
-  3. JobEventHub 的凭据应答不阻塞同连接的事件推送。不在原第 3 阶段清单内，请所有者决定；生产中的解析耗时未测。
+  3. JobEventHub 的凭据应答不阻塞同连接的事件推送。不在原第 3 阶段清单内，由 Lead 在阶段授权内取舍；不涉及产品默认值。生产中的解析耗时未测。
   4. M2 Query 内逐列 memo：只惠及自连接、重复 CTE 与 `UNION`，随 M1 评估。
-  - 不采纳：只为变化的 Job 生成快照（锁内成本不超过 1.2 ms，不是瓶颈）；拆分请求处理与快照输出（C1）
-    与 `pending` 显式上限（Ack 为毫秒级，在途峰值等于并发调用者数）。
-  - 留给第 5 阶段：准入的字节耦合、跨 Window 排队与凭据等待占 slot，属于默认值与产品决策。
+  - 不采纳：只为变化的 Job 生成快照（无竞争时 1,024 个 Job 的 channel 视图调用不超过 1.2 ms，不是瓶颈）；
+    拆分请求处理与快照输出（C1）与 `pending` 显式上限（Ack 为毫秒级，采样的在途峰值没有随 Job 数增长；这不证明固定上界）。
+  - 留给第 5 阶段：准入的字节耦合、跨 Window 排队与凭据等待占 slot，属于默认值与产品决策，由所有者决定。
+  - **Lead 取舍**（复核 #591 后）：第 3 阶段初步采用摘要移出 state 锁、M1 按投影构造、Hub 凭据应答与事件读取解耦；
+    M2 等 M1 之后的数字再评估；只为变化的 Job 生成快照、C1 与 `pending` 上限不采用。
 - **验证**：
   - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 通过。
   - `cargo test --workspace --locked`：601 passed、0 failed、10 ignored，多出的 4 个 ignored 是新探针。
@@ -150,3 +155,9 @@
   - 探针脚本两档各完整运行一次，每个探针都输出了终态记录；`git diff --check` 与相对链接检查通过。
 - **未覆盖**：spawned Worker、WKWebView、release 包与 x86_64；远程（S3）的凭据、HEAD 与读取；
   超过控制超时的 Host 停顿；大规模 handle drop 突发。
+- **复核修正**（Lead 复核 #591 后，只改文档与 PR 正文；探针源码、原始样本与数字都不变）：
+  - 凭据解析的生产路径改为当前的 `ApplicationRegistryState`、connection authority 与 SQLCipher vault（Keychain 已退役），并写明真实解析耗时未测。
+  - 锁的数字改称外部采样观察到的不可获得区间与调用耗时，写明观察线程调度与相邻短锁的影响、生产代码没有插桩；
+    “主要是 SHA-256”保留为推断，不是性能承诺。
+  - 在途峰值只在 submit 与 cancel 条件下与调用者数相同，丢弃与释放时为 12 / 13；不再概括为等于调用者数或固定上界。
+  - 授权表述改为由 Lead 在阶段授权内逐项取舍，涉及产品默认值的才由所有者决定。
