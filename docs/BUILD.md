@@ -178,6 +178,10 @@ and operation semantic revisions change the exact build identity. Protocol
 remains v3 because build/descriptor admission already requires exact equality;
 rebuild paired Host/Worker together. New resource keys default null in existing
 local V5/portable V4 documents; the Query engine's v2 settings profile is unchanged.
+The Query-only resource controls use `queryJobs` scope even though their effect
+is `nextAdmission`. Correcting this scope changes the verified catalog hash and
+build identity, requiring another paired build; it changes no protobuf shape,
+settings ranges, engine profile or resource-enforcement behavior.
 
 There is still no separate plugin version negotiation.
 

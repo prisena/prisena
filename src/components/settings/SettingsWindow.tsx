@@ -11,9 +11,6 @@ import { BUILD_QUERY } from "../../buildSelection";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
-  applyApplicationSettingsMutation,
-  connectApplicationSettingsChanges,
-  readApplicationSettings,
   readEngineOptions,
   SettingsMutationError,
   type ApplicationSettingsView,
@@ -37,6 +34,7 @@ import {
 } from "./settingsSearchModel";
 import { PendingCommit } from "./pendingCommit";
 import { PluginCapabilityMatrix } from "./PluginCapabilityMatrix";
+import { createSettingsViewSource } from "./settingsViewSource";
 
 const GUARDED_DOMAINS: ReadonlySet<SettingsDomain> = new Set(
   SETTINGS_DOMAINS.filter((domain) => domain.guarded).map((domain) => domain.id),
@@ -58,6 +56,7 @@ const TYPED_COMMIT_DEBOUNCE_MS = 1000;
 export function SettingsWindow({ onClose }: { onClose(): void }) {
   const { t } = useI18n();
   const [view, setView] = useState<ApplicationSettingsView | null>(null);
+  const [viewSource] = useState(() => createSettingsViewSource(setView));
   const [unavailable, setUnavailable] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [maximized, setMaximized] = useState(false);
@@ -68,23 +67,14 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
   const dialogRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    viewSource.start();
     let active = true;
-    readApplicationSettings()
-      .then((next) => {
-        if (active) setView(next);
-      })
+    let unlisten: (() => void) | undefined;
+    viewSource.read()
       .catch(() => {
         if (active) setUnavailable(true);
       });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let active = true;
-    connectApplicationSettingsChanges((next) => setView(next))
+    viewSource.connect()
       .then((dispose) => {
         if (active) unlisten = dispose;
         else dispose();
@@ -92,9 +82,10 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
       .catch(() => undefined);
     return () => {
       active = false;
+      viewSource.stop();
       unlisten?.();
     };
-  }, []);
+  }, [viewSource]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -113,22 +104,21 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
     (descriptor: SettingDescriptor, value: string | number | boolean | null) => {
       if (!view) return;
       setNotice(null);
-      applyApplicationSettingsMutation(
+      viewSource.mutate(
         view.documentRevision,
         descriptor.mutate(value),
       )
-        .then(setView)
         .catch((error: unknown) => {
           if (error instanceof SettingsMutationError && error.stale) {
             setNotice(t("settings.staleRetry"));
-            readApplicationSettings().then(setView).catch(() => undefined);
+            viewSource.read().catch(() => undefined);
             return;
           }
           const reason = error instanceof Error ? error.message : String(error);
           setNotice(t("settings.mutationRefused", { reason }));
         });
     },
-    [t, view],
+    [t, view, viewSource],
   );
 
   const searchText = useCallback(
@@ -342,15 +332,14 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
                       ) : (
                         <>
                           {domain.id === "openBudget"
-                            ? <><WorkerJobApplicationNotice view={view} /><WorkerQueryResourceNotice view={view} onRefresh={async () => {
+                            ? <><WorkerJobApplicationNotice view={view} />{BUILD_QUERY && <WorkerQueryResourceNotice view={view} onRefresh={async () => {
                               try {
-                                const next = await readApplicationSettings();
-                                setView((current) => current && current.documentRevision > next.documentRevision ? current : next);
+                                await viewSource.read();
                               } catch (error) {
                                 setNotice(t("settings.unavailable"));
                                 throw error;
                               }
-                            }} /></>
+                            }} />}</>
                             : null}
                           {rows.map((descriptor) => (
                             <SettingRow

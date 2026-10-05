@@ -469,7 +469,7 @@ pub fn managed_worker_job_settings_catalog_v1() -> WorkerJobSettingsCatalogV1 {
                 "queryExecutionUnits",
                 Count,
                 NextAdmission,
-                vec![QueryJobs, WorkerAdmission],
+                vec![QueryJobs],
                 1,
                 256
             ),
@@ -477,7 +477,7 @@ pub fn managed_worker_job_settings_catalog_v1() -> WorkerJobSettingsCatalogV1 {
                 "queryMemoryMib",
                 Mib,
                 NextAdmission,
-                vec![QueryJobs, WorkerAdmission],
+                vec![QueryJobs],
                 256,
                 65_536
             ),
@@ -1277,6 +1277,30 @@ mod tests {
                 .generate_execution_seconds
                 .is_none()
         );
+    }
+
+    #[test]
+    fn query_resource_controls_are_query_scoped_without_hiding_persisted_policy() {
+        let catalog = managed_worker_job_settings_catalog_v1();
+        for key in ["queryExecutionUnits", "queryMemoryMib"] {
+            let setting = catalog
+                .settings
+                .iter()
+                .find(|setting| setting.key == key)
+                .unwrap();
+            assert_eq!(setting.scopes, vec![WorkerJobSettingScopeV1::QueryJobs]);
+            assert_eq!(setting.effect, WorkerJobSettingEffectV1::NextAdmission);
+        }
+        let settings = WorkerJobSettingsV1 {
+            query_execution_units: Some(4),
+            query_memory_mib: Some(256),
+            ..WorkerJobSettingsV1::default()
+        };
+        assert_eq!(
+            decode_worker_job_settings_v1(&encode_worker_job_settings_v1(&settings)).unwrap(),
+            settings
+        );
+        assert_eq!(catalog.settings.len(), 22);
     }
 
     #[test]

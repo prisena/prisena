@@ -158,8 +158,21 @@ A Worker that cannot supply a current reading shows unknown, never an invented
 zero. This is a reading at the stated ACK, not continuous monitoring or a Job
 polling API. The Host rejects old ACKs by producer/connection/revision and
 same-revision reading sequence. New/stopped/restarted Workers are separate.
+The SettingsWindow routes its initial read, change events, mutation replies,
+stale recovery and Refresh through one view source. Document revisions never
+decrease; resource reading sequences are compared only for the exact Worker
+group, entry and epoch. Each producer advances independently. An unavailable
+reading remains unknown, including after a late older ACK. Opaque epochs have
+no order: a conflicting event shows unknown until a later explicit read, while
+an older in-flight request cannot replace a newer observed binding. Closing the
+SettingsWindow retires that source's pending replies and listener.
 Each Run freezes only its accepted cohort, revision, limits and actual weight;
 changing Settings or Refresh never rewrites that Run.
+
+Both resource settings have `queryJobs` scope and `nextAdmission` effect. Query
+exclusion hides their controls and resource Refresh in inspection-only and
+Generate-only builds. All 22 persisted settings and policy values remain valid;
+scope describes applicable operations, rather than a second effect-timing flag.
 
 A Query weight above target is rejected rather than clamped or queued forever.
 Execution units only account validated executorThreads; k=1 uses the caller,
