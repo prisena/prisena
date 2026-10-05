@@ -573,7 +573,7 @@ fn labelled(mut record: Value, workload: &str, round: usize) -> Value {
     record
 }
 
-/// The long join, cancelled once it has been seen Running for 200 ms and is
+/// The long join, cancelled after the configured observed-Running dwell and is
 /// still Running. A round whose Job ended first records that and is not a
 /// cancellation.
 fn running_cancel(meter: &Meter, workbench: &Workbench, session: &str) -> Value {
@@ -582,7 +582,9 @@ fn running_cancel(meter: &Meter, workbench: &Workbench, session: &str) -> Value 
     let job = submit(workbench, session, LONG_JOIN);
     let running = wait_running(workbench, &job)
         .unwrap_or_else(|snapshot| panic!("the long join ended unseen Running: {snapshot:?}"));
-    std::thread::sleep(Duration::from_millis(200));
+    std::thread::sleep(Duration::from_millis(
+        setting("PRISENA_PROBE_CANCEL_AFTER_MS", 200, 1_000) as u64,
+    ));
     let state_before_cancel = job_state(workbench, &job);
     if state_before_cancel != JobState::Running {
         let (snapshot, _, _) = observe(workbench, &job);
@@ -1005,6 +1007,7 @@ fn runtime_probe_runtime_policy() {
             "schemaVersion": 1,
             "kind": "runtime_policy",
             "executor_threads": setting("PRISENA_PROBE_EXECUTOR_THREADS", 1, 16),
+            "cancel_after_ms": setting("PRISENA_PROBE_CANCEL_AFTER_MS", 200, 1_000),
             "rounds": rounds,
             "warmup_rounds": 1,
             "cpu_unit": unit.record,

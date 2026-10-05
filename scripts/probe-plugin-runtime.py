@@ -218,6 +218,8 @@ def main():
                         help="the spawned stage's release Worker build, apart from normal release output")
     parser.add_argument("--executor-threads", nargs="+", type=int, choices=[1, 2, 4], default=[1],
                         help="production Query runtimes measured by the spawned stage; one independent probe process per value")
+    parser.add_argument("--cancel-after-ms", type=int, choices=[50, 200], default=200,
+                        help="dwell after observing Running before real SQL cancellation; recorded separately")
     parser.add_argument("--stages", nargs="+", choices=OLD_STAGES + NEW_STAGES + SPAWNED_STAGES, default=OLD_STAGES)
     args = parser.parse_args()
     target_dir = args.target_dir or ROOT / PROFILES[args.profile]["target"]
@@ -281,10 +283,12 @@ def main():
                                          for name in ("manifest.json", "pages_at_cap.parquet", "representative.parquet")}
         output["spawnedFixtureFiles"]["prisena-demo.parquet"] = file_facts(ROOT / "test-data/prisena-demo.parquet")
         output["executorThreads"] = args.executor_threads
+        output["cancelAfterMs"] = args.cancel_after_ms
         for threads in args.executor_threads:
             output["probes"].append(run_probe("prisena-default-worker", "host_query_tests::policy_probes::runtime_probe_runtime_policy",
                                               dict(offline, PRISENA_SMOKE_WORKER=str(binary),
-                                                   PRISENA_PROBE_EXECUTOR_THREADS=str(threads)), FEATURES))
+                                                   PRISENA_PROBE_EXECUTOR_THREADS=str(threads),
+                                                   PRISENA_PROBE_CANCEL_AFTER_MS=str(args.cancel_after_ms)), FEATURES))
     if "pressure" in args.stages:
         output["probes"].append(run_probe("prisena-format-plugin-host", "operation::job_channel::tests::runtime_probe_job_channel_pressure",
                                           dict(env, PRISENA_TRACE_PLUGIN_PERF="1")))
