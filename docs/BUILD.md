@@ -172,6 +172,13 @@ changes: protocol stays v3. Rebuild the Host and Worker together for these
 catalog and contract changes. The development CSV selection declares the same
 five engine settings as Parquet.
 
+Shared Query resources add the 22-setting catalog, typed policy-ACK status and
+Run envelope `prisena-query-run-envelope-v2` (ADR-0169). The locked descriptor
+and operation semantic revisions change the exact build identity. Protocol
+remains v3 because build/descriptor admission already requires exact equality;
+rebuild paired Host/Worker together. New resource keys default null in existing
+local V5/portable V4 documents; the Query engine's v2 settings profile is unchanged.
+
 There is still no separate plugin version negotiation.
 
 This is the identity of the contract sources, not of the whole application or
@@ -263,3 +270,12 @@ python3 scripts/probe-plugin-runtime.py --profile optimized \
 The recorded historical baseline and source digest stay immutable when later
 changes integrate these probes. A new run reports its own checkout revision
 and harness digest. Never share a Cargo target between different checkouts.
+
+The opt-in `resources` probe stage uses the same spawned release Worker harness
+and requires `--resource-pressure-fixture <disposable.parquet>`. It records
+per-Worker reservations/peak/overcommit/weighted units by explicit ACK readings,
+legal multi-Session/owning-Window Queries, real memory pressure/spill, cancellation
+and cohort transitions. Keep output JSON and synthetic fixtures under a new
+ignored target directory; never overwrite historical samples or the canonical
+fixture. Process samples and fallible reservation capacity do not prove a hard
+RSS or thread limit.

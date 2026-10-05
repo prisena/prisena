@@ -1,0 +1,62 @@
+# 第5阶段实施：Worker Query 资源策略，2026-10-05
+
+本阶段接续已合入 #595 的线程与窗口调度，实施 #594 §5.2 的 B2：每插件 Worker 的共享 Query 内存预留额度、执行额度，以及已有结果预留的可见边界。历史测量与验收不改。默认新增值均为 null，既有默认值、依赖和权限不变。跨模块的资源/cohort/归还契约由新 ADR-0169 记录。
+
+## 所有权与效果
+
+`workerJobs.queryMemoryMib` 为 null 或 256..65536 MiB；`workerJobs.queryExecutionUnits` 为 null 或 1..256。每 Query 的权重来自原生验证后冻结的 executorThreads，不能由 WebView 单独提交一个任意权重。超过 target 的新 Query 被明确拒绝，不 clamp。单位不是 CPU 配额或进程线程上界：k=1 的调用线程、k>1 的 worker 与 caller、nested blocking 512，以及准备/收尾分别计。
+
+AssembledAdapter 持有一个 engine-free 共享账本，Query RuntimeEnv 包装已有 per-Query Greedy/Unbounded 池，SDK 不新增假句柄，Host/contract/common runtime 没有 DataFusion 依赖。wrapper 的外层事务锁串行单 Query 操作，local 与 shared 的内部锁不同时持有，账本锁不拿 runtime state 或发进度/I/O。consumer 按 ID 注册，split/new_empty 共享注册。
+
+try_grow 同时满足 local/shared，shared 拒绝则回滚 local；grow 按 DataFusion 必须成功的契约真实计账，可能 overcommit。常规耗尽只影响申请 Query，算子可以 spill/retry；最终 ResourcesExhausted 使用类型而非字符串判别，不把此前一次拒绝推断为最终来源。源 fence/真实源错误仍优先。overcommit 暂停新的 Query admission/start，释放到合规范围会唤醒合法旧队列。容量不是 RSS 硬界，metadata/解码/Session retention/结果/allocator 均另算。
+
+仅两项新值的实际变化触发 cohort barrier，包括上调及 null 转换。ACK 及时确认 target；effective 与 draining 分开。所有旧 nonterminal Query，包括 queued/credential/canceling，按旧 cohort 清理/完成，新 Query 暂拒，其他 class 和旧结果 claim 继续。最新 target 只有在最后旧 Query finalization/account closure 后，在 scheduler 锁内原子激活；纯 unclaimed 结果不阻塞。撤回到 effective 可解除 barrier，不改旧 Run；无关设置不触发。默认无 Query 时限，上调也可能长等。
+
+Query 内保留 owning Window FIFO 与 B1 rotation。第一个不适配 head 固定取得当时 max(P−1,0) 个成功启动 bypass credits，新 Window 不续期；remote credential wait 算启动。credits 耗尽则等待 heavy 可适配，其他 class 继续。effective 激活/关闭、撤回及实际 concurrency 改变的 protection reset 有测试；pending target 保留旧 cohort 规则。
+
+exact executed Arc 先收最终 metrics，随后释放 context/plan/stream/provider/guard，guard validate 在 Query runtime 内，runtime 同步 drop 后再返回。spawn_blocking 返回后 independent account check 在 prepare/finish 前检查零预留与零注册，cancel/error/panic 不跳过。实际 closure 在正常终态和许可归还前。非零、poison、under/overflow 为 account fault，保留可信计数并 fail epoch，不以耗尽错误继续或伪造归零。
+
+## 设置、wire 与证据
+
+Worker catalog 从20增至22；旧本地/portable 设置缺项缺省 null，无迁移写。Rust wire/schema、真实 Parquet/CSV Mock recording 由原命令生成/record；仅两个 Query frame 改变（实际 plan/metrics，包括 CSV 的 source 标签），不手改录制帧。Query Run wire JSON schema 为 v2；protobuf 仍为 protocol v3，但 descriptor/semantic/build identity 精确匹配，不能旧新互通。Run 只冻结有效 cohort/revision/caps/weight，实时 usage 在独立 ACK 中。Host 按 producer+exact epoch+revision+reading sequence 采纳，读失败/stopped 显示 unknown，Settings opening/Refresh 沿已有路径读取，不加 Job 轮询。Worker policy 的 applied revision 表示已经 ACK 最新 target，不表示这两项资源容量已经有效；资源状态单独报告 effective/target/draining。
+
+最宽实际组合：settings 21458/24576 B；Run 27470/61440 B；Query Submit 59065/65536 B；Query+Generation full JobSnapshot 63149/65536 B；22-setting PolicyApply 695 B；实际 ACK 503 B；64-usage widest ResourceReport/Reply 13335/13373 B。预算常量未调松。结果池÷冻结预留只是在同质且无其它占用前提下的字节维度上界，不能当固定并发承诺。
+
+## 判别性检查
+
+真实 reservation 测试覆盖 local/shared 分别拒绝、shared 拒绝回滚、ID 注册/split、grow overcommit/shrink 唤醒；关闭 shared 保留默认行为。真实 DataFusion HashJoin plan Arc 在 stream/context 结束后仍持有 reservation，释放 Arc 后归零；真实 Host 合法两个 owning Windows/Sessions 的变异检查确认不安全 reservation 不能跨终态或许可归还。
+
+临时变异证据留 ignored：单独绕过 independent check 的真实 Host 用例仍被 closure guard 保住，不称判红；prepare-hook 检查绕过即红；同时去掉两道检查，真实 HashJoin 持有 reservation 的 Host 用例红；去掉 shared 拒绝后的 local rollback，真实池断言 15 B vs 0 判红。恢复后全部绿，生产变异未提交。
+
+runtime 测试还覆盖 resource-update/completion race 40 次、active/queued k4 grandfather 到 target1、latest target/撤回/null、unrelated settings、credential wait、cancel/owner close、pure-result 不阻塞、其他 class、fixed bounded bypass 和过量申请。Core 两 producer ACK/epoch/stopped/restart/same revision/late ACK；Bun 覆盖冻结资源、typed错误及 unknown。Query语义、源变更、generation claim/drain、空投影统计/exact-plan 既有 gates 保留。
+
+## 自动检查与构建绑定
+
+实现提交 `705fc62656e3ca52b5bb710fb794955b271bda52`；`11823e4d`仅补两条设置范围文案；最终干净测量代码提交 `03d983c0ce0f72c44c775f5890553b5171045bad`，另含test-only取消Session隔离/恢复、统一seen时间原点和actual spill metrics。之后仅报告和owner docs。
+
+- workspace fmt/tests/全all-targets Clippy `-D warnings`通过（workspace654 passed、0 failed、10 ignored；包含既有2条独立confinement检查，没有新integration target）。随后源复核补充account-start fail-closed/最新ACK/race用例，仅复跑所影响runtime/core及assembled all-capability Clippy：runtime92单测+2既有confinement passed、1 ignored，core112 passed。没有为未改模块重复整套检查。
+- `default-worker:check`全部10种feature选择/格式conformance/check/tests/all-targets Clippy通过，574 passed、0 failed、69 ignored，数目包含重复选择，不作为唯一测试数。Parquet与开发CSV均校验，canonical文件未改。
+- Bun build与1438 tests通过（19357断言）；最后两条范围文案另跑build与55条settings/Run tests通过。Wire/format-plugins/import/selection/default-worker/engine-free Host双MacOS目标/marks门禁均通过。
+- Rust→wire生成、locked protobuf描述符、真实Parquet/CSV recorder完成。descriptor SHA `eabb8193f8fc9d347815f8dfd78d3939047dedf00cb1be1db26c66fe12ee1681`，semantics/scoped资源/Run revision同步；Query engine v2 profile仍为五项。protocol v3保留，exact build/descriptor admission不接受旧新混用。
+- 两次test-only harness完善另跑fmt/Clippy；最终完整resource stage在干净03d983c0完成，最终release和新配对开发Worker各3条spawned烟测通过（Open/Document/Page/Preview/Query、Generate、loss/Retry/reap），没有GUI/Tauri Channel/native picker。
+- 冷worktree第一次workspace编译因ignored icon尚未生成失败，依已有命令生成本任务icon后通过；首个全Bun用例抓到Run Summary出现两个deep collection，改用AccountFacts后全通过。变异失败、这些尝试及沙箱actool尝试留日志，不算通过。大型未优化测试链接器有`__eh_frame`提示、Vite有chunk-size提示，无新增Clippy warning。
+
+完整事实、命令和日志在ignored `target/resource-evidence/`；生产依赖/lock/features、默认值、fixture、正式app、权限/CSP/vault未改。新paired Host/Worker编译源705fc626（独立app identifier/1440），与最终代码之间只有文案和opt-in harness差异；[原生记录](plugin-followup-resource-policy-native-acceptance-20261005.md)保留完整SHA，不重标源码。
+
+## 真实测量与交付边界
+
+[测量记录](plugin-followup-resource-policy-measurements-20261005.md)绑定最终03d983c0、harness `65df5b335703569891893aff3382e74fe043ac919823386ed06b07193b4a1707`，release Worker SHA `949f73053d752ad84f308dfe28a190f464fed485a8d69beb8df048a8e8f2d71f`、buildId `9ad0b5b005401080`。
+
+两个真实CPU Query、local/shared分别耗尽、共享Sort actual spill3次/294181416B、两Query共享压力、weighted三Window和旧k4→target1 cohort均形成；所有组终态后预留/units归零，无account fault。HashJoin开spill仍失败，grow overcommit本次真实样本未形成。单次/背景负载/缓存/ACK采样限制保留，不声称固定吞吐、取消、RSS或线程界限。
+
+真实取消后同Session三次sourceChanged，重新Open后COUNT三次32768。reader读失败退休fence机制与观察一致，但没有重复旧compiled baseline，不以源码未变证明无回归；不把重新Open恢复称为同Session通过，也未扩大B2修复范围。首轮污染的取消/weighted/cohort样本保留且不计通过，后两轮独立文件保留。
+
+本阶段代码、自动检查、真实Worker测量和浏览器呈现证据已完成；**WKWebView原生验收仍blocked/全部未运行**。17:36:19 CST一次console检查两个lock字段为Yes，app/Vite1440/caffeinate未启动，无watcher。旧#595 pass不延伸。需Lead后续在实际解锁桌面验收；提交为独立资源策略PR，未push/线上编辑/合入。A2/RSSwatchdog/扫描磁盘预算/新默认值仍未做，已知callback警告不混入修复。
+
+
+
+## 隔离与清理终态
+
+2026-10-05 18:32:59.237326 CST核对：本任务app/Worker/Vite1440/1441均无进程/listener，caffeinate从未启动，Browser Mock任务页/Vite1441已关闭。正式app目录metadata与17:28:19 baseline完全相同；根normal debug Host/Worker和canonical SHA未变，根main仍ff2e7d311cc10c5e6c42968161dea8a4e548ecd2且clean。新paired二进制SHA未变，签名/describe复核通过。
+
+磁盘25.435GiB可用。仅删除Lead明确授权的旧execution worktree `target/execution-build`可重建缓存，以及本任务已完成验证的`target/resources-build`；删除前核对非symlink/无使用进程/产物系统依赖独立，删除后重新SHA/签名/describe。旧execution-release/probes/app/callback/JSON/fixture/log/PR和其他worktree全部保留；本阶段release/probe/app/证据也保留。清理记录`cache-cleanup-{before,after}.json`、`own-cache-cleanup-{before,after}.json`、`review-isolation-before.json`、`isolation-after.json`均在本任务ignored evidence。没有改正式数据/凭据/vault/权限/持久锁屏设置。

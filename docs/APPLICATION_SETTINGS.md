@@ -39,8 +39,8 @@ its own inline surface; Settings links to it rather than absorbing its forms.
 
 Fixed parser/wire ceilings, read-only SQL guards and evidence semantics are not
 settings. Every configurable value is admitted within the verified catalog range;
-invalid or contradictory input is rejected, never clamped. A merely ineffective
-combination, such as disk spill while the memory limit is Unlimited, is disclosed.
+invalid or contradictory input is rejected, never clamped. The scope and effect
+of each admitted combination are disclosed.
 Accent remains fixed and no language preference is introduced.
 
 A build without public Query omits Query Engine, its inventory surface and
@@ -67,7 +67,7 @@ is kept, type-checked only, while a build describes no plugin that declares it.
 | `appearance.mode` | `system` / `light` / `dark` | `system` | Closed enum; immediate |
 | `appearance.codeTheme` | `workbench` / `github` / `gruvbox` / `solarized` | `workbench` | Each has light/dark renditions; immediate |
 | `queryEngine.memoryLimitMib` | Nullable integer | `null` (Unlimited) | At least 256 when set; next Run |
-| `queryEngine.diskSpill` | Boolean | `true` | Ineffective while memory is Unlimited; next Run |
+| `queryEngine.diskSpill` | Boolean | `true` | Can spill under either per-Query or shared reservation pressure; next Run |
 | `queryEngine.executorThreads` | Integer | `1` | 1..=16; async workers per Query (1 uses the calling thread); caller, nested blocking and finalization are additional; next Run |
 | `queryEngine.targetPartitions` | Integer | `0` (Automatic) | 0..=64; partitions share the executor threads; 0 keeps DataFusion’s CPU-count choice; next Run |
 | `queryEngine.batchSize` | Integer | `8192` | 512..=65536; smaller batches consume the configured retained-batch summary allowance earlier; next Run |
@@ -92,9 +92,11 @@ These retention accounts measure admitted structures, not allocator RSS.
 
 ## Worker Job policies
 
-All 20 `workerJobs` values remain durable independently of the selected formats.
-The [registered default table](decisions/0142-run-worker-operations-as-asynchronous-jobs.md#worker-scheduling-and-configurable-defaults)
-is authoritative for defaults and operation scopes. Nullable whole-Job execution
+All 22 `workerJobs` values remain durable independently of the selected formats.
+The verified Rust catalog is authoritative for defaults and operation scopes.
+[ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md#worker-scheduling-and-configurable-defaults)
+records the original 20 settings; ADR-0169 adds the two shared Query settings.
+Nullable whole-Job execution
 timeouts default to no timeout. No runtime Job/result state is persisted.
 
 | Setting | Supported range |
@@ -106,6 +108,8 @@ timeouts default to no timeout. No runtime Job/result state is persisted.
 | `queuedParametersMib` | 1..=512 MiB |
 | `controlTimeoutSeconds` | 1..=60 s |
 | `transferTimeoutSeconds` / `credentialWaitSeconds` / `cancelDrainSeconds` | 1..=300 s |
+| `queryMemoryMib` | null or 256..=65536 MiB; default null, per-plugin Worker Query reservation capacity |
+| `queryExecutionUnits` | null or 1..=256; default null, weighted by frozen executorThreads |
 | `queryExecutionSeconds` / `generateExecutionSeconds` | null or 1..=86400 s |
 | `resultRows` | 1..=100000 rows |
 | `resultBatchSummaries` | 1..=4096 |
@@ -132,6 +136,52 @@ revision and its failure reason. Dispatch checks the particular producer's exact
 epoch and acknowledged revision; a slow/failed plugin does not block another
 plugin that has acknowledged the revision. Reading Settings retries the exact
 committed revision. Existing jobs retain their accepted policies.
+
+### Shared Query resources
+
+Both new values use [ADR-0169](decisions/0169-share-query-resource-reservations-by-worker-cohort.md)'s
+cohort barrier for every actual change, including increases and null transitions.
+The applied document revision means target was acknowledged, not that the two
+resource values are effective yet. ACK confirms target promptly; effective
+limits continue for every old queued,
+credential-wait, running and canceling Query until cleanup/finalization finish.
+New Queries are rejected during drain; other classes and old result claims
+continue. Pure terminal results do not hold the barrier. Latest target activates
+atomically at zero accounts/registrations/reservations/units; withdrawing target
+to effective values removes the barrier. Unrelated settings do not trigger it.
+An increase may wait behind a long Query because no timeout remains the default.
+
+Settings opening and explicit Refresh request a current policy-ACK reading for
+each exact producer/epoch/revision. Target/effective revisions and limits,
+draining count, units used, memory reserved/peak and overcommit are displayed.
+A Worker that cannot supply a current reading shows unknown, never an invented
+zero. This is a reading at the stated ACK, not continuous monitoring or a Job
+polling API. The Host rejects old ACKs by producer/connection/revision and
+same-revision reading sequence. New/stopped/restarted Workers are separate.
+Each Run freezes only its accepted cohort, revision, limits and actual weight;
+changing Settings or Refresh never rewrites that Run.
+
+A Query weight above target is rejected rather than clamped or queued forever.
+Execution units only account validated executorThreads; k=1 uses the caller,
+k>1 also has async workers, nested blocking has a separate maximum of 512, and
+preparation/finalization are additional. Memory reservations compose the existing
+per-Query limit with shared capacity: fallible growth obeys both, spill can retry,
+and infallible growth may overcommit. Overcommit gates new Queries/starts until
+shrink wakes the queue. Ordinary exhaustion affects only the requesting Query;
+accounting faults fail its Worker epoch rather than falsely returning capacity.
+Session retention, metadata arrays, decoder buffers, results, allocator overhead
+and RSS are outside this account. Neither setting is a complete process budget.
+
+The result pool remains separate. For homogeneous Jobs with no other occupancy,
+`floor(resultPoolBytes / frozenResultReservationBytes)` is only a byte-dimension
+upper bound. Actual eligibility also depends on unclaimed result count, existing
+usage, operation class/permits, mixed Job sizes and the other admission limits;
+64 MiB / 8 MiB does not promise eight concurrent Queries.
+
+Missing resource keys in older local/portable documents resolve to null without
+writing a migration; committing null removes their override. Local V5/portable
+V4 remain unchanged. The verified Worker Job catalog and build identity change;
+new/old Worker declarations do not interoperate merely because keys default.
 
 ## Whole-plugin default
 

@@ -1,6 +1,6 @@
 # Local Acceptance
 
-Last reconciled: 2026-09-30. Acceptance binds to a Git commit, not a receipt
+Last reconciled: 2026-10-05. Acceptance binds to a Git commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
@@ -87,7 +87,16 @@ completed run. Use the real native app, not the Browser Mock.
    settings row in light, dark and the minimum Window. Exercise multiple
    legal Sessions in owning Windows to verify queued rotation; an Editor
    Window is not another owning Window.
-7. Check the WebView and native application console/logs for errors.
+7. Change the per-plugin Worker Query memory reservation/execution capacities
+   between empty (unlimited) and finite values. Check prompt target ACK,
+   effective/draining status with accepted queued/running work, rejection of
+   new Queries during drain and activation after cleanup. Refresh the explicit
+   reading, verify each Run keeps its frozen cohort/limits/weight, and use
+   legal Sessions in owning Windows for weighted waiting. Exercise resource
+   refusal and recovery; check the new rows/card in light/dark, minimum Window
+   and keyboard focus. Native resource pressure that cannot form reliably is
+   not passed merely because a Host probe or Browser Mock covers it.
+8. Check the WebView and native application console/logs for errors.
 
 Select additional cases by the changed ownership/behavior from what the plugin
 guide lists as [not verified automatically](PLUGINS.md#checks) — Worker
@@ -257,6 +266,14 @@ changed appearance, reduced-motion and default-plugin preferences; preserve
 user data and published outputs.
 
 ## Sign-off record
+
+The [2026-10-05 resource-policy native status](research/plugin-followup-resource-policy-native-acceptance-20261005.md)
+records one console check at 17:36:19 CST with both lock indicators Yes.
+The new `705fc626` paired app was verified but never launched; all native
+resource/inspection/Query/Generate/theme/Inspector cases are blocked or not run.
+Later `11823e4d` only adds setting-range copy, and `4de117e3`/`03d983c0` only adjust the
+measurement harness. Browser layout and confined Worker probes stay separate;
+#595 is historical evidence and does not sign off B2.
 
 The [2026-10-05 executor/scheduling native pass](research/plugin-followup-executor-scheduling-native-acceptance-20261005.md)
 records real WKWebView execution at checkout `95f49b46` with the `fb7fd519` paired

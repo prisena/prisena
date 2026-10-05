@@ -422,3 +422,18 @@
   清理确认无 app/Worker/Vite1439/caffeinate，
   正式 app metadata、根 default debug/fixture SHA 未变，main 干净。仅文档收尾，无源码修改
   或重跑已有门禁/测量，ignored evidence 不提交。
+
+
+## 第5阶段实施：Worker Query资源策略（2026-10-05）
+
+本节接续已合入#595的A1/B1，实施#594 §5.2中本轮授权的B2子范围，以上历史原文与样本不改。基线main `ff2e7d311cc10c5e6c42968161dea8a4e548ecd2`，独立worktree/branch `claude/followup-5-resource-policy`，本地提交后由Lead复核/push/建独立PR；当前native blocked，未合入。
+
+- **决定/实现**：ADR-0169；每插件Worker共享Query fallible内存预留额度与冻结executorThreads加权执行额度，null默认不新增约束。try_grow local/shared同时约束且回滚；grow真实overcommit。两值所有实际变更及时ACK target、旧cohort含queued/credentials/canceling完成后原子激活latest target，新Query暂拒，其它class/result claim继续。fixed bounded bypass保留WindowFIFO/B1。独立account验零在prepare/终态/许可归还之前，实际HashJoin plan reservation泄漏使epoch失败。
+- **生成/范围**：22设置、Run envelope v2、typed ACK读取与旧文档缺省null；Rust→schema/wire/真实Parquet与CSV录制。descriptor/semantic/build identity同步，protocol v3仍精确匹配。原defaults/依赖/locks/features/权限/CSP/vault/canonical不改；A2、RSSwatchdog、扫描磁盘预算、新默认值未做。
+- **判别性测试**：真实local/shared拒绝回滚、consumer ID/split、grow/shrink唤醒、零注册/预留、实际HashJoin retained plan，双层guard变异判红；queued/active/credential与资源变动、latest/撤回/null、40次完成race、固定bypass/不同class/close/cancel、producer/epoch/revision/ACK序列。去掉local回滚也判红，恢复后通过。
+- **自动门禁**：workspace654 passed/0 failed，完整fmt/all-targets Clippy；全10选择574 passed/69 ignored/0 failed（重复选择），Parquet/CSV conformance；Bun1438 tests/build与最终文案55tests/build；wire/format/import/selection/default-worker/Host双target/marks通过。最后复核仅影响模块追加runtime92+既有confinement2/core112与Clippy通过；test-only harness另fmt/Clippy。实际composition维持24KiB/60KiB/64KiB常量，widest settings21458、Run27470、Submit59065、full snapshot63149、ResourceReport/Reply13335/13373B。
+- **测量绑定**：最终干净代码 `03d983c0ce0f72c44c775f5890553b5171045bad`，harness `65df5b33…`，releaseWorker `949f7305…`、buildId `9ad0b5b005401080`。真实两个CPU Query k1/2/4同时Running；local/shared分别耗尽；Sort actualspill3次/294181416B，HashJoin开spill仍耗尽；真实weighted三Window先小Query后heavy、旧queued k4 grandfather到新target1均成功，组终态预留/units为0。单次/缓存负载限制保留，grow overcommit真实未形成。release/本阶段paired devWorker spawned各3/3通过，均无WebView/native picker。
+- **取消局限**：实际cancel三组形成，same Session后续COUNT均sourceChanged，reopen后均32768；不改读失败退休fence行为，不凭源码未变排除回归。首轮受该Session污染的后两cancel/weighted/cohort样本不算通过；JSON和解释保留，最终harness隔离合法Sessions并要求CPU组成功。
+- **原生**：新app源705fc626/独立identifier/1440，SHA/codesign/describe已核验。17:36:19 CST一次只读console检查locked，所有native资源/Query/inspection/Generate/light-dark/min/focus/Inspector均未运行，app/Vite1440/caffeinate未启动，不开watcher，#595 pass不延伸。浏览器1441仅新行/显式synthetic Run卡片布局，任务页/Vite已清。
+- **记录**：[实现](plugin-followup-resource-policy-20261005.md)、[测量](plugin-followup-resource-policy-measurements-20261005.md)、[原生状态](plugin-followup-resource-policy-native-acceptance-20261005.md)。历史#594/#595及callback证据未重写。代码与docs分开提交，二进制/JSON/日志/截图只留ignored target；后续native与Lead合入仍待完成。
+- **清理**：18:32:59 CST核对正式app metadata/root normaldebug/canonical SHA未变、根main ff2e7d3 clean、任务进程/1440/1441为空、paired SHA/签名/describe不变；可用25.435GiB。只清理Lead授权的旧execution-build与本任务resources-build可重建缓存，其它历史产物/样本/日志/fixture均保留。完整隔离证据留ignored。

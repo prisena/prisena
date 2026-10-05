@@ -88,7 +88,7 @@ nothing else but its native crate, `native/`, its optional wire crate,
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
 | `generator` | `{entry, moduleExport}`: a `.ts` file under the plugin's `generator/` (`generator/parquet.ts`), present exactly when `generate` is declared; one Generator per format |
 | `messages` | Optional `{entry, moduleExport}`: a `.ts` file under the plugin's `i18n/` (`i18n/en.ts`) exporting the plugin's own message catalog, merged into the application's when the plugin is selected; the declaration's own keys (`open.label` and the rest) may be in it |
-| `querySettings` | Optional, requires `query`: 1–16 switches the plugin adds to the Query Engine domain, each `{key, kind: "boolean", displayName, default, label, description, note?, engineKeys}`. `key` is a lower-camel identifier the engine does not own (`memoryLimitMib`, `diskSpill`, `targetPartitions`, `batchSize`), stored as `queryEngine.<key>`; `displayName` is the English name its Query declaration states; the message keys are the application's or the plugin's own; `engineKeys` are 1–8 DataFusion configuration keys (`datafusion.execution.parquet.pushdown_filters`) the shared executor assigns the value. Plugins that declare one key declare it identically |
+| `querySettings` | Optional, requires `query`: 1–16 switches the plugin adds to the Query Engine domain, each `{key, kind: "boolean", displayName, default, label, description, note?, engineKeys}`. `key` is a lower-camel identifier the engine does not own (`memoryLimitMib`, `diskSpill`, `executorThreads`, `targetPartitions`, `batchSize`), stored as `queryEngine.<key>`; `displayName` is the English name its Query declaration states; the message keys are the application's or the plugin's own; `engineKeys` are 1–8 DataFusion configuration keys (`datafusion.execution.parquet.pushdown_filters`) the shared executor assigns the value. Plugins that declare one key declare it identically |
 | `levels` | Optional, 1–4 structural levels of the plugin's documents in palette-slot order, each `{id, icons}`: a lower-camel `id` a table column's `level` names, and 1–32 bound Workbench icons the level's pages, cards, crumbs and Outline rows name. The first level is drawn in the slot `level-1` (`--level-1`), and so on; the target's `open.icon` is the file and no level's. Across plugins an id or an icon takes one slot. Parquet declares `rowGroup`, `columnChunk` and `page` |
 | `native.adapter` | The adapter struct at the root of the native crate `native/` (package `prisena-plugin-<id>`), whose `src/lib.rs` defines it and includes the generated `declaration.generated.rs` |
 
@@ -1647,3 +1647,41 @@ scope.
 | A Generation fails `resultTooLarge (result-envelope)` | Its result envelope would pass the 60 KiB budget; nothing was published. State fewer outputs or shorter keys and paths |
 | An unselected frontend appears in a bundle | Check import-boundary violations and `@__PURE__` annotations; rerun `frontend-selection:check` |
 | Retry succeeds but a File stays lost | Reopen the File; Retry changes the epoch and rebinds nothing |
+
+## Shared Query resource policy
+
+[ADR-0169](decisions/0169-share-query-resource-reservations-by-worker-cohort.md)
+adds two of the 22 Worker Job settings: `queryMemoryMib` (null or
+256–65,536 MiB) and `queryExecutionUnits` (null or 1–256), both default null.
+They share reservation capacity/weighted execution within one plugin's Worker,
+retain per-Query memory/spill settings and have nextAdmission cohort timing.
+Changes ACK target promptly while effective/draining are read separately; all
+old nonterminal Query Jobs finish before the latest target activates. New
+Queries are rejected while draining; other classes and old result claims remain
+available. A queued old Query larger than the new target keeps the old effective
+capacity, so it cannot strand the barrier. A new weight larger than target is
+rejected explicitly, without clamping.
+
+The assembled adapter owns the common runtime's single neutral memory ledger.
+The engine supplies the pure validated executorThreads weight and composes the
+existing local pool with an account in its RuntimeEnv. `try_grow` enforces both
+limits transactionally; `grow` accounts overcommit as DataFusion requires.
+Infallible overcommit pauses new Query admission/starts and shrink wakes the
+queue. Query result preparation/normal terminal/permit release require zero
+reservations and registrations after all engine owners and the Query runtime
+have been released. Accounting faults fail the epoch, retaining truthful counts.
+
+Window FIFO/rotation uses bounded bypass for heads whose weight cannot fit:
+max(P−1,0) actual starts for the then-pending P Windows, including credential
+wait, then hold capacity for the protected head. New arrivals cannot renew it;
+other classes continue. Resource activation/disable, target withdrawal and an
+actual Query concurrency change reset protection; a pending target preserves it.
+
+The common Run envelope is `prisena-query-run-envelope-v2`, with frozen cohort,
+resource revision, limits and execution weight. Usage is a separate typed
+policy-ACK resource report, scoped to producer/exact epoch/current revision and
+ordered by reading sequence; unavailable readings are unknown. The 24 KiB
+settings snapshot, 60 KiB result envelope and 64 KiB complete control-message
+bounds stay unchanged. No engine enters the Host/contract/common runtime.
+These limits do not cover Session retained evidence, metadata arrays, decode
+buffers, results or RSS; execution units are not CPU quota or total threads.
