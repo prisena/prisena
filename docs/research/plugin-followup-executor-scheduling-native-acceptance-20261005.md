@@ -54,3 +54,18 @@ debug Host/Worker、canonical fixture SHA 均未变，无本任务 Worker/app/Vi
 
 下一步是 Mac 解锁后直接复用本次新配对 app，完成表中全部 native 用例；此前通过与 Browser
 Mock 均不替代这一门禁。
+
+
+## #595 复核后续验收检查（2026-10-05）
+
+Lead 已 push `dfb038dc` 并创建 [#595](https://github.com/prisena/prisena/pull/595) draft。
+本轮 checkout `dfb038dcf56abedf5c00446d0783723b5f1e1cae`，只修正文档；配对 app
+仍绑定 `fb7fd51962906086ae55dc7a1facc7c7a96e7546`，source/SHA/codesign/describe 不变，
+不因文档修改重建。
+
+完成文档后于 2026-10-05 13:11:40.540 CST（05:11:40.540 UTC）仅一次只读 console
+检查：`IOConsoleLocked=Yes`、`CGSSessionScreenIsLocked=Yes`，ioreg exit 0。
+因此 native 界面用例仍 blocked/未运行；没有启动 app、Vite、AX、Inspector、caffeinate、
+watcher，也没有等待或调整权限/锁屏设置。本节不改变前面的未运行表或 12:13 的历史尝试。
+新证据在 ignored `target/followup5-execution-evidence/native-console-followup-20261005T051140Z.json`。
+待用户解锁后续派，复用现有 app 完成本阶段实际 native 验收，再由 Lead 合入。

@@ -378,6 +378,14 @@
 所有者已要求先落地 A1 与 B1，使用独立分支 `claude/followup-5-executor-scheduling`，
 基于 main `7eddb6975a7d07adefa546a8b4c2c4f9f63183ca`，另交付一个实施 PR。
 
+- **PR**：[#595](https://github.com/prisena/prisena/pull/595)，draft，base `main`，
+  标题 `feat: configure Query executor threads and rotate queued Windows`。
+  Lead 已 push `dfb038dc` 并完成源码/JSON/SHA 复核；本次只作复核后的文档小修复。
+  自动门禁、真实 Worker 测量与配对产物准备已完成，待本阶段实际 native 验收和 Lead 合入。
+  不把锁屏期间未运行的流程标为通过。
+  复核后 13:11:40 CST 文档完成时的一次只读检查仍 locked，未启动 app/Vite 或 watcher；
+  native 用例继续 blocked/未运行，保留 12:13 与本次证据。
+
 - **实现**：每 Query 的 `executorThreads=1` 保持 current-thread，2–16 为有界 async
   worker pool；设置、声明、冻结快照和 Run 的 Summary 显示实际执行值。
   每 class 按真正拥有 Workspace 的 Window 轮转，同 Window FIFO，保留非抢占和现有容量。

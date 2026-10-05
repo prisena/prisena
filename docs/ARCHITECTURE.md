@@ -284,12 +284,14 @@ not rewrite accepted work.
 A Session has at most one unfinished Query; an owning Window has at most one
 unfinished Generation Request. Eligible work can overlap across Sessions,
 Windows and plugins within each plugin's capacities. Cancellation installs a
-fence then retains execution capacity until drain completes. Resource
+fence then retains execution capacity until drain completes.
+
 Within each class, pending owning Windows rotate and each Window keeps FIFO;
 Editor Windows retain their Workspace's owner. Running work is not preempted,
 including credential wait. A single occupied Query slot still makes other
-Windows wait. Resource
-Settings and fixed wire/parser bounds are distinct; see [Application
+Windows wait.
+
+Resource Settings and fixed wire/parser bounds are distinct; see [Application
 Settings](APPLICATION_SETTINGS.md) and the [plugin guide](PLUGINS.md#bounds-and-authority).
 
 ## Query
@@ -318,11 +320,15 @@ fields are documented in the plugin guide's
 
 Each Query execute call owns its runtime through every exit and synchronous
 shutdown. Its frozen `executorThreads` defaults to 1 (current-thread);
-2–16 bounds its async workers. The caller, nested blocking pool (maximum 512)
-and main-runtime finalization are additional. Runtime drop drains them before
-the adapter returns and the Job can release its permit or publish a terminal
-snapshot. Partition count remains an independent DataFusion setting; there is
-no shared executor or process CPU/RSS budget.
+2–16 bounds its async workers. Its nested blocking pool has a separate maximum
+of 512; the calling Job thread and main-runtime finalization are additional.
+Query runtime drop drains only its own tasks and joins its own worker/blocking
+threads before the adapter returns on the calling Job thread. The Worker's
+main runtime then prepares and finalizes the result as a separate step. The
+Job retains its permit through that finalization; terminal publication and
+permit release follow completed execution/drain and finalization. Partition
+count remains an independent DataFusion setting; there is no shared executor
+or process CPU/RSS budget.
 
 Plan metrics come from the exact executed and drained physical-plan `Arc`.
 DataFusion 55's named peak-memory metrics retain their byte unit; arbitrary
