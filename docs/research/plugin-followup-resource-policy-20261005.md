@@ -37,7 +37,7 @@ runtime 测试还覆盖 resource-update/completion race 40 次、active/queued k
 - workspace fmt/tests/全all-targets Clippy `-D warnings`通过（workspace654 passed、0 failed、10 ignored；包含既有2条独立confinement检查，没有新integration target）。随后源复核补充account-start fail-closed/最新ACK/race用例，仅复跑所影响runtime/core及assembled all-capability Clippy：runtime92单测+2既有confinement passed、1 ignored，core112 passed。没有为未改模块重复整套检查。
 - `default-worker:check`全部10种feature选择/格式conformance/check/tests/all-targets Clippy通过，574 passed、0 failed、69 ignored，数目包含重复选择，不作为唯一测试数。Parquet与开发CSV均校验，canonical文件未改。
 - Bun build与1438 tests通过（19357断言）；最后两条范围文案另跑build与55条settings/Run tests通过。Wire/format-plugins/import/selection/default-worker/engine-free Host双MacOS目标/marks门禁均通过。
-- Rust→wire生成、locked protobuf描述符、真实Parquet/CSV recorder完成。descriptor SHA `eabb8193f8fc9d347815f8dfd78d3939047dedf00cb1be1db26c66fe12ee1681`，semantics/scoped资源/Run revision同步；Query engine v2 profile仍为五项。protocol v3保留，exact build/descriptor admission不接受旧新混用。
+- Rust→wire生成、locked protobuf描述符、真实Parquet/CSV recorder完成。descriptor SHA `eabb8193f8fc9d347815f8dfd78d3939047dedf00cb1be1db26c66fe12ee1681`，semantics/scoped资源/Run revision同步；SDK通用Query engine设置仍为五项；Parquet profile另有filter pushdown，共六项，开发CSV为五项。protocol v3保留，exact build/descriptor admission不接受旧新混用。
 - 两次test-only harness完善另跑fmt/Clippy；最终完整resource stage在干净03d983c0完成，最终release和新配对开发Worker各3条spawned烟测通过（Open/Document/Page/Preview/Query、Generate、loss/Retry/reap），没有GUI/Tauri Channel/native picker。
 - 冷worktree第一次workspace编译因ignored icon尚未生成失败，依已有命令生成本任务icon后通过；首个全Bun用例抓到Run Summary出现两个deep collection，改用AccountFacts后全通过。变异失败、这些尝试及沙箱actool尝试留日志，不算通过。大型未优化测试链接器有`__eh_frame`提示、Vite有chunk-size提示，无新增Clippy warning。
 
@@ -51,7 +51,7 @@ runtime 测试还覆盖 resource-update/completion race 40 次、active/queued k
 
 真实取消后同Session三次sourceChanged，重新Open后COUNT三次32768。reader读失败退休fence机制与观察一致，初次测量时没有重复旧compiled baseline，不以源码未变证明无回归；本次末节补充兼容旧Worker的真实对照；不把重新Open恢复称为同Session通过，也未扩大B2修复范围。首轮污染的取消/weighted/cohort样本保留且不计通过，后两轮独立文件保留。
 
-本阶段代码、自动检查、真实Worker测量和浏览器呈现证据已完成；**WKWebView原生验收仍blocked/全部未运行**。17:36:19 CST一次console检查两个lock字段为Yes，app/Vite1440/caffeinate未启动，无watcher。旧#595 pass不延伸。需Lead后续在实际解锁桌面验收；该次记录由Worker本地交付；Lead随后push并建立#596 draft，仍未合入。A2/RSSwatchdog/扫描磁盘预算/新默认值仍未做，已知callback警告不混入修复。
+初次17:36交付时，代码、自动检查、真实Worker测量和浏览器呈现证据已完成；**当次WKWebView原生验收blocked/全部未运行**。17:36:19 CST一次console检查两个lock字段为Yes，app/Vite1440/caffeinate未启动，无watcher。旧#595 pass不延伸。需Lead后续在实际解锁桌面验收；该次记录由Worker本地交付；Lead随后push并建立#596 draft，仍未合入。A2/RSSwatchdog/扫描磁盘预算/新默认值仍未做，已知callback警告不混入修复。
 
 
 
@@ -75,8 +75,19 @@ runtime 测试还覆盖 resource-update/completion race 40 次、active/queued k
 
 [有界兼容基线对照](plugin-followup-resource-policy-cancel-baseline-20261005.md) 以相同fixture/SQL/partitions1、k1/2/4和Running后200ms分别使用旧Host/Worker与B2匹配Host/Worker：pre-B2、B2关闭及开启共享各3/3真实Canceled，随后同Session COUNT各3/3 sourceChanged；未取消控制与新Open COUNT共9/9正常。证明本症状已在B2前出现；具体reader失败尚未直接跟踪。#596不放松源Revision fence，不把重新Open叫同Session恢复；建议单独小followup补typed原因观察和真正文件变更反例。原03d983c0测量仍适用于资源engine/scheduler语义，本次只改catalog/UI采纳，不重跑整套性能探针、不把旧JSON重标新二进制。
 
-本次只读console检查 `2026-10-05T20:46:26.023755+08:00`：IOConsoleLocked=Yes、CGSSessionScreenIsLocked=Yes；**全部native仍NOT RUN**。app/Vite1442/caffeinate没有启动，没有watcher或再次解锁询问。Light/dark/minimum Window/focus/Inspector、多owning Windows与资源压力的native流程仍需真实可操作桌面。旧#595验收不能延伸，callback警告未归因且未混入修复。
+20:46复核尝试的只读console检查 `2026-10-05T20:46:26.023755+08:00`：IOConsoleLocked=Yes、CGSSessionScreenIsLocked=Yes；**当次全部native NOT RUN**。app/Vite1442/caffeinate没有启动，没有watcher或再次解锁询问。Light/dark/minimum Window/focus/Inspector、多owning Windows与资源压力的native流程仍需真实可操作桌面。旧#595验收不能延伸，callback警告未归因且未混入修复。
 
 本次Browser Mock仅检查新设置行/Refresh显示unknown、键盘修改256并Restore、实际mounted SettingsWindow；原始事实/截图/console保留，1443任务页/Vite已关闭。它不是native、live资源/cohort或取消验收。没有新的浏览器脚本错误，favicon404保留。
 
-最终 `2026-10-05T20:46:53.776645+08:00` 隔离核对：正式app metadata与19:04:25前状态一致；根normal debug Host/Worker与canonical SHA不变，root main仍ff2e7d31且clean；代表性fixture SHA不变。无本任务app/Worker/harness进程、1440–1443 listener；caffeinate从未启动，新pair SHA/签名复核通过。剩余空间 17.253GiB；本轮复核没有再删除cache，旧app/release/probes/callback/JSON全部保留。`review2-isolation-{before,after}.json`、新pair事实/锁屏记录和浏览器清理证据均在ignored target。用户既有defaults/正式设置/vault/权限/CSP不变。
+20:46复核清理的 `2026-10-05T20:46:53.776645+08:00` 隔离核对：正式app metadata与19:04:25前状态一致；根normal debug Host/Worker与canonical SHA不变，root main仍ff2e7d31且clean；代表性fixture SHA不变。无本任务app/Worker/harness进程、1440–1443 listener；caffeinate从未启动，新pair SHA/签名复核通过。剩余空间 17.253GiB；本轮复核没有再删除cache，旧app/release/probes/callback/JSON全部保留。`review2-isolation-{before,after}.json`、新pair事实/锁屏记录和浏览器清理证据均在ignored target。用户既有defaults/正式设置/vault/权限/CSP不变。
+
+
+## #596 解锁后的真实原生交付
+
+2026-10-05 21:06–21:45 CST，实际可操作桌面完成本阶段新pair的WKWebView主流程。[完整验收](plugin-followup-resource-policy-native-acceptance-20261005.md#actual-native-acceptance)绑定验收checkout `735c8de58e81c1c6b889be62e323ef0874f68d25` / clean build source `3ec7f7333b3a85e09664402009dc2e8dbdef8496`（仅docs差异），沿用review identifier/1442、Host a21a110b…、Worker f950a241…、build b0d2367226dbfedd。一次IOConsoleLocked=No检查后，真实AXWebArea和native picker/Open确认可操作，未建立watcher。17:36和20:46锁屏尝试保持未运行历史。
+
+实际通过Open/Schema/RG7/note/Page1、全文件Preview三页、data6000及metadata12/窄列/全列Query、初始Plans/Arrow；k1/2/4 frozen cohort/caps/weight与回访旧Run；范围拒绝、null↔limited、explicit Refresh/unknown、target512MiB/1units与旧effective256MiB/4units、fresh running+queued两旧Query grandfather、transition新Query拒绝、drain后latest激活；slots2下不同拥有Window weight2占用/weight4等待及释放后启动；shared256MiB真实HashJoin耗尽后同SessionCOUNT2097152恢复、ACK reserved/units0；失败SQL保留Runs、hold取消恢复；light/dark/实际1080×700/focus/Tab及System恢复。SF0.01实际8输出经DuckDB1.4.4独立计数并原生打开nation25行/ALGERIA；SF1真实live staging后取消与生成中关窗均清理、无部分发布，最后Host/Worker退出。
+
+原生CPU取消在AX动作前已完成，未形成Canceled；其同Session恢复仍未覆盖，兼容Host baseline的既有sourceChanged限制不改。专用Inspector未打开，不能判断callback警告是否出现。COUNT Plan显示Truncated/3 capture warnings，按实际保留。k2/k4/null-restored详细Plans/Arrow未逐一重开；三Window bounded bypass/竞态、credentials、perQuery单独耗尽/Sort spill/grow overcommit的native保证未延伸，自动和Host证据分开。一次UI sample和ACK不证明RSS/CPU硬界或全部公平保证。
+
+21:46:01 CST结束核对：正式app metadata6项、root normaldebug/canonical/代表性与pressure SHA均不变，root main ff2e7d31 clean；所有本任务app/Worker/Vite1442/caffeinate已清，1442无listener/staging空，pair SHA/strict签名/describe不变。恢复isolated null/threads1/slots1/partitions0/System；成功输出和失败尝试留ignored `target/resource-evidence/native-unlocked-followup/`，剩余16.604GiB，本次未删cache。只更新验收文档，不重跑既有完整gates或性能探针。PR #596仍draft，Lead继续复核和remote操作；A2/RSSwatchdog/扫描磁盘预算/新默认值/callback修复均未做。

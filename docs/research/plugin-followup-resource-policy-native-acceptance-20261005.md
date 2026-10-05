@@ -1,8 +1,8 @@
 # 第5阶段 Worker Query 资源策略原生验收状态，2026-10-05
 
-最新状态：20:46:26 CST的新配对尝试仍locked，全部WKWebView用例未运行。新source/SHA、spawned烟测与隔离见[本次复核记录](#596-复核后的新配对与桌面检查)。下面保留17:36的首次尝试。
+最新状态：2026-10-05 21:06–21:45 CST 用本阶段新配对 app 完成真实 WKWebView 主流程，包含资源 cohort/weighted 等待、共享耗尽后的同 Session 恢复和生成清理；完整范围与缺口见[实际原生验收](#actual-native-acceptance)。真实 CPU 取消未形成，专用 Inspector 未打开；这两项不计通过。下面保留17:36与20:46两次 locked 历史。
 
-**Blocked：本阶段没有运行 WKWebView 原生用例。** 2026-10-05 17:36:19.578971 CST 的一次只读 console 检查中，`IOConsoleLocked=Yes` 与 `CGSSessionScreenIsLocked=Yes`。没有启动本阶段 app、Vite1440、caffeinate 或 watcher，没有请求或改变权限、锁屏设置。#595、Phase3/4 已有原生通过不延伸到本阶段。自动真实 Host/release Worker 测量和浏览器布局证据独立列示，均不能替代原生。
+**17:36 历史尝试：Blocked，没有运行 WKWebView 原生用例。** 2026-10-05 17:36:19.578971 CST 的一次只读 console 检查中，`IOConsoleLocked=Yes` 与 `CGSSessionScreenIsLocked=Yes`。没有启动本阶段 app、Vite1440、caffeinate 或 watcher，没有请求或改变权限、锁屏设置。#595、Phase3/4 已有原生通过不延伸到本阶段。自动真实 Host/release Worker 测量和浏览器布局证据独立列示，均不能替代原生。
 
 ## 17:36 历史未运行产物的精确绑定
 
@@ -12,7 +12,7 @@
 - Worker buildId `9ad0b5b005401080`；protocol `prisena-worker-protocol-v3`；descriptor SHA-256 `eabb8193f8fc9d347815f8dfd78d3939047dedf00cb1be1db26c66fe12ee1681`。SHA、codesign、describe、otool 系统依赖检查完成，独立 app 不依赖被删除的构建缓存。describe 不是 GUI Startup/Hello 验收。
 - 随后的代码提交 `11823e4db67b8410972579eda843324ff1d5a2ad` 只为两条 i18n 设置描述补上范围；Rust/wire/runtime 与配对编译源一致。`4de117e3`/`03d983c0` 仅修改 opt-in 测量 harness，不改变生产 Rust/wire。上述差异和之后 docs-only checkout 不改写编译源绑定。
 
-## 本阶段仍需真实桌面验收
+## 17:36 历史未运行清单
 
 | 流程 | 本轮结果 |
 | --- | --- |
@@ -36,7 +36,7 @@
 
 ## 证据与后续
 
-原始锁屏记录、完整产物事实与日志在 worktree ignored `target/native-smoke-followup5-resources/`；本任务 gates/浏览器/测量/隔离证据在 `target/resource-evidence/`。证据不提交二进制。后续需在真实解锁桌面用本阶段配对 app 与明确 checkout 的 Vite1440 完成上表；不要把当前 blocked 表改写为曾经通过。
+原始锁屏记录、完整产物事实与日志在 worktree ignored `target/native-smoke-followup5-resources/`；本任务 gates/浏览器/测量/隔离证据在 `target/resource-evidence/`。证据不提交二进制。当时仍需真实桌面验收；后续实际运行另见末节，未改写该次 blocked 表，也未使用这个旧 app 代替新配对。
 
 
 ## 隔离与清理终态
@@ -58,3 +58,60 @@
 复核修正的Browser Mock新观察源4ed3854f（生产同3ec）：实际SettingsWindow下键盘设置256并Restore，Refresh显示unknown；只有light/1200×1279浏览器视口证据，没有新的native主题/最小窗口声称。`review-browser-{facts,console}.json`、`review-browser-memory.jpg`保留；1443页面/Vite已清理，共享浏览器其他页未动。
 
 2026-10-05T20:46:53.776645+08:00清理复核：正式app metadata与19:04:25前一致；root normal debug/canonical/代表性fixture SHA不变；root main ff2e7d31 clean。任务harness已shutdown/reap，new app/Worker没有启动残留，1440–1443无listener，caffeinate未启动；new pair SHA/签名不变。`review2-isolation-after.json`保存完整对照；本轮不删cache，旧native/#595/JSON/callback证据全保留。#596仍draft，需后续实际桌面native验收后由Lead作合入判断。
+
+
+## Actual native acceptance
+
+本节是 #596 的新实际运行，不延伸 #595 或 Browser Mock。验收 checkout 为 clean `735c8de58e81c1c6b889be62e323ef0874f68d25`，分支 `claude/followup-5-resource-policy`；其与配对构建 source `3ec7f7333b3a85e09664402009dc2e8dbdef8496` 只有文档差异。没有重建或改变生产代码、设置目录、wire、默认值或依赖。
+
+### 身份、时间与驱动
+
+- 2026-10-05 `21:04:52.580451+08:00` 只读 console 检查一次：`IOConsoleLocked=No`，`CGSSessionScreenIsLocked` 字段未出现；不伪写两个字段均 No。随后 app activate、实际 AXWebArea、原生 Open 选择器及文件 Open 成功，确认桌面确实可操作。
+- 使用上节同一个独立 app，identifier `app.prisena.followup5-resources-review-smoke-20261005`，Vite1442 从本 worktree 的 `build-configs/parquet-development.json` 启动。Host SHA `a21a110bf393eb8eea7512ce6bc6093bc62e3a58abad7c2e4ba285c6bf597d84`；Worker SHA `f950a24125df898f46565e972910dcecb56bc658b075c0d113046156e81f7283`；buildId `b0d2367226dbfedd`；protocol v3；describe SHA `43b103650160b1e7ffad499495c5f92c3de5a0027ff7d499916b5c7273c8f727`。启动前/结束后 SHA、strict codesign 和 describe 一致，使用已核验的独立系统库链接产物。
+- batch1 Host68236，`21:06:01.939718` 启动；真实两个 owning Windows 使用 CG6055/6221。关闭后 batch2 同 pair Host82154，仅新窗口重新核验主题、最小尺寸、恢复默认、生成。全部驱动动作时间 `21:06:09.236129`–`21:45:25.934538`；最终隔离核对 `21:46:01.035310`，均 CST。
+- 使用现有 Accessibility/HID 驱动的任务内副本：AX press/focus、原生菜单/选择器、实际键盘输入与截图。没有 JS 注入、权限绕过或 Browser Mock 替代。WKWebView 的 AX 坐标有时与窗口原点不一致，驱动只调整点击坐标；两窗口截图按实际 CG id 匹配。第二 batch 单窗口的 light/dark 截图重新检查，避免把另一窗口图片当作对应页面证据。
+- 全部原始动作、AX、截图、日志、清理/回读在 ignored `target/resource-evidence/native-unlocked-followup/`。以下证据名相对于这个目录；`.ax.txt` 与相应 PNG 保留。部分失败尝试的文件名是原拟定用例名，以实际 AX/动作结果为准。
+
+### 实际用例结果
+
+| 用例 | 实际结果与证据 |
+| --- | --- |
+| Startup/Hello/guarded | Host native log 描述正确 build/parquet Worker；真实状态栏为 Worker ready、guarded。已运行 Open/Query/Generate，未重复 OS 拒绝探针；独立 spawned confinement 检查另列。`startup`、`batch2-startup`、两批 `host.stderr.log`。 |
+| 原生选择器与 inspection | canonical demo 6000行、12 Row Groups、15叶子列；Schema→Row Group #7→note Chunk→Page #1，Page detail 显示实际 Data V2/encoded prefix。`demo-open`、`schema`、`row-group-7-real`、`note-chunk`、`page-1-detail`。 |
+| Preview | 全文件窗口 0–49、50–99、100–149 of6000，`file-preview-0-49`、`file-preview-real-50-99`、`file-preview-real-100-149`；Page 内另见0–49/50–99/100–127 of128，不冒充全文件第三页。 |
+| data/metadata Query | data COUNT=6000；metadata `COUNT(*) FROM row_groups`=12，实际 Raw physical plan 包含常量12和 `PlaceholderRowExec`；窄列 `row_group,num_rows`=12×2，`SELECT * FROM row_groups`=12×10。`data-count-real`、`metadata-count-plan`、`metadata-narrow`、`metadata-all`。 |
+| Plans/Arrow | COUNT 的4个实际 engine-native artifacts、Raw physical/metrics和1个 Arrow batch均打开。Profile 如实显示 Truncated、3 capture warnings、189 metric observations/127 sequences，不宣称完整或无警告。`data-count-plans`、`data-count-raw-plan`、`data-count-arrow`。nation另打开实际 Plans。 |
+| k1→2→4及冻结证据 | 默认 Run weight1/Unlimited；实际 k2/k4 COUNT均6000，Run为256MiB/4units，weight分别2/4，cohort2，effective revisions分别settings3/settings4。回访旧 default Run仍cohort0/Unlimited/weight1。`run-k2-limited`、`run-k4-limited`、`old-run-after-limits`。k2/k4的Summary显示4 Plans/1 Arrow，但没有逐一重开这些详细页。 |
+| 设置范围/null/Refresh | 实际 units0/257 与 memory255/65537被范围校验拒绝；合法256MiB/4units生效。显式 Refresh显示 producer/entry/epoch、ACK序号及 target/effective。新 Host 尚未Open时 unavailable/no zero assumed，不伪填0。`units-invalid-real`、`memory-invalid-real`、`native-*-upper-invalid`、`batch2-resource-status-before-open`。 |
+| cohort drain/grandfather | A fresh holdRunning(k1)，另一实际 owning Window B 的合法不同Session k4 queued。旧effective settings14:256MiB/4units；最新target settings16:512MiB/1units。ACK51显示2个accepted旧Query draining，新Query暂停。取消A后旧B真正Running，占4units（ACK53），未被新target1卡死；取消B后 ACK56最新target/effective一致，reserved/units0。`grandfather-a-running`、`grandfather-b-queued-k4`、`grandfather-draining-two`、`grandfather-b-started-old-k4`、`grandfather-drained-zero`。 |
+| transition拒绝/其它class | draining期间原生Open pressure Session可完成，该Session新Query被明确拒绝“Worker is draining accepted Queries…”。`pressure-transition-submit`。这是实际拒绝；较早同名 `new-query-refused-transition` 在hold超时后成功，不计拒绝证据。 |
+| weighted两个owner | query slots2、execution capacity4；A weight2占用，B weight4 queued，容量尚不足；A取消后B进入Running，占4units。两个是File→New Window的独立拥有窗口，非detached Editor。`weighted-units2-before-release` ACK74、`weighted-units4-after-release` ACK77。单个样本不证明全部bypass/starvation/race保证。 |
+| SQL失败/hold取消恢复 | 真实missing_column planning失败保留旧Runs；实际hold取消后同Session COUNT成功，代表文件32768、压力文件2097152，Worker仍ready。`failed-sql-retains-runs`、`hold-cancel-same-session-recovery`、`pressure-hold-cancel-recovery`。hold是确定性生命周期用例，不用于性能数字。 |
+| 普通共享资源耗尽与同Session恢复 | 实际pressure HashJoin，k2/partitions1、local memory null、shared256MiB、units4，出现专用安全资源耗尽文案（typed ResourcesExhausted呈现路径）；随后不reOpen、同Session COUNT=2097152成功。Refresh ACK84 reserved0/units0，peak显示255MiB。`native-shared-exhaustion-terminal`、`native-shared-exhaustion-same-session-count`、`pressure-settled-zero`。这些是ACK样本和UI观察，不是RSS/CPU上界或精确峰值证明。 |
+| 恢复默认/旧Run保持 | queryConcurrency1、executorThreads1、targetPartitions0；新资源两项用Restore回到null。ACK settings33 target/effective Unlimited、reserved/units0；新COUNT Run Unlimited，旧batch2 limited Run仍256MiB/4units、cohort1/settings30/weight1。`restored-query-slots1`、`restored-partitions0`、`native-null-restored-zero`、`native-restored-unlimited-run`、`batch2-old-limits-after-null`。 |
+| native light/dark/minimum/focus | 实际AX请求/窗口1080×700；新设置行、冻结Run卡片在light/dark可见、滚动可达，数字输入可键盘操作，有可见focus，Tab移到Restore。`batch2-light-min-run`、`batch2-light-min-memory-focus`、`batch2-dark-min-units-focus`、`batch2-dark-min-keyboard-tab`、`batch2-dark-min-run`。最后恢复1440×920和System，`appearance-system-restored`。 |
+| Generate SF0.01/独立回读/nation | 实际native选择任务输出父目录，Generate8 outputs完成；DuckDB1.4.4独立计数见下文。native picker打开nation，Query25行4列/首行ALGERIA，实际Plans已打开。`native-sf001-*`、`sf001-duckdb-readback.json`、`native-nation-open`、`native-nation-query`、`nation-plans`。 |
+| SF1取消 | `b2-native-sf1-cancel2` 真正Generating且有live staging，多表实际输出后原生Cancel generation；UI Canceled、Published not started。`native-sf1-cancel2-live-staging.json`（21:44:42.930891）、`native-sf1-cancel2-terminal`、after-staging（21:44:44.709285）显示staging空、目标未发布。 |
+| SF1生成中关窗 | `b2-native-sf1-close` 真正Generating且live staging，实际close owning最后Window；21:45:27.942191 staging空且未发布，Host/Worker随后退出。`native-sf1-close-live-staging.json`、`native-sf1-close-started`、`native-sf1-close-after-staging.json`、最终进程对照。 |
+
+独立DuckDB读取实际8个文件：customer1500、lineitem60175、nation25、orders15000、part2000、partsupp8000、region5、supplier100；nation `n_nationkey=0,n_name=ALGERIA`。回读时间 `21:39:36.301233`，完整每文件SHA/大小/count在JSON，成功样本保留 `generated/b2-native-sf001/parquet/`。
+
+资源压力使用本任务既有独立 fixture `target/resource-evidence/fixtures/reservation-pressure.parquet`，2097152行/id+payload，SHA `a013e1aac27fac58d5e52f12f97855a8071ff21b2425c28a6955856a53ec8ef1`。SQL为 `SELECT SUM(LENGTH(a.payload)+LENGTH(b.payload)) AS n FROM data a JOIN data b ON a.id=b.id;`。canonical和代表性fixture没有改。
+
+### 缺口、警告与失败尝试
+
+真实CPU mod4 join尝试观察到Running，但在AX Cancel query动作到达前已完成，或驱动的Running匹配断言被重复状态文本触发；**没有形成原生CPU Canceled**。名为 `native-cpu-canceled-same-session-count` 的文件不能据名字视作取消后恢复。停止有界尝试，没有用hold性能替代；原生真实CPU取消及其同Session恢复仍未覆盖。[兼容Host基线](plugin-followup-resource-policy-cancel-baseline-20261005.md) 已证明CPU取消→sameSession sourceChanged在pre-B2存在，是另一路证据；新Open是不同Session，不改写为同Session恢复。本轮shared资源耗尽后同Session成功和hold取消成功不消除这一已知限制。
+
+没有逐一重开 k2/k4/null-restored Run 的 Plans/Arrow详细页；初始default COUNT两页及nation Plans已实际打开。未形成原生三Window fixed-bypass credits/饥饿/竞态、非terminal target撤回、credentials、分别perQuery耗尽、成功Sort spill或grow overcommit；这些自动/Host测试独立标示，不能从本次两Window或ACK推导全部保证。CSV、远程S3、release/distribution、Worker丢失Retry、多布局矩阵不在本次scope。
+
+专用 Web Inspector：两次实际 Cmd+Option+I 尝试未打开Inspector/Console，AX只见本app窗口，故控制台检查**未运行**。pair构建 facts 指定 `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false`，Tauri未启用devtools feature；锁定wry0.55.1缺省devtools受debug_assertions控制（`src/lib.rs:834–837`），与本次不可打开相符。不为此更改feature、权限或重新构建。没有把native stderr或AX截图称为Inspector控制台。
+
+两批native stderr均保留正确Worker描述启动行，无额外native错误行；stdout为空。Query资源/SQL错误和3条plan capture warnings按实际呈现保留。没有专用控制台证据，**不能判定#595 missing-callback警告不存在或归因**，也未静音或修复它。
+
+部分初始设置键盘尝试仅改了Search焦点未提交；更早hold在第二窗口操作前已到120s测试上限、某页跳转点到Schema、某Preview标签仍0–49、Picker模态挡住SQL输入，均按实际结果保留。后续明确fresh hold/精确SQL回显/真实range补查才计通过。第一次SF1取消按钮误用Cancel而非Cancel generation，批次已完成，`b2-native-sf1-cancel`是完整成功输出，**不是取消用例**；样本和 `sf1-first-cancel-not-formed` 原样保留。正确取消另用cancel2独立路径，没有删历史或手工清理来冒充Worker drain。
+
+### 本次隔离与清理
+
+`isolation-before.json`（21:05:26.743435）与 `isolation-after.json`（21:46:01.035310）比较正式 `app.prisena.desktop` 目录6个metadata项完全一致，未读取凭据内容、未动vault/设置/权限/CSP。root main仍 `ff2e7d311cc10c5e6c42968161dea8a4e548ecd2` clean；normal debug Host SHA `fc4dc57a09f8ee3baa17a326f40326088a69e6b1897e79f1b6c292fc97bdf791`、Worker SHA `e0c831ae013253bc73f47fa0414d1f65ada5f6d91afaa85699df3625aed96a1e`、canonical SHA `78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`、代表性fixture SHA `d0c4c7c67e0ed02a733239ba5644ccd0bbc537a92d93fb64b113d708a32386f9` 前后不变，压力fixtureSHA也不变。
+
+batch1关闭、batch2最后Window关闭后Host/Worker无残留；本任务Vite1442与两个临时caffeinate均停止，1442无listener，staging空、两个真正cancel/close目标均未发布。没有watcher、持久系统设置修改或本轮cache删除。成功样本、失败尝试、所有AX/日志/JSON/配对app/旧历史均保留ignored；剩余16.604GiB。此次只回填文档，自动门禁/性能测量不重复运行。#596仍draft，Lead复核后处理push/线上正文/合入。

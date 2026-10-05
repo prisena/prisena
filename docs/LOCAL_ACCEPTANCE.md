@@ -109,7 +109,9 @@ inputs.
 
 ## Historical evidence
 
-The [#596 resource-policy review attempt](research/plugin-followup-resource-policy-native-acceptance-20261005.md#596-复核后的新配对与桌面检查) binds a newly paired app to clean `3ec7f7333b3a85e09664402009dc2e8dbdef8496`. The actual console check at `2026-10-05T20:46:26.023755+08:00` was still locked: every native case remains **not run**. The 17:36 attempt and old bindings remain in the report. Compatible spawned release Workers establish that CPU cancellation followed by same-Session sourceChanged also occurs before B2; this is [Host-path baseline evidence](research/plugin-followup-resource-policy-cancel-baseline-20261005.md), not native acceptance or same-Session recovery.
+The [#596 resource-policy review attempt](research/plugin-followup-resource-policy-native-acceptance-20261005.md#596-复核后的新配对与桌面检查) binds a newly paired app to clean `3ec7f7333b3a85e09664402009dc2e8dbdef8496`. The console check at `2026-10-05T20:46:26.023755+08:00` was locked: every native case was **not run in that attempt**. The 17:36 attempt and old bindings remain in the report. Compatible spawned release Workers establish that CPU cancellation followed by same-Session sourceChanged also occurs before B2; this is [Host-path baseline evidence](research/plugin-followup-resource-policy-cancel-baseline-20261005.md), not native acceptance or same-Session recovery.
+
+The [#596 actual native run](research/plugin-followup-resource-policy-native-acceptance-20261005.md#actual-native-acceptance) at 21:06–21:45 CST uses the same review pair, checkout `735c8de5` (docs-only difference from clean build source `3ec7f733`). Inspection, Query/initial Plans/Arrow, frozen resources, valid/invalid settings, explicit Refresh, two owning Windows with grandfathered/weighted waiting, real shared exhaustion and same-Session error recovery, generation/DuckDB/nation/cancel/Window-close cleanup and native light/dark/1080×700/focus passed within the recorded scope. Real CPU cancellation did not form; dedicated Inspector and some repeated detailed Run pages were not opened. These gaps and the pre-B2 CPU-cancel/sourceChanged limitation remain explicit. Native plan capture warnings are preserved. Own processes/1442/caffeinate were cleaned; formal metadata/debug/fixtures remained unchanged.
 
 The [2026-10-05 follow-up phase 4 verification](research/plugin-followup-phase4-native-acceptance-20261005.md)
 records native Open and metadata COUNT/narrow/full Queries with their real
@@ -271,11 +273,13 @@ user data and published outputs.
 
 The [2026-10-05 resource-policy native status](research/plugin-followup-resource-policy-native-acceptance-20261005.md)
 records one console check at 17:36:19 CST with both lock indicators Yes.
-The new `705fc626` paired app was verified but never launched; all native
-resource/inspection/Query/Generate/theme/Inspector cases are blocked or not run.
+The original `705fc626` paired app was verified but never launched; its native
+resource/inspection/Query/Generate/theme/Inspector cases were blocked or not run.
 Later `11823e4d` only adds setting-range copy, and `4de117e3`/`03d983c0` only adjust the
 measurement harness. Browser layout and confined Worker probes stay separate;
-#595 is historical evidence and does not sign off B2.
+#595 is historical evidence and does not sign off B2. The later new review pair
+was actually exercised on the unlocked desktop at 21:06–21:45 CST; use the
+[scoped #596 native record](research/plugin-followup-resource-policy-native-acceptance-20261005.md#actual-native-acceptance), including its CPU-cancel and Inspector gaps, for current sign-off.
 
 The [2026-10-05 executor/scheduling native pass](research/plugin-followup-executor-scheduling-native-acceptance-20261005.md)
 records real WKWebView execution at checkout `95f49b46` with the `fb7fd519` paired
