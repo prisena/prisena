@@ -89,11 +89,12 @@ describe("Settings catalog", () => {
   test("every admitted setting is registered exactly once", () => {
     const ids = SETTINGS_CATALOG.map((descriptor) => descriptor.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.slice(0, 12)).toEqual([
+    expect(ids.slice(0, 13)).toEqual([
       "appearance.mode",
       "appearance.codeTheme",
       "queryEngine.memoryLimitMib",
       "queryEngine.diskSpill",
+      "queryEngine.executorThreads",
       "queryEngine.targetPartitions",
       "queryEngine.batchSize",
       "queryEngine.parquetPushdownFilters",
@@ -104,8 +105,8 @@ describe("Settings catalog", () => {
       "evidence.windowRows",
     ]);
     // One whole-plugin default per built format, in `open.order`.
-    expect(ids.slice(12, 14)).toEqual(["pluginDefaults.parquet", "pluginDefaults.csv"]);
-    expect(ids.slice(14)).toEqual(
+    expect(ids.slice(13, 15)).toEqual(["pluginDefaults.parquet", "pluginDefaults.csv"]);
+    expect(ids.slice(15)).toEqual(
       WORKER_JOB_SETTINGS_CATALOG.settings.map(
         (setting) => `workerJobs.${setting.key}`,
       ),

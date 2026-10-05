@@ -81,7 +81,13 @@ completed run. Use the real native app, not the Browser Mock.
    into a disposable folder, then open the published file and query it.
    Confirm cancellation and Window-close both drain the task without
    publishing a partial batch.
-6. Check the WebView and native application console/logs for errors.
+6. Change Query Engine's Executor threads from 1 to 2 and 4 in Settings;
+   Query after each change and inspect each Run's frozen settings and plans.
+   Revisit the earlier Run to confirm its settings stayed frozen. Check this
+   settings row in light, dark and the minimum Window. Exercise multiple
+   legal Sessions in owning Windows to verify queued rotation; an Editor
+   Window is not another owning Window.
+7. Check the WebView and native application console/logs for errors.
 
 Select additional cases by the changed ownership/behavior from what the plugin
 guide lists as [not verified automatically](PLUGINS.md#checks) — Worker
@@ -251,6 +257,26 @@ changed appearance, reduced-motion and default-plugin preferences; preserve
 user data and published outputs.
 
 ## Sign-off record
+
+The [2026-10-05 executor/scheduling native pass](research/plugin-followup-executor-scheduling-native-acceptance-20261005.md)
+records real WKWebView execution at checkout `95f49b46` with the `fb7fd519` paired
+app (only documentation differs): Open/Preview/Page, executor settings 1/2/4 and
+Restore1, frozen Runs/Plans/Arrow, failure/cancel/recovery, two owning Windows
+and four legal Sessions with rotation/FIFO, Generate/DuckDB/nation, SF1 cancel
+and last-Window-close cleanup, light/dark at the actual 1080×700 minimum, and
+dedicated Inspector. Its Errors filter was empty; Tauri missing-callback
+warnings remain an observation with cause/regression unestablished. Detailed
+Restore1 Plans/Arrow were not reopened; a follow-up was blocked by renewed
+console lock at 14:03 and ran no interface case. Remote, release, CSV native and the
+complete Window/layout matrix remain untested. Earlier 12:13/13:11 locked
+attempts and Browser Mock evidence remain separate. Formal app metadata and
+root debug/fixture hashes were unchanged; all task processes were stopped.
+Lead accepted the scoped pass after bounded callback review: all 12 tested
+Queries had observed terminals and all seven successful Queries delivered and
+acknowledged results. An event-disposal race emits the same warning on the
+baseline and implementation at a controlled IPC seam, but the native warning
+IDs remain unattributed. The report preserves that limit and the optional
+Restore1 repeat-page gap; no warning suppression or production fix was made.
 
 Add each new result to a dated report under `docs/research/` with a short
 line here when it changes the acceptance boundary. Preserve raw sanitized

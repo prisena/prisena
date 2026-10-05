@@ -18,6 +18,19 @@ describe("Application settings (Browser Mock)", () => {
     resetBrowserMockSettings();
   });
 
+  test("executor threads are bounded and apply to the next Run", async () => {
+    const mutateApplicationSettings = async (mutation: Parameters<typeof applyApplicationSettingsMutation>[1]) =>
+      applyApplicationSettingsMutation((await readApplicationSettings()).documentRevision, mutation);
+    const view = await mutateApplicationSettings({ kind: "setExecutorThreads", value: 4 });
+    expect(view.queryEngine.executorThreads.value).toBe(4);
+    expect(view.queryEngine.executorThreads.modified).toBe(true);
+    for (const value of [0, 17]) {
+      await expect(mutateApplicationSettings({ kind: "setExecutorThreads", value })).rejects.toThrow();
+    }
+    const reset = await mutateApplicationSettings({ kind: "setExecutorThreads", value: 1 });
+    expect(reset.queryEngine.executorThreads).toEqual({ value: 1, default: 1, modified: false });
+  });
+
   test("starts at the registered defaults with nothing modified", async () => {
     const view = await readApplicationSettings();
     expect(view).toEqual(DEFAULT_SETTINGS_VIEW);

@@ -708,6 +708,12 @@ fn freeze_query_settings(
                     value: effective.disk_spill,
                 }
             }
+            ("queryEngine.executorThreads", QuerySettingDescriptorV1::Integer { .. }) => {
+                QuerySettingValueV1::Integer {
+                    key: descriptor.key().into(),
+                    value: i64::from(effective.executor_threads),
+                }
+            }
             ("queryEngine.targetPartitions", QuerySettingDescriptorV1::Integer { .. }) => {
                 QuerySettingValueV1::Integer {
                     key: descriptor.key().into(),
@@ -2142,6 +2148,13 @@ mod tests {
                 default: 0,
             },
             QuerySettingDescriptorV1::Integer {
+                key: "queryEngine.executorThreads".into(),
+                display_name: "Executor threads".into(),
+                minimum: 1,
+                maximum: 16,
+                default: 1,
+            },
+            QuerySettingDescriptorV1::Integer {
                 key: "queryEngine.batchSize".into(),
                 display_name: "Batch size".into(),
                 minimum: 512,
@@ -2165,6 +2178,7 @@ mod tests {
                 memory_limit_mib: Some(512),
                 disk_spill: false,
                 target_partitions: 4,
+                executor_threads: 2,
                 batch_size: 1_024,
                 plugin_settings: BTreeMap::from([("parquetPushdownFilters".to_owned(), true)]),
             },
@@ -2175,6 +2189,19 @@ mod tests {
         assert!(snapshot.values.contains(&QuerySettingValueV1::Integer {
             key: "queryEngine.batchSize".into(),
             value: 1_024,
+        }));
+        assert!(snapshot.values.contains(&QuerySettingValueV1::Integer {
+            key: "queryEngine.executorThreads".into(),
+            value: 2,
+        }));
+        let next = freeze_query_settings(&declaration, EffectiveQueryEngine::default()).unwrap();
+        assert!(next.values.contains(&QuerySettingValueV1::Integer {
+            key: "queryEngine.executorThreads".into(),
+            value: 1,
+        }));
+        assert!(snapshot.values.contains(&QuerySettingValueV1::Integer {
+            key: "queryEngine.executorThreads".into(),
+            value: 2,
         }));
         // A plugin's switch freezes its stored value, else its declared default.
         assert!(snapshot.values.contains(&QuerySettingValueV1::Boolean {

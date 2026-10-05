@@ -777,34 +777,7 @@ fn query_profile(profile: &PrivateProfileDeclaration) -> QueryProfileIdentityV1 
 }
 
 fn datafusion_setting_descriptors() -> Vec<QuerySettingDescriptorV1> {
-    vec![
-        QuerySettingDescriptorV1::NullableInteger {
-            key: "queryEngine.memoryLimitMib".into(),
-            display_name: "Memory limit (MiB)".into(),
-            minimum: 256,
-            maximum: 1_048_576,
-            default: None,
-        },
-        QuerySettingDescriptorV1::Boolean {
-            key: "queryEngine.diskSpill".into(),
-            display_name: "Disk spill".into(),
-            default: true,
-        },
-        QuerySettingDescriptorV1::Integer {
-            key: "queryEngine.targetPartitions".into(),
-            display_name: "Target partitions".into(),
-            minimum: 0,
-            maximum: 64,
-            default: 0,
-        },
-        QuerySettingDescriptorV1::Integer {
-            key: "queryEngine.batchSize".into(),
-            display_name: "Batch size".into(),
-            minimum: 512,
-            maximum: 65_536,
-            default: 8_192,
-        },
-    ]
+    prisena_plugin_sdk::plugin_support::datafusion_setting_descriptors()
 }
 
 fn profile(profile_id: &str, kind: PrivateProfileKind) -> PrivateProfileDeclaration {

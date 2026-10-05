@@ -194,7 +194,7 @@ const RUST_TYPE = /^[A-Z][A-Za-z0-9]{0,95}$/;
 const HEX = /^0x(?:[0-9a-f]{2})+$/;
 const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
 /** The engine's own Query settings, which the Host and Worker type; a plugin adds others. */
-const ENGINE_QUERY_SETTINGS: ReadonlySet<string> = new Set(["memoryLimitMib", "diskSpill", "targetPartitions", "batchSize"]);
+const ENGINE_QUERY_SETTINGS: ReadonlySet<string> = new Set(["memoryLimitMib", "diskSpill", "targetPartitions", "executorThreads", "batchSize"]);
 const MAX_QUERY_SETTINGS = 16;
 const MAX_ENGINE_KEYS = 8;
 /** A DataFusion configuration key, as `SessionConfig` and `information_schema.df_settings` name it. */

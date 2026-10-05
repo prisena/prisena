@@ -214,6 +214,7 @@ export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
     memoryLimitMib: { value: null, modified: false, default: null },
     diskSpill: { value: true, modified: false, default: true },
     targetPartitions: { value: 0, modified: false, default: 0 },
+    executorThreads: { value: 1, modified: false, default: 1 },
     batchSize: { value: 8192, modified: false, default: 8192 },
     pluginSettings: {},
   },
@@ -615,6 +616,7 @@ const MOCK_MUTATION_TARGETS: Record<
   setCodeTheme: { domain: "appearance", section: "appearance", field: "codeTheme" },
   setMemoryLimitMib: { domain: "queryEngine", section: "queryEngine", field: "memoryLimitMib" },
   setDiskSpill: { domain: "queryEngine", section: "queryEngine", field: "diskSpill" },
+  setExecutorThreads: { domain: "queryEngine", section: "queryEngine", field: "executorThreads" },
   setTargetPartitions: { domain: "queryEngine", section: "queryEngine", field: "targetPartitions" },
   setBatchSize: { domain: "queryEngine", section: "queryEngine", field: "batchSize" },
   setSessionRetainedMib: { domain: "openBudget", section: "openBudget", field: "sessionRetainedMib" },
@@ -657,6 +659,7 @@ function workerTarget(field: string) {
 export const SETTING_RANGES = {
   memoryLimitMib: { min: 256, max: null },
   targetPartitions: { min: 0, max: 64 },
+  executorThreads: { min: 1, max: 16 },
   batchSize: { min: 512, max: 65536 },
   sessionRetainedMib: { min: 192, max: 512 },
   processRetainedMib: { min: 192, max: 4096 },

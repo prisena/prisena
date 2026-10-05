@@ -38,6 +38,10 @@ use prisena_plugin_sdk::tabular_frame::{QUERY_RUN_RESULT_SCHEMA, decode_frame};
 
 use crate::{compiled_plugins, native_platform};
 
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
+#[path = "query_shutdown_tests.rs"]
+mod query_shutdown_tests;
+
 mod operation_conformance;
 mod spawned_worker;
 

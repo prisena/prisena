@@ -259,7 +259,10 @@ describe("native inspector data layer", () => {
             runId: "job-2", sql: "select 1", targetRevision: "mtime·1",
             table: tableFromArrays({ one: BigInt64Array.from([1n]) }),
           }),
-          queryRun: queryRunEnvelope("job-2"),
+          queryRun: { ...queryRunEnvelope("job-2"), settings: {
+            schema: queryRunEnvelope("job-2").settings.schema,
+            values: [{ valueKind: "integer", key: "queryEngine.executorThreads", value: 2 }],
+          } },
         };
       },
     });
@@ -269,6 +272,8 @@ describe("native inspector data layer", () => {
     expect(result.providerId).toBe("prisena.plugin.parquet.v1");
     expect(result.runId).toBe("job-2");
     expect(result.status).toBe("completed");
+    expect(result.settings?.values).toEqual([{ valueKind: "integer", key: "queryEngine.executorThreads", value: 2 }]);
+    expect(Object.isFrozen(result.settings?.values)).toBe(true);
     expect(result.table.numRows).toBe(1);
     expect(result.table.getChild("one")?.get(0)).toBe(1n);
     expect(result.encodedPayloadBytes).toBeGreaterThan(0);

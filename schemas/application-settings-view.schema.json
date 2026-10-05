@@ -202,6 +202,9 @@
         "diskSpill": {
           "$ref": "#/definitions/BooleanSetting"
         },
+        "executorThreads": {
+          "$ref": "#/definitions/Uint32Setting"
+        },
         "memoryLimitMib": {
           "$ref": "#/definitions/NullableUint64Setting"
         },
@@ -219,6 +222,7 @@
       "required": [
         "batchSize",
         "diskSpill",
+        "executorThreads",
         "memoryLimitMib",
         "pluginSettings",
         "targetPartitions"

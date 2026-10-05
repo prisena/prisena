@@ -170,6 +170,21 @@ export function RunSummaryPage({
       >
         <SqlHighlightedCode className="run-sql-evidence" value={query.sql} />
       </AccountCard>
+      {query.settings && (
+        <AccountCard id="run-settings" icon="settings" tone="manifest" wide
+          title={t("run.settingsTitle")} bodyKind="collection"
+          coverage={{ kind: "complete", retained: query.settings.values.length }}
+          provenance="sourceArtifact">
+          <AccountCollection ariaLabel={t("run.settingsTitle")}
+            page={{ offset: 0, limit: query.settings.values.length, total: query.settings.values.length, items: [...query.settings.values] }}
+            columns={[
+              { key: "key", label: t("run.settingKey"), width: "320px", minWidth: 200, grow: 2, render: (setting) => <code>{setting.key}</code> },
+              { key: "value", label: t("run.settingValue"), width: "140px", minWidth: 100, grow: 1,
+                render: (setting) => typeof setting.value === "number" ? formats.number(setting.value) : <code>{String(setting.value)}</code> },
+            ]}
+            rowKey={(setting) => setting.key} emptyLabel={t("run.settingsEmpty")} />
+        </AccountCard>
+      )}
     </AccountGridPage>
   );
 }

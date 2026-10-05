@@ -24,14 +24,18 @@ pub const DEFAULT_MEMORY_LIMIT_MIB: Option<u64> = None;
 pub const DEFAULT_DISK_SPILL: bool = true;
 /// The registered default for `queryEngine.targetPartitions`: engine automatic.
 pub const DEFAULT_TARGET_PARTITIONS: u32 = 0;
+/// Async execution threads per Query; one preserves the current-thread runtime.
+pub const DEFAULT_EXECUTOR_THREADS: u32 = 1;
+pub const MAX_EXECUTOR_THREADS: u32 = 16;
 /// The registered default for `queryEngine.batchSize`.
 pub const DEFAULT_BATCH_SIZE: u32 = 8_192;
 /// The engine's own Query Engine keys. Every other `queryEngine` key is a
 /// switch a plugin declares (`querySettings` in its `plugin.json`).
-pub const ENGINE_QUERY_SETTING_KEYS: [&str; 4] = [
+pub const ENGINE_QUERY_SETTING_KEYS: [&str; 5] = [
     "memoryLimitMib",
     "diskSpill",
     "targetPartitions",
+    "executorThreads",
     "batchSize",
 ];
 /// Plugin-declared switches one Settings Document may store.
@@ -274,7 +278,7 @@ pub struct AppearanceSection {
 
 /// The stored Query Engine section. An absent field means the default.
 ///
-/// Beside the engine's own four settings it stores the switches plugins
+/// Beside the engine's own five settings it stores the switches plugins
 /// declare, each under its declared key in the same object
 /// (`queryEngine.parquetPushdownFilters`). The document cannot know which
 /// plugins a build describes, so a stored switch is kept, and only its shape
@@ -288,6 +292,8 @@ pub struct QueryEngineSection {
     pub disk_spill: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_partitions: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executor_threads: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch_size: Option<u32>,
     /// The stored plugin switches. A key the engine owns, a malformed key or a
@@ -375,6 +381,7 @@ pub enum QueryEngineSetting {
     MemoryLimitMib(Option<u64>),
     DiskSpill(Option<bool>),
     TargetPartitions(Option<u32>),
+    ExecutorThreads(Option<u32>),
     BatchSize(Option<u32>),
     /// A plugin-declared switch. The Host checks `key` against the described
     /// declarations and passes `None` for their default, which the document
@@ -454,6 +461,7 @@ pub struct EffectiveQueryEngine {
     pub disk_spill: bool,
     /// `0` means the engine chooses the partition count.
     pub target_partitions: u32,
+    pub executor_threads: u32,
     pub batch_size: u32,
     /// The stored plugin switches; a switch not stored takes the default its
     /// plugin's Query declaration states.
@@ -572,6 +580,7 @@ pub struct QueryEngineProjection {
     pub memory_limit_mib: SettingProjection<Option<u64>>,
     pub disk_spill: SettingProjection<bool>,
     pub target_partitions: SettingProjection<u32>,
+    pub executor_threads: SettingProjection<u32>,
     pub batch_size: SettingProjection<u32>,
     /// The stored plugin switches, by key, at most
     /// [`MAX_PLUGIN_QUERY_SETTINGS`]. A switch's default is its plugin's
@@ -733,6 +742,7 @@ impl QueryEngineSection {
         self.memory_limit_mib.is_none()
             && self.disk_spill.is_none()
             && self.target_partitions.is_none()
+            && self.executor_threads.is_none()
             && self.batch_size.is_none()
             && self.plugin_settings.is_empty()
     }
@@ -742,6 +752,7 @@ impl QueryEngineSection {
             memory_limit_mib: self.memory_limit_mib.or(DEFAULT_MEMORY_LIMIT_MIB),
             disk_spill: self.disk_spill.unwrap_or(DEFAULT_DISK_SPILL),
             target_partitions: self.target_partitions.unwrap_or(DEFAULT_TARGET_PARTITIONS),
+            executor_threads: self.executor_threads.unwrap_or(DEFAULT_EXECUTOR_THREADS),
             batch_size: self.batch_size.unwrap_or(DEFAULT_BATCH_SIZE),
             plugin_settings: self.plugin_settings.clone(),
         }
@@ -758,6 +769,10 @@ impl QueryEngineSection {
             target_partitions: SettingProjection::new(
                 self.target_partitions,
                 DEFAULT_TARGET_PARTITIONS,
+            ),
+            executor_threads: SettingProjection::new(
+                self.executor_threads,
+                DEFAULT_EXECUTOR_THREADS,
             ),
             batch_size: SettingProjection::new(self.batch_size, DEFAULT_BATCH_SIZE),
             plugin_settings: self.plugin_settings.clone(),
@@ -784,6 +799,12 @@ impl QueryEngineSection {
                 let stored = value.filter(|value| *value != DEFAULT_TARGET_PARTITIONS);
                 let changed = self.target_partitions != stored;
                 self.target_partitions = stored;
+                changed
+            }
+            QueryEngineSetting::ExecutorThreads(value) => {
+                let stored = value.filter(|value| *value != DEFAULT_EXECUTOR_THREADS);
+                let changed = self.executor_threads != stored;
+                self.executor_threads = stored;
                 changed
             }
             QueryEngineSetting::BatchSize(value) => {
@@ -813,6 +834,13 @@ impl QueryEngineSection {
         {
             return Err(PreferenceValidationError::OutOfRange {
                 field: "queryEngine.targetPartitions",
+            });
+        }
+        if let Some(threads) = self.executor_threads
+            && !(1..=MAX_EXECUTOR_THREADS).contains(&threads)
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "queryEngine.executorThreads",
             });
         }
         if let Some(batch_size) = self.batch_size
@@ -1349,6 +1377,30 @@ mod tests {
             candidate("tabular", "tabular", 10),
             candidate("sheet", "sheet", 20),
         ]
+    }
+
+    #[test]
+    fn executor_threads_migrate_validate_and_restore_the_default() {
+        let old: QueryEngineSection = serde_json::from_str(r#"{"batchSize":1024}"#).unwrap();
+        assert_eq!(old.effective().executor_threads, 1);
+        assert!(!old.project().executor_threads.modified);
+        assert!(!plugin_setting_key("executorThreads"));
+        for k in [0, 17] {
+            let mut section = old.clone();
+            section.set(QueryEngineSetting::ExecutorThreads(Some(k)));
+            assert!(section.validate().is_err());
+        }
+        for k in [2, 4, 16] {
+            let mut section = old.clone();
+            section.set(QueryEngineSetting::ExecutorThreads(Some(k)));
+            section.validate().unwrap();
+            let encoded = serde_json::to_string(&section).unwrap();
+            let restored: QueryEngineSection = serde_json::from_str(&encoded).unwrap();
+            assert_eq!(restored.effective().executor_threads, k);
+            assert!(restored.project().executor_threads.modified);
+            section.set(QueryEngineSetting::ExecutorThreads(Some(1)));
+            assert_eq!(section.executor_threads, None);
+        }
     }
 
     #[test]

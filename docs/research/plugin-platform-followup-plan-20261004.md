@@ -370,3 +370,55 @@
 第 1–4 阶段已顺序合入，第 5 阶段通过本台账所在的 #594 收尾。
 原生验收绑定记录中的配对产物与源提交；变基只合并文档，不扩大远程、release 或性能证据范围。
 第 5 阶段提出的执行器、公平调度与进程资源策略仍为后续设计，具体产品默认值保留给所有者决定。
+
+
+## 第 5 阶段实施：线程与窗口调度（2026-10-05）
+
+本节接续已合入 #594 的测量与设计，以上历史原文和样本绑定保持不变。
+所有者已要求先落地 A1 与 B1，使用独立分支 `claude/followup-5-executor-scheduling`，
+基于 main `7eddb6975a7d07adefa546a8b4c2c4f9f63183ca`，另交付一个实施 PR。
+
+- **交付**：已完成，[#595](https://github.com/prisena/prisena/pull/595)，base `main`，
+  标题 `feat: configure Query executor threads and rotate queued Windows`。
+  Orca Worker 完成实现、测量、原生验收和有界 callback 诊断；Lead 已复核源码/JSON/SHA，
+  接受自动门禁、真实 Worker 测量和本阶段原生验收。未归因警告及重复页检查缺口见原生记录，
+  不把本阶段结论扩展为所有 callback 无害或取消延迟已解决。
+  不把锁屏期间未运行的流程标为通过。
+  复核后 13:11:40 CST 文档完成时的一次只读检查仍 locked，未启动 app/Vite 或 watcher；
+  当时 native 用例继续 blocked/未运行；该次与 12:13 证据保留。
+  用户解锁后 13:22 一次只读检查已 unlocked，13:23–13:52 实际运行，见下方原生记录。
+
+- **实现**：每 Query 的 `executorThreads=1` 保持 current-thread，2–16 为有界 async
+  worker pool；设置、声明、冻结快照和 Run 的 Summary 显示实际执行值。
+  每 class 按真正拥有 Workspace 的 Window 轮转，同 Window FIFO，保留非抢占和现有容量。
+- **边界**：同步 runtime drop 排空任务与线程后才返回；nested blocking 上限显式保留 512，
+  调用线程与收尾另算。唯一 slot 内长 Query 仍让其他窗口等待。A2/B2 与新默认值未做。
+- **契约**：公共引擎设置由四项增至五项，settings profile 为 v2；已有 scheduling semantic
+  revision 为 v2，protobuf v3 不变。设置/Run/Submit 的预算常量不变。
+- **判别性测试**：真实 1/2/4 runtime、旧设置迁移与冻结；真实 Host 的失败/取消/owner close
+  排空；合法多 Session 的轮转、FIFO、增加 slot、减少 slot 非抢占、owner 清理。
+  临时 `shutdown_background` 变异被终态测试拦住，恢复后通过。
+- **检查**：workspace 634 passed、0 failed，fmt/Clippy；全部 Worker 选择 513 passed、
+  65 ignored、0 failed，conformance/图/all-targets Clippy；Bun build 和 1433 tests，wire、
+  format-plugins、imports、selection、engine-free Host、marks 均通过。新测量参数另经
+  all-capability Clippy 与 Python 检查。最终 release/新配对开发 Worker spawned 烟测各 3/3。
+- **测量**：最终干净代码提交 `fb7fd51962906086ae55dc7a1facc7c7a96e7546`，
+  harness `98660a1c…`，release Worker `7b59fdba…`、buildId `b1a7b7de12888ca2`。
+  1/2/4 线程 CPU 聚合 211/125/81 ms，长连接 570/333/190 ms，CPU 总量增加。
+  50 ms 取消点形成后终态延迟 523/127/146 ms，取消未普遍解决；200 ms 首轮样本另存，
+  4 线程已提前正常完成的轮次不算取消。全部合法三 Window/五 Session 队列为
+  A1→B1→C1→A2→A3；唯一 slot 非抢占，B 仍等 A1。默认值未改。
+- **记录**：[实现与验证](plugin-followup-executor-scheduling-20261005.md)、
+  [测量](plugin-followup-executor-scheduling-measurements-20261005.md)、
+  [原生状态](plugin-followup-executor-scheduling-native-acceptance-20261005.md)。
+  12:13/13:11 locked 历史用例未运行，不沿用第3/4阶段通过。本次 checkout `95f49b46`
+  与配对源 `fb7fd519` 仅文档差异，SHA/codesign/describe 复核后真实运行：线程1/2/4/Restore1
+  与旧 Run 不变、Plans/Arrow、inspection/失败取消恢复、两个真正 owning Windows 的四个合法
+  Sessions 轮转/FIFO、SF0.01独立回读/nation、SF1 live staging取消及关窗均通过；minimum
+  1080×700/light/dark/焦点滚动已查。专用 Inspector Errors 为空，missing callback 警告根因/
+  回归未定，原样保留。Restore1 原 Run 详细 Plans/Arrow 未重开、native 三 Window/重复性能、
+  远程/CSV/release/完整布局矩阵不计通过。Restore1 详细页追加检查在 14:03 一次只读检查
+  发现重新锁屏，未运行界面用例并停止追加 app/Vite/caffeinate；无 watcher。13:54 与 14:04
+  清理确认无 app/Worker/Vite1439/caffeinate，
+  正式 app metadata、根 default debug/fixture SHA 未变，main 干净。仅文档收尾，无源码修改
+  或重跑已有门禁/测量，ignored evidence 不提交。
