@@ -258,6 +258,12 @@ user data and published outputs.
 
 ## Sign-off record
 
+The [2026-10-05 executor/scheduling native status](research/plugin-followup-executor-scheduling-native-acceptance-20261005.md)
+records a fresh isolated paired app at `fb7fd519` and a read-only locked-console
+check. All native interface cases are blocked/not run; signing, describe,
+spawned Host tests and Browser Mock presentation do not extend the older
+Phase 3/4 native passes to this behavior change.
+
 Add each new result to a dated report under `docs/research/` with a short
 line here when it changes the acceptance boundary. Preserve raw sanitized
 receipts/measurements and disclose failures or blocked cases. A doc-only

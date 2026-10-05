@@ -56,3 +56,57 @@ Run Summary 读取已验证的 Rust QueryRun settings；新值不改变旧 Run�
 已退出的短暂状态；改用累计 entered 计数，live guard 用于排空断言，避免把该测试竞争当成产品缺陷。
 
 完整门禁、最终源提交、测量与原生状态将在实际运行结束后补充；未完成用例不计通过。
+
+
+## 自动检查与构建绑定
+
+- 实现提交 `a2e9e0ad4929b5bedbeea0a43ac8547203ede6eb`；最终代码/驱动提交
+  `fb7fd51962906086ae55dc7a1facc7c7a96e7546` 仅给探针加 50/200 ms 取消时点参数，
+  生产与 UI 源码、两份配对 native 二进制摘要均相同。
+- Rust workspace：634 passed、0 failed、10 ignored；fmt、workspace all-targets Clippy 通过。
+- `default-worker:check`：全部 10 个选择的图、check、conformance/tests、all-targets Clippy
+  通过，累计 513 passed、0 failed、65 ignored。后续探针参数再经带 parquet/csv、Query、
+  Generate/test-controls 的 all-targets Clippy 编译；Python py_compile/--help 通过。
+- Bun：1433 passed、0 failed；build（TypeScript、Vite、plugin imports、dist 无 Mock）通过。
+- wire、format-plugins、frontend-selection、format-host（两种 macOS target 的 engine-free 图）、
+  marks 通过。schemas/wire 用现有 write 命令再生；声明注册生成器输出无 drift。
+- workspace 的默认 Worker 测试选择不含产品 Query；真正 shared Query/排空用例由
+  `default-worker:check` 的 parquet Query 选择和 spawned probes 覆盖。测试合计包含重复选择，
+  不作为唯一测试数。未为了形式重复未变的前端/Host 门禁。
+- 编译日志有大型未优化测试二进制的 linker `__eh_frame` 提示，Vite 有 chunk-size 提示；
+  无新增 Clippy warning。此前失败的测试等待条件与沙箱 actool 尝试保留日志，不计通过。
+
+[原生状态](plugin-followup-executor-scheduling-native-acceptance-20261005.md)：12:13 CST
+只读检查锁屏，native UI 用例全部未运行。新配对 app 在最终代码提交重建并签名/describe
+核验；Browser Mock 仅验收新设置行的 light/dark、1080×700 呈现。
+
+
+## 实际测量与收尾
+
+[完整测量](plugin-followup-executor-scheduling-measurements-20261005.md)绑定最终干净代码提交
+`fb7fd51962906086ae55dc7a1facc7c7a96e7546`，harness 摘要
+`98660a1cabd42b085bea2e673a3fa56f5c1471f88239f9b79b9d346dcd8cd9bd`。
+spawned release Worker 的完整 SHA-256
+`7b59fdba0c6691b7fa07237e3435f9aaca20c06a99376b8131ff101e6c949a66`，
+buildId `b1a7b7de12888ca2`。新 200 ms 与 50 ms JSON 分别保留，不覆盖历史。
+
+- 线程 1/2/4 的 CPU 聚合 execution 中位数为 211 / 125 / 81 ms；长连接为
+  570 / 333 / 190 ms。CPU 总量增加，1 分区聚合保持约 200 ms。
+- 首轮 4 线程在 200 ms 取消点前完成，0/5 形成；补测记录 50 ms 取消点后各 k
+  5/5 形成。取消→终态为 523 / 127 / 146 ms，不能宣称取消已解决。
+- 两个真实长 CPU Query 同时运行，单条比独跑慢；默认并发仍 1。合法三 Window、
+  五 Session 队列的全部测量轮次形成，实际启动 A1→B1→C1→A2→A3。
+- 最终优化 harness 对 release 与新配对开发 Worker 的三条 spawned 烟测各 3/3 通过：
+  Open/Document/Page/Preview/Query、Generate、loss/retry/进程回收。
+  不包含 native picker/WKWebView/Tauri Channel。
+
+13:00:07 CST 的本任务进程清理检查无 app/Worker/Vite 残留，1439 无 listener，
+caffeinate 已退出；新 native app 未启动。正式 app 目录 metadata、根 normal debug Host/Worker
+SHA 与 canonical fixture SHA 均与本任务记录的 before 相同，根 main 干净且仍为
+`7eddb6975a7d07adefa546a8b4c2c4f9f63183ca`。未改其他 worktree/缓存、正式设置/vault、权限
+或持久锁屏设置。证据 `isolation-before.json`、`isolation-after.json`、`process-cleanup.json`
+在 ignored target，二进制/日志/截图不提交。只使用本任务可重建缓存（独立 target、jobs=2），
+保留日志和新配对产物供解锁后续验收；可用空间约 14 GiB。
+
+代码、自动门禁、真实 Worker 测量和产物准备已完成；此次完整 native 验收仍 blocked，
+需要解锁后复用本阶段 app 跑表中用例，不能把本记录作为完整 Definition of Done 通过。

@@ -388,6 +388,19 @@
 - **判别性测试**：真实 1/2/4 runtime、旧设置迁移与冻结；真实 Host 的失败/取消/owner close
   排空；合法多 Session 的轮转、FIFO、增加 slot、减少 slot 非抢占、owner 清理。
   临时 `shutdown_background` 变异被终态测试拦住，恢复后通过。
-- **记录**：[实现与验证](plugin-followup-executor-scheduling-20261005.md)。
-  完整检查、干净提交上的 spawned 测量与新配对原生产物在本阶段收尾时记录。
-  本次只读检查显示锁屏；原生用例尚未运行，不沿用第 3/4 阶段通过作为本次证据。
+- **检查**：workspace 634 passed、0 failed，fmt/Clippy；全部 Worker 选择 513 passed、
+  65 ignored、0 failed，conformance/图/all-targets Clippy；Bun build 和 1433 tests，wire、
+  format-plugins、imports、selection、engine-free Host、marks 均通过。新测量参数另经
+  all-capability Clippy 与 Python 检查。最终 release/新配对开发 Worker spawned 烟测各 3/3。
+- **测量**：最终干净代码提交 `fb7fd51962906086ae55dc7a1facc7c7a96e7546`，
+  harness `98660a1c…`，release Worker `7b59fdba…`、buildId `b1a7b7de12888ca2`。
+  1/2/4 线程 CPU 聚合 211/125/81 ms，长连接 570/333/190 ms，CPU 总量增加。
+  50 ms 取消点形成后终态延迟 523/127/146 ms，取消未普遍解决；200 ms 首轮样本另存，
+  4 线程已提前正常完成的轮次不算取消。全部合法三 Window/五 Session 队列为
+  A1→B1→C1→A2→A3；唯一 slot 非抢占，B 仍等 A1。默认值未改。
+- **记录**：[实现与验证](plugin-followup-executor-scheduling-20261005.md)、
+  [测量](plugin-followup-executor-scheduling-measurements-20261005.md)、
+  [原生状态](plugin-followup-executor-scheduling-native-acceptance-20261005.md)。
+  本次 12:13 CST 只读检查显示锁屏，所有 native UI 用例 blocked/未运行，不沿用第 3/4
+  阶段通过。最终代码上的新配对 app 已重建并签名/SHA/describe 核验，等待解锁复用。
+  本任务进程已清理，正式 app 目录 metadata、根 default debug/fixture SHA 未变，根 main 干净。
