@@ -31,9 +31,9 @@
 | --- | --- | --- | --- |
 | 1 | 控制消息预算 | 结果摘要额度由 64 KiB 控制消息减去经测试证明的外层余量派生，Generation 与 Query envelope 共用；Generation 在 publication claim 前对候选摘要做真实序列化校验，超额为普通失败且不发布；Query 设置快照与 Submit 组合用真实 protobuf 编码测试，Host 在准备阶段把装不下的 Submit 拒为普通错误；G1–G6；owning docs 与 CHANGELOG | [#590](https://github.com/prisena/prisena/pull/590) 已合入（`318dc378`）；[原生验收](plugin-followup-phase1-native-acceptance-20261004.md) |
 | 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | [#591](https://github.com/prisena/prisena/pull/591) 已合入（`9b6afb32`）；[测量记录](plugin-followup-runtime-measurements-20261004.md) |
-| 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。由 Lead 在现有阶段授权内逐项取舍，涉及产品默认值的由所有者决定；未采用的写明理由 | [#592](https://github.com/prisena/prisena/pull/592)（draft），原生验收已补，待 Lead 合入；[实现与复测](plugin-followup-runtime-costs-20261004.md) |
-| 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | [#593](https://github.com/prisena/prisena/pull/593)（stacked draft，base 为第 3 阶段分支），原生验收已补，等待第 3 阶段合入与 Lead 合入；第 3 阶段合入后变基到 main；见下文“第 4 阶段” |
-| 5 | 执行器、公平与资源策略 | Query executor 线程模型、跨 Window 公平和整体资源策略另立设计，依据 release 与真实进程测量；涉及默认值或上限时说明是拒绝新工作、取消 Job 还是终止共享 Worker | 未开始 |
+| 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。由 Lead 在现有阶段授权内逐项取舍，涉及产品默认值的由所有者决定；未采用的写明理由 | [#592](https://github.com/prisena/prisena/pull/592) 已合入（`927200dc`），原生验收通过；[实现与复测](plugin-followup-runtime-costs-20261004.md) |
+| 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | [#593](https://github.com/prisena/prisena/pull/593)，已变基到 `main`（`927200dc`），复核与原生验收通过；见下文“第 4 阶段” |
+| 5 | 执行器、公平与资源策略 | Query executor 线程模型、跨 Window 公平和整体资源策略另立设计，依据 release 与真实进程测量；涉及默认值或上限时说明是拒绝新工作、取消 Job 还是终止共享 Worker | [#594](https://github.com/prisena/prisena/pull/594)（draft），测量与设计已完成，待第 4 阶段合入后变基到 main |
 
 ## 不做的事
 
@@ -229,7 +229,8 @@
 
 ## 第 4 阶段：Authoring helpers
 
-- **PR**：[#593](https://github.com/prisena/prisena/pull/593)，stacked draft，base `claude/followup-3-runtime-costs`。两阶段原生验收已补，等待第 3 阶段合入与 Lead 复核合入，未合入。
+- **PR**：[#593](https://github.com/prisena/prisena/pull/593)，已变基到 `main`（第 3 阶段 squash 提交 `927200dc`）。复核与原生验收通过。
+- **变基核对**：文档冲突保留了两阶段的完整验收记录；变基结束的 `5a01ee1a` 与变基前 `49afab39` 的 Git tree 完全相同。后续只更新本台账与 PR 正文，沿用已记录的代码门禁和原生证据。
 - **评估**（只读，基于 `5ec62084`）：
   - 元数据表的 schema 与按下标的 builder 分开维护：只有 Parquet 有固定列的保留表。CSV 在 `data` 之外不登记表，它的列在 Open 时推断。
     同类型、同可空性的两列在字段表里换了位置而 builder 没跟着改，Arrow 不会报错；按投影对照整表的测试两边出自同一组 builder，也看不出来。
