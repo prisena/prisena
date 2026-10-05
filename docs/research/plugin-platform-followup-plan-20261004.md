@@ -380,11 +380,12 @@
 
 - **PR**：[#595](https://github.com/prisena/prisena/pull/595)，draft，base `main`，
   标题 `feat: configure Query executor threads and rotate queued Windows`。
-  Lead 已 push `dfb038dc` 并完成源码/JSON/SHA 复核；本次只作复核后的文档小修复。
-  自动门禁、真实 Worker 测量与配对产物准备已完成，待本阶段实际 native 验收和 Lead 合入。
+  Lead 已 push `95f49b46`，源码/JSON/SHA 复核与文档小修复已完成。
+  自动门禁、真实 Worker 测量和本阶段 scoped native 功能验收已完成，待 Lead 复核合入。
   不把锁屏期间未运行的流程标为通过。
   复核后 13:11:40 CST 文档完成时的一次只读检查仍 locked，未启动 app/Vite 或 watcher；
-  native 用例继续 blocked/未运行，保留 12:13 与本次证据。
+  当时 native 用例继续 blocked/未运行；该次与 12:13 证据保留。
+  用户解锁后 13:22 一次只读检查已 unlocked，13:23–13:52 实际运行，见下方原生记录。
 
 - **实现**：每 Query 的 `executorThreads=1` 保持 current-thread，2–16 为有界 async
   worker pool；设置、声明、冻结快照和 Run 的 Summary 显示实际执行值。
@@ -409,6 +410,14 @@
 - **记录**：[实现与验证](plugin-followup-executor-scheduling-20261005.md)、
   [测量](plugin-followup-executor-scheduling-measurements-20261005.md)、
   [原生状态](plugin-followup-executor-scheduling-native-acceptance-20261005.md)。
-  本次 12:13 CST 只读检查显示锁屏，所有 native UI 用例 blocked/未运行，不沿用第 3/4
-  阶段通过。最终代码上的新配对 app 已重建并签名/SHA/describe 核验，等待解锁复用。
-  本任务进程已清理，正式 app 目录 metadata、根 default debug/fixture SHA 未变，根 main 干净。
+  12:13/13:11 locked 历史用例未运行，不沿用第3/4阶段通过。本次 checkout `95f49b46`
+  与配对源 `fb7fd519` 仅文档差异，SHA/codesign/describe 复核后真实运行：线程1/2/4/Restore1
+  与旧 Run 不变、Plans/Arrow、inspection/失败取消恢复、两个真正 owning Windows 的四个合法
+  Sessions 轮转/FIFO、SF0.01独立回读/nation、SF1 live staging取消及关窗均通过；minimum
+  1080×700/light/dark/焦点滚动已查。专用 Inspector Errors 为空，missing callback 警告根因/
+  回归未定，原样保留。Restore1 原 Run 详细 Plans/Arrow 未重开、native 三 Window/重复性能、
+  远程/CSV/release/完整布局矩阵不计通过。Restore1 详细页追加检查在 14:03 一次只读检查
+  发现重新锁屏，未运行界面用例并停止追加 app/Vite/caffeinate；无 watcher。13:54 与 14:04
+  清理确认无 app/Worker/Vite1439/caffeinate，
+  正式 app metadata、根 default debug/fixture SHA 未变，main 干净。仅文档收尾，无源码修改
+  或重跑已有门禁/测量，ignored evidence 不提交。

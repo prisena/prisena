@@ -258,11 +258,19 @@ user data and published outputs.
 
 ## Sign-off record
 
-The [2026-10-05 executor/scheduling native status](research/plugin-followup-executor-scheduling-native-acceptance-20261005.md)
-records a fresh isolated paired app at `fb7fd519` and a read-only locked-console
-check. All native interface cases are blocked/not run; signing, describe,
-spawned Host tests and Browser Mock presentation do not extend the older
-Phase 3/4 native passes to this behavior change.
+The [2026-10-05 executor/scheduling native pass](research/plugin-followup-executor-scheduling-native-acceptance-20261005.md)
+records real WKWebView execution at checkout `95f49b46` with the `fb7fd519` paired
+app (only documentation differs): Open/Preview/Page, executor settings 1/2/4 and
+Restore1, frozen Runs/Plans/Arrow, failure/cancel/recovery, two owning Windows
+and four legal Sessions with rotation/FIFO, Generate/DuckDB/nation, SF1 cancel
+and last-Window-close cleanup, light/dark at the actual 1080×700 minimum, and
+dedicated Inspector. Its Errors filter was empty; Tauri missing-callback
+warnings remain an observation with cause/regression unestablished. Detailed
+Restore1 Plans/Arrow were not reopened; a follow-up was blocked by renewed
+console lock at 14:03 and ran no interface case. Remote, release, CSV native and the
+complete Window/layout matrix remain untested. Earlier 12:13/13:11 locked
+attempts and Browser Mock evidence remain separate. Formal app metadata and
+root debug/fixture hashes were unchanged; all task processes were stopped.
 
 Add each new result to a dated report under `docs/research/` with a short
 line here when it changes the acceptance boundary. Preserve raw sanitized

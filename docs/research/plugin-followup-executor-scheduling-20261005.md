@@ -55,8 +55,8 @@ Run Summary 读取已验证的 Rust QueryRun settings；新值不改变旧 Run�
 `drain-restored.log`，变异未提交。此前测试只等待 live guard 数 2，会漏过失败时 async guard
 已退出的短暂状态；改用累计 entered 计数，live guard 用于排空断言，避免把该测试竞争当成产品缺陷。
 
-完整自动门禁、最终源提交、测量与配对构建绑定已记录在下文；原生界面验收仍受锁屏阻碍，
-未运行用例不计通过。
+完整自动门禁、最终源提交、测量与配对构建绑定已记录在下文；2026-10-05 解锁后本阶段
+真实 native 功能验收通过。历史 locked 尝试不计通过，Inspector callback 警告和未覆盖项单列。
 
 
 ## 自动检查与构建绑定
@@ -77,9 +77,12 @@ Run Summary 读取已验证的 Rust QueryRun settings；新值不改变旧 Run�
 - 编译日志有大型未优化测试二进制的 linker `__eh_frame` 提示，Vite 有 chunk-size 提示；
   无新增 Clippy warning。此前失败的测试等待条件与沙箱 actool 尝试保留日志，不计通过。
 
-[原生状态](plugin-followup-executor-scheduling-native-acceptance-20261005.md)：12:13 CST
-只读检查锁屏，native UI 用例全部未运行。新配对 app 在最终代码提交重建并签名/describe
-核验；Browser Mock 仅验收新设置行的 light/dark、1080×700 呈现。
+[原生验收](plugin-followup-executor-scheduling-native-acceptance-20261005.md)：12:13 与 13:11 CST
+locked 尝试未运行；13:22 一次只读检查已解锁，13:23–13:52 用新配对 app 实际完成 Open/
+Preview/Page、线程1/2/4与 Restore1/旧 Run 冻结、真实 Plans/Arrow、失败/取消恢复、两个 owning
+Windows/四合法 Sessions 的轮转/FIFO、Generate/DuckDB/nation、SF1取消/关窗、minimum/light/dark
+与专用 Inspector。Errors 筛选为空，callback 警告保留为未定根因的观察；细节与未覆盖见该记录。
+验收 checkout `95f49b46` 相对配对源 `fb7fd519` 仅文档差异，不重建或重复已有门禁/探针。
 
 
 ## 实际测量与收尾
@@ -101,7 +104,7 @@ buildId `b1a7b7de12888ca2`。新 200 ms 与 50 ms JSON 分别保留，不覆盖�
   Open/Document/Page/Preview/Query、Generate、loss/retry/进程回收。
   不包含 native picker/WKWebView/Tauri Channel。
 
-13:00:07 CST 的本任务进程清理检查无 app/Worker/Vite 残留，1439 无 listener，
+原生运行前的 13:00:07 CST 历史清理检查无 app/Worker/Vite 残留，1439 无 listener，
 caffeinate 已退出；新 native app 未启动。正式 app 目录 metadata、根 normal debug Host/Worker
 SHA 与 canonical fixture SHA 均与本任务记录的 before 相同，根 main 干净且仍为
 `7eddb6975a7d07adefa546a8b4c2c4f9f63183ca`。未改其他 worktree/缓存、正式设置/vault、权限
@@ -109,5 +112,12 @@ SHA 与 canonical fixture SHA 均与本任务记录的 before 相同，根 main 
 在 ignored target，二进制/日志/截图不提交。只使用本任务可重建缓存（独立 target、jobs=2），
 保留日志和新配对产物供解锁后续验收；可用空间约 14 GiB。
 
-代码、自动门禁、真实 Worker 测量和产物准备已完成；此次完整 native 验收仍 blocked，
-需要解锁后复用本阶段 app 跑表中用例，不能把本记录作为完整 Definition of Done 通过。
+代码、自动门禁、真实 Worker 测量和本阶段范围内的 native 功能验收已完成；
+[#595](https://github.com/prisena/prisena/pull/595) 仍 draft，等待 Lead 复核/合入。
+13:54:11 与 14:04:28 CST 的本次清理/隔离对照确认 app/Worker/Vite1439/caffeinate 全退出、正式 app metadata
+与 root debug/fixture SHA 未变，根 main 干净。证据在本 worktree ignored
+`target/native-smoke-followup5-execution/evidence-unlocked-20261005/`；原有 locked/Browser Mock
+记录保留。没有改源码/默认值，不重复全量检查。native 三 Window/重复性能、远程、CSV/release
+和 Restore1 原 Run 详细 Plans/Arrow 的追加检查（14:03 再次锁屏，blocked/未运行）等边界，
+以及 Inspector callback 警告均在原生记录中明确，
+不把这些列为通过。
