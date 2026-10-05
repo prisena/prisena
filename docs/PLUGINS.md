@@ -338,6 +338,32 @@ SQL-parser and schema planning errors may include the bounded public detail
 described below; other engine failures retain their fixed code. Plugins never
 see SQL and define no Run type.
 
+To write such a table, keep each column's SQL name, Arrow type, nullability
+and the function that builds it from the retained rows in one list, and derive
+the schema from that list, as `prisena_parquet::metadata_tables` does. A field
+list kept apart from a builder chosen by schema index can put one reading
+under another column's name with no error. Arrow checks a batch's structure
+against its schema (column count, lengths and row count, types) and a
+non-null field's nulls, but it cannot tell whether a column of the right type
+and nullability holds the reading its name states. The closure given to
+`RetainedTable::projected` builds only the columns it is asked for, in that
+order, a repeated column once; for no column it returns a batch of zero
+columns that keeps the row count (`RecordBatchOptions::with_row_count`), from
+which DataFusion answers `COUNT(*)` by statistics (`PlaceholderRowExec`) and
+builds no array. Tests to start from: the `metadata_tables` tests in
+`prisena-parquet` compare every projection (reordered, repeated, empty, past
+the schema) with the whole table, show a column is built once and only when
+named, and read each column by its name against the footer and offset index
+as parquet-rs reads them apart from the Open, on the tracked fixture and on a
+file written at test time whose Row Groups and columns differ; the Parquet
+native crate's `projected_metadata_tables_read_what_whole_tables_read` runs a
+SQL corpus over projected and whole tables; the SDK's
+`a_projected_table_builds_only_what_a_scan_projects` and
+`a_projected_table_keeps_the_projection_semantics_of_a_whole_one` hold the
+provider; and `parquet_metadata_queries_count_from_the_retained_rows_and_keep_the_revision`
+in `host_query_tests.rs` checks the plan and `sourceChanged` through the Host.
+The SDK has no column-list type: one plugin has such tables.
+
 A build configuration with `testControls: true` that compiles Query also
 compiles the Worker feature `query-test-controls`: a statement beginning with
 `/* prisena-test:hold */` holds until canceled (at most 120 s, then
@@ -1368,7 +1394,10 @@ that magic; CSV declares `.csv`/`.tsv`.
 
 The disposable `csv-probe` extension proof (P3 of
 [the simplification plan](SIMPLIFICATION_PLAN.md)) added an Open-only plugin
-with a new format and target through exactly one hand-written shared edit.
+with a new format and target through exactly one hand-written shared edit to
+what the Worker compiles (step 3). That proof predates the operation
+conformance gate (#559): a plugin compiled into the Worker now also needs its
+entry in the conformance driver (step 6), a second shared edit, to test data.
 A plugin touches:
 
 1. **`plugins/formats/<id>/plugin.json`** (new): the declaration above.
@@ -1385,20 +1414,32 @@ A plugin touches:
 3. **`crates/prisena-default-worker/Cargo.toml`**: one
    `plugin-<id> = ["dep:prisena-plugin-<id>"]` feature line and its optional
    dependency entry, plus `prisena-plugin-<id>?/generate` in `generate` when
-   the plugin declares Generate. This is the one shared edit.
+   the plugin declares Generate. This is the one shared edit to what the
+   Worker compiles.
 4. **Generated outputs**: run `bun run format-plugins:write` and commit the
    files it renders; never edit them.
 5. **A build configuration** to compile it, such as
    `build-configs/<id>-development.json` (`prisena-build-selection-v2`).
+6. **Its conformance fixtures**: one `driver()` entry in
+   `crates/prisena-default-worker/src/host_query_tests/operation_conformance.rs`
+   naming a source file under `test-data/` (new), its row count, its Open
+   operation and the tables its Open states beside `data`, and one case per
+   callable operation, of the class its catalog declares. An Open-only plugin
+   needs the entry with no case; `every_compiled_operation_has_a_successful_semantic_fixture`
+   fails a compiled plugin without one (`compiled plugin <id> has no operation
+   conformance driver`), and `default-worker:check` runs it for every plugin
+   selection.
 
-Each compiled callable operation needs a valid fixture in
-`crates/prisena-default-worker/src/host_query_tests/operation_conformance.rs`.
-The in-crate driver compares operation keys and classes with the actual compiled
-catalog before executing semantic assertions. It is test data, not another
-registration authority. Open, retained projections, live reads and selected
-Query/Generate capabilities run through the real adapter/runtime/Host path;
-recognition is checked separately as Control. Decode results before acknowledging
-them. A new operation without its fixture fails this gate.
+The driver compares operation keys and classes with the actual compiled
+catalog before executing semantic assertions, so a new operation without its
+case fails this gate. It is test data, not another registration authority.
+Open, retained projections, live reads and selected Query/Generate capabilities
+run through the real adapter/runtime/Host path; recognition is checked
+separately as Control. Decode results before acknowledging them. A shared case
+states only what every plugin's operation of that class does (`query_count`
+counts `data` and each table the Open stated); a format's own assertions are
+its own case, as `parquet_query_count` adds what Parquet's structure tables
+state of its rows.
 
 Optional, when the plugin needs them:
 
@@ -1411,16 +1452,41 @@ Optional, when the plugin needs them:
   values (a Data Type family's `DataTypeFamily::mark_id`, a codec or encoding
   token's `prisena_model::storage_mark`); a concept nothing draws yet needs a
   mark and binding first, and an adapter test that every name and id it
-  publishes resolves (`document_support::drawn`, which the SDK's
-  `test-support` feature provides to a native crate's tests);
+  publishes resolves (`document_support::drawn`, below);
 - a frontend module under the plugin's `frontend/` for `custom` block
   renderers or SQL defaults, with its payload types in the plugin's `wire/`
   crate, registered in `crates/prisena-schemas/src/registry.rs` and generated
   by `bun run wire:write`;
 - Generator options under the plugin's `generator/` when it declares Generate;
-- a fixture under `test-data/`, Host-API tests in
-  `crates/prisena-default-worker/src/host_query_tests.rs`, and Browser Mock
-  recordings via one `record_document_payloads` call.
+- Host-API tests beyond its conformance cases in
+  `crates/prisena-default-worker/src/host_query_tests.rs`;
+- [Browser Mock recordings](#browser-mock-recordings) via one
+  `record_document_payloads` call, without which the Browser Mock opens
+  nothing of the format.
+
+The SDK's `test-support` feature, which both native crates and the Worker
+crate enable in `[dev-dependencies]`, adds what tests check results with; none
+is part of the SDK a production build compiles:
+
+- `document_support::drawn` (also compiled in the SDK's own tests): the
+  Workbench icon names and registry mark ids a Document's pieces name, for the
+  test that each resolves; both native crates use it;
+- `tabular_frame::decode_frame` and `tabular_frame::QUERY_RUN_RESULT_SCHEMA`
+  (likewise): a frame split into its JSON header and Arrow batches, and the
+  Query Run header's schema version; the Worker crate's Host-path and
+  conformance tests use them;
+- `LocalSource::for_tests` (only with the feature): a source over an open
+  file as though a grant had delivered it; the CSV crate's tests use it.
+
+Shared test fixtures stay with their owners. The contract's `#[doc(hidden)]`
+`lifecycle_test_operation_catalog_v1` is the one catalog the Host, runtime and
+shell unit tests share, without adding engine or Worker code to the Host's
+graph. Each crate that serves a Worker in-process keeps its own few lines of
+wiring: the Host's crates reach the Worker runtime only through their tests
+(`format-host:check`), and the Worker crate reaches the Host only through its
+tests (`default-worker:check`), so neither side's library can hold a helper
+that joins the two. The conformance driver stays in the Worker crate, beside
+the Worker assembly and the Query engine it drives.
 
 The `csv` plugin is the worked example: `plugins/formats/csv/plugin.json`,
 its native crate `plugins/formats/csv/native` over the `prisena-csv` leaf
@@ -1471,6 +1537,19 @@ cargo test -p prisena-plugin-sdk --all-features
 cargo test -p prisena-plugin-parquet --all-features
 cargo test -p prisena-plugin-csv
 ```
+
+`default-worker:check` does not run a format leaf crate's own tests
+(`prisena-parquet`, `prisena-csv`, `prisena-capture`), where a format's
+parsing, inventory and retained tables live; `cargo test --workspace` does.
+By what a change touches:
+
+| Change | Run |
+| --- | --- |
+| A format leaf crate | its `cargo test -p prisena-<format>`, then `default-worker:check` |
+| A native crate or the SDK | `default-worker:check` (each with and without its features) |
+| An Open Document, a page, a rows window, a retained table or a Query frame | also re-record the [Browser Mock](#browser-mock-recordings) and review the diff: a Query frame's plan evidence carries timings and metrics that differ on every run; its rows and columns, and the Open's `query_tables`, must not |
+| The Host, a Host crate's dependencies, the Worker runtime or the protocol | `format-host:check` and the ignored `spawned_worker` tests below |
+| Anything a user sees | native acceptance by [Local Acceptance](LOCAL_ACCEPTANCE.md); the Browser Mock is no substitute |
 
 Seeded mutation tests hold a plugin's parsers to malformed input. They mutate
 a tracked fixture deterministically, one mutant per seed, and require each

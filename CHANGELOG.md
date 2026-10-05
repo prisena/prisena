@@ -6,6 +6,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Parquet's `row_groups`, `column_chunks` and `pages` tables define each
+  column once: its SQL name, type and nullability sit beside the function
+  that builds it, and the schema is derived from that list. A reordered or
+  inserted field can no longer put one reading under another column's name.
+  Their schemas, rows, plans and build costs are unchanged. New tests read
+  each column by name against the footer and offset index as parquet-rs reads
+  them, on the tracked file and on a varied one written at test time. The
+  [plugin guide](docs/PLUGINS.md#how-to-add-a-format) now states the
+  conformance entry a compiled plugin needs besides its one Worker feature
+  line, the SDK's test aids, how to write a retained table, and which checks
+  each kind of change needs, including format leaf tests that
+  `default-worker:check` does not run.
+
 - Three runtime costs measured in the follow-up's phase 2 are gone
   ([record](docs/research/plugin-followup-runtime-costs-20261004.md)):
   - A Worker no longer holds its Job state lock while it hashes a result.

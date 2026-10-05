@@ -94,6 +94,14 @@ inputs.
 
 ## Historical evidence
 
+The [2026-10-05 follow-up phase 4 verification](research/plugin-followup-phase4-native-acceptance-20261005.md)
+records native Open and metadata COUNT/narrow/full Queries with their real
+Plans on the independent `cf087f5d` paired debug app (production code
+`3b271014`, checkout `ce2ec372`). Results/schema labels and the statistics
+count plan matched; logs and quit were checked. This is the scoped helper
+regression pass; phase 3's full workflow remains separate evidence. Remote,
+other UI flows, release and dedicated Web Inspector console remain untested.
+
 The [2026-10-05 follow-up phase 3 verification](research/plugin-followup-phase3-native-acceptance-20261005.md)
 records a fresh isolated debug WKWebView pass at `628f1172`, using the paired
 `5ec62084` binaries (production code `18bc9b2a`). Open, Page detail, Preview,
