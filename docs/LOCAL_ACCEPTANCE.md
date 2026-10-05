@@ -273,6 +273,8 @@ user data and published outputs.
 
 ## Sign-off record
 
+Lead accepted the combined scoped #596 evidence after checking the source/profile bindings and dedicated Console capture. The exercised resource transition, refusal/recovery, owning-Window and cleanup paths passed; no terminal/result loss was observed in the focused Console run. The 32 callback warnings remain unassigned, and the compatible baseline establishes the recorded CPU-cancel/sourceChanged symptom predates B2. Neither finding is described as fixed or universally harmless. This sign-off preserves the recorded omissions and does not extend native evidence to remote, distribution or resource-performance guarantees.
+
 The [2026-10-05 resource-policy native status](research/plugin-followup-resource-policy-native-acceptance-20261005.md)
 records one console check at 17:36:19 CST with both lock indicators Yes.
 The original `705fc626` paired app was verified but never launched; its native

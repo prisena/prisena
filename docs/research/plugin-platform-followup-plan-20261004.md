@@ -426,7 +426,7 @@
 
 ## 第5阶段实施：Worker Query资源策略（2026-10-05）
 
-本节接续已合入#595的A1/B1，实施#594 §5.2中本轮授权的B2子范围，以上历史原文与样本不改。基线main `ff2e7d311cc10c5e6c42968161dea8a4e548ecd2`，独立worktree/branch `claude/followup-5-resource-policy`，Lead已建立独立draft [#596](https://github.com/prisena/prisena/pull/596)，仍待Lead最终复核与合入；实施与限定原生验收包括item8已完成，实际范围、警告与缺口见末条。Worker仅本地提交，不做线上操作。
+本节接续已合入#595的A1/B1，实施#594 §5.2中本轮授权的B2子范围，以上历史原文与样本不改。基线main `ff2e7d311cc10c5e6c42968161dea8a4e548ecd2`，独立worktree/branch `claude/followup-5-resource-policy`，交付由 [#596](https://github.com/prisena/prisena/pull/596) 承载。实施与限定原生验收（包括item8）完成，Lead最终复核通过；实际合入状态以PR为准。下文保留逐次交付时的状态、产物绑定、警告与缺口。Worker负责本地提交，Lead负责线上操作。
 
 - **决定/实现**：ADR-0169；每插件Worker共享Query fallible内存预留额度与冻结executorThreads加权执行额度，null默认不新增约束。try_grow local/shared同时约束且回滚；grow真实overcommit。两值所有实际变更及时ACK target、旧cohort含queued/credentials/canceling完成后原子激活latest target，新Query暂拒，其它class/result claim继续。fixed bounded bypass保留WindowFIFO/B1。独立account验零在prepare/终态/许可归还之前，实际HashJoin plan reservation泄漏使epoch失败。
 - **生成/范围**：22设置、Run envelope v2、typed ACK读取与旧文档缺省null；Rust→schema/wire/真实Parquet与CSV录制。descriptor/semantic/build identity同步，protocol v3仍精确匹配。原defaults/依赖/locks/features/权限/CSP/vault/canonical不改；A2、RSSwatchdog、扫描磁盘预算、新默认值未做。

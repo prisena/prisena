@@ -1,6 +1,6 @@
 # 第5阶段实施：Worker Query 资源策略，2026-10-05
 
-本阶段实施与限定范围原生验收已完成，交由Lead对#596最终复核/合入；不预先宣称合入。接续已合入 #595 的线程与窗口调度，实施 #594 §5.2 的 B2：每插件 Worker 的共享 Query 内存预留额度、执行额度，以及已有结果预留的可见边界。历史测量与验收不改。默认新增值均为 null，既有默认值、依赖和权限不变。跨模块的资源/cohort/归还契约由新 ADR-0169 记录。
+本阶段实施与限定范围原生验收已完成，Lead最终复核通过；交付由 [#596](https://github.com/prisena/prisena/pull/596) 承载，实际合入状态以PR为准。接续已合入 #595 的线程与窗口调度，实施 #594 §5.2 的 B2：每插件 Worker 的共享 Query 内存预留额度、执行额度，以及已有结果预留的可见边界。历史测量与验收不改。默认新增值均为 null，既有默认值、依赖和权限不变。跨模块的资源/cohort/归还契约由新 ADR-0169 记录。
 
 ## 所有权与效果
 
@@ -63,7 +63,7 @@ runtime 测试还覆盖 resource-update/completion race 40 次、active/queued k
 
 ## #596 复核修正与本次交付
 
-[#596](https://github.com/prisena/prisena/pull/596) 已由Lead建立为独立draft，base main ff2e7d31，尚未合入。本地修正 `4ed3854f69a9896e9b69f5ca72dfb35b36d228f8`；补强测试 `3ec7f7333b3a85e09664402009dc2e8dbdef8496`。本节更新当前状态，前次测量/锁屏尝试与原始样本保留。
+本次复核交付时 [#596](https://github.com/prisena/prisena/pull/596) 为独立draft，base main ff2e7d31，尚未合入。本地修正 `4ed3854f69a9896e9b69f5ca72dfb35b36d228f8`；补强测试 `3ec7f7333b3a85e09664402009dc2e8dbdef8496`。本节记录该次交付状态，前次测量/锁屏尝试与原始样本保留。
 
 1. 两个新资源控件的权威Rust与离线目录scope只为QueryJobs，nextAdmission仍是独立生效时点；inspection-only/Generate-only真实设置目录和选择bundle均排除两个明确ID，22项持久化仍可完整往返。没有key whitelist或新选择框架，Query关闭时资源Refresh说明也不出现。
 2. SettingsWindow的initial read、changes event、mutation reply、stale recovery及Refresh均进入同一 `createSettingsViewSource`。整体document revision不倒退；只在相同producer+entry+epoch比较readingSequence。Unavailable保留高水位，迟到旧请求/事件不能恢复已失效读数；不可比较的epoch/entry事件显示unknown，由更晚显式读取恢复。两个producer独立，窗口停止/重启丢弃旧生命周期回复与listener，状态表只保留当前producer槽位。未手写wire镜像/normalizer，未加轮询。
