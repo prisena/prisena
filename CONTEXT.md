@@ -438,6 +438,14 @@ _Avoid_: poll result, Job snapshot, progress history, Availability Stream
 The immutable non-secret settings and policy selected when the native host accepts a request, retained through its eventual Worker Job and result lifetime. It is separate from fresh credentials resolved at execution readiness and from the current shared admission policy that controls available capacity.
 _Avoid_: Credential Generation, mutable settings lookup, whole application settings dump, host resource ledger
 
+**Query Resource Cohort**:
+A group of accepted Queries sharing one effective per-plugin Worker resource policy, distinct from later target policies and retained completed results.
+_Avoid_: process RSS budget, shared executor, settings revision, result pool
+
+**Query Execution Units**:
+The per-plugin Worker scheduling measure assigned to a Query from its frozen executor setting. It expresses scheduling occupancy rather than CPU time or total process threads.
+_Avoid_: CPU quota, process thread limit, DataFusion partitions
+
 **Operation Diagnostic**:
 Optional, bounded public evidence explaining a Worker operation's failure alongside its stable code and subject. Its classified stage and explicit truncation or omission distinguish available explanation from the failure outcome; it grants no source authority and does not expose an arbitrary underlying error chain.
 _Avoid_: raw engine exception, transport failure, performance log, SQL editor range

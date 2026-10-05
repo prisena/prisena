@@ -16,6 +16,7 @@ mod process;
 // The runtime's Query service: it executes every plugin's engine-backed
 // operation from the plugin's `table_provider`.
 mod query_engine;
+mod query_memory;
 
 #[path = "plugin_factories.generated.rs"]
 mod plugin_factories;

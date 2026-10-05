@@ -1,6 +1,6 @@
 # Local Acceptance
 
-Last reconciled: 2026-09-30. Acceptance binds to a Git commit, not a receipt
+Last reconciled: 2026-10-05. Acceptance binds to a Git commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
@@ -87,7 +87,16 @@ completed run. Use the real native app, not the Browser Mock.
    settings row in light, dark and the minimum Window. Exercise multiple
    legal Sessions in owning Windows to verify queued rotation; an Editor
    Window is not another owning Window.
-7. Check the WebView and native application console/logs for errors.
+7. Change the per-plugin Worker Query memory reservation/execution capacities
+   between empty (unlimited) and finite values. Check prompt target ACK,
+   effective/draining status with accepted queued/running work, rejection of
+   new Queries during drain and activation after cleanup. Refresh the explicit
+   reading, verify each Run keeps its frozen cohort/limits/weight, and use
+   legal Sessions in owning Windows for weighted waiting. Exercise resource
+   refusal and recovery; check the new rows/card in light/dark, minimum Window
+   and keyboard focus. Native resource pressure that cannot form reliably is
+   not passed merely because a Host probe or Browser Mock covers it.
+8. Check the WebView and native application console/logs for errors.
 
 Select additional cases by the changed ownership/behavior from what the plugin
 guide lists as [not verified automatically](PLUGINS.md#checks) — Worker
@@ -99,6 +108,12 @@ regression checklists are archived under [research](research/) as historical
 inputs.
 
 ## Historical evidence
+
+The [#596 resource-policy review attempt](research/plugin-followup-resource-policy-native-acceptance-20261005.md#596-复核后的新配对与桌面检查) binds a newly paired app to clean `3ec7f7333b3a85e09664402009dc2e8dbdef8496`. The console check at `2026-10-05T20:46:26.023755+08:00` was locked: every native case was **not run in that attempt**. The 17:36 attempt and old bindings remain in the report. Compatible spawned release Workers establish that CPU cancellation followed by same-Session sourceChanged also occurs before B2; this is [Host-path baseline evidence](research/plugin-followup-resource-policy-cancel-baseline-20261005.md), not native acceptance or same-Session recovery.
+
+The [#596 actual native run](research/plugin-followup-resource-policy-native-acceptance-20261005.md#actual-native-acceptance) at 21:06–21:45 CST uses the same review pair, checkout `735c8de5` (docs-only difference from clean build source `3ec7f733`). Inspection, Query/initial Plans/Arrow, frozen resources, valid/invalid settings, explicit Refresh, two owning Windows with grandfathered/weighted waiting, real shared exhaustion and same-Session error recovery, generation/DuckDB/nation/cancel/Window-close cleanup and native light/dark/1080×700/focus passed within the recorded scope. Real CPU cancellation did not form; dedicated Inspector and some repeated detailed Run pages were not opened. These gaps and the pre-B2 CPU-cancel/sourceChanged limitation remain explicit. Native plan capture warnings are preserved. Own processes/1442/caffeinate were cleaned; formal metadata/debug/fixtures remained unchanged.
+
+The [#596 focused console acceptance](research/plugin-followup-resource-policy-native-acceptance-20261005.md#focused-console-acceptance) at 22:05–22:19 CST closes native smoke item8 using an independent normal dev Host from clean `9c4e57a1` with debug assertions enabled and the exact previously verified Worker. The real dedicated Web Inspector Console was opened with empty search and All/Errors/Warnings filters; Errors was empty, while 32 Tauri missing-callback warnings across four IDs are preserved and remain unassigned. Actual COUNT, planning failure retaining Runs, hold cancel/same-Session SELECT2, resources null↔256MiB/4units with Refresh/frozen evidence, real shared exhaustion/same-Session COUNT, and individually opened k2/k4 Plans/Arrow passed. Earlier full native scope remains bound to its own optimized pair. The 21:54 locked preparation is historical NOT RUN. Native real CPU cancellation and other reported omissions remain explicit; Restore1 detailed pages were not repeated. Own Host/Worker/Inspector/1444/caffeinate were cleaned and formal metadata/debug/fixtures remained unchanged. B2 implementation and this scoped native acceptance are complete for Lead's final #596 review; this record does not assert a merge.
 
 The [2026-10-05 follow-up phase 4 verification](research/plugin-followup-phase4-native-acceptance-20261005.md)
 records native Open and metadata COUNT/narrow/full Queries with their real
@@ -257,6 +272,18 @@ changed appearance, reduced-motion and default-plugin preferences; preserve
 user data and published outputs.
 
 ## Sign-off record
+
+Lead accepted the combined scoped #596 evidence after checking the source/profile bindings and dedicated Console capture. The exercised resource transition, refusal/recovery, owning-Window and cleanup paths passed; no terminal/result loss was observed in the focused Console run. The 32 callback warnings remain unassigned, and the compatible baseline establishes the recorded CPU-cancel/sourceChanged symptom predates B2. Neither finding is described as fixed or universally harmless. This sign-off preserves the recorded omissions and does not extend native evidence to remote, distribution or resource-performance guarantees.
+
+The [2026-10-05 resource-policy native status](research/plugin-followup-resource-policy-native-acceptance-20261005.md)
+records one console check at 17:36:19 CST with both lock indicators Yes.
+The original `705fc626` paired app was verified but never launched; its native
+resource/inspection/Query/Generate/theme/Inspector cases were blocked or not run.
+Later `11823e4d` only adds setting-range copy, and `4de117e3`/`03d983c0` only adjust the
+measurement harness. Browser layout and confined Worker probes stay separate;
+#595 is historical evidence and does not sign off B2. The later new review pair
+was actually exercised on the unlocked desktop at 21:06–21:45 CST; use the
+[scoped #596 native record](research/plugin-followup-resource-policy-native-acceptance-20261005.md#actual-native-acceptance), together with the [focused Console record](research/plugin-followup-resource-policy-native-acceptance-20261005.md#focused-console-acceptance) and its preserved warnings/omissions, for current sign-off.
 
 The [2026-10-05 executor/scheduling native pass](research/plugin-followup-executor-scheduling-native-acceptance-20261005.md)
 records real WKWebView execution at checkout `95f49b46` with the `fb7fd519` paired

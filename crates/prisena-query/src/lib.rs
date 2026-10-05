@@ -185,6 +185,39 @@ pub async fn execute_datafusion_run_with_limits(
     .await
 }
 
+/// The execution category survives the leaf boundary; display text is never
+/// parsed to decide whether resource exhaustion caused the final failure.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExecutionRunError {
+    pub resources_exhausted: bool,
+    detail: String,
+}
+
+impl ExecutionRunError {
+    fn datafusion(error: datafusion::error::DataFusionError, stage: &str) -> Self {
+        Self {
+            resources_exhausted: matches!(
+                error.find_root(),
+                datafusion::error::DataFusionError::ResourcesExhausted(_)
+            ),
+            detail: format!("{stage}: {error}"),
+        }
+    }
+}
+impl From<String> for ExecutionRunError {
+    fn from(detail: String) -> Self {
+        Self {
+            resources_exhausted: false,
+            detail,
+        }
+    }
+}
+impl std::fmt::Display for ExecutionRunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+
 /// Parquet can force a yield at CrossJoin output boundaries for exact Job cancellation.
 /// The wrapper is itself a DataFusion physical operator and remains in plan evidence.
 pub async fn execute_datafusion_run_with_limits_and_cooperation(
@@ -194,20 +227,38 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation(
     retention: ExecutionRetentionLimits,
     cooperation: ExecutionCooperation,
 ) -> CommandResult<ExecutionRunOutput> {
+    execute_datafusion_run_with_limits_and_cooperation_typed(
+        context,
+        dataframe,
+        run_id,
+        retention,
+        cooperation,
+    )
+    .await
+    .map_err(|error| error.to_string())
+}
+
+pub async fn execute_datafusion_run_with_limits_and_cooperation_typed(
+    context: &SessionContext,
+    dataframe: DataFrame,
+    run_id: &str,
+    retention: ExecutionRetentionLimits,
+    cooperation: ExecutionCooperation,
+) -> Result<ExecutionRunOutput, ExecutionRunError> {
     let retention = retention.bounded();
     let limits = PlanEvidenceLimits::PRODUCTION;
     let unoptimized = dataframe.logical_plan().clone();
     let optimized = dataframe
         .clone()
         .into_optimized_plan()
-        .map_err(|error| format!("Logical optimization failed: {error}"))?;
+        .map_err(|error| ExecutionRunError::datafusion(error, "Logical optimization failed"))?;
 
     // This is the sole physical-plan construction. The same Arc is displayed,
     // executed, fully drained, and finally inspected for terminal metrics.
     let physical = dataframe
         .create_physical_plan()
         .await
-        .map_err(|error| format!("Physical planning failed: {error}"))?;
+        .map_err(|error| ExecutionRunError::datafusion(error, "Physical planning failed"))?;
     let physical = if cooperation == ExecutionCooperation::CrossJoins {
         physical
             .transform_up(|plan| {
@@ -219,7 +270,9 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation(
                     Ok(Transformed::no(plan))
                 }
             })
-            .map_err(|error| format!("Cooperative Join planning failed: {error}"))?
+            .map_err(|error| {
+                ExecutionRunError::datafusion(error, "Cooperative Join planning failed")
+            })?
             .data
     } else {
         physical
@@ -284,12 +337,13 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation(
     let mut batches = Vec::new();
 
     let mut stream = execute_stream(Arc::clone(&physical), context.task_ctx())
-        .map_err(|error| format!("Query execution could not start: {error}"))?;
+        .map_err(|error| ExecutionRunError::datafusion(error, "Query execution could not start"))?;
 
     // Every batch is drained so totals and terminal metrics describe the
     // complete execution; retention stops at its first reached bound.
     while let Some(batch) = stream.next().await {
-        let batch = batch.map_err(|error| format!("Query execution failed: {error}"))?;
+        let batch = batch
+            .map_err(|error| ExecutionRunError::datafusion(error, "Query execution failed"))?;
         let sequence = total_batches;
         total_rows = total_rows.saturating_add(batch.num_rows() as u64);
         total_batches += 1;
@@ -990,6 +1044,26 @@ mod tests {
     use datafusion::prelude::ParquetReadOptions;
 
     use super::*;
+
+    #[test]
+    fn resource_failure_is_the_final_typed_cause_not_text_or_an_earlier_refusal() {
+        use datafusion::error::DataFusionError;
+        let exhausted = ExecutionRunError::datafusion(
+            DataFusionError::Context(
+                "operator".into(),
+                Box::new(DataFusionError::ResourcesExhausted("capacity".into())),
+            ),
+            "execute",
+        );
+        assert!(exhausted.resources_exhausted);
+        let text = ExecutionRunError::from("ResourcesExhausted during an earlier retry".to_owned());
+        assert!(!text.resources_exhausted);
+        let source = ExecutionRunError::datafusion(
+            DataFusionError::IoError(std::io::Error::other("source changed")),
+            "execute",
+        );
+        assert!(!source.resources_exhausted);
+    }
 
     #[test]
     fn peak_memory_metrics_keep_the_engines_byte_unit() {

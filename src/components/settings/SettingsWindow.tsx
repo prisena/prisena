@@ -11,9 +11,6 @@ import { BUILD_QUERY } from "../../buildSelection";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
-  applyApplicationSettingsMutation,
-  connectApplicationSettingsChanges,
-  readApplicationSettings,
   readEngineOptions,
   SettingsMutationError,
   type ApplicationSettingsView,
@@ -37,6 +34,7 @@ import {
 } from "./settingsSearchModel";
 import { PendingCommit } from "./pendingCommit";
 import { PluginCapabilityMatrix } from "./PluginCapabilityMatrix";
+import { createSettingsViewSource } from "./settingsViewSource";
 
 const GUARDED_DOMAINS: ReadonlySet<SettingsDomain> = new Set(
   SETTINGS_DOMAINS.filter((domain) => domain.guarded).map((domain) => domain.id),
@@ -58,6 +56,7 @@ const TYPED_COMMIT_DEBOUNCE_MS = 1000;
 export function SettingsWindow({ onClose }: { onClose(): void }) {
   const { t } = useI18n();
   const [view, setView] = useState<ApplicationSettingsView | null>(null);
+  const [viewSource] = useState(() => createSettingsViewSource(setView));
   const [unavailable, setUnavailable] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [maximized, setMaximized] = useState(false);
@@ -68,23 +67,14 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
   const dialogRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    viewSource.start();
     let active = true;
-    readApplicationSettings()
-      .then((next) => {
-        if (active) setView(next);
-      })
+    let unlisten: (() => void) | undefined;
+    viewSource.read()
       .catch(() => {
         if (active) setUnavailable(true);
       });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let active = true;
-    connectApplicationSettingsChanges((next) => setView(next))
+    viewSource.connect()
       .then((dispose) => {
         if (active) unlisten = dispose;
         else dispose();
@@ -92,9 +82,10 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
       .catch(() => undefined);
     return () => {
       active = false;
+      viewSource.stop();
       unlisten?.();
     };
-  }, []);
+  }, [viewSource]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -113,22 +104,21 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
     (descriptor: SettingDescriptor, value: string | number | boolean | null) => {
       if (!view) return;
       setNotice(null);
-      applyApplicationSettingsMutation(
+      viewSource.mutate(
         view.documentRevision,
         descriptor.mutate(value),
       )
-        .then(setView)
         .catch((error: unknown) => {
           if (error instanceof SettingsMutationError && error.stale) {
             setNotice(t("settings.staleRetry"));
-            readApplicationSettings().then(setView).catch(() => undefined);
+            viewSource.read().catch(() => undefined);
             return;
           }
           const reason = error instanceof Error ? error.message : String(error);
           setNotice(t("settings.mutationRefused", { reason }));
         });
     },
-    [t, view],
+    [t, view, viewSource],
   );
 
   const searchText = useCallback(
@@ -342,7 +332,14 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
                       ) : (
                         <>
                           {domain.id === "openBudget"
-                            ? <WorkerJobApplicationNotice view={view} />
+                            ? <><WorkerJobApplicationNotice view={view} />{BUILD_QUERY && <WorkerQueryResourceNotice view={view} onRefresh={async () => {
+                              try {
+                                await viewSource.read();
+                              } catch (error) {
+                                setNotice(t("settings.unavailable"));
+                                throw error;
+                              }
+                            }} />}</>
                             : null}
                           {rows.map((descriptor) => (
                             <SettingRow
@@ -425,6 +422,50 @@ function WorkerJobApplicationNotice({ view }: { view: ApplicationSettingsView })
       {message}
     </p>
   );
+}
+
+function WorkerQueryResourceNotice({ view, onRefresh }: { view: ApplicationSettingsView; onRefresh(): Promise<void> }) {
+  const { formats, t } = useI18n();
+  const [refreshing, setRefreshing] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const capacity = (value: number | null) => value === null ? t("settings.queryEngine.memoryLimitEmpty") : formats.number(value);
+  const refresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+      setUnavailable(false);
+    } catch {
+      setUnavailable(true);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  return <div className="settings-row__note" data-query-resource-reading>
+    <p>{t("settings.workerJobs.resourceReading")}</p>
+    <button type="button" disabled={refreshing} onClick={() => { void refresh(); }}>{t("settings.workerJobs.refreshResources")}</button>
+    {(unavailable || view.workerJobs.queryResources.length === 0) && <p role="status">{t("settings.workerJobs.resourceUnavailable")}</p>}
+    {!unavailable && view.workerJobs.queryResources.map((reading) => <section key={`${reading.worker.workerGroupId}:${reading.worker.entryReference}:${reading.worker.epochReference}`} aria-label={reading.worker.workerGroupId}>
+      <p><code>{reading.worker.workerGroupId} / {reading.worker.epochReference}</code></p>
+      {reading.status === null ? <p>{t("settings.workerJobs.resourceUnavailable")}</p> : <>
+        <p>{t("settings.workerJobs.resourceReadingSequence", { sequence: formats.number(reading.status.readingSequence), revision: reading.status.targetRevision })}</p>
+        <p>{t("settings.workerJobs.resourceState", {
+          targetRevision: reading.status.targetRevision,
+          effectiveRevision: reading.status.effectiveRevision,
+          targetMemory: capacity(reading.status.targetMemoryMib),
+          effectiveMemory: capacity(reading.status.effectiveMemoryMib),
+          targetUnits: capacity(reading.status.targetExecutionUnits),
+          effectiveUnits: capacity(reading.status.effectiveExecutionUnits),
+          reserved: formats.bytes(reading.status.memoryReservedBytes),
+          peak: formats.bytes(reading.status.memoryPeakBytes),
+          units: formats.number(reading.status.executionUnitsInUse),
+        })}</p>
+        {reading.status.drainingQueries > 0 && <p role="status">{t("settings.workerJobs.resourceDraining", { count: formats.number(reading.status.drainingQueries) })}</p>}
+        {reading.status.overcommitted && <p role="status">{t("settings.workerJobs.resourceOvercommitted")}</p>}
+      </>}
+    </section>)}
+    <p>{t("settings.workerJobs.resultReservationFormula")}</p>
+  </div>;
 }
 
 const DISPOSITION_LABEL: Record<EngineOptionDisposition, MessageKey> = {

@@ -384,6 +384,8 @@ export function pluginDefaultDescriptors(
 const WORKER_MUTATIONS = {
   openConcurrency: "setWorkerOpenConcurrency",
   queryConcurrency: "setWorkerQueryConcurrency",
+  queryMemoryMib: "setWorkerQueryMemoryMib",
+  queryExecutionUnits: "setWorkerQueryExecutionUnits",
   generateConcurrency: "setWorkerGenerateConcurrency",
   liveReadConcurrency: "setWorkerLiveReadConcurrency",
   queuedJobs: "setWorkerQueuedJobs",
@@ -431,7 +433,7 @@ function workerSettingDescriptor(
       max: declaration.maximum,
       unit,
       emptyLabel: declaration.kind === "optionalUnsignedInteger"
-        ? "settings.workerJobs.noTimeout"
+        ? key === "queryMemoryMib" || key === "queryExecutionUnits" ? "settings.queryEngine.memoryLimitEmpty" : "settings.workerJobs.noTimeout"
         : undefined,
     },
     read: (view) => project(view.workerJobs[key]),

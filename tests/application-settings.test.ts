@@ -18,6 +18,53 @@ describe("Application settings (Browser Mock)", () => {
     resetBrowserMockSettings();
   });
 
+  test("Worker resource limits default to unlimited and reject invalid values without clamping", async () => {
+    expect((await readApplicationSettings()).workerJobs.queryMemoryMib.value).toBeNull();
+    expect((await readApplicationSettings()).workerJobs.queryExecutionUnits.value).toBeNull();
+    for (const mutation of [
+      { kind: "setWorkerQueryMemoryMib" as const, value: 256 },
+      { kind: "setWorkerQueryExecutionUnits" as const, value: 4 },
+    ]) await applyApplicationSettingsMutation((await readApplicationSettings()).documentRevision, mutation);
+    for (const mutation of [
+      { kind: "setWorkerQueryMemoryMib" as const, value: 255 },
+      { kind: "setWorkerQueryMemoryMib" as const, value: 65537 },
+      { kind: "setWorkerQueryExecutionUnits" as const, value: 0 },
+      { kind: "setWorkerQueryExecutionUnits" as const, value: 257 },
+      { kind: "setWorkerQueryExecutionUnits" as const, value: 2.5 },
+    ]) await expect(applyApplicationSettingsMutation((await readApplicationSettings()).documentRevision, mutation)).rejects.toThrow();
+    const reset = await applyApplicationSettingsMutation((await readApplicationSettings()).documentRevision, { kind: "resetDomain", domain: "openBudget" });
+    expect(reset.workerJobs.queryMemoryMib.modified).toBe(false);
+    expect(reset.workerJobs.queryExecutionUnits.value).toBeNull();
+  });
+
+  test("resource readings bind to the current document and exact producer, unknown is not zero", () => {
+    const view = editableCopy(DEFAULT_SETTINGS_VIEW);
+    view.workerJobs.queryResources = [{
+      worker: { workerGroupId: "worker-parquet", entryReference: "entry-1", epochReference: "epoch-1" },
+      readDocumentRevision: 0,
+      status: { cohortId: "query-cohort-0", targetRevision: "settings-0", effectiveRevision: "settings-0",
+        targetMemoryMib: null, effectiveMemoryMib: null, targetExecutionUnits: null, effectiveExecutionUnits: null,
+        drainingQueries: 0, executionUnitsInUse: 0, memoryReservedBytes: 0, memoryPeakBytes: 0,
+        overcommitted: false, accountingFault: false, readingSequence: 1 },
+    }];
+    expect(decodeApplicationSettingsView(view)).toEqual(view);
+    for (const change of [
+      { targetRevision: "settings-1" }, { readingSequence: 0 }, { overcommitted: true },
+      { drainingQueries: 1 }, { memoryReservedBytes: 1 }, { accountingFault: true },
+    ]) {
+      const invalid = editableCopy(view);
+      Object.assign(invalid.workerJobs.queryResources[0]!.status!, change);
+      expect(() => decodeApplicationSettingsView(invalid)).toThrow();
+    }
+    const duplicate = editableCopy(view);
+    duplicate.workerJobs.queryResources.push(duplicate.workerJobs.queryResources[0]!);
+    expect(() => decodeApplicationSettingsView(duplicate)).toThrow();
+    const unknown = editableCopy(view);
+    unknown.workerJobs.queryResources[0]!.status = null;
+    unknown.workerJobs.queryResources[0]!.readDocumentRevision = null;
+    expect(decodeApplicationSettingsView(unknown).workerJobs.queryResources[0]!.status).toBeNull();
+  });
+
   test("executor threads are bounded and apply to the next Run", async () => {
     const mutateApplicationSettings = async (mutation: Parameters<typeof applyApplicationSettingsMutation>[1]) =>
       applyApplicationSettingsMutation((await readApplicationSettings()).documentRevision, mutation);
@@ -40,7 +87,7 @@ describe("Application settings (Browser Mock)", () => {
     expect(view.openBudget.processSessions.value).toBe(32);
     expect(view.workerJobs.queryExecutionSeconds.value).toBeNull();
     expect(view.workerJobs.generateExecutionSeconds.value).toBeNull();
-    expect(view.workerJobs.catalog.settings).toHaveLength(20);
+    expect(view.workerJobs.catalog.settings).toHaveLength(22);
   });
 
   test("marks a stored field modified and bumps the revision", async () => {

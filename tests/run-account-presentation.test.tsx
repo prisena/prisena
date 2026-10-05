@@ -22,6 +22,14 @@ function renderSummary(query: QueryRun | null, canNavigate?: (page: RunRoutePage
 }
 
 describe("Run pages under the Account Grid", () => {
+  test("shows frozen resource limits as application evidence and keeps live usage separate", () => {
+    const markup = renderSummary({ ...mockQueryRun, resources: { cohortId: "query-cohort-7", policyRevision: "settings-12", queryMemoryMib: 256, queryExecutionUnits: 4, executionWeight: 2 } });
+    expect(markup).toContain("query-cohort-7");
+    expect(markup).toContain("settings-12");
+    expect(markup).toContain("Frozen Query resource policy");
+    expect(markup).not.toContain("Memory reserved now");
+  });
+
   test("shows only the Run's recorded frozen settings", () => {
     expect(renderSummary(mockQueryRun)).not.toContain("Frozen execution settings");
     const run = { ...mockQueryRun, settings: {

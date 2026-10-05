@@ -9,7 +9,7 @@ use crate::{
     validate_worker_job_policy_v1,
 };
 
-pub const QUERY_RUN_ENVELOPE_SCHEMA_V1: &str = "prisena-query-run-envelope-v1";
+pub const QUERY_RUN_ENVELOPE_SCHEMA_V1: &str = "prisena-query-run-envelope-v2";
 
 fn query_run_envelope_schema(_: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
     crate::constant_string_schema(QUERY_RUN_ENVELOPE_SCHEMA_V1)
@@ -349,6 +349,133 @@ pub struct QueryResultCoverageV1 {
     pub complete_execution: bool,
 }
 
+/// Accepted resource policy for this Run, not a live usage measurement.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueryResourceSnapshotV1 {
+    #[schemars(length(min = 1, max = 160))]
+    pub cohort_id: String,
+    #[schemars(length(min = 10, max = 29))]
+    pub policy_revision: String,
+    #[schemars(default, range(min = 256, max = 65536))]
+    pub query_memory_mib: Option<u64>,
+    #[schemars(default, range(min = 1, max = 256))]
+    pub query_execution_units: Option<u64>,
+    #[schemars(range(min = 1, max = 16))]
+    pub execution_weight: u64,
+}
+
+impl Default for QueryResourceSnapshotV1 {
+    fn default() -> Self {
+        Self {
+            cohort_id: "query-cohort-0".into(),
+            policy_revision: "settings-0".into(),
+            query_memory_mib: None,
+            query_execution_units: None,
+            execution_weight: 1,
+        }
+    }
+}
+
+pub fn valid_query_resource_snapshot_v1(snapshot: &QueryResourceSnapshotV1) -> bool {
+    valid_id(&snapshot.cohort_id)
+        && crate::parse_worker_policy_revision_v1(&snapshot.policy_revision).is_some()
+        && snapshot
+            .query_memory_mib
+            .is_none_or(|mib| (256..=65_536).contains(&mib))
+        && snapshot
+            .query_execution_units
+            .is_none_or(|units| (1..=256).contains(&units) && snapshot.execution_weight <= units)
+        && (1..=16).contains(&snapshot.execution_weight)
+}
+
+/// One explicit policy-ACK reading; it is not a continuously updated sample.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueryResourceStatusV1 {
+    #[schemars(regex = "crate::SAFE_SUBJECT_PATTERN")]
+    pub cohort_id: String,
+    #[schemars(length(min = 10, max = 29))]
+    pub target_revision: String,
+    #[schemars(length(min = 10, max = 29))]
+    pub effective_revision: String,
+    #[schemars(default, range(min = 256, max = 65536))]
+    pub target_memory_mib: Option<u64>,
+    #[schemars(default, range(min = 256, max = 65536))]
+    pub effective_memory_mib: Option<u64>,
+    #[schemars(default, range(min = 1, max = 256))]
+    pub target_execution_units: Option<u64>,
+    #[schemars(default, range(min = 1, max = 256))]
+    pub effective_execution_units: Option<u64>,
+    #[schemars(range(max = 1024))]
+    pub draining_queries: u64,
+    #[schemars(range(max = 256))]
+    pub execution_units_in_use: u64,
+    pub memory_reserved_bytes: u64,
+    pub memory_peak_bytes: u64,
+    pub overcommitted: bool,
+    pub accounting_fault: bool,
+    #[schemars(range(min = 1))]
+    pub reading_sequence: u64,
+}
+
+impl From<crate::grpc_wire::QueryResourceStatus> for QueryResourceStatusV1 {
+    fn from(status: crate::grpc_wire::QueryResourceStatus) -> Self {
+        Self {
+            cohort_id: status.cohort_id,
+            target_revision: status.target_revision,
+            effective_revision: status.effective_revision,
+            target_memory_mib: status.target_memory_mib,
+            effective_memory_mib: status.effective_memory_mib,
+            target_execution_units: status.target_execution_units,
+            effective_execution_units: status.effective_execution_units,
+            draining_queries: status.draining_queries,
+            execution_units_in_use: status.execution_units_in_use,
+            memory_reserved_bytes: status.memory_reserved_bytes,
+            memory_peak_bytes: status.memory_peak_bytes,
+            overcommitted: status.overcommitted,
+            accounting_fault: status.accounting_fault,
+            reading_sequence: status.reading_sequence,
+        }
+    }
+}
+
+pub fn valid_query_resource_status_v1(
+    status: &crate::grpc_wire::QueryResourceStatus,
+    revision: u64,
+    settings: crate::WorkerJobSettingsV1,
+) -> bool {
+    let changed = status.effective_memory_mib != status.target_memory_mib
+        || status.effective_execution_units != status.target_execution_units;
+    status.reading_sequence > 0
+        && valid_wire_id(&status.cohort_id, 96)
+        && crate::parse_worker_policy_revision_v1(&status.target_revision) == Some(revision)
+        && crate::parse_worker_policy_revision_v1(&status.effective_revision)
+            .is_some_and(|effective| effective <= revision)
+        && status.target_memory_mib == settings.query_memory_mib
+        && status.target_execution_units == settings.query_execution_units
+        && status
+            .effective_memory_mib
+            .is_none_or(|mib| (256..=65_536).contains(&mib))
+        && status.effective_execution_units.is_none_or(|units| {
+            (1..=256).contains(&units) && status.execution_units_in_use <= units
+        })
+        && status.execution_units_in_use <= 256
+        && status.draining_queries
+            <= settings
+                .unclaimed_results
+                .max(crate::DEFAULT_UNCLAIMED_RESULTS)
+                .max(1_024)
+        && changed == (status.draining_queries > 0)
+        && (changed || status.effective_revision == status.target_revision)
+        && status.memory_peak_bytes >= status.memory_reserved_bytes
+        && status.overcommitted
+            == status
+                .effective_memory_mib
+                .is_some_and(|mib| status.memory_reserved_bytes > mib * crate::MIB)
+        && !status.accounting_fault
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueryRunEnvelopeV1 {
@@ -363,6 +490,7 @@ pub struct QueryRunEnvelopeV1 {
     pub job_policy_revision: String,
     pub job_policy: WorkerJobPolicyV1,
     pub admission_policy_revision: String,
+    pub resources: QueryResourceSnapshotV1,
     pub settings: QuerySettingsSnapshotV1,
     pub result_coverage: QueryResultCoverageV1,
     pub evidence: Vec<QueryEvidenceOutcomeV1>,
@@ -539,6 +667,7 @@ pub fn validate_query_run_envelope_v1(
         || !valid_id(&envelope.admission_policy_revision)
         || !valid_id(&envelope.engine.engine_id)
         || !valid_engine_version(&envelope.engine.version)
+        || !valid_query_resource_snapshot_v1(&envelope.resources)
         || validate_worker_job_policy_v1(envelope.job_policy).is_err()
     {
         return Err(error(
@@ -768,6 +897,7 @@ mod tests {
             },
             job_policy_revision: "worker-job-policy-v1-1".into(),
             job_policy: WorkerJobPolicyV1::default(),
+            resources: QueryResourceSnapshotV1::default(),
             admission_policy_revision: "worker-job-policy-v1-1".into(),
             settings: default_query_settings_v1(declaration),
             result_coverage: QueryResultCoverageV1 {
@@ -955,6 +1085,13 @@ mod tests {
                     open_deadline_seconds: crate::MAX_OPEN_DEADLINE_SECONDS,
                     evidence_window_rows: crate::MAX_EVIDENCE_WINDOW_ROWS,
                 },
+            },
+            resources: QueryResourceSnapshotV1 {
+                cohort_id: widest_id("query-cohort-"),
+                policy_revision: crate::worker_policy_revision_v1(u64::MAX),
+                query_memory_mib: Some(65_536),
+                query_execution_units: Some(256),
+                execution_weight: 16,
             },
             admission_policy_revision: widest_id("admission-"),
             settings: widest_settings(&declaration),

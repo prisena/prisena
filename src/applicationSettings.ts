@@ -85,6 +85,8 @@ export const WORKER_JOB_SETTINGS_CATALOG: WorkerJobSettingsCatalogV1 = {
     workerSetting("openConcurrency", "unsignedInteger", "count", "nextAdmission", ["openJobs"], 2, 1, 16),
     workerSetting("queryConcurrency", "unsignedInteger", "count", "nextAdmission", ["queryJobs"], 1, 1, 16),
     workerSetting("queryExecutionSeconds", "optionalUnsignedInteger", "seconds", "nextJob", ["queryJobs"], null, 1, 86400),
+    workerSetting("queryExecutionUnits", "optionalUnsignedInteger", "count", "nextAdmission", ["queryJobs"], null, 1, 256),
+    workerSetting("queryMemoryMib", "optionalUnsignedInteger", "mib", "nextAdmission", ["queryJobs"], null, 256, 65536),
     workerSetting("queuedJobs", "unsignedInteger", "count", "nextAdmission", ["workerAdmission"], 64, 1, 1024),
     workerSetting("queuedJobsPerWindow", "unsignedInteger", "count", "nextAdmission", ["workerAdmission"], 32, 1, 1024),
     workerSetting("queuedParametersMib", "unsignedInteger", "mib", "nextAdmission", ["workerAdmission"], 64, 1, 512),
@@ -246,6 +248,9 @@ export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
     transferTimeoutSeconds: projection(30),
     credentialWaitSeconds: projection(15),
     cancelDrainSeconds: projection(30),
+    queryMemoryMib: projection(null),
+    queryExecutionUnits: projection(null),
+    queryResources: [],
     queryExecutionSeconds: projection(null),
     generateExecutionSeconds: projection(null),
     resultRows: projection(500),
@@ -364,7 +369,50 @@ export function decodeApplicationSettingsView(value: unknown): ApplicationSettin
     decodePluginId(setting.default);
   }
   validateDecodedWorkerJobs(view.workerJobs);
+  checkWorkerQueryResources(view);
   return view;
+}
+
+function checkWorkerQueryResources(view: ApplicationSettingsView): void {
+  const producers = new Set<string>();
+  const revision = (value: string): number | null => {
+    if (!/^settings-(0|[1-9][0-9]*)$/.test(value)) return null;
+    const result = Number(value.slice("settings-".length));
+    return Number.isSafeInteger(result) ? result : null;
+  };
+  for (const reading of view.workerJobs.queryResources) {
+    const producer = JSON.stringify([reading.worker.workerGroupId, reading.worker.entryReference, reading.worker.epochReference]);
+    if (producers.has(producer)) throw invalidSettings("workerQueryResourcesInvalid");
+    producers.add(producer);
+    if (reading.status === null) {
+      if (reading.readDocumentRevision !== null) throw invalidSettings("workerQueryResourcesInvalid");
+      continue;
+    }
+    const status = reading.status;
+    const changed = status.targetMemoryMib !== status.effectiveMemoryMib
+      || status.targetExecutionUnits !== status.effectiveExecutionUnits;
+    const effective = revision(status.effectiveRevision);
+    const memoryValid = (value: number | null) => value === null
+      || (Number.isInteger(value) && value >= 256 && value <= 65536);
+    const unitsValid = (value: number | null) => value === null
+      || (Number.isInteger(value) && value >= 1 && value <= 256);
+    if (reading.readDocumentRevision !== view.documentRevision
+      || revision(status.targetRevision) !== view.documentRevision
+      || effective === null || effective > view.documentRevision
+      || status.targetMemoryMib !== view.workerJobs.queryMemoryMib.value
+      || status.targetExecutionUnits !== view.workerJobs.queryExecutionUnits.value
+      || !memoryValid(status.effectiveMemoryMib) || !unitsValid(status.effectiveExecutionUnits)
+      || status.executionUnitsInUse > 256
+      || (status.effectiveExecutionUnits !== null && status.executionUnitsInUse > status.effectiveExecutionUnits)
+      || status.drainingQueries > 1024 || changed !== (status.drainingQueries > 0)
+      || (!changed && status.effectiveRevision !== status.targetRevision)
+      || status.readingSequence < 1 || status.accountingFault
+      || status.memoryPeakBytes < status.memoryReservedBytes
+      || status.overcommitted !== (status.effectiveMemoryMib !== null
+        && status.memoryReservedBytes > status.effectiveMemoryMib * 1024 * 1024)) {
+      throw invalidSettings("workerQueryResourcesInvalid");
+    }
+  }
 }
 
 function checkWorkerJobApplication(
@@ -635,6 +683,8 @@ const MOCK_MUTATION_TARGETS: Record<
   setWorkerTransferTimeoutSeconds: workerTarget("transferTimeoutSeconds"),
   setWorkerCredentialWaitSeconds: workerTarget("credentialWaitSeconds"),
   setWorkerCancelDrainSeconds: workerTarget("cancelDrainSeconds"),
+  setWorkerQueryMemoryMib: workerTarget("queryMemoryMib"),
+  setWorkerQueryExecutionUnits: workerTarget("queryExecutionUnits"),
   setWorkerQueryExecutionSeconds: workerTarget("queryExecutionSeconds"),
   setWorkerGenerateExecutionSeconds: workerTarget("generateExecutionSeconds"),
   setWorkerResultRows: workerTarget("resultRows"),
@@ -683,6 +733,7 @@ function validateMockValue(
   next: ApplicationSettingsView,
 ): string | null {
   if (typeof mutation.value !== "number") return null;
+  if (!Number.isSafeInteger(mutation.value)) return "outOfRange:integer";
   const field = MOCK_MUTATION_TARGETS[mutation.kind].field;
   const range = Reflect.get(SETTING_RANGES, field) as
     | { min: number; max: number | null }

@@ -707,6 +707,14 @@ pub enum PreferenceMutationRequest {
         #[schemars(default)]
         value: Option<u64>,
     },
+    SetWorkerQueryMemoryMib {
+        #[schemars(default)]
+        value: Option<u64>,
+    },
+    SetWorkerQueryExecutionUnits {
+        #[schemars(default)]
+        value: Option<u64>,
+    },
     SetWorkerGenerateConcurrency {
         #[schemars(default)]
         value: Option<u64>,
@@ -1015,6 +1023,16 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
             PreferenceMutationRequest::SetWorkerCancelDrainSeconds { value } => {
                 Self::SetWorkerJobSetting {
                     setting: WorkerJobSetting::CancelDrainSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerQueryMemoryMib { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::QueryMemoryMib(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerQueryExecutionUnits { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::QueryExecutionUnits(value),
                 }
             }
             PreferenceMutationRequest::SetWorkerQueryExecutionSeconds { value } => {

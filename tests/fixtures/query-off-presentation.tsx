@@ -33,6 +33,7 @@ assert(!SETTINGS_DOMAINS.some((domain) => domain.id === "queryEngine"));
 assert(!settingIds.some((id) => id.startsWith("queryEngine.")));
 for (const id of [
   "workerJobs.queryConcurrency", "workerJobs.queryExecutionSeconds",
+  "workerJobs.queryExecutionUnits", "workerJobs.queryMemoryMib",
   "workerJobs.resultBatchSummaries", "workerJobs.resultCellCharacters",
   "workerJobs.resultRows", "workerJobs.generateConcurrency",
   "workerJobs.generateExecutionSeconds",

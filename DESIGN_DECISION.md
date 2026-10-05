@@ -46,7 +46,8 @@ Numbered navigation notices are not decision bodies.
   and ADR-0166 how the Worker reaches the output parent: only through the
   descriptor the Host delivers.
 - ADR-0102 and ADR-0117 retain settings and accepted-source-grant invariants;
-  ADR-0142 owns Job scheduling, policy capture and effect timing. ADR-0168
+  ADR-0142 owns Job scheduling, policy capture and effect timing; ADR-0169 adds
+  shared Query reservation capacity, weighted units and cohort transitions. ADR-0168
   carries each connection's Jobs on one ordered Job channel, which the Host
   submits and steers them on. It supersedes ADR-0142's unary Job calls and
   submission ledger, ADR-0162's observation recovery and ADR-0163's
@@ -198,6 +199,7 @@ successor notes above and the owning contract before applying an older clause.
 - [ADR-0163: Transfer claimed result ownership to the Workbench](docs/decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md)
 - [ADR-0164: Preserve bounded operation diagnostics](docs/decisions/0164-preserve-bounded-operation-diagnostics.md)
 - [ADR-0168: Carry each connection's Jobs on one ordered channel](docs/decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md)
+- [ADR-0169: Share Query resource reservations by Worker cohort](docs/decisions/0169-share-query-resource-reservations-by-worker-cohort.md)
 - [ADR-0143: Route Query by target kind and capability](docs/decisions/0143-route-query-by-target-kind-and-capability.md)
 - [ADR-0145: Derive frontend capability availability from live Worker state](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
 - [ADR-0146: Own generation, publication and helpers in the Worker](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)

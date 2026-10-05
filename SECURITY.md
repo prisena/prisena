@@ -536,6 +536,16 @@ sandbox for hostile files or hostile SQL.
   therefore continue until cancellation or another applicable budget stops
   it. There is no complete Worker RSS, disk-use or universal local scan-byte
   limit. A bounded WebView result does not bound DataFusion execution memory.
+- Optional per-plugin Worker Query memory reservation capacity and execution
+  units default to unlimited. Fallible allocations must satisfy per-Query and
+  shared limits; DataFusion's infallible grow can overcommit, which pauses new
+  Query admission/starts until drain. Accounting faults fail the epoch before
+  normal terminal/capacity release. These accounts exclude retained Sessions,
+  metadata arrays, decode buffers, results, allocator overhead and RSS. Units
+  weight frozen executorThreads and are not CPU quota or total process threads;
+  caller, nested blocking and preparation/finalization remain additional.
+  Cohort policy changes preserve accepted work and may wait indefinitely behind
+  a Query with the unchanged default of no execution timeout (ADR-0169).
 - Inline Preview and physical Introspect are cancellable Worker live-read Jobs
   with separate class capacity, source budgets and bounded results. They do
   not create a Query Run, but share neither a single global Query mutex nor a

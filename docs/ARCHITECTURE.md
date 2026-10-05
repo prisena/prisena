@@ -294,6 +294,25 @@ Windows wait.
 Resource Settings and fixed wire/parser bounds are distinct; see [Application
 Settings](APPLICATION_SETTINGS.md) and the [plugin guide](PLUGINS.md#bounds-and-authority).
 
+Shared Query resources follow [ADR-0169](decisions/0169-share-query-resource-reservations-by-worker-cohort.md).
+The assembled adapter owns one neutral reservation ledger; each Query wraps
+its existing local DataFusion pool with that account. Fallible growth checks
+both limits and rolls back local growth on shared refusal. Infallible growth
+can overcommit and is counted honestly; overcommit gates new Query admission
+and starts, and shrink wakes queued work. This is not an RSS/allocator limit.
+
+Changes to either shared limit, including increases/null transitions, ACK the
+latest target without waiting. Existing nonterminal Query Jobs drain under one
+effective cohort; new Queries are rejected during the barrier. Other classes
+and result claims continue. Pure terminal results do not block activation.
+After finalization and zero-account cleanup, the scheduler atomically activates
+the latest target. Withdrawal to effective values cancels the barrier.
+
+Weighted Query heads retain Window FIFO. The first head unable to fit receives
+fixed max(P−1,0) successful-start bypass credits for the then-pending P Windows.
+Later arrivals do not renew them. When credits run out, starts wait for that
+head's units; other classes continue. No running Query is preempted.
+
 ## Query
 
 Query executes as a Worker Job: read-only DataFusion SQL against the fixed
@@ -323,12 +342,18 @@ shutdown. Its frozen `executorThreads` defaults to 1 (current-thread);
 2–16 bounds its async workers. Its nested blocking pool has a separate maximum
 of 512; the calling Job thread and main-runtime finalization are additional.
 Query runtime drop drains only its own tasks and joins its own worker/blocking
-threads before the adapter returns on the calling Job thread. The Worker's
-main runtime then prepares and finalizes the result as a separate step. The
-Job retains its permit through that finalization; terminal publication and
+threads before the adapter returns on the calling Job thread. The engine
+collects exact-plan metrics and releases all plan/context/stream/provider owners
+before draining its Query runtime. The common runtime checks the authoritative account after execute's blocking
+task returns, before result preparation, even when cancellation/error/unwind changes
+the outcome. It then prepares and finalizes the result as a separate step.
+A retained HashJoin plan can hold a reservation; nonzero registrations/reservations or accounting faults
+fail the epoch without releasing capacity or publishing a normal terminal. The
+Job retains its permit through finalization; terminal publication and
 permit release follow completed execution/drain and finalization. Partition
 count remains an independent DataFusion setting; there is no shared executor
-or process CPU/RSS budget.
+or complete process CPU/RSS budget. Optional per-plugin Worker Query
+reservation capacity and weighted execution units are described above.
 
 Plan metrics come from the exact executed and drained physical-plan `Arc`.
 DataFusion 55's named peak-memory metrics retain their byte unit; arbitrary

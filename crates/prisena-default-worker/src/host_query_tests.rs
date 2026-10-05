@@ -42,6 +42,10 @@ use crate::{compiled_plugins, native_platform};
 #[path = "query_shutdown_tests.rs"]
 mod query_shutdown_tests;
 
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
+#[path = "query_resource_tests.rs"]
+mod query_resource_tests;
+
 mod operation_conformance;
 mod spawned_worker;
 
@@ -56,6 +60,10 @@ mod metadata_probes;
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[path = "host_policy_probes.rs"]
 mod policy_probes;
+
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
+#[path = "host_resource_probes.rs"]
+mod resource_probes;
 
 /// One compiled plugin served in-process and registered with a Host.
 struct HostedPlugin {

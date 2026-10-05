@@ -14,7 +14,7 @@ use prisena_format_plugin_contract::grpc_wire::{
     CallPolicySnapshot, CancelJobRequest, ControlAck, CredentialAvailability, CredentialKind,
     CredentialRequest, GenerationOutputDisposition, JobFailure, JobPolicySnapshot, JobProgress,
     JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference, ProjectRetainedRequest,
-    ResourceReport, ResourceUsage, ResultDisposition, ResultReference,
+    QueryResourceStatus, ResourceReport, ResourceUsage, ResultDisposition, ResultReference,
     RevokeConnectionRevisionRequest, SessionReference, SubmitJobRequest, SupplyCredentialsRequest,
     TransferReference, WorkerJobTiming,
 };
@@ -22,8 +22,8 @@ use prisena_format_plugin_contract::{
     GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
     MAX_CONTROL_TIMEOUT_SECONDS, MAX_GENERATED_OUTPUTS, MAX_QUERY_SETTINGS_SNAPSHOT_BYTES, MIB,
     OperationAuthorityKindV1, OperationCatalogV1, OperationClassV1, OperationDeclarationV1,
-    QueryRunEnvelopeV1, QuerySettingsSnapshotV1, QuerySourceBindingKindV1, WorkerCallPolicyV1,
-    WorkerJobPolicyV1, WorkerJobSettingsV1, decode_worker_call_policy_v1,
+    QueryResourceSnapshotV1, QueryRunEnvelopeV1, QuerySettingsSnapshotV1, QuerySourceBindingKindV1,
+    WorkerCallPolicyV1, WorkerJobPolicyV1, WorkerJobSettingsV1, decode_worker_call_policy_v1,
     decode_worker_job_policy_v1, decode_worker_job_settings_v1, encode_worker_call_policy_v1,
     parse_worker_policy_revision_v1, validate_generation_result_envelope_v1,
     validate_query_run_envelope_v1, validate_query_settings_v1, validate_worker_job_settings_v1,
@@ -38,6 +38,8 @@ use zeroize::Zeroizing;
 use crate::{
     descriptor_lane::DescriptorInbox,
     generation::{AdapterOutputAuthority, GenerationPublicationControl, PublicationFenceOutcome},
+    query_policy::{ProtectedHead, QueryLimits, QueryResourceState},
+    query_resources::{QueryMemoryAccount, QueryMemoryLedger},
     sandbox::SandboxExtension,
     source::{AdapterLocalSourceForm, AdapterSourceAccessError, AdapterSourceAuthority},
 };
@@ -215,6 +217,8 @@ pub struct AdapterJob {
     pub session_id: Option<String>,
     pub private_request: Vec<u8>,
     pub query_settings: Option<QuerySettingsSnapshotV1>,
+    pub query_resources: Option<QueryResourceSnapshotV1>,
+    pub query_memory: Option<QueryMemoryAccount>,
     pub policy_revision: String,
     pub job_policy: WorkerJobPolicyV1,
     pub admission_policy_revision: String,
@@ -358,6 +362,20 @@ pub struct RetainedProjectionRequest {
 }
 
 pub trait FormatWorkerAdapter: Send + Sync + 'static {
+    /// One authoritative ledger shared by this adapter's Query executions.
+    fn query_memory_ledger(&self) -> Option<Arc<QueryMemoryLedger>> {
+        None
+    }
+
+    /// Called only after declaration validation; the engine owns settings decoding.
+    fn query_execution_weight(
+        &self,
+        _operation_key: &str,
+        _settings: &QuerySettingsSnapshotV1,
+    ) -> Result<u64, AdapterFailure> {
+        Ok(1)
+    }
+
     fn execute(
         &self,
         job: AdapterJob,
@@ -531,6 +549,7 @@ impl WindowTurns {
         }
     }
 
+    #[cfg(test)]
     fn choose(&self, eligible: impl Fn(&str) -> bool) -> Option<&str> {
         let skip = usize::from(
             self.pending.len() > 1 && self.pending.front() == self.last_started.as_ref(),
@@ -657,6 +676,9 @@ struct JobRecord {
     class: ScheduleClass,
     private_request: Option<Vec<u8>>,
     query_settings: Option<QuerySettingsSnapshotV1>,
+    query_resources: Option<QueryResourceSnapshotV1>,
+    query_memory: Option<QueryMemoryAccount>,
+    units_reserved: bool,
     parameter_bytes: u64,
     result_reservation: u64,
     policy: AcceptedJobPolicy,
@@ -791,27 +813,19 @@ impl ActiveCounts {
             ScheduleClass::LiveRead => self.live_read += 1,
         }
     }
-
-    fn decrement(&mut self, class: ScheduleClass) {
-        let value = match class {
-            ScheduleClass::Open => &mut self.open,
-            ScheduleClass::Query => &mut self.query,
-            ScheduleClass::Generate => &mut self.generate,
-            ScheduleClass::LiveRead => &mut self.live_read,
-        };
-        *value = value.saturating_sub(1);
-    }
 }
 
 struct RuntimeState {
     policy: JobRuntimePolicy,
     managed_settings: WorkerJobSettingsV1,
     admission_revision: u64,
+    query_resource_reading_sequence: u64,
     next_job: u64,
     next_readiness: u64,
     jobs: BTreeMap<String, JobRecord>,
     queue: VecDeque<String>,
     window_turns: [WindowTurns; 4],
+    query_resources: QueryResourceState,
     staged_inputs: BTreeMap<String, StagedInput>,
     staged_transfer_active: u32,
     queued_parameter_bytes: u64,
@@ -827,6 +841,7 @@ struct RuntimeState {
 pub(crate) struct JobRuntime {
     state: Mutex<RuntimeState>,
     adapter: Arc<dyn FormatWorkerAdapter>,
+    query_memory: Arc<QueryMemoryLedger>,
     /// Descriptors the Host delivered for the local grants of Opens.
     descriptors: DescriptorInbox,
     declarations: BTreeMap<String, OperationDeclarationV1>,
@@ -870,16 +885,19 @@ impl JobRuntime {
         if declarations.len() != catalog.operations.len() {
             return Err("job-runtime-catalog");
         }
-        Ok(Arc::new(Self {
+        let query_memory = adapter.query_memory_ledger().unwrap_or_default();
+        let runtime = Arc::new(Self {
             state: Mutex::new(RuntimeState {
                 policy,
                 managed_settings: WorkerJobSettingsV1::default(),
                 admission_revision: 0,
+                query_resource_reading_sequence: 0,
                 next_job: 1,
                 next_readiness: 1,
                 jobs: BTreeMap::new(),
                 queue: VecDeque::new(),
                 window_turns: std::array::from_fn(|_| WindowTurns::default()),
+                query_resources: QueryResourceState::default(),
                 staged_inputs: BTreeMap::new(),
                 staged_transfer_active: 0,
                 queued_parameter_bytes: 0,
@@ -892,6 +910,7 @@ impl JobRuntime {
                 shutting_down: false,
             }),
             adapter,
+            query_memory,
             descriptors,
             declarations,
             context,
@@ -902,7 +921,9 @@ impl JobRuntime {
             unix_clock: Arc::new(unix_seconds),
             #[cfg(test)]
             preparation_hook: Mutex::new(None),
-        }))
+        });
+        runtime.watch_query_memory();
+        Ok(runtime)
     }
 
     pub(crate) fn reserve_staged_input(
@@ -1150,6 +1171,40 @@ impl JobRuntime {
                     "non-Query Job carries Query settings",
                 ));
             }
+        };
+        self.reconcile_query_resources_locked(state)?;
+        let query_weight = if class == ScheduleClass::Query {
+            if QueryLimits::from(state.managed_settings) != state.query_resources.effective {
+                return Err(Status::failed_precondition("queryResourcePolicyDraining"));
+            }
+            let usage = self.query_memory.usage();
+            if usage.fault {
+                self.worker_shutdown.cancel();
+                return Err(Status::unavailable("queryResourceAccountingFault"));
+            }
+            if usage.overcommitted {
+                return Err(Status::resource_exhausted("queryMemoryOvercommitted"));
+            }
+            let weight = self
+                .adapter
+                .query_execution_weight(
+                    operation_key,
+                    query_settings.as_ref().expect("validated Query settings"),
+                )
+                .map_err(|_| Status::invalid_argument("querySettingsInvalid"))?;
+            if !(1..=16).contains(&weight) {
+                return Err(Status::invalid_argument("queryExecutionWeightInvalid"));
+            }
+            if state
+                .managed_settings
+                .query_execution_units
+                .is_some_and(|limit| weight > limit)
+            {
+                return Err(Status::resource_exhausted("queryExecutionBudgetExceeded"));
+            }
+            weight
+        } else {
+            0
         };
         let session_id = request
             .session
@@ -1423,6 +1478,16 @@ impl JobRuntime {
             .checked_add(query_settings_bytes)
             .ok_or_else(|| Status::resource_exhausted("queued parameter byte overflow"))?;
         let private_request = claim.bytes;
+        let query_memory = if class == ScheduleClass::Query {
+            Some(self.query_memory.open(&job_id).map_err(|_| {
+                self.worker_shutdown.cancel();
+                Status::unavailable("queryResourceAccountingFault")
+            })?)
+        } else {
+            None
+        };
+        let query_resources =
+            (class == ScheduleClass::Query).then(|| state.query_resources.snapshot(query_weight));
         state.next_job = next_job;
         let cancellation = CancellationToken::new();
         state.terminal_reservations += 1;
@@ -1457,6 +1522,9 @@ impl JobRuntime {
                 class,
                 private_request: Some(private_request),
                 query_settings,
+                query_resources,
+                query_memory,
+                units_reserved: false,
                 parameter_bytes,
                 result_reservation: result_allowance,
                 policy,
@@ -2093,11 +2161,27 @@ impl JobRuntime {
                 policy
                     .apply_managed_settings(settings)
                     .map_err(|_| Status::invalid_argument("admission policy is unsupported"))?;
+                if state.policy.query_concurrency != policy.query_concurrency {
+                    state.query_resources.protected = None;
+                }
+                if QueryLimits::from(state.managed_settings) != QueryLimits::from(settings)
+                    && QueryLimits::from(settings) == state.query_resources.effective
+                {
+                    state.query_resources.protected = None;
+                }
                 state.policy = policy;
                 state.managed_settings = settings;
                 state.admission_revision = revision;
                 AckDisposition::Accepted
             };
+            self.reconcile_query_resources_locked(&mut state)?;
+            state.query_resource_reading_sequence = state
+                .query_resource_reading_sequence
+                .checked_add(1)
+                .ok_or_else(|| {
+                    self.worker_shutdown.cancel();
+                    Status::unavailable("queryResourceAccountingFault")
+                })?;
             let reply = ApplyAdmissionPolicyReply {
                 acknowledgement: Some(ack(disposition, revision_text.clone())),
                 resources: Some(self.resource_report_locked(&state, revision_text.clone())),
@@ -2267,10 +2351,222 @@ impl JobRuntime {
         }
     }
 
+    fn watch_query_memory(self: &Arc<Self>) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let weak = Arc::downgrade(self);
+        let memory = Arc::clone(&self.query_memory);
+        let shutdown = self.worker_shutdown.clone();
+        handle.spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = shutdown.cancelled() => break,
+                    _ = memory.changed().notified() => {}
+                }
+                let Some(runtime) = weak.upgrade() else {
+                    break;
+                };
+                if memory.usage().fault {
+                    shutdown.cancel();
+                    break;
+                }
+                let launches = {
+                    let Ok(mut state) = runtime.lock() else {
+                        shutdown.cancel();
+                        break;
+                    };
+                    match runtime.select_launches_locked(&mut state) {
+                        Ok(launches) => launches,
+                        Err(_) => {
+                            shutdown.cancel();
+                            break;
+                        }
+                    }
+                };
+                runtime.spawn_launches(launches);
+                runtime.state_changed.notify_waiters();
+            }
+        });
+    }
+
+    fn reconcile_query_resources_locked(&self, state: &mut RuntimeState) -> Result<(), Status> {
+        let target = QueryLimits::from(state.managed_settings);
+        let usage = self.query_memory.usage();
+        if usage.fault {
+            self.worker_shutdown.cancel();
+            return Err(Status::unavailable("queryResourceAccountingFault"));
+        }
+        if target == state.query_resources.effective {
+            // Also handles withdrawal to the effective values. Frozen Runs stay unchanged.
+            state.query_resources.effective_revision = state.admission_revision;
+            return Ok(());
+        }
+        if state
+            .jobs
+            .values()
+            .any(|job| job.class == ScheduleClass::Query && !job.terminal())
+        {
+            return Ok(());
+        }
+        if state.query_resources.units_in_use != 0
+            || usage.accounts != 0
+            || usage.reserved != 0
+            || usage.registrations != 0
+        {
+            self.query_memory.poison();
+            self.worker_shutdown.cancel();
+            return Err(Status::unavailable("queryResourceAccountingFault"));
+        }
+        let cohort = state.query_resources.cohort.checked_add(1).ok_or_else(|| {
+            self.worker_shutdown.cancel();
+            Status::unavailable("queryResourceAccountingFault")
+        })?;
+        self.query_memory
+            .activate(target.memory_mib.map(|mib| mib * MIB))
+            .map_err(|_| {
+                self.worker_shutdown.cancel();
+                Status::unavailable("queryResourceAccountingFault")
+            })?;
+        state.query_resources.effective = target;
+        state.query_resources.effective_revision = state.admission_revision;
+        state.query_resources.cohort = cohort;
+        state.query_resources.protected = None;
+        Ok(())
+    }
+
+    fn query_resource_status_locked(&self, state: &RuntimeState) -> QueryResourceStatus {
+        let usage = self.query_memory.usage();
+        let target = QueryLimits::from(state.managed_settings);
+        QueryResourceStatus {
+            cohort_id: format!("query-cohort-{}", state.query_resources.cohort),
+            target_revision: worker_policy_revision_v1(state.admission_revision),
+            effective_revision: worker_policy_revision_v1(state.query_resources.effective_revision),
+            target_memory_mib: target.memory_mib,
+            effective_memory_mib: state.query_resources.effective.memory_mib,
+            target_execution_units: target.execution_units,
+            effective_execution_units: state.query_resources.effective.execution_units,
+            draining_queries: if target == state.query_resources.effective {
+                0
+            } else {
+                state
+                    .jobs
+                    .values()
+                    .filter(|job| job.class == ScheduleClass::Query && !job.terminal())
+                    .count() as u64
+            },
+            execution_units_in_use: state.query_resources.units_in_use,
+            memory_reserved_bytes: usage.reserved,
+            memory_peak_bytes: usage.peak,
+            overcommitted: usage.overcommitted,
+            accounting_fault: usage.fault,
+            reading_sequence: state.query_resource_reading_sequence,
+        }
+    }
+
+    fn choose_class_head(&self, state: &mut RuntimeState, class: ScheduleClass) -> Option<usize> {
+        if state.active.get(class) >= class_limit(&state.policy, class) {
+            return None;
+        }
+        let turns = &state.window_turns[class.index()];
+        let skip = usize::from(
+            turns.pending.len() > 1 && turns.pending.front() == turns.last_started.as_ref(),
+        );
+        let heads = turns
+            .pending
+            .iter()
+            .skip(skip)
+            .chain(turns.pending.iter().take(skip))
+            .filter_map(|window| {
+                state.queue.iter().position(|id| {
+                    let job = &state.jobs[id];
+                    job.class == class && job.owner_key.window_id == *window
+                })
+            })
+            .collect::<Vec<_>>();
+        if class == ScheduleClass::Query {
+            let usage = self.query_memory.usage();
+            if usage.overcommitted || usage.fault {
+                return None;
+            }
+            if state.query_resources.effective.execution_units.is_none() {
+                state.query_resources.protected = None;
+            }
+            if state
+                .query_resources
+                .protected
+                .as_ref()
+                .is_some_and(|protected| {
+                    !heads
+                        .iter()
+                        .any(|index| state.queue[*index] == protected.job_id)
+                })
+            {
+                state.query_resources.protected = None;
+            }
+            if let Some(protected) = &state.query_resources.protected {
+                let index = *heads
+                    .iter()
+                    .find(|index| state.queue[**index] == protected.job_id)?;
+                let job = &state.jobs[&state.queue[index]];
+                let weight = job.query_resources.as_ref()?.execution_weight;
+                if state.query_resources.fits(weight)
+                    && (!job.declaration.requires_execution_permit
+                        || state.active.execution_permits < state.policy.query_concurrency)
+                {
+                    return Some(index);
+                }
+                if protected.bypass_remaining == 0 {
+                    return None;
+                }
+            }
+        }
+        for index in heads.iter().copied() {
+            let job = &state.jobs[&state.queue[index]];
+            if job.declaration.requires_execution_permit
+                && state.active.execution_permits >= state.policy.query_concurrency
+            {
+                continue;
+            }
+            if class == ScheduleClass::Query
+                && !state
+                    .query_resources
+                    .fits(job.query_resources.as_ref()?.execution_weight)
+            {
+                if state.query_resources.protected.is_none() {
+                    state.query_resources.protected = Some(ProtectedHead {
+                        job_id: job.id.clone(),
+                        bypass_remaining: heads.len().saturating_sub(1),
+                    });
+                }
+                if state
+                    .query_resources
+                    .protected
+                    .as_ref()
+                    .is_some_and(|head| head.bypass_remaining == 0)
+                {
+                    return None;
+                }
+                continue;
+            }
+            return Some(index);
+        }
+        None
+    }
+
     fn select_launches_locked(
         self: &Arc<Self>,
         state: &mut RuntimeState,
     ) -> Result<Vec<ExecutionLaunch>, Status> {
+        let accounting_fault = || {
+            self.query_memory.poison();
+            self.worker_shutdown.cancel();
+            Status::unavailable("queryResourceAccountingFault")
+        };
+        self.reconcile_query_resources_locked(state)?;
+        if state.shutting_down || self.worker_shutdown.is_cancelled() {
+            return Ok(Vec::new());
+        }
         let mut launches = Vec::new();
         // Remove retired entries before choosing heads. Jobs stay in the one
         // bounded admission queue; the rotation owns no capacity or Job state.
@@ -2295,28 +2591,17 @@ impl JobRuntime {
             // Preserve cross-class eligibility: a full class or unavailable
             // execution permit never prevents another class from starting.
             let mut considered = [false; 4];
-            let selected = state.queue.iter().find_map(|id| {
-                let class = state.jobs[id].class;
-                if considered[class.index()]
-                    || state.active.get(class) >= class_limit(&state.policy, class)
-                {
+            let classes = state
+                .queue
+                .iter()
+                .map(|id| state.jobs[id].class)
+                .collect::<Vec<_>>();
+            let selected = classes.into_iter().find_map(|class| {
+                if considered[class.index()] {
                     return None;
                 }
                 considered[class.index()] = true;
-                let head = |window: &str| {
-                    state.queue.iter().position(|id| {
-                        let job = &state.jobs[id];
-                        job.class == class && job.owner_key.window_id == window
-                    })
-                };
-                state.window_turns[class.index()]
-                    .choose(|window| {
-                        let job = &state.jobs
-                            [&state.queue[head(window).expect("pending Window has a head")]];
-                        !job.declaration.requires_execution_permit
-                            || state.active.execution_permits < state.policy.query_concurrency
-                    })
-                    .and_then(head)
+                self.choose_class_head(state, class)
             });
             let Some(index) = selected else {
                 break;
@@ -2325,6 +2610,28 @@ impl JobRuntime {
             let job = &state.jobs[&job_id];
             let requires_credentials = job.source.as_ref().is_some_and(|source| source.is_remote());
             state.window_turns[job.class.index()].started(job.owner_key.window_id.clone());
+            if job.class == ScheduleClass::Query {
+                let weight = job
+                    .query_resources
+                    .as_ref()
+                    .ok_or_else(accounting_fault)?
+                    .execution_weight;
+                state.query_resources.units_in_use = state
+                    .query_resources
+                    .units_in_use
+                    .checked_add(weight)
+                    .ok_or_else(accounting_fault)?;
+                if let Some(protected) = &mut state.query_resources.protected {
+                    if protected.job_id == job_id {
+                        state.query_resources.protected = None;
+                    } else {
+                        protected.bypass_remaining = protected
+                            .bypass_remaining
+                            .checked_sub(1)
+                            .ok_or_else(accounting_fault)?;
+                    }
+                }
+            }
             state.active.increment(job.class);
             if job.declaration.requires_execution_permit {
                 state.active.execution_permits += 1;
@@ -2334,6 +2641,7 @@ impl JobRuntime {
                 .get_mut(&job_id)
                 .ok_or_else(|| Status::internal("queued Job disappeared"))?;
             job.slot_reserved = true;
+            job.units_reserved = job.class == ScheduleClass::Query;
             if requires_credentials {
                 let source_reference = job
                     .source_reference
@@ -2401,6 +2709,7 @@ impl JobRuntime {
         let cancel_drain = launch.cancel_drain;
         let cancellation = launch.cancellation.clone();
         let publication = launch.publication.clone();
+        let query_memory = launch.job.query_memory.clone();
         let execution_duration = Arc::new(AtomicU64::new(0));
         let reported_duration = Arc::clone(&execution_duration);
         tokio::spawn(async move {
@@ -2455,6 +2764,13 @@ impl JobRuntime {
                     Err(_) => Err(AdapterFailure::new("adapterPanic", "operation")),
                 },
             };
+            if query_memory
+                .as_ref()
+                .is_some_and(|account| account.verify_zero().is_err())
+            {
+                runtime.worker_shutdown.cancel();
+                return;
+            }
             // Finalization starts here and includes the result's preparation:
             // the Worker's reported finalization still covers the digest.
             let finalization_started = Instant::now();
@@ -2604,7 +2920,10 @@ impl JobRuntime {
         job_id: &str,
         result: PreparedResult,
     ) {
-        release_running_resources(state, job_id);
+        if release_running_resources(state, job_id, &self.query_memory).is_err() {
+            self.worker_shutdown.cancel();
+            return;
+        }
         let (
             class,
             declaration,
@@ -2620,6 +2939,7 @@ impl JobRuntime {
             job_policy_revision,
             job_policy,
             query_settings,
+            query_resources,
             output_authority,
             publication,
         ) = {
@@ -2641,6 +2961,7 @@ impl JobRuntime {
                 job.policy.revision.clone(),
                 job.policy.values,
                 job.query_settings.clone(),
+                job.query_resources.clone(),
                 job.output_authority.clone(),
                 job.publication.clone(),
             )
@@ -2720,6 +3041,7 @@ impl JobRuntime {
                     || envelope.job_policy_revision != job_policy_revision
                     || envelope.job_policy != job_policy
                     || envelope.admission_policy_revision != admission_policy_revision
+                    || query_resources.as_ref() != Some(&envelope.resources)
                     || query_settings.as_ref() != Some(&envelope.settings)
                     || envelope.result_coverage.result_payload_bytes != private_result.len() as u64
                     || envelope.result_coverage.result_payload_limit_bytes != result_payload_limit
@@ -2938,7 +3260,10 @@ impl JobRuntime {
         job_id: &str,
         failure: AdapterFailure,
     ) {
-        release_running_resources(state, job_id);
+        if release_running_resources(state, job_id, &self.query_memory).is_err() {
+            self.worker_shutdown.cancel();
+            return;
+        }
         let Some(job) = state.jobs.get_mut(job_id) else {
             return;
         };
@@ -2962,7 +3287,10 @@ impl JobRuntime {
     }
 
     fn finish_canceled_locked(&self, state: &mut RuntimeState, job_id: &str) {
-        release_running_resources(state, job_id);
+        if release_running_resources(state, job_id, &self.query_memory).is_err() {
+            self.worker_shutdown.cancel();
+            return;
+        }
         let Some(job) = state.jobs.get_mut(job_id) else {
             return;
         };
@@ -3413,6 +3741,7 @@ impl JobRuntime {
     fn resource_report_locked(&self, state: &RuntimeState, revision: String) -> ResourceReport {
         ResourceReport {
             policy_revision: Some(revision),
+            query_resources: Some(self.query_resource_status_locked(state)),
             usage: vec![
                 resource_usage(
                     "worker",
@@ -3695,6 +4024,8 @@ fn take_execution_locked(
             session_id: job.session_id.clone(),
             private_request,
             query_settings: job.query_settings.clone(),
+            query_resources: job.query_resources.clone(),
+            query_memory: job.query_memory.clone(),
             policy_revision: job.policy.revision.clone(),
             job_policy: job.policy.values,
             admission_policy_revision: job.admission_policy_revision.clone(),
@@ -3754,26 +4085,79 @@ fn source_allowed_for_declaration(
     }
 }
 
-fn release_running_resources(state: &mut RuntimeState, job_id: &str) {
-    let Some(job) = state.jobs.get_mut(job_id) else {
-        return;
+fn release_running_resources(
+    state: &mut RuntimeState,
+    job_id: &str,
+    ledger: &QueryMemoryLedger,
+) -> Result<(), Status> {
+    let failure = || {
+        ledger.poison();
+        Status::unavailable("queryResourceAccountingFault")
     };
-    if job.slot_reserved {
-        state.active.decrement(job.class);
-        if job.declaration.requires_execution_permit {
-            state.active.execution_permits = state.active.execution_permits.saturating_sub(1);
+    let job = state.jobs.get(job_id).ok_or_else(failure)?;
+    // Validate every decrement before closing the account or releasing any
+    // capacity. An invariant fault preserves all outstanding reservations.
+    let units = if job.units_reserved {
+        let weight = job
+            .query_resources
+            .as_ref()
+            .ok_or_else(failure)?
+            .execution_weight;
+        state
+            .query_resources
+            .units_in_use
+            .checked_sub(weight)
+            .ok_or_else(failure)?
+    } else {
+        state.query_resources.units_in_use
+    };
+    let active = if job.slot_reserved {
+        Some(
+            state
+                .active
+                .get(job.class)
+                .checked_sub(1)
+                .ok_or_else(failure)?,
+        )
+    } else {
+        None
+    };
+    let permits = if job.slot_reserved && job.declaration.requires_execution_permit {
+        state
+            .active
+            .execution_permits
+            .checked_sub(1)
+            .ok_or_else(failure)?
+    } else {
+        state.active.execution_permits
+    };
+    let parameters = state
+        .queued_parameter_bytes
+        .checked_sub(job.parameter_bytes)
+        .ok_or_else(failure)?;
+    if let Some(account) = &job.query_memory {
+        account.close().map_err(|_| failure())?;
+    }
+    let job = state.jobs.get_mut(job_id).ok_or_else(failure)?;
+    job.query_memory = None;
+    state.query_resources.units_in_use = units;
+    job.units_reserved = false;
+    if let Some(active) = active {
+        match job.class {
+            ScheduleClass::Open => state.active.open = active,
+            ScheduleClass::Query => state.active.query = active,
+            ScheduleClass::Generate => state.active.generate = active,
+            ScheduleClass::LiveRead => state.active.live_read = active,
         }
-        job.slot_reserved = false;
     }
-    if job.parameter_bytes > 0 {
-        state.queued_parameter_bytes = state
-            .queued_parameter_bytes
-            .saturating_sub(job.parameter_bytes);
-        job.parameter_bytes = 0;
-        job.private_request = None;
-    }
+    state.active.execution_permits = permits;
+    job.slot_reserved = false;
+    state.queued_parameter_bytes = parameters;
+    job.parameter_bytes = 0;
+    job.private_request = None;
     job.credential_request = None;
     job.credential = None;
+    Ok(())
 }
 
 fn flush_pending_progress(job: &mut JobRecord, now: Instant) {
@@ -4100,6 +4484,27 @@ mod tests {
     }
 
     impl FormatWorkerAdapter for TestAdapter {
+        fn query_execution_weight(
+            &self,
+            _operation: &str,
+            settings: &QuerySettingsSnapshotV1,
+        ) -> Result<u64, AdapterFailure> {
+            // This synthetic engine's declared batch size is its test weight;
+            // production AssembledAdapter decodes the frozen executorThreads.
+            Ok(settings
+                .values
+                .iter()
+                .find_map(|setting| match setting {
+                    prisena_format_plugin_contract::QuerySettingValueV1::Integer { key, value }
+                        if key == "queryEngine.batchSize" =>
+                    {
+                        Some(*value as u64 / 8_192)
+                    }
+                    _ => None,
+                })
+                .unwrap_or(1))
+        }
+
         fn execute(
             &self,
             job: AdapterJob,
@@ -4112,6 +4517,20 @@ mod tests {
             // fails the Worker.
             if job.operation_key != "lifecycle.generate" {
                 context.report_progress("running", 1, Some(2));
+            }
+            if matches!(
+                job.private_request.as_slice(),
+                b"leak-error" | b"leak-panic" | b"leak-success"
+            ) {
+                let account = job.query_memory.as_ref().unwrap();
+                account.register(71).unwrap();
+                account.grow(71, 32, true).unwrap();
+                if job.private_request == b"leak-panic" {
+                    panic!("controlled adapter unwind with a retained reservation");
+                }
+                if job.private_request == b"leak-error" {
+                    return Err(AdapterFailure::new("controlledFailure", "query"));
+                }
             }
             if matches!(
                 job.private_request.as_slice(),
@@ -4383,6 +4802,7 @@ mod tests {
             job_policy_revision: job.policy_revision.clone(),
             job_policy: job.job_policy,
             admission_policy_revision: job.admission_policy_revision.clone(),
+            resources: job.query_resources.clone().unwrap_or_default(),
             settings: job
                 .query_settings
                 .clone()
@@ -4783,6 +5203,629 @@ mod tests {
         );
         assert_eq!(state.active.query, 0);
         assert_eq!(state.active.execution_permits, 0);
+    }
+
+    fn resource_policy(
+        runtime: &Arc<JobRuntime>,
+        revision: u64,
+        settings: WorkerJobSettingsV1,
+    ) -> QueryResourceStatus {
+        runtime
+            .apply_policy(ApplyAdmissionPolicyRequest {
+                context: None,
+                policy_revision: Some(worker_policy_revision_v1(revision)),
+                values: prisena_format_plugin_contract::encode_worker_job_settings_v1(&settings),
+            })
+            .unwrap()
+            .resources
+            .unwrap()
+            .query_resources
+            .unwrap()
+    }
+
+    fn weighted_request(
+        catalog: &OperationCatalogV1,
+        sequence: u64,
+        window: &str,
+        session: &str,
+        weight: u64,
+        payload: &[u8],
+    ) -> SubmitJobRequest {
+        let mut request = request(
+            catalog,
+            sequence,
+            "lifecycle.query",
+            owner(OwnerKind::Session, window, session),
+            Some(session),
+            payload,
+        );
+        let mut settings: QuerySettingsSnapshotV1 =
+            serde_json::from_slice(request.query_settings_json.as_ref().unwrap()).unwrap();
+        for setting in &mut settings.values {
+            if let prisena_format_plugin_contract::QuerySettingValueV1::Integer { key, value } =
+                setting
+                && key == "queryEngine.batchSize"
+            {
+                *value = (8_192 * weight) as i64;
+            }
+        }
+        request.query_settings_json = Some(serde_json::to_vec(&settings).unwrap());
+        request
+    }
+
+    fn resource_cancel(runtime: &Arc<JobRuntime>, id: &str) {
+        runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(id.into()),
+                }),
+                cancellation_nonce: Some(format!("cancel-{id}")),
+            })
+            .unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn releasing_overcommit_wakes_an_already_queued_query_without_refresh_or_submit() {
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
+        let a = open_session(&runtime, &catalog, 1, "a").await;
+        let b = open_session(&runtime, &catalog, 2, "b").await;
+        let settings = WorkerJobSettingsV1 {
+            query_memory_mib: Some(256),
+            ..WorkerJobSettingsV1::default()
+        };
+        resource_policy(&runtime, 1, settings);
+        let first = submit(
+            &runtime,
+            weighted_request(&catalog, 10, "a", &a, 1, b"block"),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &first, JobState::Running).await;
+        let account = runtime.lock().unwrap().jobs[&first]
+            .query_memory
+            .clone()
+            .unwrap();
+        account.register(72).unwrap();
+        account
+            .grow(72, 256 * prisena_format_plugin_contract::MIB + 1, false)
+            .unwrap();
+        assert!(runtime.query_memory.usage().overcommitted);
+        let rejected =
+            submit(&runtime, weighted_request(&catalog, 11, "b", &b, 1, b"ok")).unwrap_err();
+        assert_eq!(rejected.message(), "queryMemoryOvercommitted");
+        // This job was accepted before overcommit, under the old single slot.
+        account.shrink(72, 1).unwrap();
+        let second = submit(&runtime, weighted_request(&catalog, 12, "b", &b, 1, b"ok")).unwrap();
+        account.grow(72, 1, false).unwrap();
+        resource_policy(
+            &runtime,
+            2,
+            WorkerJobSettingsV1 {
+                query_concurrency: 2,
+                ..settings
+            },
+        );
+        assert_eq!(snapshot(&runtime, &second).state, JobState::Queued as i32);
+        account
+            .shrink(72, 256 * prisena_format_plugin_contract::MIB + 1)
+            .unwrap();
+        account.unregister(72).unwrap();
+        wait_for_state(&runtime, &second, JobState::Succeeded).await;
+        assert_eq!(snapshot(&runtime, &first).state, JobState::Running as i32);
+        assert!(!shutdown.is_cancelled());
+        resource_cancel(&runtime, &first);
+        wait_for_state(&runtime, &first, JobState::Canceled).await;
+        assert_eq!(runtime.query_memory.usage().reserved, 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reservation_fault_after_error_or_unwind_never_emits_terminal_or_releases_capacity() {
+        for payload in [b"leak-error".as_slice(), b"leak-panic".as_slice()] {
+            let (runtime, shutdown, catalog) =
+                runtime(JobRuntimePolicy::default(), TestAdapter::new());
+            let a = open_session(&runtime, &catalog, 1, "a").await;
+            let first = submit(
+                &runtime,
+                weighted_request(&catalog, 10, "a", &a, 1, payload),
+            )
+            .unwrap();
+            tokio::time::timeout(Duration::from_secs(2), shutdown.cancelled())
+                .await
+                .unwrap();
+            let state = runtime.lock().unwrap();
+            assert!(!state.jobs[&first].terminal());
+            assert!(state.jobs[&first].slot_reserved);
+            assert_eq!(state.active.query, 1);
+            assert_eq!(state.query_resources.units_in_use, 1);
+            assert_eq!(runtime.query_memory.usage().reserved, 32);
+            assert!(runtime.query_memory.usage().fault);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn resource_update_and_completion_race_activate_only_latest_target_after_zero_cleanup() {
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
+        let a = open_session(&runtime, &catalog, 1, "a").await;
+        let first = submit(
+            &runtime,
+            weighted_request(&catalog, 10, "a", &a, 1, b"block"),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &first, JobState::Running).await;
+        let cancel = Arc::clone(&runtime);
+        let first_id = first.clone();
+        let cancel = tokio::spawn(async move {
+            tokio::task::yield_now().await;
+            resource_cancel(&cancel, &first_id);
+        });
+        for revision in 1..=40 {
+            let settings = WorkerJobSettingsV1 {
+                query_memory_mib: Some(if revision % 2 == 0 { 512 } else { 256 }),
+                query_execution_units: Some(if revision % 2 == 0 { 2 } else { 1 }),
+                ..WorkerJobSettingsV1::default()
+            };
+            let status = resource_policy(&runtime, revision, settings);
+            assert!(
+                prisena_format_plugin_contract::valid_query_resource_status_v1(
+                    &status, revision, settings
+                )
+            );
+            tokio::task::yield_now().await;
+        }
+        cancel.await.unwrap();
+        wait_for_state(&runtime, &first, JobState::Canceled).await;
+        let settings = WorkerJobSettingsV1 {
+            query_memory_mib: Some(512),
+            query_execution_units: Some(2),
+            ..WorkerJobSettingsV1::default()
+        };
+        let fresh = resource_policy(&runtime, 40, settings);
+        assert_eq!(fresh.draining_queries, 0);
+        assert_eq!(fresh.effective_revision, "settings-40");
+        assert_eq!(fresh.execution_units_in_use, 0);
+        assert_eq!(fresh.memory_reserved_bytes, 0);
+        assert_eq!(runtime.query_memory.usage().accounts, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn credential_wait_is_an_old_query_cohort_member_and_keeps_its_weight() {
+        let mut catalog = catalog();
+        catalog
+            .operations
+            .iter_mut()
+            .find(|op| op.operation_key == "lifecycle.query")
+            .unwrap()
+            .required_authority = vec![OperationAuthorityKindV1::RemoteRead];
+        let shutdown = CancellationToken::new();
+        let runtime = JobRuntime::new(
+            &catalog,
+            JobRuntimePolicy::default(),
+            TestAdapter::new(),
+            CallContext {
+                worker_epoch: Some("test-epoch".into()),
+                connection_epoch: 1,
+            },
+            "test.worker".into(),
+            shutdown.clone(),
+            test_inbox(),
+        )
+        .unwrap();
+        let session = open_session(&runtime, &catalog, 1, "remote-window").await;
+        // The synthetic adapter's claimed Session receives a validated remote
+        // grant, without adding another scheduling/credential capacity path.
+        runtime
+            .lock()
+            .unwrap()
+            .session_owners
+            .get_mut(&session)
+            .unwrap()
+            .source = AdapterSourceAuthority::decode(
+            remote_source("source-resource", "revision-resource"),
+            &test_inbox(),
+        )
+        .unwrap();
+        let old = WorkerJobSettingsV1 {
+            query_execution_units: Some(4),
+            ..WorkerJobSettingsV1::default()
+        };
+        resource_policy(&runtime, 1, old);
+        let mut request = weighted_request(&catalog, 10, "remote-window", &session, 4, b"ok");
+        request.source_reference = Some("source-resource".into());
+        request.connection_revision = Some("revision-resource".into());
+        let query = submit(&runtime, request).unwrap();
+        wait_for_state(&runtime, &query, JobState::AwaitingCredentials).await;
+        let latest = WorkerJobSettingsV1 {
+            query_execution_units: Some(1),
+            ..old
+        };
+        let status = resource_policy(&runtime, 2, latest);
+        assert_eq!(status.draining_queries, 1);
+        assert_eq!(status.execution_units_in_use, 4);
+        assert_eq!(status.effective_execution_units, Some(4));
+        resource_cancel(&runtime, &query);
+        wait_for_state(&runtime, &query, JobState::Canceled).await;
+        let fresh = resource_policy(&runtime, 2, latest);
+        assert_eq!(fresh.effective_execution_units, Some(1));
+        assert_eq!(fresh.execution_units_in_use, 0);
+        assert_eq!(runtime.query_memory.usage().accounts, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[test]
+    fn actual_resource_ack_and_report_fit_the_unchanged_control_message_budget() {
+        let (runtime, _, _) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
+        let catalog = prisena_format_plugin_contract::managed_worker_job_settings_catalog_v1();
+        let values =
+            catalog
+                .settings
+                .iter()
+                .map(|setting| {
+                    prisena_format_plugin_contract::grpc_wire::PolicyValue {
+                key: Some(setting.key.clone()),
+                value: Some(
+                    prisena_format_plugin_contract::grpc_wire::policy_value::Value::UnsignedInteger(
+                        setting.maximum,
+                    ),
+                ),
+            }
+                })
+                .collect::<Vec<_>>();
+        assert_eq!(values.len(), 22);
+        let settings = decode_worker_job_settings_v1(&values).unwrap();
+        let request = ApplyAdmissionPolicyRequest {
+            context: Some(CallContext {
+                worker_epoch: Some("e".repeat(96)),
+                connection_epoch: u64::MAX,
+            }),
+            policy_revision: Some(worker_policy_revision_v1(u64::MAX)),
+            values,
+        };
+        let request_bytes = prisena_format_plugin_contract::grpc::encoded_message_bytes(&request);
+        assert!(
+            request_bytes <= prisena_format_plugin_contract::grpc::CONTROL_ENCODED_MESSAGE_BYTES
+        );
+        let reply = runtime.apply_policy(request).unwrap();
+        let bytes = prisena_format_plugin_contract::grpc::encoded_message_bytes(&reply);
+        assert!(bytes <= prisena_format_plugin_contract::grpc::CONTROL_ENCODED_MESSAGE_BYTES);
+        let mut widest = reply.resources.clone().unwrap();
+        let status = widest.query_resources.as_mut().unwrap();
+        status.cohort_id = "c".repeat(96);
+        status.effective_revision = worker_policy_revision_v1(u64::MAX - 1);
+        status.effective_memory_mib = Some(65_535);
+        status.draining_queries = 1_024;
+        status.execution_units_in_use = 256;
+        status.reading_sequence = u64::MAX;
+        status.memory_reserved_bytes = u64::MAX;
+        status.memory_peak_bytes = u64::MAX;
+        status.overcommitted = true;
+        assert!(
+            prisena_format_plugin_contract::valid_query_resource_status_v1(
+                status,
+                u64::MAX,
+                settings,
+            )
+        );
+        for usage in &mut widest.usage {
+            usage.in_use = u64::MAX;
+            usage.reserved = u64::MAX;
+        }
+        while widest.usage.len() < 64 {
+            let prefix = format!("scope-{}-", widest.usage.len());
+            widest.usage.push(ResourceUsage {
+                scope: Some(format!("{prefix}{}", "s".repeat(96 - prefix.len()))),
+                resource: Some("r".repeat(96)),
+                in_use: u64::MAX,
+                reserved: u64::MAX,
+                limit: Some(u64::MAX),
+            });
+        }
+        let widest_reply = ApplyAdmissionPolicyReply {
+            resources: Some(widest.clone()),
+            ..reply
+        };
+        assert!(
+            prisena_format_plugin_contract::grpc::encoded_message_bytes(&widest_reply)
+                <= prisena_format_plugin_contract::grpc::CONTROL_ENCODED_MESSAGE_BYTES
+        );
+        assert!(
+            prisena_format_plugin_contract::grpc::encoded_message_bytes(&widest)
+                <= prisena_format_plugin_contract::grpc::CONTROL_ENCODED_MESSAGE_BYTES
+        );
+        println!(
+            "widest 22-setting apply: {request_bytes} bytes; actual ACK: {bytes} bytes; widest report/reply: {}/{} bytes",
+            prisena_format_plugin_contract::grpc::encoded_message_bytes(&widest),
+            prisena_format_plugin_contract::grpc::encoded_message_bytes(&widest_reply)
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn nonzero_account_blocks_preparation_even_for_a_successful_adapter_outcome() {
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
+        let session = open_session(&runtime, &catalog, 1, "a").await;
+        let prepared = Arc::new(AtomicBool::new(false));
+        let observation = Arc::clone(&prepared);
+        *runtime.preparation_hook.lock().unwrap() = Some(Arc::new(move || {
+            observation.store(true, Ordering::SeqCst);
+        }));
+        let job = submit(
+            &runtime,
+            weighted_request(&catalog, 10, "a", &session, 1, b"leak-success"),
+        )
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), shutdown.cancelled())
+            .await
+            .unwrap();
+        assert!(
+            !prepared.load(Ordering::SeqCst),
+            "unsafe account reached result preparation"
+        );
+        assert!(!runtime.lock().unwrap().jobs[&job].terminal());
+        assert_eq!(runtime.query_memory.usage().reserved, 32);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cohort_activation_waits_for_main_runtime_preparation_and_cancel_finalization() {
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
+        let session = open_session(&runtime, &catalog, 1, "a").await;
+        let old = WorkerJobSettingsV1 {
+            query_memory_mib: Some(256),
+            query_execution_units: Some(4),
+            ..WorkerJobSettingsV1::default()
+        };
+        resource_policy(&runtime, 1, old);
+        let hold = PreparationHold::install(&runtime);
+        let job = submit(
+            &runtime,
+            weighted_request(&catalog, 10, "a", &session, 4, b"ok"),
+        )
+        .unwrap();
+        hold.entered().await;
+        let target = WorkerJobSettingsV1 {
+            query_memory_mib: Some(512),
+            query_execution_units: Some(1),
+            ..old
+        };
+        let status = resource_policy(&runtime, 2, target);
+        assert_eq!(status.draining_queries, 1);
+        assert_eq!(status.execution_units_in_use, 4);
+        assert_eq!(status.memory_reserved_bytes, 0);
+        resource_cancel(&runtime, &job);
+        assert_eq!(snapshot(&runtime, &job).state, JobState::Canceling as i32);
+        assert_eq!(
+            resource_policy(&runtime, 2, target).effective_memory_mib,
+            Some(256)
+        );
+        hold.release.store(true, Ordering::Release);
+        wait_for_state(&runtime, &job, JobState::Canceled).await;
+        let fresh = resource_policy(&runtime, 2, target);
+        assert_eq!(fresh.draining_queries, 0);
+        assert_eq!(fresh.effective_memory_mib, Some(512));
+        assert_eq!(fresh.execution_units_in_use, 0);
+        assert_eq!(runtime.query_memory.usage().accounts, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn resource_barrier_grandfathers_running_and_queued_weights_and_ignores_pure_results() {
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
+        let a = open_session(&runtime, &catalog, 1, "a").await;
+        let b = open_session(&runtime, &catalog, 2, "b").await;
+        let c = open_session(&runtime, &catalog, 3, "c").await;
+        let retained = submit(&runtime, weighted_request(&catalog, 10, "a", &a, 1, b"ok")).unwrap();
+        wait_for_state(&runtime, &retained, JobState::Succeeded).await;
+        let old_result = snapshot(&runtime, &retained).result.unwrap();
+        let first = submit(
+            &runtime,
+            weighted_request(&catalog, 11, "a", &a, 4, b"block"),
+        )
+        .unwrap();
+        let next = submit(
+            &runtime,
+            weighted_request(&catalog, 12, "b", &b, 4, b"block"),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &first, JobState::Running).await;
+        let target = WorkerJobSettingsV1 {
+            query_memory_mib: Some(256),
+            query_execution_units: Some(1),
+            ..Default::default()
+        };
+        let started = Instant::now();
+        let pending = resource_policy(&runtime, 1, target);
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "ACK must not wait for long Query drain"
+        );
+        assert_eq!(pending.draining_queries, 2);
+        assert_eq!(pending.effective_execution_units, None);
+        assert_eq!(pending.target_execution_units, Some(1));
+        assert_eq!(pending.execution_units_in_use, 4);
+        let error =
+            submit(&runtime, weighted_request(&catalog, 13, "c", &c, 1, b"ok")).unwrap_err();
+        assert_eq!(error.message(), "queryResourcePolicyDraining");
+        // Open remains usable while new Query submissions are paused.
+        let _new_session = open_session(&runtime, &catalog, 14, "d").await;
+        resource_cancel(&runtime, &first);
+        wait_for_state(&runtime, &next, JobState::Running).await;
+        assert_eq!(
+            runtime.lock().unwrap().jobs[&next]
+                .query_resources
+                .as_ref()
+                .unwrap()
+                .query_execution_units,
+            None
+        );
+        resource_cancel(&runtime, &next);
+        wait_for_state(&runtime, &next, JobState::Canceled).await;
+        let effective = resource_policy(&runtime, 1, target);
+        assert!(effective.reading_sequence > pending.reading_sequence);
+        assert_eq!(effective.effective_execution_units, Some(1));
+        assert_eq!(effective.effective_memory_mib, Some(256));
+        assert_eq!(effective.draining_queries, 0);
+        assert_eq!(effective.execution_units_in_use, 0);
+        assert_eq!(runtime.query_memory.usage().accounts, 0);
+        assert_eq!(
+            snapshot(&runtime, &retained).result.unwrap(),
+            old_result,
+            "old pure Run/result is not resized or evicted"
+        );
+        let counts = runtime.lock().unwrap().jobs.len();
+        let error =
+            submit(&runtime, weighted_request(&catalog, 15, "c", &c, 4, b"ok")).unwrap_err();
+        assert_eq!(error.message(), "queryExecutionBudgetExceeded");
+        assert_eq!(
+            runtime.lock().unwrap().jobs.len(),
+            counts,
+            "rejection consumes no admission capacity"
+        );
+        let last = submit(&runtime, weighted_request(&catalog, 16, "c", &c, 1, b"ok")).unwrap();
+        wait_for_state(&runtime, &last, JobState::Succeeded).await;
+        runtime.worker_shutdown.cancel();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn resource_target_updates_withdrawal_and_unrelated_settings_do_not_resize_live_queries()
+    {
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
+        let a = open_session(&runtime, &catalog, 1, "a").await;
+        let first = submit(
+            &runtime,
+            weighted_request(&catalog, 10, "a", &a, 4, b"block"),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &first, JobState::Running).await;
+        let frozen = runtime.lock().unwrap().jobs[&first].query_resources.clone();
+        for (revision, target) in [(1, Some(4)), (2, Some(1)), (3, Some(8))] {
+            let pending = resource_policy(
+                &runtime,
+                revision,
+                WorkerJobSettingsV1 {
+                    query_execution_units: target,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(pending.draining_queries, 1);
+            assert_eq!(pending.effective_execution_units, None);
+            assert_eq!(pending.cohort_id, "query-cohort-0");
+        }
+        let withdrawn = resource_policy(&runtime, 4, WorkerJobSettingsV1::default());
+        assert_eq!(withdrawn.draining_queries, 0);
+        assert_eq!(withdrawn.effective_revision, "settings-4");
+        assert_eq!(runtime.lock().unwrap().jobs[&first].query_resources, frozen);
+        let unrelated = resource_policy(
+            &runtime,
+            5,
+            WorkerJobSettingsV1 {
+                result_rows: 10,
+                ..Default::default()
+            },
+        );
+        assert_eq!(unrelated.draining_queries, 0);
+        assert_eq!(unrelated.cohort_id, "query-cohort-0");
+        resource_cancel(&runtime, &first);
+        wait_for_state(&runtime, &first, JobState::Canceled).await;
+        for (revision, memory, units) in [
+            (6, Some(256), Some(4)),
+            (7, Some(512), Some(8)),
+            (8, None, None),
+        ] {
+            let effective = resource_policy(
+                &runtime,
+                revision,
+                WorkerJobSettingsV1 {
+                    query_memory_mib: memory,
+                    query_execution_units: units,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(effective.effective_memory_mib, memory);
+            assert_eq!(effective.effective_execution_units, units);
+            assert_eq!(effective.draining_queries, 0);
+        }
+        runtime.worker_shutdown.cancel();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn weighted_bypass_is_bounded_and_same_window_fifo_survives_new_arrivals() {
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
+        let windows = ["a", "a", "a", "b", "b", "c", "b"];
+        let mut sessions = Vec::new();
+        for (index, window) in windows.iter().enumerate() {
+            sessions.push(open_session(&runtime, &catalog, index as u64 + 1, window).await);
+        }
+        let mut policy = WorkerJobSettingsV1 {
+            query_execution_units: Some(4),
+            ..Default::default()
+        };
+        resource_policy(&runtime, 1, policy);
+        let weights = [3, 4, 1, 1, 1, 1];
+        let ids = (0..6)
+            .map(|index| {
+                submit(
+                    &runtime,
+                    weighted_request(
+                        &catalog,
+                        index as u64 + 20,
+                        windows[index],
+                        &sessions[index],
+                        weights[index],
+                        b"block",
+                    ),
+                )
+                .unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(snapshot(&runtime, &ids[0]).state, JobState::Running as i32);
+        policy.query_concurrency = 3;
+        resource_policy(&runtime, 2, policy);
+        wait_for_state(&runtime, &ids[3], JobState::Running).await;
+        assert_eq!(runtime.lock().unwrap().query_resources.units_in_use, 4);
+        resource_cancel(&runtime, &ids[0]);
+        wait_for_state(&runtime, &ids[5], JobState::Running).await;
+        wait_for_state(&runtime, &ids[4], JobState::Running).await;
+        assert_eq!(
+            snapshot(&runtime, &ids[2]).state,
+            JobState::Queued as i32,
+            "same-Window small A3 cannot pass A2"
+        );
+        let arriving = submit(
+            &runtime,
+            weighted_request(&catalog, 30, "b", &sessions[6], 1, b"block"),
+        )
+        .unwrap();
+        resource_cancel(&runtime, &ids[3]);
+        wait_for_state(&runtime, &ids[3], JobState::Canceled).await;
+        assert_eq!(
+            snapshot(&runtime, &arriving).state,
+            JobState::Queued as i32,
+            "new arrivals cannot renew the heavy head's exhausted bypass credits"
+        );
+        let extra = open_session(&runtime, &catalog, 40, "open-window").await;
+        assert!(
+            !extra.is_empty(),
+            "other classes continue while Query deliberately leaves capacity unused"
+        );
+        resource_cancel(&runtime, &ids[5]);
+        resource_cancel(&runtime, &ids[4]);
+        wait_for_state(&runtime, &ids[1], JobState::Running).await;
+        assert_eq!(runtime.lock().unwrap().query_resources.units_in_use, 4);
+        resource_cancel(&runtime, &ids[1]);
+        wait_for_state(&runtime, &arriving, JobState::Running).await;
+        wait_for_state(&runtime, &ids[2], JobState::Running).await;
+        runtime
+            .release_owner(owner(OwnerKind::Process, "a", "a"))
+            .unwrap();
+        runtime
+            .release_owner(owner(OwnerKind::Process, "b", "b"))
+            .unwrap();
+        wait_for_state(&runtime, &arriving, JobState::Canceled).await;
+        wait_for_state(&runtime, &ids[2], JobState::Canceled).await;
+        let state = runtime.lock().unwrap();
+        assert_eq!(state.query_resources.units_in_use, 0);
+        assert!(state.query_resources.protected.is_none());
+        assert_eq!(runtime.query_memory.usage().accounts, 0);
+        runtime.worker_shutdown.cancel();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -5392,6 +6435,9 @@ mod tests {
             declaration,
             private_request: None,
             query_settings: None,
+            query_resources: None,
+            query_memory: None,
+            units_reserved: false,
             parameter_bytes: 0,
             result_reservation: 0,
             policy: AcceptedJobPolicy {

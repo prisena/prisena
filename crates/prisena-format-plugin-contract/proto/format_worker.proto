@@ -503,9 +503,29 @@ message ResourceUsage {
   optional uint64 limit = 5;
 }
 
+// Query-specific status belongs to exactly this producer/process epoch.
+// The acknowledgement confirms target policy; effective policy can lag.
+message QueryResourceStatus {
+  string cohort_id = 1;
+  string target_revision = 2;
+  string effective_revision = 3;
+  optional uint64 target_memory_mib = 4;
+  optional uint64 effective_memory_mib = 5;
+  optional uint64 target_execution_units = 6;
+  optional uint64 effective_execution_units = 7;
+  uint64 draining_queries = 8;
+  uint64 execution_units_in_use = 9;
+  uint64 memory_reserved_bytes = 10;
+  uint64 memory_peak_bytes = 11;
+  bool overcommitted = 12;
+  bool accounting_fault = 13;
+  uint64 reading_sequence = 14;
+}
+
 message ResourceReport {
   optional string policy_revision = 1;
   repeated ResourceUsage usage = 2;
+  optional QueryResourceStatus query_resources = 3;
 }
 
 message ApplyAdmissionPolicyReply {

@@ -6,6 +6,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Optional per-plugin Worker Query memory reservation capacity and execution
+  units preserve each Query's own memory/spill limit and frozen executor weight.
+  Both default to unlimited. Resource changes ACK target immediately and drain
+  accepted Query cohorts before activation; Settings shows target/effective
+  policy and explicit usage readings, while Runs freeze their accepted limits.
+  Weighted Window rotation has bounded bypass; retained engine reservations or
+  accounting faults fail the epoch before capacity release. These are scoped
+  reservations/scheduling limits, not CPU or RSS caps ([ADR-0169](docs/decisions/0169-share-query-resource-reservations-by-worker-cohort.md)).
+  Query-disabled builds hide the resource controls while retaining the complete
+  persisted catalog. Settings replies/events preserve document and exact-epoch
+  reading order; unavailable or incomparable Worker readings remain unknown.
+
 - Query Engine adds `executorThreads`, default 1, range 1–16, frozen with
   each Run. 1 preserves the current-thread executor; higher values create a
   separate async worker pool per Query. Partitions remain a separate setting.

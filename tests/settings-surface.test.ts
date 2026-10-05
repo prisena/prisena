@@ -41,6 +41,20 @@ const searchText = (descriptor: { id: string }) => descriptor.id;
 const byId = new Map(SETTINGS_CATALOG.map((entry) => [entry.id, entry]));
 
 describe("Settings catalog", () => {
+  test("Query reservation controls follow Query capability, including Generate-only builds", () => {
+    for (const generate of [false, true]) {
+      const ids = settingsCatalogForBuild(false, generate).map((setting) => setting.id);
+      expect(ids).not.toContain("workerJobs.queryExecutionUnits");
+      expect(ids).not.toContain("workerJobs.queryMemoryMib");
+    }
+    const queryIds = settingsCatalogForBuild(true, false).map((setting) => setting.id);
+    expect(queryIds).toContain("workerJobs.queryExecutionUnits");
+    expect(queryIds).toContain("workerJobs.queryMemoryMib");
+    for (const key of ["queryExecutionUnits", "queryMemoryMib"]) {
+      expect(WORKER_JOB_SETTINGS_CATALOG.settings.find((setting) => setting.key === key)?.default).toBeNull();
+    }
+    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(22);
+  });
   test("a Query-off build hides public Query controls without changing the persisted catalog", () => {
     const reducedDomains = settingsDomainsForBuild(false).map((domain) => domain.id);
     const reducedIds = settingsCatalogForBuild(false, true).map((descriptor) => descriptor.id);
@@ -51,6 +65,8 @@ describe("Settings catalog", () => {
     expect(queryOnlyWorkerIds).toEqual([
       "workerJobs.queryConcurrency",
       "workerJobs.queryExecutionSeconds",
+      "workerJobs.queryExecutionUnits",
+      "workerJobs.queryMemoryMib",
       "workerJobs.resultBatchSummaries",
       "workerJobs.resultCellCharacters",
       "workerJobs.resultRows",
@@ -61,7 +77,7 @@ describe("Settings catalog", () => {
     expect(reducedIds).toContain("workerJobs.resultPayloadMib");
     expect(reducedIds).toContain("workerJobs.openConcurrency");
     expect(reducedIds).toContain("workerJobs.generateConcurrency");
-    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(20);
+    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(22);
     expect(settingsCatalogForBuild(true, true).map((descriptor) => descriptor.id)).toEqual(
       SETTINGS_CATALOG.map((descriptor) => descriptor.id),
     );

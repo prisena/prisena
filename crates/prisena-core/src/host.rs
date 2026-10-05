@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use prisena_format_plugin_contract::grpc::valid_wire_id;
 use prisena_format_plugin_contract::grpc_wire::{
-    AckDisposition, CredentialAvailability, DelegatedOutputAuthority,
+    AckDisposition, ApplyAdmissionPolicyReply, CredentialAvailability, DelegatedOutputAuthority,
     GenerationOutputDisposition as WireGenerationOutputDisposition, JobFailure, JobReference,
     JobSnapshot, JobState, OwnerKind, OwnerReference, ResultDisposition, ResultReference,
     SupplyCredentialsRequest,
@@ -98,6 +98,29 @@ impl From<prisena_format_plugin_host::RetainedProjectionError> for SelectedHostE
 
 impl From<WorkerConnectionError> for SelectedHostError {
     fn from(error: WorkerConnectionError) -> Self {
+        let resource_code = match error {
+            WorkerConnectionError::QueryExecutionBudgetExceeded => {
+                Some("queryExecutionBudgetExceeded")
+            }
+            WorkerConnectionError::QueryResourcePolicyDraining => {
+                Some("queryResourcePolicyDraining")
+            }
+            WorkerConnectionError::QueryMemoryOvercommitted => Some("queryMemoryOvercommitted"),
+            _ => None,
+        };
+        if let Some(code) = resource_code {
+            let mut result = Self::new(
+                SelectedHostErrorCode::CapacityExceeded,
+                "query-resource-policy",
+            );
+            result.operation_failure = Some(prisena_format_plugin_contract::OperationFailureV1 {
+                code: code.into(),
+                subject: "query-resource-policy".into(),
+                diagnostic: None,
+                detail_omitted: false,
+            });
+            return result;
+        }
         let (code, subject) = match error {
             WorkerConnectionError::InvalidConfiguration
             | WorkerConnectionError::InvalidRequest
@@ -116,7 +139,10 @@ impl From<WorkerConnectionError> for SelectedHostError {
             WorkerConnectionError::PermissionDenied => {
                 (SelectedHostErrorCode::PermissionDenied, "worker-owner")
             }
-            WorkerConnectionError::CapacityExceeded => {
+            WorkerConnectionError::CapacityExceeded
+            | WorkerConnectionError::QueryExecutionBudgetExceeded
+            | WorkerConnectionError::QueryResourcePolicyDraining
+            | WorkerConnectionError::QueryMemoryOvercommitted => {
                 (SelectedHostErrorCode::CapacityExceeded, "worker-capacity")
             }
             WorkerConnectionError::RequestTooLarge => {
@@ -394,6 +420,7 @@ struct RegisteredWorker {
     connection: Arc<WorkerConnection>,
     applied_policy_revision: Option<u64>,
     policy_constraint: Option<WorkerJobPolicyConstraint>,
+    query_resources: Option<prisena_format_plugin_contract::QueryResourceStatusV1>,
 }
 
 impl Default for WorkerRegistryState {
@@ -446,9 +473,7 @@ impl FormatWorkerRegistry {
         };
         let handshake_connection = Arc::clone(&connection);
         self.register_with_policy_acknowledgement(binding, connection, |revision, settings| {
-            handshake_connection
-                .apply_worker_job_settings(revision, settings)
-                .map(|_| ())
+            handshake_connection.apply_worker_job_settings(revision, settings)
         })
     }
 
@@ -456,7 +481,10 @@ impl FormatWorkerRegistry {
         &self,
         binding: WorkerPresentationBinding,
         connection: Arc<WorkerConnection>,
-        acknowledge: impl Fn(u64, WorkerJobSettingsV1) -> Result<(), WorkerConnectionError>,
+        acknowledge: impl Fn(
+            u64,
+            WorkerJobSettingsV1,
+        ) -> Result<ApplyAdmissionPolicyReply, WorkerConnectionError>,
     ) -> Result<(), SelectedHostError> {
         let worker_group_id = binding.worker_group_id.clone();
         let declarations = connection
@@ -472,7 +500,7 @@ impl FormatWorkerRegistry {
         // Never hold the application registry while awaiting a plugin's RPC.
         // A new epoch must acknowledge the latest committed policy before it
         // becomes routable; concurrent changes restart only this handshake.
-        let mut state = loop {
+        let (mut state, query_resources) = loop {
             let state = lock(&self.state)?;
             if let Some(existing) = state.workers.get(&worker_group_id) {
                 if Arc::ptr_eq(&existing.connection, &connection) {
@@ -509,11 +537,15 @@ impl FormatWorkerRegistry {
                     .unwrap_or(WorkerConnectionError::WorkerLost)
                     .into());
             }
-            acknowledgement.map_err(SelectedHostError::from)?;
+            let reply = acknowledgement.map_err(SelectedHostError::from)?;
+            let query_resources = reply
+                .resources
+                .and_then(|report| report.query_resources)
+                .map(Into::into);
             if !connection.is_live() {
                 return Err(WorkerConnectionError::WorkerLost.into());
             }
-            break state;
+            break (state, query_resources);
         };
         if let Some(existing) = state.workers.get(&worker_group_id) {
             if Arc::ptr_eq(&existing.connection, &connection) {
@@ -537,6 +569,14 @@ impl FormatWorkerRegistry {
                 .operations
                 .retain(|_, route| route.worker.worker_group_id != worker_group_id);
         }
+        if !state.workers.contains_key(&worker_group_id)
+            && state.workers.len() >= prisena_format_plugin_contract::MAX_WORKER_PLUGINS
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::CapacityExceeded,
+                "worker-groups",
+            ));
+        }
         // Several plugins may own one target kind; every Session and request
         // names its producer, so ownership is never resolved by target alone.
         for declaration in declarations {
@@ -557,6 +597,7 @@ impl FormatWorkerRegistry {
                 connection,
                 applied_policy_revision,
                 policy_constraint: None,
+                query_resources,
             },
         );
         refresh_worker_policy_summary(&mut state);
@@ -605,9 +646,8 @@ impl FormatWorkerRegistry {
                 .into_iter()
                 .map(|(id, connection)| {
                     scope.spawn(move || {
-                        let outcome = connection
-                            .apply_worker_job_settings(document_revision, settings)
-                            .map(|_| ());
+                        let outcome =
+                            connection.apply_worker_job_settings(document_revision, settings);
                         let mut state = lock(&self.state)?;
                         if state.policy_revision == document_revision
                             && state.policy_settings == settings
@@ -615,20 +655,25 @@ impl FormatWorkerRegistry {
                             if let Some(worker) = state.workers.get_mut(&id)
                                 && Arc::ptr_eq(&worker.connection, &connection)
                             {
-                                match outcome {
-                                    Ok(()) => {
+                                match &outcome {
+                                    Ok(reply) => {
+                                        let reading = reply
+                                            .resources
+                                            .as_ref()
+                                            .and_then(|report| report.query_resources.as_ref());
+                                        adopt_query_resource_reading(worker, reading);
                                         worker.applied_policy_revision = Some(document_revision);
                                         worker.policy_constraint = None;
                                     }
                                     Err(error) => {
                                         worker.policy_constraint =
-                                            Some(worker_policy_failure(error))
+                                            Some(worker_policy_failure(*error))
                                     }
                                 }
                             }
                             refresh_worker_policy_summary(&mut state);
                         }
-                        outcome.map_err(SelectedHostError::from)
+                        outcome.map(|_| ()).map_err(SelectedHostError::from)
                     })
                 })
                 .collect::<Vec<_>>();
@@ -645,6 +690,33 @@ impl FormatWorkerRegistry {
                 .collect::<Vec<_>>()
         });
         results.into_iter().collect()
+    }
+
+    pub fn worker_query_resource_status(
+        &self,
+    ) -> Result<Vec<crate::application_preferences::WorkerQueryResourceProjection>, SelectedHostError>
+    {
+        let state = lock(&self.state)?;
+        Ok(state
+            .workers
+            .values()
+            .map(|worker| {
+                let current = worker.connection.is_live()
+                    && worker.applied_policy_revision == Some(state.policy_revision)
+                    && worker.policy_constraint.is_none();
+                let status = current
+                    .then(|| worker.query_resources.clone())
+                    .flatten()
+                    .filter(|status| {
+                        status.target_revision == worker_policy_revision_v1(state.policy_revision)
+                    });
+                crate::application_preferences::WorkerQueryResourceProjection {
+                    worker: worker.binding.clone(),
+                    read_document_revision: status.as_ref().map(|_| state.policy_revision),
+                    status,
+                }
+            })
+            .collect())
     }
 
     pub fn worker_policy_status(&self) -> Result<WorkerPolicyStatus, SelectedHostError> {
@@ -863,6 +935,22 @@ impl FormatWorkerRegistry {
                 "session-owner",
             ))
         }
+    }
+}
+
+fn adopt_query_resource_reading(
+    worker: &mut RegisteredWorker,
+    reading: Option<&prisena_format_plugin_contract::grpc_wire::QueryResourceStatus>,
+) {
+    // Caller has checked this producer's exact connection/epoch and current
+    // policy revision. Same-revision refreshes can complete out of order.
+    if let Some(reading) = reading
+        && worker
+            .query_resources
+            .as_ref()
+            .is_none_or(|previous| reading.reading_sequence >= previous.reading_sequence)
+    {
+        worker.query_resources = Some(reading.clone().into());
     }
 }
 
@@ -5305,6 +5393,7 @@ mod tests {
             job_policy_revision: job.policy_revision.clone(),
             job_policy: job.job_policy,
             admission_policy_revision: job.admission_policy_revision.clone(),
+            resources: job.query_resources.clone().unwrap_or_default(),
             settings: job
                 .query_settings
                 .clone()
@@ -5836,6 +5925,72 @@ mod tests {
     }
 
     #[test]
+    fn resource_readings_are_fresh_epoch_scoped_and_unavailable_workers_are_unknown() {
+        let registry = FormatWorkerRegistry::default();
+        assert!(registry.worker_query_resource_status().unwrap().is_empty());
+        let settings = WorkerJobSettingsV1 {
+            query_memory_mib: Some(256),
+            query_execution_units: Some(4),
+            ..WorkerJobSettingsV1::default()
+        };
+        registry.apply_worker_job_settings(9, settings).unwrap();
+        let (first, runtime) = connected_worker("worker-resource-first", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-first".into(),
+                "epoch-first".into(),
+                Arc::clone(&first),
+            )
+            .unwrap();
+        let initial = registry.worker_query_resource_status().unwrap().remove(0);
+        let before = initial.status.unwrap();
+        assert_eq!(before.target_revision, "settings-9");
+        registry.apply_worker_job_settings(9, settings).unwrap();
+        let fresh = registry
+            .worker_query_resource_status()
+            .unwrap()
+            .remove(0)
+            .status
+            .unwrap();
+        assert!(fresh.reading_sequence > before.reading_sequence);
+        {
+            let mut state = registry.state.lock().unwrap();
+            let registered = state.workers.get_mut("test.parquet.worker").unwrap();
+            let old = prisena_format_plugin_contract::grpc_wire::QueryResourceStatus {
+                reading_sequence: before.reading_sequence,
+                ..Default::default()
+            };
+            adopt_query_resource_reading(registered, Some(&old));
+            assert_eq!(registered.query_resources.as_ref().unwrap(), &fresh);
+        }
+        first.shutdown().unwrap();
+        runtime.join().unwrap().unwrap();
+        let lost = registry.worker_query_resource_status().unwrap().remove(0);
+        assert!(lost.status.is_none());
+        assert!(lost.read_document_revision.is_none());
+        let (next, runtime) = connected_worker("worker-resource-next", 2);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-next".into(),
+                "epoch-next".into(),
+                Arc::clone(&next),
+            )
+            .unwrap();
+        let restarted = registry.worker_query_resource_status().unwrap().remove(0);
+        assert_eq!(restarted.worker.epoch_reference, "epoch-next");
+        assert_eq!(
+            restarted.status.as_ref().unwrap().target_memory_mib,
+            Some(256)
+        );
+        assert_eq!(restarted.status.as_ref().unwrap().execution_units_in_use, 0);
+        assert!(restarted.status.as_ref().unwrap().reading_sequence < fresh.reading_sequence);
+        next.shutdown().unwrap();
+        runtime.join().unwrap().unwrap();
+    }
+
+    #[test]
     fn concurrent_registration_adopts_a_newer_ack_instead_of_failing_the_old_request() {
         let registry = FormatWorkerRegistry::default();
         registry
@@ -5866,9 +6021,7 @@ mod tests {
                             Arc::clone(&worker),
                         )
                         .unwrap();
-                    worker
-                        .apply_worker_job_settings(revision, settings)
-                        .map(|_| ())
+                    worker.apply_worker_job_settings(revision, settings)
                 },
             )
             .unwrap();
@@ -7258,6 +7411,24 @@ mod tests {
                 .is_some()
         );
         // B acknowledges independently even though A cannot receive the new revision.
+        let readings = registry.worker_query_resource_status().unwrap();
+        assert_eq!(readings.len(), 2);
+        let lost = readings
+            .iter()
+            .find(|reading| reading.worker.worker_group_id == "test.parquet.first")
+            .unwrap();
+        assert!(lost.status.is_none());
+        assert!(lost.read_document_revision.is_none());
+        let healthy = readings
+            .iter()
+            .find(|reading| reading.worker.worker_group_id == "test.parquet.second")
+            .unwrap();
+        assert_eq!(healthy.read_document_revision, Some(7));
+        assert_eq!(
+            healthy.status.as_ref().unwrap().target_revision,
+            "settings-7"
+        );
+        assert_eq!(healthy.worker.epoch_reference, "epoch-second");
         let continued_job = workbench
             .submit_session_query(
                 "parquet.query",

@@ -82,6 +82,13 @@ struct Usage {
     threads: i32,
 }
 
+pub(super) fn resource_cpu_unit() -> Value {
+    CpuUnit::measure().record
+}
+pub(super) fn resource_process_sample(pid: libc::pid_t) -> Value {
+    usage(pid).map(|u|json!({"cpu_native_units":u.cpu_units,"footprint_bytes":u.footprint,"resident_bytes":u.resident,"lifetime_max_footprint_bytes":u.lifetime_max_footprint,"threads":u.threads})).unwrap_or(Value::Null)
+}
+
 fn usage(pid: libc::pid_t) -> Option<Usage> {
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
     // SAFETY: the V4 flavor fills a `rusage_info_v4`.

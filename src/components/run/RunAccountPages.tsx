@@ -16,6 +16,7 @@ import {
 } from "../primitives/AccountGridPage";
 import type { AccountClaim } from "../primitives/accountEvidence";
 import type { EvidenceRow } from "../primitives/structureEvidence";
+import { AccountFacts } from "../primitives/StructureLedger";
 import { SqlHighlightedCode } from "../sql-editor/SqlEditor";
 import { AccountCollection } from "../table/AccountCollection";
 import { evidenceColumns } from "../table/columns";
@@ -170,6 +171,24 @@ export function RunSummaryPage({
       >
         <SqlHighlightedCode className="run-sql-evidence" value={query.sql} />
       </AccountCard>
+      {query.resources && (
+        <AccountCard id="run-resources" icon="settings" tone="manifest" wide
+          title={t("run.resourcesTitle")} bodyKind="facts"
+          coverage={{ kind: "complete", retained: 5 }} provenance="applicationContract">
+          <p>{t("run.resourcesBoundary")}</p>
+          <AccountFacts label={t("run.resourcesTitle")} rows={[
+            { term: t("run.resourceCohort"), value: { kind: "code", value: query.resources.cohortId } },
+            { term: t("run.resourceRevision"), value: { kind: "code", value: query.resources.policyRevision } },
+            { term: t("run.resourceMemory"), value: query.resources.queryMemoryMib === null
+              ? { kind: "text", value: t("settings.queryEngine.memoryLimitEmpty") }
+              : { kind: "count", value: query.resources.queryMemoryMib } },
+            { term: t("run.resourceUnits"), value: query.resources.queryExecutionUnits === null
+              ? { kind: "text", value: t("settings.queryEngine.memoryLimitEmpty") }
+              : { kind: "count", value: query.resources.queryExecutionUnits } },
+            { term: t("run.resourceWeight"), value: { kind: "count", value: query.resources.executionWeight } },
+          ]} />
+        </AccountCard>
+      )}
       {query.settings && (
         <AccountCard id="run-settings" icon="settings" tone="manifest" wide
           title={t("run.settingsTitle")} bodyKind="collection"
