@@ -26,16 +26,17 @@ function reading(sequence: number, epoch = "epoch-1", producer = "worker-parquet
 
 function harness() {
   let view: ApplicationSettingsView | null = null;
-  let event!: (view: ApplicationSettingsView) => void;
+  const listeners: ((view: ApplicationSettingsView) => void)[] = [];
   const reads: ReturnType<typeof gate<ApplicationSettingsView>>[] = [];
   const mutations: ReturnType<typeof gate<ApplicationSettingsView>>[] = [];
   const source = createSettingsViewSource((next) => { view = next; }, {
     read: () => { const next = gate<ApplicationSettingsView>(); reads.push(next); return next.promise; },
     mutate: () => { const next = gate<ApplicationSettingsView>(); mutations.push(next); return next.promise; },
-    connect: async (listener) => { event = listener; return () => {}; },
+    connect: async (listener) => { listeners.push(listener); return () => {}; },
   });
   source.start();
-  return { source, reads, mutations, event: (next: ApplicationSettingsView) => event(next), view: () => view! };
+  return { source, reads, mutations, event: (next: ApplicationSettingsView) => listeners.at(-1)!(next),
+    eventAt: (index: number, next: ApplicationSettingsView) => listeners[index]!(next), view: () => view! };
 }
 
 test("SettingsWindow source keeps refreshed reading against delayed initial, event and mutation replies", async () => {
@@ -125,7 +126,7 @@ test("two producers independently retain their newest exact-epoch readings", asy
   await h.source.connect();
   const pair = (a: number, b: number) => decodeApplicationSettingsView({
     ...reading(a), workerJobs: { ...reading(a).workerJobs,
-      queryResources: [...reading(a).workerJobs.queryResources, ...reading(b, "epoch-csv", "worker-csv").workerJobs.queryResources] },
+      queryResources: [...reading(a).workerJobs.queryResources, ...reading(b, "epoch-1", "worker-csv").workerJobs.queryResources] },
   });
   h.event(pair(10, 3));
   h.event(pair(9, 4));
@@ -146,5 +147,21 @@ test("disposing a SettingsWindow lifetime ignores its pending reads and events",
   await next;
   h.reads[0]!.resolve(reading(10));
   await old;
+  h.eventAt(0, reading(100));
   expect(h.view().workerJobs.queryResources[0]!.status!.readingSequence).toBe(3);
+});
+
+test("an entry replacement within the same epoch is a different producer binding", async () => {
+  const h = harness();
+  await h.source.connect();
+  h.event(reading(50));
+  const replaced = editableCopy(reading(1));
+  replaced.workerJobs.queryResources[0]!.worker.entryReference = "entry-replacement";
+  const refresh = h.source.read();
+  h.reads[0]!.resolve(decodeApplicationSettingsView(replaced));
+  await refresh;
+  expect(h.view().workerJobs.queryResources[0]!.status!.readingSequence).toBe(1);
+  h.event(reading(99));
+  expect(h.view().workerJobs.queryResources[0]!.worker.entryReference).toBe("entry-replacement");
+  expect(h.view().workerJobs.queryResources[0]!.status).toBeNull();
 });
