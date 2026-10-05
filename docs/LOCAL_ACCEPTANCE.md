@@ -94,6 +94,15 @@ inputs.
 
 ## Historical evidence
 
+The [2026-10-05 follow-up phase 3 verification](research/plugin-followup-phase3-native-acceptance-20261005.md)
+records a fresh isolated debug WKWebView pass at `628f1172`, using the paired
+`5ec62084` binaries (production code `18bc9b2a`). Open, Page detail, Preview,
+data/metadata Query with the actual count plan, Plans/Arrow, completion,
+failure/cancel/recovery, Generate with independent DuckDB readback and nation
+reopen, generation cancel and Window-close cleanup passed. Earlier locked-screen
+attempts ran no interface case. Real remote credentials, multi-Window/theme,
+release and dedicated Web Inspector console checks remain outside this pass.
+
 The [2026-10-04 follow-up phase 1 verification](research/plugin-followup-phase1-native-acceptance-20261004.md)
 is the native pass for the control message budget (#590), against `030bf147`, in
 an isolated debug app with the development Worker. Open, Page detail, Preview

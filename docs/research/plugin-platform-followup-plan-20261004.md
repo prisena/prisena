@@ -31,7 +31,7 @@
 | --- | --- | --- | --- |
 | 1 | 控制消息预算 | 结果摘要额度由 64 KiB 控制消息减去经测试证明的外层余量派生，Generation 与 Query envelope 共用；Generation 在 publication claim 前对候选摘要做真实序列化校验，超额为普通失败且不发布；Query 设置快照与 Submit 组合用真实 protobuf 编码测试，Host 在准备阶段把装不下的 Submit 拒为普通错误；G1–G6；owning docs 与 CHANGELOG | [#590](https://github.com/prisena/prisena/pull/590) 已合入（`318dc378`）；[原生验收](plugin-followup-phase1-native-acceptance-20261004.md) |
 | 2 | 测量（只新增 ignored 测试） | 元数据表 `build()` 的耗时、数组字节和实测 scan/build 次数：代表规模与接近可保留上限的规模各一组，debug 与优化构建各一组。通道的 Ack/cancel 尾延迟、`pending`/`requests` 峰值、分开计时的等锁与锁内耗时、JobEventHub 凭据串行、跨 Window 等待。结果写入带日期的研究记录；不改生产行为 | [#591](https://github.com/prisena/prisena/pull/591) 已合入（`9b6afb32`）；[测量记录](plugin-followup-runtime-measurements-20261004.md) |
-| 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。由 Lead 在现有阶段授权内逐项取舍，涉及产品默认值的由所有者决定；未采用的写明理由 | [#592](https://github.com/prisena/prisena/pull/592)（draft），待原生验收与 Lead 合入；[实现与复测](plugin-followup-runtime-costs-20261004.md) |
+| 3 | 按证据取舍 | 依第 2 阶段的数字逐项决定：按投影构造列（M1，附语义验收）、Query 内逐列 memo（M2）、摘要计算移出全局锁、只为变化的 Job 生成快照；拆分请求处理与快照输出放最后。由 Lead 在现有阶段授权内逐项取舍，涉及产品默认值的由所有者决定；未采用的写明理由 | [#592](https://github.com/prisena/prisena/pull/592)（draft），原生验收已补，待 Lead 合入；[实现与复测](plugin-followup-runtime-costs-20261004.md) |
 | 4 | Authoring helpers | 以 CSV 与 Parquet 的真实重复为依据。若采纳 M1，列注册是第一个按类 helper；契约测试 helper 与更靠近插件的 conformance fixture。不先替换全部 trait，不建通用框架 | 未开始 |
 | 5 | 执行器、公平与资源策略 | Query executor 线程模型、跨 Window 公平和整体资源策略另立设计，依据 release 与真实进程测量；涉及默认值或上限时说明是拒绝新工作、取消 Job 还是终止共享 Worker | 未开始 |
 
@@ -218,9 +218,11 @@
   - 测试改正：在最终实现上第一次跑 `default-worker:check` 时，SDK 的投影对照测试失败：默认并行度下 filter 的输出经过重分区，批次顺序不固定（此前几次运行碰巧通过）。
     改为单分区；Parquet 的语料对照加一组单分区、全部按原顺序比较，多分区时无 `ORDER BY` 的语句按行的多重集比较。之后 SDK 测试连续 25 次、语料测试 8 次通过。
   - 探针源码因测试改动而变了摘要。上面第 3 阶段的数字绑定 `acbe521d`（探针摘要 `3bbc721d…`）；修正提交上只重测了 Hub 阶段，另存为新的 JSON（见记录）。其余阶段被测的代码只多了注释，没有重测。
-- **原生验收**：未运行，不标为通过，等所有者解锁屏幕后补做。
-  - 屏幕自 2026-10-04 22:20 起锁定，监视到 2026-10-05 01:22 仍然锁定；Accessibility 操作与截图都无法进行，计划中的界面用例一个也没有运行。
-  - 已用最终实现提交 `5ec62084`（代码同 `18bc9b2a`）配对重建隔离 app（identifier `app.prisena.followup3-smoke-20261004`，开发服务器端口 1437；Host SHA-256 `c4968f19…`，Worker `431dc0fd…`），没有启动过。
-    常规 debug 构建已恢复，Vite 与 app 都没有在运行。最初用 `acbe521d` 构建的 app 也没有运行过界面用例，不作为证据。Browser Mock 不能代替，权限没有改动。
-  - 解锁后用这个配对 app 按原计划补做：Open、Preview 与 Page details；元数据 `COUNT(*)`（含计划）、窄列与 `SELECT *`；失败语句；取消持有的 Query；
-    Generate 与 DuckDB 回读；打开生成的输出；取消 Generation；生成中关窗；日志。记录另行提交。
+- **原生验收**（[2026-10-05 记录](plugin-followup-phase3-native-acceptance-20261005.md)）：已补做。
+  - 用现成配对隔离 app（构建提交 `5ec62084`，生产代码同 `18bc9b2a`；验收 checkout `628f1172`），10:30–10:39 完整流程，10:42–10:45 重复记录 staging 存在与清理。
+  - 原生选择器 Open、Schema/Row Group/Chunk/Page 明细、三页 Preview；data COUNT；元数据 COUNT（实际 Raw 物理计划为常量 12 上的 `PlaceholderRowExec`）、窄列与全列 Query；Plans/Arrow 与 row_groups 列补全；失败保留旧 Run；持有的 Query 取消后再查询，均通过。
+  - SF 0.01 的 8 个输出经 DuckDB 独立回读，打开 nation 后 COUNT=25、MIN=ALGERIA；SF 1 取消与生成中关窗均完成 drain、清理 staging，未发布部分批次，关窗退出 Host/Worker。
+  - native 日志与转发的 WebView performance 记录无意外错误；专用 Web Inspector 控制台未打开。远程凭据、多窗口/主题、release 等未覆盖；本次不扩展性能或远程验收。
+  - Vite/app/Worker 与临时 caffeinate 已清理，正式 `app.prisena.desktop` 目录 metadata 与正常 `target/debug` 二进制摘要未变。
+- **此前阻碍保留为历史**：2026-10-04 22:20–2026-10-05 01:22 屏幕锁定，任何界面用例都未运行；最终配对 app 当时已构建但未启动。
+  2026-10-05 09:39–09:44 的再尝试仍实际锁屏，只核验产物/启动描述，没有运行界面用例。最早 `acbe521d` app 也不作为证据；这些尝试均不计入上面的通过。
