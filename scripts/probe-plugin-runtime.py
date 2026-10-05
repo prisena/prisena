@@ -50,7 +50,7 @@ NEW_STAGES = ["metadata", "pressure", "lock", "hub"]
 OLD_STAGES = ["query", "projection", "watch", "channel", "flavor"]
 # The follow-up phase 5 stage builds the release Worker and spawns it, so it
 # runs only when named; it reuses the metadata stage's fixtures.
-SPAWNED_STAGES = ["spawned"]
+SPAWNED_STAGES = ["spawned", "resources"]
 WORKER = "prisena-default-worker"
 # Environment that would change how the release Worker is compiled.
 BUILD_OVERRIDES = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "PRISENA_BUILD_CONFIG",
@@ -220,6 +220,8 @@ def main():
                         help="production Query runtimes measured by the spawned stage; one independent probe process per value")
     parser.add_argument("--cancel-after-ms", type=int, choices=[50, 200], default=200,
                         help="dwell after observing Running before real SQL cancellation; recorded separately")
+    parser.add_argument("--resource-pressure-fixture", type=pathlib.Path,
+                        help="resources stage: separately generated bounded synthetic Parquet fixture")
     parser.add_argument("--stages", nargs="+", choices=OLD_STAGES + NEW_STAGES + SPAWNED_STAGES, default=OLD_STAGES)
     args = parser.parse_args()
     target_dir = args.target_dir or ROOT / PROFILES[args.profile]["target"]
@@ -239,7 +241,11 @@ def main():
                "crates/prisena-default-worker/src/host_metadata_probes.rs", "crates/prisena-parquet/src/metadata_probes.rs",
                "crates/prisena-format-worker-runtime/src/job.rs", "crates/prisena-default-worker/src/host_policy_probes.rs",
                "crates/prisena-default-worker/src/host_query_tests/spawned_worker.rs", "scripts/build-worker.ts",
-               "build-configs/default.json", "crates/prisena-plugin-sdk/src/plugin_support.rs"]
+               "build-configs/default.json", "crates/prisena-plugin-sdk/src/plugin_support.rs",
+               "crates/prisena-default-worker/src/host_resource_probes.rs",
+               "crates/prisena-default-worker/src/query_memory.rs",
+               "crates/prisena-format-worker-runtime/src/query_resources.rs",
+               "crates/prisena-format-worker-runtime/src/query_policy.rs"]
     digest = hashlib.sha256()
     for source in sorted(sources):
         digest.update(source.encode())
@@ -256,12 +262,12 @@ def main():
                           "targetDirectory": os.path.relpath(target_dir.resolve(), ROOT) if target_dir.resolve().is_relative_to(ROOT) else "outside the checkout",
                           "buildJobs": 2},
               "quick": args.quick,
-              "limitations": [("stages other than spawned are " if "spawned" in args.stages else "") + "in-process tests, not spawned Worker or WKWebView measurements",
+              "limitations": [("stages other than spawned/resources are " if any(stage in args.stages for stage in SPAWNED_STAGES) else "") + "in-process tests, not spawned Worker or WKWebView measurements",
                               "RSS only as the test process peak where stated", "OS page cache not flushed",
                               "background machine load not controlled; load average recorded at start and end"]
                              + (["spawned: the Worker is the release binary under the Host's supervision and Seatbelt, but the Host is the test "
                                  "harness at this profile, not the release app; no WKWebView, Tauri Channel or JobEventHub takes part"]
-                                if "spawned" in args.stages else []),
+                                if any(stage in args.stages for stage in SPAWNED_STAGES) else []),
               "probes": []}
     if "metadata" in args.stages:
         args.fixture_dir.mkdir(parents=True, exist_ok=True)
@@ -271,7 +277,7 @@ def main():
                                   for path in sorted(args.fixture_dir.glob("*.parquet"))}
         output["probes"].append(run_probe("prisena-default-worker", "host_query_tests::metadata_probes::runtime_probe_metadata_queries",
                                           fixtures, FEATURES))
-    if "spawned" in args.stages:
+    if any(stage in args.stages for stage in SPAWNED_STAGES):
         if not (args.fixture_dir / "manifest.json").is_file():
             raise RuntimeError("the spawned stage reuses the metadata stage's fixtures; run that stage first")
         offline = dict(env, CARGO_NET_OFFLINE="true", PRISENA_PROBE_FIXTURE_DIR=str(args.fixture_dir.resolve()))
@@ -284,11 +290,19 @@ def main():
         output["spawnedFixtureFiles"]["prisena-demo.parquet"] = file_facts(ROOT / "test-data/prisena-demo.parquet")
         output["executorThreads"] = args.executor_threads
         output["cancelAfterMs"] = args.cancel_after_ms
-        for threads in args.executor_threads:
-            output["probes"].append(run_probe("prisena-default-worker", "host_query_tests::policy_probes::runtime_probe_runtime_policy",
+        if "spawned" in args.stages:
+            for threads in args.executor_threads:
+                output["probes"].append(run_probe("prisena-default-worker", "host_query_tests::policy_probes::runtime_probe_runtime_policy",
+                                                  dict(offline, PRISENA_SMOKE_WORKER=str(binary),
+                                                       PRISENA_PROBE_EXECUTOR_THREADS=str(threads),
+                                                       PRISENA_PROBE_CANCEL_AFTER_MS=str(args.cancel_after_ms)), FEATURES))
+        if "resources" in args.stages:
+            if not args.resource_pressure_fixture or not args.resource_pressure_fixture.is_file():
+                raise RuntimeError("resources stage needs --resource-pressure-fixture; canonical/old fixtures are not rewritten")
+            output["resourcePressureFixture"] = file_facts(args.resource_pressure_fixture)
+            output["probes"].append(run_probe("prisena-default-worker", "host_query_tests::resource_probes::runtime_probe_query_resources",
                                               dict(offline, PRISENA_SMOKE_WORKER=str(binary),
-                                                   PRISENA_PROBE_EXECUTOR_THREADS=str(threads),
-                                                   PRISENA_PROBE_CANCEL_AFTER_MS=str(args.cancel_after_ms)), FEATURES))
+                                                   PRISENA_RESOURCE_PRESSURE_FIXTURE=str(args.resource_pressure_fixture.resolve())), FEATURES))
     if "pressure" in args.stages:
         output["probes"].append(run_probe("prisena-format-plugin-host", "operation::job_channel::tests::runtime_probe_job_channel_pressure",
                                           dict(env, PRISENA_TRACE_PLUGIN_PERF="1")))

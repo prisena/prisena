@@ -229,6 +229,115 @@
       ],
       "type": "object"
     },
+    "QueryResourceStatusV1": {
+      "additionalProperties": false,
+      "description": "One explicit policy-ACK reading; it is not a continuously updated sample.",
+      "properties": {
+        "accountingFault": {
+          "type": "boolean"
+        },
+        "cohortId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$",
+          "type": "string"
+        },
+        "drainingQueries": {
+          "format": "uint64",
+          "maximum": 1024,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "effectiveExecutionUnits": {
+          "format": "uint64",
+          "maximum": 256,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "effectiveMemoryMib": {
+          "format": "uint64",
+          "maximum": 65536,
+          "minimum": 256,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "effectiveRevision": {
+          "maxLength": 29,
+          "minLength": 10,
+          "type": "string"
+        },
+        "executionUnitsInUse": {
+          "format": "uint64",
+          "maximum": 256,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memoryPeakBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memoryReservedBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "overcommitted": {
+          "type": "boolean"
+        },
+        "readingSequence": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "targetExecutionUnits": {
+          "format": "uint64",
+          "maximum": 256,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "targetMemoryMib": {
+          "format": "uint64",
+          "maximum": 65536,
+          "minimum": 256,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "targetRevision": {
+          "maxLength": 29,
+          "minLength": 10,
+          "type": "string"
+        }
+      },
+      "required": [
+        "accountingFault",
+        "cohortId",
+        "drainingQueries",
+        "effectiveExecutionUnits",
+        "effectiveMemoryMib",
+        "effectiveRevision",
+        "executionUnitsInUse",
+        "memoryPeakBytes",
+        "memoryReservedBytes",
+        "overcommitted",
+        "readingSequence",
+        "targetExecutionUnits",
+        "targetMemoryMib",
+        "targetRevision"
+      ],
+      "type": "object"
+    },
     "StringSetting": {
       "additionalProperties": false,
       "description": "One projected setting: the value in effect, whether the document stores it, and the registered default a reset restores.",
@@ -553,6 +662,19 @@
         "queryExecutionSeconds": {
           "$ref": "#/definitions/NullableUint64Setting"
         },
+        "queryExecutionUnits": {
+          "$ref": "#/definitions/NullableUint64Setting"
+        },
+        "queryMemoryMib": {
+          "$ref": "#/definitions/NullableUint64Setting"
+        },
+        "queryResources": {
+          "items": {
+            "$ref": "#/definitions/WorkerQueryResourceProjection"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
         "queuedJobs": {
           "$ref": "#/definitions/Uint64Setting"
         },
@@ -599,6 +721,9 @@
         "openConcurrency",
         "queryConcurrency",
         "queryExecutionSeconds",
+        "queryExecutionUnits",
+        "queryMemoryMib",
+        "queryResources",
         "queuedJobs",
         "queuedJobsPerWindow",
         "queuedParametersMib",
@@ -610,6 +735,63 @@
         "unclaimedResultMib",
         "unclaimedResultSeconds",
         "unclaimedResults"
+      ],
+      "type": "object"
+    },
+    "WorkerPresentationBinding": {
+      "additionalProperties": false,
+      "description": "Safe presentation correlation for one exact admitted Worker epoch.\n\nThese references can be shown to the renderer, but they are not routing authority. Native dispatch still resolves a Window-owned Host Session Handle and its private Worker Session identity.",
+      "properties": {
+        "entryReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "epochReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "workerGroupId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entryReference",
+        "epochReference",
+        "workerGroupId"
+      ],
+      "type": "object"
+    },
+    "WorkerQueryResourceProjection": {
+      "additionalProperties": false,
+      "properties": {
+        "readDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/QueryResourceStatusV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "worker": {
+          "$ref": "#/definitions/WorkerPresentationBinding"
+        }
+      },
+      "required": [
+        "readDocumentRevision",
+        "status",
+        "worker"
       ],
       "type": "object"
     }

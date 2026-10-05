@@ -311,6 +311,54 @@
       ],
       "type": "object"
     },
+    "QueryResourceSnapshotV1": {
+      "additionalProperties": false,
+      "description": "Accepted resource policy for this Run, not a live usage measurement.",
+      "properties": {
+        "cohortId": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        "executionWeight": {
+          "format": "uint64",
+          "maximum": 16,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "policyRevision": {
+          "maxLength": 29,
+          "minLength": 10,
+          "type": "string"
+        },
+        "queryExecutionUnits": {
+          "format": "uint64",
+          "maximum": 256,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "queryMemoryMib": {
+          "format": "uint64",
+          "maximum": 65536,
+          "minimum": 256,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cohortId",
+        "executionWeight",
+        "policyRevision",
+        "queryExecutionUnits",
+        "queryMemoryMib"
+      ],
+      "type": "object"
+    },
     "QueryResultCoverageV1": {
       "additionalProperties": false,
       "properties": {
@@ -424,6 +472,9 @@
         "jobPolicyRevision": {
           "type": "string"
         },
+        "resources": {
+          "$ref": "#/definitions/QueryResourceSnapshotV1"
+        },
         "resultCoverage": {
           "$ref": "#/definitions/QueryResultCoverageV1"
         },
@@ -431,7 +482,7 @@
           "type": "string"
         },
         "schemaVersion": {
-          "const": "prisena-query-run-envelope-v1",
+          "const": "prisena-query-run-envelope-v2",
           "description": "[`QUERY_RUN_ENVELOPE_SCHEMA_V1`].",
           "type": "string"
         },
@@ -452,6 +503,7 @@
         "functionId",
         "jobPolicy",
         "jobPolicyRevision",
+        "resources",
         "resultCoverage",
         "runId",
         "schemaVersion",

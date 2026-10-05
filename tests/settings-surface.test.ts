@@ -61,7 +61,7 @@ describe("Settings catalog", () => {
     expect(reducedIds).toContain("workerJobs.resultPayloadMib");
     expect(reducedIds).toContain("workerJobs.openConcurrency");
     expect(reducedIds).toContain("workerJobs.generateConcurrency");
-    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(20);
+    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(22);
     expect(settingsCatalogForBuild(true, true).map((descriptor) => descriptor.id)).toEqual(
       SETTINGS_CATALOG.map((descriptor) => descriptor.id),
     );

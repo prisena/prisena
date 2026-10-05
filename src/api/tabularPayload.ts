@@ -1,5 +1,5 @@
 import { tableFromIPC, type Table } from "apache-arrow";
-import type { DocumentRowsHeaderV1, QueryRunResultHeaderV2, QuerySettingsSnapshotV1 } from "../generated/wire/types";
+import type { DocumentRowsHeaderV1, QueryRunResultHeaderV2, QuerySettingsSnapshotV1, QueryResourceSnapshotV1 } from "../generated/wire/types";
 import {
   validateDocumentRowsHeaderV1,
   validateQueryRunResultHeaderV2,
@@ -186,6 +186,7 @@ export interface QueryRunEnvelope {
   readonly providerId: string | null;
   readonly remoteReadSummary?: RemoteReadSummary;
   readonly settings?: QuerySettingsSnapshotV1;
+  readonly resources?: QueryResourceSnapshotV1;
 }
 
 /** One immutable shared Run from a decoded Query frame. */
@@ -211,6 +212,7 @@ export function queryRunFromPayload(
     totalBatches: header.coverage.totalBatches,
     coverage: header.coverage,
     observedEngineOptions: header.observedEngineOptions,
+    ...(envelope.resources ? { resources: freezeWire(structuredClone(envelope.resources)) } : {}),
     ...(envelope.settings ? { settings: freezeWire(structuredClone(envelope.settings)) } : {}),
     table: result.table,
     ...(encodedPayloadBytes === undefined ? {} : { encodedPayloadBytes }),

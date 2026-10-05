@@ -405,6 +405,7 @@ async fn projected_application_settings(
 ) -> Result<ApplicationSettingsView, String> {
     let mut view = state.application_settings_view(plugins).await?;
     view.worker_jobs.application = host.worker_job_application_projection();
+    view.worker_jobs.query_resources = host.worker_query_resources_projection();
     Ok(view)
 }
 

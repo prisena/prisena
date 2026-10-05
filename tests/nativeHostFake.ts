@@ -49,7 +49,7 @@ const JOB_POLICY: QueryRunEnvelopeV1["jobPolicy"] = {
 export function queryRunEnvelope(runId: string): QueryRunEnvelopeV1 {
   const profile = (profileId: string, digit: string) => ({ profileId, sha256: digit.repeat(64) });
   return {
-    schemaVersion: "prisena-query-run-envelope-v1",
+    schemaVersion: "prisena-query-run-envelope-v2",
     runId,
     functionId: "parquet.query",
     worker: { workerGroupId: "worker-default", processEpoch: "epoch-1", operationKey: "parquet.query.v1" },
@@ -62,6 +62,7 @@ export function queryRunEnvelope(runId: string): QueryRunEnvelopeV1 {
     jobPolicyRevision: "worker-job-policy-v1-1",
     jobPolicy: JOB_POLICY,
     admissionPolicyRevision: "worker-job-policy-v1-1",
+    resources: { cohortId: "query-cohort-0", policyRevision: "settings-0", queryMemoryMib: null, queryExecutionUnits: null, executionWeight: 1 },
     settings: { schema: profile("settings.datafusion.v1", "5"), values: [] },
     resultCoverage: {
       totalRows: 2,

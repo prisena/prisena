@@ -988,6 +988,12 @@ export type PreferenceMutationRequest = ({
     readonly kind: "setWorkerQueryConcurrency";
     readonly value: (number | null);
 } | {
+    readonly kind: "setWorkerQueryMemoryMib";
+    readonly value: (number | null);
+} | {
+    readonly kind: "setWorkerQueryExecutionUnits";
+    readonly value: (number | null);
+} | {
     readonly kind: "setWorkerGenerateConcurrency";
     readonly value: (number | null);
 } | {
@@ -2789,6 +2795,41 @@ export interface QueryProfileIdentityV1 {
 export interface QueryRequestV1 {
     readonly sql: string;
 }
+/**
+ * Accepted resource policy for this Run, not a live usage measurement.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryResourceSnapshotV1".
+ */
+export interface QueryResourceSnapshotV1 {
+    readonly cohortId: string;
+    readonly executionWeight: number;
+    readonly policyRevision: string;
+    readonly queryExecutionUnits: (number | null);
+    readonly queryMemoryMib: (number | null);
+}
+/**
+ * One explicit policy-ACK reading; it is not a continuously updated sample.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryResourceStatusV1".
+ */
+export interface QueryResourceStatusV1 {
+    readonly accountingFault: boolean;
+    readonly cohortId: string;
+    readonly drainingQueries: number;
+    readonly effectiveExecutionUnits: (number | null);
+    readonly effectiveMemoryMib: (number | null);
+    readonly effectiveRevision: string;
+    readonly executionUnitsInUse: number;
+    readonly memoryPeakBytes: number;
+    readonly memoryReservedBytes: number;
+    readonly overcommitted: boolean;
+    readonly readingSequence: number;
+    readonly targetExecutionUnits: (number | null);
+    readonly targetMemoryMib: (number | null);
+    readonly targetRevision: string;
+}
 export interface QueryResultCoverageV1 {
     readonly cellCharacterLimit: number;
     readonly completeExecution: boolean;
@@ -2834,12 +2875,13 @@ export interface QueryRunEnvelopeV1 {
     readonly functionId: string;
     readonly jobPolicy: WorkerJobPolicyV1;
     readonly jobPolicyRevision: string;
+    readonly resources: QueryResourceSnapshotV1;
     readonly resultCoverage: QueryResultCoverageV1;
     readonly runId: string;
     /**
      * [`QUERY_RUN_ENVELOPE_SCHEMA_V1`].
      */
-    readonly schemaVersion: "prisena-query-run-envelope-v1";
+    readonly schemaVersion: "prisena-query-run-envelope-v2";
     readonly settings: QuerySettingsSnapshotV1;
     readonly target: QueryTargetBindingV1;
     readonly worker: QueryWorkerBindingV1;
@@ -3461,6 +3503,12 @@ export interface WorkerJobsProjection {
     readonly openConcurrency: Uint64Setting;
     readonly queryConcurrency: Uint64Setting;
     readonly queryExecutionSeconds: NullableUint64Setting;
+    readonly queryExecutionUnits: NullableUint64Setting;
+    readonly queryMemoryMib: NullableUint64Setting;
+    /**
+     * @maxItems 32
+     */
+    readonly queryResources: readonly WorkerQueryResourceProjection[];
     readonly queuedJobs: Uint64Setting;
     readonly queuedJobsPerWindow: Uint64Setting;
     readonly queuedParametersMib: Uint64Setting;
@@ -3492,6 +3540,11 @@ export interface WorkerPresentationBinding {
     readonly entryReference: string;
     readonly epochReference: string;
     readonly workerGroupId: string;
+}
+export interface WorkerQueryResourceProjection {
+    readonly readDocumentRevision: (number | null);
+    readonly status: (QueryResourceStatusV1 | null);
+    readonly worker: WorkerPresentationBinding;
 }
 export interface WorkspaceEntry {
     readonly entryId: string;

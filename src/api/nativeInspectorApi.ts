@@ -1189,6 +1189,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
             targetBinding,
             providerId: owner.worker.workerGroupId,
             settings: result.queryRun.settings,
+            resources: result.queryRun.resources,
           }, result.encodedPayloadBytes);
         }, transport, performanceContext);
         settlement = "completed";

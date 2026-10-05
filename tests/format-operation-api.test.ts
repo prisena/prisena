@@ -113,6 +113,17 @@ describe("Worker Job protocol primitives", () => {
     expect(new FormatJobFailure("job-3", "canceled", null).message).toBe("The Worker Job was canceled");
   });
 
+  test("only the closed resource failure codes receive resource-setting advice", () => {
+    expect(new FormatJobFailure("job-3", "failed", "queryExecutionBudgetExceeded").message)
+      .toContain("Executor threads");
+    expect(new FormatJobFailure("job-3", "failed", "queryMemoryExhausted").message)
+      .toContain("memory");
+    for (const code of ["toString", "constructor", "__proto__"]) {
+      expect(new FormatJobFailure("job-3", "failed", code, "source").message)
+        .toBe(`The Worker Job failed: ${code} (source)`);
+    }
+  });
+
   test("complete plugins receive no raw operation transport", () => {
     expect("dispatchOperation" in BUNDLED_PLUGINS[0]!.frontend).toBe(false);
   });

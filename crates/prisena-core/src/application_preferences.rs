@@ -336,6 +336,10 @@ pub struct WorkerJobsSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query_concurrency: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_memory_mib: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_execution_units: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generate_concurrency: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_read_concurrency: Option<u64>,
@@ -416,6 +420,8 @@ pub enum EvidenceSetting {
 pub enum WorkerJobSetting {
     OpenConcurrency(Option<u64>),
     QueryConcurrency(Option<u64>),
+    QueryMemoryMib(Option<u64>),
+    QueryExecutionUnits(Option<u64>),
     GenerateConcurrency(Option<u64>),
     LiveReadConcurrency(Option<u64>),
     QueuedJobs(Option<u64>),
@@ -653,14 +659,28 @@ impl Default for WorkerJobApplicationProjection {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerQueryResourceProjection {
+    pub worker: crate::host::WorkerPresentationBinding,
+    #[schemars(default)]
+    pub read_document_revision: Option<u64>,
+    #[schemars(default)]
+    pub status: Option<prisena_format_plugin_contract::QueryResourceStatusV1>,
+}
+
 /// Every Worker Job setting plus the exact offline catalog that admitted it.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkerJobsProjection {
     pub catalog: WorkerJobSettingsCatalogV1,
     pub application: WorkerJobApplicationProjection,
+    #[schemars(length(max = 32))]
+    pub query_resources: Vec<WorkerQueryResourceProjection>,
     pub open_concurrency: SettingProjection<u64>,
     pub query_concurrency: SettingProjection<u64>,
+    pub query_memory_mib: SettingProjection<Option<u64>>,
+    pub query_execution_units: SettingProjection<Option<u64>>,
     pub generate_concurrency: SettingProjection<u64>,
     pub live_read_concurrency: SettingProjection<u64>,
     pub queued_jobs: SettingProjection<u64>,
@@ -1042,6 +1062,8 @@ impl WorkerJobsSection {
     pub const fn is_default(&self) -> bool {
         self.open_concurrency.is_none()
             && self.query_concurrency.is_none()
+            && self.query_memory_mib.is_none()
+            && self.query_execution_units.is_none()
             && self.generate_concurrency.is_none()
             && self.live_read_concurrency.is_none()
             && self.queued_jobs.is_none()
@@ -1092,6 +1114,8 @@ impl WorkerJobsSection {
             cancel_drain_seconds: self
                 .cancel_drain_seconds
                 .unwrap_or(defaults.cancel_drain_seconds),
+            query_memory_mib: self.query_memory_mib,
+            query_execution_units: self.query_execution_units,
             query_execution_seconds: self.query_execution_seconds,
             generate_execution_seconds: self.generate_execution_seconds,
             result_rows: self.result_rows.unwrap_or(defaults.result_rows),
@@ -1119,6 +1143,7 @@ impl WorkerJobsSection {
         WorkerJobsProjection {
             catalog: managed_worker_job_settings_catalog_v1(),
             application: WorkerJobApplicationProjection::default(),
+            query_resources: Vec::new(),
             open_concurrency: SettingProjection::new(
                 self.open_concurrency,
                 defaults.open_concurrency,
@@ -1160,6 +1185,16 @@ impl WorkerJobsSection {
                 self.cancel_drain_seconds,
                 defaults.cancel_drain_seconds,
             ),
+            query_memory_mib: SettingProjection {
+                value: self.query_memory_mib,
+                modified: self.query_memory_mib.is_some(),
+                default: None,
+            },
+            query_execution_units: SettingProjection {
+                value: self.query_execution_units,
+                modified: self.query_execution_units.is_some(),
+                default: None,
+            },
             query_execution_seconds: SettingProjection {
                 value: self.query_execution_seconds,
                 modified: self.query_execution_seconds.is_some(),
@@ -1254,6 +1289,12 @@ impl WorkerJobsSection {
                 value,
                 Some(defaults.cancel_drain_seconds),
             ),
+            WorkerJobSetting::QueryMemoryMib(value) => {
+                assign(&mut self.query_memory_mib, value, None)
+            }
+            WorkerJobSetting::QueryExecutionUnits(value) => {
+                assign(&mut self.query_execution_units, value, None)
+            }
             WorkerJobSetting::QueryExecutionSeconds(value) => {
                 assign(&mut self.query_execution_seconds, value, None)
             }
@@ -1616,6 +1657,24 @@ mod tests {
     }
 
     #[test]
+    fn old_worker_job_documents_keep_unlimited_resource_defaults_without_a_migration_write() {
+        let old = r#"{"queryConcurrency":2,"resultRows":250}"#;
+        let section: WorkerJobsSection = serde_json::from_str(old).unwrap();
+        assert!(section.query_memory_mib.is_none());
+        assert!(section.query_execution_units.is_none());
+        assert_eq!(section.effective().query_memory_mib, None);
+        assert_eq!(section.effective().query_execution_units, None);
+        assert_eq!(serde_json::to_string(&section).unwrap(), old);
+        for json in [
+            r#"{"queryMemoryMib":255}"#,
+            r#"{"queryExecutionUnits":257}"#,
+        ] {
+            let section: WorkerJobsSection = serde_json::from_str(json).unwrap();
+            assert!(section.validate().is_err());
+        }
+    }
+
+    #[test]
     fn worker_job_defaults_unset_and_cross_field_conflicts_are_rejected() {
         let mut section = WorkerJobsSection::default();
         assert!(section.set(WorkerJobSetting::OpenConcurrency(Some(4))));
@@ -1658,6 +1717,8 @@ mod tests {
         let cases = [
             required!(OpenConcurrency, 3, 2),
             required!(QueryConcurrency, 2, 1),
+            optional!(QueryMemoryMib, 512),
+            optional!(QueryExecutionUnits, 4),
             required!(GenerateConcurrency, 2, 1),
             required!(LiveReadConcurrency, 3, 2),
             required!(QueuedJobs, 80, 64),

@@ -465,6 +465,56 @@
       "properties": {
         "kind": {
           "enum": [
+            "setWorkerQueryMemoryMib"
+          ],
+          "type": "string"
+        },
+        "value": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "setWorkerQueryExecutionUnits"
+          ],
+          "type": "string"
+        },
+        "value": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
             "setWorkerGenerateConcurrency"
           ],
           "type": "string"

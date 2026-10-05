@@ -11,7 +11,7 @@ use crate::{
 pub const WORKER_JOB_SETTINGS_CATALOG_SCHEMA_V1: &str = "prisena-worker-job-settings-catalog-v1";
 pub const WORKER_JOB_POLICY_SCHEMA_V1: &str = "prisena-worker-job-policy-v1";
 pub const WORKER_JOB_POLICY_CATALOG_SCHEMA_V1: &str = "prisena-worker-job-policy-catalog-v1";
-pub const WORKER_JOB_SETTING_COUNT: usize = 20;
+pub const WORKER_JOB_SETTING_COUNT: usize = 22;
 
 pub const MIB: u64 = 1024 * 1024;
 
@@ -158,6 +158,12 @@ pub struct WorkerJobPolicyCatalogV1 {
 pub struct WorkerJobSettingsV1 {
     pub open_concurrency: u64,
     pub query_concurrency: u64,
+    #[serde(default)]
+    #[schemars(default)]
+    pub query_memory_mib: Option<u64>,
+    #[serde(default)]
+    #[schemars(default)]
+    pub query_execution_units: Option<u64>,
     pub generate_concurrency: u64,
     pub live_read_concurrency: u64,
     pub queued_jobs: u64,
@@ -185,6 +191,8 @@ impl Default for WorkerJobSettingsV1 {
         Self {
             open_concurrency: DEFAULT_OPEN_CONCURRENCY,
             query_concurrency: DEFAULT_QUERY_CONCURRENCY,
+            query_memory_mib: None,
+            query_execution_units: None,
             generate_concurrency: DEFAULT_GENERATE_CONCURRENCY,
             live_read_concurrency: DEFAULT_LIVE_READ_CONCURRENCY,
             queued_jobs: DEFAULT_QUEUED_JOBS,
@@ -456,6 +464,22 @@ pub fn managed_worker_job_settings_catalog_v1() -> WorkerJobSettingsCatalogV1 {
                 vec![QueryJobs],
                 1,
                 86_400
+            ),
+            optional!(
+                "queryExecutionUnits",
+                Count,
+                NextAdmission,
+                vec![QueryJobs, WorkerAdmission],
+                1,
+                256
+            ),
+            optional!(
+                "queryMemoryMib",
+                Mib,
+                NextAdmission,
+                vec![QueryJobs, WorkerAdmission],
+                256,
+                65_536
             ),
             required!(
                 "queuedJobs",
@@ -885,6 +909,8 @@ pub fn decode_worker_job_settings_v1(
         transfer_timeout_seconds: required("transferTimeoutSeconds")?,
         credential_wait_seconds: required("credentialWaitSeconds")?,
         cancel_drain_seconds: required("cancelDrainSeconds")?,
+        query_memory_mib: decoded["queryMemoryMib"],
+        query_execution_units: decoded["queryExecutionUnits"],
         query_execution_seconds: decoded["queryExecutionSeconds"],
         generate_execution_seconds: decoded["generateExecutionSeconds"],
         result_rows: required("resultRows")?,
@@ -1106,6 +1132,8 @@ fn settings_values(settings: &WorkerJobSettingsV1) -> BTreeMap<&'static str, Opt
         ("liveReadConcurrency", Some(settings.live_read_concurrency)),
         ("openConcurrency", Some(settings.open_concurrency)),
         ("queryConcurrency", Some(settings.query_concurrency)),
+        ("queryMemoryMib", settings.query_memory_mib),
+        ("queryExecutionUnits", settings.query_execution_units),
         ("queryExecutionSeconds", settings.query_execution_seconds),
         ("queuedJobs", Some(settings.queued_jobs)),
         ("queuedJobsPerWindow", Some(settings.queued_jobs_per_window)),
@@ -1148,6 +1176,8 @@ fn set_worker_setting_value(settings: &mut WorkerJobSettingsV1, key: &str, value
         "transferTimeoutSeconds" => settings.transfer_timeout_seconds = required,
         "credentialWaitSeconds" => settings.credential_wait_seconds = required,
         "cancelDrainSeconds" => settings.cancel_drain_seconds = required,
+        "queryMemoryMib" => settings.query_memory_mib = value,
+        "queryExecutionUnits" => settings.query_execution_units = value,
         "queryExecutionSeconds" => settings.query_execution_seconds = value,
         "generateExecutionSeconds" => settings.generate_execution_seconds = value,
         "resultRows" => settings.result_rows = required,
@@ -1219,10 +1249,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn managed_catalog_has_exact_twenty_sorted_settings_and_valid_defaults() {
+    fn managed_catalog_has_exact_twenty_two_sorted_settings_and_valid_defaults() {
         let catalog = managed_worker_job_settings_catalog_v1();
         validate_worker_job_settings_catalog_v1(&catalog).unwrap();
-        assert_eq!(catalog.settings.len(), 20);
+        assert_eq!(catalog.settings.len(), WORKER_JOB_SETTING_COUNT);
         assert_eq!(catalog.constraints.len(), 2);
         assert!(
             catalog

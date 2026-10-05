@@ -152,6 +152,9 @@ pub enum WorkerConnectionError {
     FailedPrecondition,
     PermissionDenied,
     CapacityExceeded,
+    QueryExecutionBudgetExceeded,
+    QueryResourcePolicyDraining,
+    QueryMemoryOvercommitted,
     /// A request too large for the one control message that would carry
     /// it, refused before it was sent.
     RequestTooLarge,
@@ -1159,6 +1162,11 @@ impl WorkerConnection {
             })
             && reply.resources.as_ref().is_some_and(|report| {
                 report.policy_revision.as_deref() == Some(expected_revision.as_str())
+                    && report.query_resources.as_ref().is_some_and(|status| {
+                        prisena_format_plugin_contract::valid_query_resource_status_v1(
+                            status, revision, settings,
+                        )
+                    })
                     && report.usage.len() <= 64
                     && report.usage.iter().all(|usage| {
                         let Some(scope) = usage.scope.as_deref() else {
@@ -1779,6 +1787,19 @@ fn map_handshake_status(status: Status) -> WorkerConnectionError {
 }
 
 fn map_rpc_status(status: Status) -> WorkerConnectionError {
+    // These are fixed native admission codes, not parsed engine diagnostics.
+    match (status.code(), status.message()) {
+        (Code::ResourceExhausted, "queryExecutionBudgetExceeded") => {
+            return WorkerConnectionError::QueryExecutionBudgetExceeded;
+        }
+        (Code::FailedPrecondition, "queryResourcePolicyDraining") => {
+            return WorkerConnectionError::QueryResourcePolicyDraining;
+        }
+        (Code::ResourceExhausted, "queryMemoryOvercommitted") => {
+            return WorkerConnectionError::QueryMemoryOvercommitted;
+        }
+        _ => {}
+    }
     match status.code() {
         Code::DeadlineExceeded | Code::Cancelled => WorkerConnectionError::ControlTimeout,
         Code::ResourceExhausted | Code::OutOfRange => WorkerConnectionError::CapacityExceeded,
@@ -2261,6 +2282,7 @@ mod tests {
             },
             job_policy_revision: "policy-1".into(),
             job_policy: WorkerJobPolicyV1::default(),
+            resources: prisena_format_plugin_contract::QueryResourceSnapshotV1::default(),
             admission_policy_revision: "policy-1".into(),
             settings: QuerySettingsSnapshotV1 {
                 schema: profile,

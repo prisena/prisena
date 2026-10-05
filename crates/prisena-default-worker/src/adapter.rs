@@ -7,7 +7,7 @@ use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1, PlatformIdentity};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, JobExecutionContext,
-    RetainedProjectionRequest,
+    QueryMemoryLedger, RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
 use prisena_plugin_sdk::plugin::{DeclaredQuerySetting, PluginManifest};
@@ -60,6 +60,7 @@ pub fn assemble_worker(
             adapter,
             declarations,
             query_settings: manifest.map_or(&[], |manifest| manifest.query_settings),
+            query_resources: Arc::new(QueryMemoryLedger::default()),
         }),
     })
 }
@@ -72,6 +73,7 @@ struct AssembledAdapter {
     declarations: BTreeMap<String, OperationDeclarationV1>,
     /// The plugin's declared Query settings, which the shared executor applies.
     query_settings: &'static [DeclaredQuerySetting],
+    query_resources: Arc<QueryMemoryLedger>,
 }
 
 impl AssembledAdapter {
@@ -83,6 +85,27 @@ impl AssembledAdapter {
 }
 
 impl FormatWorkerAdapter for AssembledAdapter {
+    fn query_memory_ledger(&self) -> Option<Arc<QueryMemoryLedger>> {
+        Some(Arc::clone(&self.query_resources))
+    }
+
+    fn query_execution_weight(
+        &self,
+        operation_key: &str,
+        settings: &prisena_format_plugin_contract::QuerySettingsSnapshotV1,
+    ) -> Result<u64, AdapterFailure> {
+        let declaration = self.declaration(operation_key)?;
+        let query = declaration
+            .query
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("queryDeclarationMissing", "query"))?;
+        prisena_format_plugin_contract::validate_query_settings_v1(query, settings)
+            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
+        crate::query_engine::DataFusionSettings::decode(settings, self.query_settings)
+            .map(|settings| settings.executor_threads)
+            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))
+    }
+
     fn execute(
         &self,
         job: AdapterJob,
@@ -189,6 +212,7 @@ mod tests {
                 declaration("first.preview.v1"),
             )]),
             query_settings: &[],
+            query_resources: Arc::new(QueryMemoryLedger::default()),
         };
         assert!(assembled.declaration("first.preview.v1").is_ok());
         assert_eq!(

@@ -230,6 +230,16 @@ impl SelectedHostState {
         first_error.map_or(Ok(()), Err)
     }
 
+    pub(crate) fn worker_query_resources_projection(
+        &self,
+    ) -> Vec<prisena_core::application_preferences::WorkerQueryResourceProjection> {
+        self.inner
+            .process
+            .worker_registry()
+            .worker_query_resource_status()
+            .unwrap_or_default()
+    }
+
     pub(crate) fn worker_job_application_projection(&self) -> WorkerJobApplicationProjection {
         if !self.inner.catalog_verified.load(Ordering::Acquire) {
             return WorkerJobApplicationProjection::default();

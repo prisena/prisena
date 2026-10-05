@@ -8,8 +8,14 @@ mod generation;
 mod grpc;
 mod job;
 mod native;
+mod query_policy;
+mod query_resources;
 mod sandbox;
 mod source;
+
+pub use query_resources::{
+    QueryMemoryAccount, QueryMemoryError, QueryMemoryLedger, QueryMemoryUsage,
+};
 
 pub use generation::{
     AdapterOutputAuthority, GenerationExecution, GenerationExecutor, GenerationOutputIdentity,

@@ -31,7 +31,7 @@ use prisena_format_plugin_contract::{
     validate_query_settings_v1,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext,
+    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, QueryMemoryAccount,
 };
 use prisena_model::document::{MAX_QUERY_TABLES, valid_query_table_name};
 use prisena_model::query_result::{
@@ -48,7 +48,7 @@ use prisena_plugin_sdk::plugin_support::{decode, query_profile_identity, query_r
 use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
 use prisena_query::{
     ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput,
-    execute_datafusion_run_with_limits_and_cooperation,
+    execute_datafusion_run_with_limits_and_cooperation_typed,
 };
 
 #[cfg(all(test, feature = "plugin-parquet", feature = "query"))]
@@ -150,6 +150,7 @@ pub(crate) enum QueryFailure {
     /// Parsing, analysis, planning or the read-only admission guard refused it.
     Planning(Option<prisena_format_plugin_contract::OperationDiagnosticV1>),
     Execution(String),
+    ResourceExhaustion,
 }
 
 /// Run one Query Job of `adapter`'s `declaration`.
@@ -187,6 +188,19 @@ pub(crate) fn execute_query_job(
         .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
     let mut settings = DataFusionSettings::decode(&engine_settings, query_settings)
         .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
+    job.query_resources.get_or_insert_with(|| {
+        prisena_format_plugin_contract::QueryResourceSnapshotV1 {
+            execution_weight: settings.executor_threads,
+            ..Default::default()
+        }
+    });
+    if job
+        .query_resources
+        .as_ref()
+        .is_some_and(|resources| resources.execution_weight != settings.executor_threads)
+    {
+        return Err(AdapterFailure::new("querySettingsInvalid", "settings"));
+    }
     // A Cartesian join may otherwise emit one enormous intermediate batch,
     // keeping the executor from observing this Job's cancellation token.
     settings.enforce_batch_size_in_joins = true;
@@ -206,6 +220,11 @@ pub(crate) fn execute_query_job(
         return test_controls::run(control, &context, &runtime);
     }
 
+    let facts = QueryTableFacts {
+        source_revision: table.source_revision.clone(),
+        revision_id: table.revision_id.clone(),
+        binding_profile_id: table.binding_profile_id,
+    };
     let policy = job.result_policy;
     let retention = ExecutionRetentionLimits {
         rows: usize::try_from(policy.rows).unwrap_or(usize::MAX),
@@ -218,9 +237,14 @@ pub(crate) fn execute_query_job(
         tokio::select! {
             biased;
             _ = context.cancelled() => Err(AdapterFailure::canceled()),
-            output = execute_table_query(&table, &request.sql, &job.job_id, settings, retention) => output,
+            output = execute_table_query(&table, &request.sql, &job.job_id, settings, retention, job.query_memory.clone()) => output,
         }
-    })?;
+    });
+    // Retain only pure table facts; providers/guard and every plan owner must
+    // leave before the runtime returns and the scheduler verifies the ledger.
+    drop(table);
+    drop(runtime);
+    let output = output?;
     context.check_cancelled()?;
     context.report_progress("validate", 1, Some(2));
     let frame = encode_query_frame(
@@ -228,13 +252,13 @@ pub(crate) fn execute_query_job(
         QueryFrameFacts {
             run_id: &job.job_id,
             sql: &request.sql,
-            target_revision: &table.source_revision,
+            target_revision: &facts.source_revision,
             row_limit: policy.rows,
             cell_character_limit: policy.cell_characters,
             payload_limit_bytes: policy.payload_bytes,
         },
     )?;
-    let query_run = run_envelope(&job, query, target_kind, &table, &frame);
+    let query_run = run_envelope(&job, query, target_kind, &facts, &frame);
     context.report_progress("complete", 2, Some(2));
     Ok(AdapterResult {
         private_result: frame.bytes,
@@ -269,14 +293,16 @@ async fn execute_table_query(
     run_id: &str,
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
+    memory: Option<QueryMemoryAccount>,
 ) -> Result<DataFusionQueryOutput, AdapterFailure> {
-    let execution = AssertUnwindSafe(execute_query_async(
+    let execution = AssertUnwindSafe(execute_query_with_resources_async(
         Arc::clone(&table.provider),
         &table.metadata,
         sql,
         run_id,
         settings,
         retention,
+        memory,
     ))
     .catch_unwind()
     .await
@@ -289,12 +315,16 @@ async fn execute_table_query(
         Err(QueryFailure::Planning(diagnostic)) => {
             Err(AdapterFailure::new("queryPlanningFailed", "sql").with_diagnostic(diagnostic))
         }
+        Err(QueryFailure::ResourceExhaustion) => Err(table
+            .guard
+            .explain_failure("queryMemoryExhausted", "query-memory")),
         Err(QueryFailure::Execution(_)) => Err(table
             .guard
             .explain_failure("queryExecutionFailed", "datafusion")),
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn execute_query_async(
     provider: Arc<dyn TableProvider>,
     metadata: &[MetadataTable],
@@ -303,7 +333,20 @@ pub(crate) async fn execute_query_async(
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
 ) -> Result<DataFusionQueryOutput, QueryFailure> {
-    let context = build_context(&settings).map_err(|error| {
+    execute_query_with_resources_async(provider, metadata, sql, run_id, settings, retention, None)
+        .await
+}
+
+async fn execute_query_with_resources_async(
+    provider: Arc<dyn TableProvider>,
+    metadata: &[MetadataTable],
+    sql: &str,
+    run_id: &str,
+    settings: DataFusionSettings,
+    retention: ExecutionRetentionLimits,
+    memory: Option<QueryMemoryAccount>,
+) -> Result<DataFusionQueryOutput, QueryFailure> {
+    let context = build_context_with_resources(&settings, memory).map_err(|error| {
         QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
     })?;
     let registered = std::iter::once(("data", provider))
@@ -336,7 +379,7 @@ pub(crate) async fn execute_query_async(
     } else {
         ExecutionCooperation::EngineDefault
     };
-    let execution = execute_datafusion_run_with_limits_and_cooperation(
+    let execution = execute_datafusion_run_with_limits_and_cooperation_typed(
         &context,
         dataframe,
         run_id,
@@ -344,7 +387,13 @@ pub(crate) async fn execute_query_async(
         cooperation,
     )
     .await
-    .map_err(QueryFailure::Execution)?;
+    .map_err(|error| {
+        if error.resources_exhausted {
+            QueryFailure::ResourceExhaustion
+        } else {
+            QueryFailure::Execution(error.to_string())
+        }
+    })?;
     Ok(DataFusionQueryOutput {
         execution,
         observed_engine_options,
@@ -499,11 +548,17 @@ fn encode_query_frame(
     })
 }
 
+struct QueryTableFacts {
+    source_revision: String,
+    revision_id: String,
+    binding_profile_id: &'static str,
+}
+
 fn run_envelope(
     job: &AdapterJob,
     query: &QueryImplementationDeclarationV1,
     target_kind: prisena_format_plugin_contract::InspectionTargetKindV1,
-    table: &QueryTable,
+    table: &QueryTableFacts,
     frame: &QueryFrame,
 ) -> QueryRunEnvelopeV1 {
     QueryRunEnvelopeV1 {
@@ -530,6 +585,7 @@ fn run_envelope(
         job_policy_revision: job.policy_revision.clone(),
         job_policy: job.job_policy,
         admission_policy_revision: job.admission_policy_revision.clone(),
+        resources: job.query_resources.clone().unwrap_or_default(),
         settings: job
             .query_settings
             .clone()
@@ -562,7 +618,15 @@ fn run_envelope(
     }
 }
 
+#[cfg(test)]
 fn build_context(settings: &DataFusionSettings) -> datafusion::error::Result<SessionContext> {
+    build_context_with_resources(settings, None)
+}
+
+fn build_context_with_resources(
+    settings: &DataFusionSettings,
+    memory: Option<QueryMemoryAccount>,
+) -> datafusion::error::Result<SessionContext> {
     let mut config = SessionConfig::new()
         .with_batch_size(settings.batch_size as usize)
         .with_enforce_batch_size_in_joins(settings.enforce_batch_size_in_joins)
@@ -582,6 +646,14 @@ fn build_context(settings: &DataFusionSettings) -> datafusion::error::Result<Ses
             .unwrap_or(usize::MAX)
             .saturating_mul(BYTES_PER_MEBIBYTE);
         runtime = runtime.with_memory_limit(bytes, 1.0);
+    }
+    if let Some(account) = memory {
+        let local = runtime.memory_pool.take().unwrap_or_else(|| {
+            Arc::new(datafusion::execution::memory_pool::UnboundedMemoryPool::default())
+        });
+        runtime = runtime.with_memory_pool(Arc::new(crate::query_memory::QueryMemoryPool::new(
+            local, account,
+        )));
     }
     if !settings.disk_spill {
         runtime = runtime.with_disk_manager_builder(
@@ -875,6 +947,61 @@ mod tests {
     /// A decoder that panics on malformed bytes, as parquet-rs does on some,
     /// fails the Query as an engine failure instead of unwinding the Job.
     #[test]
+    fn real_resource_exhaustion_preserves_recorded_source_failure_priority_and_zero_cleanup() {
+        struct Guard(bool);
+        impl prisena_plugin_sdk::adapter::QueryTableGuard for Guard {
+            fn validate_after_execution(&self) -> prisena_plugin_sdk::adapter::GuardFuture<'_> {
+                Box::pin(async { Ok(()) })
+            }
+            fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+                if self.0 {
+                    AdapterFailure::new("sourceChanged", "source")
+                } else {
+                    AdapterFailure::new(code, subject)
+                }
+            }
+        }
+        for source_changed in [false, true] {
+            let ledger = Arc::new(prisena_format_worker_runtime::QueryMemoryLedger::default());
+            ledger.activate(Some(32)).unwrap();
+            let memory = ledger.open("resource-failure").unwrap();
+            let table = QueryTable {
+                provider: numbers(1024),
+                metadata: vec![],
+                source_revision: "revision-1".into(),
+                revision_id: "revision-1".into(),
+                binding_profile_id: "target.test.v1",
+                guard: Arc::new(Guard(source_changed)),
+            };
+            let mut engine = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
+            engine.disk_spill = false;
+            let outcome = current_thread_runtime("test")
+                .unwrap()
+                .block_on(execute_table_query(
+                    &table,
+                    "SELECT * FROM data ORDER BY label DESC",
+                    "run-memory",
+                    engine,
+                    ExecutionRetentionLimits::managed_defaults(8),
+                    Some(memory.clone()),
+                ));
+            let failure = outcome
+                .err()
+                .expect("the actual Sort cannot reserve 32 bytes");
+            assert_eq!(
+                failure,
+                if source_changed {
+                    AdapterFailure::new("sourceChanged", "source")
+                } else {
+                    AdapterFailure::new("queryMemoryExhausted", "query-memory")
+                }
+            );
+            memory.verify_zero().unwrap();
+            memory.close().unwrap();
+        }
+    }
+
+    #[test]
     fn a_panicking_table_fails_the_query_like_any_engine_failure() {
         let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::UInt64, false)]));
         let table = QueryTable {
@@ -898,6 +1025,7 @@ mod tests {
                 "run-test",
                 DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap(),
                 ExecutionRetentionLimits::managed_defaults(8),
+                None,
             ))
             .err()
             .expect("the panic fails the Query");

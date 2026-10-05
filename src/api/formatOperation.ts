@@ -159,6 +159,13 @@ export type FormatJobChannelFactory = () => FormatJobChannel;
 /** The native factory: one Tauri IPC Channel per dispatch. */
 export const tauriJobChannel: FormatJobChannelFactory = () => new Channel<unknown>();
 
+const RESOURCE_FAILURE_MESSAGES = new Map<string, string>([
+  ["queryExecutionBudgetExceeded", en["operationFailure.queryExecutionBudgetExceeded"]],
+  ["queryResourcePolicyDraining", en["operationFailure.queryResourcePolicyDraining"]],
+  ["queryMemoryOvercommitted", en["operationFailure.queryMemoryOvercommitted"]],
+  ["queryMemoryExhausted", en["operationFailure.queryMemoryExhausted"]],
+]);
+
 /** A Job that ended without a claimable result, named by the fixed code the Host pushed. */
 export class FormatJobFailure extends Error {
   readonly jobId: string;
@@ -174,7 +181,7 @@ export class FormatJobFailure extends Error {
         ? "The Worker Job was canceled"
         : code === null
           ? "The Worker Job failed"
-          : failureMessage(`The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`, diagnostic, detailOmitted),
+          : failureMessage(RESOURCE_FAILURE_MESSAGES.get(code) ?? `The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`, diagnostic, detailOmitted),
     );
     this.name = "FormatJobFailure";
     this.jobId = jobId;
@@ -217,7 +224,7 @@ export function formatHostErrorMessage(error: unknown): string {
       });
       const failure = parsed.operationFailure;
       return failure
-        ? failureMessage(`${failure.code} (${failure.subject})`, failure.diagnostic, failure.detailOmitted)
+        ? failureMessage(RESOURCE_FAILURE_MESSAGES.get(failure.code) ?? `${failure.code} (${failure.subject})`, failure.diagnostic, failure.detailOmitted)
         : `${parsed.code} (${parsed.subject})`;
     } catch {
       // An invalid structured failure is not evidence; do not echo arbitrary

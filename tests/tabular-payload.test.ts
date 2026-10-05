@@ -74,6 +74,17 @@ describe("Query Run payloads", () => {
     expect(Object.isFrozen(run)).toBe(true);
   });
 
+  test("a Run freezes resource evidence independently of later readings or configuration", () => {
+    const decoded = decodeQueryRunPayload(recordedQueryBytes(), null);
+    const resources = { cohortId: "query-cohort-7", policyRevision: "settings-12", queryMemoryMib: 256, queryExecutionUnits: 4, executionWeight: 2 };
+    const run = queryRunFromPayload(decoded, { runId: "job-1", durationMs: 3, sql: decoded.header.sql, targetBinding: null, providerId: "prisena.plugin.parquet.v1", resources });
+    resources.queryExecutionUnits = 1;
+    resources.cohortId = "query-cohort-8";
+    expect(run.resources?.queryExecutionUnits).toBe(4);
+    expect(run.resources?.cohortId).toBe("query-cohort-7");
+    expect(Object.isFrozen(run.resources)).toBe(true);
+  });
+
   test("refuses another Job, statement or Revision before it becomes a Run", () => {
     const bytes = recordedQueryBytes();
     const { header } = decodeQueryRunPayload(bytes, null);
