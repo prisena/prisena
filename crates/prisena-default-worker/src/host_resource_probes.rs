@@ -137,6 +137,15 @@ impl Watched<'_> {
                 assert!(matches!(count.value(0), 268_435_456 | 16_777_216));
                 result["pairs"] = json!(count.value(0));
             }
+            if self.label.ends_with("_recovery") {
+                let count = batches[0]
+                    .column(0)
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap();
+                assert_eq!(count.value(0), 32_768);
+                result["count"] = json!(count.value(0));
+            }
             self.window
                 .accept_decoded_result(&self.id, snapshot.result.clone().unwrap())
                 .unwrap();
@@ -219,7 +228,21 @@ fn observe(
         assert_eq!(s.memory_reserved_bytes, 0);
         assert_eq!(s.execution_units_in_use, 0);
     }
-    json!({"runs":jobs.iter().map(Watched::claim).collect::<Vec<_>>(),"simultaneous_running_formed":simultaneous,"samples":samples,"after_terminal":zero})
+    let origin = jobs.iter().map(|job| job.started).min().unwrap();
+    let runs = jobs
+        .iter()
+        .map(|job| {
+            let mut run = job.claim();
+            let offset = ms(job.started.duration_since(origin));
+            run["submit_offset_ms"] = json!(offset);
+            run["running_seen_from_first_submit_ms"] =
+                json!(job.running.map(|running| offset + running));
+            run["terminal_seen_from_first_submit_ms"] =
+                json!(job.finished.map(|finished| offset + finished));
+            run
+        })
+        .collect::<Vec<_>>();
+    json!({"runs":runs,"simultaneous_running_formed":simultaneous,"samples":samples,"after_terminal":zero})
 }
 #[test]
 #[ignore = "real release Worker resource probes; scripts/probe-plugin-runtime.py --stages resources"]
@@ -295,6 +318,14 @@ fn runtime_probe_query_resources() {
     }
     // Necessary one-partition control and actual long-join cancellation.
     for k in [1, 2, 4] {
+        // A canceled source read can retire that Session's Revision fence.
+        // Give each cancellation its own legal Open/Session; keep the CPU
+        // Sessions for the later fairness/cohort observations intact.
+        let cancel_session = open(
+            &h.workbench,
+            &format!("cancel-cpu-k{k}"),
+            &fixtures.join("representative.parquet"),
+        );
         let settings = WorkerJobSettingsV1 {
             query_concurrency: 2,
             query_memory_mib: Some(256),
@@ -304,7 +335,7 @@ fn runtime_probe_query_resources() {
         let ack = apply(&h, revision, settings);
         let mut job = watch(
             &h.workbench,
-            &a_cpu,
+            &cancel_session,
             CPU,
             "cancel_long_cpu",
             QueryConfiguration {
@@ -324,11 +355,61 @@ fn runtime_probe_query_resources() {
         job.update();
         let formed = job.terminal.is_none();
         let canceled = Instant::now();
+        let cancel_submitted_ms = ms(canceled.duration_since(job.started));
         if formed {
             h.workbench.cancel_job(&job.id).unwrap();
         }
+        let cancel_call_ack_ms = if formed {
+            Some(ms(canceled.elapsed()))
+        } else {
+            None
+        };
         let observation = observe(&h, pid, revision, settings, std::slice::from_mut(&mut job));
-        records.push(json!({"kind":"long_join_cancel","executor_threads":k,"partitions":1,"cancel_formed":formed,"cancel_to_terminal_seen_ms":if formed {Some(ms(canceled.elapsed()))} else {None},"ack":ack,"observation":observation}));
+        let cancel_to_terminal = if formed {
+            Some(job.finished.unwrap() - cancel_submitted_ms)
+        } else {
+            None
+        };
+        let configuration = QueryConfiguration {
+            executor_threads: 1,
+            local_memory_mib: None,
+            spill: true,
+            partitions: 1,
+        };
+        let mut same = watch(
+            &h.workbench,
+            &cancel_session,
+            "SELECT COUNT(*) FROM data",
+            "same_session_recovery",
+            configuration,
+        );
+        let same_session_recovery =
+            observe(&h, pid, revision, settings, std::slice::from_mut(&mut same));
+        let reopened = open(
+            &h.workbench,
+            &format!("reopen-after-cancel-k{k}"),
+            &fixtures.join("representative.parquet"),
+        );
+        let mut recovery = watch(
+            &h.workbench,
+            &reopened,
+            "SELECT COUNT(*) FROM data",
+            "reopened_recovery",
+            configuration,
+        );
+        let reopened_recovery = observe(
+            &h,
+            pid,
+            revision,
+            settings,
+            std::slice::from_mut(&mut recovery),
+        );
+        assert_eq!(
+            state(recovery.terminal.as_ref().unwrap()),
+            JobState::Succeeded,
+            "reopened source must execute normally after cancellation"
+        );
+        records.push(json!({"kind":"long_join_cancel","executor_threads":k,"partitions":1,"cancel_formed":formed,"cancel_submitted_ms":cancel_submitted_ms,"cancel_call_ack_ms":cancel_call_ack_ms,"cancel_to_terminal_seen_ms":cancel_to_terminal,"ack":ack,"observation":observation,"same_session_recovery":same_session_recovery,"reopened_recovery":reopened_recovery}));
         revision += 1;
     }
     // Both kinds of exhaustion, spill enabled/disabled, and shared pressure
@@ -403,6 +484,10 @@ fn runtime_probe_query_resources() {
         std::thread::sleep(Duration::from_millis(1));
     }
     let formed = first.terminal.is_none();
+    assert!(
+        formed,
+        "long Query must still be Running when queue heads form"
+    );
     let heavy = watch(
         &h.workbench,
         &a_next,
@@ -447,6 +532,11 @@ fn runtime_probe_query_resources() {
     let ack = apply(&h, revision, settings);
     let mut jobs = [first, heavy, small_b, small_c];
     let observation = observe(&h, pid, revision, settings, &mut jobs);
+    assert!(
+        jobs.iter()
+            .all(|job| state(job.terminal.as_ref().unwrap()) == JobState::Succeeded),
+        "weighted CPU Queries must succeed; source failures cannot prove weighted fairness"
+    );
     records.push(json!({"kind":"weighted_window_rotation","initial_long_running_formed":formed,"ack":ack,"observation":observation}));
     revision += 1;
     // A real active-cohort change acknowledges immediately, preserves the
@@ -498,6 +588,11 @@ fn runtime_probe_query_resources() {
     let ack = apply(&h, revision, target);
     let mut jobs = [first, queued];
     let observation = observe(&h, pid, revision, target, &mut jobs);
+    assert!(
+        jobs.iter()
+            .all(|job| state(job.terminal.as_ref().unwrap()) == JobState::Succeeded),
+        "old-cohort CPU Queries must succeed; source failures cannot prove grandfathering"
+    );
     records.push(json!({"kind":"cohort_change","active_condition_formed":formed,"ack":ack,"observation":observation}));
     println!(
         "PRISENA_RUNTIME_PROBE {}",
