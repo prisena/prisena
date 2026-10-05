@@ -109,6 +109,8 @@ inputs.
 
 ## Historical evidence
 
+The [#596 resource-policy review attempt](research/plugin-followup-resource-policy-native-acceptance-20261005.md#596-复核后的新配对与桌面检查) binds a newly paired app to clean `3ec7f7333b3a85e09664402009dc2e8dbdef8496`. The actual console check at `2026-10-05T20:46:26.023755+08:00` was still locked: every native case remains **not run**. The 17:36 attempt and old bindings remain in the report. Compatible spawned release Workers establish that CPU cancellation followed by same-Session sourceChanged also occurs before B2; this is [Host-path baseline evidence](research/plugin-followup-resource-policy-cancel-baseline-20261005.md), not native acceptance or same-Session recovery.
+
 The [2026-10-05 follow-up phase 4 verification](research/plugin-followup-phase4-native-acceptance-20261005.md)
 records native Open and metadata COUNT/narrow/full Queries with their real
 Plans on the independent `cf087f5d` paired debug app (production code

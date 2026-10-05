@@ -97,3 +97,11 @@ local cohort峰267781004 B；shared cohort峰最终268043200 B（255.626MiB）<2
 最终优化harness对上述release Worker和本阶段新配对开发Worker各跑3条spawned烟测，全通过：Open/Document/Page/Preview/Query、Generate、loss/Retry及进程组reap。新开发Worker编译源705fc626，SHA `67895bf8c728d2111c3519d204502be0ceb11c5acf2636f3c618d1e0d47da300`；不启动app，没有native sheet/WebView。
 
 此测量未覆盖真实S3/凭据等待、多插件同时资源压测、无限新到Window、真实grow overcommit或RSS watchdog。credential/cohort/清理/race等有单测并明确与性能采样分开。所有原生用例仍[blocked/未运行](plugin-followup-resource-policy-native-acceptance-20261005.md)，旧#595验收不能延伸。本阶段有实际容量限制和调度代价，没有新的默认值、共享executor、进程RSS或完整CPU限额。
+
+## #596 复核后的适用范围与取消归因补充
+
+本报告的03d983c0/release SHA/buildId/harness和所有旧JSON绑定不变。4ed3854f修复Query-only目录scope及SettingsWindow全来源的单调采纳，3ec7f733只加强source tests；资源engine/账本/调度/Query reader生命周期未变，原资源语义测量继续适用。新catalog影响配对构建身份，旧release数字不改标为新app/Worker，也没有为docs/UI重跑完整性能probe。
+
+19:09–19:11的[兼容前基线对照](plugin-followup-resource-policy-cancel-baseline-20261005.md)补齐此前未运行的baseline：pre-B2、B2关闭/开启共享，k1/2/4都在实际Running后200ms取消；三组同Session均sourceChanged，never-cancel与newOpen控制全部通过。此特定症状在前基线存在；具体typed reader错误未直接观察，另一个小followup仍需判别真正源变化。此前“未跑baseline”的叙述是原测量当时的界限，不是本轮最新状态。#596没有取消时绕过fence，也不把reOpen当同Session恢复。
+
+新pair的编译/SHA/describe及三条spawned烟测见[最新原生状态](plugin-followup-resource-policy-native-acceptance-20261005.md#596-复核后的新配对与桌面检查)。该次实际console仍locked，native全部未运行；此处不延伸旧原生或把Host测量当native。

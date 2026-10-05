@@ -1,8 +1,10 @@
 # 第5阶段 Worker Query 资源策略原生验收状态，2026-10-05
 
+最新状态：20:46:26 CST的新配对尝试仍locked，全部WKWebView用例未运行。新source/SHA、spawned烟测与隔离见[本次复核记录](#596-复核后的新配对与桌面检查)。下面保留17:36的首次尝试。
+
 **Blocked：本阶段没有运行 WKWebView 原生用例。** 2026-10-05 17:36:19.578971 CST 的一次只读 console 检查中，`IOConsoleLocked=Yes` 与 `CGSSessionScreenIsLocked=Yes`。没有启动本阶段 app、Vite1440、caffeinate 或 watcher，没有请求或改变权限、锁屏设置。#595、Phase3/4 已有原生通过不延伸到本阶段。自动真实 Host/release Worker 测量和浏览器布局证据独立列示，均不能替代原生。
 
-## 新配对产物的精确绑定
+## 17:36 历史未运行产物的精确绑定
 
 - 干净构建源 `705fc62656e3ca52b5bb710fb794955b271bda52`，构建记录 UTC `2026-10-05T09:34:54.137321+00:00`，配置 `build-configs/parquet-development.json`。
 - 独立 app `target/native-smoke-followup5-resources/Prisena Followup5 Resources Smoke.app`；identifier `app.prisena.followup5-resources-smoke-20261005`；预留开发端口1440。
@@ -42,3 +44,17 @@
 2026-10-05 18:32:59.237326 CST核对：本任务app/Worker/Vite1440/1441均无进程/listener，caffeinate从未启动，Browser Mock任务页/Vite1441已关闭。正式app目录metadata与17:28:19 baseline完全相同；根normal debug Host/Worker和canonical SHA未变，根main仍ff2e7d311cc10c5e6c42968161dea8a4e548ecd2且clean。新paired二进制SHA未变，签名/describe复核通过。
 
 磁盘25.435GiB可用。仅删除Lead明确授权的旧execution worktree `target/execution-build`可重建缓存，以及本任务已完成验证的`target/resources-build`；删除前核对非symlink/无使用进程/产物系统依赖独立，删除后重新SHA/签名/describe。旧execution-release/probes/app/callback/JSON/fixture/log/PR和其他worktree全部保留；本阶段release/probe/app/证据也保留。清理记录`cache-cleanup-{before,after}.json`、`own-cache-cleanup-{before,after}.json`、`review-isolation-before.json`、`isolation-after.json`均在本任务ignored evidence。没有改正式数据/凭据/vault/权限/持久锁屏设置。
+
+## #596 复核后的新配对与桌面检查
+
+本节是新的实际尝试；17:36历史locked尝试及其旧pair绑定保留，不计通过。新构建source `3ec7f7333b3a85e09664402009dc2e8dbdef8496`（clean），构建UTC `2026-10-05T12:45:14.267151+00:00`，配置 `build-configs/parquet-development.json`；独立app `target/native-smoke-followup5-resources-review/Prisena Followup5 Resources Review Smoke.app`，identifier `app.prisena.followup5-resources-review-smoke-20261005`，端口1442。
+
+- Host SHA `a21a110bf393eb8eea7512ce6bc6093bc62e3a58abad7c2e4ba285c6bf597d84`。
+- Worker SHA `f950a24125df898f46565e972910dcecb56bc658b075c0d113046156e81f7283`，buildId `b0d2367226dbfedd`，protocol `prisena-worker-protocol-v3`，describe SHA `43b103650160b1e7ffad499495c5f92c3de5a0027ff7d499916b5c7273c8f727`。
+- 新pair的签名/SHA/describe/系统动态依赖核验通过，新Worker三条spawned烟测通过；不计GUI Startup/Hello、picker或Tauri Channel。scope修正影响catalog/build identity，不能沿用旧pair。最终docs-only提交不改变这次source绑定。
+
+一次只读console检查 `2026-10-05T20:46:26.023755+08:00`，两个lock字段均Yes，实际未解锁。没有启动app/Vite1442/caffeinate/监视，没有修改持久锁屏或权限。上表全部流程（Settings target/effective/draining/Refresh、frozen Run、owning Window、错误/取消/恢复、Open/Preview/Page、Generate/DuckDB/staging、light/dark/min/focus、native/Inspector日志）仍**未运行**。没有新的native日志可判断callback警告；Host基线/自动测试/Browser Mock均独立，不替代。
+
+复核修正的Browser Mock新观察源4ed3854f（生产同3ec）：实际SettingsWindow下键盘设置256并Restore，Refresh显示unknown；只有light/1200×1279浏览器视口证据，没有新的native主题/最小窗口声称。`review-browser-{facts,console}.json`、`review-browser-memory.jpg`保留；1443页面/Vite已清理，共享浏览器其他页未动。
+
+2026-10-05T20:46:53.776645+08:00清理复核：正式app metadata与19:04:25前一致；root normal debug/canonical/代表性fixture SHA不变；root main ff2e7d31 clean。任务harness已shutdown/reap，new app/Worker没有启动残留，1440–1443无listener，caffeinate未启动；new pair SHA/签名不变。`review2-isolation-after.json`保存完整对照；本轮不删cache，旧native/#595/JSON/callback证据全保留。#596仍draft，需后续实际桌面native验收后由Lead作合入判断。

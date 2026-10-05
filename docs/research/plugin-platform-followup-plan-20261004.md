@@ -426,7 +426,7 @@
 
 ## 第5阶段实施：Worker Query资源策略（2026-10-05）
 
-本节接续已合入#595的A1/B1，实施#594 §5.2中本轮授权的B2子范围，以上历史原文与样本不改。基线main `ff2e7d311cc10c5e6c42968161dea8a4e548ecd2`，独立worktree/branch `claude/followup-5-resource-policy`，本地提交后由Lead复核/push/建独立PR；当前native blocked，未合入。
+本节接续已合入#595的A1/B1，实施#594 §5.2中本轮授权的B2子范围，以上历史原文与样本不改。基线main `ff2e7d311cc10c5e6c42968161dea8a4e548ecd2`，独立worktree/branch `claude/followup-5-resource-policy`，Lead已建立独立draft [#596](https://github.com/prisena/prisena/pull/596)，仍待复核/原生验收与合入。Worker仅本地提交，不做线上操作。
 
 - **决定/实现**：ADR-0169；每插件Worker共享Query fallible内存预留额度与冻结executorThreads加权执行额度，null默认不新增约束。try_grow local/shared同时约束且回滚；grow真实overcommit。两值所有实际变更及时ACK target、旧cohort含queued/credentials/canceling完成后原子激活latest target，新Query暂拒，其它class/result claim继续。fixed bounded bypass保留WindowFIFO/B1。独立account验零在prepare/终态/许可归还之前，实际HashJoin plan reservation泄漏使epoch失败。
 - **生成/范围**：22设置、Run envelope v2、typed ACK读取与旧文档缺省null；Rust→schema/wire/真实Parquet与CSV录制。descriptor/semantic/build identity同步，protocol v3仍精确匹配。原defaults/依赖/locks/features/权限/CSP/vault/canonical不改；A2、RSSwatchdog、扫描磁盘预算、新默认值未做。
@@ -437,3 +437,7 @@
 - **原生**：新app源705fc626/独立identifier/1440，SHA/codesign/describe已核验。17:36:19 CST一次只读console检查locked，所有native资源/Query/inspection/Generate/light-dark/min/focus/Inspector均未运行，app/Vite1440/caffeinate未启动，不开watcher，#595 pass不延伸。浏览器1441仅新行/显式synthetic Run卡片布局，任务页/Vite已清。
 - **记录**：[实现](plugin-followup-resource-policy-20261005.md)、[测量](plugin-followup-resource-policy-measurements-20261005.md)、[原生状态](plugin-followup-resource-policy-native-acceptance-20261005.md)。历史#594/#595及callback证据未重写。代码与docs分开提交，二进制/JSON/日志/截图只留ignored target；后续native与Lead合入仍待完成。
 - **清理**：18:32:59 CST核对正式app metadata/root normaldebug/canonical SHA未变、根main ff2e7d3 clean、任务进程/1440/1441为空、paired SHA/签名/describe不变；可用25.435GiB。只清理Lead授权的旧execution-build与本任务resources-build可重建缓存，其它历史产物/样本/日志/fixture均保留。完整隔离证据留ignored。
+
+- **#596复核修正**：4ed3854f/3ec7f733将两项资源控件改为QueryJobs-only，Query关闭的inspection/Generate-only目录与bundle均明确排除，22项持久化不变；SettingsWindow全部五来源经统一采纳，document revision及exact producer/entry/epoch sequence不倒退，unknown/停启/双producer保守处理。真实入口乱序与明确ID测试先红后绿；完整crossstack门禁及新paired Worker三条spawned烟测通过，详见实现末节。
+- **兼容取消基线**：[新独立报告](plugin-followup-resource-policy-cancel-baseline-20261005.md)对main ff2e7d31兼容旧Worker及B2关闭/开启共享，k1/2/4真实Running后200ms取消；三组各3/3同Session sourceChanged，控制/newOpen均正常。此症状在B2前已存在，具体reader触发尚未直接追踪；建议独立小followup，不在#596放松源fence。旧03d测量绑定和限制保持。
+- **最新原生/隔离**：新pair编译源 `3ec7f7333b3a85e09664402009dc2e8dbdef8496`，独立review identifier/1442，SHA/签名/describe完成；`2026-10-05T20:46:26.023755+08:00`一次检查仍locked，所有native NOT RUN，app/Vite/caffeinate未启动，无watcher。17:36旧尝试保留，#595不延伸。`2026-10-05T20:46:53.776645+08:00`正式app metadata/root debug/canonical/fixture不变，root main clean，任务进程与1440–1443 listener清空。PR仍draft，Lead后续处理push/线上正文/验收与合入。
