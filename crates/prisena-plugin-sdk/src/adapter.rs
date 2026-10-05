@@ -12,6 +12,7 @@ use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::catalog::{Session, TableProvider};
 use datafusion::datasource::TableType;
 use datafusion::datasource::memory::MemorySourceConfig;
+use datafusion::error::DataFusionError;
 use datafusion::logical_expr::Expr;
 use datafusion::physical_plan::ExecutionPlan;
 use prisena_format_plugin_contract::PlatformIdentity;
@@ -75,17 +76,44 @@ pub struct MetadataTable {
 /// size, which share its buffers.
 pub struct RetainedTable {
     schema: SchemaRef,
-    build: Arc<dyn Fn() -> Result<RecordBatch, ArrowError> + Send + Sync>,
+    build: RetainedBuild,
 }
 
+/// How a [`RetainedTable`] builds its batch for one scan.
+enum RetainedBuild {
+    /// Every column; the plan applies the scan's projection.
+    Whole(Arc<dyn Fn() -> Result<RecordBatch, ArrowError> + Send + Sync>),
+    /// Only the columns the scan projects, in its order.
+    Projected(ProjectedBuild),
+}
+
+type ProjectedBuild = Arc<dyn Fn(&[usize]) -> Result<RecordBatch, ArrowError> + Send + Sync>;
+
 impl RetainedTable {
+    /// A table built whole for every scan.
     pub fn new(
         schema: SchemaRef,
         build: impl Fn() -> Result<RecordBatch, ArrowError> + Send + Sync + 'static,
     ) -> Self {
         Self {
             schema,
-            build: Arc::new(build),
+            build: RetainedBuild::Whole(Arc::new(build)),
+        }
+    }
+
+    /// A table that builds only what a scan projects: `build` gets the
+    /// projection's schema indices (every index when the scan projects
+    /// none) and returns those columns, in that order, of every row, so its
+    /// batch's schema is `schema`'s projection. An empty projection still
+    /// has the table's rows, as a `COUNT(*)` needs. The plan reads that
+    /// batch exactly as it reads a whole one.
+    pub fn projected(
+        schema: SchemaRef,
+        build: impl Fn(&[usize]) -> Result<RecordBatch, ArrowError> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            schema,
+            build: RetainedBuild::Projected(Arc::new(build)),
         }
     }
 }
@@ -116,14 +144,31 @@ impl TableProvider for RetainedTable {
         _filters: &[Expr],
         _limit: Option<usize>,
     ) -> datafusion::error::Result<Arc<dyn ExecutionPlan>> {
-        let batch = (self.build)()?;
+        let (batch, schema, projection) = match &self.build {
+            RetainedBuild::Whole(build) => (build()?, self.schema(), projection.cloned()),
+            RetainedBuild::Projected(build) => {
+                let indices = projection
+                    .cloned()
+                    .unwrap_or_else(|| (0..self.schema.fields().len()).collect());
+                // An index past the schema fails here, as Arrow's projection
+                // fails it, before anything is built.
+                let schema = Arc::new(self.schema.project(&indices)?);
+                let batch = build(&indices)?;
+                if batch.schema() != schema {
+                    return Err(DataFusionError::Internal(
+                        "a retained table built columns its projection did not name".into(),
+                    ));
+                }
+                (batch, schema, None)
+            }
+        };
         let size = state.config().batch_size().max(1);
         let slices = (0..batch.num_rows())
             .step_by(size)
             .map(|offset| batch.slice(offset, size.min(batch.num_rows() - offset)))
             .collect::<Vec<_>>();
         let plan: Arc<dyn ExecutionPlan> =
-            MemorySourceConfig::try_new_exec(&[slices], self.schema(), projection.cloned())?;
+            MemorySourceConfig::try_new_exec(&[slices], schema, projection)?;
         Ok(plan)
     }
 }
@@ -191,7 +236,7 @@ pub trait DefaultFormatAdapter: Send + Sync + 'static {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use datafusion::arrow::array::UInt64Array;
+    use datafusion::arrow::array::{ArrayRef, UInt64Array};
     use datafusion::arrow::datatypes::{DataType, Field, Schema};
     use datafusion::prelude::{SessionConfig, SessionContext};
 
@@ -236,6 +281,183 @@ mod tests {
             assert_eq!(builds.load(Ordering::SeqCst), 1);
             assert!(batches.iter().all(|batch| batch.num_rows() <= 4));
             assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 10);
+        });
+    }
+
+    /// What one scan of `table` under `projection` reads.
+    async fn read_scan(
+        table: &RetainedTable,
+        context: &SessionContext,
+        projection: Option<&Vec<usize>>,
+    ) -> (SchemaRef, Vec<RecordBatch>) {
+        let state = context.state();
+        let plan = table.scan(&state, projection, &[], None).await.unwrap();
+        let schema = plan.schema();
+        let batches = datafusion::physical_plan::collect(plan, context.task_ctx())
+            .await
+            .unwrap();
+        (schema, batches)
+    }
+
+    /// Two columns, `n` and `m`, of ten rows, built column by column.
+    fn two_columns() -> (SchemaRef, Vec<ArrayRef>) {
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("n", DataType::UInt64, false),
+            Field::new("m", DataType::UInt64, true),
+        ]));
+        let columns: Vec<ArrayRef> = vec![
+            Arc::new((0..10_u64).collect::<UInt64Array>()),
+            Arc::new(
+                (0..10_u64)
+                    .map(|value| (value % 3 != 0).then_some(value * 10))
+                    .collect::<UInt64Array>(),
+            ),
+        ];
+        (schema, columns)
+    }
+
+    /// A projected table builds only the columns a scan projects, in its
+    /// order; a `COUNT(*)` builds none and is still answered from the rows'
+    /// count, and results equal a whole table's.
+    #[test]
+    fn a_projected_table_builds_only_what_a_scan_projects() {
+        let (schema, columns) = two_columns();
+        let projections = Arc::new(std::sync::Mutex::new(Vec::<Vec<usize>>::new()));
+        let projected = {
+            let projections = Arc::clone(&projections);
+            let schema = Arc::clone(&schema);
+            let columns = columns.clone();
+            RetainedTable::projected(Arc::clone(&schema), move |projection| {
+                projections.lock().unwrap().push(projection.to_vec());
+                RecordBatch::try_new_with_options(
+                    Arc::new(schema.project(projection)?),
+                    projection
+                        .iter()
+                        .map(|&index| Arc::clone(&columns[index]))
+                        .collect(),
+                    &datafusion::arrow::record_batch::RecordBatchOptions::new()
+                        .with_row_count(Some(10)),
+                )
+            })
+        };
+        let whole = {
+            let schema = Arc::clone(&schema);
+            RetainedTable::new(Arc::clone(&schema), move || {
+                RecordBatch::try_new(Arc::clone(&schema), columns.clone())
+            })
+        };
+        // One partition, so the rows of both tables arrive in one order.
+        let context = SessionContext::new_with_config(
+            SessionConfig::new()
+                .with_batch_size(4)
+                .with_target_partitions(1),
+        );
+        context
+            .register_table("projected", Arc::new(projected))
+            .unwrap();
+        context.register_table("whole", Arc::new(whole)).unwrap();
+        current_thread_runtime("test").unwrap().block_on(async {
+            for (sql, built) in [
+                ("select count(*) as c from {t}", vec![]),
+                ("select m from {t}", vec![1]),
+                ("select m, n from {t} where n > 2", vec![0, 1]),
+                ("select * from {t}", vec![0, 1]),
+            ] {
+                projections.lock().unwrap().clear();
+                let run = |table: &str| {
+                    let sql = sql.replace("{t}", table);
+                    let context = context.clone();
+                    async move {
+                        let frame = context.sql(&sql).await.unwrap();
+                        let plan = frame.clone().create_physical_plan().await.unwrap();
+                        let text = datafusion::physical_plan::displayable(plan.as_ref())
+                            .indent(true)
+                            .to_string();
+                        (frame.collect().await.unwrap(), text)
+                    }
+                };
+                let (projected_rows, projected_plan) = run("projected").await;
+                let (whole_rows, whole_plan) = run("whole").await;
+                assert_eq!(projected_rows, whole_rows, "{sql}");
+                assert_eq!(projected_plan, whole_plan, "{sql}");
+                let seen = projections.lock().unwrap().clone();
+                assert!(
+                    !seen.is_empty() && seen.iter().all(|seen| *seen == built),
+                    "{sql}: {seen:?}"
+                );
+                if built.is_empty() {
+                    assert!(
+                        projected_plan.contains("PlaceholderRowExec"),
+                        "{projected_plan}"
+                    );
+                }
+            }
+        });
+    }
+
+    /// A scan's own projection, reordered or repeated, reads what a whole
+    /// table's scan reads. A projection past the schema fails as a whole
+    /// table's scan fails it, before anything is built; a build that returns
+    /// other columns than its projection named is refused.
+    #[test]
+    fn a_projected_table_keeps_the_projection_semantics_of_a_whole_one() {
+        let (schema, columns) = two_columns();
+        let whole = {
+            let schema = Arc::clone(&schema);
+            let columns = columns.clone();
+            RetainedTable::new(Arc::clone(&schema), move || {
+                RecordBatch::try_new(Arc::clone(&schema), columns.clone())
+            })
+        };
+        let by_column = {
+            let schema = Arc::clone(&schema);
+            let columns = columns.clone();
+            RetainedTable::projected(Arc::clone(&schema), move |projection| {
+                RecordBatch::try_new_with_options(
+                    Arc::new(schema.project(projection)?),
+                    projection
+                        .iter()
+                        .map(|&index| Arc::clone(&columns[index]))
+                        .collect(),
+                    &datafusion::arrow::record_batch::RecordBatchOptions::new()
+                        .with_row_count(Some(10)),
+                )
+            })
+        };
+        let projected = RetainedTable::projected(Arc::clone(&schema), |_| {
+            panic!("an invalid projection builds nothing")
+        });
+        let mismatched = {
+            let schema = Arc::clone(&schema);
+            RetainedTable::projected(Arc::clone(&schema), move |_| {
+                RecordBatch::try_new(Arc::clone(&schema), columns.clone())
+            })
+        };
+        let context = SessionContext::new_with_config(SessionConfig::new().with_batch_size(4));
+        let state = context.state();
+        current_thread_runtime("test").unwrap().block_on(async {
+            for projection in [None, Some(vec![]), Some(vec![1, 0]), Some(vec![1, 1, 0])] {
+                assert_eq!(
+                    read_scan(&by_column, &context, projection.as_ref()).await,
+                    read_scan(&whole, &context, projection.as_ref()).await,
+                    "{projection:?}"
+                );
+            }
+            let past = vec![2];
+            let whole_error = whole
+                .scan(&state, Some(&past), &[], None)
+                .await
+                .unwrap_err();
+            let projected_error = projected
+                .scan(&state, Some(&past), &[], None)
+                .await
+                .unwrap_err();
+            assert_eq!(projected_error.to_string(), whole_error.to_string());
+            let narrow = vec![1];
+            assert!(matches!(
+                mismatched.scan(&state, Some(&narrow), &[], None).await,
+                Err(DataFusionError::Internal(_))
+            ));
         });
     }
 }

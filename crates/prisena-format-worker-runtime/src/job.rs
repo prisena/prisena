@@ -251,6 +251,55 @@ pub struct AdapterResult {
     pub generation_result: Option<GenerationResultEnvelopeV1>,
 }
 
+/// A successful adapter result with what its finalization computes from the
+/// result alone: the SHA-256 of its exact bytes and the JSON its envelope is
+/// carried as. It is prepared on the blocking pool before `finish_execution`
+/// takes the state lock, so a large result's digest no longer holds the lock
+/// or an async worker. Everything that depends on the Job's state (identity,
+/// policy, coverage, budget, source, cancellation, Session, publication) is
+/// still checked under the lock, where the contract validators still encode
+/// the bounded envelope (at most 60 KiB, and a Query's settings snapshot) as
+/// finalization's backstop.
+struct PreparedResult {
+    private_result: Vec<u8>,
+    object_sha256: Vec<u8>,
+    published_session_id: Option<String>,
+    query_run: Option<PreparedEnvelope<QueryRunEnvelopeV1>>,
+    generation_result: Option<PreparedEnvelope<GenerationResultEnvelopeV1>>,
+}
+
+/// A result envelope and the JSON a result carries it as (`None` when it
+/// does not serialize, which finalization fails as before).
+struct PreparedEnvelope<T> {
+    envelope: T,
+    json: Option<Vec<u8>>,
+}
+
+impl PreparedResult {
+    fn prepare(result: AdapterResult) -> Self {
+        let AdapterResult {
+            private_result,
+            published_session_id,
+            query_run,
+            generation_result,
+        } = result;
+        Self {
+            object_sha256: Sha256::digest(&private_result).to_vec(),
+            private_result,
+            published_session_id,
+            query_run: query_run.map(PreparedEnvelope::new),
+            generation_result: generation_result.map(PreparedEnvelope::new),
+        }
+    }
+}
+
+impl<T: serde::Serialize> PreparedEnvelope<T> {
+    fn new(envelope: T) -> Self {
+        let json = serde_json::to_vec(&envelope).ok();
+        Self { envelope, json }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdapterFailure {
     pub code: String,
@@ -726,6 +775,10 @@ pub(crate) struct JobRuntime {
     state_changed: Arc<Notify>,
     cleanup_active: Arc<AtomicU32>,
     unix_clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    /// Called on the blocking pool as a successful result's preparation
+    /// starts, so a test can hold a result there and act on its Job.
+    #[cfg(test)]
+    preparation_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 struct ExecutionLaunch {
@@ -785,6 +838,8 @@ impl JobRuntime {
             state_changed: Arc::new(Notify::new()),
             cleanup_active: Arc::new(AtomicU32::new(0)),
             unix_clock: Arc::new(unix_seconds),
+            #[cfg(test)]
+            preparation_hook: Mutex::new(None),
         }))
     }
 
@@ -2305,17 +2360,57 @@ impl JobRuntime {
                     Err(_) => Err(AdapterFailure::new("adapterPanic", "operation")),
                 },
             };
-            runtime.finish_execution(&job_id, outcome, execution_duration.load(Ordering::Acquire));
+            // Finalization starts here and includes the result's preparation:
+            // the Worker's reported finalization still covers the digest.
+            let finalization_started = Instant::now();
+            let outcome = match outcome {
+                Ok(result) => runtime.prepare_result(result).await,
+                Err(failure) => Err(failure),
+            };
+            runtime.finish_execution(
+                &job_id,
+                outcome,
+                execution_duration.load(Ordering::Acquire),
+                finalization_started,
+            );
         });
+    }
+
+    /// Prepare a successful result on the blocking pool, after the execution
+    /// timeout no longer applies (it covers the adapter alone, as before),
+    /// and off the async workers and the state lock.
+    async fn prepare_result(
+        &self,
+        result: AdapterResult,
+    ) -> Result<PreparedResult, AdapterFailure> {
+        #[cfg(test)]
+        let hook = self.preparation_hook.lock().unwrap().clone();
+        let prepared = tokio::task::spawn_blocking(move || {
+            #[cfg(test)]
+            if let Some(hook) = hook {
+                hook();
+            }
+            PreparedResult::prepare(result)
+        })
+        .await;
+        prepared.map_err(|_| {
+            // Preparation keeps an envelope that does not serialize for
+            // finalization to fail as before; only a panic ends here. That
+            // breaks an invariant, and the result it held may already be
+            // published (a Session, a Generation's outputs), so the Worker
+            // stops rather than report a failure that leaves them behind.
+            self.worker_shutdown.cancel();
+            AdapterFailure::new("resultPreparationFailed", "result")
+        })
     }
 
     fn finish_execution(
         self: &Arc<Self>,
         job_id: &str,
-        outcome: Result<AdapterResult, AdapterFailure>,
+        outcome: Result<PreparedResult, AdapterFailure>,
         execution_micros: u64,
+        finalization_started: Instant,
     ) {
-        let finalization_started = Instant::now();
         let launches = {
             let Ok(mut state) = self.state.lock() else {
                 self.worker_shutdown.cancel();
@@ -2408,7 +2503,12 @@ impl JobRuntime {
         self.state_changed.notify_waiters();
     }
 
-    fn finish_success_locked(&self, state: &mut RuntimeState, job_id: &str, result: AdapterResult) {
+    fn finish_success_locked(
+        &self,
+        state: &mut RuntimeState,
+        job_id: &str,
+        result: PreparedResult,
+    ) {
         release_running_resources(state, job_id);
         let (
             class,
@@ -2450,8 +2550,9 @@ impl JobRuntime {
                 job.publication.clone(),
             )
         };
-        let AdapterResult {
+        let PreparedResult {
             private_result,
+            object_sha256,
             published_session_id,
             query_run,
             generation_result,
@@ -2492,7 +2593,7 @@ impl JobRuntime {
             }
         };
         let query_run_envelope_json = match (class, query_run) {
-            (ScheduleClass::Query, Some(envelope)) => {
+            (ScheduleClass::Query, Some(PreparedEnvelope { envelope, json })) => {
                 let Some(query) = declaration.query.as_ref() else {
                     self.worker_shutdown.cancel();
                     self.finish_failure_locked(
@@ -2536,9 +2637,9 @@ impl JobRuntime {
                     );
                     return;
                 }
-                match serde_json::to_vec(&envelope) {
-                    Ok(bytes) => Some(bytes),
-                    Err(_) => {
+                match json {
+                    Some(bytes) => Some(bytes),
+                    None => {
                         self.finish_failure_locked(
                             state,
                             job_id,
@@ -2568,7 +2669,7 @@ impl JobRuntime {
             }
         };
         let generation_result_envelope_json = match (class, generation_result) {
-            (ScheduleClass::Generate, Some(envelope)) => {
+            (ScheduleClass::Generate, Some(PreparedEnvelope { envelope, json })) => {
                 let Some(authority) = output_authority.as_ref() else {
                     self.worker_shutdown.cancel();
                     self.finish_failure_locked(
@@ -2603,9 +2704,9 @@ impl JobRuntime {
                     );
                     return;
                 }
-                match serde_json::to_vec(&envelope) {
-                    Ok(bytes) => Some(bytes),
-                    Err(_) => {
+                match json {
+                    Some(bytes) => Some(bytes),
+                    None => {
                         self.worker_shutdown.cancel();
                         self.finish_failure_locked(
                             state,
@@ -2675,7 +2776,6 @@ impl JobRuntime {
             return;
         };
         flush_pending_progress(job, Instant::now());
-        let object_sha256 = Sha256::digest(&private_result).to_vec();
         let result_id = format!("result-{}", job.id);
         job.state = JobState::Succeeded;
         job.result_disposition = ResultDisposition::Available;
@@ -6422,6 +6522,380 @@ mod tests {
             credential.err().unwrap().code(),
             tonic::Code::InvalidArgument
         );
+    }
+
+    /// Holds the first successful result's preparation on the blocking pool
+    /// until released (or dropped); later preparations pass.
+    struct PreparationHold {
+        entered: Arc<AtomicBool>,
+        release: Arc<AtomicBool>,
+    }
+
+    impl PreparationHold {
+        fn install(runtime: &JobRuntime) -> Self {
+            let entered = Arc::new(AtomicBool::new(false));
+            let release = Arc::new(AtomicBool::new(false));
+            let first = AtomicBool::new(true);
+            let (seen, open) = (Arc::clone(&entered), Arc::clone(&release));
+            *runtime.preparation_hook.lock().unwrap() = Some(Arc::new(move || {
+                if !first.swap(false, Ordering::AcqRel) {
+                    return;
+                }
+                seen.store(true, Ordering::Release);
+                while !open.load(Ordering::Acquire) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }));
+            Self { entered, release }
+        }
+
+        async fn entered(&self) {
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while !self.entered.load(Ordering::Acquire) {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            })
+            .await
+            .expect("a result reached its preparation");
+        }
+
+        fn release(&self) {
+            self.release.store(true, Ordering::Release);
+        }
+    }
+
+    impl Drop for PreparationHold {
+        fn drop(&mut self) {
+            self.release();
+        }
+    }
+
+    async fn wait_for_released_session(adapter: &TestAdapter, session_id: &str) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !adapter
+                .released_sessions
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|released| released == session_id)
+            {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .expect("the adapter released the Session");
+    }
+
+    /// A result is prepared before finalization takes the state lock: while
+    /// its preparation is held the lock is free and the Job still runs. The
+    /// digest it reports is of the very bytes it keeps, and the Worker's
+    /// reported finalization still covers the preparation.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_result_is_prepared_off_the_state_lock() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let hold = PreparationHold::install(&runtime);
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"prepared-open",
+            ),
+        )
+        .unwrap();
+        hold.entered().await;
+        assert!(
+            runtime.state.try_lock().is_ok(),
+            "a result's preparation does not hold the state lock"
+        );
+        let reading = snapshot(&runtime, &id);
+        assert_eq!(JobState::try_from(reading.state), Ok(JobState::Running));
+        assert!(reading.result.is_none());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        hold.release();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+
+        let reading = snapshot(&runtime, &id);
+        let reference = reading.result.clone().unwrap();
+        let kept = runtime.state.lock().unwrap().jobs[&id]
+            .result
+            .as_ref()
+            .and_then(|result| result.bytes.clone())
+            .unwrap();
+        assert_eq!(kept.as_slice(), b"prepared-open");
+        assert_eq!(reference.encoded_bytes, kept.len() as u64);
+        assert_eq!(
+            reference.object_sha256,
+            Sha256::digest(kept.as_slice()).to_vec()
+        );
+        let finalization = reading
+            .worker_timing
+            .and_then(|timing| timing.finalization_micros)
+            .unwrap();
+        assert!(
+            finalization >= 20_000,
+            "finalization ({finalization} µs) includes the held preparation"
+        );
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// A Query result carries the JSON its own Run envelope serializes to,
+    /// prepared with its digest before finalization.
+    #[tokio::test]
+    async fn a_query_result_carries_the_json_of_its_own_envelope() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                2,
+                "lifecycle.query",
+                owner(OwnerKind::Session, "window-1", &session),
+                Some(&session),
+                b"query",
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let reference = snapshot(&runtime, &id).result.unwrap();
+        let json = reference.query_run_envelope_json.unwrap();
+        let envelope = serde_json::from_slice::<QueryRunEnvelopeV1>(&json).unwrap();
+        assert_eq!(serde_json::to_vec(&envelope).unwrap(), json);
+        assert_eq!(envelope.run_id, id);
+        assert_eq!(envelope.result_coverage.result_payload_bytes, 5);
+        assert_eq!(reference.object_sha256, Sha256::digest(b"query").to_vec());
+    }
+
+    /// A cancel that arrives while a result is prepared still wins, because
+    /// finalization reads the Job's state under the lock: the Job is
+    /// canceled, the Session its Open published is released, and its slot
+    /// and result reservation go to the next Job.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cancel_during_preparation_cancels_and_releases_the_session() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) = runtime(
+            JobRuntimePolicy {
+                open_concurrency: 1,
+                ..JobRuntimePolicy::default()
+            },
+            Arc::clone(&adapter),
+        );
+        let hold = PreparationHold::install(&runtime);
+        let open = |sequence: u64| {
+            request(
+                &catalog,
+                sequence,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", &format!("open-{sequence}")),
+                None,
+                b"open",
+            )
+        };
+        let first = submit(&runtime, open(1)).unwrap();
+        hold.entered().await;
+        let second = submit(&runtime, open(2)).unwrap();
+        assert_eq!(
+            JobState::try_from(snapshot(&runtime, &second).state),
+            Ok(JobState::Queued)
+        );
+        let acknowledged = runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(first.clone()),
+                }),
+                cancellation_nonce: Some("cancel-prepared".into()),
+            })
+            .unwrap();
+        assert_eq!(acknowledged.disposition, AckDisposition::Fenced as i32);
+        hold.release();
+        wait_for_state(&runtime, &first, JobState::Canceled).await;
+        wait_for_state(&runtime, &second, JobState::Succeeded).await;
+        let session = format!("session-{first}");
+        wait_for_released_session(&adapter, &session).await;
+        let state = runtime.state.lock().unwrap();
+        assert!(!state.session_owners.contains_key(&session));
+        assert!(state.jobs[&first].result.is_none());
+        assert_eq!(state.jobs[&first].result_reservation, 0);
+        assert_eq!(
+            state.result_reserved_bytes,
+            state.jobs[&second].result_reservation
+        );
+        drop(state);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// Anonymous credentials for the remote Job's pending readiness.
+    fn supply_anonymous(runtime: &Arc<JobRuntime>, job_id: &str) {
+        let readiness = snapshot(runtime, job_id).credential_request.unwrap();
+        runtime
+            .supply_credentials(SupplyCredentialsRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(job_id.into()),
+                }),
+                readiness_nonce: readiness.readiness_nonce,
+                source_reference: readiness.source_reference,
+                connection_revision: readiness.connection_revision,
+                credential_generation: Some(format!("generation-{job_id}")),
+                availability: CredentialAvailability::Available as i32,
+                material: Some(CredentialMaterial {
+                    kind: CredentialKind::Anonymous as i32,
+                    access_key_id: Vec::new(),
+                    secret_access_key: Vec::new(),
+                    session_token: Vec::new(),
+                    expires_unix_seconds: None,
+                }),
+                unavailable_code: None,
+            })
+            .unwrap();
+    }
+
+    /// A source fence installed while a result is prepared fails the Job at
+    /// finalization and releases the Session its Open published.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_source_fence_during_preparation_fails_and_releases_the_session() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let hold = PreparationHold::install(&runtime);
+        let mut open = request(
+            &catalog,
+            1,
+            "lifecycle.open",
+            owner(OwnerKind::Open, "window-1", "open-fenced"),
+            None,
+            b"open",
+        );
+        open.source_authority = Some(remote_source("source-fenced", "revision-fenced"));
+        let id = submit(&runtime, open).unwrap();
+        wait_for_state(&runtime, &id, JobState::AwaitingCredentials).await;
+        supply_anonymous(&runtime, &id);
+        hold.entered().await;
+        runtime.state.lock().unwrap().jobs[&id]
+            .source
+            .as_ref()
+            .unwrap()
+            .install_revocation();
+        hold.release();
+        wait_for_state(&runtime, &id, JobState::Failed).await;
+        let session = format!("session-{id}");
+        wait_for_released_session(&adapter, &session).await;
+        assert_eq!(
+            snapshot(&runtime, &id).failure.unwrap().code.as_deref(),
+            Some("connectionRevisionRevoked")
+        );
+        assert!(runtime.state.lock().unwrap().session_owners.is_empty());
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// Releasing the Job's owner while its result is prepared cancels it and
+    /// releases the Session its Open published.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_owner_release_during_preparation_releases_the_session() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let hold = PreparationHold::install(&runtime);
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-released"),
+                None,
+                b"open",
+            ),
+        )
+        .unwrap();
+        hold.entered().await;
+        runtime
+            .release_owner(owner(OwnerKind::Open, "window-1", "open-released"))
+            .unwrap();
+        hold.release();
+        let session = format!("session-{id}");
+        wait_for_released_session(&adapter, &session).await;
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let settled = runtime
+                    .state
+                    .lock()
+                    .unwrap()
+                    .jobs
+                    .get(&id)
+                    .is_none_or(|job| job.state == JobState::Canceled && job.result.is_none());
+                if settled {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .expect("the released Job settles canceled, with no result");
+        let state = runtime.state.lock().unwrap();
+        assert!(state.session_owners.is_empty());
+        assert_eq!(state.result_reserved_bytes, 0);
+        drop(state);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// A Generation already published when a cancel arrives during its
+    /// result's preparation is not reported failed: the cancel is already
+    /// applied, the Job succeeds with the envelope it stated, and the Worker
+    /// keeps running.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_published_generation_survives_a_cancel_during_preparation() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let hold = PreparationHold::install(&runtime);
+        let job_id = submit(
+            &runtime,
+            request(
+                &catalog,
+                1,
+                "lifecycle.generate",
+                owner(OwnerKind::Generation, "window-1", "generation-1"),
+                None,
+                b"at-budget",
+            ),
+        )
+        .unwrap();
+        hold.entered().await;
+        let acknowledged = runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(job_id.clone()),
+                }),
+                cancellation_nonce: Some("cancel-published".into()),
+            })
+            .unwrap();
+        assert_eq!(
+            acknowledged.disposition,
+            AckDisposition::AlreadyApplied as i32
+        );
+        hold.release();
+        wait_for_state(&runtime, &job_id, JobState::Succeeded).await;
+        let reading = snapshot(&runtime, &job_id);
+        assert_eq!(
+            GenerationOutputDisposition::try_from(reading.generation_output_disposition),
+            Ok(GenerationOutputDisposition::Published)
+        );
+        let stated = adapter.stated_envelope.lock().unwrap().clone().unwrap();
+        assert_eq!(
+            reading.result.unwrap().generation_result_envelope_json,
+            Some(serde_json::to_vec(&stated).unwrap())
+        );
+        assert!(!shutdown.is_cancelled());
     }
 
     /// Ignored measurements of the runtime's state lock (plugin follow-up

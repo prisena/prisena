@@ -67,6 +67,8 @@ use crate::support::{WorkerCaptureControl, encode_preview_rows, resolve_open_bud
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+#[cfg(test)]
+mod metadata_query_tests;
 mod source;
 mod support;
 pub use declaration::{MANIFEST, create};
@@ -613,19 +615,21 @@ impl ParquetAdapter {
 }
 
 /// The tables a Session's Query reads beside `data`: the Row Groups, Column
-/// Chunks and Pages the Open retained, each built only when a plan scans it.
-/// The Open states these same tables.
+/// Chunks and Pages the Open retained, each built only when a plan scans it
+/// and then only in the columns the plan projects. The Open states these
+/// same tables.
 fn metadata_tables(subject: &ParquetSubject) -> Vec<MetadataTable> {
     METADATA_TABLES
         .iter()
         .map(|table| {
             let subject = subject.clone();
-            let batch = table.batch;
+            let projected = table.projected;
             MetadataTable {
                 name: table.name,
-                provider: Arc::new(RetainedTable::new((table.schema)(), move || {
-                    batch(&subject)
-                })),
+                provider: Arc::new(RetainedTable::projected(
+                    (table.schema)(),
+                    move |projection| projected(&subject, projection),
+                )),
             }
         })
         .collect()

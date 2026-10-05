@@ -213,6 +213,30 @@ fn time_builds(subject: &ParquetSubject, rounds: usize) -> Value {
                     })
                     .collect();
             }
+            // Projected builds (follow-up phase 3): none, one and three
+            // columns, as a `COUNT(*)`, a narrow and a filtered scan ask.
+            let projected = [vec![], vec![0], vec![0, 1, 2]]
+                .into_iter()
+                .map(|projection| {
+                    let mut samples = Vec::with_capacity(rounds);
+                    let mut memory = 0;
+                    let mut built_rows = 0;
+                    for _ in 0..rounds {
+                        let started = Instant::now();
+                        let batch = (table.projected)(subject, &projection)
+                            .expect("the projected metadata table builds");
+                        samples.push(started.elapsed().as_secs_f64() * 1000.0);
+                        memory = batch.get_array_memory_size();
+                        built_rows = batch.num_rows();
+                    }
+                    json!({
+                        "projection": projection,
+                        "rows": built_rows,
+                        "array_memory_bytes": memory,
+                        "build_ms": samples,
+                    })
+                })
+                .collect::<Vec<_>>();
             json!({
                 "table": table.name,
                 "rows": rows,
@@ -220,6 +244,7 @@ fn time_builds(subject: &ParquetSubject, rounds: usize) -> Value {
                 "array_memory_to_retained_ratio": memory as f64 / retained,
                 "build_ms": samples,
                 "column_bytes": columns,
+                "projected": projected,
             })
         })
         .collect::<Vec<_>>();
