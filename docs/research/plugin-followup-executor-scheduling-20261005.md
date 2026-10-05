@@ -113,7 +113,9 @@ SHA 与 canonical fixture SHA 均与本任务记录的 before 相同，根 main 
 保留日志和新配对产物供解锁后续验收；可用空间约 14 GiB。
 
 代码、自动门禁、真实 Worker 测量和本阶段范围内的 native 功能验收已完成；
-[#595](https://github.com/prisena/prisena/pull/595) 仍 draft，等待 Lead 复核/合入。
+交付于 [#595](https://github.com/prisena/prisena/pull/595)，Lead 已接受本阶段验收。
+有界 callback 诊断确认本次 12 个 Query 均观察到终态、7 个成功 Query 均交付并确认结果；
+实际警告 ID 仍未归因，不声称所有警告无害。原生记录保留诊断边界及后续定位方式。
 13:54:11 与 14:04:28 CST 的本次清理/隔离对照确认 app/Worker/Vite1439/caffeinate 全退出、正式 app metadata
 与 root debug/fixture SHA 未变，根 main 干净。证据在本 worktree ignored
 `target/native-smoke-followup5-execution/evidence-unlocked-20261005/`；原有 locked/Browser Mock

@@ -271,6 +271,12 @@ console lock at 14:03 and ran no interface case. Remote, release, CSV native and
 complete Window/layout matrix remain untested. Earlier 12:13/13:11 locked
 attempts and Browser Mock evidence remain separate. Formal app metadata and
 root debug/fixture hashes were unchanged; all task processes were stopped.
+Lead accepted the scoped pass after bounded callback review: all 12 tested
+Queries had observed terminals and all seven successful Queries delivered and
+acknowledged results. An event-disposal race emits the same warning on the
+baseline and implementation at a controlled IPC seam, but the native warning
+IDs remain unattributed. The report preserves that limit and the optional
+Restore1 repeat-page gap; no warning suppression or production fix was made.
 
 Add each new result to a dated report under `docs/research/` with a short
 line here when it changes the acceptance boundary. Preserve raw sanitized

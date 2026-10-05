@@ -378,10 +378,11 @@
 所有者已要求先落地 A1 与 B1，使用独立分支 `claude/followup-5-executor-scheduling`，
 基于 main `7eddb6975a7d07adefa546a8b4c2c4f9f63183ca`，另交付一个实施 PR。
 
-- **PR**：[#595](https://github.com/prisena/prisena/pull/595)，draft，base `main`，
+- **交付**：已完成，[#595](https://github.com/prisena/prisena/pull/595)，base `main`，
   标题 `feat: configure Query executor threads and rotate queued Windows`。
-  Lead 已 push `95f49b46`，源码/JSON/SHA 复核与文档小修复已完成。
-  自动门禁、真实 Worker 测量和本阶段 scoped native 功能验收已完成，待 Lead 复核合入。
+  Orca Worker 完成实现、测量、原生验收和有界 callback 诊断；Lead 已复核源码/JSON/SHA，
+  接受自动门禁、真实 Worker 测量和本阶段原生验收。未归因警告及重复页检查缺口见原生记录，
+  不把本阶段结论扩展为所有 callback 无害或取消延迟已解决。
   不把锁屏期间未运行的流程标为通过。
   复核后 13:11:40 CST 文档完成时的一次只读检查仍 locked，未启动 app/Vite 或 watcher；
   当时 native 用例继续 blocked/未运行；该次与 12:13 证据保留。

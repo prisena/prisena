@@ -69,6 +69,35 @@ Restore1 详细页追加检查因再次锁屏 blocked/未运行。**
   全部尺寸/主题/布局矩阵、原生线程计数/CPU/footprint 与取消时延性能未运行。
   本次不扩大远程、分发或性能验收边界。
 
+## Lead 合入复核与 callback 诊断（2026-10-05）
+
+Orca Worker 在 `e8cde74a` 完成一次有界诊断，未启动 app、修改生产代码或重复原生验收。
+两批日志的 12 个 Query 均有 WebView `terminalObserved`；7 个成功 Query 均有
+`resultBridge` 和确认记录。一个 generic live-read 的调用路径未传入 performance context，
+只有成功的 nativeWatch/nativeFetch，不能把这项遥测缺口当作终态丢失，也不能声称所有
+Job 都有完整的 WebView 遥测。8 个警告 callback ID 没有注册/删除或 payload trace，
+无法归属 Job Channel、事件订阅或 invoke；未证明原生警告同因。
+
+快速差分测试加载实际 `connectApplicationSettingsChanges`、锁定的 Tauri API 与 native
+事件脚本，只控制 IPC/eval 排队：订阅期间选定的 emission 在退订后到达，会产生同文警告。
+在原 main `7eddb697` 和本实现都能复现；将 emission 选择移到退订之后则没有警告。
+正常 Job Channel 的 submitted/queued/running/completed/end 共 120 种投递次序，以及
+failed/canceled + end 均正常结算。另一方面，替换 document realm 也会产生同文警告并
+留下未完成的旧 promise。这些是受控边界测试，不是原生事件重放，不能证明本次警告无害，
+也不能据此排除所有时序回归。两边分类测试各 7 passed / 379 assertions；要求该退订
+用例零警告的判别断言在两边均 exit 1，未把它说成修复后的通过。
+
+Lead 接受本阶段交付：本次 Query 终态/结果交付有独立证据，线程/冻结/调度及完整生成
+清理流程已实测，没有证据支持因警告修改 A1/B1 或静音框架警告。Restore1 的设置恢复、
+冻结值和结果已核对，初始线程1及2/4的 Plans/Arrow 已实看；原 Run 的重复详细页检查
+仍未运行，作为披露的重复检查缺口，不再要求重新解锁。警告归因保留为后续问题；若继续
+排查，最小下一步是在 Inspector 警告位置捕获 callback 类型、Job/event 身份及导航记录，
+再决定单独修复和定向原生复验，不采集 SQL、凭据或完整 payload。
+
+诊断材料保留在本 worktree 的 ignored `target/followup5-callback-analysis.md`、
+`followup5-callback-prototype.test.ts`、`followup5-callback-evidence.json` 与
+`followup5-callback-loop-results.json`。生产依赖、源码、原生绑定及此前证据均未变化。
+
 ## 隔离与清理
 
 没有改生产源码、默认值、依赖/锁文件、fixture、权限、CSP、vault 或系统持久锁屏设置。
