@@ -50,6 +50,13 @@ does not make public Query settings into Open settings.
 
 ## Preference catalog
 
+Missing `executorThreads` in an existing document resolves to 1 without a
+migration write. Committing 1 removes the stored override. Each Query freezes
+it against its declared v2 settings profile; changing Settings never rewrites
+a prior Run. The range is an engineering bound, aligned with the existing
+Query-slot maximum, not an automatic CPU policy. The other Query defaults
+are unchanged.
+
 Keys are Prisena-owned, not arbitrary DataFusion dotted keys. An absent section
 or key means the registered default. Modified means the key is stored. A
 plugin switch is stored under `queryEngine` beside the engine's own keys and
@@ -61,7 +68,8 @@ is kept, type-checked only, while a build describes no plugin that declares it.
 | `appearance.codeTheme` | `workbench` / `github` / `gruvbox` / `solarized` | `workbench` | Each has light/dark renditions; immediate |
 | `queryEngine.memoryLimitMib` | Nullable integer | `null` (Unlimited) | At least 256 when set; next Run |
 | `queryEngine.diskSpill` | Boolean | `true` | Ineffective while memory is Unlimited; next Run |
-| `queryEngine.targetPartitions` | Integer | `0` (Automatic) | 0..=64; next Run |
+| `queryEngine.executorThreads` | Integer | `1` | 1..=16; async workers per Query (1 uses the calling thread); caller, nested blocking and finalization are additional; next Run |
+| `queryEngine.targetPartitions` | Integer | `0` (Automatic) | 0..=64; partitions share the executor threads; 0 keeps DataFusion’s CPU-count choice; next Run |
 | `queryEngine.batchSize` | Integer | `8192` | 512..=65536; smaller batches consume the configured retained-batch summary allowance earlier; next Run |
 | `queryEngine.<key>` (plugin switch) | Boolean | The declaring plugin's `querySettings[].default` | Declared by a plugin (`querySettings` in its `plugin.json`); the Host admits only a key an admitted plugin's Query declares, and the Worker assigns the declared DataFusion keys; next Run |
 | `queryEngine.parquetPushdownFilters` | Boolean | `false` | The Parquet plugin's switch (`datafusion.execution.parquet.pushdown_filters` and `reorder_filters`); disclose local Parquet applicability; not a promise of provider-wide applicability; next Run |

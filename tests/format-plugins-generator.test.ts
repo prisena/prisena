@@ -340,8 +340,10 @@ describe("format-plugin generator", () => {
     expect(parseManifest(manifest()).querySettings).toEqual([]);
     expect(rejection(manifest({ querySettings: [setting] }))).toContain("require capability query");
     expect(rejection(manifest({ ...query, querySettings: [] }))).toContain("non-empty array");
-    expect(rejection(manifest({ ...query, querySettings: [{ ...setting, key: "batchSize" }] })))
-      .toContain("the engine's own setting");
+    for (const key of ["batchSize", "executorThreads"]) {
+      expect(rejection(manifest({ ...query, querySettings: [{ ...setting, key }] })))
+        .toContain("the engine's own setting");
+    }
     expect(rejection(manifest({ ...query, querySettings: [{ ...setting, kind: "integer" }] }))).toContain("kind");
     expect(rejection(manifest({ ...query, querySettings: [{ ...setting, engineKeys: [] }] })))
       .toContain("at least one DataFusion key");

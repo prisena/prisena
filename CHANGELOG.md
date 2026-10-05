@@ -6,6 +6,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Query Engine adds `executorThreads`, default 1, range 1–16, frozen with
+  each Run. 1 preserves the current-thread executor; higher values create a
+  separate async worker pool per Query. Partitions remain a separate setting.
+  Runtime shutdown still joins workers and nested blocking tasks before the
+  adapter returns and the Job releases capacity. Pending owning Windows now
+  rotate inside each Operation class, with FIFO per Window; running Jobs and
+  credential waits are not preempted. Query concurrency, timeouts, partitions
+  and memory defaults are unchanged. Shared executors and process budgets
+  remain deferred ([implementation](docs/research/plugin-followup-executor-scheduling-20261005.md)).
+
 - An ignored probe now runs the same bounded Queries through the Host API
   against the release Worker binary the Host spawns and confines, and against
   the Worker served in-process

@@ -40,6 +40,35 @@ pub fn current_thread_runtime(subject: &str) -> Result<tokio::runtime::Runtime, 
         .map_err(|_| AdapterFailure::new("runtimeUnavailable", subject))
 }
 
+/// A Query owns this runtime until execution, cancellation and cleanup finish.
+/// Dropping it joins its workers and blocking tasks before the adapter returns.
+/// `threads` limits async workers, not the caller or the blocking pool (512).
+pub fn query_runtime(threads: u64) -> Result<tokio::runtime::Runtime, AdapterFailure> {
+    query_runtime_builder(threads)?
+        .enable_all()
+        .build()
+        .map_err(|_| AdapterFailure::new("runtimeUnavailable", "query"))
+}
+
+fn query_runtime_builder(threads: u64) -> Result<tokio::runtime::Builder, AdapterFailure> {
+    if !(1..=16).contains(&threads) {
+        return Err(AdapterFailure::new(
+            "querySettingsInvalid",
+            "executorThreads",
+        ));
+    }
+    let mut builder = if threads == 1 {
+        tokio::runtime::Builder::new_current_thread()
+    } else {
+        let mut builder = tokio::runtime::Builder::new_multi_thread();
+        builder.worker_threads(threads as usize);
+        builder
+    };
+    // Preserve Tokio's previous default explicitly. This is separate from k.
+    builder.max_blocking_threads(512);
+    Ok(builder)
+}
+
 pub fn source_access_failure(error: AdapterSourceAccessError) -> AdapterFailure {
     match error {
         AdapterSourceAccessError::Revoked => {
@@ -118,7 +147,7 @@ fn declared_operation(
     let (query, settings_profile_id, evidence_profile_ids, editor_profile_id) =
         if class == OperationClassV1::EngineExecution {
             let settings = profile(
-                &format!("settings.datafusion.{format}.v1"),
+                &format!("settings.datafusion.{format}.v2"),
                 PrivateProfileKind::SettingsSchema,
             );
             let editor = profile(
@@ -255,6 +284,13 @@ pub fn datafusion_setting_descriptors() -> Vec<QuerySettingDescriptorV1> {
             default: 0,
         },
         QuerySettingDescriptorV1::Integer {
+            key: "queryEngine.executorThreads".into(),
+            display_name: "Executor threads".into(),
+            minimum: 1,
+            maximum: 16,
+            default: 1,
+        },
+        QuerySettingDescriptorV1::Integer {
             key: "queryEngine.batchSize".into(),
             display_name: "Batch size".into(),
             minimum: 512,
@@ -334,6 +370,190 @@ mod tests {
     };
 
     #[test]
+    fn engine_settings_compose_with_the_widest_remaining_contract_settings() {
+        use prisena_format_plugin_contract::{
+            MAX_QUERY_SETTINGS, MAX_QUERY_SETTINGS_SNAPSHOT_BYTES, QuerySettingValueV1,
+            QuerySettingsSnapshotV1,
+        };
+        let engine = datafusion_setting_descriptors();
+        assert_eq!(engine.len(), 5);
+        let values = engine
+            .iter()
+            .map(|descriptor| match descriptor {
+                QuerySettingDescriptorV1::Boolean { key, .. } => QuerySettingValueV1::Boolean {
+                    key: key.clone(),
+                    value: true,
+                },
+                QuerySettingDescriptorV1::Integer { key, maximum, .. } => {
+                    QuerySettingValueV1::Integer {
+                        key: key.clone(),
+                        value: *maximum,
+                    }
+                }
+                QuerySettingDescriptorV1::NullableInteger { key, maximum, .. } => {
+                    QuerySettingValueV1::NullableInteger {
+                        key: key.clone(),
+                        value: Some(*maximum),
+                    }
+                }
+                _ => unreachable!(),
+            })
+            .chain(
+                (5..MAX_QUERY_SETTINGS).map(|index| QuerySettingValueV1::Choice {
+                    key: format!("s{index:02}{}", "k".repeat(125)),
+                    value: "c".repeat(160),
+                }),
+            )
+            .collect();
+        let mut declaration = declared_contribution(&MANIFEST)
+            .operations
+            .into_iter()
+            .find_map(|operation| operation.operation.query)
+            .unwrap();
+        declaration.settings = engine
+            .into_iter()
+            .chain(
+                (5..MAX_QUERY_SETTINGS).map(|index| QuerySettingDescriptorV1::Choice {
+                    key: format!("s{index:02}{}", "k".repeat(125)),
+                    display_name: "Setting".into(),
+                    choices: vec!["c".repeat(160)],
+                    default: "c".repeat(160),
+                }),
+            )
+            .collect();
+        prisena_format_plugin_contract::validate_query_implementation_v1(&declaration).unwrap();
+        let snapshot = QuerySettingsSnapshotV1 {
+            schema: declaration.settings_schema.clone(),
+            values,
+        };
+        prisena_format_plugin_contract::validate_query_settings_v1(&declaration, &snapshot)
+            .unwrap();
+        assert!(serde_json::to_vec(&snapshot).unwrap().len() <= MAX_QUERY_SETTINGS_SNAPSHOT_BYTES);
+        assert_eq!(snapshot.values.len(), MAX_QUERY_SETTINGS);
+    }
+
+    #[test]
+    fn query_runtimes_select_the_flavor_and_run_k_tasks_in_parallel() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, mpsc};
+        use std::time::Duration;
+        use tokio::runtime::RuntimeFlavor;
+        let runtime = query_runtime(1).unwrap();
+        assert_eq!(
+            runtime.handle().runtime_flavor(),
+            RuntimeFlavor::CurrentThread
+        );
+        drop(runtime);
+        for k in [2, 4] {
+            let runtime = query_runtime(k).unwrap();
+            assert_eq!(
+                runtime.handle().runtime_flavor(),
+                RuntimeFlavor::MultiThread
+            );
+            let release = Arc::new(AtomicBool::new(false));
+            let (entered, ready) = mpsc::channel();
+            let tasks = (0..k)
+                .map(|_| {
+                    let release = Arc::clone(&release);
+                    let entered = entered.clone();
+                    runtime.spawn(async move {
+                        entered.send(std::thread::current().id()).unwrap();
+                        // Occupy a worker until all k are observed, with a release
+                        // even on failure so a wrong builder fails without hanging.
+                        while !release.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                    })
+                })
+                .collect::<Vec<_>>();
+            let ids = (0..k)
+                .map(|_| ready.recv_timeout(Duration::from_secs(2)))
+                .collect::<Vec<_>>();
+            release.store(true, Ordering::SeqCst);
+            assert!(ids.iter().all(Result::is_ok), "k tasks must enter together");
+            assert_eq!(
+                ids.into_iter()
+                    .map(Result::unwrap)
+                    .collect::<std::collections::HashSet<_>>()
+                    .len(),
+                k as usize
+            );
+            runtime.block_on(async {
+                for task in tasks {
+                    task.await.unwrap();
+                }
+            });
+        }
+        for k in [0, 17, u64::MAX] {
+            assert!(query_runtime(k).is_err());
+        }
+    }
+
+    #[test]
+    fn query_runtime_drop_drains_tasks_and_joins_threads_before_return() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, mpsc};
+        use std::time::Duration;
+        struct Guard(Arc<AtomicUsize>);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        for k in [1, 2, 4] {
+            let tasks = Arc::new(AtomicUsize::new(0));
+            let threads = Arc::new(AtomicUsize::new(0));
+            let mut builder = query_runtime_builder(k).unwrap();
+            let started = Arc::clone(&threads);
+            let stopped = Arc::clone(&threads);
+            builder
+                .on_thread_start(move || {
+                    started.fetch_add(1, Ordering::SeqCst);
+                })
+                .on_thread_stop(move || {
+                    stopped.fetch_sub(1, Ordering::SeqCst);
+                });
+            let runtime = builder.enable_all().build().unwrap();
+            let (release, blocked) = mpsc::channel();
+            let live = Arc::clone(&tasks);
+            runtime.block_on(async {
+                let (entered, ready) = tokio::sync::oneshot::channel();
+                tokio::spawn(async move {
+                    live.fetch_add(1, Ordering::SeqCst);
+                    let _guard = Guard(live);
+                    entered.send(()).unwrap();
+                    std::future::pending::<()>().await;
+                });
+                ready.await.unwrap();
+                let (entered, ready) = tokio::sync::oneshot::channel();
+                let live = Arc::clone(&tasks);
+                tokio::task::spawn_blocking(move || {
+                    live.fetch_add(1, Ordering::SeqCst);
+                    let _guard = Guard(live);
+                    entered.send(()).unwrap();
+                    blocked.recv().unwrap();
+                });
+                ready.await.unwrap();
+            });
+            assert_eq!(tasks.load(Ordering::SeqCst), 2);
+            let (returned, terminal) = mpsc::channel();
+            let join = std::thread::spawn(move || {
+                // The adapter can now return cancellation, failure or success;
+                // each exit must first join the still-running nested task.
+                drop(runtime);
+                returned.send(()).unwrap();
+            });
+            assert!(terminal.recv_timeout(Duration::from_millis(30)).is_err());
+            assert!(threads.load(Ordering::SeqCst) > 0);
+            release.send(()).unwrap();
+            terminal.recv_timeout(Duration::from_secs(2)).unwrap();
+            join.join().unwrap();
+            assert_eq!(tasks.load(Ordering::SeqCst), 0);
+            assert_eq!(threads.load(Ordering::SeqCst), 0);
+        }
+    }
+
+    #[test]
     fn a_declaration_implies_one_operation_per_function() {
         let contribution = declared_contribution(&MANIFEST);
         assert_eq!(contribution.format_id, "csvprobe");
@@ -369,7 +589,7 @@ mod tests {
         assert_eq!(declaration.accepted_target_kinds, [TARGET]);
         assert_eq!(
             declaration.settings_schema.profile_id,
-            "settings.datafusion.csvprobe.v1"
+            "settings.datafusion.csvprobe.v2"
         );
         assert_eq!(
             declaration.editor_profile.profile_id,
@@ -387,6 +607,7 @@ mod tests {
                 "queryEngine.memoryLimitMib",
                 "queryEngine.diskSpill",
                 "queryEngine.targetPartitions",
+                "queryEngine.executorThreads",
                 "queryEngine.batchSize",
                 "queryEngine.csvprobeTrim",
             ]

@@ -164,6 +164,14 @@ and sandbox extension ([ADR-0167](decisions/0167-confine-each-worker-process-wit
 joined v3 before any release. The control-message budget of 2026-10-04
 ([plugin guide](PLUGINS.md#the-job-channel)) changed contract bounds and the
 operation contract's semantic revisions, not the descriptor, so it stayed v3.
+The subsequent executor/scheduling implementation upgrades the existing
+scheduling semantic revision to v2 (Window rotation within each class), and
+the SDK's Query settings profile to `settings.datafusion.<format>.v2` for the
+required `executorThreads` snapshot value. No protobuf shape or lifetime rule
+changes: protocol stays v3. Rebuild the Host and Worker together for these
+catalog and contract changes. The development CSV selection declares the same
+five engine settings as Parquet.
+
 There is still no separate plugin version negotiation.
 
 This is the identity of the contract sources, not of the whole application or

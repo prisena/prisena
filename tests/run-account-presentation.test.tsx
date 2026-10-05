@@ -22,6 +22,22 @@ function renderSummary(query: QueryRun | null, canNavigate?: (page: RunRoutePage
 }
 
 describe("Run pages under the Account Grid", () => {
+  test("shows only the Run's recorded frozen settings", () => {
+    expect(renderSummary(mockQueryRun)).not.toContain("Frozen execution settings");
+    const run = { ...mockQueryRun, settings: {
+      schema: { profileId: "settings.datafusion.parquet.v2", sha256: "a".repeat(64) },
+      values: [{ valueKind: "integer", key: "queryEngine.executorThreads", value: 2 }],
+    } } as const;
+    const old = renderSummary(run);
+    expect(old).toContain("Frozen execution settings");
+    expect(old).toContain("queryEngine.executorThreads");
+    expect(old).toContain(">2<");
+    const next = renderSummary({ ...run, settings: { ...run.settings,
+      values: [{ valueKind: "integer", key: "queryEngine.executorThreads", value: 4 }] } });
+    expect(next).toContain(">4<");
+    expect(renderSummary(run)).toBe(old);
+  });
+
   test("missing per-Run Plan and Arrow evidence keeps claims but removes empty-page actions", () => {
     const limited = { ...mockQueryRun,
       planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] },

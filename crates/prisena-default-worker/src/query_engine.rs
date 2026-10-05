@@ -42,7 +42,9 @@ use prisena_plugin_sdk::adapter::{
     DefaultFormatAdapter, MetadataTable, QueryTable, QueryTableRequest,
 };
 use prisena_plugin_sdk::plugin::DeclaredQuerySetting;
-use prisena_plugin_sdk::plugin_support::{current_thread_runtime, decode, query_profile_identity};
+#[cfg(test)]
+use prisena_plugin_sdk::plugin_support::current_thread_runtime;
+use prisena_plugin_sdk::plugin_support::{decode, query_profile_identity, query_runtime};
 use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
 use prisena_query::{
     ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput,
@@ -60,6 +62,7 @@ pub(crate) struct DataFusionSettings {
     pub memory_limit_mib: Option<u64>,
     pub disk_spill: bool,
     pub target_partitions: u64,
+    pub executor_threads: u64,
     pub batch_size: u64,
     /// The plugin's declared Query settings, as the DataFusion configuration
     /// assignments they make, in declaration order.
@@ -85,6 +88,7 @@ impl DataFusionSettings {
         let mut memory_limit_mib = None;
         let mut disk_spill = None;
         let mut target_partitions = None;
+        let mut executor_threads = None;
         let mut batch_size = None;
         let mut plugin_values = vec![None; declared.len()];
         for value in &snapshot.values {
@@ -101,6 +105,14 @@ impl DataFusionSettings {
                     if key == "queryEngine.targetPartitions" =>
                 {
                     target_partitions = Some(*value as u64);
+                }
+                QuerySettingValueV1::Integer { key, value }
+                    if key == "queryEngine.executorThreads" =>
+                {
+                    if !(1..=16).contains(value) {
+                        return Err("invalid-executor-threads");
+                    }
+                    executor_threads = Some(*value as u64);
                 }
                 QuerySettingValueV1::Integer { key, value } if key == "queryEngine.batchSize" => {
                     batch_size = Some(*value as u64);
@@ -124,6 +136,7 @@ impl DataFusionSettings {
             memory_limit_mib: memory_limit_mib.ok_or("missing-memory-limit")?,
             disk_spill: disk_spill.ok_or("missing-disk-spill")?,
             target_partitions: target_partitions.ok_or("missing-target-partitions")?,
+            executor_threads: executor_threads.ok_or("missing-executor-threads")?,
             batch_size: batch_size.ok_or("missing-batch-size")?,
             engine_options,
             enforce_batch_size_in_joins: false,
@@ -187,7 +200,7 @@ pub(crate) fn execute_query_job(
         },
     )?;
     check_metadata_tables(&table.metadata)?;
-    let runtime = current_thread_runtime("query")?;
+    let runtime = query_runtime(settings.executor_threads)?;
     #[cfg(feature = "query-test-controls")]
     if let Some(control) = test_controls::TestControl::of(&request.sql) {
         return test_controls::run(control, &context, &runtime);
@@ -699,6 +712,10 @@ mod tests {
                     value: 1,
                 },
                 QuerySettingValueV1::Integer {
+                    key: "queryEngine.executorThreads".into(),
+                    value: 1,
+                },
+                QuerySettingValueV1::Integer {
                     key: "queryEngine.batchSize".into(),
                     value: 512,
                 },
@@ -708,6 +725,47 @@ mod tests {
                 },
             ],
         }
+    }
+
+    #[test]
+    fn executor_threads_are_required_bounded_and_frozen() {
+        let old = settings();
+        let frozen = DataFusionSettings::decode(&old, &[PUSHDOWN]).unwrap();
+        assert_eq!(frozen.executor_threads, 1);
+        let mut next = old.clone();
+        let change = |snapshot: &mut QuerySettingsSnapshotV1, k| {
+            for value in &mut snapshot.values {
+                if let QuerySettingValueV1::Integer { key, value } = value
+                    && key == "queryEngine.executorThreads"
+                {
+                    *value = k;
+                }
+            }
+        };
+        for k in [2, 4, 16] {
+            change(&mut next, k);
+            assert_eq!(
+                DataFusionSettings::decode(&next, &[PUSHDOWN])
+                    .unwrap()
+                    .executor_threads,
+                k as u64
+            );
+            assert_eq!(frozen.executor_threads, 1);
+            assert_eq!(old, settings());
+        }
+        for k in [-1, 0, 17] {
+            change(&mut next, k);
+            assert_eq!(
+                DataFusionSettings::decode(&next, &[PUSHDOWN]),
+                Err("invalid-executor-threads")
+            );
+        }
+        next.values
+            .retain(|value| value.key() != "queryEngine.executorThreads");
+        assert_eq!(
+            DataFusionSettings::decode(&next, &[PUSHDOWN]),
+            Err("missing-executor-threads")
+        );
     }
 
     /// A plugin-declared setting as the Parquet plugin declares its filter

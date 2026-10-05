@@ -81,7 +81,13 @@ completed run. Use the real native app, not the Browser Mock.
    into a disposable folder, then open the published file and query it.
    Confirm cancellation and Window-close both drain the task without
    publishing a partial batch.
-6. Check the WebView and native application console/logs for errors.
+6. Change Query Engine's Executor threads from 1 to 2 and 4 in Settings;
+   Query after each change and inspect each Run's frozen settings and plans.
+   Revisit the earlier Run to confirm its settings stayed frozen. Check this
+   settings row in light, dark and the minimum Window. Exercise multiple
+   legal Sessions in owning Windows to verify queued rotation; an Editor
+   Window is not another owning Window.
+7. Check the WebView and native application console/logs for errors.
 
 Select additional cases by the changed ownership/behavior from what the plugin
 guide lists as [not verified automatically](PLUGINS.md#checks) — Worker

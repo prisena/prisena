@@ -633,7 +633,12 @@ fn query_value(
 ) -> i64 {
     let job = hosted.submit_function_query(&operation.function_id, session, sql);
     claim(hosted, &job, |result| {
-        assert!(result.query_run.is_some());
+        assert!(result.query_run.as_ref().unwrap().settings.values.contains(
+            &prisena_format_plugin_contract::QuerySettingValueV1::Integer {
+                key: "queryEngine.executorThreads".into(),
+                value: 1,
+            }
+        ));
         let (header, schema, batches) = decode_frame(&result.private_result);
         assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA);
         assert_eq!(header["sql"], sql);

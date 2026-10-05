@@ -1,0 +1,58 @@
+# 第5阶段实施：线程与窗口调度，2026-10-05
+
+这是已合入 #594 的[测量与设计](plugin-followup-runtime-policy-20261005.md)之后的新实施阶段。
+所有者要求先落地线程和调度改动，范围为 A1 与 B1；#594 的历史样本和设计原文保持不变。
+
+## 实现与边界
+
+A1 在共享 SDK 中集中构建每 Query 的 runtime。`queryEngine.executorThreads`
+默认为 1，保留 current-thread builder；2–16 使用明确 `worker_threads(k)` 的
+multi-thread builder。有限上界 16 与现有 Query slot 的工程上界对齐，不自动占满 CPU。
+调用线程、每个 runtime 的 nested blocking（显式保留原默认上限 512）、主 runtime 的
+结果收尾另算；这不是进程线程或 CPU 总预算。每个 execute 调用持有并同步 drop runtime，
+取消、失败、源 fence 和 owner release 均先排空再返回，不使用 background shutdown。
+现有 drain 超时仍使 epoch 失败。
+
+声明、设置持久化、typed i18n 设置目录、Host 冻结快照和 Run 使用同一项值。
+旧文档没有该字段时缺省为 1，不做迁移写；设回 1 则移除 override。
+Parquet 与开发 CSV 均声明五项公共设置。设置 profile 升为
+`settings.datafusion.<format>.v2`；Operation contract 已有的 scheduling semantic
+revision 升为 v2，protobuf 保持 v3。BUILD_ID 由实际 contract 源码计算。
+没有新的 authority、存储或 lifetime 契约，因此内部实现与已有 revision 的同步记录在
+本文和拥有文档，没有另写 ADR。生成 schema/wire 通过现有命令再生，注册生成器的保留 key
+列表加入 executorThreads；Worker 的 Rust catalog 也拒绝冲突和改变引擎范围。
+
+B1 保留唯一的有界 admission queue、所有预留和容量，在每个 Operation class 内按
+`owner_key.window_id` 轮转，同 Window FIFO。Editor Window 沿用其 Workspace 的真正 owner。
+每类只有 pending Window ring 和一个 last-started cursor；空 queue 仍保留最后启动者以免它
+再次入队抢走其他窗口的轮次，空 bucket 会移除。Process/window release 清除其 cursor；
+queued cancel、Session 退休和 policy 修改继续走现有清理与准入路径。
+远程 credential wait 仍占 slot/permit，算一次启动机会。已 Running 的 Job 不抢占，
+唯一 Query slot 内的长 Query 仍让别的窗口等待；其他 class 保留独立 eligibility。
+
+`queryConcurrency=1`、`queryExecutionSeconds=null`、`targetPartitions=0` 和内存默认值未改。
+Partitions 是 DataFusion 的分区数，0 保留它从 CPU 数选择的默认；分区共享配置的执行线程。
+A2 共享 executor、B2 进程 CPU/内存/RSS 预算和新产品默认值均未实施。
+
+## 判别性证据
+
+- SDK 测试检查 1 的 RuntimeFlavor 和 2/4 的真实同时进入与不同线程 ID；非法设置被拒绝。
+- SDK 通过 on_thread_start/on_thread_stop 计数，以及 pending async task 和受控 nested blocking
+  guard 验证 runtime drop 等完任务和线程。测试不会仅以顶层 future 返回证明停止。
+- 真实 Host API + shared Query executor 的失败、取消、owner close 测试，保留一个受控 nested
+  blocking task，验证 Host 终态或下一个 Window 的许可出现前必须排空。
+- 合法不同 Session 的 Query 轮转测试涵盖 A Running、A2/A3 排队后 B/C 到达、同窗口 FIFO、
+  关闭 owner、增减 slot、无抢占，以及空 bucket/permit 清理。确定性测试用 gates，性能探针不用 hold。
+- 设置迁移、范围、还原默认、旧快照冻结、插件保留 key 与实际五项引擎设置组合继续验证。
+  24 KiB settings、60 KiB Run 和最宽 Submit 边界不缩小，仍走 contract validator。
+
+Run Summary 读取已验证的 Rust QueryRun settings；新值不改变旧 Run，Mock 没有该
+快照时不编造一份。表格维持 64 项有界 collection，源 key 和值作为证据原样显示。
+
+2026-10-05 的真实 Host 排空测试通过。把生产 Query executor 临时变为
+`shutdown_background()` 后立即返回，测试在“Host 已提前终态”的断言失败（exit 101），
+恢复后再次通过。证据在 ignored `target/followup5-execution-evidence/drain-mutation.log` 与
+`drain-restored.log`，变异未提交。此前测试只等待 live guard 数 2，会漏过失败时 async guard
+已退出的短暂状态；改用累计 entered 计数，live guard 用于排空断言，避免把该测试竞争当成产品缺陷。
+
+完整门禁、最终源提交、测量与原生状态将在实际运行结束后补充；未完成用例不计通过。

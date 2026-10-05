@@ -506,7 +506,67 @@ enum ScheduleClass {
     LiveRead,
 }
 
+/// Pending windows rotate independently in each class. Only pending windows
+/// occupy buckets; one bounded cursor survives an empty queue so an owner
+/// cannot regain the next turn by briefly emptying its queue.
+#[derive(Default)]
+struct WindowTurns {
+    pending: VecDeque<String>,
+    last_started: Option<String>,
+}
+
+impl WindowTurns {
+    fn sync(&mut self, windows: impl Iterator<Item = String>) {
+        let mut pending = Vec::new();
+        for window in windows {
+            if !pending.contains(&window) {
+                pending.push(window);
+            }
+        }
+        self.pending.retain(|window| pending.contains(window));
+        for window in pending {
+            if !self.pending.contains(&window) {
+                self.pending.push_back(window);
+            }
+        }
+    }
+
+    fn choose(&self, eligible: impl Fn(&str) -> bool) -> Option<&str> {
+        let skip = usize::from(
+            self.pending.len() > 1 && self.pending.front() == self.last_started.as_ref(),
+        );
+        self.pending
+            .iter()
+            .skip(skip)
+            .chain(self.pending.iter().take(skip))
+            .find(|window| eligible(window))
+            .map(String::as_str)
+    }
+
+    fn started(&mut self, window: String) {
+        if let Some(index) = self.pending.iter().position(|pending| pending == &window) {
+            self.pending.rotate_left(index + 1);
+        }
+        self.last_started = Some(window);
+    }
+
+    fn release_window(&mut self, window: &str) {
+        self.pending.retain(|pending| pending != window);
+        if self.last_started.as_deref() == Some(window) {
+            self.last_started = None;
+        }
+    }
+}
+
 impl ScheduleClass {
+    fn index(self) -> usize {
+        match self {
+            Self::Open => 0,
+            Self::Query => 1,
+            Self::Generate => 2,
+            Self::LiveRead => 3,
+        }
+    }
     fn from_declaration(declaration: &OperationDeclarationV1) -> Result<Self, Status> {
         match declaration.class {
             OperationClassV1::Open => Ok(Self::Open),
@@ -751,6 +811,7 @@ struct RuntimeState {
     next_readiness: u64,
     jobs: BTreeMap<String, JobRecord>,
     queue: VecDeque<String>,
+    window_turns: [WindowTurns; 4],
     staged_inputs: BTreeMap<String, StagedInput>,
     staged_transfer_active: u32,
     queued_parameter_bytes: u64,
@@ -818,6 +879,7 @@ impl JobRuntime {
                 next_readiness: 1,
                 jobs: BTreeMap::new(),
                 queue: VecDeque::new(),
+                window_turns: std::array::from_fn(|_| WindowTurns::default()),
                 staged_inputs: BTreeMap::new(),
                 staged_transfer_active: 0,
                 queued_parameter_bytes: 0,
@@ -1847,6 +1909,9 @@ impl JobRuntime {
             }
             let process_release = owner_key.kind == OwnerKind::Process;
             if process_release {
+                for turns in &mut state.window_turns {
+                    turns.release_window(&owner_key.window_id);
+                }
                 state.session_owners.retain(|_, session| {
                     let retain = session.window_id != owner_key.window_id;
                     if !retain {
@@ -2207,29 +2272,59 @@ impl JobRuntime {
         state: &mut RuntimeState,
     ) -> Result<Vec<ExecutionLaunch>, Status> {
         let mut launches = Vec::new();
-        let mut index = 0;
-        while index < state.queue.len() {
-            let job_id = state.queue[index].clone();
-            let Some(job) = state.jobs.get(&job_id) else {
-                state.queue.remove(index);
-                continue;
+        // Remove retired entries before choosing heads. Jobs stay in the one
+        // bounded admission queue; the rotation owns no capacity or Job state.
+        state.queue.retain(|id| {
+            state
+                .jobs
+                .get(id)
+                .is_some_and(|job| job.state == JobState::Queued)
+        });
+        loop {
+            for class in [
+                ScheduleClass::Open,
+                ScheduleClass::Query,
+                ScheduleClass::Generate,
+                ScheduleClass::LiveRead,
+            ] {
+                state.window_turns[class.index()].sync(state.queue.iter().filter_map(|id| {
+                    let job = &state.jobs[id];
+                    (job.class == class).then(|| job.owner_key.window_id.clone())
+                }));
+            }
+            // Preserve cross-class eligibility: a full class or unavailable
+            // execution permit never prevents another class from starting.
+            let mut considered = [false; 4];
+            let selected = state.queue.iter().find_map(|id| {
+                let class = state.jobs[id].class;
+                if considered[class.index()]
+                    || state.active.get(class) >= class_limit(&state.policy, class)
+                {
+                    return None;
+                }
+                considered[class.index()] = true;
+                let head = |window: &str| {
+                    state.queue.iter().position(|id| {
+                        let job = &state.jobs[id];
+                        job.class == class && job.owner_key.window_id == window
+                    })
+                };
+                state.window_turns[class.index()]
+                    .choose(|window| {
+                        let job = &state.jobs
+                            [&state.queue[head(window).expect("pending Window has a head")]];
+                        !job.declaration.requires_execution_permit
+                            || state.active.execution_permits < state.policy.query_concurrency
+                    })
+                    .and_then(head)
+            });
+            let Some(index) = selected else {
+                break;
             };
-            if job.state != JobState::Queued {
-                state.queue.remove(index);
-                continue;
-            }
-            if state.active.get(job.class) >= class_limit(&state.policy, job.class) {
-                index += 1;
-                continue;
-            }
-            if job.declaration.requires_execution_permit
-                && state.active.execution_permits >= state.policy.query_concurrency
-            {
-                index += 1;
-                continue;
-            }
+            let job_id = state.queue.remove(index).expect("selected Job is queued");
+            let job = &state.jobs[&job_id];
             let requires_credentials = job.source.as_ref().is_some_and(|source| source.is_remote());
-            state.queue.remove(index);
+            state.window_turns[job.class.index()].started(job.owner_key.window_id.clone());
             state.active.increment(job.class);
             if job.declaration.requires_execution_permit {
                 state.active.execution_permits += 1;
@@ -4574,6 +4669,208 @@ mod tests {
             AckDisposition::Claimed
         );
         session_id
+    }
+
+    #[test]
+    fn window_turns_survive_empty_queues_rotate_three_owners_and_reap_buckets() {
+        let mut turns = WindowTurns::default();
+        let sync = |turns: &mut WindowTurns, windows: &[&str]| {
+            turns.sync(windows.iter().map(|window| (*window).to_owned()));
+        };
+        sync(&mut turns, &["A"]);
+        turns.started("A".into());
+        sync(&mut turns, &[]);
+        assert!(turns.pending.is_empty());
+        assert_eq!(turns.last_started.as_deref(), Some("A"));
+        sync(&mut turns, &["A", "A", "B", "C"]);
+        for expected in ["B", "C", "A", "B", "C", "A"] {
+            let next = turns.choose(|_| true).unwrap().to_owned();
+            assert_eq!(next, expected);
+            turns.started(next);
+        }
+        assert_eq!(turns.pending.len(), 3);
+        assert_eq!(turns.choose(|window| window != "B"), Some("C"));
+        turns.release_window("A");
+        assert!(turns.last_started.is_none());
+        sync(&mut turns, &["C"]);
+        assert_eq!(
+            turns.pending.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["C"]
+        );
+        sync(&mut turns, &[]);
+        assert!(turns.choose(|_| true).is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn query_windows_rotate_legal_sessions_keep_fifo_and_cleanup_closed_owners() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let mut sessions = Vec::new();
+        for (index, window) in [
+            "window-a", "window-a", "window-a", "window-b", "window-b", "window-c",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            sessions.push(open_session(&runtime, &catalog, index as u64 + 1, window).await);
+        }
+        let mut ids = Vec::new();
+        for (index, window) in [
+            "window-a", "window-a", "window-a", "window-b", "window-b", "window-c",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            ids.push(
+                submit(
+                    &runtime,
+                    request(
+                        &catalog,
+                        index as u64 + 20,
+                        "lifecycle.query",
+                        owner(OwnerKind::Session, window, &sessions[index]),
+                        Some(&sessions[index]),
+                        b"block",
+                    ),
+                )
+                .unwrap(),
+            );
+        }
+        let cancel = |id: &str| {
+            runtime
+                .cancel(CancelJobRequest {
+                    context: None,
+                    job: Some(JobReference {
+                        job_id: Some(id.into()),
+                    }),
+                    cancellation_nonce: Some(format!("cancel-{id}")),
+                })
+                .unwrap()
+        };
+        wait_for_state(&runtime, &ids[0], JobState::Running).await;
+        // A was the only pending Window when it got the first slot. It must
+        // not get the next slot merely because its queue was briefly empty.
+        cancel(&ids[0]);
+        wait_for_state(&runtime, &ids[3], JobState::Running).await;
+        assert_eq!(snapshot(&runtime, &ids[1]).state, JobState::Queued as i32);
+        cancel(&ids[3]);
+        wait_for_state(&runtime, &ids[5], JobState::Running).await;
+        cancel(&ids[5]);
+        wait_for_state(&runtime, &ids[1], JobState::Running).await;
+        cancel(&ids[1]);
+        wait_for_state(&runtime, &ids[4], JobState::Running).await;
+        // Closing B retires its Sessions and cancels its running Job before A
+        // can take the permit. A's second queued Session stays behind A's first.
+        runtime
+            .release_owner(owner(OwnerKind::Process, "window-b", "window-b"))
+            .unwrap();
+        wait_for_state(&runtime, &ids[2], JobState::Running).await;
+        assert!(
+            !runtime.lock().unwrap().window_turns[ScheduleClass::Query.index()]
+                .pending
+                .iter()
+                .any(|window| window == "window-b")
+        );
+        cancel(&ids[2]);
+        wait_for_state(&runtime, &ids[2], JobState::Canceled).await;
+        let state = runtime.lock().unwrap();
+        assert!(state.queue.is_empty());
+        assert!(
+            state
+                .window_turns
+                .iter()
+                .all(|turns| turns.pending.is_empty())
+        );
+        assert_eq!(state.active.query, 0);
+        assert_eq!(state.active.execution_permits, 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn increasing_slots_selects_rotating_windows_without_preemption() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let mut sessions = Vec::new();
+        let windows = ["window-a", "window-a", "window-a", "window-b", "window-c"];
+        for (index, window) in windows.iter().enumerate() {
+            sessions.push(open_session(&runtime, &catalog, index as u64 + 1, window).await);
+        }
+        let jobs = windows
+            .iter()
+            .enumerate()
+            .map(|(index, window)| {
+                submit(
+                    &runtime,
+                    request(
+                        &catalog,
+                        index as u64 + 20,
+                        "lifecycle.query",
+                        owner(OwnerKind::Session, window, &sessions[index]),
+                        Some(&sessions[index]),
+                        b"block",
+                    ),
+                )
+                .unwrap()
+            })
+            .collect::<Vec<_>>();
+        runtime
+            .apply_policy(ApplyAdmissionPolicyRequest {
+                context: None,
+                policy_revision: Some(worker_policy_revision_v1(1)),
+                values: prisena_format_plugin_contract::encode_worker_job_settings_v1(
+                    &WorkerJobSettingsV1 {
+                        query_concurrency: 3,
+                        ..WorkerJobSettingsV1::default()
+                    },
+                ),
+            })
+            .unwrap();
+        for index in [0, 3, 4] {
+            wait_for_state(&runtime, &jobs[index], JobState::Running).await;
+        }
+        for index in [1, 2] {
+            assert_eq!(
+                snapshot(&runtime, &jobs[index]).state,
+                JobState::Queued as i32
+            );
+        }
+        runtime
+            .apply_policy(ApplyAdmissionPolicyRequest {
+                context: None,
+                policy_revision: Some(worker_policy_revision_v1(2)),
+                values: prisena_format_plugin_contract::encode_worker_job_settings_v1(
+                    &WorkerJobSettingsV1::default(),
+                ),
+            })
+            .unwrap();
+        assert_eq!(runtime.lock().unwrap().active.query, 3);
+        // Reducing capacity does not preempt those starts or reset the cursor.
+        for index in [0, 3, 4] {
+            runtime
+                .cancel(CancelJobRequest {
+                    context: None,
+                    job: Some(JobReference {
+                        job_id: Some(jobs[index].clone()),
+                    }),
+                    cancellation_nonce: Some(format!("cancel-{}", jobs[index])),
+                })
+                .unwrap();
+        }
+        wait_for_state(&runtime, &jobs[1], JobState::Running).await;
+        assert_eq!(snapshot(&runtime, &jobs[2]).state, JobState::Queued as i32);
+        runtime
+            .release_owner(owner(OwnerKind::Process, "window-a", "window-a"))
+            .unwrap();
+        wait_for_state(&runtime, &jobs[1], JobState::Canceled).await;
+        wait_for_state(&runtime, &jobs[2], JobState::Canceled).await;
+        let state = runtime.lock().unwrap();
+        assert!(state.queue.is_empty());
+        assert!(
+            state
+                .window_turns
+                .iter()
+                .all(|turns| turns.pending.is_empty())
+        );
+        assert_eq!(state.active.execution_permits, 0);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

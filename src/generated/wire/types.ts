@@ -954,6 +954,9 @@ export type PreferenceMutationRequest = ({
     readonly kind: "setDiskSpill";
     readonly value: (boolean | null);
 } | {
+    readonly kind: "setExecutorThreads";
+    readonly value: (number | null);
+} | {
     readonly kind: "setTargetPartitions";
     readonly value: (number | null);
 } | {
@@ -2756,6 +2759,7 @@ export interface QueryEngineBindingV1 {
 export interface QueryEngineProjection {
     readonly batchSize: Uint32Setting;
     readonly diskSpill: BooleanSetting;
+    readonly executorThreads: Uint32Setting;
     readonly memoryLimitMib: NullableUint64Setting;
     /**
      * The stored plugin switches, by key, at most [`MAX_PLUGIN_QUERY_SETTINGS`]. A switch's default is its plugin's declaration, which the surface reads from the build.

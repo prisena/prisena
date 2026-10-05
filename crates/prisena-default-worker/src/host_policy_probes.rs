@@ -405,9 +405,15 @@ fn sql_payload(sql: &str) -> PrivateFormatPayload {
 }
 
 fn submit(workbench: &Workbench, session: &str, sql: &str) -> String {
-    workbench
-        .submit_session_query("parquet.query", session, sql_payload(sql), backstop())
-        .unwrap()
+    let declaration = workbench
+        .session_query_declaration("parquet.query", session)
+        .unwrap();
+    submit_with(
+        workbench,
+        session,
+        sql,
+        default_query_settings_v1(&declaration),
+    )
 }
 
 /// The Session's default Query settings with `queryEngine.targetPartitions`
@@ -441,8 +447,22 @@ fn submit_with(
     workbench: &Workbench,
     session: &str,
     sql: &str,
-    settings: QuerySettingsSnapshotV1,
+    mut settings: QuerySettingsSnapshotV1,
 ) -> String {
+    let threads = setting("PRISENA_PROBE_EXECUTOR_THREADS", 1, 16) as i64;
+    let mut assigned = false;
+    for setting in &mut settings.values {
+        if let QuerySettingValueV1::Integer { key, value } = setting
+            && key == "queryEngine.executorThreads"
+        {
+            *value = threads;
+            assigned = true;
+        }
+    }
+    assert!(
+        assigned,
+        "production Query declaration includes executor threads"
+    );
     let prepared = workbench
         .prepare_session_query_with_settings(
             "parquet.query",
@@ -508,6 +528,12 @@ fn job_state(workbench: &Workbench, job: &str) -> JobState {
 fn claim(workbench: &Workbench, job: &str, snapshot: &JobSnapshot) -> Vec<RecordBatch> {
     assert_eq!(state(snapshot), JobState::Succeeded, "{snapshot:?}");
     let result = workbench.fetch_result(job).unwrap().unwrap();
+    assert!(result.query_run.as_ref().unwrap().settings.values.contains(
+        &QuerySettingValueV1::Integer {
+            key: "queryEngine.executorThreads".into(),
+            value: setting("PRISENA_PROBE_EXECUTOR_THREADS", 1, 16) as i64,
+        }
+    ));
     workbench
         .accept_decoded_result(job, snapshot.result.clone().unwrap())
         .unwrap();
@@ -616,7 +642,12 @@ fn running_cancel(meter: &Meter, workbench: &Workbench, session: &str) -> Value 
 /// Window A's long join, then Window B's short count once A has been seen
 /// Running for 50 ms. The round is contention only when A was Running both
 /// before B's submit and after it returned.
-fn two_windows(meter: &Meter, a: (&Workbench, &str), b: (&Workbench, &str)) -> Value {
+fn two_windows(
+    meter: &Meter,
+    a: (&Workbench, &str),
+    b: (&Workbench, &str),
+    both_long: bool,
+) -> Value {
     let before = meter.read();
     let a_submitted = Instant::now();
     let a_job = submit(a.0, a.1, LONG_JOIN);
@@ -625,7 +656,7 @@ fn two_windows(meter: &Meter, a: (&Workbench, &str), b: (&Workbench, &str)) -> V
     std::thread::sleep(Duration::from_millis(50));
     let a_before_b = job_state(a.0, &a_job);
     let b_submitted = Instant::now();
-    let b_job = submit(b.0, b.1, SHORT_COUNT);
+    let b_job = submit(b.0, b.1, if both_long { LONG_JOIN } else { SHORT_COUNT });
     let b_submit_returned = Instant::now();
     let a_after_b = job_state(a.0, &a_job);
     let mut a_end = None;
@@ -661,7 +692,14 @@ fn two_windows(meter: &Meter, a: (&Workbench, &str), b: (&Workbench, &str)) -> V
         column_sum(&claim(a.0, &a_job, &a_snapshot), 0),
         LONG_JOIN_PAIRS
     );
-    assert_eq!(column_sum(&claim(b.0, &b_job, &b_snapshot), 0), DEMO_ROWS);
+    assert_eq!(
+        column_sum(&claim(b.0, &b_job, &b_snapshot), 0),
+        if both_long {
+            LONG_JOIN_PAIRS
+        } else {
+            DEMO_ROWS
+        }
+    );
     let mut record = json!({
         "contention_formed": a_before_b == JobState::Running && a_after_b == JobState::Running,
         "a_state_before_b_submit": format!("{a_before_b:?}"),
@@ -681,6 +719,67 @@ fn two_windows(meter: &Meter, a: (&Workbench, &str), b: (&Workbench, &str)) -> V
     meter
         .sampler
         .peak(&mut record, a_submitted, a_seen_end.max(b_seen_end));
+    record
+}
+
+/// Five distinct legal Sessions in three owning Windows, all using real SQL.
+/// A1 is Running before A2/A3 and B1/C1 arrive. Query concurrency is one.
+fn queued_windows(meter: &Meter, sessions: &[(&Workbench, &str); 5]) -> Value {
+    let before = meter.read();
+    let started = Instant::now();
+    let first = submit(sessions[0].0, sessions[0].1, LONG_JOIN);
+    wait_running(sessions[0].0, &first).expect("A1 observed Running");
+    std::thread::sleep(Duration::from_millis(50));
+    let mut jobs = vec![first];
+    let mut acknowledgements = Vec::new();
+    for (workbench, session) in &sessions[1..] {
+        let sent = Instant::now();
+        jobs.push(submit(workbench, session, LONG_JOIN));
+        acknowledgements.push(milliseconds(sent.elapsed()));
+    }
+    let formed = job_state(sessions[0].0, &jobs[0]) == JobState::Running
+        && sessions
+            .iter()
+            .zip(&jobs)
+            .skip(1)
+            .all(|((workbench, _), job)| job_state(workbench, job) == JobState::Queued);
+    let mut seen = [None; 5];
+    let mut ended = [false; 5];
+    let mut order = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(180);
+    while ended.iter().any(|ended| !ended) {
+        for (index, ((workbench, _), job)) in sessions.iter().zip(&jobs).enumerate() {
+            if ended[index] {
+                continue;
+            }
+            let snapshot = workbench.poll_job(job).unwrap().unwrap();
+            if seen[index].is_none() && state(&snapshot) == JobState::Running {
+                seen[index] = Some(milliseconds(started.elapsed()));
+                order.push(index);
+            }
+            if terminal(&snapshot) {
+                assert_eq!(
+                    column_sum(&claim(workbench, job, &snapshot), 0),
+                    LONG_JOIN_PAIRS
+                );
+                ended[index] = true;
+            }
+        }
+        assert!(Instant::now() < deadline, "queued Windows did not drain");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    if formed {
+        assert_eq!(
+            order,
+            [0, 3, 4, 1, 2],
+            "owning Windows rotate, A2 precedes A3"
+        );
+    }
+    let mut record = json!({"contention_formed": formed, "labels": ["A1", "A2", "A3", "B1", "C1"],
+        "running_seen_order": order, "running_seen_ms": seen, "queued_submit_call_ms": acknowledgements,
+        "terminal_seen_ms": milliseconds(started.elapsed())});
+    meter.cpu(&mut record, "cpu_ms", before, meter.read());
+    meter.sampler.peak(&mut record, started, Instant::now());
     record
 }
 
@@ -738,6 +837,16 @@ fn measure(mode: Mode, rounds: usize, unit: &CpuUnit, fixtures: &Fixtures) -> Va
     let pages = meter.open(&mut opens, a, "pages_at_cap", &fixtures.pages);
     let representative = meter.open(&mut opens, a, "representative", &fixtures.representative);
     let demo = meter.open(&mut opens, b, "canonical", &demo_fixture());
+    let third = SecondWindow(hosted._process.create_workbench("window-c").unwrap());
+    let a2 = meter.open(&mut opens, a, "representative_a2", &fixtures.representative);
+    let a3 = meter.open(&mut opens, a, "representative_a3", &fixtures.representative);
+    let b_long = meter.open(&mut opens, b, "representative_b", &fixtures.representative);
+    let c_long = meter.open(
+        &mut opens,
+        &third.0,
+        "representative_c",
+        &fixtures.representative,
+    );
     checkpoints.push(meter.checkpoint("opened"));
     let idle = meter.idle();
 
@@ -796,9 +905,17 @@ fn measure(mode: Mode, rounds: usize, unit: &CpuUnit, fixtures: &Fixtures) -> Va
             settings.push(apply_query_concurrency(&hosted, 1, 2));
         }
         for round in 0..=rounds {
-            let record = two_windows(&meter, (a, &representative), (b, &demo));
+            let record = two_windows(&meter, (a, &representative), (b, &demo), false);
             runs.push(labelled(record, workload, round));
         }
+    }
+    for round in 0..=rounds {
+        let record = two_windows(&meter, (a, &representative), (b, &b_long), true);
+        runs.push(labelled(
+            record,
+            "two_cpu_queries/query_concurrency_2",
+            round,
+        ));
     }
     settings.push(apply_query_concurrency(
         &hosted,
@@ -806,6 +923,24 @@ fn measure(mode: Mode, rounds: usize, unit: &CpuUnit, fixtures: &Fixtures) -> Va
         WorkerJobSettingsV1::default().query_concurrency,
     ));
     checkpoints.push(meter.checkpoint("two_windows"));
+    for round in 0..=rounds {
+        let record = queued_windows(
+            &meter,
+            &[
+                (a, &representative),
+                (a, &a2),
+                (a, &a3),
+                (b, &b_long),
+                (&third.0, &c_long),
+            ],
+        );
+        runs.push(labelled(
+            record,
+            "three_windows/five_sessions/query_concurrency_1",
+            round,
+        ));
+    }
+    checkpoints.push(meter.checkpoint("queued_windows"));
 
     let record = json!({
         "mode": match mode {
@@ -823,6 +958,7 @@ fn measure(mode: Mode, rounds: usize, unit: &CpuUnit, fixtures: &Fixtures) -> Va
         "settings_applied": settings,
         "runs": runs,
     });
+    drop(third);
     drop(second);
     drop(meter);
     drop(hosted);
@@ -868,6 +1004,7 @@ fn runtime_probe_runtime_policy() {
         json!({
             "schemaVersion": 1,
             "kind": "runtime_policy",
+            "executor_threads": setting("PRISENA_PROBE_EXECUTOR_THREADS", 1, 16),
             "rounds": rounds,
             "warmup_rounds": 1,
             "cpu_unit": unit.record,

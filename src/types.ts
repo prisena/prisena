@@ -29,6 +29,7 @@ import type {
   ResultColumn,
   ArrowBatchSummary,
   QueryRunCoverage,
+  QuerySettingsSnapshotV1,
   ObservedEngineOption,
   DocumentRowsAnnotation,
   WorkerPresentationBinding,
@@ -429,6 +430,8 @@ export interface QueryRun {
   readonly totalBatches: number;
   readonly coverage: QueryRunCoverage;
   readonly observedEngineOptions: readonly ObservedEngineOption[];
+  /** The native Run's frozen settings; absent where no snapshot was recorded. */
+  readonly settings?: QuerySettingsSnapshotV1;
   /** The retained rows; `table.numRows === coverage.retainedRows`. */
   readonly table: Table;
   /** Exact encoded result size; unknown for unmeasured fixtures. */

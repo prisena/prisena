@@ -658,6 +658,10 @@ pub enum PreferenceMutationRequest {
         #[schemars(default)]
         value: Option<bool>,
     },
+    SetExecutorThreads {
+        #[schemars(default)]
+        value: Option<u32>,
+    },
     SetTargetPartitions {
         #[schemars(default)]
         value: Option<u32>,
@@ -919,6 +923,11 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
             PreferenceMutationRequest::SetDiskSpill { value } => Self::SetQueryEngineSetting {
                 setting: QueryEngineSetting::DiskSpill(value),
             },
+            PreferenceMutationRequest::SetExecutorThreads { value } => {
+                Self::SetQueryEngineSetting {
+                    setting: QueryEngineSetting::ExecutorThreads(value),
+                }
+            }
             PreferenceMutationRequest::SetTargetPartitions { value } => {
                 Self::SetQueryEngineSetting {
                     setting: QueryEngineSetting::TargetPartitions(value),

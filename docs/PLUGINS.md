@@ -300,13 +300,25 @@ Session's source Revision (restated by the Run), the bound table profile and a
 `QueryTableGuard` that validates the Revision after execution and explains an
 engine failure by the source failure it recorded (`UnguardedTable` for
 retained rows). The shared executor (`query_engine.rs`) decodes the closed
-`{sql}` request, applies the frozen engine settings (the engine's own four,
+`{sql}` request, applies the frozen engine settings (the engine's own five,
 then the plugin's declared `querySettings`, each by assigning its
 `engineKeys`), registers the provider as
 `data`, plans under the read-only guard (one statement; no DDL, DML or `SET`),
 executes and fully drains one physical plan with cancellation, keeps terminal
 metrics from that exact plan, and encodes the Run frame within the Job's
 row, cell and byte bounds.
+
+Each Query owns a Tokio runtime for the complete adapter execute call.
+`queryEngine.executorThreads` is frozen in its settings profile
+(`settings.datafusion.<format>.v2`) and Run: 1 preserves the current-thread
+builder; 2–16 creates that many async worker threads. The calling thread is
+additional, as are nested blocking tasks (the existing maximum of 512 per
+runtime) and result finalization on the main runtime. Dropping the Query
+runtime waits for workers and blocking tasks before returning on every exit,
+so capacity and terminal events still follow drain. There is no background
+shutdown. `targetPartitions` separately configures DataFusion's partitions;
+0 keeps its CPU-count default, even on the current-thread executor. Neither
+setting is a process CPU or thread budget.
 
 A `QueryTable` may also carry `metadata`: at most 16 more tables, registered
 beside `data` in the order given, each a `MetadataTable` of a name and a
@@ -1134,6 +1146,17 @@ synchronous, zero-source-I/O calls with their own capacity. A Job moves
 `failed` or `canceled`; each accepted Job freezes its policy snapshot, and
 settings changes affect only later admission. One Session has at most one
 unfinished Query; one Window at most one unfinished Generation Request.
+
+Within each Operation class, pending owning Prisena Windows rotate, with FIFO
+inside a Window. An Editor Window uses its Workspace's owner Window and adds
+no fairness bucket. Each class keeps only its pending Windows and one bounded
+last-started cursor, including across an empty queue; cancellation and release
+remove empty buckets. A remote Job's credential wait takes its existing slot
+and permit and counts as a start. Classes retain independent capacities and
+eligibility, and policy changes do not preempt running Jobs. Rotation does
+not shorten the wait behind a long running Query in the only Query slot.
+The operation contract's `oldest-eligible-capacity-scheduling` semantic
+revision v2 names this rule; protobuf remains v3.
 
 `dispatch_format_operation`, `dispatch_format_query` and
 `dispatch_format_generation` take a `tauri::ipc::Channel<FormatJobEvent>`

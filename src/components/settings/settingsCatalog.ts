@@ -188,6 +188,16 @@ const BASE_SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
     mutate: (value) => ({ kind: "setDiskSpill", value: value as boolean | null }),
   },
   {
+    id: "queryEngine.executorThreads",
+    domain: "queryEngine",
+    label: "settings.queryEngine.executorThreads",
+    description: "settings.queryEngine.executorThreadsDescription",
+    timing: "nextRun",
+    control: { kind: "number", min: SETTING_RANGES.executorThreads.min, max: SETTING_RANGES.executorThreads.max },
+    read: (view) => project(view.queryEngine.executorThreads),
+    mutate: (value) => ({ kind: "setExecutorThreads", value: value as number | null }),
+  },
+  {
     id: "queryEngine.targetPartitions",
     engineKey: "datafusion.execution.target_partitions",
     domain: "queryEngine",

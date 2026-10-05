@@ -68,6 +68,7 @@ fn engine_settings() -> DataFusionSettings {
         memory_limit_mib: Some(512),
         disk_spill: false,
         target_partitions: 4,
+        executor_threads: 1,
         batch_size: 8192,
         // The Parquet plugin's filter pushdown, off.
         engine_options: vec![

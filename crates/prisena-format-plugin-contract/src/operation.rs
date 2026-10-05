@@ -540,7 +540,7 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("query-engine-neutral-routing-and-run-envelope", "v1"),
         named_revision("query-evidence-independent-availability", "v1"),
         named_revision("query-owned-session-revision-binding", "v1"),
-        named_revision("oldest-eligible-capacity-scheduling", "v1"),
+        named_revision("oldest-eligible-capacity-scheduling", "v2"),
         named_revision("ordered-job-channel-reaps-after-last-snapshot", "v1"),
         named_revision("open-result-session-orphan-release", "v1"),
         named_revision("owner-and-window-release", "v3"),

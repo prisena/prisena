@@ -249,6 +249,38 @@ fn validate_manifest_agreement(
             "target-kind",
         ));
     }
+    let engine_settings = prisena_plugin_sdk::plugin_support::datafusion_setting_descriptors();
+    if manifest.query_settings.iter().any(|setting| {
+        engine_settings
+            .iter()
+            .any(|engine| engine.key() == setting.snapshot_key())
+    }) {
+        return Err(CatalogError::new(
+            CatalogErrorCode::ManifestMismatch,
+            "query-settings",
+        ));
+    }
+    let expected_settings = engine_settings
+        .into_iter()
+        .chain(manifest.query_settings.iter().map(|setting| {
+            prisena_format_plugin_contract::QuerySettingDescriptorV1::Boolean {
+                key: setting.snapshot_key(),
+                display_name: setting.display_name.into(),
+                default: setting.default,
+            }
+        }))
+        .collect::<Vec<_>>();
+    if contribution
+        .operations
+        .iter()
+        .filter_map(|operation| operation.operation.query.as_ref())
+        .any(|query| query.settings != expected_settings)
+    {
+        return Err(CatalogError::new(
+            CatalogErrorCode::ManifestMismatch,
+            "query-settings",
+        ));
+    }
     let expected = compiled_functions(manifest)
         .into_iter()
         .collect::<BTreeSet<_>>();
@@ -452,6 +484,58 @@ mod tests {
         query_settings: &[],
         levels: &[],
     };
+
+    #[test]
+    fn manifests_cannot_shadow_executor_threads_or_change_engine_bounds() {
+        let reserved = PluginManifest {
+            query_settings: &[prisena_plugin_sdk::plugin::DeclaredQuerySetting {
+                key: "executorThreads",
+                display_name: "Shadow",
+                default: false,
+                engine_keys: &["datafusion.execution.parquet.pushdown_filters"],
+            }],
+            ..MANIFEST
+        };
+        let functions = contribution()
+            .functions
+            .into_iter()
+            .map(|function| (function.function_id.clone(), function))
+            .collect::<BTreeMap<_, _>>();
+        let refs = functions
+            .iter()
+            .map(|(id, function)| (id.as_str(), function))
+            .collect();
+        assert_eq!(
+            validate_manifest_agreement(&contribution(), &refs, &reserved)
+                .unwrap_err()
+                .code,
+            CatalogErrorCode::ManifestMismatch
+        );
+        let mut contribution = contribution();
+        for query in contribution
+            .operations
+            .iter_mut()
+            .filter_map(|operation| operation.operation.query.as_mut())
+        {
+            for descriptor in &mut query.settings {
+                if let prisena_format_plugin_contract::QuerySettingDescriptorV1::Integer {
+                    key,
+                    maximum,
+                    ..
+                } = descriptor
+                    && key == "queryEngine.executorThreads"
+                {
+                    *maximum = 17;
+                }
+            }
+        }
+        assert_eq!(
+            validate_manifest_agreement(&contribution, &refs, &MANIFEST)
+                .unwrap_err()
+                .code,
+            CatalogErrorCode::ManifestMismatch
+        );
+    }
 
     #[test]
     fn lifecycle_catalog_is_validated_and_canonically_ordered() {
