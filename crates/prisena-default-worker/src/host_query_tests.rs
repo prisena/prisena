@@ -49,6 +49,10 @@ mod runtime_probes;
 #[path = "host_metadata_probes.rs"]
 mod metadata_probes;
 
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
+#[path = "host_policy_probes.rs"]
+mod policy_probes;
+
 /// One compiled plugin served in-process and registered with a Host.
 struct HostedPlugin {
     workbench: Workbench,
@@ -221,37 +225,7 @@ impl HostedPlugin {
         path: &std::path::Path,
         payload: &[u8],
     ) -> Result<(String, Vec<u8>), Box<JobSnapshot>> {
-        self.workbench
-            .accept_local_source(
-                open_operation,
-                "open-e2e",
-                LocalSourceSelection::StandaloneFile(path),
-            )
-            .unwrap();
-        let job_id = self
-            .workbench
-            .submit_job(
-                open_operation,
-                &FormatJobTarget::Opening {
-                    open_request_id: "open-e2e".into(),
-                },
-                PrivateFormatPayload::new(payload.to_vec()).unwrap(),
-                Self::policy(),
-            )
-            .unwrap();
-        let snapshot = self.wait_terminal(&job_id);
-        if state(&snapshot) != JobState::Succeeded {
-            return Err(Box::new(snapshot));
-        }
-        let result = self.workbench.fetch_result(&job_id).unwrap().unwrap();
-        let session = self
-            .workbench
-            .accept_decoded_result(&job_id, snapshot.result.unwrap())
-            .unwrap()
-            .attachment
-            .expect("the Open attaches its Session")
-            .session_handle;
-        Ok((session, result.private_result))
+        open_in(&self.workbench, open_operation, "open-e2e", path, payload)
     }
 
     fn submit_query(&self, session_handle: &str, sql: &str) -> String {
@@ -385,15 +359,69 @@ impl HostedPlugin {
     }
 
     fn wait_for(&self, job_id: &str, reached: impl Fn(&JobSnapshot) -> bool) -> JobSnapshot {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            let snapshot = self.workbench.poll_job(job_id).unwrap().unwrap();
-            if reached(&snapshot) {
-                return snapshot;
-            }
-            assert!(Instant::now() < deadline, "Job {job_id} did not progress");
-            std::thread::sleep(Duration::from_millis(5));
+        wait_for_in(&self.workbench, job_id, reached)
+    }
+}
+
+/// Open one local file in `workbench`'s Window with a plugin's Open
+/// operation and claim its Session; returns the Session Handle and the
+/// Open's private result, or the terminal snapshot of a failed Open.
+fn open_in(
+    workbench: &Workbench,
+    open_operation: &str,
+    open_request_id: &str,
+    path: &std::path::Path,
+    payload: &[u8],
+) -> Result<(String, Vec<u8>), Box<JobSnapshot>> {
+    workbench
+        .accept_local_source(
+            open_operation,
+            open_request_id,
+            LocalSourceSelection::StandaloneFile(path),
+        )
+        .unwrap();
+    let job_id = workbench
+        .submit_job(
+            open_operation,
+            &FormatJobTarget::Opening {
+                open_request_id: open_request_id.into(),
+            },
+            PrivateFormatPayload::new(payload.to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    let snapshot = wait_for_in(workbench, &job_id, |snapshot| {
+        matches!(
+            state(snapshot),
+            JobState::Succeeded | JobState::Failed | JobState::Canceled
+        )
+    });
+    if state(&snapshot) != JobState::Succeeded {
+        return Err(Box::new(snapshot));
+    }
+    let result = workbench.fetch_result(&job_id).unwrap().unwrap();
+    let session = workbench
+        .accept_decoded_result(&job_id, snapshot.result.unwrap())
+        .unwrap()
+        .attachment
+        .expect("the Open attaches its Session")
+        .session_handle;
+    Ok((session, result.private_result))
+}
+
+fn wait_for_in(
+    workbench: &Workbench,
+    job_id: &str,
+    reached: impl Fn(&JobSnapshot) -> bool,
+) -> JobSnapshot {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let snapshot = workbench.poll_job(job_id).unwrap().unwrap();
+        if reached(&snapshot) {
+            return snapshot;
         }
+        assert!(Instant::now() < deadline, "Job {job_id} did not progress");
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 

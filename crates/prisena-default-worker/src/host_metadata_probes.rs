@@ -333,11 +333,11 @@ impl DefaultFormatAdapter for ProbeAdapter {
     }
 }
 
-fn milliseconds(duration: Duration) -> f64 {
+pub(super) fn milliseconds(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 
-fn setting(name: &str, default: usize, maximum: usize) -> usize {
+pub(super) fn setting(name: &str, default: usize, maximum: usize) -> usize {
     let value = std::env::var(name)
         .ok()
         .map(|value| value.parse::<usize>().unwrap())
@@ -411,15 +411,15 @@ fn wait_finished(hosted: &HostedPlugin, job: &str) -> (JobSnapshot, Instant) {
     }
 }
 
-struct Fixture {
-    name: String,
-    path: PathBuf,
-    pages: u64,
+pub(super) struct Fixture {
+    pub(super) name: String,
+    pub(super) path: PathBuf,
+    pub(super) pages: u64,
 }
 
 /// The fixtures the build probe retained and marked for Queries, checked
 /// against its manifest, after the tracked canonical one.
-fn fixtures() -> Vec<Fixture> {
+pub(super) fn fixtures() -> Vec<Fixture> {
     let directory = PathBuf::from(
         std::env::var_os("PRISENA_PROBE_FIXTURE_DIR")
             .expect("PRISENA_PROBE_FIXTURE_DIR names the build probe's fixtures"),

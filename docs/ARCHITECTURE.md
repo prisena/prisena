@@ -634,3 +634,8 @@ led to three runtime changes, each re-measured in
 [its own record](research/plugin-followup-runtime-costs-20261004.md): result
 digests are prepared before a Worker's Job state lock is taken, metadata tables
 build only projected columns, and the Host answers credentials concurrently.
+The 2026-10-05 [runtime policy record](research/plugin-followup-runtime-policy-20261005.md)
+runs bounded Queries against a spawned release Worker and in-process, and
+records designs for a Query executor and for cross-Window fairness and process
+budgets; neither is implemented, and production keeps its per-Job runtime and
+Worker policy.

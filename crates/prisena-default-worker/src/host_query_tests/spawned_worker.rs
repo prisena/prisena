@@ -53,13 +53,13 @@ pub(super) struct SpawnedWorker {
 /// Worker child of this test process.
 static SPAWNED: Mutex<()> = Mutex::new(());
 
-fn one_spawned_worker_at_a_time() -> MutexGuard<'static, ()> {
+pub(super) fn one_spawned_worker_at_a_time() -> MutexGuard<'static, ()> {
     SPAWNED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// `PRISENA_SMOKE_WORKER`, else the Worker beside this test's target
 /// directory: `target/<profile>/deps/<test>` → `target/<profile>/<worker>`.
-fn worker_binary() -> PathBuf {
+pub(super) fn worker_binary() -> PathBuf {
     let binary = std::env::var_os("PRISENA_SMOKE_WORKER")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -81,7 +81,7 @@ fn worker_binary() -> PathBuf {
 impl HostedPlugin {
     /// Describe the built binary, then start `plugin_id` through the Host's
     /// supervision and register its connection as the application does.
-    fn spawn(plugin_id: &str) -> Self {
+    pub(super) fn spawn(plugin_id: &str) -> Self {
         let description = describe_worker_binary(&worker_binary(), &native_platform());
         assert!(description.is_usable(), "{}", description.message());
         let supervisor = FormatCapabilitySupervisor::new(description);
@@ -182,7 +182,7 @@ fn wait_for_entry(
 }
 
 /// The running children of this test process whose executable is `binary`.
-fn worker_children(binary: &Path) -> Vec<libc::pid_t> {
+pub(super) fn worker_children(binary: &Path) -> Vec<libc::pid_t> {
     let binary = std::fs::canonicalize(binary).unwrap();
     let mut pids = vec![0 as libc::pid_t; 256];
     let count = unsafe {

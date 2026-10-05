@@ -6,6 +6,23 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- An ignored probe now runs the same bounded Queries through the Host API
+  against the release Worker binary the Host spawns and confines, and against
+  the Worker served in-process
+  ([record](docs/research/plugin-followup-runtime-policy-20261005.md)):
+  metadata tables at the Page cap, a CPU-bound join aggregation, a cancel while
+  a join runs, and a second Window's Query behind it, with the Worker's CPU
+  time, footprint and threads. `scripts/probe-plugin-runtime.py --stages
+  spawned` builds that Worker for the default configuration in a target of its
+  own and records the rustc options it and the harness were compiled with
+  (the same, without cross-crate LTO; the follow-up's phase 2 record wrongly
+  implied the release build had LTO). On this machine a running join's cancel
+  was acknowledged in about 0.1 ms but only ended the Job when the join had
+  finished, about 380 ms later; and at the default Query concurrency a second
+  Window's 2 ms Query waited about 520 ms for the first, against 3 ms at a
+  concurrency of 2. Designs for a Query executor and for cross-Window fairness
+  and process budgets are recorded, not implemented; no default changed.
+
 - Parquet's `row_groups`, `column_chunks` and `pages` tables define each
   column once: its SQL name, type and nullability sit beside the function
   that builds it, and the schema is derived from that list. A reordered or

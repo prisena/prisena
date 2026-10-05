@@ -206,9 +206,11 @@ universal bundle and distribution remain separate, unpassed gates.
 ## Runtime experiments
 
 `scripts/probe-plugin-runtime.py` runs ignored in-crate library probes with an
-isolated Cargo target, using only existing dependencies. It does not rebuild or
-replace product executables. Use `--quick` to check the harness and write output
-to a new temporary file; full samples and their limitations are in the
+isolated Cargo target, using only existing dependencies. Only its opt-in
+`spawned` stage builds a product executable (below), and never in place of
+`target/release`, the Tauri sidecar or an installed app. Use `--quick` to check
+the harness and write output to a new temporary file; full samples and their
+limitations are in the
 [2026-10-02 runtime report](research/plugin-runtime-probes-20261002.md).
 The report's build-flavor matrix measures in-process lane admission with two
 compiled catalogs, not spawned mixed binaries or release-bundle acceptance.
@@ -219,15 +221,35 @@ python3 scripts/probe-plugin-runtime.py --quick --output /tmp/prisena-runtime-ch
 
 `--profile` selects the build, each in its own target with two Cargo jobs:
 `unoptimized` (the default, opt-level 0) or `optimized` (opt-level 3 without
-debug assertions or overflow checks). Both apply to dependencies; `optimized`
-is still the test profile, not the release profile. The default stages are the
-2026-10-02 ones. The metadata-table, Job channel pressure, state lock and
-JobEventHub stages run only when named; their results are in the
+debug assertions, overflow checks or incremental compilation). Both apply to
+dependencies; `optimized` is still the test profile, not the release profile.
+The workspace sets no release profile, so neither build has cross-crate LTO;
+with the current toolchain both pass rustc the same codegen options for every
+runtime crate (`-C opt-level=3 -C embed-bitcode=no -C strip=debuginfo`). The
+default stages are the 2026-10-02 ones. The metadata-table, Job channel
+pressure, state lock and JobEventHub stages run only when named; their results
+are in the
 [2026-10-04 measurements](research/plugin-followup-runtime-measurements-20261004.md).
 
 ```sh
 python3 scripts/probe-plugin-runtime.py --profile optimized \
   --stages metadata pressure lock hub --output target/runtime-probes-optimized.json
+```
+
+The `spawned` stage, also run only when named, compares the Worker in-process
+with the Worker the Host spawns. It builds the Worker with
+`scripts/build-worker.ts --config build-configs/default.json --release` into
+`--release-target-dir` (default `target/runtime-probes-release`), then runs the
+same bounded Queries through the Host API twice: served in the test process,
+and as that binary under the Host's supervision and Seatbelt profile. It
+reuses the metadata stage's fixtures (`--fixture-dir`), and cleans the Worker
+crate in both targets first so that the output records the rustc options that
+actually compiled the binary and the harness. Results and designs are in the
+[2026-10-05 runtime policy record](research/plugin-followup-runtime-policy-20261005.md).
+
+```sh
+python3 scripts/probe-plugin-runtime.py --profile optimized \
+  --stages spawned query --output target/runtime-probes-policy.json
 ```
 
 The recorded historical baseline and source digest stay immutable when later
