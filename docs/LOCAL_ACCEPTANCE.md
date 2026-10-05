@@ -113,6 +113,8 @@ The [#596 resource-policy review attempt](research/plugin-followup-resource-poli
 
 The [#596 actual native run](research/plugin-followup-resource-policy-native-acceptance-20261005.md#actual-native-acceptance) at 21:06–21:45 CST uses the same review pair, checkout `735c8de5` (docs-only difference from clean build source `3ec7f733`). Inspection, Query/initial Plans/Arrow, frozen resources, valid/invalid settings, explicit Refresh, two owning Windows with grandfathered/weighted waiting, real shared exhaustion and same-Session error recovery, generation/DuckDB/nation/cancel/Window-close cleanup and native light/dark/1080×700/focus passed within the recorded scope. Real CPU cancellation did not form; dedicated Inspector and some repeated detailed Run pages were not opened. These gaps and the pre-B2 CPU-cancel/sourceChanged limitation remain explicit. Native plan capture warnings are preserved. Own processes/1442/caffeinate were cleaned; formal metadata/debug/fixtures remained unchanged.
 
+The [#596 focused console acceptance](research/plugin-followup-resource-policy-native-acceptance-20261005.md#focused-console-acceptance) at 22:05–22:19 CST closes native smoke item8 using an independent normal dev Host from clean `9c4e57a1` with debug assertions enabled and the exact previously verified Worker. The real dedicated Web Inspector Console was opened with empty search and All/Errors/Warnings filters; Errors was empty, while 32 Tauri missing-callback warnings across four IDs are preserved and remain unassigned. Actual COUNT, planning failure retaining Runs, hold cancel/same-Session SELECT2, resources null↔256MiB/4units with Refresh/frozen evidence, real shared exhaustion/same-Session COUNT, and individually opened k2/k4 Plans/Arrow passed. Earlier full native scope remains bound to its own optimized pair. The 21:54 locked preparation is historical NOT RUN. Native real CPU cancellation and other reported omissions remain explicit; Restore1 detailed pages were not repeated. Own Host/Worker/Inspector/1444/caffeinate were cleaned and formal metadata/debug/fixtures remained unchanged. B2 implementation and this scoped native acceptance are complete for Lead's final #596 review; this record does not assert a merge.
+
 The [2026-10-05 follow-up phase 4 verification](research/plugin-followup-phase4-native-acceptance-20261005.md)
 records native Open and metadata COUNT/narrow/full Queries with their real
 Plans on the independent `cf087f5d` paired debug app (production code
@@ -279,7 +281,7 @@ Later `11823e4d` only adds setting-range copy, and `4de117e3`/`03d983c0` only ad
 measurement harness. Browser layout and confined Worker probes stay separate;
 #595 is historical evidence and does not sign off B2. The later new review pair
 was actually exercised on the unlocked desktop at 21:06–21:45 CST; use the
-[scoped #596 native record](research/plugin-followup-resource-policy-native-acceptance-20261005.md#actual-native-acceptance), including its CPU-cancel and Inspector gaps, for current sign-off.
+[scoped #596 native record](research/plugin-followup-resource-policy-native-acceptance-20261005.md#actual-native-acceptance), together with the [focused Console record](research/plugin-followup-resource-policy-native-acceptance-20261005.md#focused-console-acceptance) and its preserved warnings/omissions, for current sign-off.
 
 The [2026-10-05 executor/scheduling native pass](research/plugin-followup-executor-scheduling-native-acceptance-20261005.md)
 records real WKWebView execution at checkout `95f49b46` with the `fb7fd519` paired

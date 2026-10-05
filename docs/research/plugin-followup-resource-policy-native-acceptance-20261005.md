@@ -1,6 +1,6 @@
 # 第5阶段 Worker Query 资源策略原生验收状态，2026-10-05
 
-最新状态：2026-10-05 21:06–21:45 CST 用本阶段新配对 app 完成真实 WKWebView 主流程，包含资源 cohort/weighted 等待、共享耗尽后的同 Session 恢复和生成清理；完整范围与缺口见[实际原生验收](#actual-native-acceptance)。真实 CPU 取消未形成，专用 Inspector 未打开；这两项不计通过。下面保留17:36与20:46两次 locked 历史。
+最新状态：B2实施与本次限定范围的原生验收已完成。21:06–21:45 CST 的[主流程](#actual-native-acceptance)保留原配对身份；22:05–22:19 的[专用 Console 补验](#focused-console-acceptance)使用另一个正常 dev Host，关闭 LOCAL_ACCEPTANCE item8 门禁并补 k2/k4 详细 Plans/Arrow。Console Errors 为空，32次 missing-callback 警告原样保留且未归因；原生真实CPU取消未形成及其余明确缺口不改。#596交付给Lead作最终复核/合入，本文不宣称已经合入。17:36、20:46与21:54的锁屏尝试仍为历史未运行。
 
 **17:36 历史尝试：Blocked，没有运行 WKWebView 原生用例。** 2026-10-05 17:36:19.578971 CST 的一次只读 console 检查中，`IOConsoleLocked=Yes` 与 `CGSSessionScreenIsLocked=Yes`。没有启动本阶段 app、Vite1440、caffeinate 或 watcher，没有请求或改变权限、锁屏设置。#595、Phase3/4 已有原生通过不延伸到本阶段。自动真实 Host/release Worker 测量和浏览器布局证据独立列示，均不能替代原生。
 
@@ -115,3 +115,51 @@
 `isolation-before.json`（21:05:26.743435）与 `isolation-after.json`（21:46:01.035310）比较正式 `app.prisena.desktop` 目录6个metadata项完全一致，未读取凭据内容、未动vault/设置/权限/CSP。root main仍 `ff2e7d311cc10c5e6c42968161dea8a4e548ecd2` clean；normal debug Host SHA `fc4dc57a09f8ee3baa17a326f40326088a69e6b1897e79f1b6c292fc97bdf791`、Worker SHA `e0c831ae013253bc73f47fa0414d1f65ada5f6d91afaa85699df3625aed96a1e`、canonical SHA `78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`、代表性fixture SHA `d0c4c7c67e0ed02a733239ba5644ccd0bbc537a92d93fb64b113d708a32386f9` 前后不变，压力fixtureSHA也不变。
 
 batch1关闭、batch2最后Window关闭后Host/Worker无残留；本任务Vite1442与两个临时caffeinate均停止，1442无listener，staging空、两个真正cancel/close目标均未发布。没有watcher、持久系统设置修改或本轮cache删除。成功样本、失败尝试、所有AX/日志/JSON/配对app/旧历史均保留ignored；剩余16.604GiB。此次只回填文档，自动门禁/性能测量不重复运行。#596仍draft，Lead复核后处理push/线上正文/合入。
+
+
+## Inspector console gate
+
+本节为22:00准备时的历史状态；随后实际执行结果见[补验](#focused-console-acceptance)。
+
+Lead已接受21:06–21:45的scoped原生主流程并push `9c4e57a1dddfff6f5b4e3e758c9d1cb1a33928f4`；#596仍未合入。LOCAL_ACCEPTANCE item8要求真实检查WebView与native console/logs，之前optimized Host关闭debug assertions导致专用Inspector不可用，不能据native stderr豁免。本节仅准备独立development Host；**实际Inspector可用性、Console面板及全部focused新增用例NOT RUN，门禁仍待关闭**。
+
+- 一次只读console检查 `2026-10-05T21:54:37.266092+08:00`：IOConsoleLocked=Yes、CGSSessionScreenIsLocked=Yes。没有启动app/Vite1444/caffeinate/Inspector，没有watcher、重复检查、解锁询问、持久设置或权限改动。锁屏不影响独立构建准备。
+- 新 clean Host source `9c4e57a1dddfff6f5b4e3e758c9d1cb1a33928f4`（与原3ec生产源码相同，只有docs差异），构建UTC `2026-10-05T13:58:50.198911+00:00`。独立 `target/native-smoke-followup5-resources-console/Prisena Followup5 Resources Console Smoke.app`，identifier `app.prisena.followup5-resources-console-smoke-20261005`，预留Vite1444，仍 `build-configs/parquet-development.json`。不覆盖任何旧app或SHA。
+- 编译器rustc1.98.1 commit `48a229ceaefd4985c50990b14116b6d856af0985`、LLVM22.1.8、aarch64-apple-darwin；Cargo1.98.1。支持的Cargo dev profile环境：opt-level0、DEBUG0、DEBUG_ASSERTIONS=true、OVERFLOW_CHECKS=true、jobs2、INCREMENTAL0，独立cache `target/resources-console-host`。`cargo build -p prisena --bin prisena --locked -v`及完整compiler/profile保留于新artifact `build-facts.json`/`build-0.log`。Host、Host库、Tauri/Wry五条实际compile命令摘于 `host-profile-proof.log`，相关dev依赖同样开启debug assertions；没有修改trackedfeatures/dependencies/lock/CSP/权限。
+- 新Host SHA `299222228767d2832f42f3d5506d4c4965caab0bfb255a350cabcf2f7a491c94`。**Worker原样复用**旧review app嵌入的 `f950a24125df898f46565e972910dcecb56bc658b075c0d113046156e81f7283`（build source `3ec7f7333b3a85e09664402009dc2e8dbdef8496`），其原profile为dev opt3/debug0/debug_assertions=false/overflow_checks=false。Host与Worker本次profile不同，如实披露；性能/原生旧样本不重标。
+- strict codesign通过，otool仅系统库，新app不依赖cache中的动态库；Worker `--describe`完整输出SHA `43b103650160b1e7ffad499495c5f92c3de5a0027ff7d499916b5c7273c8f727`、buildId `b0d2367226dbfedd`、protocol v3。BUILD_ID按合同源码内容生成，不含Cargo profile；Host/Worker生产合同/catalog源码一致。未加devtools feature，正常Wry/Tauri debug cfg支持Inspector，但**实际窗口仍需后续打开检验**。
+- 新dev编译的真实Host库独立小admission helper，于21:59:27完成exact Worker describe/Hello/gRPC Ready/epoch和shutdown，exit0；没有Job或GUI。这是artifact匹配的真实Host路径证据，不是WebView console或Query结果证据。helper source、compile/run logs、Host rlib/harness完整SHA在 ignored `target/resource-evidence/native-console-followup/admission-{facts,compile,run}.*`，不增加integration target。
+
+未运行的focused清单：实际专用Inspector Console/all-level filter与正确Window截图；demo COUNT、planning失败保留Run、hold取消后同Session SELECT2；资源null→256MiB/4units→null/Refresh/frozen证据及快速pressure耗尽恢复；k2/k4各Run的实际Plans与Arrow详细页，Restore1 fresh Run；Settings mount/unmount/Refresh与Query terminal/result期间精确Console errors/warnings/counts。已经接受的inspection/Generate/twoWindow/staging全流程不重跑，真实CPU短计划取消不再尝试。callback警告若出现需同时记录实际终态/结果；当前未打开Console，不能判断是否出现或因果，更不能静音。
+
+本次清理核对 `2026-10-05T22:00:19.597390+08:00`：独立admission helper已shutdown/reap；无本任务app/Worker进程，1444无listener，caffeinate/Inspector未启动。正式app metadata、root normaldebug/canonical/代表与压力fixture SHA均同21:55:45 baseline；root main ff2e7d31 clean。两份旧B2 app完整SHA与各自facts一致，新appSHA/签名/describe已核验；未删cache/历史证据，剩余15.093GiB。`native-console-followup/isolation-{before,after}.json`、console-state和未运行focused清单保留。只补docs，未重跑全套gates/probes。#596 implementation与此前scoped acceptance保持，**22:00准备时唯一额外native console门禁仍pending**，Lead后续在实际可操作桌面续派，不能据此次准备宣称全部native已通过或已合入。
+
+
+## Focused console acceptance
+
+2026-10-05，收到所有者“已经解锁”后，一次新的只读检查 `22:01:46.868737+08:00` 显示 IOConsoleLocked=No、CG lock字段未出现。实际AXWebArea、原生picker与Open成功确认桌面可操作，未建立watcher。验收checkout `9c4e57a1dddfff6f5b4e3e758c9d1cb1a33928f4`，运行时只有本次验收docs在编辑；生产源码与上节clean构建以及 `3ec7f7333b3a85e09664402009dc2e8dbdef8496` 一致。
+
+实际使用上节独立console app：identifier `app.prisena.followup5-resources-console-smoke-20261005`、Vite1444，Host SHA `299222228767d2832f42f3d5506d4c4965caab0bfb255a350cabcf2f7a491c94`，原样Worker SHA `f950a24125df898f46565e972910dcecb56bc658b075c0d113046156e81f7283`，buildId `b0d2367226dbfedd`、protocol v3、describe SHA `43b103650160b1e7ffad499495c5f92c3de5a0027ff7d499916b5c7273c8f727`。Host正常dev opt0/debug0/debug_assertions=true/overflow_checks=true，Worker保留dev opt3/debug0/assertions=false/overflow=false；profile差异不扩展旧性能证据。没有feature、依赖、权限或CSP改动。
+
+正常bundle启动 `22:05:07.357529+08:00`，Host12076，主Window CG6989；专用Inspector实际打开并detach为 CG7013，标题 `Web Inspector — 127.0.0.1`，Console记录“opened at10:08:30PM”。AX和截图明确选择Console及All/Errors/Warnings，search为空，没有Clear log、JS注入或Browser Mock。后续Query、Settings多次mount/unmount/修改/显式Refresh均在Inspector存在期间完成。原始证据在 ignored `target/resource-evidence/native-console-followup/`；下面名字指该目录的AX与PNG。
+
+| Focused流程 | 实际结果与证据 |
+| --- | --- |
+| Startup/picker/COUNT | 精确Worker native描述、状态栏ready/guarded，原生picker Open canonical；COUNT6000完成。`demo-open`、`count-before-inspector`、`count-with-console`。 |
+| 失败/取消/同Session恢复 | `SELECT missing_column FROM data;` 返回queryPlanningFailed，既有COUNT Runs保留。fresh `/* prisena-test:hold */ SELECT 1;` 真正Running后Cancel query→Query canceled；同Session `SELECT 2 AS n;` 成功2。`planning-failure-with-console`、`hold-with-console[-canceled]`、`hold-followup-select2`。未拿hold作性能数字。 |
+| null→limits/Refresh | 高级资源控件实际设置256MiB/4units；ACK reading11/settings3的target与effective一致，reserved0/units0。producer/entry/epoch与读取语义按UI保留。`console-limits-applied-refresh`；初始hidden高级行的失败定位尝试不计提交成功。 |
+| k2实际Plans/Arrow | COUNT6000、weight2、cohort0/settings1、Unlimited；打开真实Executed Physical Plan及Arrow批次。`console-query-k2`、`console-k2-plans`、`console-k2-arrow`。4 artifacts、1 output/retained batch，Profile仍有Truncated/3 capture warnings。 |
+| k4实际Plans/Arrow | COUNT6000、weight4、cohort2/settings4、256MiB/4units；真实Plans与Arrow详细页均打开。`console-query-k4-limited`、`console-k4-plans`、`console-k4-arrow`。这些是新Run，不把旧21:06批次Summary改写为曾打开详细页。 |
+| 真实共享耗尽/恢复 | native picker打开同一任务pressure fixture，k2/partitions1/local null/shared256/units4运行既有HashJoin SQL，专用安全资源耗尽提示出现；同Session、不reOpen COUNT2097152成功。Refresh ACK20/settings6显示reserved0、peak255MiB、units0。`console-pressure-open`、`console-shared-exhaustion`、`console-exhaustion-followup-count`、`console-exhaustion-settled-real-refresh`。这是UI/ACK样本，非RSS/硬峰值上界。 |
+| 恢复默认/旧Run冻结 | 键盘清空资源两值为null、executorThreads1/partitions0；ACK25/settings10 target/effective Unlimited、reserved0/units0。fresh demo COUNT6000，cohort4/settings10/weight1；回访旧k4 Run仍cohort2/settings4/256MiB/4units/weight4。`console-restored-null-refresh`、`console-restore1-fresh-run`、`console-old-k4-after-null`。slots1/System始终未改。Restore1详细页未重复打开，保留这个可选缺口。 |
+| 专用Console与native日志 | `console-real-initial-{all,errors,warnings}`、`console-after-query-{errors,warnings}`、`console-final-{all,errors,warnings}` 均为实际Inspector CG7013，最终Errors面板为空；32次callback警告见下文。native `host.stderr.log`独立只含预期Worker described行、stdout为空。 |
+
+最终Console样本 `22:18:44.783609+08:00` 工具栏计数32。AX保留31条warning消息行，首条group badge2：callback id `2386064161` ×2，`497670937` ×10、`2919159784` ×10、`1735273580` ×10。原文 `[TAURI] Couldn't find callback id … This might happen when the app is reloaded while Rust is running an asynchronous operation.`，source `runCallback — user-script:5:286:20`。初始Inspector为第一id×2；后续Settings与Query期间出现另外三id循环，只有时间相邻证据，未关联具体callback类别或推断根因。完成Query的Run/results、失败终态、hold取消与资源耗尽后恢复均已实际观察；此范围没有观察到终态/结果丢失，但这不能证明警告在所有路径无害。没有静音、修复或把Console检查写成warning-free。#595未归因分析仍独立保留。
+
+原生真实CPU取消不重试；兼容Host基线与此前native未形成边界保持。此补验不重复已接受的inspection/Generate/twoWindow/staging/主题矩阵，旧21:06–21:45配对继续独立有效；三Window bounded bypass/races、credentials、perQuery独立耗尽/Sort spill/grow overcommit、CSV/远程/release等仍未在本次native覆盖。未重跑完整gates/probes或性能测量。
+
+驱动失败原样保留：直接启动binary的初次AX无法正常聚焦，关闭后用标准bundle open恢复；Inspector初次filter坐标误点到Sources的截图不计Console证据；初次快速键盘漏字在精确SQL回显断言前被拒绝，未提交。随后实际mouse focus/较慢输入、完整SQL回显校验、正确CG id与过滤器截图才计通过。高级设置在每次mount默认折叠，未展开时控件定位/Refresh失败不计实际修改，随后明确展开后通过。以上都不作为产品缺陷归因，也不覆盖原始失败文件。
+
+`22:19:05.454923+08:00` 已关闭Inspector与最后owning Window，Host/Worker正常退出；Vite1444与临时caffeinate停止。最终 `22:19:09.122441+08:00` 的 `native-isolation-after.json` 对21:55:45 baseline：正式app metadata6项、root normaldebug/canonical/代表性与pressure SHA不变，root main ff2e7d31 clean、任务进程和1444listener为空；两旧B2app与新pair SHA均不变，strict codesign/describe最终复核通过。无staging新任务、cache删除、权限/持久锁屏改动，全部raw日志/截图/成功与失败尝试保留；剩余14.883GiB。历史22:00准备清理快照 `isolation-after.json` 没有覆盖。`focused-console-facts.json`保存计数/身份/证据摘要。
+
+B2实施与此次限定范围的原生验收（包括LOCAL_ACCEPTANCE item8）完成，以上警告与缺口继续公开保留，供Lead对#596作最终复核和合入；不预先宣称已合入。

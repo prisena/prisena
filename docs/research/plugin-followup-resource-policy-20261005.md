@@ -1,6 +1,6 @@
 # 第5阶段实施：Worker Query 资源策略，2026-10-05
 
-本阶段接续已合入 #595 的线程与窗口调度，实施 #594 §5.2 的 B2：每插件 Worker 的共享 Query 内存预留额度、执行额度，以及已有结果预留的可见边界。历史测量与验收不改。默认新增值均为 null，既有默认值、依赖和权限不变。跨模块的资源/cohort/归还契约由新 ADR-0169 记录。
+本阶段实施与限定范围原生验收已完成，交由Lead对#596最终复核/合入；不预先宣称合入。接续已合入 #595 的线程与窗口调度，实施 #594 §5.2 的 B2：每插件 Worker 的共享 Query 内存预留额度、执行额度，以及已有结果预留的可见边界。历史测量与验收不改。默认新增值均为 null，既有默认值、依赖和权限不变。跨模块的资源/cohort/归还契约由新 ADR-0169 记录。
 
 ## 所有权与效果
 
@@ -91,3 +91,17 @@ runtime 测试还覆盖 resource-update/completion race 40 次、active/queued k
 原生CPU取消在AX动作前已完成，未形成Canceled；其同Session恢复仍未覆盖，兼容Host baseline的既有sourceChanged限制不改。专用Inspector未打开，不能判断callback警告是否出现。COUNT Plan显示Truncated/3 capture warnings，按实际保留。k2/k4/null-restored详细Plans/Arrow未逐一重开；三Window bounded bypass/竞态、credentials、perQuery单独耗尽/Sort spill/grow overcommit的native保证未延伸，自动和Host证据分开。一次UI sample和ACK不证明RSS/CPU硬界或全部公平保证。
 
 21:46:01 CST结束核对：正式app metadata6项、root normaldebug/canonical/代表性与pressure SHA均不变，root main ff2e7d31 clean；所有本任务app/Worker/Vite1442/caffeinate已清，1442无listener/staging空，pair SHA/strict签名/describe不变。恢复isolated null/threads1/slots1/partitions0/System；成功输出和失败尝试留ignored `target/resource-evidence/native-unlocked-followup/`，剩余16.604GiB，本次未删cache。只更新验收文档，不重跑既有完整gates或性能探针。PR #596仍draft，Lead继续复核和remote操作；A2/RSSwatchdog/扫描磁盘预算/新默认值/callback修复均未做。
+
+
+## #596 WebView console 门禁准备（22:00交付）
+
+Lead接受并push9c4e57a1的scoped21:06–21:45原生证据后，要求按LOCAL_ACCEPTANCE item8补真实WebView Console，不能用关闭debug assertions的optimized Host或native stderr豁免。[新独立artifact/状态](plugin-followup-resource-policy-native-acceptance-20261005.md#inspector-console-gate)由clean9c4e57a1编译正常dev Host（opt0/debug0/assertions及overflow checks true），新console identifier/1444；Host29922222…，精确复用Worker f950a241…/build b0d2367226dbfedd。profiles差异、完整SHA/compiler/config与签名/system links另存；真实新dev-profile Host库describe/Hello/gRPC/shutdown通过，不是GUI证据。无tracked代码/feature/依赖/默认值变化，不重复全套gates/measurements。
+
+21:54:37CST一次检查仍locked Yes/Yes，仅完成独立准备；app/Vite/caffeinate/Inspector均未启动，不watch/poll或再问解锁。实际Inspector Console与focused COUNT/失败/hold取消/资源Refresh/pressure恢复/k2-k4详细Plans及Arrow仍NOT RUN，console门禁pending。此前通过范围与CPU取消未形成/pre-B2 sourceChanged/callback未归因限制保留。22:00:19清理后无自身进程或1444listener，正式metadata/debug/fixtures与旧两B2apps不变，15.093GiB可用，cache与全部证据保留。#596尚未合入；待真实可操作桌面关闭此窄门禁后由Lead最终处理。
+
+
+## #596 专用 Console 补验完成
+
+2026-10-05所有者明确解锁后，一次22:01:46 IOConsoleLocked=No检查及真实AX/native picker确认桌面可操作。新console identifier/1444，clean Host source9c4e57a1、正常dev opt0/debug0/debug_assertions及overflow checks true、Host SHA299222228767d2832f42f3d5506d4c4965caab0bfb255a350cabcf2f7a491c94，原样Worker f950a241…/buildb0d2367226dbfedd（profile不同，完整绑定见[补验记录](plugin-followup-resource-policy-native-acceptance-20261005.md#focused-console-acceptance)）。实际22:05–22:19专用Inspector Console、空search/All/Errors/Warnings过滤器与正确窗口截图完成；Errors为空，32次四id missing-callback警告不静音、不归因、不宣称无害。COUNT6000、planning失败保留Run、hold取消后同SessionSELECT2、null↔256MiB/4units/Refresh、k2/k4实际Plans与Arrow、共享耗尽后同SessionCOUNT2097152/预留与units0、Restore1/null fresh Run及旧k4 frozen值保持均通过。Restore1详细页未重复，真实CPU取消未重试，其余既有缺口与兼容基线保持；此前整套原生/性能证据不重标、不重复。
+
+22:19:09正式metadata/rootdebug/canonical/代表/pressure与新旧appSHA不变，root main clean，任务Host/Worker/Inspector/1444/caffeinate清空；14.883GiB，未删cache，raw证据在ignored `target/resource-evidence/native-console-followup/`。21:54锁屏与22:00仅准备历史保留。纯文档收尾不重跑自动门禁/probes；B2实施与限定原生验收包括LOCAL_ACCEPTANCE item8完成，Lead处理#596最终线上复核/合入；A2/RSSwatchdog/新默认值与callback/source-fence修复均未做。
