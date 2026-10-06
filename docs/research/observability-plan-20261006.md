@@ -48,7 +48,7 @@
 - 阶段 1b 的 [#599](https://github.com/prisena/prisena/pull/599) 已整理到 `main` 基线，完成十项阶段字段的有界转发；提交 `0caf0864`。Worker 报告自动化门禁和 Browser Mock 视觉检查通过。原生桌面锁定，WKWebView 验收仍未完成，不能用 spawned Worker 测试代替。
 - 阶段 3a 的 [#600](https://github.com/prisena/prisena/pull/600) 已修正首次网格探针结束后反复检查布局、稳定同网格/同启用周期的滚动上下文；`6a81fb20`，叠放 #599，自动门禁与 15 项浏览器探针通过；原生 GUI pending。
 - 阶段 2 已实现闭合记录与运行时三开关、完整阶段分类、Host 有界状态机/配额/身份/四时间戳、生成 WebView 段、预览/原生单 JSON/复制摘要及普通构建全入口；两份草案已按 R1+W / structuralExact 收敛并纳入提交 `7d26b550`，draft [#601](https://github.com/prisena/prisena/pull/601)。晚到运行时复核由 `777138b2` 闭合：普通/DEV 上下文共用不可复用的启用周期 token，Off/换代立即撤销手势、Job 帧与所有旧 render probe 的 rAF/定时器，无须再滚动/回调，无读时钟/写日志/flush；旧 expiry 不能消费新同 key probe，状态/代际未变则保留聚合。Bun 1,526 / Rust workspace 703 项测试、fmt/clippy、82 份生成契约、构建/选择/边界门禁与 4 项真实 spawned Worker 检查通过；此纯前端跟进重跑 Bun/构建/生成/五种选择，未改 Rust，其既有门禁证据保持。浏览器预览 10 项与网格 19 项（DEV 与 nonDEV）检查、light/dark 最小窗口通过。详见[验证记录](observability-phase2-verification-20261006.md)。Lead 复核及原生 GUI pending，不能声称总体完成。
-- 阶段 3b、4、5 尚未实现。对比文档 §6 中的排队原因、可记账的内存峰值与 spill 未在原台账写全，随阶段 4 补齐；须区分 Worker 级和单 Query 级，无法归属时明确缺测。
+- 阶段 3b 已另行实现于 stacked draft #602，正在接入阶段 2 阻塞修正；阶段 4、5 尚未实现。对比文档 §6 中的排队原因、可记账的内存峰值与 spill 未在原台账写全，随阶段 4 补齐；须区分 Worker 级和单 Query 级，无法归属时明确缺测。
 - 当前 Worker 固定终态计时始终采集，Host/WebView 的关闭不等于 Worker 零计时开销。阶段 4 明确运行时门禁范围，阶段 5 测量实际关闭态成本。
 - 阶段 4 的新复核边界：可考虑可选 FD 202，但独立诊断不能复用 descriptor lane（现 send 可等待 2 秒且容忍坏包，不同于诊断 try-send/坏包关闭）；Off 不读准确指 Host 诊断接收端，Worker 控制端仍须接 Begin/Stop。此条是待实现边界，不声称新增通道已经落地。
 - 可选 tracing/signpost/samply 实验不属于必选完成条件。
