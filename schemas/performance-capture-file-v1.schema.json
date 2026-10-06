@@ -47,6 +47,71 @@
       ],
       "type": "string"
     },
+    "PerformanceBaselineArchitectureV1": {
+      "enum": [
+        "arm64",
+        "x86_64"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineFeatureV1": {
+      "enum": [
+        "parquet",
+        "query",
+        "generate",
+        "csv"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineFrontendV1": {
+      "enum": [
+        "normal",
+        "profiling",
+        "development",
+        "nativeOnly"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineLoadV1": {
+      "enum": [
+        "observedIdle",
+        "observedBusy",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineProfileV1": {
+      "enum": [
+        "release",
+        "testRelease",
+        "testDev",
+        "productionJavascript"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineRuntimeV1": {
+      "enum": [
+        "confinedWorkerProbe",
+        "inProcessRustProbe",
+        "bunProductionModules"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineStderrV1": {
+      "enum": [
+        "disabled",
+        "enabled"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineWorkloadV1": {
+      "enum": [
+        "offGates",
+        "warmQuery",
+        "coldWorkerOpen"
+      ],
+      "type": "string"
+    },
     "PerformanceBuildProfileV1": {
       "enum": [
         "debug",
@@ -192,7 +257,16 @@
           "items": {
             "$ref": "#/definitions/PerformanceClockWindowV1"
           },
+          "maxItems": 129,
           "type": "array"
+        },
+        "comparisonContext": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PerformanceComparisonContextV1"
+            }
+          ],
+          "description": "Native exports have no artifact/fixture proof. Local benchmark tooling may attach a validated context after measuring the exact artifacts."
         },
         "coverage": {
           "$ref": "#/definitions/PerformanceCoverageV1"
@@ -454,6 +528,134 @@
         "aligned",
         "clock",
         "window"
+      ],
+      "type": "object"
+    },
+    "PerformanceComparisonContextV1": {
+      "additionalProperties": false,
+      "properties": {
+        "architecture": {
+          "$ref": "#/definitions/PerformanceBaselineArchitectureV1"
+        },
+        "backgroundLoad": {
+          "$ref": "#/definitions/PerformanceBaselineLoadV1"
+        },
+        "buildId": {
+          "pattern": "^[0-9a-f]{16}$",
+          "type": "string"
+        },
+        "configurationSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "features": {
+          "items": {
+            "$ref": "#/definitions/PerformanceBaselineFeatureV1"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "fixtureBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fixtureSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "frontend": {
+          "$ref": "#/definitions/PerformanceBaselineFrontendV1"
+        },
+        "frontendSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "harnessSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "loadAverage1m": {
+          "format": "double",
+          "maximum": 4096.0,
+          "minimum": 0.0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "logicalCores": {
+          "format": "uint16",
+          "maximum": 4096,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "physicalMemoryBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "profile": {
+          "$ref": "#/definitions/PerformanceBaselineProfileV1"
+        },
+        "runtime": {
+          "$ref": "#/definitions/PerformanceBaselineRuntimeV1"
+        },
+        "runtimeVersion": {
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "type": "string"
+        },
+        "rustVersion": {
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "type": "string"
+        },
+        "sourceDirty": {
+          "type": "boolean"
+        },
+        "sourceSha": {
+          "pattern": "^[0-9a-f]{40}$",
+          "type": "string"
+        },
+        "stderr": {
+          "$ref": "#/definitions/PerformanceBaselineStderrV1"
+        },
+        "workerSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "workload": {
+          "$ref": "#/definitions/PerformanceBaselineWorkloadV1"
+        }
+      },
+      "required": [
+        "architecture",
+        "backgroundLoad",
+        "buildId",
+        "configurationSha256",
+        "features",
+        "fixtureBytes",
+        "fixtureSha256",
+        "frontend",
+        "frontendSha256",
+        "harnessSha256",
+        "loadAverage1m",
+        "logicalCores",
+        "physicalMemoryBytes",
+        "profile",
+        "runtime",
+        "runtimeVersion",
+        "rustVersion",
+        "sourceDirty",
+        "sourceSha",
+        "stderr",
+        "workerSha256",
+        "workload"
       ],
       "type": "object"
     },

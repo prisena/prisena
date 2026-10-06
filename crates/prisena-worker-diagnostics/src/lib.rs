@@ -1066,6 +1066,104 @@ mod tests {
     use super::*;
     use std::os::fd::{FromRawFd, OwnedFd};
     pub(super) static SERIAL: Mutex<()> = Mutex::new(());
+    #[test]
+    #[ignore = "local release production Worker diagnostic Off microbenchmark"]
+    fn observability_worker_off_microbaseline() {
+        use prisena_format_plugin_contract::performance_baseline::*;
+        use prisena_format_plugin_contract::performance_micro_series as bench;
+        let _serial = SERIAL.lock().unwrap();
+        let (_host, socket) = pair().unwrap();
+        let worker = Endpoint::worker(socket, 0).unwrap();
+        let sampler = worker.sampler();
+        let record = Record {
+            job: 1,
+            scope: 1,
+            tick: 0,
+            value: 0,
+            auxiliary: 0,
+            stage: Stage::OpenSource,
+            edge: Edge::Begin,
+            flags: 0,
+        };
+        let before = worker.counters();
+        let series = vec![
+            bench!(
+                PerformanceBaselineProducerV1::Worker,
+                PerformanceBaselineMetricV1::WorkerGeneration,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || sampler.generation(),
+                || 0_u64
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::Worker,
+                PerformanceBaselineMetricV1::WorkerScope,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || sampler.scope(1, Stage::OpenSource),
+                || None::<Scope>
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::Worker,
+                PerformanceBaselineMetricV1::WorkerDeferredBegin,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || sampler.deferred_scope_begin(1, Stage::OpenSource, false),
+                || None::<(u64, u64)>
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::Worker,
+                PerformanceBaselineMetricV1::WorkerRecord,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || sampler.record(std::hint::black_box(0), record),
+                || {
+                    let _ = std::hint::black_box(0_u64);
+                }
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::Worker,
+                PerformanceBaselineMetricV1::WorkerDeferRecord,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || sampler.defer_record(std::hint::black_box(0), record),
+                || {
+                    let _ = std::hint::black_box(0_u64);
+                }
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::Worker,
+                PerformanceBaselineMetricV1::WorkerEndWithoutBegin,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || sampler.end_without_begin(1, Stage::OpenSource),
+                || ()
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::Worker,
+                PerformanceBaselineMetricV1::WorkerStaleScopeDrop,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || drop(Scope {
+                    sampler: sampler.clone(),
+                    generation: 1,
+                    job: 1,
+                    scope: 1,
+                    stage: Stage::OpenSource,
+                    finished: false
+                }),
+                || drop(sampler.clone())
+            ),
+        ];
+        let after = worker.counters();
+        assert_eq!(before.clocks, after.clocks);
+        assert_eq!(before.received, after.received);
+        assert_eq!(before.dropped, after.dropped);
+        println!(
+            "prisena-performance-baseline {}",
+            baseline_line(series).unwrap()
+        );
+    }
     fn until(mut predicate: impl FnMut() -> bool) {
         let end = Instant::now() + Duration::from_secs(2);
         while !predicate() {

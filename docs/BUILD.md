@@ -349,3 +349,40 @@ The second test uses the real resource-probe Sort workload and a disposable id/p
 pressure fixture; never overwrite canonical data. These tests prove Seatbelt/FD,
 Host mapping, exact Arc spill and cleanup, not Tauri GUI/NSSavePanel acceptance.
 Normal and explicit React profiling frontend builds remain separate baselines.
+
+## Bounded local baseline analysis
+
+`bun scripts/perf/analyze.ts summary <single-json>` validates a capture or a
+`prisena-performance-baseline-v1` observation file against Rust-generated schemas.
+`compare <a> <b>` checks source/artifact hashes, build identity, fixture/configuration,
+features, runtime, profile and frontend flavor before reporting differences.
+Inputs are regular UTF-8 files ≤16 MiB; parsing depth, string lengths, record counts
+and output rows are bounded. Median uses eligible observations; nearest-rank p95
+is unavailable below 20 samples. Loss, cancellation, partial scopes, placement,
+clock uncertainty and report omissions remain separate fields.
+
+`bun scripts/perf/build-proof.ts <new-disposable-wide-fixture>` builds the selected
+release Worker and six probes in this worktree's private target after cleaning only
+workspace release packages. It checks actual verbose rustc features/codegen, records
+hash-bound source/artifact/compiler proof and audits transitive `.d` source inputs.
+It also compiles the production JS probe and invokes the existing create-only wide
+fixture generator. Raw build logs and executable paths remain in ignored target.
+
+Explicit ignored unit probes run through `scripts/perf/run.ts`; they never run in
+the ordinary application. Its arguments are probe kind, this worktree's release
+Worker, matching release unit-test executable (or compiled production JS probe),
+a disposable fixture and a new output directory, plus `recording|watching` for
+`warm|cold`. It requires clean committed source, audits actual `.d` inputs, hashes
+binaries and fixture before/after, and proves the selected Worker via `--describe`.
+Never share Cargo targets between worktrees or mix normal/profiling baselines.
+
+The native probe build uses `--release --locked --no-default-features --features
+plugin-parquet,query,generate`, debug=0 and incremental=false. Warm Query reuses one
+Worker/Session; cold Open creates a new formally confined Worker for each sample.
+Each condition has 24 measured samples and two warmups per block in A1/B1/B2/A2
+order. Process-cold does not imply OS cache-cold. The WebView gate probe compiles
+production modules into Bun with development diagnostics disabled; it is not a
+WKWebView or GUI baseline. Timer-pair minimum and unknown nominal resolution are
+reported separately. Keep fixed always-on Worker terminal timing separate from new
+Off gate cost, and opt-in stderr serialization/pipe I/O separate from capture cost.
+The actual run evidence belongs in the phase5 verification record.

@@ -790,3 +790,15 @@ Watching freezes. Finalize covers preparation, state-lock wait, resource release
 and actual terminal commit; an invariant fault without commit remains incomplete.
 The authoritative close transaction supplies Query/cohort peak snapshots without
 additional diagnostic-only ledger reads.
+
+### Offline analysis boundary
+
+Rust defines `PerformanceBaselineFileV1` and optional capture comparison provenance;
+`prisena-schemas` generates their TypeScript validators. `scripts/perf/analyze.ts`
+checks ≤16-MiB regular-file reads before allocation, UTF-8, depth≤64, strings≤16 KiB,
+canonical/trace identity and clock coherence, exact/bucketed units and capture-window
+bounds. Reports have ≤512 rows and CLI output≤1 MiB. Failed/malformed input errors
+never echo input values. No new command, permission, persistence or network path is
+introduced. The explicit runner stages ≤48 MiB of local evidence, creates files
+owner-readable only and publishes after source/artifact rechecks. Provenance without
+a compatible runtime/fixture/profile cannot qualify as A/B.

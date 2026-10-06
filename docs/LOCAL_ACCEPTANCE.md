@@ -334,3 +334,19 @@ pass dates. The complete pre-reconciliation per-ADR checklists and sign-offs
 through 2026-09-26 are preserved in
 [Local acceptance history](research/local-acceptance-history-20260926.md);
 those recorded pass/pending states remain unchanged.
+
+## Explicit observability baseline evidence
+
+The phase5 ignored unit probes use the formal HostedPlugin spawn/Seatbelt/Session/Job
+path and are separate from GUI acceptance. Warm Query asserts one Worker epoch and
+Session; cold Open asserts each Worker is newly spawned and reaped. Off/Recording
+and Off/Watching runs retain 24 samples per condition in balanced blocks; capture
+blocks prove accepted placed begin/end records and bounded final-tail drain.
+The JS Off gate probe uses production modules under Bun and proves no performance
+clock read or record; it is not a WebKit run. Fixed terminal timing, paired empty-loop
+controls, timer-call floor and stderr I/O perturbation are recorded separately.
+
+These probes do not close native Status Bar, Help menu, multi-window, Editor,
+NSSavePanel/cancel/failure or normal/profiling GUI checks. Those remain pending
+while the desktop is locked. Browser Mock and confined subprocess evidence must
+never be relabeled as native GUI acceptance.

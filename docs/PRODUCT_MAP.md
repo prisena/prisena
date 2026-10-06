@@ -265,3 +265,9 @@ production remains unavailable. See the [phase 3b contract](research/observabili
 Native GUI remains pending. Phase4 implements optional independent Worker streams,
 real scopes/partial, queue reasons and reservation/spill evidence under ADR-0171;
 phase5 baselines remain outstanding.
+
+Local capture analysis also has bounded typed summary/compare tools and explicit
+Off, warm Query and process-cold Open probes. Their recorded evidence is non-GUI
+and bound to source, features, profile, fixture and binary hashes. It provides no
+performance SLA or OS cache-cold claim. Native WKWebView/menu/NSSavePanel acceptance
+remains pending until exercised on an unlocked desktop.

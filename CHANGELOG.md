@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add bounded Rust-validated local capture summary/compare tools and explicit
+  release baseline probes with source/binary/fixture provenance, balanced warm
+  Query and process-cold Open samples, paired Off controls and separate V1 sink
+  evidence. Keep normal/profiling and GUI/subprocess evidence distinct; native
+  GUI acceptance remains pending. V1 stderr BrokenPipe cannot change Job results.
+
 - Repair Worker capture lifecycle and accuracy: stale Off cannot stop a newer
   recording; genuine Worker spans and resource counters appear in exported
   timelines with their native clock error. Source loss remains visible across

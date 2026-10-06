@@ -129,13 +129,14 @@ fn emit(record: &PluginPerformanceRecord) {
             safe_code: None,
             ..record.clone()
         };
-        if let Ok(json) = serde_json::to_string(&marker) {
-            eprintln!("{PREFIX}{json}");
-        }
+        write_v1_line(&marker, &mut std::io::stderr().lock());
         return;
     }
+    write_v1_line(record, &mut std::io::stderr().lock());
+}
+fn write_v1_line(record: &PluginPerformanceRecord, writer: &mut impl std::io::Write) {
     if let Ok(json) = serde_json::to_string(record) {
-        eprintln!("{PREFIX}{json}");
+        let _ = writeln!(writer, "{PREFIX}{json}");
     }
 }
 
@@ -434,6 +435,141 @@ fn parse_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sink_probe_record() -> PluginPerformanceRecord {
+        PluginPerformanceRecord {
+            schema_version: SCHEMA.into(),
+            realm: Realm::NativeHost,
+            operation: Operation::Query,
+            stage: Stage::NativeDispatch,
+            duration_ms: 1.0,
+            provider_id: None,
+            epoch_reference: None,
+            attempt_id: None,
+            job_id: None,
+            bytes: None,
+            calls: Some(1),
+            outcome: Some(Outcome::Observed),
+            safe_code: None,
+        }
+    }
+    #[test]
+    fn v1_broken_stderr_cannot_panic_or_change_an_observation() {
+        struct Broken;
+        impl std::io::Write for Broken {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        write_v1_line(&sink_probe_record(), &mut Broken);
+    }
+    #[test]
+    #[ignore = "local release production Host gate microbenchmark"]
+    fn observability_host_off_microbaseline() {
+        use prisena_format_plugin_host::contract::performance_baseline::*;
+        use prisena_format_plugin_host::contract::performance_micro_series as bench;
+        assert!(
+            !stderr_enabled(),
+            "launch in a fresh process with V1 absent"
+        );
+        set_collecting(false);
+        let _ = collecting();
+        let snapshot = prisena_format_plugin_host::contract::grpc_wire::JobSnapshot::default();
+        let counts = prisena_format_plugin_host::WorkerWireCounts::default();
+        let before = EMITTED.load(Ordering::Relaxed);
+        let series = vec![
+            bench!(
+                PerformanceBaselineProducerV1::NativeHost,
+                PerformanceBaselineMetricV1::HostCollecting,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || collecting(),
+                || false
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::NativeHost,
+                PerformanceBaselineMetricV1::HostStarted,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || started(),
+                || None::<Instant>
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::NativeHost,
+                PerformanceBaselineMetricV1::HostObserve,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || observe(
+                    std::hint::black_box(None::<Instant>),
+                    "owner",
+                    Operation::Query,
+                    Stage::NativeDispatch,
+                    None,
+                    None,
+                    Outcome::Observed
+                ),
+                || {
+                    let _ = std::hint::black_box(None::<Instant>);
+                }
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::NativeHost,
+                PerformanceBaselineMetricV1::HostWorkerTiming,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || observe_worker_timing(std::hint::black_box(&snapshot), "job", "owner", None),
+                || ()
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::NativeHost,
+                PerformanceBaselineMetricV1::HostWireCounts,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || observe_wire_counts("owner", "provider", "job", counts, None),
+                || ()
+            ),
+        ];
+        assert_eq!(EMITTED.load(Ordering::Relaxed), before);
+        println!(
+            "prisena-performance-baseline {}",
+            baseline_line(series).unwrap()
+        );
+    }
+    #[test]
+    #[ignore = "same executable fresh Off/On processes; parent drains stderr"]
+    fn observability_v1_stderr_microbaseline() {
+        use prisena_format_plugin_host::contract::performance_baseline::*;
+        use prisena_format_plugin_host::contract::performance_micro_series as bench;
+        set_collecting(false);
+        let on = stderr_enabled();
+        let record = sink_probe_record();
+        let before = EMITTED.load(Ordering::Relaxed);
+        let mode = if on {
+            PerformanceBaselineModeV1::StderrOnly
+        } else {
+            PerformanceBaselineModeV1::Off
+        };
+        // Exactly 768 emissions while On; below the 2048 V1 lifetime budget.
+        let series = bench!(
+            PerformanceBaselineProducerV1::NativeHost,
+            PerformanceBaselineMetricV1::V1StderrSink,
+            mode,
+            32,
+            || emit(&record),
+            || ()
+        );
+        assert_eq!(
+            EMITTED.load(Ordering::Relaxed) - before,
+            if on { 768 } else { 0 }
+        );
+        println!(
+            "prisena-performance-baseline {}",
+            baseline_line(vec![series]).unwrap()
+        );
+    }
 
     #[test]
     fn snapshot_rejects_sensitive_fields_and_invalid_identifiers_without_exposing_them() {

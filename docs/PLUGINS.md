@@ -1889,3 +1889,20 @@ Failed/canceled counts remain visible for partial records while duration
 quantiles exclude them. Worker trace lanes use synthetic IDs and dense owner/epoch
 axes; terminal-only or unproved starts remain unplaced. The reserved shared native
 clock and conservative proof/anchor error remain in every frozen mode.
+
+### Capture analysis and V1 compatibility
+
+The local `scripts/perf/` tools consume the same typed canonical observations and
+generated contracts; they do not acquire a second copy of Job metrics. V1 stderr
+remains opt-in and data-free. Its sink now treats serialization/write failures as
+diagnostic failures, including BrokenPipe, without changing Job outcomes. Ordinary
+runs still print no performance records. Fixed terminal timing remains always-on.
+
+Baseline files keep producer, elapsed metric, mode, paired loop control, sample
+outcome and capture coverage explicit. Worker resource bytes/structural counts are
+exact and data cardinality remains bucketed. Summary elapsed, true spans, input
+fallback, Event Timing and React render measurements remain separate distributions;
+none are CPU measurements. Capture loss counters preserve their own units, including
+observer entries, missing segments, closed realms and omitted report rows. Analysis
+uses canonical records and can recover report/projection omissions, but never missing
+observations or unplaced starts. Native probe results do not replace GUI acceptance.

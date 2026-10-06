@@ -65,6 +65,10 @@ mod policy_probes;
 #[path = "host_resource_probes.rs"]
 mod resource_probes;
 
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
+#[path = "host_observability_baselines.rs"]
+mod observability_baselines;
+
 /// One compiled plugin served in-process and registered with a Host.
 struct HostedPlugin {
     workbench: Workbench,

@@ -7823,6 +7823,61 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "local release actual JobExecutionContext Off gate and fixed report cost"]
+    fn observability_execution_off_microbaseline() {
+        use prisena_format_plugin_contract::performance_baseline::*;
+        use prisena_format_plugin_contract::performance_micro_series as bench;
+        let (_host, socket) = prisena_worker_diagnostics::pair().unwrap();
+        let worker = prisena_worker_diagnostics::Endpoint::worker(socket, 0).unwrap();
+        let context = JobExecutionContext {
+            cancellation: CancellationToken::new(),
+            progress: Arc::new(|_| {}),
+            source: None,
+            credential_expiry: None,
+            unix_clock: Arc::new(|| 0),
+            publication: None,
+            timing: Arc::new(WorkerStageTiming::default()),
+            diagnostics: Some(worker.sampler()),
+            diagnostic_job: 1,
+            diagnostic_generation: 0,
+        };
+        let before = worker.counters();
+        let stage = prisena_format_plugin_contract::worker_diagnostics::Stage::OpenRead;
+        let series = vec![
+            bench!(
+                PerformanceBaselineProducerV1::Worker,
+                PerformanceBaselineMetricV1::WorkerExecutionGate,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || context.diagnostics_enabled(),
+                || false
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::Worker,
+                PerformanceBaselineMetricV1::WorkerExecutionSummary,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || context.diagnostic_summary(stage, 0, 0, false),
+                || ()
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::WorkerTiming,
+                PerformanceBaselineMetricV1::WorkerReportTimingDuplicate,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || context.report_timing(WorkerTimingStage::OpenRead, Duration::ZERO),
+                || ()
+            ),
+        ];
+        assert_eq!(worker.counters().clocks, before.clocks);
+        assert_eq!(worker.counters().received, before.received);
+        println!(
+            "prisena-performance-baseline {}",
+            baseline_line(series).unwrap()
+        );
+    }
+
+    #[test]
     fn fake_clock_separates_attempt_expiry_from_late_completion_fences() {
         let source = AdapterSourceAuthority::decode(
             remote_source("source-clock", "revision-clock"),
