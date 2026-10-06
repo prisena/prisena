@@ -271,7 +271,8 @@ Off, warm Query and process-cold Open probes. Their recorded evidence is non-GUI
 and bound to source, features, profile, fixture and binary hashes. It provides no
 performance SLA or OS cache-cold claim. Native WKWebView/menu/NSSavePanel acceptance
 remains pending until exercised on an unlocked desktop.
-The [phase5 evidence](research/observability-phase5-verification-20261006.md)
-retains qualified warm Watching/process-cold comparisons and both lossy warm
-Recording attempts whose comparisons remain unavailable. Lead review/squash and
-native GUI acceptance still prevent overall closeout.
+The [phase5 evidence](research/observability-phase5-verification-20261006.md),
+re-measured after the Lead review fixed a Worker send-path loss, has complete
+capture coverage and qualified warm and process-cold Recording/Watching comparisons;
+block-to-block variance exceeds any capture effect they could resolve. Native GUI
+acceptance still prevents overall closeout.

@@ -356,6 +356,6 @@ never be relabeled as native GUI acceptance.
 
 The [phase5 verification record](research/observability-phase5-verification-20261006.md)
 binds the completed non-GUI experiments to clean source, actual compiler inputs
-and binary/fixture hashes. Warm Watching and both cold conditions have complete
-coverage; both warm Recording attempts retain diagnostic loss and no qualified
-A/B contrast. These missing comparisons do not become a GUI or release sign-off.
+and binary/fixture hashes. After the Lead review fixed a Worker send-path loss,
+every warm and cold Recording/Watching run has complete coverage and a qualified
+A/B contrast. These comparisons do not become a GUI or release sign-off.

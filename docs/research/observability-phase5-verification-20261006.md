@@ -1,11 +1,79 @@
 # Phase5 verification (2026-10-06)
 
-[draft PR #604](https://github.com/prisena/prisena/pull/604) implements phase5 on
-repaired #602/#603. The measured clean source is
-`6ad9125b4ff66d994dc114e9a33185f3da2d1280`; later evidence/documentation commits do
-not change the measured code. Lead review/squash and native GUI remain pending.
-This record covers completed analysis tools and actual non-GUI experiments. It
-makes no performance SLA, causal-overhead, CPU or zero-total-Off-cost claim.
+[PR #604](https://github.com/prisena/prisena/pull/604) implements phase5 on
+repaired #602/#603. The current measured clean source is
+`e2ae3f2d984be999b8d975c856b6085130b4699d`, after the Lead review fixed the Worker
+send path that lost warm Recording records ([below](#lead-review-recording-loss-fix-and-re-measurement)).
+The sections after it record the first measurement at
+`6ad9125b4ff66d994dc114e9a33185f3da2d1280`, unchanged. Native GUI acceptance remains
+pending. This record covers completed analysis tools and actual non-GUI experiments.
+It makes no performance SLA, causal-overhead, CPU or zero-total-Off-cost claim.
+
+## Lead review: Recording loss fix and re-measurement
+
+The first measurement's two warm Recording runs lost 2 and 4 records. The Lead
+review reproduced the loss with the release baseline harness under full CPU load,
+traced it to the Worker's producer send path and fixed it in #603 (`b5947c95`):
+Job and Query threads had taken the send and socket mutexes with `try_lock`, which
+the diagnostic thread holds every 10 ms, so a collision dropped a whole packet. Every
+record is now enqueued without a lock, the diagnostic thread alone sends, and a
+batch refused by a full peer buffer or the packet budget waits for the next turn.
+The defect, its test-first proof and the semantics are recorded in the
+[phase4 follow-up](observability-phase4-verification-20261006.md#phase5-warm-recording-loss-follow-up-lead-review-2026-10-06)
+and [ADR-0171](../decisions/0171-isolate-bounded-worker-diagnostic-streams.md).
+Six loaded full warm Recording baselines (168 recorded Jobs, all 12 cores busy)
+then lost nothing.
+
+The fixed source `e2ae3f2d` was rebuilt and hash-bound with `scripts/perf/build-proof.ts`
+under the same conditions as below: private release target, opt-level 3, no debug
+info, no incremental build, one compile job, locked dependencies and the same
+generated fixture (SHA-256 `1ced461f2907b90d12eafdeb290399ff4ad8c73b5834638851e72f209044b05e`).
+Worker SHA-256 `38d4a9104db83fb1b8eda764107a7988fc06a44690c3626ab628137c436e8dea`;
+spawned harness `c0fcf9fc4762d44f3f7c544a954f1089f48deb1963ddc72f8dc17d07cff7849c`.
+All twelve experiments ran once each, sequentially, with warm Recording run twice
+as before; none was retried or replaced. The
+[re-measured evidence](evidence/observability-p5-20261006-fixed/README.md) indexes
+50 files. All 23 sample/capture files revalidate, all 13 saved summaries regenerate
+exactly, a same-provenance compare exits 0 and a warm/cold compare is refused (exit 2).
+A scan found no path, user name, SQL, label, raw ID or calendar timestamp.
+
+Every capture coverage counter is zero in all five spawned experiments, with no
+partial, failed or dropped records, so every Off/On contrast now qualifies:
+
+| Experiment / elapsed metric | Off median / p95 ms | On median / p95 ms | Observed median change |
+| --- | ---: | ---: | ---: |
+| warm-recording / `warmQueryTerminal` | 9.256583 / 12.639334 | 9.940896 / 12.100583 | +7.393% |
+| warm-recording / `warmQueryResult` | 1.316604 / 1.745291 | 1.376979 / 2.016875 | +4.586% |
+| warm-recording-repeat / `warmQueryTerminal` | 10.388417 / 12.602750 | 6.610709 / 13.169542 | −36.365% |
+| warm-recording-repeat / `warmQueryResult` | 1.330937 / 1.644959 | 1.330417 / 1.700459 | −0.039% |
+| warm-watching / `warmQueryTerminal` | 11.710959 / 13.537959 | 12.198355 / 13.284833 | +4.162% |
+| warm-watching / `warmQueryResult` | 2.418313 / 2.641209 | 2.455875 / 2.730292 | +1.553% |
+| cold-recording / `coldOpenTotal` | 373.130417 / 377.145792 | 373.597563 / 376.736083 | +0.125% |
+| cold-watching / `coldOpenTotal` | 364.808292 / 378.634209 | 373.527146 / 378.326000 | +2.390% |
+
+The warm Query terminal time varies more between blocks than between modes. Block
+medians span 6.23–12.47 ms in both Off and On blocks, and the repeat's faster On
+block is faster than every Off block. These runs therefore show complete capture
+coverage and qualified contrasts, but they cannot resolve a capture overhead smaller
+than that block-to-block spread, and no overhead figure is claimed from them. The
+first measurement's Watching changes (+14.3% terminal, +81.1% result) did not recur
+(+4.2%, +1.6%); with this spread neither run attributes a cost to capture.
+Process-cold Open totals changed by +0.1% (Recording) and +2.4% (Watching).
+
+The Off microbenchmarks stay at the nanosecond scale. Net medians moved by at most
+about 1.6 ns, including code the fix did not touch (Host gates, lane polls, fixed
+terminal timing), so those differences reflect code layout and noise. `workerRecord`
+keeps the same generation-0 early return; its net median is now 1.523 ns (0.044 ns
+before). The V1 stderr sink measured 1,522.125 ns/op net with 768 lines / 146,688
+bytes. One-minute load stayed between 1.74 and 3.43 during the runs.
+
+The fixed tree passes rustfmt, warnings-denied workspace Clippy, 764 workspace units
+(19 ignored), the Bun suite (1,598 passed), typecheck, the ordinary build, all six
+frontend selections, plugin-import/mark/registration checks, `wire:check` (86
+schemas), the engine-free Host graph and the full default Worker gate. The six
+spawned Worker checks pass, including Seatbelt-confined diagnostics and a real Sort
+spill (count 3, 294,181,416 bytes). Native WKWebView/menu/NSSavePanel acceptance is
+still pending: the console session was locked throughout this review.
 
 ## Preserved evidence and provenance
 

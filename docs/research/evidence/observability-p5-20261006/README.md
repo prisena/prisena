@@ -1,5 +1,9 @@
 # Phase5 measured evidence
 
+> Pre-fix record. The Lead review traced its warm Recording loss to the Worker
+> send path and fixed it; the [re-measured set](../observability-p5-20261006-fixed/)
+> on the fixed source supersedes these numbers. This set is kept unchanged.
+
 Measured clean source: `6ad9125b4ff66d994dc114e9a33185f3da2d1280`.
 See [verification and limitations](../../observability-phase5-verification-20261006.md).
 [index.json](index.json) hashes the byte-preserved files. Every experiment has

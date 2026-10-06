@@ -18,9 +18,10 @@ interfaces are still experimental.
   Query and process-cold Open samples, paired Off controls and separate V1 sink
   evidence. Keep normal/profiling and GUI/subprocess evidence distinct; native
   GUI acceptance remains pending. V1 stderr BrokenPipe cannot change Job results.
-  Preserve actual24-sample Off/On warm and process-cold experiments, including
-  both lossy warm Recording attempts with unavailable comparisons. Watching and
-  cold comparisons retain complete coverage and native clock uncertainty.
+  Preserve actual 24-sample Off/On warm and process-cold experiments. The first
+  measurement's two lossy warm Recording runs are kept; after the Worker send-path
+  fix every re-measured Recording and Watching run has complete coverage and a
+  qualified comparison, with native clock uncertainty retained.
 
 - Repair Worker capture lifecycle and accuracy: stale Off cannot stop a newer
   recording; genuine Worker spans and resource counters appear in exported
