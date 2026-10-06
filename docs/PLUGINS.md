@@ -1480,11 +1480,11 @@ Each child layout commit rechecks the live probe before reading visibility
 geometry, including child-only scrolls after completion or ten-second expiry.
 Scroll sampling is local to the mounted UI realm, with at most four active
 gestures and 4,096 rAF
-callbacks per gesture. Unmount cancels a partial gesture. No record includes
+callbacks per gesture. Unmount cancels a partial gesture.
 Each mounted grid reuses its diagnostic context within one enabled period;
 off/on transitions isolate subsequent gestures. The development Status Bar
 alone does not enable this opt-in scroll sampler.
-scroll offsets or cell content. Existing V1 validation, ring capacity and
+No record includes scroll offsets or cell content. Existing V1 validation, ring capacity and
 native flush behavior remain unchanged; no command, permission, setting,
 persistence or network upload is added.
 
