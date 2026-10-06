@@ -10,10 +10,12 @@ export interface UiActionPorts {
   arm(context: PluginPerformanceContext, key: string, at: number): void;
   commit(key: string): (() => void) | undefined;
   expire(key: string): void;
+  random?(): Uint8Array;
 }
 /** Registered handlers only. No global event listener, event key, target or text is read. */
 export class UiActionPerformance {
   #sequence = 0;
+  #incarnation: string | undefined;
   #bucket = { at: 0, count: 0 };
   #bucketSignal: AbortSignal | undefined;
   #pending: { key: string; unsubscribe: () => void } | undefined;
@@ -33,7 +35,13 @@ export class UiActionPerformance {
         }
       }
       if (context && at !== undefined) {
-        const key = `ui:${this.#sequence = this.#sequence % 1_000_000 + 1}`;
+        if (!this.#incarnation || this.#sequence === Number.MAX_SAFE_INTEGER) {
+          const random = this.ports.random?.() ?? crypto.getRandomValues(new Uint8Array(16));
+          if (random.length !== 16) throw new Error("Invalid diagnostic incarnation");
+          this.#incarnation = Array.from(random, n => n.toString(16).padStart(2,"0")).join("");
+          this.#sequence = 0;
+        }
+        const key = `ui:${this.#incarnation}:${++this.#sequence}`;
         context = { ...context, attemptId: key };
         const stamp = event.timeStamp;
         // Same-realm Event plus a timestamp inside the current monotonic clock's

@@ -162,3 +162,71 @@ accountable memory peak/spill with Worker/Query ownership. Fixed Worker terminal
 timings still run with Host/WebView capture Off. Phase 5 remains the combined native
 acceptance/performance/privacy closeout. Physical WebContent memory, actual occlusion,
 exact chip model and AC/battery power source remain unavailable in phase 3b.
+
+
+## Accuracy review repairs
+
+Lead's independent review of `ab8d25d1` found three additional P2 blockers.
+The earlier local review does not close those findings. This repair preserves the
+five phase 2 fixes and addresses the three accuracy issues with semantic tests:
+
+1. UI action correlation uses a private, lazily generated 128-bit collector
+   incarnation and nonwrapping sequence. Owner, Editor and reload actions export
+   three distinct dense ordinals; the deliberate shared Editor projection ID
+   still exports one shared ordinal. Neither raw incarnation nor realm IDs are
+   present in JSON or summary. Off reads no randomness, and diagnostic entropy
+   failure preserves handler results and exceptions.
+2. An observer callback inspects at most 64 entries. A 100-valid-entry callback
+   keeps 32 records, reports 96 known dropped records, and separately reports 36
+   uninspected entries. A mixed callback proves the tail is never read and that
+   unsupported/ineligible inspected entries are not invented as records. Both
+   actual ordinary and DEV contexts forward counters through their captured
+   lifetime; Off immediately cancels observation and stale contexts cannot add
+   losses after On. Cumulative per-realm counters prevent replay, failed-receipt
+   retry and rate refusal from recounting; generation/reload reset correctly.
+   Saturation at the JSON-safe maximum is explicit as a lower bound.
+3. The real 540-group / three-valid-segment case exports 512 report rows and
+   `reportOmittedRows: 28`; the 720-group case exports 208 omissions. Final JSON
+   also retains `summaryOmittedRows` separately. Empty and summary-only
+   truncation cases do not invent report loss. Report and summary omissions do
+   not count as record losses (`exportOmitted`/`projectionOmitted`). All cases
+   keep the 120-line/16-KiB summary, 256-KiB preview and 16-MiB file bounds.
+
+Before production changes, the identity/entry Bun regressions and final-JSON
+omission Rust regression failed as expected. Focused post-repair Bun tests pass
+(40 tests); the actual production context tests close a forwarding gap found by
+the follow-up Standards audit. Standards and Spec read-only reviews are clean
+after that correction. Full automated and browser evidence is recorded below
+when run against the repair commit. Native GUI acceptance remains pending;
+Browser Mock is presentation evidence only. Phase 5 and the native closeout
+remain outstanding; phase 4 is an independently reviewable stacked PR.
+
+
+The updated capture fixture passed ten checks per theme (light/dark/system) at
+1080×700 and 960×640, including system-dark preference. The new typed coverage
+paragraph fits without horizontal overflow; scroll reaches the export, copy and
+discard controls. The normal-build WebView fixture passed its thirteen real
+callback/handler/projection checks. Temporary browser evidence is under
+`/tmp/prisena-p3b-repair-visual*.log` and `/tmp/prisena-p3b-repair-*.png`.
+
+The full Bun suite passes **1,559 tests**, zero failures (143 files, 30,227
+assertions), including both actual context factories. Full Rust and native
+process results below supersede a first attempt that reused incompatible phase4
+artifacts through the shared worktree target cache. Refreshing only tracked Rust
+source timestamps invalidated that reuse without changing source contents.
+
+
+The repaired locked Rust workspace passes **721 tests**, zero failures (eleven
+intentionally ignored opt-in checks); warnings-denied workspace/all-target Clippy
+and rustfmt pass. Normal/profiling builds, six frontend selections, 83-schema wire
+check, registration/mark generation and plugin imports pass. The first incompatible
+cache result is not acceptance evidence; the final workspace run recompiled the
+tracked Rust crates from this worktree before its tests passed.
+
+
+The freshly rebuilt selected Worker also passes all **four genuine spawned
+checks** (9.99 seconds) through the formal Host/supervisor/sandbox path; the
+opt-in native V1 suite passes nine tests. This verifies native business/diagnostic
+contracts without claiming GUI acceptance. Logs use the
+`/tmp/prisena-p3b-accuracy-*.log` prefix. The full Host/Worker feature gate is
+recorded independently from those spawned checks.

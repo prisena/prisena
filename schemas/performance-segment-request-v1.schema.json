@@ -582,6 +582,16 @@
       "minimum": 1,
       "type": "integer"
     },
+    "skippedEntries": {
+      "description": "Cumulative uninspected observer entries in this authenticated realm/generation.",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "skippedEntriesSaturated": {
+      "type": "boolean"
+    },
     "snapshotSequence": {
       "format": "uint32",
       "maximum": 4294967295,
@@ -598,7 +608,9 @@
     "realmInstance",
     "records",
     "schemaVersion",
-    "sequence"
+    "sequence",
+    "skippedEntries",
+    "skippedEntriesSaturated"
   ],
   "title": "PerformanceSegmentRequestV1",
   "type": "object",

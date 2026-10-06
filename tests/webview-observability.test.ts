@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PluginPerformanceLog, developmentPluginPerformanceContext, type PluginPerformanceContext } from "../src/api/pluginPerformance";
+import { PluginPerformanceLog, developmentPluginPerformanceContext, safePluginPerformanceId, type PluginPerformanceContext } from "../src/api/pluginPerformance";
 import { WebviewPerformance, type WebviewPerformancePorts } from "../src/performance/webviewPerformance";
 import { UiActionPerformance } from "../src/performance/uiActionPerformance";
 import { ReactRenderObservation } from "../src/performance/PerformanceProfiler";
@@ -46,6 +46,23 @@ function event(name: string, start = 11, processingStart = 13, duration = 24): P
 }
 
 describe("foreground WebView observations", () => {
+  test("one hundred valid entries separate inspected record loss from unknown skipped entries", () => {
+    const f = collector(); f.runtime.update(f.c.context()); f.c.at = 100;
+    f.observe!(Array.from({length:100}, () => event("click")));
+    expect(f.c.log.snapshot().records.filter(r => r.stage === "eventTimingDuration" || r.stage === "eventTimingInputDelay")).toHaveLength(32);
+    expect(f.c.log.snapshot().dropped).toBe(96);
+    expect(f.c.log.skippedEntries).toBe(36);
+    f.runtime.stop();
+  });
+  for(const dev of [false,true]) test(`mixed entries keep record loss exact and never inspect skipped tail (${dev?"DEV":"ordinary"})`, () => {
+    const f = collector(dev); f.runtime.update(f.c.context()); f.c.at = 100;
+    const tail = Array.from({length:36},()=>new Proxy(event("click"),{get(){throw Error("uninspected tail");}}));
+    f.observe!([...Array.from({length:40},()=>event("click")), ...Array.from({length:12},()=>event("constructor")), ...Array.from({length:12},()=>event("click",11,13,17)), ...tail]);
+    expect(f.c.log.snapshot().records.filter(r=>r.stage==="eventTimingDuration"||r.stage==="eventTimingInputDelay")).toHaveLength(32);
+    expect(f.c.log.snapshot().dropped).toBe(48);
+    expect(f.c.log.skippedEntries).toBe(36);
+    expect(f.observe).toBeDefined(); f.runtime.stop();
+  });
   for (const dev of [false,true]) test(`Off cancels all resources without a new event (${dev ? "DEV" : "ordinary"}) and queued callbacks cannot revive`, () => {
     const f = collector(dev); f.runtime.update(f.c.context());
     const timer = f.s.timers.values().next().value!, frame = f.s.frames.values().next().value!, events = f.observe!;
@@ -109,6 +126,28 @@ describe("foreground WebView observations", () => {
 
 function input(stamp: number) { const e = new Event("click"); Object.defineProperty(e,"timeStamp",{value:stamp}); return e; }
 describe("registered action and genuine React observations", () => {
+  test("two WebViews and a reload give independent first actions distinct safe attempt identities", () => {
+    const ids: string[] = [];
+    for (let i=0;i<3;i++) {
+      const c = capture(); c.at = 100;
+      const actions = new UiActionPerformance({context:c.context,sameRealm:()=>true,arm:context=>{ids.push(context.attemptId!);},commit:()=>undefined,expire(){}});
+      actions.measure("tab",input(80),()=>42);
+      expect(c.log.snapshot().records.every(r=>r.attemptId===ids[i])).toBe(true);
+    }
+    expect(new Set(ids).size).toBe(3);
+    expect(ids.every(id=>safePluginPerformanceId(id))).toBe(true);
+  });
+  test("action incarnation is lazy, persists across On periods and random failure preserves work", () => {
+    const c=capture(); let randomCalls=0;
+    const ids:string[]=[];
+    const actions=new UiActionPerformance({context:()=>c.log.enabled?c.context():undefined,sameRealm:()=>true,arm:context=>{ids.push(context.attemptId!);},commit:()=>undefined,expire(){},random(){randomCalls++;return new Uint8Array(16).fill(7);}});
+    c.log.setEnabled(false); expect(actions.measure("tab",input(5),()=>42)).toBe(42);expect(randomCalls).toBe(0);
+    c.log.setEnabled(true);actions.measure("tab",input(5),()=>42);
+    c.log.setEnabled(false);c.log.setEnabled(true);actions.measure("tab",input(5),()=>42);
+    expect(randomCalls).toBe(1);expect(ids[0]).not.toBe(ids[1]);expect(ids.map(id=>id.split(":")[1])).toEqual(["07".repeat(16),"07".repeat(16)]);
+    const bad=new UiActionPerformance({context:c.context,sameRealm:()=>true,arm(){throw Error("must not arm");},commit:()=>undefined,expire(){},random(){throw Error("entropy unavailable");}});
+    const error=Error("handler failure");expect(bad.measure("tab",input(5),()=>42)).toBe(42);expect(()=>bad.measure("tab",input(5),()=>{throw error;})).toThrow(error);
+  });
   test("timestamp fallback rejects foreign clocks/epoch/zero/future and keeps handler results/errors", () => {
     const c = capture(); let local = true, arms = 0;
     const actions = new UiActionPerformance({ context:c.context, sameRealm:() => local, arm:() => { arms++; },commit:() => undefined,expire() {} });

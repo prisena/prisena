@@ -733,6 +733,13 @@ occlusion are unavailable. No OS sampling per record, free system description, m
 name or actual PID is added. Profiling is an explicit renderer flavor, not a new permission.
 See the [phase 3b contract](docs/research/observability-phase3b-contract-20261006.md).
 
+UI action correlation uses lazy private random incarnations, never calendar time,
+window labels or device identity; only dense Host ordinals reach captures. Failure
+to obtain randomness suppresses diagnostic observation and preserves handler
+results. New numeric entry/omission coverage adds no authority, arbitrary text or
+upload. Invalid/regressing realm counters close diagnostics only and cannot fence
+a Worker or change a Job result.
+
 ### Optional Worker diagnostic isolation
 
 [ADR-0171](docs/decisions/0171-isolate-bounded-worker-diagnostic-streams.md) adds

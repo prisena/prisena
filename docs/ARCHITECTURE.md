@@ -745,6 +745,15 @@ measurement/calibration, then asynchronously attaches target listeners and refre
 native state. An unchanged generation preserves early first-projection records;
 startup errors cannot delay delivery or suppress the business commit acknowledgement.
 
+Performance capture coverage separates record loss, uninspected observer entries,
+report-group omission and summary-group omission. Segment `skippedEntries` is a
+bounded cumulative realm/generation counter with Host high-water accounting and an
+explicit saturation flag; report/summary omitted row counts survive in exported
+manifest coverage. UI action attempt keys have private lazy random incarnations;
+Host dense ordinals keep independent realms/reloads separate while authenticated
+Editor projection keys retain their intentional shared correlation. Details are
+in the phase3b contract's accuracy follow-up.
+
 ## Worker diagnostic stream ownership
 
 The engine-free `prisena-worker-diagnostics` leaf owns optional FD202 transport and

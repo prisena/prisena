@@ -23373,7 +23373,7 @@ validate427.errors = vErrors;
 return errors === 0;
 }
 
-const schema177 = {"additionalProperties":false,"properties":{"manifest":{"$ref":"#/definitions/PerformanceCaptureManifestV1"},"records":{"items":{"$ref":"#/definitions/PerformanceCaptureRecordV1"},"type":"array"},"report":{"items":{"$ref":"#/definitions/PerformanceReportRowV1"},"type":"array"}},"required":["manifest","records","report"],"type":"object"};
+const schema177 = {"additionalProperties":false,"properties":{"manifest":{"$ref":"#/definitions/PerformanceCaptureManifestV1"},"records":{"items":{"$ref":"#/definitions/PerformanceCaptureRecordV1"},"type":"array"},"report":{"items":{"$ref":"#/definitions/PerformanceReportRowV1"},"maxItems":512,"type":"array"}},"required":["manifest","records","report"],"type":"object"};
 const schema178 = {"additionalProperties":false,"properties":{"appVersion":{"type":"string"},"architecture":{"$ref":"#/definitions/PerformanceArchitectureV1"},"buildId":{"type":"string"},"capture":{"$ref":"#/definitions/PerformanceCaptureFactsV1"},"clocks":{"items":{"$ref":"#/definitions/PerformanceClockWindowV1"},"type":"array"},"coverage":{"$ref":"#/definitions/PerformanceCoverageV1"},"definitions":{"items":{"$ref":"#/definitions/PerformanceMetricDefinitionV1"},"type":"array"},"environment":{"$ref":"#/definitions/PerformanceCaptureEnvironmentV1"},"exportByteCapacity":{"maximum":4294967295,"minimum":0,"type":"integer"},"extensionLimitSeconds":{"maximum":65535,"minimum":0,"type":"integer"},"frontendBuild":{"$ref":"#/definitions/PerformanceFrontendBuildV1"},"osVersionAvailable":{"type":"boolean"},"platform":{"$ref":"#/definitions/PerformancePlatformV1"},"precision":{"$ref":"#/definitions/PerformancePrecisionV1"},"recordCapacity":{"maximum":4294967295,"minimum":0,"type":"integer"},"recordingLimitSeconds":{"maximum":65535,"minimum":0,"type":"integer"},"schemaVersion":{"$ref":"#/definitions/PerformanceFileSchemaV1"},"unavailable":{"items":{"$ref":"#/definitions/PerformanceUnavailableV1"},"type":"array"},"watchingWindowSeconds":{"maximum":65535,"minimum":0,"type":"integer"},"workerTerminalTimingAlwaysEnabled":{"type":"boolean"}},"required":["appVersion","architecture","buildId","capture","clocks","coverage","definitions","exportByteCapacity","extensionLimitSeconds","frontendBuild","osVersionAvailable","platform","precision","recordCapacity","recordingLimitSeconds","schemaVersion","unavailable","watchingWindowSeconds","workerTerminalTimingAlwaysEnabled"],"type":"object"};
 const schema179 = {"enum":["arm64","x86_64","unknown"],"type":"string"};
 
@@ -23856,7 +23856,7 @@ validate439.errors = vErrors;
 return errors === 0;
 }
 
-const schema187 = {"additionalProperties":false,"properties":{"afterCutoff":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"closedRealms":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"duplicate":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"exportOmitted":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"identityOverflow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"invalid":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"localOverflow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"missingFinal":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"missingSegments":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"otherOwnerRecords":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"outsideWindow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"projectionOmitted":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"quotaExceeded":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"rateLimited":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"unalignedWindow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"workerTailUnavailable":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["afterCutoff","closedRealms","duplicate","exportOmitted","identityOverflow","invalid","localOverflow","missingFinal","missingSegments","otherOwnerRecords","outsideWindow","projectionOmitted","quotaExceeded","rateLimited","unalignedWindow","workerTailUnavailable"],"type":"object"};
+const schema187 = {"additionalProperties":false,"properties":{"afterCutoff":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"closedRealms":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"duplicate":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"exportOmitted":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"identityOverflow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"invalid":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"localOverflow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"missingFinal":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"missingSegments":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"otherOwnerRecords":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"outsideWindow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"projectionOmitted":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"quotaExceeded":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"rateLimited":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"reportOmittedRows":{"maximum":4294967295,"minimum":0,"type":"integer"},"skippedEntries":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"skippedEntriesSaturated":{"type":"boolean"},"summaryOmittedRows":{"maximum":4294967295,"minimum":0,"type":"integer"},"unalignedWindow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"workerTailUnavailable":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["afterCutoff","closedRealms","duplicate","exportOmitted","identityOverflow","invalid","localOverflow","missingFinal","missingSegments","otherOwnerRecords","outsideWindow","projectionOmitted","quotaExceeded","rateLimited","reportOmittedRows","skippedEntries","skippedEntriesSaturated","summaryOmittedRows","unalignedWindow","workerTailUnavailable"],"type":"object"};
 
 function validate448(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -23864,7 +23864,7 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if(((((((((((((((((data.afterCutoff === undefined) && (missing0 = "afterCutoff")) || ((data.closedRealms === undefined) && (missing0 = "closedRealms"))) || ((data.duplicate === undefined) && (missing0 = "duplicate"))) || ((data.exportOmitted === undefined) && (missing0 = "exportOmitted"))) || ((data.identityOverflow === undefined) && (missing0 = "identityOverflow"))) || ((data.invalid === undefined) && (missing0 = "invalid"))) || ((data.localOverflow === undefined) && (missing0 = "localOverflow"))) || ((data.missingFinal === undefined) && (missing0 = "missingFinal"))) || ((data.missingSegments === undefined) && (missing0 = "missingSegments"))) || ((data.otherOwnerRecords === undefined) && (missing0 = "otherOwnerRecords"))) || ((data.outsideWindow === undefined) && (missing0 = "outsideWindow"))) || ((data.projectionOmitted === undefined) && (missing0 = "projectionOmitted"))) || ((data.quotaExceeded === undefined) && (missing0 = "quotaExceeded"))) || ((data.rateLimited === undefined) && (missing0 = "rateLimited"))) || ((data.unalignedWindow === undefined) && (missing0 = "unalignedWindow"))) || ((data.workerTailUnavailable === undefined) && (missing0 = "workerTailUnavailable"))){
+if(((((((((((((((((((((data.afterCutoff === undefined) && (missing0 = "afterCutoff")) || ((data.closedRealms === undefined) && (missing0 = "closedRealms"))) || ((data.duplicate === undefined) && (missing0 = "duplicate"))) || ((data.exportOmitted === undefined) && (missing0 = "exportOmitted"))) || ((data.identityOverflow === undefined) && (missing0 = "identityOverflow"))) || ((data.invalid === undefined) && (missing0 = "invalid"))) || ((data.localOverflow === undefined) && (missing0 = "localOverflow"))) || ((data.missingFinal === undefined) && (missing0 = "missingFinal"))) || ((data.missingSegments === undefined) && (missing0 = "missingSegments"))) || ((data.otherOwnerRecords === undefined) && (missing0 = "otherOwnerRecords"))) || ((data.outsideWindow === undefined) && (missing0 = "outsideWindow"))) || ((data.projectionOmitted === undefined) && (missing0 = "projectionOmitted"))) || ((data.quotaExceeded === undefined) && (missing0 = "quotaExceeded"))) || ((data.rateLimited === undefined) && (missing0 = "rateLimited"))) || ((data.reportOmittedRows === undefined) && (missing0 = "reportOmittedRows"))) || ((data.skippedEntries === undefined) && (missing0 = "skippedEntries"))) || ((data.skippedEntriesSaturated === undefined) && (missing0 = "skippedEntriesSaturated"))) || ((data.summaryOmittedRows === undefined) && (missing0 = "summaryOmittedRows"))) || ((data.unalignedWindow === undefined) && (missing0 = "unalignedWindow"))) || ((data.workerTailUnavailable === undefined) && (missing0 = "workerTailUnavailable"))){
 validate448.errors = [wireIssue(instancePath,"required",{missingProperty: missing0})];
 return false;
 }
@@ -24256,22 +24256,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.unalignedWindow !== undefined){
-let data14 = data.unalignedWindow;
+if(data.reportOmittedRows !== undefined){
+let data14 = data.reportOmittedRows;
 const _errs30 = errors;
 if(!(((typeof data14 == "number") && (!(data14 % 1) && !isNaN(data14))) && (isFinite(data14)))){
-validate448.errors = [wireIssue(instancePath+"/unalignedWindow","type",{type: "integer"})];
+validate448.errors = [wireIssue(instancePath+"/reportOmittedRows","type",{type: "integer"})];
 return false;
 }
 if(errors === _errs30){
 if((typeof data14 == "number") && (isFinite(data14))){
-if(data14 > 9007199254740991 || isNaN(data14)){
-validate448.errors = [wireIssue(instancePath+"/unalignedWindow","maximum",{comparison: "<=", limit: 9007199254740991})];
+if(data14 > 4294967295 || isNaN(data14)){
+validate448.errors = [wireIssue(instancePath+"/reportOmittedRows","maximum",{comparison: "<=", limit: 4294967295})];
 return false;
 }
 else {
 if(data14 < 0 || isNaN(data14)){
-validate448.errors = [wireIssue(instancePath+"/unalignedWindow","minimum",{comparison: ">=", limit: 0})];
+validate448.errors = [wireIssue(instancePath+"/reportOmittedRows","minimum",{comparison: ">=", limit: 0})];
 return false;
 }
 }
@@ -24283,22 +24283,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.workerTailUnavailable !== undefined){
-let data15 = data.workerTailUnavailable;
+if(data.skippedEntries !== undefined){
+let data15 = data.skippedEntries;
 const _errs32 = errors;
 if(!(((typeof data15 == "number") && (!(data15 % 1) && !isNaN(data15))) && (isFinite(data15)))){
-validate448.errors = [wireIssue(instancePath+"/workerTailUnavailable","type",{type: "integer"})];
+validate448.errors = [wireIssue(instancePath+"/skippedEntries","type",{type: "integer"})];
 return false;
 }
 if(errors === _errs32){
 if((typeof data15 == "number") && (isFinite(data15))){
 if(data15 > 9007199254740991 || isNaN(data15)){
-validate448.errors = [wireIssue(instancePath+"/workerTailUnavailable","maximum",{comparison: "<=", limit: 9007199254740991})];
+validate448.errors = [wireIssue(instancePath+"/skippedEntries","maximum",{comparison: "<=", limit: 9007199254740991})];
 return false;
 }
 else {
 if(data15 < 0 || isNaN(data15)){
-validate448.errors = [wireIssue(instancePath+"/workerTailUnavailable","minimum",{comparison: ">=", limit: 0})];
+validate448.errors = [wireIssue(instancePath+"/skippedEntries","minimum",{comparison: ">=", limit: 0})];
 return false;
 }
 }
@@ -24308,6 +24308,103 @@ var valid0 = _errs32 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.skippedEntriesSaturated !== undefined){
+const _errs34 = errors;
+if(typeof data.skippedEntriesSaturated !== "boolean"){
+validate448.errors = [wireIssue(instancePath+"/skippedEntriesSaturated","type",{type: "boolean"})];
+return false;
+}
+var valid0 = _errs34 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.summaryOmittedRows !== undefined){
+let data17 = data.summaryOmittedRows;
+const _errs36 = errors;
+if(!(((typeof data17 == "number") && (!(data17 % 1) && !isNaN(data17))) && (isFinite(data17)))){
+validate448.errors = [wireIssue(instancePath+"/summaryOmittedRows","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs36){
+if((typeof data17 == "number") && (isFinite(data17))){
+if(data17 > 4294967295 || isNaN(data17)){
+validate448.errors = [wireIssue(instancePath+"/summaryOmittedRows","maximum",{comparison: "<=", limit: 4294967295})];
+return false;
+}
+else {
+if(data17 < 0 || isNaN(data17)){
+validate448.errors = [wireIssue(instancePath+"/summaryOmittedRows","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs36 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.unalignedWindow !== undefined){
+let data18 = data.unalignedWindow;
+const _errs38 = errors;
+if(!(((typeof data18 == "number") && (!(data18 % 1) && !isNaN(data18))) && (isFinite(data18)))){
+validate448.errors = [wireIssue(instancePath+"/unalignedWindow","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs38){
+if((typeof data18 == "number") && (isFinite(data18))){
+if(data18 > 9007199254740991 || isNaN(data18)){
+validate448.errors = [wireIssue(instancePath+"/unalignedWindow","maximum",{comparison: "<=", limit: 9007199254740991})];
+return false;
+}
+else {
+if(data18 < 0 || isNaN(data18)){
+validate448.errors = [wireIssue(instancePath+"/unalignedWindow","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs38 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.workerTailUnavailable !== undefined){
+let data19 = data.workerTailUnavailable;
+const _errs40 = errors;
+if(!(((typeof data19 == "number") && (!(data19 % 1) && !isNaN(data19))) && (isFinite(data19)))){
+validate448.errors = [wireIssue(instancePath+"/workerTailUnavailable","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs40){
+if((typeof data19 == "number") && (isFinite(data19))){
+if(data19 > 9007199254740991 || isNaN(data19)){
+validate448.errors = [wireIssue(instancePath+"/workerTailUnavailable","maximum",{comparison: "<=", limit: 9007199254740991})];
+return false;
+}
+else {
+if(data19 < 0 || isNaN(data19)){
+validate448.errors = [wireIssue(instancePath+"/workerTailUnavailable","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs40 === errors;
+}
+else {
+var valid0 = true;
+}
+}
+}
+}
 }
 }
 }
@@ -24336,7 +24433,7 @@ validate448.errors = vErrors;
 return errors === 0;
 }
 
-const schema188 = {"enum":["eventTimingThreshold16MsQuantum8Ms","inputTimeStampToRegisteredHandler","mainThreadDelayLowerBound100MsHeartbeat","reactActualAndBaseRenderElapsed","logicalRetainedCountsNotPhysicalMemory","realmLocalProjectionBoundaries","observedRefreshIntervalNotAdvertisedRate","nativeSharedMonotonicClockRoundTrip","workerBeginsAndEndsOrPartial","queryAndCohortReservationPeakNotRss","exactExecutedArcSpillRowsBucketed","queueReasonsObservedSetNotAdditive","interleavedReadDecodeAndTwoCallPlanSummaries"],"type":"string"};
+const schema188 = {"enum":["eventTimingThreshold16MsQuantum8Ms","inputTimeStampToRegisteredHandler","mainThreadDelayLowerBound100MsHeartbeat","reactActualAndBaseRenderElapsed","logicalRetainedCountsNotPhysicalMemory","realmLocalProjectionBoundaries","observedRefreshIntervalNotAdvertisedRate","nativeSharedMonotonicClockRoundTrip","workerBeginsAndEndsOrPartial","queryAndCohortReservationPeakNotRss","exactExecutedArcSpillRowsBucketed","queueReasonsObservedSetNotAdditive","interleavedReadDecodeAndTwoCallPlanSummaries","skippedEventTimingEntriesNotRecords"],"type":"string"};
 
 function validate450(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -24345,7 +24442,7 @@ if(typeof data !== "string"){
 validate450.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((((((((((((data === "eventTimingThreshold16MsQuantum8Ms") || (data === "inputTimeStampToRegisteredHandler")) || (data === "mainThreadDelayLowerBound100MsHeartbeat")) || (data === "reactActualAndBaseRenderElapsed")) || (data === "logicalRetainedCountsNotPhysicalMemory")) || (data === "realmLocalProjectionBoundaries")) || (data === "observedRefreshIntervalNotAdvertisedRate")) || (data === "nativeSharedMonotonicClockRoundTrip")) || (data === "workerBeginsAndEndsOrPartial")) || (data === "queryAndCohortReservationPeakNotRss")) || (data === "exactExecutedArcSpillRowsBucketed")) || (data === "queueReasonsObservedSetNotAdditive")) || (data === "interleavedReadDecodeAndTwoCallPlanSummaries"))){
+if(!((((((((((((((data === "eventTimingThreshold16MsQuantum8Ms") || (data === "inputTimeStampToRegisteredHandler")) || (data === "mainThreadDelayLowerBound100MsHeartbeat")) || (data === "reactActualAndBaseRenderElapsed")) || (data === "logicalRetainedCountsNotPhysicalMemory")) || (data === "realmLocalProjectionBoundaries")) || (data === "observedRefreshIntervalNotAdvertisedRate")) || (data === "nativeSharedMonotonicClockRoundTrip")) || (data === "workerBeginsAndEndsOrPartial")) || (data === "queryAndCohortReservationPeakNotRss")) || (data === "exactExecutedArcSpillRowsBucketed")) || (data === "queueReasonsObservedSetNotAdditive")) || (data === "interleavedReadDecodeAndTwoCallPlanSummaries")) || (data === "skippedEventTimingEntriesNotRecords"))){
 validate450.errors = [wireIssue(instancePath,"enum",{allowedValues: schema188.enum})];
 return false;
 }
@@ -27651,6 +27748,11 @@ let data3 = data.report;
 const _errs6 = errors;
 if(errors === _errs6){
 if(Array.isArray(data3)){
+if(data3.length > 512){
+validate429.errors = [wireIssue(instancePath+"/report","maxItems",{limit: 512})];
+return false;
+}
+else {
 var valid2 = true;
 const len1 = data3.length;
 for(let i1=0; i1<len1; i1++){
@@ -27662,6 +27764,7 @@ errors = vErrors.length;
 var valid2 = _errs8 === errors;
 if(!valid2){
 break;
+}
 }
 }
 }

@@ -1,5 +1,5 @@
 import type { PerformanceWebviewEnvironmentV1, PluginPerformanceCode, PluginPerformanceStage } from "../generated/wire/types";
-import { pluginPerformanceLog, recordPluginPerformanceDuration, subscribePluginPerformanceInvalidation, type PluginPerformanceContext } from "../api/pluginPerformance";
+import { recordPluginPerformanceDuration, subscribePluginPerformanceInvalidation, type PluginPerformanceContext } from "../api/pluginPerformance";
 import { REACT_PROFILING } from "./build";
 
 export interface WebviewPerformancePorts {
@@ -169,10 +169,11 @@ export class WebviewPerformance {
     if (!this.foreground()) return;
     const at = this.now(); if (at === undefined) return;
     const codes: Readonly<Record<string, PluginPerformanceCode>> = { click: "pointerInput", pointerdown: "pointerInput", pointerup: "pointerInput", mousedown: "pointerInput", mouseup: "pointerInput", keydown: "keyboardInput", keyup: "keyboardInput", input: "otherInput", beforeinput: "otherInput" };
-    let dropped = Math.max(0, entries.length - 64);
+    const skipped = Math.max(0, entries.length - 64);
+    let dropped = 0;
     for (let i=0; i<Math.min(entries.length,64); i+=1) {
       const entry = entries[i]!;
-      const code = codes[entry.name];
+      const code = Object.hasOwn(codes,entry.name) ? codes[entry.name] : undefined;
       if (!code || entry.entryType !== "event" || !("processingStart" in entry) || typeof entry.processingStart !== "number") continue;
       const start = entry.startTime, process = entry.processingStart, duration = entry.duration;
       if (!Number.isFinite(start) || !Number.isFinite(process) || !Number.isFinite(duration) || start < this.#captureStartedAt || process < start || process > at || duration < 16 || duration > 3600000 || duration % 8 !== 0 || process - start > duration + 8) continue;
@@ -181,7 +182,8 @@ export class WebviewPerformance {
       this.record("eventTimingDuration", duration, code, at);
       this.record("eventTimingInputDelay", process - start, code, process);
     }
-    pluginPerformanceLog.dropRecords(Math.min(1000000,dropped));
+    this.#context?.log.dropRecords?.(dropped);
+    this.#context?.log.skipEntries?.(skipped);
   }
 }
 

@@ -157,3 +157,38 @@ preserves early records, whereas Off/replacement/dispose retires the lifetime.
 Diagnostic startup failure still delivers the projection and preserves the original
 business `didRender` acknowledgement. The normal first-Tab and withdrawal rules do
 not change; native GUI acceptance remains pending.
+
+## Accuracy follow-up: action identity and coverage units
+
+UI action attempts use `ui:<128-bit random incarnation>:<nonwrapping sequence>`.
+The private incarnation is minted only on the first enabled observation, survives
+Off/On, and changes for a new WebView/collector incarnation or sequence exhaustion.
+Entropy failure skips diagnostics without changing the handler result. Host
+export de-identifies the entire key to a dense ordinal; no raw prefix/realm/label
+is exported. Editor projection keys deliberately remain shared by their owner and
+child, preserving authenticated correlation instead of blanket realm namespacing.
+
+Event Timing examines at most 64 entries per observer batch. An inspected eligible
+entry refused by the 16-entry/second budget contributes two dropped **records**.
+Unexamined entries contribute `skippedEntries`, with unknown eligibility and record
+count; unsupported/invalid inspected entries contribute neither. Thus 100 eligible
+click entries yield 32 kept records, 96 dropped records and 36 uninspected entries.
+These units are never added together.
+
+Each segment carries a cumulative `skippedEntries` total for its authenticated
+realm/capture generation. Host high-water accounting follows sequence duplicate
+checks and precedes rate refusal, so repeated totals, failed receipts and reloads
+do not double count. A new realm or generation starts at zero. Regression of a new
+sequence closes that diagnostic realm only. Totals are bounded to 2^53−1;
+`skippedEntriesSaturated` explicitly labels the exported count a lower bound at
+saturation. The context-owned log accounts loss in both normal and DEV collectors;
+loss-only changes schedule empty typed segments without introducing text data.
+
+Preview and exported manifest coverage additionally expose `reportOmittedRows`
+(total eligible aggregated groups minus the 512 retained report rows) and
+`summaryOmittedRows` (groups absent from the summary text). These count groups/rows,
+not records. `exportOmitted` continues to count export records and
+`projectionOmitted` trace events. Summary text remains at most 120 lines/16 KiB,
+preview at most 256 KiB and the single JSON at most 16 MiB. Repeated encode preserves
+those computed counts; the final JSON carries report omissions even though it does
+not embed the summary text.

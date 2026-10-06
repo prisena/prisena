@@ -40,6 +40,9 @@ export class PerformanceCaptureClient {
   #origin = 0;
   #sequence = 0;
   #dropped = 0;
+  #skippedEntries = 0;
+  #skippedEntriesSaturated = false;
+  #skippedPending = false;
   #probes: PerformanceClockProbeV1[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
   #flushRequest: Promise<void> | undefined;
@@ -108,6 +111,8 @@ export class PerformanceCaptureClient {
       pluginPerformanceLog.setCaptureScope(generation);
       pluginPerformanceLog.clear();
       this.#sequence = this.#dropped = 0;
+      this.#skippedEntries = 0;
+      this.#skippedEntriesSaturated = this.#skippedPending = false;
       this.#probes = [];
       this.#tokens = 4;
       if (enabled) { this.#origin = this.ports.now(); this.#refilledAt = this.#origin; }
@@ -164,7 +169,7 @@ export class PerformanceCaptureClient {
     if (this.#flushRequest) return this.#flushRequest;
     this.#flushRequest = this.drainFlushes().finally(() => {
       this.#flushRequest = undefined;
-      if (pluginPerformanceLog.enabled && (pluginPerformanceLog.timedSnapshot().length > 0 || this.#dropped > 0)) this.schedule(true);
+      if (pluginPerformanceLog.enabled && (pluginPerformanceLog.timedSnapshot().length > 0 || this.#dropped > 0 || this.#skippedPending || pluginPerformanceLog.skippedEntries > 0)) this.schedule(true);
     });
     return this.#flushRequest;
   }
@@ -185,7 +190,12 @@ export class PerformanceCaptureClient {
     if (!final && this.#tokens < 1) { this.schedule(true); return; }
     const snapshot = pluginPerformanceLog.snapshot();
     const pending = pluginPerformanceLog.timedSnapshot();
-    if (!final && pending.length === 0 && snapshot.dropped === 0 && this.#dropped === 0) return;
+    const skipped = pluginPerformanceLog.skippedEntries;
+    if (!final && pending.length === 0 && snapshot.dropped === 0 && this.#dropped === 0 && skipped === 0 && !this.#skippedPending) return;
+    const totalSkipped = this.#skippedEntries + skipped;
+    this.#skippedEntriesSaturated ||= pluginPerformanceLog.skippedEntriesSaturated || totalSkipped > Number.MAX_SAFE_INTEGER;
+    this.#skippedEntries = Math.min(Number.MAX_SAFE_INTEGER,totalSkipped);
+    this.#skippedPending ||= skipped > 0 || this.#skippedEntriesSaturated;
     pluginPerformanceLog.clear();
     const generation = this.#view.recordedHere && this.#view.phase !== "off" ? this.#view.captureGeneration : 0;
     const records: PerformanceSegmentRecordV1[] = pending.filter(entry => entry.record.realm === "webview").map(({ record, recordedAtMs }) => ({
@@ -214,7 +224,7 @@ export class PerformanceCaptureClient {
         let request: PerformanceSegmentRequestV1 = {
           schemaVersion: "prisena-performance-segment-v1", captureGeneration: generation,
           realmInstance: this.#realm, sequence: ++this.#sequence, presentation: this.ports.presentation?.() ?? { kind: "owner" },
-          final: false, ...(snapshotSequence === undefined ? {} : { snapshotSequence }), dropped, clockProbes: this.#probes, records: chunk, environment: webviewPerformance.environment(),
+          final: false, ...(snapshotSequence === undefined ? {} : { snapshotSequence }), dropped, skippedEntries: this.#skippedEntries, skippedEntriesSaturated: this.#skippedEntriesSaturated, clockProbes: this.#probes, records: chunk, environment: webviewPerformance.environment(),
         };
         while (bytes(request).byteLength > MAX_SEGMENT_BYTES && chunk.length > 0) {
           chunk = chunk.slice(0, -1); request = { ...request, records: chunk };
@@ -232,6 +242,7 @@ export class PerformanceCaptureClient {
         try {
           const receipt = validateWire(await this.ports.invoke("submit_performance_segment", bytes(request)), validatePerformanceSegmentReceiptV1, "Performance segment receipt");
           if (receipt.acceptedRecords + receipt.droppedRecords !== chunk.length) throw new Error("Invalid receipt counts");
+          if (scope === this.#scope && generation === (this.#view.recordedHere ? this.#view.captureGeneration : 0)) this.#skippedPending = false;
           // A trusted Host refusal is already counted in Host coverage. Only
           // unsent records or a transport without a trustworthy receipt are local loss.
         } catch { if (scope === this.#scope && generation === (this.#view.recordedHere ? this.#view.captureGeneration : 0)) this.#dropped = Math.min(1_000_000, this.#dropped + request.dropped + chunk.length); }

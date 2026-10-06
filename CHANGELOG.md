@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Performance capture accuracy: independent WebViews and reloads now retain
+  distinct UI action identities; uninspected Event Timing entries are counted
+  separately from dropped records; report and summary group omissions are retained
+  in exported coverage. Native GUI acceptance remains pending.
+
 - Add an opt-in independent Worker diagnostic FD, real startup/Job scopes and
   cutoff partial evidence. Queue reason sets, Query/cohort reservation peaks and
   exact executed-plan spill metrics enter bounded local captures; spill rows stay

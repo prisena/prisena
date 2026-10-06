@@ -113,6 +113,7 @@ pub enum PerformanceTraceScopeV1 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PerformanceCaptureBodyV1 {
     pub manifest: PerformanceCaptureManifestV1,
+    #[schemars(length(max = 512))]
     pub report: Vec<PerformanceReportRowV1>,
     pub records: Vec<PerformanceCaptureRecordV1>,
 }
@@ -137,7 +138,7 @@ pub fn preview(
 }
 pub fn preview_with_clocks(
     records: &[PerformanceCaptureRecordV1],
-    coverage: PerformanceCoverageV1,
+    mut coverage: PerformanceCoverageV1,
     clocks: &[PerformanceClockWindowV1],
 ) -> PerformanceCapturePreviewV1 {
     #[derive(Default)]
@@ -221,7 +222,7 @@ pub fn preview_with_clocks(
     let mut summary = String::from(
         "Prisena local performance capture\nDurations are observed boundaries, not CPU time. Worker terminal timings have no observed start.\nEvent Timing: threshold16ms, duration quantum8ms; timestamp-to-registered-handler input delay is a separate distribution, neither is INP.\nMain-thread delay: lower-bound samples from100ms heartbeat, not LongTask counts; ambiguous suspension gaps excluded.\nReact actual/base: render elapsed/estimate, not CPU or commit duration; normal builds unavailable.\nRetained counts: logical ownership proxies, not physical WebContent memory. Editor projection spans are realm-local; cross-realm clocks require authenticated four-timestamp alignment with reported uncertainty.\nRefresh interval: observed visible/focused rAF opportunities, not advertised screen rate.\nWorker streams: genuine begin/end or partial lower bounds; missing begins remain unplaced. Native shared monotonic clock requires a subprocess round-trip proof.\nQueue reasons: observed set at scheduler decisions, not additive times. Query/cohort reservation peaks are ledger bytes, not RSS; exact executed Arc spill bytes/counts, row cardinality buckets. Open read/decode and aggregate two-call Query planning are summaries.\n",
     );
-    let summary_group_limit = 120_usize.saturating_sub(summary.lines().count() + 2);
+    let summary_group_limit = 120_usize.saturating_sub(summary.lines().count() + 4);
     let mut summary_groups = 0;
     for ((realm, operation, stage, vault, code), mut group) in groups {
         group.durations.sort_unstable();
@@ -297,9 +298,18 @@ pub fn preview_with_clocks(
         report.push(row);
     }
     let omitted = report.len().saturating_sub(512);
+    coverage.report_omitted_rows = omitted as u32;
+    coverage.summary_omitted_rows = report.len().saturating_sub(summary_groups) as u32;
     report.truncate(512);
     let notice = format!(
-        "Report omitted rows: {omitted}; summary lists {summary_groups} groups, full bounded report accompanies export.\nUnavailable: {:?}\n",
+        "Skipped uninspected Event Timing entries: {}{} (entries, not records).\nReport omitted rows: {omitted}; summary omitted rows: {}; summary lists {summary_groups} groups; export report is capped at512 rows.\nUnavailable: {:?}\n",
+        coverage.skipped_entries,
+        if coverage.skipped_entries_saturated {
+            " (lower bound: counter saturated)"
+        } else {
+            ""
+        },
+        coverage.summary_omitted_rows,
         unavailable(records, clocks)
     );
     if summary.len() + notice.len() <= 16384 {
@@ -663,6 +673,7 @@ fn definitions() -> Vec<PerformanceMetricDefinitionV1> {
         ExactExecutedArcSpillRowsBucketed,
         QueueReasonsObservedSetNotAdditive,
         InterleavedReadDecodeAndTwoCallPlanSummaries,
+        SkippedEventTimingEntriesNotRecords,
     ]
 }
 fn frontend_build(clocks: &[PerformanceClockWindowV1]) -> PerformanceFrontendBuildV1 {
@@ -1009,12 +1020,27 @@ mod tests {
         );
         let bytes = encode(&records, &p, None, Vec::new(), facts()).unwrap();
         let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["prisena"]["report"].as_array().unwrap().len(), 512);
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["reportOmittedRows"],
+            208
+        );
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["summaryOmittedRows"]
+                .as_u64()
+                .unwrap(),
+            720 - p
+                .summary
+                .lines()
+                .filter(|l| l.starts_with("Webview/") || l.starts_with("NativeHost/"))
+                .count() as u64
+        );
         assert_eq!(
             body["prisena"]["manifest"]["definitions"]
                 .as_array()
                 .unwrap()
                 .len(),
-            13
+            14
         );
         assert!(
             body["prisena"]["manifest"]["unavailable"]
@@ -1022,6 +1048,238 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|v| v == "physicalWebContentMemory")
+        );
+    }
+    #[test]
+    fn merged_report_omissions_include_resource_partial_and_queue_groups_without_fake_durations() {
+        let mut records = Vec::new();
+        for stage in [
+            Stage::EventTimingDuration,
+            Stage::EventTimingInputDelay,
+            Stage::InputHandlerDelay,
+            Stage::ActionHandler,
+            Stage::ReactRenderActual,
+            Stage::ReactRenderBase,
+        ] {
+            for operation in [
+                Operation::Job,
+                Operation::Open,
+                Operation::Query,
+                Operation::Generate,
+                Operation::DataPreview,
+                Operation::MetadataPreview,
+            ] {
+                for code in [
+                    PluginPerformanceCode::ProfilerWorkbenchMount,
+                    PluginPerformanceCode::ProfilerWorkbenchUpdate,
+                    PluginPerformanceCode::ProfilerWorkbenchNestedUpdate,
+                    PluginPerformanceCode::ProfilerDocumentMount,
+                    PluginPerformanceCode::ProfilerDocumentUpdate,
+                    PluginPerformanceCode::ProfilerDocumentNestedUpdate,
+                    PluginPerformanceCode::ProfilerResultGridMount,
+                    PluginPerformanceCode::ProfilerResultGridUpdate,
+                    PluginPerformanceCode::ProfilerResultGridNestedUpdate,
+                    PluginPerformanceCode::ProfilerToolsMount,
+                    PluginPerformanceCode::ProfilerToolsUpdate,
+                    PluginPerformanceCode::ProfilerToolsNestedUpdate,
+                    PluginPerformanceCode::ProfilerEditorProjectionMount,
+                    PluginPerformanceCode::ProfilerEditorProjectionUpdate,
+                    PluginPerformanceCode::ProfilerEditorProjectionNestedUpdate,
+                ] {
+                    let mut r = record(records.len() as u32 + 1, stage, 0, 24_000);
+                    r.operation = operation;
+                    r.code = Some(code);
+                    r.kind = plugin_performance_stage_profile(stage).unwrap().kind;
+                    records.push(r);
+                }
+            }
+        }
+        records.truncate(490);
+        for operation in [
+            Operation::Job,
+            Operation::Open,
+            Operation::Query,
+            Operation::Generate,
+            Operation::DataPreview,
+            Operation::MetadataPreview,
+        ] {
+            for stage in [
+                Stage::QueryReservationPeak,
+                Stage::WorkerCohortReservationPeak,
+                Stage::QuerySpill,
+                Stage::QuerySpilledRows,
+            ] {
+                let mut r = record(records.len() as u32 + 1, stage, 0, 0);
+                r.realm = Realm::Worker;
+                r.clock = 1;
+                r.operation = operation;
+                r.kind = PerformanceKind::Sample;
+                if stage == Stage::QuerySpilledRows {
+                    r.calls_log2 = Some(12);
+                } else {
+                    r.bytes = Some(2048);
+                    r.calls = Some(3);
+                }
+                if stage == Stage::WorkerCohortReservationPeak {
+                    r.code = Some(PluginPerformanceCode::Partial);
+                    r.lane_partial = Some(true);
+                }
+                records.push(r);
+            }
+        }
+        for code in [
+            PluginPerformanceCode::QueueClassLimit,
+            PluginPerformanceCode::QueueExecutionPermit,
+            PluginPerformanceCode::QueueWeightedUnits,
+            PluginPerformanceCode::QueueMemoryOvercommit,
+            PluginPerformanceCode::QueueWindowRotation,
+            PluginPerformanceCode::QueueProtectedHead,
+        ] {
+            let mut r = record(records.len() as u32 + 1, Stage::WorkerQueueReasons, 0, 0);
+            r.realm = Realm::Worker;
+            r.clock = 1;
+            r.operation = Operation::Job;
+            r.kind = PerformanceKind::Instant;
+            r.code = Some(code);
+            records.push(r);
+        }
+        let mut unavailable = record(
+            records.len() as u32 + 1,
+            Stage::WorkerDiagnosticUnavailable,
+            0,
+            0,
+        );
+        unavailable.realm = Realm::Worker;
+        unavailable.clock = 1;
+        unavailable.operation = Operation::Job;
+        unavailable.kind = PerformanceKind::Instant;
+        unavailable.code = Some(PluginPerformanceCode::NotObserved);
+        records.push(unavailable);
+        let mut peak = records
+            .iter()
+            .find(|r| r.operation == Operation::Job && r.stage == Stage::QueryReservationPeak)
+            .unwrap()
+            .clone();
+        peak.seq = records.len() as u32 + 1;
+        peak.bytes = Some(4096);
+        records.push(peak);
+        let p = preview(
+            &records,
+            PerformanceCoverageV1 {
+                worker_tail_unavailable: 7,
+                skipped_entries: 36,
+                ..Default::default()
+            },
+        );
+        assert_eq!(p.report.len(), 512);
+        assert_eq!(p.coverage.report_omitted_rows, 9);
+        let summary_groups = p
+            .summary
+            .lines()
+            .filter(|l| {
+                ["Webview/", "NativeHost/", "Worker/"]
+                    .iter()
+                    .any(|prefix| l.starts_with(prefix))
+            })
+            .count();
+        assert_eq!(
+            p.coverage.summary_omitted_rows as usize,
+            521 - summary_groups
+        );
+        let bytes = encode(&records, &p, None, Vec::new(), facts()).unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let coverage = &body["prisena"]["manifest"]["coverage"];
+        assert_eq!(coverage["reportOmittedRows"], 9);
+        assert_eq!(
+            coverage["summaryOmittedRows"],
+            p.coverage.summary_omitted_rows
+        );
+        assert_eq!(coverage["workerTailUnavailable"], 7);
+        assert_eq!(coverage["skippedEntries"], 36);
+        let rows = body["prisena"]["report"].as_array().unwrap();
+        let peak = rows
+            .iter()
+            .find(|r| r["operation"] == "job" && r["stage"] == "queryReservationPeak")
+            .unwrap();
+        assert_eq!(peak["count"], 2);
+        assert_eq!(peak["maxBytes"], 4096);
+        let partial = rows
+            .iter()
+            .find(|r| r["operation"] == "job" && r["stage"] == "workerCohortReservationPeak")
+            .unwrap();
+        assert_eq!(partial["partial"], 1);
+        assert_eq!(partial["maxBytes"], 2048);
+        let queue = rows
+            .iter()
+            .filter(|r| r["stage"] == "workerQueueReasons")
+            .collect::<Vec<_>>();
+        assert_eq!(queue.len(), 6);
+        for r in rows.iter().filter(|r| r["realm"] == "worker") {
+            assert!(r.get("medianUs").is_none());
+            assert!(r.get("p95Us").is_none());
+            assert!(r.get("maxUs").is_none());
+        }
+        assert!(p.summary.lines().count() <= 120 && p.summary.len() <= 16384);
+        assert!(serde_json::to_vec(&p).unwrap().len() <= 256 * 1024);
+        assert!(bytes.len() <= 16 * 1024 * 1024);
+    }
+    #[test]
+    fn summary_only_truncation_and_empty_previews_have_distinct_exact_group_counts() {
+        let empty = preview(&[], PerformanceCoverageV1::default());
+        assert_eq!(empty.coverage.report_omitted_rows, 0);
+        assert_eq!(empty.coverage.summary_omitted_rows, 0);
+        let mut records = Vec::new();
+        for stage in [
+            Stage::EventTimingDuration,
+            Stage::EventTimingInputDelay,
+            Stage::InputHandlerDelay,
+            Stage::ActionHandler,
+            Stage::ReactRenderActual,
+            Stage::ReactRenderBase,
+        ] {
+            for operation in [
+                Operation::Job,
+                Operation::Open,
+                Operation::Query,
+                Operation::Generate,
+                Operation::DataPreview,
+                Operation::MetadataPreview,
+            ] {
+                for code in [
+                    PluginPerformanceCode::KeyboardInput,
+                    PluginPerformanceCode::PointerInput,
+                    PluginPerformanceCode::OtherInput,
+                    PluginPerformanceCode::ActionTab,
+                ] {
+                    let mut r = record(records.len() as u32 + 1, stage, 1, 1);
+                    r.operation = operation;
+                    r.code = Some(code);
+                    r.kind = plugin_performance_stage_profile(stage).unwrap().kind;
+                    records.push(r);
+                }
+            }
+        }
+        let p = preview(&records, PerformanceCoverageV1::default());
+        assert_eq!(p.report.len(), 144);
+        assert_eq!(p.coverage.report_omitted_rows, 0);
+        assert!(p.coverage.summary_omitted_rows > 0);
+        assert_eq!(
+            p.coverage.summary_omitted_rows as usize,
+            144 - p
+                .summary
+                .lines()
+                .filter(|l| l.starts_with("Webview/"))
+                .count()
+        );
+        let body: serde_json::Value =
+            serde_json::from_slice(&encode(&records, &p, None, vec![], facts()).unwrap()).unwrap();
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["reportOmittedRows"],
+            0
+        );
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["summaryOmittedRows"],
+            p.coverage.summary_omitted_rows
         );
     }
     #[test]

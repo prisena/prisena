@@ -579,6 +579,12 @@ pub struct PerformanceSegmentRequestV1 {
     pub snapshot_sequence: Option<u32>,
     #[schemars(range(max = 1000000))]
     pub dropped: u32,
+    /// Cumulative uninspected observer entries in this authenticated realm/generation.
+    #[serde(default)]
+    #[schemars(range(max = "MAX_EXPORT_COUNT"))]
+    pub skipped_entries: u64,
+    #[serde(default)]
+    pub skipped_entries_saturated: bool,
     #[serde(default, deserialize_with = "probes")]
     #[schemars(length(max = 8))]
     pub clock_probes: Vec<PerformanceClockProbeV1>,
@@ -720,6 +726,10 @@ pub struct PerformanceCaptureRecordV1 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PerformanceCoverageV1 {
     pub worker_tail_unavailable: u64,
+    pub skipped_entries: u64,
+    pub skipped_entries_saturated: bool,
+    pub report_omitted_rows: u32,
+    pub summary_omitted_rows: u32,
     pub rate_limited: u64,
     pub quota_exceeded: u64,
     pub invalid: u64,
@@ -1044,6 +1054,7 @@ pub enum PerformanceMetricDefinitionV1 {
     ExactExecutedArcSpillRowsBucketed,
     QueueReasonsObservedSetNotAdditive,
     InterleavedReadDecodeAndTwoCallPlanSummaries,
+    SkippedEventTimingEntriesNotRecords,
 }
 /// Correlation only, passed alongside the retained Editor projection; never source authority.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]

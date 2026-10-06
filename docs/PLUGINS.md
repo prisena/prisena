@@ -1846,6 +1846,13 @@ nonce/subscription startup observes genuine first receive/commit without a new
 command or business wait. Same-generation refresh retains those observations;
 Off/replace/dispose retires them, and diagnostic failure preserves `didRender`.
 
+The phase3b accuracy follow-up separates uninspected Event Timing entries from
+known dropped records. Generated segments carry cumulative realm/generation entry
+counts, and final manifest coverage includes report/summary omitted group counts.
+Private UI action incarnations are de-identified by the Host; shared Editor
+projection attempts keep their intentional correlation. Limits and units are
+owned by the [phase3b contract](research/observability-phase3b-contract-20261006.md).
+
 ### Optional Worker performance streams
 
 [ADR-0171](decisions/0171-isolate-bounded-worker-diagnostic-streams.md) and the
