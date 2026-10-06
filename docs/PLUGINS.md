@@ -1889,3 +1889,8 @@ Failed/canceled counts remain visible for partial records while duration
 quantiles exclude them. Worker trace lanes use synthetic IDs and dense owner/epoch
 axes; terminal-only or unproved starts remain unplaced. The reserved shared native
 clock and conservative proof/anchor error remain in every frozen mode.
+
+The bounded streaming consumer resolves each batch's Ready/Clock controls before
+consuming record packets. A Clock reply between a deferred Begin and its End
+cannot invert their order; both keep their genuine timestamps. Failed proof still
+closes only diagnostics, and expiry without proof remains explicitly unplaced.
