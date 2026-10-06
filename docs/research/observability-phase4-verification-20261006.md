@@ -1,6 +1,8 @@
 # Phase4 verification (2026-10-06)
 
-This record covers `claude/observability-p4-streaming`, stacked on phase3b
+This record covers implementation `1ccbbbe9ee98850c8a4ccfcbeaa01425fde74e79`,
+[draft PR #603](https://github.com/prisena/prisena/pull/603), branch
+`claude/observability-p4-streaming`, stacked on phase3b
 `ab8d25d1` / [#602](https://github.com/prisena/prisena/pull/602).
 [ADR-0171](../decisions/0171-isolate-bounded-worker-diagnostic-streams.md) and the
 [stage contract](observability-phase4-contract-20261006.md) own the implemented
