@@ -66,3 +66,9 @@
   导出显式保留 reportOmittedRows 与 summaryOmittedRows。540 groups 真实三段导出512行/28遗漏，
   720 groups 导出208遗漏。完整回归与门禁见[新增修复证据](observability-phase3b-verification-20261006.md#accuracy-review-repairs)。
   Lead 再复核与原生 GUI 仍 pending，不能宣称整体完成。
+
+- 阶段3b三项准确性修复固定生产 SHA `2c3e95ca9b9d714dbd60eb26932fb34e4d448c05`：
+  Bun1559 / Rust721 / opt-in native V1 9 / 真实 spawned4 全通过；fmt/clippy、83份wire、
+  普通/profiling构建、六种选择、Host/完整Worker门禁与两轴复核通过。浏览器 light/dark/system
+  的1080×700与960×640十项、normal WebView十三项通过，均不是原生GUI验收。
+  #603同步该修复后独立再验证；phase5及原生收口仍待完成。

@@ -230,3 +230,12 @@ opt-in native V1 suite passes nine tests. This verifies native business/diagnost
 contracts without claiming GUI acceptance. Logs use the
 `/tmp/prisena-p3b-accuracy-*.log` prefix. The full Host/Worker feature gate is
 recorded independently from those spawned checks.
+
+
+The complete engine-free Host and all-feature/selection Worker gates also pass.
+Production repair SHA: `2c3e95ca9b9d714dbd60eb26932fb34e4d448c05`;
+this subsequent evidence update changes no production code. The Worker feature
+gate used its default debug profile; workspace/Clippy/native/schema commands used
+the local resource flags above. Completed reproducible feature-test executables
+were removed from the private shared cache to keep subsequent phase4 builds
+within local storage; libraries, sources and the selected sidecar were preserved.
