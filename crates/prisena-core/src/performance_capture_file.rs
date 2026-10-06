@@ -1381,6 +1381,128 @@ mod tests {
         }
     }
     #[test]
+    fn exports_omit_absent_optional_values_instead_of_writing_null() {
+        // The capture schema allows null only inside the baseline comparison
+        // context; unlimited settings, unknown device facts and an unmeasured
+        // refresh interval are absent, never `null`.
+        let settings = PerformanceSettingsV1 {
+            query_memory_limit_mib: None,
+            query_disk_spill: true,
+            query_target_partitions: 0,
+            query_executor_threads: 1,
+            query_batch_size: 8192,
+            session_retained_mib: 256,
+            process_retained_mib: 1024,
+            process_sessions: 32,
+            open_deadline_seconds: 60,
+            evidence_window_rows: 50,
+            open_concurrency: 2,
+            query_concurrency: 1,
+            query_memory_mib: None,
+            query_execution_units: None,
+            generate_concurrency: 1,
+            live_read_concurrency: 2,
+            queued_jobs: 64,
+            queued_jobs_per_window: 32,
+            queued_parameters_mib: 64,
+            control_timeout_seconds: 5,
+            transfer_timeout_seconds: 30,
+            credential_wait_seconds: 15,
+            cancel_drain_seconds: 30,
+            query_execution_seconds: None,
+            generate_execution_seconds: None,
+            result_rows: 500,
+            result_batch_summaries: 64,
+            result_cell_characters: 4096,
+            result_payload_mib: 8,
+            unclaimed_result_seconds: 600,
+            unclaimed_results: 64,
+            unclaimed_result_mib: 64,
+        };
+        let environment = PerformanceCaptureEnvironmentV1 {
+            app_version: PerformanceAppVersionV1 {
+                major: 0,
+                minor: 0,
+                patch: 0,
+                prerelease: false,
+                build_metadata: false,
+            },
+            build_profile: PerformanceBuildProfileV1::Debug,
+            debug_assertions: true,
+            os_version: PerformanceOsVersionV1 {
+                major: 27,
+                minor: 0,
+                patch: 1,
+            },
+            selected_plugins: Vec::new(),
+            settings,
+            device: PerformanceDeviceV1 {
+                chip_family: PerformanceChipFamilyV1::AppleSilicon,
+                cpu_architecture: PerformanceCpuArchitectureV1::Arm64,
+                processor_count: None,
+                active_processor_count: None,
+                physical_memory_bytes: None,
+                thermal_state: PerformanceThermalStateV1::Nominal,
+                low_power_mode: PerformanceLowPowerModeV1::Disabled,
+                power_source: PerformancePowerSourceV1::Ac,
+            },
+        };
+        let clocks = vec![PerformanceClockWindowV1 {
+            clock: 2,
+            window: 1,
+            aligned: true,
+            uncertainty_us: Some(997),
+            environment: Some(PerformanceWebviewEnvironmentV1 {
+                build: PerformanceFrontendBuildV1::Normal,
+                event_timing: PerformanceFeatureAvailabilityV1::Unavailable,
+                occlusion: PerformanceFeatureAvailabilityV1::Unavailable,
+                refresh_interval_us: None,
+            }),
+        }];
+        let records = [record(1, Stage::JsonDecode, 0, 10)];
+        let p = preview(&records, PerformanceCoverageV1::default());
+        let bytes = encode(&records, &p, Some(environment), clocks, facts()).unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        fn nulls(value: &serde_json::Value, path: String, found: &mut Vec<String>) {
+            match value {
+                serde_json::Value::Null => found.push(path),
+                serde_json::Value::Array(items) => {
+                    for (i, item) in items.iter().enumerate() {
+                        nulls(item, format!("{path}/{i}"), found)
+                    }
+                }
+                serde_json::Value::Object(map) => {
+                    for (key, item) in map {
+                        if key != "comparisonContext" {
+                            nulls(item, format!("{path}/{key}"), found)
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        nulls(&body, String::new(), &mut found);
+        assert!(found.is_empty(), "{found:?}");
+        let manifest = &body["prisena"]["manifest"];
+        assert!(
+            manifest["environment"]["settings"]
+                .get("queryMemoryLimitMib")
+                .is_none()
+        );
+        assert!(
+            manifest["environment"]["device"]
+                .get("processorCount")
+                .is_none()
+        );
+        assert!(
+            manifest["clocks"][0]["environment"]
+                .get("refreshIntervalUs")
+                .is_none()
+        );
+        assert_eq!(manifest["environment"]["settings"]["queryBatchSize"], 8192);
+    }
+    #[test]
     fn bounded_writer_rejects_overflow_without_partial_append() {
         let mut w = BoundedWriter {
             bytes: Vec::new(),
