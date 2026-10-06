@@ -78,3 +78,7 @@ test("an operation shorter than one frame reports no sample rather than smoothne
     outcome: "failed", safeCode: "noFrames",
   });
 });
+
+test("switching capture Off stops a running Job frame loop without reading its clock", () => {
+ const f=fixture();let live=true;let reads=0;const context={...f.context,samplerLive:()=>live,now:()=>{reads++;return 0;}};const sample=f.probe.begin(context);const before=reads;live=false;f.advance(20);sample?.finish();expect(reads).toBe(before);expect(f.frames.size).toBe(0);expect(f.log.snapshot().records.map(r=>r.stage)).toEqual(["frameApiSupport"]);
+});

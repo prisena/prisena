@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "PerformanceSegmentDispositionV1": {
+      "enum": [
+        "accepted",
+        "duplicate",
+        "rateLimited",
+        "invalid",
+        "closed",
+        "inactive",
+        "outOfScope"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "acceptedRecords": {
+      "format": "uint32",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "disposition": {
+      "$ref": "#/definitions/PerformanceSegmentDispositionV1"
+    },
+    "droppedRecords": {
+      "format": "uint32",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "acceptedRecords",
+    "disposition",
+    "droppedRecords"
+  ],
+  "title": "PerformanceSegmentReceiptV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

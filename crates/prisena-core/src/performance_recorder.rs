@@ -1,0 +1,2042 @@
+//! Bounded Host recorder. Diagnostic input never enters the Workbench's authority state.
+use crate::host_api::{PluginPerformanceRealm as Realm, PluginPerformanceRecord};
+use crate::performance_capture::*;
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    sync::{Arc, Mutex},
+    time::Instant,
+};
+
+pub trait PerformanceClock: Send + Sync {
+    fn now_us(&self) -> u64;
+}
+pub struct MonotonicPerformanceClock(Instant);
+impl Default for MonotonicPerformanceClock {
+    fn default() -> Self {
+        Self(Instant::now())
+    }
+}
+impl PerformanceClock for MonotonicPerformanceClock {
+    fn now_us(&self) -> u64 {
+        self.0.elapsed().as_micros().min(u64::MAX as u128) as u64
+    }
+}
+const HOST: usize = 64;
+const WORKER: usize = 65;
+const SOURCES: usize = 66;
+const WATCH_US: u64 = 30_000_000;
+const RECORD_US: u64 = 60_000_000;
+const EXTEND_US: u64 = 600_000_000;
+const STOP_US: u64 = 1_000_000;
+const FROZEN_US: u64 = 600_000_000;
+#[derive(Clone, Copy)]
+struct Bucket {
+    tokens: f64,
+    last: u64,
+    burst: f64,
+    rate: f64,
+}
+impl Bucket {
+    fn new(now: u64, burst: f64, rate: f64) -> Self {
+        Self {
+            tokens: burst,
+            last: now,
+            burst,
+            rate,
+        }
+    }
+    fn take(&mut self, now: u64) -> bool {
+        self.tokens = (self.tokens + (now.saturating_sub(self.last) as f64 / 1e6) * self.rate)
+            .min(self.burst);
+        self.last = now;
+        if self.tokens < 1.0 {
+            false
+        } else {
+            self.tokens -= 1.0;
+            true
+        }
+    }
+}
+#[derive(Default)]
+struct Ids {
+    values: BTreeMap<String, u32>,
+    next: u32,
+    limit: usize,
+}
+impl Ids {
+    fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            ..Self::default()
+        }
+    }
+    fn get(&mut self, value: Option<&str>, coverage: &mut PerformanceCoverageV1) -> u32 {
+        let Some(value) = value else { return 0 };
+        if let Some(n) = self.values.get(value) {
+            return *n;
+        }
+        if value.len() > 96 || self.values.len() == self.limit {
+            coverage.identity_overflow += 1;
+            return 0;
+        }
+        self.next += 1;
+        self.values.insert(value.to_owned(), self.next);
+        self.next
+    }
+}
+struct Identities {
+    windows: Ids,
+    attempts: Ids,
+    jobs: Ids,
+    epochs: Ids,
+    providers: Ids,
+}
+impl Default for Identities {
+    fn default() -> Self {
+        Self {
+            windows: Ids::new(16),
+            attempts: Ids::new(4096),
+            jobs: Ids::new(4096),
+            epochs: Ids::new(64),
+            providers: Ids::new(16),
+        }
+    }
+}
+struct RealmState {
+    clock: u16,
+    label: String,
+    instance: String,
+    last: u32,
+    closed: bool,
+    finalized: bool,
+    bucket: Bucket,
+    probe_bucket: Bucket,
+    alignment: Option<(f64, f64)>,
+    tickets: VecDeque<(u32, u64, u64)>,
+}
+struct Stored {
+    record: PerformanceCaptureRecordV1,
+    at: u64,
+    source: usize,
+    bulk: bool,
+}
+struct Active {
+    owner: String,
+    environment: Option<PerformanceCaptureEnvironmentV1>,
+    generation: u64,
+    phase: PerformanceCapturePhaseV1,
+    origin: u64,
+    cutoff: Option<u64>,
+    stop_started: Option<u64>,
+    extend: bool,
+    extended: bool,
+    records: VecDeque<Stored>,
+    occupied: [usize; SOURCES],
+    bulk: [usize; SOURCES],
+    realms: Vec<RealmState>,
+    ids: Identities,
+    host_rate: Bucket,
+    worker_rate: Bucket,
+    coverage: PerformanceCoverageV1,
+    end_reason: PerformanceCaptureEndReasonV1,
+    jobs_started: u32,
+    jobs: BTreeSet<String>,
+    worker_seen: BTreeMap<(u32, u8), u64>,
+    ticket: u32,
+    clocks: Vec<PerformanceClockWindowV1>,
+    retired_realms: BTreeSet<String>,
+}
+impl Active {
+    fn new(
+        owner: &str,
+        generation: u64,
+        phase: PerformanceCapturePhaseV1,
+        now: u64,
+        extend: bool,
+    ) -> Self {
+        let mut ids = Identities::default();
+        ids.windows
+            .get(Some(owner), &mut PerformanceCoverageV1::default());
+        Self {
+            owner: owner.into(),
+            environment: None,
+            generation,
+            phase,
+            origin: now,
+            cutoff: None,
+            stop_started: None,
+            extend,
+            extended: false,
+            records: VecDeque::with_capacity(if phase == PerformanceCapturePhaseV1::Watching {
+                20000
+            } else {
+                40000
+            }),
+            occupied: [0; SOURCES],
+            bulk: [0; SOURCES],
+            realms: Vec::new(),
+            ids,
+            host_rate: Bucket::new(now, 1000.0, 200.0),
+            worker_rate: Bucket::new(now, 1000.0, 200.0),
+            coverage: PerformanceCoverageV1::default(),
+            end_reason: PerformanceCaptureEndReasonV1::Deadline,
+            jobs_started: 0,
+            jobs: BTreeSet::new(),
+            worker_seen: BTreeMap::new(),
+            ticket: 0,
+            clocks: Vec::new(),
+            retired_realms: BTreeSet::new(),
+        }
+    }
+    fn facts(&self, now: u64, watch: bool) -> PerformanceCaptureFactsV1 {
+        PerformanceCaptureFactsV1 {
+            mode: if watch {
+                PerformanceCaptureModeV1::Watching
+            } else {
+                PerformanceCaptureModeV1::Recording
+            },
+            end_reason: if watch {
+                PerformanceCaptureEndReasonV1::WatchingSnapshot
+            } else {
+                self.end_reason
+            },
+            duration_us: if watch {
+                now.saturating_sub(self.origin).min(WATCH_US)
+            } else {
+                self.cutoff.unwrap_or(now).saturating_sub(self.origin)
+            },
+            extended: self.extended,
+            eligible_jobs_started: self.jobs_started,
+            eligible_jobs_pending: self.jobs.len() as u32,
+        }
+    }
+    fn clock_windows(&self) -> Vec<PerformanceClockWindowV1> {
+        self.clocks.clone()
+    }
+    fn new_clock(&mut self, label: &str) -> u16 {
+        let clock = self.clocks.len() as u16 + 2;
+        let window = self.ids.windows.get(Some(label), &mut self.coverage) as u16;
+        self.clocks.push(PerformanceClockWindowV1 {
+            clock,
+            window,
+            aligned: false,
+            uncertainty_us: None,
+        });
+        clock
+    }
+    fn prune(&mut self, now: u64) {
+        if self.phase != PerformanceCapturePhaseV1::Watching {
+            return;
+        }
+        self.records.retain(|r| {
+            if r.at.saturating_add(WATCH_US) < now {
+                self.occupied[r.source] -= 1;
+                if r.bulk {
+                    self.bulk[r.source] -= 1;
+                }
+                false
+            } else {
+                true
+            }
+        });
+        self.worker_seen
+            .retain(|_, at| at.saturating_add(WATCH_US) >= now);
+        // Identity tables have fixed capacity even across unlimited churn. Full tables
+        // yield ordinal zero until the next generation; this is explicit coverage.
+    }
+    fn realm(&mut self, label: &str, instance: &str, now: u64) -> Option<usize> {
+        if let Some(i) = self
+            .realms
+            .iter()
+            .position(|r| r.label == label && r.instance == instance)
+        {
+            return Some(i);
+        }
+        if self.retired_realms.contains(instance) {
+            return None;
+        }
+        // Registration comes only through a clock probe, never a submitted segment.
+        // Retired realm identities cannot be resurrected by late delivery.
+        if let Some(i) = self.realms.iter().position(|r| r.label == label) {
+            if self.realms[i].closed || self.retired_realms.len() == 64 {
+                return None;
+            }
+            self.retired_realms.insert(self.realms[i].instance.clone());
+            let bucket = self.realms[i].bucket;
+            let probe_bucket = self.realms[i].probe_bucket;
+            let clock = self.new_clock(label);
+            self.realms[i] = RealmState {
+                clock,
+                label: label.into(),
+                instance: instance.into(),
+                last: 0,
+                closed: false,
+                finalized: false,
+                bucket,
+                probe_bucket,
+                alignment: None,
+                tickets: VecDeque::new(),
+            };
+            return Some(i);
+        }
+        if self.realms.len() == HOST {
+            self.coverage.quota_exceeded += 1;
+            return None;
+        }
+        let clock = self.new_clock(label);
+        self.realms.push(RealmState {
+            clock,
+            label: label.into(),
+            instance: instance.into(),
+            last: 0,
+            closed: false,
+            finalized: false,
+            bucket: Bucket::new(now, 4.0, 1.0),
+            probe_bucket: Bucket::new(now, 8.0, 1.0),
+            alignment: None,
+            tickets: VecDeque::new(),
+        });
+        Some(self.realms.len() - 1)
+    }
+    fn insert(
+        &mut self,
+        record: PerformanceCaptureRecordV1,
+        source: usize,
+        now: u64,
+        event_at: u64,
+        total_limit: usize,
+    ) -> bool {
+        self.prune(now);
+        let Some(profile) = plugin_performance_stage_profile(record.stage) else {
+            return false;
+        };
+        let bulk = profile.class == PerformanceClass::Bulk;
+        let quota = if source < HOST { 8000 } else { 10000 };
+        let webview_total: usize = self.occupied[..HOST].iter().sum();
+        if self.records.len() >= total_limit
+            || self.occupied[source] >= quota
+            || (source < HOST && webview_total >= 20000)
+            || (bulk && self.bulk[source] >= quota / 2)
+        {
+            self.coverage.quota_exceeded += 1;
+            return false;
+        }
+        if self.phase == PerformanceCapturePhaseV1::Watching
+            && event_at.saturating_add(WATCH_US) < now
+        {
+            self.coverage.outside_window += 1;
+            return false;
+        }
+        if record.provider != 0
+            && record.epoch != 0
+            && let Some(e) = self.environment.as_mut()
+            && let Some(p) = e
+                .selected_plugins
+                .iter_mut()
+                .find(|p| p.provider == record.provider)
+            && !p.epochs.contains(&record.epoch)
+            && p.epochs.len() < 64
+        {
+            p.epochs.push(record.epoch);
+        }
+        self.occupied[source] += 1;
+        if bulk {
+            self.bulk[source] += 1;
+        }
+        self.records.push_back(Stored {
+            record,
+            source,
+            at: event_at,
+            bulk,
+        });
+        true
+    }
+}
+#[derive(Clone)]
+pub struct FrozenPerformanceCapture {
+    pub facts: PerformanceCaptureFactsV1,
+    pub environment: Option<PerformanceCaptureEnvironmentV1>,
+    pub clocks: Vec<PerformanceClockWindowV1>,
+    pub owner: String,
+    pub token: String,
+    pub expires: u64,
+    pub records: Arc<Vec<PerformanceCaptureRecordV1>>,
+    pub preview: PerformanceCapturePreviewV1,
+}
+struct StderrRealm {
+    owner: String,
+    label: String,
+    instance: String,
+    last: u32,
+    bucket: Bucket,
+    probe_bucket: Bucket,
+}
+struct State {
+    stderr: Vec<StderrRealm>,
+    stderr_retired: BTreeSet<(String, String)>,
+    ingress_saturated: bool,
+    sequence: u64,
+    generation: u64,
+    active: Option<Active>,
+    frozen: Option<FrozenPerformanceCapture>,
+    flush: Option<(String, u64)>,
+    blocked: BTreeSet<String>,
+}
+pub struct PerformanceRecorder {
+    clock: Arc<dyn PerformanceClock>,
+    state: Mutex<State>,
+}
+impl PerformanceRecorder {
+    pub fn new(clock: Arc<dyn PerformanceClock>) -> Self {
+        Self {
+            clock,
+            state: Mutex::new(State {
+                stderr: Vec::new(),
+                stderr_retired: BTreeSet::new(),
+                ingress_saturated: false,
+                sequence: 1,
+                generation: 0,
+                active: None,
+                frozen: None,
+                flush: None,
+                blocked: BTreeSet::new(),
+            }),
+        }
+    }
+    pub fn now_us(&self) -> u64 {
+        self.clock.now_us()
+    }
+    pub fn has_deadlines(&self) -> bool {
+        self.state
+            .lock()
+            .is_ok_and(|s| s.active.is_some() || s.frozen.is_some())
+    }
+    pub fn collecting(&self) -> bool {
+        self.state.lock().is_ok_and(|s| s.active.is_some())
+    }
+    pub fn sequence(&self) -> u64 {
+        self.state.lock().map_or(0, |s| s.sequence)
+    }
+    pub fn view(&self, owner: &str, stderr: bool) -> PerformanceCaptureStateView {
+        let Ok(s) = self.state.lock() else {
+            return empty_view(stderr);
+        };
+        let active = s.active.as_ref();
+        let frozen = s.frozen.as_ref().filter(|f| f.owner == owner);
+        PerformanceCaptureStateView {
+            state_sequence: s.sequence,
+            capture_generation: active.map_or(0, |a| a.generation),
+            phase: active.map_or(PerformanceCapturePhaseV1::Off, |a| a.phase),
+            stderr_mode: stderr,
+            recorded_here: active.is_some_and(|a| a.owner == owner),
+            extend_until_jobs_settle: active.is_some_and(|a| a.extend),
+            recording_available: true,
+            watching_available: true,
+            frozen_records: frozen.map_or(0, |f| f.records.len() as u32),
+            capture_token: frozen.map(|f| f.token.clone()),
+        }
+    }
+    pub fn control(
+        &self,
+        owner: &str,
+        request: PerformanceCaptureControlRequestV1,
+    ) -> Result<(), &'static str> {
+        let now = self.now_us();
+        let mut s = self
+            .state
+            .lock()
+            .map_err(|_| "performanceCaptureUnavailable")?;
+        match request {
+            PerformanceCaptureControlRequestV1::Record { .. }
+            | PerformanceCaptureControlRequestV1::Watch => {
+                if s.active
+                    .as_ref()
+                    .is_some_and(|a| a.phase != PerformanceCapturePhaseV1::Watching)
+                {
+                    return Err("performanceCaptureBusy");
+                }
+                if s.active.as_ref().is_some_and(|a| a.owner != owner) {
+                    return Err("performanceCaptureOutOfScope");
+                }
+                let (phase, extend) = match request {
+                    PerformanceCaptureControlRequestV1::Record {
+                        extend_until_jobs_settle,
+                    } => (
+                        PerformanceCapturePhaseV1::Recording,
+                        extend_until_jobs_settle,
+                    ),
+                    _ => (PerformanceCapturePhaseV1::Watching, false),
+                };
+                if phase == PerformanceCapturePhaseV1::Recording
+                    && s.frozen
+                        .as_ref()
+                        .is_some_and(|f| f.owner != owner && f.expires > now)
+                {
+                    return Err("performanceCaptureOutOfScope");
+                }
+                if phase == PerformanceCapturePhaseV1::Recording {
+                    s.frozen = None
+                }
+                s.generation = s
+                    .generation
+                    .checked_add(1)
+                    .filter(|g| *g <= MAX_CAPTURE_GENERATION)
+                    .ok_or("performanceGenerationExhausted")?;
+                s.active = Some(Active::new(owner, s.generation, phase, now, extend));
+                s.blocked.remove(owner);
+                s.ingress_saturated = false;
+                s.stderr.retain(|r| r.owner != owner);
+                s.stderr_retired.retain(|(o, _)| o != owner);
+                s.sequence += 1;
+            }
+            PerformanceCaptureControlRequestV1::Stop => {
+                let Some(a) = s.active.as_mut() else {
+                    return Ok(());
+                };
+                if a.owner != owner {
+                    return Err("performanceCaptureOutOfScope");
+                }
+                if a.phase == PerformanceCapturePhaseV1::Watching {
+                    s.active = None;
+                    s.sequence += 1
+                } else if a.phase == PerformanceCapturePhaseV1::Recording {
+                    a.end_reason = PerformanceCaptureEndReasonV1::Manual;
+                    a.phase = PerformanceCapturePhaseV1::Stopping;
+                    a.cutoff = Some(now);
+                    a.stop_started = Some(now);
+                    for r in &mut a.realms {
+                        r.finalized = false;
+                        r.bucket = Bucket::new(now, 4.0, 1.0);
+                    }
+                    s.flush = Some((owner.into(), a.generation));
+                    s.sequence += 1
+                }
+            }
+            PerformanceCaptureControlRequestV1::SaveWatch { capture_generation } => {
+                if s.frozen
+                    .as_ref()
+                    .is_some_and(|f| f.owner != owner && f.expires > now)
+                {
+                    return Err("performanceCaptureOutOfScope");
+                }
+                let Some(a) = s.active.as_mut() else {
+                    return Err("performanceCaptureInactive");
+                };
+                if a.owner != owner
+                    || a.generation != capture_generation
+                    || a.phase != PerformanceCapturePhaseV1::Watching
+                {
+                    return Err("performanceCaptureOutOfScope");
+                }
+                a.prune(now);
+                let records = a
+                    .records
+                    .iter()
+                    .map(|r| r.record.clone())
+                    .collect::<Vec<_>>();
+                let frozen = freeze(
+                    owner,
+                    records,
+                    a.coverage,
+                    now,
+                    Some(now.saturating_sub(a.origin).saturating_sub(WATCH_US) as i64),
+                    FreezeMetadata {
+                        environment: a.environment.clone(),
+                        clocks: a.clock_windows(),
+                        facts: a.facts(now, true),
+                    },
+                )?;
+                s.frozen = Some(frozen);
+                s.sequence += 1;
+            }
+            PerformanceCaptureControlRequestV1::Discard { capture_token } => {
+                if !s
+                    .frozen
+                    .as_ref()
+                    .is_some_and(|f| f.owner == owner && f.token == capture_token)
+                {
+                    return Err("performanceCaptureExpired");
+                };
+                s.frozen = None;
+                s.sequence += 1
+            }
+        }
+        Ok(())
+    }
+    pub fn set_environment(
+        &self,
+        owner: &str,
+        mut environment: PerformanceCaptureEnvironmentV1,
+        identities: Vec<PerformanceProviderIdentity>,
+    ) {
+        if let Ok(mut s) = self.state.lock()
+            && let Some(a) = s.active.as_mut().filter(|a| a.owner == owner)
+        {
+            for identity in identities.into_iter().take(32) {
+                if let Some(p) = environment
+                    .selected_plugins
+                    .iter_mut()
+                    .find(|p| p.plugin_id == identity.plugin_id)
+                {
+                    p.provider = a
+                        .ids
+                        .providers
+                        .get(Some(&identity.provider_id), &mut a.coverage)
+                        as u16;
+                    let epoch = a
+                        .ids
+                        .epochs
+                        .get(identity.epoch_reference.as_deref(), &mut a.coverage)
+                        as u16;
+                    if epoch != 0 {
+                        p.epochs.push(epoch)
+                    }
+                }
+            }
+            a.environment = Some(environment);
+        }
+    }
+    pub fn tick(&self) {
+        let now = self.now_us();
+        let Ok(mut s) = self.state.lock() else { return };
+        if s.frozen.as_ref().is_some_and(|f| f.expires <= now) {
+            s.frozen = None;
+            s.sequence += 1
+        }
+        let Some(a) = s.active.as_mut() else { return };
+        a.prune(now);
+        if a.phase == PerformanceCapturePhaseV1::Recording
+            && a.extend
+            && !a.jobs.is_empty()
+            && now >= a.origin.saturating_add(RECORD_US)
+        {
+            a.extended = true;
+        }
+        if a.phase == PerformanceCapturePhaseV1::Recording
+            && (now >= a.origin.saturating_add(EXTEND_US)
+                || (now >= a.origin.saturating_add(RECORD_US) && (!a.extend || a.jobs.is_empty())))
+        {
+            let cutoff = if now >= a.origin.saturating_add(EXTEND_US) {
+                a.origin.saturating_add(EXTEND_US)
+            } else if !a.extended {
+                a.origin.saturating_add(RECORD_US).min(now)
+            } else {
+                now
+            };
+            a.end_reason = if cutoff == a.origin.saturating_add(EXTEND_US) {
+                PerformanceCaptureEndReasonV1::ExtensionLimit
+            } else if a.extended {
+                PerformanceCaptureEndReasonV1::JobsSettled
+            } else {
+                PerformanceCaptureEndReasonV1::Deadline
+            };
+            a.phase = PerformanceCapturePhaseV1::Stopping;
+            a.cutoff = Some(cutoff);
+            a.stop_started = Some(now);
+            for r in &mut a.realms {
+                r.finalized = false;
+                r.bucket = Bucket::new(now, 4.0, 1.0);
+            }
+            let flush = (a.owner.clone(), a.generation);
+            s.flush = Some(flush);
+            s.sequence += 1;
+        }
+        if s.active.as_ref().is_some_and(|a| {
+            a.phase == PerformanceCapturePhaseV1::Stopping
+                && (a
+                    .stop_started
+                    .is_some_and(|started| now >= started.saturating_add(STOP_US))
+                    || (!a.realms.is_empty() && a.realms.iter().all(|r| r.finalized || r.closed)))
+        }) && let Some(mut a) = s.active.take()
+        {
+            a.coverage.missing_final += a
+                .realms
+                .iter()
+                .filter(|r| !r.finalized && !r.closed)
+                .count() as u64;
+            let facts = a.facts(now, false);
+            let owner = a.owner.clone();
+            let coverage = a.coverage;
+            let environment = a.environment.take();
+            let clocks = a.clock_windows();
+            let stored = std::mem::take(&mut a.records);
+            drop(a);
+            s.frozen = freeze(
+                &owner,
+                stored.into_iter().map(|r| r.record).collect(),
+                coverage,
+                now,
+                None,
+                FreezeMetadata {
+                    environment,
+                    clocks,
+                    facts,
+                },
+            )
+            .ok();
+            s.sequence += 1;
+        }
+    }
+    pub fn take_flush(&self) -> Option<(String, u64)> {
+        self.state.lock().ok()?.flush.take()
+    }
+    pub fn frozen(&self, owner: &str, token: &str) -> Option<FrozenPerformanceCapture> {
+        self.state
+            .lock()
+            .ok()?
+            .frozen
+            .as_ref()
+            .filter(|f| f.owner == owner && f.token == token && f.expires > self.now_us())
+            .cloned()
+    }
+    pub fn retire_owner(&self, owner: &str) {
+        let Ok(mut s) = self.state.lock() else { return };
+        s.stderr.retain(|r| r.owner != owner && r.label != owner);
+        if let Some(a) = s.active.as_mut() {
+            for realm in a.realms.iter_mut().filter(|r| r.label == owner) {
+                realm.closed = true;
+            }
+        }
+        s.stderr_retired.retain(|(o, _)| o != owner);
+        s.blocked.remove(owner);
+        if s.active.as_ref().is_some_and(|a| a.owner == owner) {
+            s.active = None;
+            s.sequence += 1;
+            s.blocked.remove(owner);
+        }
+        if s.frozen.as_ref().is_some_and(|f| f.owner == owner) {
+            s.frozen = None;
+            s.sequence += 1
+        }
+    }
+    pub fn job_started(&self, owner: &str, job: &str) {
+        if !self.collecting() {
+            return;
+        }
+        let now = self.now_us();
+        let Ok(mut s) = self.state.lock() else { return };
+        if let Some(a) = s.active.as_mut().filter(|a| {
+            a.owner == owner
+                && a.extend
+                && a.phase == PerformanceCapturePhaseV1::Recording
+                && now < a.origin.saturating_add(RECORD_US)
+        }) {
+            if a.jobs.len() < 4096 && job.len() <= 96 {
+                if a.jobs.insert(job.into()) {
+                    a.jobs_started += 1;
+                }
+            } else {
+                a.coverage.identity_overflow += 1;
+            }
+        }
+    }
+    pub fn job_settled(&self, owner: &str, job: &str) {
+        if !self.collecting() {
+            return;
+        }
+        self.tick();
+        if let Ok(mut s) = self.state.lock()
+            && let Some(a) = s.active.as_mut().filter(|a| a.owner == owner)
+        {
+            a.jobs.remove(job);
+        }
+        self.tick()
+    }
+    /// Oversized/unparseable ingress cannot identify a trusted realm. Disable this
+    /// owner's diagnostic endpoint until a new capture generation; never fence it.
+    pub fn close_input(&self, owner: &str) {
+        if let Ok(mut s) = self.state.lock() {
+            if s.blocked.len() < 64 || s.blocked.contains(owner) {
+                s.blocked.insert(owner.into());
+            } else {
+                s.ingress_saturated = true;
+            }
+            if let Some(a) = s.active.as_mut().filter(|a| a.owner == owner) {
+                a.coverage.invalid += 1;
+                a.coverage.closed_realms += 1;
+                for r in &mut a.realms {
+                    r.closed = true
+                }
+            }
+        }
+    }
+    pub fn clock_probe(
+        &self,
+        owner: &str,
+        label: &str,
+        request: PerformanceClockProbeRequestV1,
+    ) -> Option<PerformanceClockProbeReplyV1> {
+        let receive = self.now_us();
+        let mut s = self.state.lock().ok()?;
+        if s.ingress_saturated || s.blocked.contains(owner) {
+            return None;
+        }
+        if request.capture_generation == 0 {
+            let i = if let Some(i) = s
+                .stderr
+                .iter()
+                .position(|r| r.owner == owner && r.label == label)
+            {
+                if s.stderr[i].instance != request.realm_instance {
+                    if s.stderr_retired
+                        .contains(&(owner.to_owned(), request.realm_instance.clone()))
+                        || s.stderr_retired.len() >= 64
+                    {
+                        return None;
+                    }
+                    let previous = s.stderr[i].instance.clone();
+                    s.stderr_retired.insert((owner.into(), previous));
+                    s.stderr[i].instance = request.realm_instance;
+                    s.stderr[i].last = 0;
+                }
+                i
+            } else {
+                if s.stderr.len() >= 64 {
+                    return None;
+                }
+                s.stderr.push(StderrRealm {
+                    owner: owner.into(),
+                    label: label.into(),
+                    instance: request.realm_instance,
+                    last: 0,
+                    bucket: Bucket::new(receive, 4.0, 1.0),
+                    probe_bucket: Bucket::new(receive, 8.0, 1.0),
+                });
+                s.stderr.len() - 1
+            };
+            if !s.stderr[i].probe_bucket.take(receive) {
+                return None;
+            }
+            return Some(PerformanceClockProbeReplyV1 {
+                capture_generation: 0,
+                ticket: 0,
+                host_receive_us: 0,
+                host_send_us: 0,
+            });
+        }
+        let a = s
+            .active
+            .as_mut()
+            .filter(|a| a.owner == owner && a.generation == request.capture_generation)?;
+        let i = a.realm(label, &request.realm_instance, receive)?;
+        if a.realms[i].closed || !a.realms[i].probe_bucket.take(receive) {
+            return None;
+        }
+        a.ticket = a.ticket.checked_add(1)?;
+        let send = self.now_us();
+        let realm = &mut a.realms[i];
+        if realm.tickets.len() == 8 {
+            realm.tickets.pop_front();
+        }
+        realm
+            .tickets
+            .push_back((a.ticket, receive - a.origin, send - a.origin));
+        Some(PerformanceClockProbeReplyV1 {
+            capture_generation: a.generation,
+            ticket: a.ticket,
+            host_receive_us: receive - a.origin,
+            host_send_us: send - a.origin,
+        })
+    }
+    pub fn stderr_segment(
+        &self,
+        owner: &str,
+        label: &str,
+        request: &PerformanceSegmentRequestV1,
+    ) -> PerformanceSegmentDispositionV1 {
+        let now = self.now_us();
+        let Ok(mut s) = self.state.lock() else {
+            return PerformanceSegmentDispositionV1::Closed;
+        };
+        if s.ingress_saturated || s.blocked.contains(owner) {
+            return PerformanceSegmentDispositionV1::Closed;
+        }
+        if !request
+            .records
+            .iter()
+            .all(PerformanceSegmentRecordV1::valid)
+        {
+            if s.blocked.len() < 64 || s.blocked.contains(owner) {
+                s.blocked.insert(owner.into());
+            } else {
+                s.ingress_saturated = true;
+            }
+            return PerformanceSegmentDispositionV1::Invalid;
+        }
+        let Some(r) = s
+            .stderr
+            .iter_mut()
+            .find(|r| r.owner == owner && r.label == label && r.instance == request.realm_instance)
+        else {
+            return PerformanceSegmentDispositionV1::Inactive;
+        };
+        if request.sequence <= r.last {
+            return PerformanceSegmentDispositionV1::Duplicate;
+        }
+        if !r.bucket.take(now) {
+            return PerformanceSegmentDispositionV1::RateLimited;
+        }
+        r.last = request.sequence;
+        PerformanceSegmentDispositionV1::Accepted
+    }
+    pub fn segment(
+        &self,
+        owner: &str,
+        label: &str,
+        request: PerformanceSegmentRequestV1,
+    ) -> PerformanceSegmentReceiptV1 {
+        self.tick();
+        let total = request.records.len() as u32;
+        let receipt = |disposition, accepted| PerformanceSegmentReceiptV1 {
+            disposition,
+            accepted_records: accepted,
+            dropped_records: total.saturating_sub(accepted),
+        };
+        let now = self.now_us();
+        let Ok(mut s) = self.state.lock() else {
+            return receipt(PerformanceSegmentDispositionV1::Closed, 0);
+        };
+        if s.ingress_saturated || s.blocked.contains(owner) {
+            return receipt(PerformanceSegmentDispositionV1::Closed, 0);
+        }
+        let frozen_len = s.frozen.as_ref().map_or(0, |f| f.records.len());
+        let Some(a) = s.active.as_mut() else {
+            return receipt(PerformanceSegmentDispositionV1::Inactive, 0);
+        };
+        if a.owner != owner {
+            a.coverage.other_owner_records += total as u64;
+            return receipt(PerformanceSegmentDispositionV1::OutOfScope, 0);
+        }
+        if a.generation != request.capture_generation {
+            return receipt(PerformanceSegmentDispositionV1::Inactive, 0);
+        }
+        let Some(i) = a
+            .realms
+            .iter()
+            .position(|r| r.label == label && r.instance == request.realm_instance)
+        else {
+            return receipt(PerformanceSegmentDispositionV1::Inactive, 0);
+        };
+        if a.realms[i].closed {
+            return receipt(PerformanceSegmentDispositionV1::Closed, 0);
+        }
+        if request.sequence == 0
+            || request.dropped > 1_000_000
+            || request.records.len() > 256
+            || request.clock_probes.len() > 8
+            || !request
+                .records
+                .iter()
+                .all(PerformanceSegmentRecordV1::valid)
+        {
+            a.realms[i].closed = true;
+            a.coverage.invalid += 1;
+            a.coverage.closed_realms += 1;
+            return receipt(PerformanceSegmentDispositionV1::Invalid, 0);
+        }
+        if request.sequence <= a.realms[i].last {
+            a.coverage.duplicate += total as u64;
+            return receipt(PerformanceSegmentDispositionV1::Duplicate, 0);
+        }
+        if !a.realms[i].bucket.take(now) {
+            a.coverage.rate_limited += total as u64;
+            return receipt(PerformanceSegmentDispositionV1::RateLimited, 0);
+        }
+        a.coverage.missing_segments += (request.sequence - a.realms[i].last - 1) as u64;
+        a.realms[i].last = request.sequence;
+        a.realms[i].finalized |=
+            request.final_segment && a.phase == PerformanceCapturePhaseV1::Stopping;
+        a.coverage.local_overflow += request.dropped as u64;
+        for p in request.clock_probes {
+            let realm = &mut a.realms[i];
+            if !realm
+                .tickets
+                .iter()
+                .any(|t| *t == (p.ticket, p.host_receive_us, p.host_send_us))
+            {
+                continue;
+            }
+            let [send, receive] = [p.client_send_ms * 1000.0, p.client_receive_ms * 1000.0];
+            let low = p.host_send_us as f64 - receive;
+            let high = p.host_receive_us as f64 - send;
+            if !send.is_finite()
+                || !receive.is_finite()
+                || receive < send
+                || send.abs() > 9e15
+                || receive.abs() > 9e15
+                || p.host_send_us < p.host_receive_us
+                || high < low
+            {
+                continue;
+            }
+            let uncertainty = (high - low) / 2.0 + 500.0;
+            if uncertainty <= 5000.0 && realm.alignment.is_none_or(|(_, u)| uncertainty < u) {
+                realm.alignment = Some(((high + low) / 2.0, uncertainty))
+            }
+        }
+        if let Some((_, uncertainty)) = a.realms[i].alignment {
+            let c = &mut a.clocks[(a.realms[i].clock - 2) as usize];
+            c.aligned = true;
+            c.uncertainty_us = Some(uncertainty.ceil() as u32);
+        }
+        let mut accepted = 0;
+        for input in request.records {
+            let end = input.end_offset_ms * 1000.0;
+            let alignment = a.realms[i].alignment;
+            let event_at = match alignment {
+                Some((offset, uncertainty)) => {
+                    let end_absolute = a.origin as f64 + end + offset;
+                    if end_absolute < 0.0 || end_absolute > now as f64 + uncertainty {
+                        a.coverage.invalid += 1;
+                        continue;
+                    }
+                    end_absolute.round() as u64
+                }
+                None if a.phase == PerformanceCapturePhaseV1::Watching => {
+                    a.coverage.unaligned_window += 1;
+                    now
+                }
+                None => now,
+            };
+            if a.cutoff.is_some_and(|cut| {
+                alignment.is_none_or(|(offset, _)| end + offset > (cut - a.origin) as f64)
+            }) {
+                a.coverage.after_cutoff += 1;
+                continue;
+            }
+            let profile = plugin_performance_stage_profile(input.stage).expect("validated stage");
+            let start = if profile.kind == PerformanceKind::Span {
+                end - input.duration_ms * 1000.0
+            } else {
+                end
+            };
+            let (start, placement) = match alignment {
+                Some((offset, _)) => {
+                    let n = (start + offset).round() as i64;
+                    (
+                        Some(n),
+                        if n < 0 {
+                            PerformancePlacementV1::BeforeCapture
+                        } else {
+                            PerformancePlacementV1::Placed
+                        },
+                    )
+                }
+                None => (
+                    Some(start.round() as i64),
+                    PerformancePlacementV1::Unaligned,
+                ),
+            };
+            let record = PerformanceCaptureRecordV1 {
+                seq: 0,
+                realm: Realm::Webview,
+                operation: input.operation,
+                stage: input.stage,
+                kind: profile.kind,
+                placement,
+                start_us: start,
+                dur_us: (input.duration_ms * 1000.0).round() as u64,
+                clock: a.realms[i].clock,
+                window: a.ids.windows.get(Some(label), &mut a.coverage) as u16,
+                attempt: a
+                    .ids
+                    .attempts
+                    .get(input.attempt_id.as_deref(), &mut a.coverage),
+                job: a.ids.jobs.get(input.job_id.as_deref(), &mut a.coverage),
+                epoch: a
+                    .ids
+                    .epochs
+                    .get(input.epoch_reference.as_deref(), &mut a.coverage)
+                    as u16,
+                provider: a
+                    .ids
+                    .providers
+                    .get(input.provider_id.as_deref(), &mut a.coverage)
+                    as u16,
+                outcome: input.outcome,
+                code: input.safe_code,
+                bytes: performance_count(input.bytes, profile.bytes).0,
+                calls: performance_count(input.calls, profile.calls).0,
+                bytes_log2: performance_count(input.bytes, profile.bytes).1,
+                calls_log2: performance_count(input.calls, profile.calls).1,
+                lane_partial: None,
+            };
+            let limit = if a.phase == PerformanceCapturePhaseV1::Watching {
+                20000
+            } else {
+                MAX_CAPTURE_RECORDS
+            };
+            if a.insert(
+                record,
+                i,
+                now,
+                event_at,
+                limit.min(MAX_CAPTURE_RECORDS.saturating_sub(frozen_len)),
+            ) {
+                accepted += 1
+            }
+        }
+        receipt(PerformanceSegmentDispositionV1::Accepted, accepted)
+    }
+    pub fn ingest(
+        &self,
+        owner: &str,
+        record: &PluginPerformanceRecord,
+        start_absolute_us: Option<u64>,
+        lane_partial: bool,
+    ) {
+        self.tick();
+        let now = self.now_us();
+        let Ok(mut s) = self.state.lock() else { return };
+        let frozen_len = s.frozen.as_ref().map_or(0, |f| f.records.len());
+        let Some(a) = s.active.as_mut() else { return };
+        if a.owner != owner {
+            a.coverage.other_owner_records += 1;
+            return;
+        }
+        let event_at = if record.realm == Realm::NativeHost {
+            start_absolute_us
+                .map(|start| start.saturating_add((record.duration_ms * 1000.0).max(0.0) as u64))
+                .unwrap_or(now)
+        } else {
+            now
+        };
+        if a.cutoff.is_some_and(|cut| event_at > cut) {
+            a.coverage.after_cutoff += 1;
+            return;
+        }
+        let Some(profile) = plugin_performance_stage_profile(record.stage)
+            .filter(|p| p.realm == record.realm && p.realm != Realm::Webview)
+        else {
+            a.coverage.invalid += 1;
+            return;
+        };
+        if !record.duration_ms.is_finite() || !(0.0..=3600000.0).contains(&record.duration_ms) {
+            a.coverage.invalid += 1;
+            return;
+        }
+        a.prune(now);
+        let source = if record.realm == Realm::Worker {
+            WORKER
+        } else {
+            HOST
+        };
+        let rate = if source == WORKER {
+            &mut a.worker_rate
+        } else {
+            &mut a.host_rate
+        };
+        if !rate.take(now) {
+            a.coverage.rate_limited += 1;
+            return;
+        }
+        if source == WORKER {
+            let Some(job) = record.job_id.as_deref().filter(|id| id.len() <= 96) else {
+                return;
+            };
+            let job_ordinal = a.ids.jobs.get(Some(job), &mut a.coverage);
+            let key = (job_ordinal, record.stage as u8);
+            if job_ordinal != 0 && a.worker_seen.contains_key(&key) {
+                a.coverage.duplicate += 1;
+                return;
+            }
+            if a.worker_seen.len() >= 10000 {
+                a.coverage.quota_exceeded += 1;
+                return;
+            }
+            if job_ordinal != 0 {
+                a.worker_seen.insert(key, now);
+            }
+        }
+        let start = if source == WORKER {
+            None
+        } else {
+            start_absolute_us.map(|start| start as i64 - a.origin as i64)
+        };
+        let placement = match start {
+            None => PerformancePlacementV1::Unplaced,
+            Some(n) if n < 0 => PerformancePlacementV1::BeforeCapture,
+            _ => PerformancePlacementV1::Placed,
+        };
+        if (!lane_partial && record.bytes.is_some_and(|n| n > MAX_EXPORT_COUNT))
+            || record.calls.is_some_and(|n| n > MAX_EXPORT_COUNT)
+        {
+            a.coverage.invalid += 1;
+        }
+        let code = record.safe_code;
+        let record = PerformanceCaptureRecordV1 {
+            seq: 0,
+            realm: record.realm,
+            operation: record.operation,
+            stage: record.stage,
+            kind: profile.kind,
+            placement,
+            start_us: start,
+            dur_us: (record.duration_ms * 1000.0).round() as u64,
+            clock: if source == WORKER { 0 } else { 1 },
+            window: a.ids.windows.get(Some(owner), &mut a.coverage) as u16,
+            attempt: a
+                .ids
+                .attempts
+                .get(record.attempt_id.as_deref(), &mut a.coverage),
+            job: a.ids.jobs.get(record.job_id.as_deref(), &mut a.coverage),
+            epoch: a
+                .ids
+                .epochs
+                .get(record.epoch_reference.as_deref(), &mut a.coverage) as u16,
+            provider: a
+                .ids
+                .providers
+                .get(record.provider_id.as_deref(), &mut a.coverage) as u16,
+            outcome: record.outcome,
+            code,
+            bytes: if lane_partial {
+                None
+            } else {
+                performance_count(
+                    record.bytes.filter(|n| *n <= MAX_EXPORT_COUNT),
+                    profile.bytes,
+                )
+                .0
+            },
+            calls: performance_count(
+                record.calls.filter(|n| *n <= MAX_EXPORT_COUNT),
+                profile.calls,
+            )
+            .0,
+            bytes_log2: if lane_partial {
+                None
+            } else {
+                performance_count(
+                    record.bytes.filter(|n| *n <= MAX_EXPORT_COUNT),
+                    profile.bytes,
+                )
+                .1
+            },
+            calls_log2: performance_count(
+                record.calls.filter(|n| *n <= MAX_EXPORT_COUNT),
+                profile.calls,
+            )
+            .1,
+            lane_partial: lane_partial.then_some(true),
+        };
+        let limit = if a.phase == PerformanceCapturePhaseV1::Watching {
+            20000
+        } else {
+            MAX_CAPTURE_RECORDS
+        };
+        a.insert(
+            record,
+            source,
+            now,
+            event_at,
+            limit.min(MAX_CAPTURE_RECORDS.saturating_sub(frozen_len)),
+        );
+    }
+}
+fn empty_view(stderr: bool) -> PerformanceCaptureStateView {
+    PerformanceCaptureStateView {
+        state_sequence: 0,
+        capture_generation: 0,
+        phase: PerformanceCapturePhaseV1::Off,
+        stderr_mode: stderr,
+        recorded_here: false,
+        extend_until_jobs_settle: false,
+        recording_available: true,
+        watching_available: true,
+        frozen_records: 0,
+        capture_token: None,
+    }
+}
+struct FreezeMetadata {
+    environment: Option<PerformanceCaptureEnvironmentV1>,
+    clocks: Vec<PerformanceClockWindowV1>,
+    facts: PerformanceCaptureFactsV1,
+}
+fn freeze(
+    owner: &str,
+    mut records: Vec<PerformanceCaptureRecordV1>,
+    coverage: PerformanceCoverageV1,
+    now: u64,
+    watch_origin: Option<i64>,
+    metadata: FreezeMetadata,
+) -> Result<FrozenPerformanceCapture, &'static str> {
+    let FreezeMetadata {
+        mut environment,
+        mut clocks,
+        facts,
+    } = metadata;
+    let origin = watch_origin.unwrap_or(0);
+    let mut unaligned_origins: BTreeMap<u16, i64> = BTreeMap::new();
+    if watch_origin.is_some() {
+        for r in &records {
+            if r.placement == PerformancePlacementV1::Unaligned
+                && let Some(start) = r.start_us
+            {
+                unaligned_origins
+                    .entry(r.clock)
+                    .and_modify(|n| *n = (*n).min(start))
+                    .or_insert(start);
+            }
+        }
+    }
+    let mut maps: [BTreeMap<u32, u32>; 6] = std::array::from_fn(|_| BTreeMap::new());
+    maps[0].insert(1, 1);
+    for (i, r) in records.iter_mut().enumerate() {
+        r.seq = (i + 1) as u32;
+        if let Some(start) = r.start_us {
+            let anchor = if r.placement == PerformancePlacementV1::Unaligned {
+                unaligned_origins.get(&r.clock).copied().unwrap_or(0)
+            } else {
+                origin
+            };
+            r.start_us = Some(start - anchor);
+            if r.placement == PerformancePlacementV1::Placed && start < anchor {
+                r.placement = PerformancePlacementV1::BeforeCapture;
+            }
+        }
+        fn dense(map: &mut BTreeMap<u32, u32>, old: u32) -> u32 {
+            if old == 0 {
+                return 0;
+            }
+            let next = map.len() as u32 + 1;
+            *map.entry(old).or_insert(next)
+        }
+        r.clock = if r.clock <= 1 {
+            r.clock
+        } else {
+            dense(&mut maps[5], r.clock as u32) as u16 + 1
+        };
+        r.window = dense(&mut maps[0], r.window as u32) as u16;
+        r.attempt = dense(&mut maps[1], r.attempt);
+        r.job = dense(&mut maps[2], r.job);
+        r.epoch = dense(&mut maps[3], r.epoch as u32) as u16;
+        r.provider = dense(&mut maps[4], r.provider as u32) as u16;
+    }
+    for clock in &mut clocks {
+        clock.clock = maps[5]
+            .get(&(clock.clock as u32))
+            .copied()
+            .map_or(0, |n| n as u16 + 1);
+        clock.window = maps[0].get(&(clock.window as u32)).copied().unwrap_or(0) as u16;
+    }
+    clocks.retain(|c| c.window != 0 && c.clock != 0);
+    if let Some(e) = environment.as_mut() {
+        for p in &mut e.selected_plugins {
+            p.provider = maps[4].get(&(p.provider as u32)).copied().unwrap_or(0) as u16;
+            for epoch in &mut p.epochs {
+                *epoch = maps[3].get(&(*epoch as u32)).copied().unwrap_or(0) as u16;
+            }
+            p.epochs.retain(|n| *n != 0);
+        }
+    }
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(|_| "performanceCaptureUnavailable")?;
+    let preview = crate::performance_capture_file::preview(&records, coverage);
+    Ok(FrozenPerformanceCapture {
+        facts,
+        environment,
+        clocks,
+        owner: owner.into(),
+        token: hex::encode(random),
+        expires: now.saturating_add(FROZEN_US),
+        records: Arc::new(records),
+        preview,
+    })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host_api::{
+        PluginPerformanceOperation as Operation, PluginPerformanceOutcome as Outcome,
+        PluginPerformanceStage as Stage,
+    };
+    use std::sync::atomic::{AtomicU64, Ordering};
+    #[derive(Default)]
+    struct FakeClock(AtomicU64);
+    impl PerformanceClock for FakeClock {
+        fn now_us(&self) -> u64 {
+            self.0.load(Ordering::Relaxed)
+        }
+    }
+    impl FakeClock {
+        fn set(&self, t: u64) {
+            self.0.store(t, Ordering::Relaxed)
+        }
+    }
+    fn setup(watch: bool, extend: bool) -> (Arc<FakeClock>, PerformanceRecorder) {
+        let c = Arc::new(FakeClock::default());
+        let r = PerformanceRecorder::new(c.clone());
+        r.control(
+            "owner",
+            if watch {
+                PerformanceCaptureControlRequestV1::Watch
+            } else {
+                PerformanceCaptureControlRequestV1::Record {
+                    extend_until_jobs_settle: extend,
+                }
+            },
+        )
+        .unwrap();
+        (c, r)
+    }
+    fn native(stage: Stage) -> PluginPerformanceRecord {
+        PluginPerformanceRecord {
+            schema_version: "prisena-plugin-performance-v1".into(),
+            realm: Realm::NativeHost,
+            operation: Operation::Query,
+            stage,
+            duration_ms: 1.0,
+            provider_id: None,
+            epoch_reference: None,
+            attempt_id: None,
+            job_id: Some("job.Secret20261006".into()),
+            bytes: Some(47),
+            calls: Some(1),
+            outcome: Some(Outcome::Observed),
+            safe_code: None,
+        }
+    }
+    fn input() -> PerformanceSegmentRecordV1 {
+        serde_json::from_value(serde_json::json!({"operation":"query","stage":"jsonDecode","endOffsetMs":0,"durationMs":0})).unwrap()
+    }
+    fn request(
+        generation: u64,
+        sequence: u32,
+        realm: &str,
+        records: Vec<PerformanceSegmentRecordV1>,
+    ) -> PerformanceSegmentRequestV1 {
+        PerformanceSegmentRequestV1 {
+            schema_version: PerformanceSegmentSchemaV1::V1,
+            capture_generation: generation,
+            realm_instance: realm.into(),
+            sequence,
+            presentation: PerformancePresentationV1::Owner,
+            final_segment: false,
+            dropped: 0,
+            clock_probes: Vec::new(),
+            records,
+        }
+    }
+    fn probe(
+        r: &PerformanceRecorder,
+        generation: u64,
+        label: &str,
+        realm: &str,
+    ) -> PerformanceClockProbeReplyV1 {
+        r.clock_probe(
+            "owner",
+            label,
+            PerformanceClockProbeRequestV1 {
+                capture_generation: generation,
+                realm_instance: realm.into(),
+                presentation: PerformancePresentationV1::Owner,
+            },
+        )
+        .unwrap()
+    }
+    fn stop(c: &FakeClock, r: &PerformanceRecorder) -> FrozenPerformanceCapture {
+        r.control("owner", PerformanceCaptureControlRequestV1::Stop)
+            .unwrap();
+        c.set(c.now_us() + STOP_US);
+        r.tick();
+        let token = r.view("owner", false).capture_token.unwrap();
+        r.frozen("owner", &token).unwrap()
+    }
+    #[test]
+    fn deadlines_extension_and_cap() {
+        let (c, r) = setup(false, false);
+        c.set(RECORD_US - 1);
+        r.tick();
+        assert_eq!(
+            r.view("owner", false).phase,
+            PerformanceCapturePhaseV1::Recording
+        );
+        c.set(RECORD_US);
+        r.tick();
+        assert_eq!(
+            r.view("owner", false).phase,
+            PerformanceCapturePhaseV1::Stopping
+        );
+        c.set(RECORD_US + STOP_US);
+        r.tick();
+        assert!(r.view("owner", false).capture_token.is_some());
+        let (c, r) = setup(false, true);
+        r.job_started("owner", "early");
+        c.set(RECORD_US);
+        r.job_started("owner", "late");
+        r.tick();
+        assert_eq!(
+            r.view("owner", false).phase,
+            PerformanceCapturePhaseV1::Recording
+        );
+        c.set(RECORD_US + 20);
+        r.job_settled("owner", "early");
+        assert_eq!(
+            r.view("owner", false).phase,
+            PerformanceCapturePhaseV1::Stopping
+        );
+        c.set(RECORD_US + 20 + STOP_US);
+        r.tick();
+        let s = r.state.lock().unwrap();
+        let f = s.frozen.as_ref().unwrap();
+        assert!(f.facts.extended);
+        assert_eq!(f.facts.duration_us, RECORD_US + 20);
+        assert_eq!(f.facts.eligible_jobs_started, 1);
+        drop(s);
+        let (c, r) = setup(false, true);
+        r.job_started("owner", "hung");
+        c.set(EXTEND_US + 10);
+        r.tick();
+        c.set(EXTEND_US + 10 + STOP_US);
+        r.tick();
+        let s = r.state.lock().unwrap();
+        assert_eq!(s.frozen.as_ref().unwrap().facts.duration_us, EXTEND_US);
+    }
+    #[test]
+    fn delayed_tick_keeps_real_cutoff_and_one_second_drain() {
+        let (c, r) = setup(false, false);
+        c.set(RECORD_US + 500_000);
+        r.tick();
+        let mut n = native(Stage::NativeDispatch);
+        n.duration_ms = 1.0;
+        r.ingest("owner", &n, Some(RECORD_US - 1000), false);
+        r.ingest("owner", &n, Some(RECORD_US), false);
+        assert!(r.view("owner", false).capture_token.is_none());
+        c.set(RECORD_US + 1_500_000);
+        r.tick();
+        let s = r.state.lock().unwrap();
+        let f = s.frozen.as_ref().unwrap();
+        assert_eq!(f.records.len(), 1);
+        assert_eq!(f.preview.coverage.after_cutoff, 1);
+        assert_eq!(f.facts.duration_us, RECORD_US);
+    }
+    #[test]
+    fn watching_frozen_ttl_discard_and_ownership_are_independent() {
+        let (c, r) = setup(true, false);
+        r.ingest("owner", &native(Stage::NativeDispatch), Some(0), false);
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+        )
+        .unwrap();
+        let token = r.view("owner", false).capture_token.unwrap();
+        assert!(r.frozen("stranger", &token).is_none());
+        assert!(
+            r.control("stranger", PerformanceCaptureControlRequestV1::Stop)
+                .is_err()
+        );
+        c.set(FROZEN_US);
+        r.tick();
+        assert!(r.view("owner", false).capture_token.is_none());
+        assert_eq!(
+            r.view("owner", false).phase,
+            PerformanceCapturePhaseV1::Watching
+        );
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+        )
+        .unwrap();
+        let token = r.view("owner", false).capture_token.unwrap();
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::Discard {
+                capture_token: token,
+            },
+        )
+        .unwrap();
+        assert!(r.collecting());
+        r.retire_owner("owner");
+        assert!(!r.collecting());
+    }
+    #[test]
+    fn another_owner_can_watch_but_cannot_replace_an_unexpired_frozen_capture() {
+        let (c, r) = setup(true, false);
+        r.ingest("owner", &native(Stage::NativeDispatch), Some(0), false);
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+        )
+        .unwrap();
+        let token = r.view("owner", false).capture_token.unwrap();
+        r.control("owner", PerformanceCaptureControlRequestV1::Stop)
+            .unwrap();
+        assert!(
+            r.control(
+                "stranger",
+                PerformanceCaptureControlRequestV1::Record {
+                    extend_until_jobs_settle: false
+                }
+            )
+            .is_err()
+        );
+        r.control("stranger", PerformanceCaptureControlRequestV1::Watch)
+            .unwrap();
+        assert!(
+            r.control(
+                "stranger",
+                PerformanceCaptureControlRequestV1::SaveWatch {
+                    capture_generation: 2
+                }
+            )
+            .is_err()
+        );
+        assert!(r.frozen("owner", &token).is_some());
+        c.set(FROZEN_US);
+        // Expiry is checked under control's lock, even before the maintenance tick.
+        r.control(
+            "stranger",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 2,
+            },
+        )
+        .unwrap();
+        assert!(r.view("stranger", false).capture_token.is_some());
+        r.retire_owner("stranger");
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::Record {
+                extend_until_jobs_settle: false,
+            },
+        )
+        .unwrap();
+    }
+    #[test]
+    fn destroyed_editor_keeps_evidence_but_is_not_a_missing_live_final() {
+        let (_c, r) = setup(false, false);
+        probe(&r, 1, "owner", "0000000000000001");
+        probe(&r, 1, "editor", "0000000000000002");
+        probe(&r, 0, "editor", "0000000000000003");
+        assert_eq!(
+            r.segment(
+                "owner",
+                "editor",
+                request(1, 1, "0000000000000002", vec![input()])
+            )
+            .accepted_records,
+            1
+        );
+        r.retire_owner("editor");
+        assert!(
+            r.state
+                .lock()
+                .unwrap()
+                .stderr
+                .iter()
+                .all(|realm| realm.label != "editor")
+        );
+        r.control("owner", PerformanceCaptureControlRequestV1::Stop)
+            .unwrap();
+        let mut final_segment = request(1, 1, "0000000000000001", vec![]);
+        final_segment.final_segment = true;
+        r.segment("owner", "owner", final_segment);
+        r.tick();
+        let token = r.view("owner", false).capture_token.unwrap();
+        let frozen = r.frozen("owner", &token).unwrap();
+        assert_eq!(frozen.records.len(), 1);
+        assert_eq!(frozen.clocks.len(), 1);
+        assert_eq!(frozen.clocks[0].window, frozen.records[0].window);
+        assert_eq!(frozen.preview.coverage.missing_final, 0);
+        assert_eq!(frozen.preview.coverage.invalid, 0);
+    }
+    #[test]
+    fn cutoff_final_and_multiple_realms() {
+        let (c, r) = setup(false, false);
+        probe(&r, 1, "owner", "0000000000000001");
+        probe(&r, 1, "editor", "0000000000000002");
+        let mut early = request(1, 1, "0000000000000001", vec![]);
+        early.final_segment = true;
+        r.segment("owner", "owner", early);
+        r.control("owner", PerformanceCaptureControlRequestV1::Stop)
+            .unwrap();
+        let mut final_one = request(1, 2, "0000000000000001", vec![]);
+        final_one.final_segment = true;
+        r.segment("owner", "owner", final_one);
+        r.tick();
+        assert!(r.view("owner", false).capture_token.is_none());
+        c.set(STOP_US);
+        r.tick();
+        let s = r.state.lock().unwrap();
+        assert_eq!(s.frozen.as_ref().unwrap().preview.coverage.missing_final, 1);
+    }
+    #[test]
+    fn reload_isolates_clock_and_preserves_rate_generation_recovers_closure() {
+        let (c, r) = setup(false, false);
+        probe(&r, 1, "owner", "0000000000000001");
+        for sequence in 1..=4 {
+            assert_eq!(
+                r.segment(
+                    "owner",
+                    "owner",
+                    request(1, sequence, "0000000000000001", vec![input()])
+                )
+                .accepted_records,
+                1
+            );
+        }
+        probe(&r, 1, "owner", "0000000000000002");
+        assert_eq!(
+            r.segment(
+                "owner",
+                "owner",
+                request(1, 1, "0000000000000002", vec![input()])
+            )
+            .disposition,
+            PerformanceSegmentDispositionV1::RateLimited
+        );
+        assert!(
+            r.clock_probe(
+                "owner",
+                "owner",
+                PerformanceClockProbeRequestV1 {
+                    capture_generation: 1,
+                    realm_instance: "0000000000000001".into(),
+                    presentation: PerformancePresentationV1::Owner
+                }
+            )
+            .is_none()
+        );
+        c.set(1_000_000);
+        assert_eq!(
+            r.segment(
+                "owner",
+                "owner",
+                request(1, 2, "0000000000000002", vec![input()])
+            )
+            .accepted_records,
+            1
+        );
+        let mut invalid = input();
+        invalid.stage = Stage::NativeDispatch;
+        assert_eq!(
+            r.segment(
+                "owner",
+                "owner",
+                request(1, 3, "0000000000000002", vec![invalid])
+            )
+            .disposition,
+            PerformanceSegmentDispositionV1::Invalid
+        );
+        assert_eq!(
+            r.segment(
+                "owner",
+                "owner",
+                request(1, 4, "0000000000000002", vec![input()])
+            )
+            .disposition,
+            PerformanceSegmentDispositionV1::Closed
+        );
+        let f = stop(&c, &r);
+        assert_ne!(f.records[0].clock, f.records[4].clock);
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::Record {
+                extend_until_jobs_settle: false,
+            },
+        )
+        .unwrap();
+        probe(&r, 2, "owner", "0000000000000002");
+        assert_eq!(
+            r.segment(
+                "owner",
+                "owner",
+                request(1, 1, "0000000000000002", vec![input()])
+            )
+            .disposition,
+            PerformanceSegmentDispositionV1::Inactive
+        );
+        assert_eq!(
+            r.segment(
+                "owner",
+                "owner",
+                request(2, 1, "0000000000000002", vec![input()])
+            )
+            .accepted_records,
+            1
+        );
+    }
+    #[test]
+    fn four_timestamps_alignment_and_unobserved_worker_start() {
+        let (c, r) = setup(false, false);
+        c.set(2000);
+        let p = probe(&r, 1, "owner", "0000000000000001");
+        let mut q = request(1, 1, "0000000000000001", vec![input()]);
+        q.clock_probes.push(PerformanceClockProbeV1 {
+            ticket: p.ticket,
+            client_send_ms: 1.0,
+            host_receive_us: p.host_receive_us,
+            host_send_us: p.host_send_us,
+            client_receive_ms: 2.0,
+        });
+        assert_eq!(r.segment("owner", "owner", q).accepted_records, 1);
+        let mut worker = native(Stage::WorkerExecute);
+        worker.realm = Realm::Worker;
+        r.ingest("owner", &worker, Some(1000), false);
+        r.ingest("owner", &worker, None, false);
+        let f = stop(&c, &r);
+        assert_eq!(f.records[0].placement, PerformancePlacementV1::Placed);
+        assert_eq!(f.records[1].placement, PerformancePlacementV1::Unplaced);
+        assert_eq!(f.records[1].start_us, None);
+        assert_eq!(f.preview.coverage.duplicate, 1);
+    }
+    #[test]
+    fn watching_eviction_releases_source_bulk_and_worker_dedup() {
+        let (c, r) = setup(true, false);
+        r.ingest("owner", &native(Stage::ControlReadTotal), Some(0), false);
+        let mut worker = native(Stage::WorkerExecute);
+        worker.realm = Realm::Worker;
+        r.ingest("owner", &worker, None, false);
+        c.set(WATCH_US);
+        r.tick();
+        {
+            let s = r.state.lock().unwrap();
+            assert_eq!(s.active.as_ref().unwrap().records.len(), 2);
+        }
+        c.set(WATCH_US + 1001);
+        r.tick();
+        {
+            let s = r.state.lock().unwrap();
+            let a = s.active.as_ref().unwrap();
+            assert_eq!(a.records.len(), 0);
+            assert_eq!(a.occupied[HOST], 0);
+            assert_eq!(a.bulk[HOST], 0);
+            assert!(a.worker_seen.is_empty());
+        }
+        r.ingest("owner", &worker, None, false);
+        assert_eq!(
+            r.state
+                .lock()
+                .unwrap()
+                .active
+                .as_ref()
+                .unwrap()
+                .records
+                .len(),
+            1
+        );
+    }
+    #[test]
+    fn cumulative_native_structural_counts_stay_exact_above_legacy_v1_bounds() {
+        let (_c, r) = setup(true, false);
+        let mut sample = native(Stage::ControlReadTotal);
+        sample.bytes = Some(8 * 1024 * 1024 * 1024);
+        sample.calls = Some(2_000_000);
+        r.ingest("owner", &sample, Some(0), false);
+        sample.bytes = Some(MAX_EXPORT_COUNT);
+        r.ingest("owner", &sample, Some(0), false);
+        sample.bytes = Some(MAX_EXPORT_COUNT + 1);
+        r.ingest("owner", &sample, Some(0), false);
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+        )
+        .unwrap();
+        let token = r.view("owner", false).capture_token.unwrap();
+        let frozen = r.frozen("owner", &token).unwrap();
+        assert_eq!(frozen.records[0].bytes, Some(8 * 1024 * 1024 * 1024));
+        assert_eq!(frozen.records[0].calls, Some(2_000_000));
+        assert_eq!(frozen.records[1].bytes, Some(MAX_EXPORT_COUNT));
+        assert_eq!(frozen.records[2].bytes, None);
+        assert_eq!(frozen.preview.coverage.invalid, 1);
+        let bytes = crate::performance_capture_file::encode(
+            &frozen.records,
+            &frozen.preview,
+            frozen.environment,
+            frozen.clocks,
+            frozen.facts,
+        )
+        .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            json["prisena"]["records"][0]["bytes"].as_u64(),
+            Some(8 * 1024 * 1024 * 1024)
+        );
+        assert_eq!(
+            json["prisena"]["records"][1]["bytes"].as_u64(),
+            Some(MAX_EXPORT_COUNT)
+        );
+    }
+    #[test]
+    fn source_bulk_global_capacity_and_identity_limits() {
+        let (c, r) = setup(false, false);
+        r.ingest("owner", &native(Stage::ControlReadTotal), Some(0), false);
+        let mut s = r.state.lock().unwrap();
+        let a = s.active.as_mut().unwrap();
+        let record = a.records.front().unwrap().record.clone();
+        a.records.clear();
+        a.occupied = [0; SOURCES];
+        a.bulk = [0; SOURCES];
+        for _ in 0..5000 {
+            assert!(a.insert(record.clone(), HOST, 0, 0, MAX_CAPTURE_RECORDS));
+        }
+        assert!(!a.insert(record.clone(), HOST, 0, 0, MAX_CAPTURE_RECORDS));
+        let mut span = record.clone();
+        span.stage = Stage::NativeDispatch;
+        span.kind = PerformanceKind::Span;
+        for _ in 0..5000 {
+            assert!(a.insert(span.clone(), HOST, 0, 0, MAX_CAPTURE_RECORDS));
+        }
+        assert!(!a.insert(span, HOST, 0, 0, MAX_CAPTURE_RECORDS));
+        let mut ids = Ids::new(1);
+        assert_eq!(ids.get(Some("first"), &mut a.coverage), 1);
+        assert_eq!(ids.get(Some("second"), &mut a.coverage), 0);
+        assert_eq!(a.coverage.identity_overflow, 1);
+        drop(s);
+        c.set(1);
+    }
+    #[test]
+    fn stderr_ingress_has_registration_dedup_rate_and_endpoint_closure() {
+        let r = PerformanceRecorder::new(Arc::new(FakeClock::default()));
+        probe(&r, 0, "owner", "0000000000000001");
+        let q = request(0, 1, "0000000000000001", vec![input()]);
+        assert_eq!(
+            r.stderr_segment("owner", "owner", &q),
+            PerformanceSegmentDispositionV1::Accepted
+        );
+        assert_eq!(
+            r.stderr_segment("owner", "owner", &q),
+            PerformanceSegmentDispositionV1::Duplicate
+        );
+        for seq in 2..=4 {
+            assert_eq!(
+                r.stderr_segment(
+                    "owner",
+                    "owner",
+                    &request(0, seq, "0000000000000001", vec![])
+                ),
+                PerformanceSegmentDispositionV1::Accepted
+            );
+        }
+        assert_eq!(
+            r.stderr_segment("owner", "owner", &request(0, 5, "0000000000000001", vec![])),
+            PerformanceSegmentDispositionV1::RateLimited
+        );
+        r.close_input("owner");
+        assert_eq!(
+            r.stderr_segment("owner", "owner", &q),
+            PerformanceSegmentDispositionV1::Closed
+        );
+    }
+    #[test]
+    fn widest_ingress_is_bounded_before_retention() {
+        let base = serde_json::to_value(request(1, 1, "0000000000000001", vec![input()])).unwrap();
+        for (field, value) in [
+            (
+                "records",
+                serde_json::json!(vec![serde_json::to_value(input()).unwrap(); 257]),
+            ),
+            (
+                "clockProbes",
+                serde_json::json!(vec![
+                    serde_json::json!({"ticket":1,"clientSendMs":0,"hostReceiveUs":0,"hostSendUs":0,"clientReceiveMs":0});
+                    9
+                ]),
+            ),
+            ("realmInstance", serde_json::json!("a".repeat(17))),
+        ] {
+            let mut v = base.clone();
+            v[field] = value;
+            assert!(serde_json::from_value::<PerformanceSegmentRequestV1>(v).is_err());
+        }
+        let mut v = base.clone();
+        v["records"][0]["attemptId"] = serde_json::json!("a".repeat(97));
+        assert!(serde_json::from_value::<PerformanceSegmentRequestV1>(v).is_err());
+        let mut v = base;
+        v["records"][0]["safeCode"] = serde_json::json!("arbitrarySafeLookingCode");
+        assert!(serde_json::from_value::<PerformanceSegmentRequestV1>(v).is_err());
+    }
+    #[test]
+    fn privacy_sentinels_never_reach_export_or_summary() {
+        let (c, r) = setup(false, false);
+        let mut n = native(Stage::NativeDispatch);
+        n.provider_id = Some("ProviderSecret99999".into());
+        n.epoch_reference = Some("EpochSecret20261006".into());
+        n.attempt_id = Some("AttemptSecret1712345678901".into());
+        n.safe_code = Some(PluginPerformanceCode::OtherFailure);
+        r.ingest("owner", &n, Some(0), false);
+        probe(&r, 1, "EditorLabelSecret", "0000000000000001");
+        let mut q = input();
+        q.job_id = Some("JobSecret99999".into());
+        q.provider_id = n.provider_id.clone();
+        q.attempt_id = n.attempt_id.clone();
+        r.segment(
+            "owner",
+            "EditorLabelSecret",
+            request(1, 1, "0000000000000001", vec![q]),
+        );
+        let f = stop(&c, &r);
+        let bytes = crate::performance_capture_file::encode(
+            &f.records,
+            &f.preview,
+            f.environment,
+            f.clocks,
+            f.facts,
+        )
+        .unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        for sentinel in [
+            "ProviderSecret99999",
+            "EpochSecret20261006",
+            "AttemptSecret1712345678901",
+            "JobSecret99999",
+            "Secret20261006",
+            "EditorLabelSecret",
+            "/private/error",
+            "SELECT",
+            "secret-value",
+            "1712345678901",
+        ] {
+            assert!(!text.contains(sentinel), "{sentinel}");
+            assert!(!f.preview.summary.contains(sentinel));
+        }
+        assert!(!text.contains("0000000000000001"));
+    }
+    #[test]
+    fn closure_saturation_fails_closed_and_another_owners_capture_preserves_stderr() {
+        let r = PerformanceRecorder::new(Arc::new(FakeClock::default()));
+        let req = PerformanceClockProbeRequestV1 {
+            capture_generation: 0,
+            realm_instance: "0000000000000001".into(),
+            presentation: PerformancePresentationV1::Owner,
+        };
+        r.clock_probe("B", "B", req.clone()).unwrap();
+        r.control("A", PerformanceCaptureControlRequestV1::Watch)
+            .unwrap();
+        assert_eq!(
+            r.stderr_segment("B", "B", &request(0, 1, "0000000000000001", vec![input()])),
+            PerformanceSegmentDispositionV1::Accepted
+        );
+        for i in 0..65 {
+            r.close_input(&format!("blocked{i}"));
+        }
+        assert!(r.clock_probe("new", "new", req).is_none());
+        assert_eq!(
+            r.stderr_segment("B", "B", &request(0, 2, "0000000000000001", vec![input()])),
+            PerformanceSegmentDispositionV1::Closed
+        );
+        r.control("A", PerformanceCaptureControlRequestV1::Watch)
+            .unwrap();
+        assert_eq!(
+            r.stderr_segment("B", "B", &request(0, 2, "0000000000000001", vec![input()])),
+            PerformanceSegmentDispositionV1::Accepted
+        );
+    }
+
+    #[test]
+    fn fixed_record_arenas_have_explicit_eight_mib_conversion_budget() {
+        assert!(
+            (std::mem::size_of::<Stored>() + std::mem::size_of::<PerformanceCaptureRecordV1>())
+                * MAX_CAPTURE_RECORDS
+                <= 8 * 1024 * 1024
+        );
+    }
+}

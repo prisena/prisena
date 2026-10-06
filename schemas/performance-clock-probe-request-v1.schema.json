@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "PerformancePresentationV1": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "owner"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "editor"
+              ],
+              "type": "string"
+            },
+            "nativeLabel": {
+              "maxLength": 96,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "nativeLabel"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "properties": {
+    "captureGeneration": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "presentation": {
+      "$ref": "#/definitions/PerformancePresentationV1"
+    },
+    "realmInstance": {
+      "pattern": "^[0-9a-f]{16}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "captureGeneration",
+    "presentation",
+    "realmInstance"
+  ],
+  "title": "PerformanceClockProbeRequestV1",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

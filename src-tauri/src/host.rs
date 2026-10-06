@@ -531,6 +531,7 @@ async fn dispatch_format_operation<R: Runtime>(
         FormatJobTarget::Opening { .. } => PluginPerformanceOperation::Open,
         _ => PluginPerformanceOperation::Job,
     };
+    let mut diagnostic_vault_wait = None;
     let workbench = state.workbench(window.label())?;
     let payload = private_payload(&request.private_payload)?;
     let policy = settings.frozen_worker_job_policy().await?;
@@ -541,7 +542,25 @@ async fn dispatch_format_operation<R: Runtime>(
         .map_err(command_error)?
     {
         let vault = window.state::<crate::credential_vault::CredentialVaultState>();
-        if !vault.ensure_ready(&window).await? {
+        let wait_started = crate::plugin_performance::started();
+        let ready = vault.ensure_ready(&window).await;
+        let wait_ms = crate::plugin_performance::elapsed_if_collecting(wait_started);
+        if matches!(ready, Ok(true)) {
+            diagnostic_vault_wait = Some((wait_started, wait_ms));
+        } else {
+            crate::plugin_performance::observe_vault_wait(
+                wait_started,
+                wait_ms,
+                window.label(),
+                diagnostic_operation,
+                None,
+                match &ready {
+                    Ok(false) => PluginPerformanceOutcome::Canceled,
+                    _ => PluginPerformanceOutcome::Failed,
+                },
+            );
+        }
+        if !ready? {
             return Err("vaultCanceled".to_owned());
         }
     }
@@ -581,8 +600,19 @@ async fn dispatch_format_operation<R: Runtime>(
     .map_err(|_| "formatPluginDispatchFailed".to_owned())?
     .map_err(command_error)?;
     state.watch_job(workbench, &response, on_event, &settings);
+    if let Some((start, duration)) = diagnostic_vault_wait {
+        crate::plugin_performance::observe_vault_wait(
+            start,
+            duration,
+            window.label(),
+            diagnostic_operation,
+            Some(response.job_id.as_str()),
+            PluginPerformanceOutcome::Observed,
+        );
+    }
     crate::plugin_performance::observe(
         diagnostic_started,
+        window.label(),
         diagnostic_operation,
         PluginPerformanceStage::NativeDispatch,
         Some(response.job_id.as_str()),
@@ -651,6 +681,7 @@ async fn dispatch_format_query<R: Runtime>(
     on_event: JobEventChannel,
 ) -> Result<FormatDispatchResponse, String> {
     let diagnostic_started = crate::plugin_performance::started();
+    let mut diagnostic_vault_wait = None;
     let workbench = state.workbench(window.label())?;
     let payload = private_payload(&request.private_payload)?;
     let declaration = workbench
@@ -663,7 +694,25 @@ async fn dispatch_format_query<R: Runtime>(
         .map_err(command_error)?
     {
         let vault = window.state::<crate::credential_vault::CredentialVaultState>();
-        if !vault.ensure_ready(&window).await? {
+        let wait_started = crate::plugin_performance::started();
+        let ready = vault.ensure_ready(&window).await;
+        let wait_ms = crate::plugin_performance::elapsed_if_collecting(wait_started);
+        if matches!(ready, Ok(true)) {
+            diagnostic_vault_wait = Some((wait_started, wait_ms));
+        } else {
+            crate::plugin_performance::observe_vault_wait(
+                wait_started,
+                wait_ms,
+                window.label(),
+                PluginPerformanceOperation::Query,
+                None,
+                match &ready {
+                    Ok(false) => PluginPerformanceOutcome::Canceled,
+                    _ => PluginPerformanceOutcome::Failed,
+                },
+            );
+        }
+        if !ready? {
             return Err("vaultCanceled".to_owned());
         }
     }
@@ -684,8 +733,19 @@ async fn dispatch_format_query<R: Runtime>(
     .map_err(|_| "formatPluginQueryDispatchFailed".to_owned())?
     .map_err(command_error)?;
     state.watch_job(workbench, &response, on_event, &settings);
+    if let Some((start, duration)) = diagnostic_vault_wait {
+        crate::plugin_performance::observe_vault_wait(
+            start,
+            duration,
+            window.label(),
+            PluginPerformanceOperation::Query,
+            Some(response.job_id.as_str()),
+            PluginPerformanceOutcome::Observed,
+        );
+    }
     crate::plugin_performance::observe(
         diagnostic_started,
+        window.label(),
         PluginPerformanceOperation::Query,
         PluginPerformanceStage::NativeDispatch,
         Some(response.job_id.as_str()),
@@ -780,6 +840,7 @@ async fn cancel_format_job<R: Runtime>(
             .map_err(command_error)?;
     crate::plugin_performance::observe(
         diagnostic_started,
+        window.label(),
         PluginPerformanceOperation::Job,
         PluginPerformanceStage::NativeCancel,
         Some(&diagnostic_job_id),
@@ -844,6 +905,7 @@ async fn fetch_format_job_result<R: Runtime>(
     .map_err(|_| "formatPluginFetchFailed".to_owned())?;
     crate::plugin_performance::observe(
         diagnostic_started,
+        window.label(),
         PluginPerformanceOperation::Job,
         PluginPerformanceStage::NativeFetch,
         Some(&diagnostic_job_id),
@@ -1457,10 +1519,70 @@ fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .collect::<Vec<_>>();
     children.push(&separator);
     file.prepend_items(&children)?;
+    let help = menu.items()?.into_iter().find_map(|item| match item {
+        MenuItemKind::Submenu(m) if m.text().ok().as_deref() == Some(native_shell_copy::HELP) => {
+            Some(m)
+        }
+        _ => None,
+    });
+    let help = match help {
+        Some(h) => h,
+        None => {
+            let h = Submenu::new(app, native_shell_copy::HELP, true)?;
+            menu.append(&h)?;
+            h
+        }
+    };
+    let performance = Submenu::new(app, native_shell_copy::PERFORMANCE, true)?;
+    for (id, text) in [
+        ("performance-record", native_shell_copy::PERFORMANCE_RECORD),
+        (
+            "performance-record-extended",
+            native_shell_copy::PERFORMANCE_RECORD_JOBS,
+        ),
+        ("performance-stop", native_shell_copy::PERFORMANCE_STOP),
+        ("performance-watch", native_shell_copy::PERFORMANCE_WATCH),
+        (
+            "performance-save-watch",
+            native_shell_copy::PERFORMANCE_SAVE_WATCH,
+        ),
+    ] {
+        performance.append(&MenuItem::with_id(app, id, text, true, None::<&str>)?)?;
+    }
+    help.append(&performance)?;
     Ok(menu)
 }
 
 fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let performance = match id {
+        "performance-record" => Some(
+            prisena_core::performance_capture::PerformanceCaptureControlRequestV1::Record {
+                extend_until_jobs_settle: false,
+            },
+        ),
+        "performance-record-extended" => Some(
+            prisena_core::performance_capture::PerformanceCaptureControlRequestV1::Record {
+                extend_until_jobs_settle: true,
+            },
+        ),
+        "performance-stop" => {
+            Some(prisena_core::performance_capture::PerformanceCaptureControlRequestV1::Stop)
+        }
+        "performance-watch" => {
+            Some(prisena_core::performance_capture::PerformanceCaptureControlRequestV1::Watch)
+        }
+        "performance-save-watch" => Some(
+            prisena_core::performance_capture::PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 0,
+            },
+        ),
+        _ => None,
+    };
+    if let Some(request) = performance {
+        crate::performance_capture::dispatch_menu(app, request);
+        return;
+    }
+
     if id == NEW_WINDOW_MENU_ID {
         let state = app.state::<SelectedHostState>();
         if let Ok(label) = state.next_window_label()
@@ -1503,8 +1625,12 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
 /// terminal state arrive on its dispatch's Channel, not through a command.
 fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
     Box::new(tauri::generate_handler![
-        crate::plugin_performance::plugin_performance_mode,
-        crate::plugin_performance::submit_plugin_performance_snapshot,
+        crate::performance_capture::performance_capture_state,
+        crate::performance_capture::control_performance_capture,
+        crate::performance_capture::performance_clock_probe,
+        crate::performance_capture::submit_performance_segment,
+        crate::performance_capture::preview_performance_capture,
+        crate::performance_capture::export_performance_capture,
         crate::native_hover::update_native_hover,
         format_plugin_runtime::read_format_capability_directory,
         format_plugin_runtime::retry_format_capability_entry,
@@ -1567,10 +1693,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(format_plugins)
         .manage(host)
+        .manage(Arc::clone(crate::performance_capture::recorder()))
         .manage(editor_windows::EditorWindowDirectory::default())
         .manage(remote_roots::BucketCursorRegistry::default())
         .setup(move |app| {
             connection_runtime::install_application_registry(app);
+            crate::performance_capture::install(app.handle().clone());
             let registry = app.state::<connection_runtime::ApplicationRegistryState>();
             let _ = tauri::async_runtime::block_on(registry.reconcile_credential_cleanup());
             if let Ok((revision, settings)) =
@@ -1596,11 +1724,13 @@ pub fn run() {
             crate::native_hover::observe_window_event(app, window.label(), event);
             let directory = app.state::<editor_windows::EditorWindowDirectory>();
             editor_windows::observe_window_event(app, &directory, window.label(), event);
-            if matches!(event, tauri::WindowEvent::Destroyed)
-                && !editor_windows::is_editor_window_label(window.label())
-            {
-                window_plugins.cancel_owner(window.label());
-                window_host.retire_window(window.label());
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                crate::performance_capture::retire_owner(window.label());
+                crate::performance_capture::refresh_gates();
+                if !editor_windows::is_editor_window_label(window.label()) {
+                    window_plugins.cancel_owner(window.label());
+                    window_host.retire_window(window.label());
+                }
             }
         })
         .invoke_handler(format_plugin_runtime::guard_invoke_handler(

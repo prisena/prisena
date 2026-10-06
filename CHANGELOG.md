@@ -1,5 +1,12 @@
 # Changelog
 
+
+- Add ordinary-build, default-off local Performance recording, explicit Watching,
+  bounded preview/Copy Summary and native single-JSON export. Rust-owned closed
+  segments, owner/generation/realm admission, quotas, four timestamp clocks and
+  dense relative export preserve Job results; NSSavePanel uses atomic 0600 saving.
+  ADR-0170 records R1+W/structuralExact. Native GUI acceptance remains pending.
+
 All notable project changes are recorded here. The project follows semantic
 versioning in intent, but `0.x` releases may make incompatible changes while the
 interfaces are still experimental.

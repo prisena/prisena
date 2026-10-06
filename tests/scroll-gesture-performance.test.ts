@@ -331,3 +331,7 @@ test("actual development contexts aggregate scrolls throughout one enabled perio
   f.log.setEnabled(true);
   expect(cache.get("query")).not.toBe(original);
 });
+
+test("switching capture Off stops a running gesture before another clock or frame", () => {
+ const f=fixture();let live=true;const context={...f.context,samplerLive:()=>live};f.probe.processedScroll({},context,"runResult");const reads=f.reads;live=false;f.frameAt(20);expect(f.reads).toBe(reads);expect(f.frames.size).toBe(0);expect(f.timers.size).toBe(0);expect(f.log.snapshot().records).toHaveLength(0);
+});

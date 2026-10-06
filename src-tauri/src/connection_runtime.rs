@@ -211,6 +211,47 @@ impl ApplicationRegistryState {
             .map(|snapshot| LocalExecutionSettings::from_snapshot(&snapshot))
     }
 
+    /// Explicit data-free settings projection under the existing coherent authority lock.
+    pub(crate) async fn performance_settings(
+        &self,
+    ) -> Result<prisena_core::performance_capture::PerformanceSettingsV1, String> {
+        let local = self.local_execution_settings().await?;
+        Ok(prisena_core::performance_capture::PerformanceSettingsV1 {
+            query_memory_limit_mib: local.query_engine.memory_limit_mib,
+            query_disk_spill: local.query_engine.disk_spill,
+            query_target_partitions: local.query_engine.target_partitions,
+            query_executor_threads: local.query_engine.executor_threads,
+            query_batch_size: local.query_engine.batch_size,
+            session_retained_mib: local.open.session_retained_mib,
+            process_retained_mib: local.open.process_retained_mib,
+            process_sessions: local.open.process_sessions,
+            open_deadline_seconds: local.open.open_deadline_seconds,
+            evidence_window_rows: local.evidence.window_rows,
+            open_concurrency: local.worker_jobs.open_concurrency,
+            query_concurrency: local.worker_jobs.query_concurrency,
+            query_memory_mib: local.worker_jobs.query_memory_mib,
+            query_execution_units: local.worker_jobs.query_execution_units,
+            generate_concurrency: local.worker_jobs.generate_concurrency,
+            live_read_concurrency: local.worker_jobs.live_read_concurrency,
+            queued_jobs: local.worker_jobs.queued_jobs,
+            queued_jobs_per_window: local.worker_jobs.queued_jobs_per_window,
+            queued_parameters_mib: local.worker_jobs.queued_parameters_mib,
+            control_timeout_seconds: local.worker_jobs.control_timeout_seconds,
+            transfer_timeout_seconds: local.worker_jobs.transfer_timeout_seconds,
+            credential_wait_seconds: local.worker_jobs.credential_wait_seconds,
+            cancel_drain_seconds: local.worker_jobs.cancel_drain_seconds,
+            query_execution_seconds: local.worker_jobs.query_execution_seconds,
+            generate_execution_seconds: local.worker_jobs.generate_execution_seconds,
+            result_rows: local.worker_jobs.result_rows,
+            result_batch_summaries: local.worker_jobs.result_batch_summaries,
+            result_cell_characters: local.worker_jobs.result_cell_characters,
+            result_payload_mib: local.worker_jobs.result_payload_mib,
+            unclaimed_result_seconds: local.worker_jobs.unclaimed_result_seconds,
+            unclaimed_results: local.worker_jobs.unclaimed_results,
+            unclaimed_result_mib: local.worker_jobs.unclaimed_result_mib,
+        })
+    }
+
     /// The whole-plugin choices the settings document stores, which new
     /// independent work resolves against the described plugins.
     pub(crate) async fn plugin_defaults(&self) -> Result<PluginDefaultsSection, String> {

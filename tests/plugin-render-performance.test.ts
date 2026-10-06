@@ -3,6 +3,7 @@ import {
   PLUGIN_PERFORMANCE_SCHEMA,
   PluginPerformanceLog,
   observePluginPerformance,
+  developmentPluginPerformanceContext,
   type PluginPerformanceContext,
 } from "../src/api/pluginPerformance";
 import {
@@ -306,4 +307,11 @@ test("disabled grid diagnostics do not create weak correlations, take clocks or 
   expect(f.clockReads).toBe(0);
   expect(f.frames.size).toBe(0);
   expect(f.timers.size).toBe(0);
+});
+
+test("capture Off retires grid geometry probes while development result observations remain", () => {
+ const f=fixture();let live=true;const opt={...f.context,samplerLive:()=>live};f.probe.arm(opt,{key:"grid",kind:"grid"},0);live=false;
+ expect(f.probe.hasPendingGrid("grid")).toBe(false);expect(f.clockReads).toBe(0);expect(f.timers.size).toBe(0);
+ const log=new PluginPerformanceLog();const observed:string[]=[];const dev={...developmentPluginPerformanceContext(log,{observe:(_attempt,r)=>observed.push(r.stage),workerTiming:()=>undefined},"query"),now:()=>1};
+ f.probe.arm(dev,{key:"dev"},0);f.probe.committed("dev");f.nextFrame();f.nextFrame();expect(observed).toEqual(["renderCommit","firstFrameOpportunity"]);expect(log.snapshot().records).toHaveLength(0);
 });

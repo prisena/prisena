@@ -344,3 +344,24 @@
 .properties-tool-view.is-empty strong { color: var(--text-primary); font-size: 13px; }
 .properties-tool-view.is-empty p { max-width: 360px; margin: 0; color: var(--text-muted); line-height: 1.5; }
 .workspace-split { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; overflow: hidden; background: transparent; }
+
+/* Ordinary-build local performance controls. */
+.status-bar__performance { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 5px; cursor: pointer; white-space: nowrap; }
+.status-bar__performance:hover { background: var(--surface-hover); }
+.status-bar__performance:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.performance-capture { width: min(860px, calc(100vw - 64px)); max-height: calc(100vh - 64px); overflow: auto; padding: 20px; border: 1px solid var(--border-strong); border-radius: var(--radius-outer); background: var(--surface-overlay); color: var(--text-primary); font-size: 13px; }
+.performance-capture::backdrop { background: color-mix(in srgb, var(--surface-backdrop) 70%, transparent); }
+.performance-capture header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.performance-capture h2 { margin: 0; font-size: 18px; }
+.performance-capture p { line-height: 1.5; }
+.performance-capture__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.performance-capture button { padding: 6px 10px; font: inherit; color: var(--button-secondary-foreground); background: var(--button-secondary-background); border: 1px solid var(--button-secondary-border); border-radius: var(--radius-control); cursor: pointer; }
+.performance-capture button:hover:enabled { background: var(--button-secondary-hover); }
+.performance-capture button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.performance-capture button:disabled { opacity: .5; cursor: default; }
+.performance-capture__preview { border-top: 1px solid var(--border-section); margin-top: 16px; }
+.performance-capture__report { max-height: 260px; overflow: auto; }
+.performance-capture table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.performance-capture th, .performance-capture td { padding: 6px; border-bottom: 1px solid var(--border-row); text-align: right; }
+.performance-capture th:first-child, .performance-capture td:first-child { text-align: left; overflow-wrap: anywhere; }
+.performance-capture th { position: sticky; top: 0; background: var(--surface-table-header); }

@@ -49,12 +49,14 @@ export class PluginRenderPerformance {
   }
 
   hasPendingGrid(key: string): boolean {
-    return this.#pending.has(this.pendingKey(key, "grid"));
+    const pendingKey = this.pendingKey(key, "grid");const pending = this.#pending.get(pendingKey);
+    if (pending?.context.samplerLive?.() === false) { this.finish(pendingKey, pending); return false; }
+    return pending !== undefined;
   }
 
   arm(context: PluginPerformanceContext | undefined, correlation: RenderCorrelation, startedAt: number): void {
     const { key, jobId } = correlation;
-    if (!context || !safePluginPerformanceId(key)
+    if (!context || (correlation.kind === "grid" ? context.samplerLive?.() : (context.presentationLive?.() ?? context.samplerLive?.())) === false || !safePluginPerformanceId(key)
       || (jobId !== undefined && !safePluginPerformanceId(jobId))) return;
     const pendingKey = this.pendingKey(key, correlation.kind);
     this.expirePending(pendingKey, "replaced", "canceled");
@@ -84,6 +86,7 @@ export class PluginRenderPerformance {
     const pendingKey = this.pendingKey(key, kind);
     const pending = this.#pending.get(pendingKey);
     if (!pending) return undefined;
+    if ((pending.commitStage === "gridFirstVisible" ? pending.context.samplerLive?.() : (pending.context.presentationLive?.() ?? pending.context.samplerLive?.())) === false) { this.finish(pendingKey,pending); return undefined; }
     if (pending.commitStage === "gridFirstVisible") {
       // The grid calls only after a real, nonempty viewport commits. This is
       // DOM evidence, so it does not claim the result surface's frame stages.
@@ -112,10 +115,12 @@ export class PluginRenderPerformance {
         pending.firstFrame = this.#ports.requestFrame(() => {
           pending.firstFrame = undefined;
           if (this.#pending.get(pendingKey) !== pending) return;
+          if ((pending.commitStage === "gridFirstVisible" ? pending.context.samplerLive?.() : (pending.context.presentationLive?.() ?? pending.context.samplerLive?.())) === false) { this.finish(pendingKey,pending); return; }
           try {
             pending.secondFrame = this.#ports.requestFrame(() => {
               pending.secondFrame = undefined;
               if (this.#pending.get(pendingKey) !== pending) return;
+          if ((pending.commitStage === "gridFirstVisible" ? pending.context.samplerLive?.() : (pending.context.presentationLive?.() ?? pending.context.samplerLive?.())) === false) { this.finish(pendingKey,pending); return; }
               if (pending.mounts === 0) {
                 this.expirePending(pendingKey, "routeChanged", "canceled");
               } else if (!this.#ports.visible()) {
@@ -153,6 +158,7 @@ export class PluginRenderPerformance {
   private expirePending(key: string, safeCode: string, outcome: PluginPerformanceOutcome): void {
     const pending = this.#pending.get(key);
     if (!pending) return;
+    if ((pending.commitStage === "gridFirstVisible" ? pending.context.samplerLive?.() : (pending.context.presentationLive?.() ?? pending.context.samplerLive?.())) === false) { this.finish(key,pending); return; }
     try {
       observePluginPerformance(pending.context, "renderProbeExpired", pending.startedAt,
         { ...(pending.jobId ? { jobId: pending.jobId } : {}), safeCode, outcome });

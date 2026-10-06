@@ -81,3 +81,13 @@ Editor Window handoff. An Editor Window's separate client realm does not share
 the owner's weak table correlations or pending grid probes; a grid commit
 there leaves the owner probe unobserved until it expires. Summary-only expiry
 is covered by the pure probe tests rather than this DOM fixture.
+
+## Performance capture preview
+
+Open `/tests/browser/performance-capture.html?theme=light` and `?theme=dark`
+ at 1080×700. The report must have `data-result="passed"` with ten PASS lines.
+It mounts the ordinary production dialog with generated illustrative state and
+mock command ports, checking explicit Watching, independent Frozen, report paging,
+token-only canceled export, discard, missing p95 and horizontal layout. Use Escape
+and keyboard focus manually. This is **browser presentation only**; no native
+menu, WKWebView transport, NSSavePanel or filesystem claim follows from it.

@@ -21,6 +21,7 @@ mod native_shell_copy;
 mod native_tab_drag_reveal;
 #[cfg(target_os = "macos")]
 mod native_window_management;
+mod performance_capture;
 mod plugin_performance;
 mod remote_roots;
 #[cfg(test)]

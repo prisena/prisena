@@ -1712,7 +1712,9 @@ prisena_model::constant_schemas! {
 }
 
 /// The realm whose own monotonic clock measured one duration.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize, JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum PluginPerformanceRealm {
     Webview,
@@ -1721,7 +1723,9 @@ pub enum PluginPerformanceRealm {
 }
 
 /// The Workbench operation one duration belongs to.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize, JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum PluginPerformanceOperation {
     Job,
@@ -1733,7 +1737,9 @@ pub enum PluginPerformanceOperation {
 }
 
 /// The measured stage, or a retained-object count sampled with it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize, JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum PluginPerformanceStage {
     Dispatch,
@@ -1769,6 +1775,7 @@ pub enum PluginPerformanceStage {
     NativeWatch,
     NativeFetch,
     NativeCancel,
+    VaultWait,
     WorkerExecute,
     WorkerFinalize,
     WorkerOpenSource,
@@ -1800,7 +1807,9 @@ pub enum PluginPerformanceStage {
 }
 
 /// How the measured stage ended.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize, JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum PluginPerformanceOutcome {
     Observed,
@@ -1843,7 +1852,7 @@ pub struct PluginPerformanceRecord {
     pub outcome: Option<PluginPerformanceOutcome>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "PLUGIN_PERFORMANCE_CODE_PATTERN")]
-    pub safe_code: Option<String>,
+    pub safe_code: Option<crate::performance_capture::PluginPerformanceCode>,
 }
 
 /// One frontend batch of timing records, sent as JSON text.

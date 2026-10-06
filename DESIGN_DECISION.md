@@ -206,9 +206,11 @@ successor notes above and the owning contract before applying an older clause.
 - [ADR-0166: Deliver generation output parents as opened descriptors](docs/decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md)
 - [ADR-0153: Keep frontend plugin state in Workbench-owned lifetime slots](docs/decisions/0153-keep-frontend-plugin-state-in-workbench-owned-slots.md)
 
+- [ADR-0170: Record data-free performance captures through the Host](docs/decisions/0170-record-data-free-performance-captures-through-the-host.md)
+
 ## Record policy
 
-New records continue at **ADR-0169**; archived numbers remain reserved.
+New records continue after **ADR-0170**; archived numbers remain reserved.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes

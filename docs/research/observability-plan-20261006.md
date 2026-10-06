@@ -8,8 +8,8 @@
 ## 基线与协作
 
 - 基线：`fe53be59`（#596）。
-- 每个阶段一个 PR，分支名 `claude/observability-<阶段>`；由 Orca Worker 实现，draft PR 经 Lead 复核。
-  合入 `main` 的授权待所有者确认；确认前各阶段 PR 以前一阶段分支为 base 叠放。
+- 每个阶段一个 PR，分支名 `claude/observability-<阶段>`；由 Orca Worker 实现，draft PR 经 Lead 复核后由 Lead squash 合入 `main`
+  （所有者 2026-10-06 确认，沿用插件平台计划的授权）。
 - 本阶段开始时在台账补充设计说明，合入后回填 PR 与提交。
 
 ## 原则
@@ -26,17 +26,28 @@
 
 | 阶段 | 范围 | 完成条件 | 状态 |
 | --- | --- | --- | --- |
-| 0 | 设计记录与本台账 | 五份设计文档与本文进入 `docs/research/` | 本 PR |
-| 1a | Worker 定长分段计时 | `WorkerJobTiming` 新增 Open（源附着、读取、元数据解码、结构捕获、Document 构造）与 Query（排队等待、规划、执行、编码、指标收集）的 `optional uint64` 字段；SDK 提供闭合的阶段上报接口；Parquet Open 与共享 Query 执行器上报；Host 以新的 `PluginPerformanceStage` 变体写 V1 stderr；最宽快照夹具与描述符摘要更新；spawned Worker 的 ignored 测试断言字段存在；不新增通道、命令或设置 | 进行中 |
-| 1b | 开发态状态栏与帧直方图 | Job Channel 终态事件携带有界的 `workerTiming`；Vite define 控制的开发态状态栏一行（最近一次 Open/Query/Preview 的分段与最近一秒帧统计，按窗口）；全关开关；rAF 只在可见且开启时运行；V1 记录与 stderr 行为不变；无新命令、无持久化、无 HUD 覆盖层 | 进行中 |
-| 2 | 录制与导出（安全边界，ADR ①） | V1 闭合枚举扩出带起点、窗口序号的类型化记录；三处启动期开关改为运行时开关；录制状态机（默认 60 秒，可延长到本次录制内开始的 Job 结束 ≤ 10 分钟，Watching 保存最近 30 秒，都经预览）；WebView 段用生成的类型化请求提交；Host 合并、按来源配额与速率；身份重映射与时间相对化；`NSSavePanel` 导出单个 `.json`（`traceEvents` + `prisena` 键）；“复制摘要”；哨兵扫描测试；`SECURITY.md` 隐私条目与“畸形诊断关闭端点、不 fence”的裁决；release 入口按所有者决定 | 契约起草中 |
-| 3 | WebView 仪表（无新命令） | 外层 envelope parse/ajv；拆 `pluginDecode`（校验 / 模型构造）；tabular header 与 Arrow 解码；网格首次可见与滚动手势汇总；Event Timing（`type` 形式）与 `event.timeStamp` 回退；主线程延迟下界；resize/focus/遮挡瞬时事件；Editor Window 投影提交；`retained*` 作内存代理；环境字段；profiling 构建下的 `<Profiler>` 五区域 | 待开始 |
-| 4 | 独立诊断通道（证据驱动，ADR ②） | 双向继承 datagram FD（包 ≤ 2 KiB、显式 socket 缓冲、序号与丢弃计数、限速、专用阻塞接收线程、Off 时不读、收到 `SCM_RIGHTS` 即关闭端点）；Worker 进行中阶段与 partial；冷启动分解；owner WebView↔Host 经 `invoke` 的四时间戳校准；先做 Seatbelt 下发送的原生验证 | 待开始 |
+| 0 | 设计记录与本台账 | 五份设计文档与本文进入 `docs/research/` | 已合入 [#597](https://github.com/prisena/prisena/pull/597)，`543ab2ee` |
+| 1a | Worker 定长分段计时 | `WorkerJobTiming` 新增 Open（源附着、读取、元数据解码、结构捕获、Document 构造）与 Query（排队等待、规划、执行、编码、指标收集）的 `optional uint64` 字段；SDK 提供闭合的阶段上报接口；Parquet Open 与共享 Query 执行器上报；Host 以新的 `PluginPerformanceStage` 变体写 V1 stderr；最宽快照夹具与描述符摘要更新；spawned Worker 的 ignored 测试断言字段存在；不新增通道、命令或设置 | 已合入 [#598](https://github.com/prisena/prisena/pull/598)，`e6fcd012`；最宽控制消息余量 2,276 B；真实 Worker 探针 Open 五段与 Query 五段均非零；未做原生 GUI 验收 |
+| 1b | 开发态状态栏与帧直方图 | Job Channel 终态事件携带有界的 `workerTiming`；Vite define 控制的开发态状态栏一行（最近一次 Open/Query/Preview 的分段与最近一秒帧统计，按窗口）；全关开关；rAF 只在可见且开启时运行；V1 记录与 stderr 行为不变；无新命令、无持久化、无 HUD 覆盖层 | [#599](https://github.com/prisena/prisena/pull/599) 复核中：`__PRISENA_DIAGNOSTICS__` define、⌥⌘P 与点击切换、`frontend-selection:check` 证明构建中为零字节；已补齐 1a 的十个字段，`0caf0864`，原生 GUI pending |
+| 2 | 录制与导出（安全边界，ADR ①） | V1 闭合枚举扩出带起点、窗口序号的类型化记录；三处启动期开关改为运行时开关；录制状态机（默认 60 秒，可延长到本次录制内开始的 Job 结束 ≤ 10 分钟，Watching 保存最近 30 秒，都经预览）；WebView 段用生成的类型化请求提交；Host 合并、按来源配额与速率；身份重映射与时间相对化；`NSSavePanel` 导出单个 `.json`（`traceEvents` + `prisena` 键）；“复制摘要”；哨兵扫描测试；`SECURITY.md` 隐私条目与“畸形诊断关闭端点、不 fence”的裁决；release 入口按所有者决定 | 完整实现与验证中：`claude/observability-p2-runtime`，基于 #600/#599；ADR-0170 随本 PR 落地；原生 GUI 待解锁 |
+| 3 | WebView 仪表（无新命令） | 外层 envelope parse/ajv；拆 `pluginDecode`（校验 / 模型构造）；tabular header 与 Arrow 解码；网格首次可见与滚动手势汇总；Event Timing（`type` 形式）与 `event.timeStamp` 回退；主线程延迟下界；resize/focus/遮挡瞬时事件；Editor Window 投影提交；`retained*` 作内存代理；环境字段；profiling 构建下的 `<Profiler>` 五区域 | 3a [#600](https://github.com/prisena/prisena/pull/600) 已完成实现与自动复核，`6a81fb20`，叠放 #599，原生 GUI pending；3b 待开始 |
+| 4 | 独立诊断通道（证据驱动，ADR ②） | 双向继承 datagram FD（包 ≤ 2 KiB、显式 socket 缓冲、序号与丢弃计数、限速、专用阻塞接收线程、Off 时不读、收到 `SCM_RIGHTS` 即关闭端点）；Worker 进行中阶段与 partial；冷启动分解；沿用阶段 2 已实现的 owner WebView↔Host 经 `invoke` 四时间戳校准；排队原因、可记账的内存峰值与 spill（区分 Worker 与单 Query 归属）；先做 Seatbelt 下发送的原生验证 | 待开始 |
 | 5 | 分析与基线 | `scripts/perf/` 摘要与对照脚本；关闭态微基准、热 Query 同二进制 A/B、冷 Open 探针；V1 stderr 的终态；owning docs 同步 | 待开始 |
 | 可选 | 实验 | `tauri/tracing` 实验构建、Instruments signpost、`samply` 对 Seatbelt Worker 的可行性 | 未排期 |
 
-## 待所有者决定
+## 所有者已确认的决定
 
-1. 普通构建是否提供录制与导出，以及是否允许从 Watching“保存最近 30 秒”（决定 ADR ① 的范围；第 2 阶段契约同时写两种变体）。
-2. 导出计数精度：结构与传输计数精确、只对数据基数分桶（建议），还是全部分桶。
-3. 是否沿用插件平台计划的授权，由 Lead 在复核后 squash 合入各阶段 PR。
+2026-10-06 继续实施时，所有者明确选择：
+
+1. 普通产品构建提供手动录制、导出，以及主动开启 Watching 后“保存最近 30 秒”的全部入口；默认关闭、无上传、本机保存。
+2. 结构与传输计数精确，仅对数据基数分桶（`structuralExact`）。
+3. 各阶段仍由 Lead 复核后直接 squash 合入 `main`，无需逐 PR 再次确认。
+
+## 2026-10-06 接续核对
+
+- 阶段 1b 的 [#599](https://github.com/prisena/prisena/pull/599) 已整理到 `main` 基线，完成十项阶段字段的有界转发；提交 `0caf0864`。Worker 报告自动化门禁和 Browser Mock 视觉检查通过。原生桌面锁定，WKWebView 验收仍未完成，不能用 spawned Worker 测试代替。
+- 阶段 3a 的 [#600](https://github.com/prisena/prisena/pull/600) 已修正首次网格探针结束后反复检查布局、稳定同网格/同启用周期的滚动上下文；`6a81fb20`，叠放 #599，自动门禁与 15 项浏览器探针通过；原生 GUI pending。
+- 阶段 2 已实现闭合记录与运行时三开关、完整阶段分类、Host 有界状态机/配额/身份/四时间戳、生成 WebView 段、预览/原生单 JSON/复制摘要及普通构建全入口；两份草案已按 R1+W / structuralExact 收敛并纳入当前改动。完整自动验证与 PR/SHA 回填进行中；原生 GUI pending，不能声称总体完成。
+- 阶段 3b、4、5 尚未实现。对比文档 §6 中的排队原因、可记账的内存峰值与 spill 未在原台账写全，随阶段 4 补齐；须区分 Worker 级和单 Query 级，无法归属时明确缺测。
+- 当前 Worker 固定终态计时始终采集，Host/WebView 的关闭不等于 Worker 零计时开销。阶段 4 明确运行时门禁范围，阶段 5 测量实际关闭态成本。
+- 可选 tracing/signpost/samply 实验不属于必选完成条件。

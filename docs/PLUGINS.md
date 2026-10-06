@@ -1484,9 +1484,8 @@ callbacks per gesture. Unmount cancels a partial gesture.
 Each mounted grid reuses its diagnostic context within one enabled period;
 off/on transitions isolate subsequent gestures. The development Status Bar
 alone does not enable this opt-in scroll sampler.
-No record includes scroll offsets or cell content. Existing V1 validation, ring capacity and
-native flush behavior remain unchanged; no command, permission, setting,
-persistence or network upload is added.
+No record includes scroll offsets or cell content. The V1 ring remains bounded; capture adds generated typed raw-segment commands
+and runtime gates, with no new permission, setting persistence or upload.
 
 A development frontend (Vite's dev server: `bun run dev`, `bun run
 dev:browser`) also shows one Status Bar line in each Workbench Window
@@ -1802,3 +1801,16 @@ settings snapshot, 60 KiB result envelope and 64 KiB complete control-message
 bounds stay unchanged. No engine enters the Host/contract/common runtime.
 These limits do not cover Session retained evidence, metadata arrays, decode
 buffers, results or RSS; execution units are not CPU quota or total threads.
+
+## Local performance recording and export
+
+Ordinary builds provide Performance controls and the native Help submenu under
+[ADR-0170](decisions/0170-record-data-free-performance-captures-through-the-host.md).
+The [capture contract](research/observability-phase2-contract-20261006.md) owns the
+exhaustive stage classification, closed code enum, runtime gates, owner/generation/realm
+validation, limits, clocks, preview and native export. New adapter stages must be
+classified there without changing results. Worker terminal durations do not establish
+a start and remain unplaced; the independent Worker diagnostic FD is deferred.
+Lane counters enabled after a connection opens are marked partial, with bytes omitted
+from the canonical sample. A malformed capture segment closes diagnostics only;
+ADR-0164 business-protocol fencing remains separate.

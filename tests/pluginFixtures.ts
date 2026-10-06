@@ -29,16 +29,14 @@ export function performanceNative(displayName: string, job: FakeHostScript["job"
   const uploads: string[] = [];
   const host = createFakeHost({ command: pickerCommand(displayName), job });
   const transport: FormatOperationTransport = async <T,>(command: string, args?: Record<string, unknown>) => {
-    if (command === "submit_plugin_performance_snapshot") {
-      uploads.push(String(args?.snapshotJson));
-      return undefined as T;
-    }
     return host.transport<T>(command, args);
   };
   const native = createNativeInspectorApi({
     capabilities: completeNativeCapabilities,
     transport,
     channel: host.channel,
+    // Decoder fixture observes the local ring, not a native transport acceptance.
+    flushPerformance: async () => { uploads.push(JSON.stringify(pluginPerformanceLog.snapshot())); pluginPerformanceLog.clear(); },
   });
   const snapshots = () => uploads.map((upload): SubmittedPerformanceSnapshot => JSON.parse(upload));
   return { host, native, uploads, snapshots };

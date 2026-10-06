@@ -62,7 +62,7 @@ export class ScrollGesturePerformance {
     kind: ScrollGridKind,
     jobId?: string,
   ): void {
-    if (!context) return;
+    if (!context || context.samplerLive?.() === false) return;
     try {
       const previous = this.#active.get(instanceKey);
       if (previous && (previous.kind !== kind || previous.jobId !== jobId
@@ -146,6 +146,7 @@ export class ScrollGesturePerformance {
       const handle = this.#ports.requestFrame(() => {
         gesture.frameHandle = undefined;
         if (!gesture.active || gesture.frameFailure) return;
+        if (gesture.context.samplerLive?.() === false) { this.#finish(gesture); return; }
         gesture.frameCount += 1;
         // Native rAF is asynchronous. A broken injected scheduler must not
         // recurse indefinitely or turn its synchronous calls into frames.
@@ -208,6 +209,7 @@ export class ScrollGesturePerformance {
     this.#clearTimer(gesture.quietTimer);
     this.#clearTimer(gesture.deadlineTimer);
     this.#cancelFrame(gesture.frameHandle);
+    if (gesture.context.samplerLive?.() === false) return;
     const at = this.#now(gesture.context);
     const clockFailed = invalidClock || at === undefined
       || at < Math.max(gesture.lastEventAt, gesture.lastFrameAt);

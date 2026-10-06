@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "PerformanceCapturePhaseV1": {
+      "enum": [
+        "off",
+        "watching",
+        "recording",
+        "stopping"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "captureGeneration": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "captureToken": {
+      "pattern": "^[0-9a-f]{32}$",
+      "type": "string"
+    },
+    "extendUntilJobsSettle": {
+      "type": "boolean"
+    },
+    "frozenRecords": {
+      "format": "uint32",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "phase": {
+      "$ref": "#/definitions/PerformanceCapturePhaseV1"
+    },
+    "recordedHere": {
+      "type": "boolean"
+    },
+    "recordingAvailable": {
+      "type": "boolean"
+    },
+    "stateSequence": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "stderrMode": {
+      "type": "boolean"
+    },
+    "watchingAvailable": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "captureGeneration",
+    "extendUntilJobsSettle",
+    "frozenRecords",
+    "phase",
+    "recordedHere",
+    "recordingAvailable",
+    "stateSequence",
+    "stderrMode",
+    "watchingAvailable"
+  ],
+  "title": "PerformanceCaptureStateView",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

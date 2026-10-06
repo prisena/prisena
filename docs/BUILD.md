@@ -305,3 +305,14 @@ and cohort transitions. Keep output JSON and synthetic fixtures under a new
 ignored target directory; never overwrite historical samples or the canonical
 fixture. Process samples and fallible reservation capacity do not prove a hard
 RSS or thread limit.
+
+## Local performance captures
+
+Debug and release builds offer Performance in the Status Bar and Help menu.
+Manual recording/export and explicitly enabled Watching are ordinary product
+features, initially Off and memory-only; `PRISENA_DEV_STATUS=0` hides the separate
+development line without removing these controls. `PRISENA_TRACE_PLUGIN_PERF`
+retains opt-in V1 stderr. Runtime capture gates control Host/lane/WebView collection;
+fixed Worker terminal timing still runs. No tracing subscriber or permission was
+added. See the [capture contract](research/observability-phase2-contract-20261006.md).
+Native WKWebView/menu/save-panel acceptance is still pending.

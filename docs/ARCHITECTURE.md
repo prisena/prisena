@@ -683,3 +683,21 @@ records designs for a Query executor and for cross-Window fairness and process
 budgets. The subsequent [phase 5 implementation](research/plugin-followup-executor-scheduling-20261005.md)
 adds configurable per-Query async threads and per-class owning-Window rotation;
 shared executors and process budgets remain deferred, and defaults stay unchanged.
+
+## Performance capture
+
+The engine-free Host owns default-off, owner-bound recording and explicit Watching,
+with a separate Frozen snapshot. Rust `performance_capture`, `performance_recorder`
+and `performance_capture_file` own closed records, bounded state and the ≤16-MiB
+single-JSON projection; Tauri's `performance_capture` facade owns authenticated raw
+ingress, state events, native menus and NSSavePanel saving. WebView `PerformanceCaptureClient`
+uses generated validators and raw typed segments; ordinary Status Bar controls
+provide preview, save and prefetched Copy Summary. No diagnostic failure enters the
+Workbench's Job/result authority.
+
+[ADR-0170](decisions/0170-record-data-free-performance-captures-through-the-host.md)
+and the [capture contract](research/observability-phase2-contract-20261006.md) own
+commands, source/rate/capacity bounds, four timestamp clock proofs, TTL/cutoff rules,
+relative identity mapping, stage classification and atomic 0600 export. Watching
+and Frozen coexist; expiration cannot stop Watching. Worker terminal durations remain unplaced because their start timestamps are unavailable.
+Native GUI acceptance is pending; Browser Mock proves presentation only.

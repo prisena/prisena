@@ -105,6 +105,19 @@ comparison use the off state.
    and keyboard focus. Native resource pressure that cannot form reliably is
    not passed merely because a Host probe or Browser Mock covers it.
 8. Check the WebView and native application console/logs for errors.
+9. With the development line off, exercise ordinary Performance dialog and Help
+   submenu: Record 60 Seconds, Record Until Jobs Finish, Stop, Watch and Save Last
+   30 Seconds. Run Open/Query/Preview/Generate and fail/cancel cases; check that
+   successful results and acknowledgements remain unchanged. Verify another owning
+   Window cannot control/read/export this capture and an Editor menu routes to its
+   owner. Check actual 60/600-second cutoffs, one-second flush and late Job exclusion.
+   Save Watching to Frozen, keep watching, cancel NSSavePanel, discard/expire Frozen
+   and confirm Watching continues. Preview and copy the bounded prefetched summary;
+   save one JSON via NSSavePanel, inspect private 0600 mode, scan all bytes for planted
+   path/SQL/value/error/ID/PID/label/date sentinels. Check failures leave no temporary
+   files and preserve Frozen. Check keyboard/Escape, light/dark/system and minimum
+   1080×700 layout. This step remains **pending** while the desktop is locked; real
+   spawned Worker tests and Browser Mock cannot satisfy it.
 
 Select additional cases by the changed ownership/behavior from what the plugin
 guide lists as [not verified automatically](PLUGINS.md#checks) — Worker

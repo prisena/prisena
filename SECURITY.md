@@ -686,3 +686,29 @@ for:
   test harness/binary, credential, fixture, data, or log is shipped;
 - a private vulnerability-reporting channel;
 - privacy and telemetry policy, even if the policy remains "no telemetry."
+
+## Local performance capture privacy
+
+Ordinary builds offer opt-in local recording/export/Watching; default is Off, no
+persistence or upload. Under [ADR-0170](docs/decisions/0170-record-data-free-performance-captures-through-the-host.md),
+the exported JSON contains closed stage/code vocabulary, numeric settings and build/
+declared-plugin identity, dense ordinals and relative time. It excludes paths, SQL,
+values, raw errors/IDs, labels, real PIDs and calendar timestamps. Unit sentinels scan
+the full serialized file and summary; widest export is bounded at 16 MiB.
+
+The native caller owner authenticates generation/realm and Editor ownership. Actual
+raw body bytes, custom retained-string/list limits, rates, source/global quotas and
+bounded identity/dedup maps protect the ingress; a schema annotation alone does not
+limit allocations. Unsupported Tauri JSON bodies are rejected after framework
+parsing, without claiming to cap that framework allocation. Malformed capture input
+closes a specific diagnostic realm or caller's diagnostic endpoint, never a Job or
+connection. If the bounded 64-owner closure registry saturates, diagnostic ingress
+fails closed globally until a new capture generation. Controls and business operations
+remain available.
+
+Only NSSavePanel selects the destination; no WebView path is accepted. The native
+saver uses an exclusive no-follow 0600 candidate in the retained selected directory,
+syncs and atomically renames it, cleaning candidates on failure. Cancel preserves
+Frozen; ownership/token are rechecked after the panel. No new Tauri permission or
+network authority is added. Native GUI/panel acceptance remains pending and is a
+separate release gate; browser/serialization checks cannot sign it off.

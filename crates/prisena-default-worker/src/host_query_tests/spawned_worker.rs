@@ -243,6 +243,97 @@ fn first_count(frame: &[u8]) -> i64 {
 #[ignore = "spawns the built Worker binary; run `bun run worker:build` first"]
 fn spawned_worker_reports_real_open_and_query_phase_timings() {
     let _serial = one_spawned_worker_at_a_time();
+    use prisena_core::{
+        host_api::{
+            PluginPerformanceOperation, PluginPerformanceOutcome, PluginPerformanceRealm,
+            PluginPerformanceRecord, PluginPerformanceStage,
+        },
+        performance_capture::*,
+        performance_recorder::{MonotonicPerformanceClock, PerformanceRecorder},
+    };
+    let capture = PerformanceRecorder::new(Arc::new(MonotonicPerformanceClock::default()));
+    capture
+        .control(
+            "phase-timing-owner",
+            PerformanceCaptureControlRequestV1::Watch,
+        )
+        .unwrap();
+    let capture_terminal = |snapshot: &JobSnapshot, job: &str| {
+        let timing = snapshot.worker_timing.as_ref().unwrap();
+        for (stage, micros) in [
+            (
+                PluginPerformanceStage::WorkerExecute,
+                timing.execution_micros,
+            ),
+            (
+                PluginPerformanceStage::WorkerFinalize,
+                timing.finalization_micros,
+            ),
+            (
+                PluginPerformanceStage::WorkerOpenSource,
+                timing.open_source_micros,
+            ),
+            (
+                PluginPerformanceStage::WorkerOpenRead,
+                timing.open_read_micros,
+            ),
+            (
+                PluginPerformanceStage::WorkerOpenDecode,
+                timing.open_decode_micros,
+            ),
+            (
+                PluginPerformanceStage::WorkerOpenCapture,
+                timing.open_capture_micros,
+            ),
+            (
+                PluginPerformanceStage::WorkerOpenDocument,
+                timing.open_document_micros,
+            ),
+            (
+                PluginPerformanceStage::WorkerQueryQueueWait,
+                timing.query_queue_wait_micros,
+            ),
+            (
+                PluginPerformanceStage::WorkerQueryPlan,
+                timing.query_plan_micros,
+            ),
+            (
+                PluginPerformanceStage::WorkerQueryExecute,
+                timing.query_execute_micros,
+            ),
+            (
+                PluginPerformanceStage::WorkerQueryEncode,
+                timing.query_encode_micros,
+            ),
+            (
+                PluginPerformanceStage::WorkerQueryMetrics,
+                timing.query_metrics_micros,
+            ),
+        ] {
+            if let Some(micros) = micros {
+                capture.ingest(
+                    "phase-timing-owner",
+                    &PluginPerformanceRecord {
+                        schema_version: "prisena-plugin-performance-v1".into(),
+                        realm: PluginPerformanceRealm::Worker,
+                        operation: PluginPerformanceOperation::Job,
+                        stage,
+                        duration_ms: micros as f64 / 1000.0,
+                        provider_id: None,
+                        epoch_reference: None,
+                        attempt_id: None,
+                        job_id: Some(job.into()),
+                        bytes: None,
+                        calls: Some(1),
+                        outcome: Some(PluginPerformanceOutcome::Observed),
+                        safe_code: None,
+                    },
+                    None,
+                    false,
+                );
+            }
+        }
+    };
     let hosted = HostedPlugin::spawn("parquet");
     let open_operation = &hosted.spawned().open_operation;
     hosted
@@ -266,6 +357,7 @@ fn spawned_worker_reports_real_open_and_query_phase_timings() {
         .unwrap();
     let opened = hosted.wait_terminal(&open_job);
     assert_eq!(state(&opened), JobState::Succeeded, "{opened:?}");
+    capture_terminal(&opened, &open_job);
     let timing = opened.worker_timing.as_ref().expect("real Open timing");
     for (name, micros) in [
         ("open_source", timing.open_source_micros),
@@ -298,6 +390,7 @@ fn spawned_worker_reports_real_open_and_query_phase_timings() {
     let query_job = hosted.submit_query(&session, "SELECT COUNT(*) AS row_count FROM data");
     let queried = hosted.wait_terminal(&query_job);
     assert_eq!(state(&queried), JobState::Succeeded, "{queried:?}");
+    capture_terminal(&queried, &query_job);
     let timing = queried.worker_timing.as_ref().expect("real Query timing");
     for (name, micros) in [
         ("query_queue_wait", timing.query_queue_wait_micros),
@@ -340,6 +433,38 @@ fn spawned_worker_reports_real_open_and_query_phase_timings() {
     assert_eq!(timing.query_encode_micros, None);
     assert_eq!(timing.query_metrics_micros, None);
     assert!(refused.result.is_none());
+    capture
+        .control(
+            "phase-timing-owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+        )
+        .unwrap();
+    let token = capture
+        .view("phase-timing-owner", false)
+        .capture_token
+        .unwrap();
+    let frozen = capture.frozen("phase-timing-owner", &token).unwrap();
+    assert_eq!(frozen.records.len(), 14);
+    assert_eq!(frozen.preview.unplaced_count, 14);
+    assert!(frozen.records.iter().all(|r| r.start_us.is_none()));
+    let export = prisena_core::performance_capture_file::encode(
+        &frozen.records,
+        &frozen.preview,
+        frozen.environment,
+        frozen.clocks,
+        frozen.facts,
+    )
+    .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&export).unwrap();
+    assert!(
+        json["traceEvents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["ph"] != "X")
+    );
 }
 
 #[test]

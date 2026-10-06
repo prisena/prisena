@@ -1138,3 +1138,5 @@ export interface FrameSecond {
   readonly over33Ms: number;
   readonly over50Ms: number;
 }
+
+export interface TimedPluginPerformanceEntry { readonly record: import("./generated/wire/types").PluginPerformanceRecord; readonly recordedAtMs: number; }

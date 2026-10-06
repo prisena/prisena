@@ -127,6 +127,8 @@ import { DOCUMENT_BOUNDS, decodeOpenDocument } from "../formats/frontend/documen
 const MAX_RETAINED_OPENINGS = 64;
 
 export interface NativeInspectorDependencies {
+  /** Independent best-effort diagnostic delivery port. */
+  flushPerformance?: () => Promise<void>;
   /** The realm's live capability facade; read on every call, never cached. */
   capabilities(): FormatCapabilities;
   transport?: FormatOperationTransport;
@@ -256,6 +258,7 @@ function requiredTargetKind(formatId: FormatId) {
 
 export function createNativeInspectorApi(dependencies: NativeInspectorDependencies) {
   const transport: FormatOperationTransport = dependencies.transport ?? invoke;
+  const flushPerformance = dependencies.flushPerformance ?? flushNativePluginPerformance;
   const channel = dependencies.channel ?? tauriJobChannel;
   const now = dependencies.now ?? (() => performance.now());
   const openings = new Map<string, OpeningRecord>();
@@ -497,7 +500,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     } catch (error) {
       return settleOpening(opening, error);
     } finally {
-      if (performanceContext) void flushNativePluginPerformance(transport);
+      if (performanceContext) void flushPerformance();
     }
   }
 
@@ -1130,7 +1133,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         }
         return claimed.value;
       } finally {
-        if (performanceContext) void flushNativePluginPerformance(transport);
+        if (performanceContext) void flushPerformance();
       }
     },
 
@@ -1234,7 +1237,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
             ...(settlement === "canceled" ? {} : { safeCode: settlement === "completed" ? "tooLate" : "notCanceled" }),
           });
         }
-        void flushNativePluginPerformance(transport);
+        void flushPerformance();
         active.resolveJobReady(null);
         if (queries.get(sessionId) === active) queries.delete(sessionId);
       }
@@ -1254,7 +1257,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           outcome: accepted ? "observed" : "failed",
           ...(accepted ? {} : { safeCode: "tooLate" }),
         });
-        void flushNativePluginPerformance(transport);
+        void flushPerformance();
       };
       active.cancelRequested = true;
       await active.jobReady;

@@ -26,7 +26,7 @@ export class PluginFramePerformance {
   }
 
   begin(context: PluginPerformanceContext | undefined): PluginFrameSample | undefined {
-    if (!context) return undefined;
+    if (!context || context.samplerLive?.() === false) return undefined;
     let hasFrame = false;
     let hasLongTask = false;
     try {
@@ -51,6 +51,7 @@ export class PluginFramePerformance {
     const tick: FrameRequestCallback = () => {
       frameHandle = undefined;
       if (finished || failure) return;
+      if (context.samplerLive?.() === false) { finished = true; return; }
       if (!this.#visible()) {
         failure = "notVisible";
         return;
@@ -85,6 +86,7 @@ export class PluginFramePerformance {
         if (frameHandle !== undefined) {
           try { this.#ports.cancelFrame(frameHandle); } catch { /* diagnostic only */ }
         }
+        if (context.samplerLive?.() === false) return;
         if (!failure && !this.#visible()) failure = "notVisible";
         if (!failure && frameCount === 0) failure = "noFrames";
         recordPluginPerformanceDuration(context, "frameGapMax", failure ? 0 : maxGapMs, {

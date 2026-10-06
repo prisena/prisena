@@ -1,0 +1,1411 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "PerformanceAppVersionV1": {
+      "additionalProperties": false,
+      "properties": {
+        "buildMetadata": {
+          "type": "boolean"
+        },
+        "major": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minor": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "patch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "prerelease": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "buildMetadata",
+        "major",
+        "minor",
+        "patch",
+        "prerelease"
+      ],
+      "type": "object"
+    },
+    "PerformanceArchitectureV1": {
+      "enum": [
+        "arm64",
+        "x86_64",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "PerformanceBuildProfileV1": {
+      "enum": [
+        "debug",
+        "release",
+        "custom"
+      ],
+      "type": "string"
+    },
+    "PerformanceCaptureBodyV1": {
+      "additionalProperties": false,
+      "properties": {
+        "manifest": {
+          "$ref": "#/definitions/PerformanceCaptureManifestV1"
+        },
+        "records": {
+          "items": {
+            "$ref": "#/definitions/PerformanceCaptureRecordV1"
+          },
+          "type": "array"
+        },
+        "report": {
+          "items": {
+            "$ref": "#/definitions/PerformanceReportRowV1"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "manifest",
+        "records",
+        "report"
+      ],
+      "type": "object"
+    },
+    "PerformanceCaptureEndReasonV1": {
+      "enum": [
+        "manual",
+        "deadline",
+        "jobsSettled",
+        "extensionLimit",
+        "watchingSnapshot"
+      ],
+      "type": "string"
+    },
+    "PerformanceCaptureEnvironmentV1": {
+      "additionalProperties": false,
+      "properties": {
+        "appVersion": {
+          "$ref": "#/definitions/PerformanceAppVersionV1"
+        },
+        "buildProfile": {
+          "$ref": "#/definitions/PerformanceBuildProfileV1"
+        },
+        "debugAssertions": {
+          "type": "boolean"
+        },
+        "osVersion": {
+          "$ref": "#/definitions/PerformanceOsVersionV1"
+        },
+        "selectedPlugins": {
+          "items": {
+            "$ref": "#/definitions/PerformanceDeclaredPluginV1"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "settings": {
+          "$ref": "#/definitions/PerformanceSettingsV1"
+        }
+      },
+      "required": [
+        "appVersion",
+        "buildProfile",
+        "debugAssertions",
+        "osVersion",
+        "selectedPlugins",
+        "settings"
+      ],
+      "type": "object"
+    },
+    "PerformanceCaptureFactsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "durationUs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "eligibleJobsPending": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "eligibleJobsStarted": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "endReason": {
+          "$ref": "#/definitions/PerformanceCaptureEndReasonV1"
+        },
+        "extended": {
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/definitions/PerformanceCaptureModeV1"
+        }
+      },
+      "required": [
+        "durationUs",
+        "eligibleJobsPending",
+        "eligibleJobsStarted",
+        "endReason",
+        "extended",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "PerformanceCaptureManifestV1": {
+      "additionalProperties": false,
+      "properties": {
+        "appVersion": {
+          "type": "string"
+        },
+        "architecture": {
+          "$ref": "#/definitions/PerformanceArchitectureV1"
+        },
+        "buildId": {
+          "type": "string"
+        },
+        "capture": {
+          "$ref": "#/definitions/PerformanceCaptureFactsV1"
+        },
+        "clocks": {
+          "items": {
+            "$ref": "#/definitions/PerformanceClockWindowV1"
+          },
+          "type": "array"
+        },
+        "coverage": {
+          "$ref": "#/definitions/PerformanceCoverageV1"
+        },
+        "environment": {
+          "$ref": "#/definitions/PerformanceCaptureEnvironmentV1"
+        },
+        "exportByteCapacity": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "extensionLimitSeconds": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "osVersionAvailable": {
+          "type": "boolean"
+        },
+        "platform": {
+          "$ref": "#/definitions/PerformancePlatformV1"
+        },
+        "precision": {
+          "$ref": "#/definitions/PerformancePrecisionV1"
+        },
+        "recordCapacity": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "recordingLimitSeconds": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "$ref": "#/definitions/PerformanceFileSchemaV1"
+        },
+        "unavailable": {
+          "items": {
+            "$ref": "#/definitions/PerformanceUnavailableV1"
+          },
+          "type": "array"
+        },
+        "watchingWindowSeconds": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workerTerminalTimingAlwaysEnabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "appVersion",
+        "architecture",
+        "buildId",
+        "capture",
+        "clocks",
+        "coverage",
+        "exportByteCapacity",
+        "extensionLimitSeconds",
+        "osVersionAvailable",
+        "platform",
+        "precision",
+        "recordCapacity",
+        "recordingLimitSeconds",
+        "schemaVersion",
+        "unavailable",
+        "watchingWindowSeconds",
+        "workerTerminalTimingAlwaysEnabled"
+      ],
+      "type": "object"
+    },
+    "PerformanceCaptureModeV1": {
+      "enum": [
+        "recording",
+        "watching"
+      ],
+      "type": "string"
+    },
+    "PerformanceCaptureRecordV1": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytesLog2": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "calls": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "callsLog2": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "clock": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "code": {
+          "$ref": "#/definitions/PluginPerformanceCode"
+        },
+        "durUs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "epoch": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "job": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/definitions/PerformanceKind"
+        },
+        "lanePartial": {
+          "type": "boolean"
+        },
+        "operation": {
+          "$ref": "#/definitions/PluginPerformanceOperation"
+        },
+        "outcome": {
+          "$ref": "#/definitions/PluginPerformanceOutcome"
+        },
+        "placement": {
+          "$ref": "#/definitions/PerformancePlacementV1"
+        },
+        "provider": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "realm": {
+          "$ref": "#/definitions/PluginPerformanceRealm"
+        },
+        "seq": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stage": {
+          "$ref": "#/definitions/PluginPerformanceStage"
+        },
+        "startUs": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        },
+        "window": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "attempt",
+        "clock",
+        "durUs",
+        "epoch",
+        "job",
+        "kind",
+        "operation",
+        "placement",
+        "provider",
+        "realm",
+        "seq",
+        "stage",
+        "window"
+      ],
+      "type": "object"
+    },
+    "PerformanceClockWindowV1": {
+      "additionalProperties": false,
+      "properties": {
+        "aligned": {
+          "type": "boolean"
+        },
+        "clock": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uncertaintyUs": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "window": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "aligned",
+        "clock",
+        "window"
+      ],
+      "type": "object"
+    },
+    "PerformanceCoverageV1": {
+      "additionalProperties": false,
+      "properties": {
+        "afterCutoff": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "closedRealms": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "duplicate": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "exportOmitted": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "identityOverflow": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "invalid": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "localOverflow": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missingFinal": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missingSegments": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "otherOwnerRecords": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outsideWindow": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "projectionOmitted": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "quotaExceeded": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rateLimited": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unalignedWindow": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "afterCutoff",
+        "closedRealms",
+        "duplicate",
+        "exportOmitted",
+        "identityOverflow",
+        "invalid",
+        "localOverflow",
+        "missingFinal",
+        "missingSegments",
+        "otherOwnerRecords",
+        "outsideWindow",
+        "projectionOmitted",
+        "quotaExceeded",
+        "rateLimited",
+        "unalignedWindow"
+      ],
+      "type": "object"
+    },
+    "PerformanceDeclaredPluginV1": {
+      "additionalProperties": false,
+      "properties": {
+        "epochs": {
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "pluginId": {
+          "maxLength": 64,
+          "type": "string"
+        },
+        "provider": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "epochs",
+        "pluginId",
+        "provider"
+      ],
+      "type": "object"
+    },
+    "PerformanceDisplayTimeUnitV1": {
+      "enum": [
+        "ms"
+      ],
+      "type": "string"
+    },
+    "PerformanceFileSchemaV1": {
+      "enum": [
+        "prisena-performance-capture-v1"
+      ],
+      "type": "string"
+    },
+    "PerformanceKind": {
+      "enum": [
+        "span",
+        "summary",
+        "sample",
+        "instant"
+      ],
+      "type": "string"
+    },
+    "PerformanceOsVersionV1": {
+      "additionalProperties": false,
+      "properties": {
+        "major": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minor": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "patch": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "type": "object"
+    },
+    "PerformancePlacementV1": {
+      "enum": [
+        "placed",
+        "unplaced",
+        "beforeCapture",
+        "unaligned"
+      ],
+      "type": "string"
+    },
+    "PerformancePlatformV1": {
+      "enum": [
+        "macos"
+      ],
+      "type": "string"
+    },
+    "PerformancePrecisionV1": {
+      "enum": [
+        "structuralExact"
+      ],
+      "type": "string"
+    },
+    "PerformanceReportRowV1": {
+      "additionalProperties": false,
+      "properties": {
+        "canceled": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "count": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failed": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxUs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "medianUs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "operation": {
+          "$ref": "#/definitions/PluginPerformanceOperation"
+        },
+        "p95Us": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "realm": {
+          "$ref": "#/definitions/PluginPerformanceRealm"
+        },
+        "stage": {
+          "$ref": "#/definitions/PluginPerformanceStage"
+        },
+        "variant": {
+          "$ref": "#/definitions/PerformanceReportVariantV1"
+        }
+      },
+      "required": [
+        "canceled",
+        "count",
+        "failed",
+        "operation",
+        "realm",
+        "stage",
+        "variant"
+      ],
+      "type": "object"
+    },
+    "PerformanceReportVariantV1": {
+      "enum": [
+        "ordinary",
+        "withVaultWait"
+      ],
+      "type": "string"
+    },
+    "PerformanceSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelDrainSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "controlTimeoutSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "credentialWaitSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "evidenceWindowRows": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generateConcurrency": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generateExecutionSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "liveReadConcurrency": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openConcurrency": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openDeadlineSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "processRetainedMib": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "processSessions": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryBatchSize": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryConcurrency": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryDiskSpill": {
+          "type": "boolean"
+        },
+        "queryExecutionSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryExecutionUnits": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryExecutorThreads": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryMemoryLimitMib": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryMemoryMib": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryTargetPartitions": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queuedJobs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queuedJobsPerWindow": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queuedParametersMib": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resultBatchSummaries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resultCellCharacters": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resultPayloadMib": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resultRows": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sessionRetainedMib": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transferTimeoutSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unclaimedResultMib": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unclaimedResultSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unclaimedResults": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cancelDrainSeconds",
+        "controlTimeoutSeconds",
+        "credentialWaitSeconds",
+        "evidenceWindowRows",
+        "generateConcurrency",
+        "liveReadConcurrency",
+        "openConcurrency",
+        "openDeadlineSeconds",
+        "processRetainedMib",
+        "processSessions",
+        "queryBatchSize",
+        "queryConcurrency",
+        "queryDiskSpill",
+        "queryExecutorThreads",
+        "queryTargetPartitions",
+        "queuedJobs",
+        "queuedJobsPerWindow",
+        "queuedParametersMib",
+        "resultBatchSummaries",
+        "resultCellCharacters",
+        "resultPayloadMib",
+        "resultRows",
+        "sessionRetainedMib",
+        "transferTimeoutSeconds",
+        "unclaimedResultMib",
+        "unclaimedResultSeconds",
+        "unclaimedResults"
+      ],
+      "type": "object"
+    },
+    "PerformanceTraceArgsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytesLog2": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "calls": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "callsLog2": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "code": {
+          "$ref": "#/definitions/PluginPerformanceCode"
+        },
+        "epoch": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "job": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "$ref": "#/definitions/PerformanceTraceLaneNameV1"
+        },
+        "provider": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seq": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "value": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "window": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "attempt",
+        "epoch",
+        "job",
+        "provider",
+        "seq",
+        "window"
+      ],
+      "type": "object"
+    },
+    "PerformanceTraceEventV1": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "$ref": "#/definitions/PerformanceTraceArgsV1"
+        },
+        "dur": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "$ref": "#/definitions/PerformanceTraceNameV1"
+        },
+        "ph": {
+          "$ref": "#/definitions/PerformanceTracePhaseV1"
+        },
+        "pid": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "s": {
+          "$ref": "#/definitions/PerformanceTraceScopeV1"
+        },
+        "tid": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ts": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "args",
+        "name",
+        "ph",
+        "pid",
+        "tid",
+        "ts"
+      ],
+      "type": "object"
+    },
+    "PerformanceTraceLaneNameV1": {
+      "enum": [
+        "nativeHost",
+        "alignedWebview",
+        "unalignedWebview"
+      ],
+      "type": "string"
+    },
+    "PerformanceTraceMetadataNameV1": {
+      "enum": [
+        "process_name"
+      ],
+      "type": "string"
+    },
+    "PerformanceTraceNameV1": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/PluginPerformanceStage"
+        },
+        {
+          "$ref": "#/definitions/PerformanceTraceMetadataNameV1"
+        }
+      ]
+    },
+    "PerformanceTracePhaseV1": {
+      "enum": [
+        "X",
+        "C",
+        "M",
+        "i"
+      ],
+      "type": "string"
+    },
+    "PerformanceTraceScopeV1": {
+      "enum": [
+        "t"
+      ],
+      "type": "string"
+    },
+    "PerformanceUnavailableV1": {
+      "enum": [
+        "workerStarts",
+        "cpuTime",
+        "memoryPeaks",
+        "queueReasons",
+        "inProgressWorkerStages"
+      ],
+      "type": "string"
+    },
+    "PluginPerformanceCode": {
+      "enum": [
+        "partial",
+        "logicalOwnership",
+        "unknownPayloads",
+        "encodedEquivalent",
+        "replaced",
+        "capacity",
+        "notObserved",
+        "routeChanged",
+        "notVisible",
+        "feedbackSuperseded",
+        "requestCanceled",
+        "requestFailed",
+        "publicationRejected",
+        "admissionRejected",
+        "controlRefused",
+        "tooLate",
+        "notCanceled",
+        "invalidClock",
+        "frameUnavailable",
+        "noFrames",
+        "frameLimit",
+        "rafYesLongTaskYes",
+        "rafYesLongTaskNo",
+        "rafNoLongTaskYes",
+        "rafNoLongTaskNo",
+        "runResult",
+        "preview",
+        "document",
+        "invalidIdentity",
+        "invalidCatalog",
+        "duplicateWorker",
+        "duplicateOperation",
+        "unknownWorker",
+        "unknownOperation",
+        "ownerMismatch",
+        "invalidAuthority",
+        "requestConflict",
+        "referenceNotFound",
+        "invalidState",
+        "permissionDenied",
+        "payloadTooLarge",
+        "capacityExceeded",
+        "operationInFlight",
+        "operationCancelled",
+        "workerFailure",
+        "workerEpochFailed",
+        "adapterPanic",
+        "adapterState",
+        "adapterUnavailable",
+        "canceled",
+        "cleanupFailed",
+        "connectionRevisionRevoked",
+        "credentialExpired",
+        "credentialTimeout",
+        "credentialUnavailable",
+        "csvContractViolation",
+        "destinationChanged",
+        "directoryUnavailable",
+        "duplicateSession",
+        "endpointUnavailable",
+        "executionTimeout",
+        "generatedReadbackFailed",
+        "generatedReadbackMismatch",
+        "generationOutputMismatch",
+        "incompleteOutput",
+        "invalid",
+        "invalidCredential",
+        "invalidDocument",
+        "invalidGenerationRequest",
+        "invalidGenerationResultEnvelope",
+        "invalidOpenBudget",
+        "invalidProjection",
+        "invalidQueryDeclaration",
+        "invalidQueryRunEnvelope",
+        "invalidReadPolicy",
+        "invalidReadRange",
+        "invalidRequest",
+        "invalidSessionPublication",
+        "invalidSource",
+        "linkedOutput",
+        "missingGenerationResultEnvelope",
+        "missingOutput",
+        "missingOutputAuthority",
+        "missingOwner",
+        "missingQueryRunEnvelope",
+        "missingQueryTarget",
+        "missingSession",
+        "missingSessionPublication",
+        "missingSessionSource",
+        "nameConflict",
+        "objectUnavailable",
+        "openBudgetOverflow",
+        "openDeadlineExceeded",
+        "openSourceByteLimit",
+        "outputAuthorityMismatch",
+        "outputDepthExceeded",
+        "outputEntriesExceeded",
+        "outputExists",
+        "outputIdentityMismatch",
+        "outputSizeInvalid",
+        "outputSizeMismatch",
+        "outputTypeMismatch",
+        "pageIntrospectionFailed",
+        "parquetCaptureFailed",
+        "previewFailed",
+        "privateResult",
+        "privateSchemaMismatch",
+        "providerBuildFailed",
+        "publicationStateInvalid",
+        "publicationStateUnknown",
+        "publicationUnavailable",
+        "queryDeclarationMissing",
+        "queryExecutionFailed",
+        "queryHoldExpired",
+        "queryInjectedFailure",
+        "queryMemoryExhausted",
+        "queryPlanningFailed",
+        "querySettingsInvalid",
+        "querySettingsMissing",
+        "queryTableInvalid",
+        "readAttemptTimeout",
+        "readByteLimit",
+        "readDeadlineExceeded",
+        "readRangeLimit",
+        "readRequestLimit",
+        "resultPreparationFailed",
+        "resultTooLarge",
+        "retainedAccountOverflow",
+        "revisionGuardUnavailable",
+        "runtimeUnavailable",
+        "sessionOwnerMismatch",
+        "sessionRetentionLimit",
+        "sessionSourceMismatch",
+        "shortRead",
+        "sourceChanged",
+        "sourceFenced",
+        "sourceKindMismatch",
+        "sourceOutsideScope",
+        "sourceReadFailed",
+        "sourceReleased",
+        "sourceUnavailable",
+        "stagingConflict",
+        "symlinkOutput",
+        "unexpectedGenerationResultEnvelope",
+        "unexpectedOutput",
+        "unexpectedQueryRunEnvelope",
+        "unexpectedSessionPublication",
+        "unknownSession",
+        "unspecified",
+        "unsupported",
+        "unsupportedOutputMember",
+        "unsupportedSource",
+        "workerRetentionLimit",
+        "workerSessionLimit",
+        "writeFailed",
+        "queryExecutionBudgetExceeded",
+        "queryResourcePolicyDraining",
+        "queryMemoryOvercommitted",
+        "otherFailure"
+      ],
+      "type": "string"
+    },
+    "PluginPerformanceOperation": {
+      "description": "The Workbench operation one duration belongs to.",
+      "enum": [
+        "job",
+        "open",
+        "metadataPreview",
+        "dataPreview",
+        "query",
+        "generate"
+      ],
+      "type": "string"
+    },
+    "PluginPerformanceOutcome": {
+      "description": "How the measured stage ended.",
+      "enum": [
+        "observed",
+        "failed",
+        "canceled"
+      ],
+      "type": "string"
+    },
+    "PluginPerformanceRealm": {
+      "description": "The realm whose own monotonic clock measured one duration.",
+      "enum": [
+        "webview",
+        "nativeHost",
+        "worker"
+      ],
+      "type": "string"
+    },
+    "PluginPerformanceStage": {
+      "description": "The measured stage, or a retained-object count sampled with it.",
+      "enum": [
+        "dispatch",
+        "jobEvents",
+        "firstJobReading",
+        "terminalObserved",
+        "resultBridge",
+        "envelopeParse",
+        "envelopeValidate",
+        "jsonDecode",
+        "pluginDecode",
+        "pluginValidate",
+        "pluginModel",
+        "tabularDecode",
+        "gridFirstVisible",
+        "scrollGesture",
+        "scrollGestureFrameGapMax",
+        "ack",
+        "cancel",
+        "cancelControl",
+        "cancelDrain",
+        "statePublish",
+        "renderCommit",
+        "firstFrameOpportunity",
+        "renderProbeExpired",
+        "feedbackCommit",
+        "firstFeedbackFrame",
+        "cancelFeedbackCommit",
+        "firstCancelFeedbackFrame",
+        "frameApiSupport",
+        "frameGapMax",
+        "nativeDispatch",
+        "nativeWatch",
+        "nativeFetch",
+        "nativeCancel",
+        "vaultWait",
+        "workerExecute",
+        "workerFinalize",
+        "workerOpenSource",
+        "workerOpenRead",
+        "workerOpenDecode",
+        "workerOpenCapture",
+        "workerOpenDocument",
+        "workerQueryQueueWait",
+        "workerQueryPlan",
+        "workerQueryExecute",
+        "workerQueryEncode",
+        "workerQueryMetrics",
+        "truncated",
+        "retainedSessions",
+        "retainedLiveSessions",
+        "retainedFileTabs",
+        "retainedRunTabs",
+        "retainedLatestReferences",
+        "retainedLogicalRuns",
+        "retainedRunObjects",
+        "retainedPayloadObjects",
+        "retainedEncodedBytes",
+        "retainedUnknownBytes",
+        "retainedLiveLeases",
+        "controlReadTotal",
+        "controlWrittenTotal",
+        "bulkReadTotal",
+        "bulkWrittenTotal"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "displayTimeUnit": {
+      "$ref": "#/definitions/PerformanceDisplayTimeUnitV1"
+    },
+    "prisena": {
+      "$ref": "#/definitions/PerformanceCaptureBodyV1"
+    },
+    "traceEvents": {
+      "items": {
+        "$ref": "#/definitions/PerformanceTraceEventV1"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "displayTimeUnit",
+    "prisena",
+    "traceEvents"
+  ],
+  "title": "PerformanceCaptureFileV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

@@ -1,0 +1,742 @@
+//! Export projection contains only closed vocabulary, dense ordinals and numbers.
+use crate::host_api::{
+    PluginPerformanceOperation as Operation, PluginPerformanceOutcome as Outcome,
+    PluginPerformanceRealm as Realm, PluginPerformanceStage as Stage,
+};
+use crate::performance_capture::*;
+use schemars::JsonSchema;
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PerformanceCaptureManifestV1 {
+    pub schema_version: PerformanceFileSchemaV1,
+    pub capture: PerformanceCaptureFactsV1,
+    pub unavailable: Vec<PerformanceUnavailableV1>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<PerformanceCaptureEnvironmentV1>,
+    pub clocks: Vec<PerformanceClockWindowV1>,
+    pub os_version_available: bool,
+    pub build_id: String,
+    pub app_version: String,
+    pub platform: PerformancePlatformV1,
+    pub architecture: PerformanceArchitectureV1,
+    pub precision: PerformancePrecisionV1,
+    pub worker_terminal_timing_always_enabled: bool,
+    pub recording_limit_seconds: u16,
+    pub extension_limit_seconds: u16,
+    pub watching_window_seconds: u16,
+    pub record_capacity: u32,
+    pub export_byte_capacity: u32,
+    pub coverage: PerformanceCoverageV1,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+pub enum PerformanceFileSchemaV1 {
+    #[serde(rename = "prisena-performance-capture-v1")]
+    V1,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformancePlatformV1 {
+    Macos,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformanceArchitectureV1 {
+    Arm64,
+    X86_64,
+    Unknown,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformancePrecisionV1 {
+    StructuralExact,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+pub enum PerformanceTracePhaseV1 {
+    X,
+    C,
+    M,
+    #[serde(rename = "i")]
+    Instant,
+}
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PerformanceTraceArgsV1 {
+    pub seq: u32,
+    pub window: u16,
+    pub attempt: u32,
+    pub job: u32,
+    pub epoch: u16,
+    pub provider: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_EXPORT_COUNT"))]
+    pub value: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<PerformanceTraceLaneNameV1>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_EXPORT_COUNT"))]
+    pub bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_EXPORT_COUNT"))]
+    pub calls: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes_log2: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calls_log2: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<PluginPerformanceCode>,
+}
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PerformanceTraceEventV1 {
+    pub name: PerformanceTraceNameV1,
+    pub ph: PerformanceTracePhaseV1,
+    pub pid: u8,
+    pub tid: u32,
+    pub ts: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dur: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub s: Option<PerformanceTraceScopeV1>,
+    pub args: PerformanceTraceArgsV1,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+pub enum PerformanceTraceScopeV1 {
+    #[serde(rename = "t")]
+    Thread,
+}
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PerformanceCaptureBodyV1 {
+    pub manifest: PerformanceCaptureManifestV1,
+    pub report: Vec<PerformanceReportRowV1>,
+    pub records: Vec<PerformanceCaptureRecordV1>,
+}
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PerformanceCaptureFileV1 {
+    pub display_time_unit: PerformanceDisplayTimeUnitV1,
+    pub trace_events: Vec<PerformanceTraceEventV1>,
+    pub prisena: PerformanceCaptureBodyV1,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+pub enum PerformanceDisplayTimeUnitV1 {
+    #[serde(rename = "ms")]
+    Milliseconds,
+}
+
+pub fn preview(
+    records: &[PerformanceCaptureRecordV1],
+    coverage: PerformanceCoverageV1,
+) -> PerformanceCapturePreviewV1 {
+    #[derive(Default)]
+    struct Group {
+        durations: Vec<u64>,
+        failed: u32,
+        canceled: u32,
+    }
+    let vault_jobs: std::collections::BTreeSet<_> = records
+        .iter()
+        .filter(|r| r.stage == Stage::VaultWait && r.job != 0)
+        .map(|r| (r.window, r.job))
+        .collect();
+    let mut groups: BTreeMap<(Realm, Operation, Stage, bool), Group> = BTreeMap::new();
+    for r in records {
+        if !matches!(r.kind, PerformanceKind::Span | PerformanceKind::Summary) {
+            continue;
+        }
+        let key = (
+            r.realm,
+            r.operation,
+            r.stage,
+            r.stage == Stage::NativeDispatch
+                && r.job != 0
+                && vault_jobs.contains(&(r.window, r.job)),
+        );
+        let group = groups.entry(key).or_default();
+        match r.outcome {
+            Some(Outcome::Failed) => group.failed += 1,
+            Some(Outcome::Canceled) => group.canceled += 1,
+            _ => group.durations.push(r.dur_us),
+        }
+    }
+    let mut report = Vec::new();
+    let mut summary = String::from(
+        "Prisena local performance capture\nDurations are observed boundaries, not CPU time. Worker terminal timings have no observed start.\n",
+    );
+    for ((realm, operation, stage, vault), mut group) in groups {
+        group.durations.sort_unstable();
+        let n = group.durations.len();
+        let median = if n == 0 {
+            None
+        } else if n % 2 == 1 {
+            Some(group.durations[n / 2])
+        } else {
+            Some((group.durations[n / 2 - 1] + group.durations[n / 2]) / 2)
+        };
+        let p95 = if n < 20 {
+            None
+        } else {
+            Some(group.durations[(n * 95).div_ceil(100) - 1])
+        };
+        let max = group.durations.last().copied();
+        let row = PerformanceReportRowV1 {
+            realm,
+            operation,
+            stage,
+            variant: if vault {
+                PerformanceReportVariantV1::WithVaultWait
+            } else {
+                PerformanceReportVariantV1::Ordinary
+            },
+            count: n as u32,
+            failed: group.failed,
+            canceled: group.canceled,
+            median_us: median,
+            p95_us: p95,
+            max_us: max,
+        };
+        if report.len() < 118 {
+            let line = format!(
+                "{realm:?}/{operation:?}/{stage:?}{}: n={}, medianUs={}, p95Us={}, maxUs={}, failed={}, canceled={}\n",
+                if vault { " withVaultWait" } else { "" },
+                n,
+                median.map_or("unavailable".into(), |n| n.to_string()),
+                p95.map_or("unavailable".into(), |n| n.to_string()),
+                max.map_or("unavailable".into(), |n| n.to_string()),
+                group.failed,
+                group.canceled
+            );
+            if summary.len() + line.len() <= 16384 {
+                summary.push_str(&line)
+            }
+        }
+        report.push(row);
+    }
+    report.truncate(512);
+    PerformanceCapturePreviewV1 {
+        record_count: records.len() as u32,
+        unplaced_count: records
+            .iter()
+            .filter(|r| r.placement == PerformancePlacementV1::Unplaced)
+            .count() as u32,
+        before_capture_count: records
+            .iter()
+            .filter(|r| r.placement == PerformancePlacementV1::BeforeCapture)
+            .count() as u32,
+        unaligned_count: records
+            .iter()
+            .filter(|r| r.placement == PerformancePlacementV1::Unaligned)
+            .count() as u32,
+        coverage,
+        report,
+        summary,
+    }
+}
+fn project(
+    records: &[PerformanceCaptureRecordV1],
+    coverage: &mut PerformanceCoverageV1,
+) -> Vec<PerformanceTraceEventV1> {
+    let mut events = Vec::new();
+    type AxisLanes = BTreeMap<(u8, u16), Vec<Vec<(i64, i64)>>>;
+    let mut lanes: AxisLanes = BTreeMap::new();
+    let mut ordered: Vec<_> = records.iter().collect();
+    ordered.sort_by_key(|r| (r.start_us.unwrap_or(i64::MAX), std::cmp::Reverse(r.dur_us)));
+    for r in ordered {
+        if r.placement != PerformancePlacementV1::Placed
+            && r.placement != PerformancePlacementV1::Unaligned
+        {
+            continue;
+        }
+        let Some(start) = r.start_us.filter(|s| *s >= 0) else {
+            continue;
+        };
+        let pid = match (r.realm, r.placement) {
+            (Realm::NativeHost, _) => 1,
+            (Realm::Webview, PerformancePlacementV1::Unaligned) => 3,
+            (Realm::Webview, _) => 2,
+            _ => continue,
+        };
+        let (ph, dur, scope) = match r.kind {
+            PerformanceKind::Summary => continue,
+            PerformanceKind::Span => (PerformanceTracePhaseV1::X, Some(r.dur_us), None),
+            PerformanceKind::Sample
+                if r.bytes.is_some()
+                    || r.calls.is_some()
+                    || r.bytes_log2.is_some()
+                    || r.calls_log2.is_some() =>
+            {
+                (PerformanceTracePhaseV1::C, None, None)
+            }
+            PerformanceKind::Sample => continue,
+            PerformanceKind::Instant => (
+                PerformanceTracePhaseV1::Instant,
+                None,
+                Some(PerformanceTraceScopeV1::Thread),
+            ),
+        };
+        let axis = if pid == 3 { r.clock } else { r.window };
+        let end = start.saturating_add(r.dur_us as i64);
+        let slots = lanes.entry((pid, axis)).or_default();
+        let lane = if r.kind == PerformanceKind::Span {
+            for stack in slots.iter_mut() {
+                while stack.last().is_some_and(|(_, e)| *e <= start) {
+                    stack.pop();
+                }
+            }
+            if let Some(i) = slots
+                .iter()
+                .position(|stack| stack.last().is_none_or(|(s, e)| start >= *s && end <= *e))
+            {
+                slots[i].push((start, end));
+                i
+            } else if slots.len() < 64 {
+                slots.push(vec![(start, end)]);
+                slots.len() - 1
+            } else {
+                coverage.projection_omitted += 1;
+                continue;
+            }
+        } else {
+            0
+        };
+        events.push(PerformanceTraceEventV1 {
+            name: PerformanceTraceNameV1::Stage(r.stage),
+            ph,
+            pid,
+            tid: axis as u32 * 64 + lane as u32,
+            ts: start,
+            dur,
+            s: scope,
+            args: PerformanceTraceArgsV1 {
+                seq: r.seq,
+                window: r.window,
+                attempt: r.attempt,
+                job: r.job,
+                epoch: r.epoch,
+                provider: r.provider,
+                value: if r.kind == PerformanceKind::Sample {
+                    r.bytes
+                        .or(r.calls)
+                        .or(r.bytes_log2.map(u64::from))
+                        .or(r.calls_log2.map(u64::from))
+                } else {
+                    None
+                },
+                name: None,
+                bytes: r.bytes,
+                calls: r.calls,
+                bytes_log2: r.bytes_log2,
+                calls_log2: r.calls_log2,
+                code: r.code,
+            },
+        });
+    }
+    events
+}
+/// The caller supplies no paths or metadata strings. Immutable build constants
+/// are the sole free strings in the manifest.
+pub fn encode(
+    records: &[PerformanceCaptureRecordV1],
+    preview: &PerformanceCapturePreviewV1,
+    environment: Option<PerformanceCaptureEnvironmentV1>,
+    clocks: Vec<PerformanceClockWindowV1>,
+    facts: PerformanceCaptureFactsV1,
+) -> Result<Vec<u8>, &'static str> {
+    let mut coverage = preview.coverage;
+    let events = project(records, &mut coverage);
+    let os_version_available = environment.is_some();
+    let manifest = PerformanceCaptureManifestV1 {
+        schema_version: PerformanceFileSchemaV1::V1,
+        capture: facts,
+        unavailable: vec![
+            PerformanceUnavailableV1::WorkerStarts,
+            PerformanceUnavailableV1::CpuTime,
+            PerformanceUnavailableV1::MemoryPeaks,
+            PerformanceUnavailableV1::QueueReasons,
+            PerformanceUnavailableV1::InProgressWorkerStages,
+        ],
+        environment,
+        clocks,
+        os_version_available,
+        build_id: prisena_format_plugin_contract::BUILD_ID.into(),
+        app_version: env!("CARGO_PKG_VERSION").into(),
+        platform: PerformancePlatformV1::Macos,
+        architecture: if cfg!(target_arch = "aarch64") {
+            PerformanceArchitectureV1::Arm64
+        } else if cfg!(target_arch = "x86_64") {
+            PerformanceArchitectureV1::X86_64
+        } else {
+            PerformanceArchitectureV1::Unknown
+        },
+        precision: PerformancePrecisionV1::StructuralExact,
+        worker_terminal_timing_always_enabled: true,
+        recording_limit_seconds: 60,
+        extension_limit_seconds: 600,
+        watching_window_seconds: 30,
+        record_capacity: 40000,
+        export_byte_capacity: MAX_EXPORT_BYTES as u32,
+        coverage,
+    };
+    let mut file = PerformanceCaptureFileV1 {
+        display_time_unit: PerformanceDisplayTimeUnitV1::Milliseconds,
+        trace_events: metadata(),
+        prisena: PerformanceCaptureBodyV1 {
+            manifest,
+            report: preview.report.clone(),
+            records: Vec::new(),
+        },
+    };
+    let fixed = serialized_len(&file)?;
+    let mut remaining = MAX_EXPORT_BYTES
+        .checked_sub(fixed.saturating_add(1024))
+        .ok_or("performanceExportTooLarge")?;
+    let mut retained = std::collections::BTreeSet::new();
+    for bulk in [false, true] {
+        for r in records.iter().filter(|r| {
+            plugin_performance_stage_profile(r.stage)
+                .is_some_and(|p| (p.class == PerformanceClass::Bulk) == bulk)
+        }) {
+            let size = serialized_len(r)?.saturating_add(1);
+            if size <= remaining {
+                remaining -= size;
+                retained.insert(r.seq);
+                file.prisena.records.push(r.clone());
+            } else {
+                file.prisena.manifest.coverage.export_omitted += 1;
+            }
+        }
+        for event in events.iter().filter(|e| {
+            e.name
+                .stage()
+                .and_then(plugin_performance_stage_profile)
+                .is_some_and(|p| (p.class == PerformanceClass::Bulk) == bulk)
+        }) {
+            let size = serialized_len(event)?.saturating_add(1);
+            if retained.contains(&event.args.seq) && size <= remaining {
+                remaining -= size;
+                file.trace_events.push(event.clone());
+            } else {
+                file.prisena.manifest.coverage.projection_omitted += 1;
+            }
+        }
+    }
+    let length = serialized_len(&file)?;
+    if length > MAX_EXPORT_BYTES {
+        return Err("performanceExportTooLarge");
+    }
+    let mut writer = BoundedWriter {
+        bytes: Vec::with_capacity(length),
+        maximum: MAX_EXPORT_BYTES,
+    };
+    serde_json::to_writer(&mut writer, &file).map_err(|_| "performanceExportFailed")?;
+    Ok(writer.bytes)
+}
+struct CountingWriter(usize);
+impl std::io::Write for CountingWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_add(bytes.len())
+            .ok_or_else(|| std::io::Error::other("length overflow"))?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+fn serialized_len<T: Serialize>(value: &T) -> Result<usize, &'static str> {
+    let mut writer = CountingWriter(0);
+    serde_json::to_writer(&mut writer, value).map_err(|_| "performanceExportFailed")?;
+    Ok(writer.0)
+}
+struct BoundedWriter {
+    bytes: Vec<u8>,
+    maximum: usize,
+}
+impl std::io::Write for BoundedWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > self.maximum.saturating_sub(self.bytes.len()) {
+            return Err(std::io::Error::other("export capacity"));
+        };
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformanceUnavailableV1 {
+    WorkerStarts,
+    CpuTime,
+    MemoryPeaks,
+    QueueReasons,
+    InProgressWorkerStages,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum PerformanceTraceNameV1 {
+    Stage(Stage),
+    Metadata(PerformanceTraceMetadataNameV1),
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+pub enum PerformanceTraceMetadataNameV1 {
+    #[serde(rename = "process_name")]
+    ProcessName,
+}
+impl PerformanceTraceNameV1 {
+    fn stage(self) -> Option<Stage> {
+        match self {
+            Self::Stage(s) => Some(s),
+            Self::Metadata(_) => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformanceTraceLaneNameV1 {
+    NativeHost,
+    AlignedWebview,
+    UnalignedWebview,
+}
+fn metadata() -> Vec<PerformanceTraceEventV1> {
+    [
+        (1, PerformanceTraceLaneNameV1::NativeHost),
+        (2, PerformanceTraceLaneNameV1::AlignedWebview),
+        (3, PerformanceTraceLaneNameV1::UnalignedWebview),
+    ]
+    .into_iter()
+    .map(|(pid, name)| PerformanceTraceEventV1 {
+        name: PerformanceTraceNameV1::Metadata(PerformanceTraceMetadataNameV1::ProcessName),
+        ph: PerformanceTracePhaseV1::M,
+        pid,
+        tid: 0,
+        ts: 0,
+        dur: None,
+        s: None,
+        args: PerformanceTraceArgsV1 {
+            seq: 0,
+            window: 0,
+            attempt: 0,
+            job: 0,
+            epoch: 0,
+            provider: 0,
+            value: None,
+            name: Some(name),
+            bytes: None,
+            calls: None,
+            bytes_log2: None,
+            calls_log2: None,
+            code: None,
+        },
+    })
+    .collect()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    fn record(seq: u32, stage: Stage, start: i64, dur: u64) -> PerformanceCaptureRecordV1 {
+        PerformanceCaptureRecordV1 {
+            seq,
+            realm: Realm::Webview,
+            operation: Operation::Query,
+            stage,
+            kind: PerformanceKind::Span,
+            placement: PerformancePlacementV1::Placed,
+            start_us: Some(start),
+            dur_us: dur,
+            clock: 2,
+            window: 1,
+            attempt: 1,
+            job: 1,
+            epoch: 1,
+            provider: 1,
+            outcome: Some(Outcome::Observed),
+            code: None,
+            bytes: None,
+            calls: None,
+            bytes_log2: None,
+            calls_log2: None,
+            lane_partial: None,
+        }
+    }
+    fn facts() -> PerformanceCaptureFactsV1 {
+        PerformanceCaptureFactsV1 {
+            mode: PerformanceCaptureModeV1::Recording,
+            end_reason: PerformanceCaptureEndReasonV1::Deadline,
+            duration_us: 60_000_000,
+            extended: false,
+            eligible_jobs_started: 0,
+            eligible_jobs_pending: 0,
+        }
+    }
+    #[test]
+    fn report_statistics_exclude_failed_and_classify_vault_by_job() {
+        let mut records: Vec<_> = (1..=20)
+            .map(|i| record(i, Stage::JsonDecode, 0, i as u64))
+            .collect();
+        let mut failed = record(21, Stage::JsonDecode, 0, 999);
+        failed.outcome = Some(Outcome::Failed);
+        records.push(failed);
+        let p = preview(&records, PerformanceCoverageV1::default());
+        assert_eq!(p.report[0].count, 20);
+        assert_eq!(p.report[0].median_us, Some(10));
+        assert_eq!(p.report[0].p95_us, Some(19));
+        assert_eq!(p.report[0].failed, 1);
+        assert_eq!(p.report[0].max_us, Some(20));
+        records.truncate(19);
+        assert_eq!(
+            preview(&records, PerformanceCoverageV1::default()).report[0].p95_us,
+            None
+        );
+        let mut dispatch = record(1, Stage::NativeDispatch, 0, 100);
+        dispatch.realm = Realm::NativeHost;
+        let mut vault = dispatch.clone();
+        vault.stage = Stage::VaultWait;
+        vault.job = 2;
+        assert_eq!(
+            preview(
+                &[dispatch.clone(), vault.clone()],
+                PerformanceCoverageV1::default()
+            )
+            .report
+            .iter()
+            .find(|r| r.stage == Stage::NativeDispatch)
+            .unwrap()
+            .variant,
+            PerformanceReportVariantV1::Ordinary
+        );
+        vault.job = 1;
+        assert_eq!(
+            preview(&[dispatch, vault], PerformanceCoverageV1::default())
+                .report
+                .iter()
+                .find(|r| r.stage == Stage::NativeDispatch)
+                .unwrap()
+                .variant,
+            PerformanceReportVariantV1::WithVaultWait
+        );
+    }
+    #[test]
+    fn projection_preserves_nesting_and_isolates_crossing_spans() {
+        let records = vec![
+            record(1, Stage::Dispatch, 0, 100),
+            record(2, Stage::JsonDecode, 10, 20),
+            record(3, Stage::PluginValidate, 35, 80),
+            record(4, Stage::PluginDecode, 40, 10),
+        ];
+        let mut coverage = PerformanceCoverageV1::default();
+        let events = project(&records, &mut coverage);
+        assert_eq!(events[0].tid, events[1].tid);
+        assert_ne!(events[0].tid, events[2].tid);
+        let crossing: Vec<_> = (0..65)
+            .map(|i| record(i + 1, Stage::Dispatch, i as i64, 100))
+            .collect();
+        assert_eq!(project(&crossing, &mut coverage).len(), 64);
+        assert_eq!(coverage.projection_omitted, 1);
+    }
+    #[test]
+    fn worker_unplaced_summary_and_before_capture_never_become_x() {
+        let mut worker = record(1, Stage::WorkerExecute, 0, 100);
+        worker.realm = Realm::Worker;
+        worker.start_us = None;
+        worker.placement = PerformancePlacementV1::Unplaced;
+        let mut summary = record(2, Stage::PluginModel, 0, 50);
+        summary.kind = PerformanceKind::Summary;
+        let mut before = record(3, Stage::Dispatch, -1, 5);
+        before.placement = PerformancePlacementV1::BeforeCapture;
+        assert!(
+            project(
+                &[worker, summary, before],
+                &mut PerformanceCoverageV1::default()
+            )
+            .is_empty()
+        );
+    }
+    #[test]
+    fn unaligned_document_reload_gets_distinct_lanes_and_counter_value() {
+        let mut a = record(1, Stage::JsonDecode, 0, 10);
+        a.placement = PerformancePlacementV1::Unaligned;
+        let mut b = a.clone();
+        b.seq = 2;
+        b.clock = 3;
+        let mut count = record(3, Stage::RetainedSessions, 0, 0);
+        count.kind = PerformanceKind::Sample;
+        count.calls = Some(37);
+        let events = project(&[a, b, count], &mut PerformanceCoverageV1::default());
+        assert_eq!(events[0].pid, 3);
+        assert_ne!(events[0].tid, events[1].tid);
+        assert_eq!(events[2].args.value, Some(37));
+    }
+    #[test]
+    fn widest_export_stays_under_sixteen_mib_and_retains_essential_first() {
+        let records: Vec<_> = (1..=40000)
+            .map(|seq| {
+                let mut r = record(
+                    seq,
+                    if seq % 2 == 0 {
+                        Stage::RetainedSessions
+                    } else {
+                        Stage::Dispatch
+                    },
+                    (seq as i64) * 1000,
+                    999,
+                );
+                r.kind = if seq % 2 == 0 {
+                    PerformanceKind::Sample
+                } else {
+                    PerformanceKind::Span
+                };
+                r.bytes = Some(1073741824);
+                r.calls = Some(1000000);
+                r.code = Some(PluginPerformanceCode::QueryResourcePolicyDraining);
+                r.attempt = u32::MAX;
+                r.job = u32::MAX;
+                r.window = u16::MAX;
+                r.epoch = u16::MAX;
+                r.provider = u16::MAX;
+                r
+            })
+            .collect();
+        let preview = preview(&records, PerformanceCoverageV1::default());
+        let bytes = encode(&records, &preview, None, Vec::new(), facts()).unwrap();
+        assert!(bytes.len() <= MAX_EXPORT_BYTES);
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let retained = v["prisena"]["records"].as_array().unwrap();
+        assert!(retained.len() >= 20000);
+        assert!(retained[..20000].iter().all(|r| r["stage"] == "dispatch"));
+        let seqs: std::collections::BTreeSet<_> = retained
+            .iter()
+            .map(|r| r["seq"].as_u64().unwrap())
+            .collect();
+        for e in v["traceEvents"].as_array().unwrap() {
+            let seq = e["args"]["seq"].as_u64().unwrap();
+            assert!(seq == 0 || seqs.contains(&seq));
+        }
+        assert!(
+            v["prisena"]["manifest"]["coverage"]["exportOmitted"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
+        assert!(preview.summary.len() <= 16384);
+        assert!(preview.summary.lines().count() <= 120);
+    }
+    #[test]
+    fn bounded_writer_rejects_overflow_without_partial_append() {
+        let mut w = BoundedWriter {
+            bytes: Vec::new(),
+            maximum: 3,
+        };
+        w.write_all(b"abc").unwrap();
+        assert!(w.write_all(b"d").is_err());
+        assert_eq!(w.bytes, b"abc");
+    }
+}

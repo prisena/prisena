@@ -41,6 +41,11 @@ through the generic Inspection Document path with no frontend code of its own
 - **Keep investigations organized.** Open multiple files, arrange Tabs in
   split Panes or Editor Windows, and keep each file's revision and query
   results independent.
+- **Preview local performance evidence.** The Performance control offers 60-second
+  recording, optional Job-settlement extension and Watching snapshots of the last
+  30 seconds. Preview timing statistics, copy a summary or save one local JSON;
+  capture is off by default and uploads nothing. Native GUI/export acceptance
+  remains pending; see [local acceptance](docs/LOCAL_ACCEPTANCE.md).
 - **Return to your investigation.** Back/Forward follows Tab and page visits
   across one Workspace's windows and restores the latest page scroll position.
   Use the titlebar arrows, Control+- / Control+Shift+- or mouse side buttons.
