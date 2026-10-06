@@ -28,11 +28,11 @@
 | --- | --- | --- | --- |
 | 0 | 设计记录与本台账 | 五份设计文档与本文进入 `docs/research/` | 已合入 [#597](https://github.com/prisena/prisena/pull/597)，`543ab2ee` |
 | 1a | Worker 定长分段计时 | `WorkerJobTiming` 新增 Open（源附着、读取、元数据解码、结构捕获、Document 构造）与 Query（排队等待、规划、执行、编码、指标收集）的 `optional uint64` 字段；SDK 提供闭合的阶段上报接口；Parquet Open 与共享 Query 执行器上报；Host 以新的 `PluginPerformanceStage` 变体写 V1 stderr；最宽快照夹具与描述符摘要更新；spawned Worker 的 ignored 测试断言字段存在；不新增通道、命令或设置 | 已合入 [#598](https://github.com/prisena/prisena/pull/598)，`e6fcd012`；最宽控制消息余量 2,276 B；真实 Worker 探针 Open 五段与 Query 五段均非零；未做原生 GUI 验收 |
-| 1b | 开发态状态栏与帧直方图 | Job Channel 终态事件携带有界的 `workerTiming`；Vite define 控制的开发态状态栏一行（最近一次 Open/Query/Preview 的分段与最近一秒帧统计，按窗口）；全关开关；rAF 只在可见且开启时运行；V1 记录与 stderr 行为不变；无新命令、无持久化、无 HUD 覆盖层 | [#599](https://github.com/prisena/prisena/pull/599) 复核中：`__PRISENA_DIAGNOSTICS__` define、⌥⌘P 与点击切换、`frontend-selection:check` 证明构建中为零字节；已补齐 1a 的十个字段，`0caf0864`，原生 GUI pending |
-| 2 | 录制与导出（安全边界，ADR ①） | V1 闭合枚举扩出带起点、窗口序号的类型化记录；三处启动期开关改为运行时开关；录制状态机（默认 60 秒，可延长到本次录制内开始的 Job 结束 ≤ 10 分钟，Watching 保存最近 30 秒，都经预览）；WebView 段用生成的类型化请求提交；Host 合并、按来源配额与速率；身份重映射与时间相对化；`NSSavePanel` 导出单个 `.json`（`traceEvents` + `prisena` 键）；“复制摘要”；哨兵扫描测试；`SECURITY.md` 隐私条目与“畸形诊断关闭端点、不 fence”的裁决；release 入口按所有者决定 | 已实现并修复 Lead 的五项阻塞复核：#601 修正 `dee21aed`，完整门禁与跟进只读复核通过，叠放 #600/#599；ADR-0170 已落地；Lead 两位只读复核已确认五项修正 Closed（`dee21aed`/`2dc90ad9`，整合 `ab8d25d1`）；原生 GUI 验收仍待完成 |
-| 3 | WebView 仪表（无新命令） | 外层 envelope parse/ajv；拆 `pluginDecode`（校验 / 模型构造）；tabular header 与 Arrow 解码；网格首次可见与滚动手势汇总；Event Timing（`type` 形式）与 `event.timeStamp` 回退；主线程延迟下界；resize/focus/遮挡瞬时事件；Editor Window 投影提交；`retained*` 作内存代理；环境字段；profiling 构建下的 `<Profiler>` 五区域 | 3a [#600](https://github.com/prisena/prisena/pull/600) 已完成实现与自动复核，`6a81fb20`，叠放 #599，原生 GUI pending；3b [#602](https://github.com/prisena/prisena/pull/602) 已实现并接入 #601 五项修正，`7370576b`；原版独立复核发现三项 P2，本次独立修复及两轴复核已闭合，自动化复核通过，待 Lead 固定 SHA 再复核；原生 GUI pending，见[契约](observability-phase3b-contract-20261006.md) |
-| 4 | 独立诊断通道（证据驱动，ADR ②） | 双向继承 datagram FD（包 ≤ 2 KiB、显式 socket 缓冲、序号与丢弃计数、限速、专用阻塞接收线程、Off 时不读、收到 `SCM_RIGHTS` 即关闭端点）；Worker 进行中阶段与 partial；冷启动分解；沿用阶段 2 已实现的 owner WebView↔Host 经 `invoke` 四时间戳校准；排队原因、可记账的内存峰值与 spill（区分 Worker 与单 Query 归属）；先做 Seatbelt 下发送的原生验证 | draft [#603](https://github.com/prisena/prisena/pull/603)；Lead 复核发现并修复 Worker 发送路径在锁竞争下丢失诊断记录（`b5947c95`，先失败后通过的单测、满缓冲延迟不丢、Host 只让未关联 Job 的记录等待），ADR-0171 与契约同步；复核通过，待合入；原生 GUI pending |
-| 5 | 分析与基线 | `scripts/perf/` 摘要与对照脚本；关闭态微基准、热 Query 同二进制 A/B、冷 Open 探针；V1 stderr 的终态；owning docs 同步 | draft [#604](https://github.com/prisena/prisena/pull/604)；修复后在 `e2ae3f2d` 上重建构建证明并重跑全部 12 项实验，Recording/Watching 热 Query 与冷 Open 的覆盖计数全部为零、对照全部合格（块间方差大于可分辨的采集开销，不作开销结论）；新证据见 `evidence/observability-p5-20261006-fixed/`，修复前证据保留；完整门禁通过；复核通过，待合入；原生 GUI pending |
+| 1b | 开发态状态栏与帧直方图 | Job Channel 终态事件携带有界的 `workerTiming`；Vite define 控制的开发态状态栏一行（最近一次 Open/Query/Preview 的分段与最近一秒帧统计，按窗口）；全关开关；rAF 只在可见且开启时运行；V1 记录与 stderr 行为不变；无新命令、无持久化、无 HUD 覆盖层 | 已合入 [#599](https://github.com/prisena/prisena/pull/599)，`518ab453`；原生 GUI pending |
+| 2 | 录制与导出（安全边界，ADR ①） | V1 闭合枚举扩出带起点、窗口序号的类型化记录；三处启动期开关改为运行时开关；录制状态机（默认 60 秒，可延长到本次录制内开始的 Job 结束 ≤ 10 分钟，Watching 保存最近 30 秒，都经预览）；WebView 段用生成的类型化请求提交；Host 合并、按来源配额与速率；身份重映射与时间相对化；`NSSavePanel` 导出单个 `.json`（`traceEvents` + `prisena` 键）；“复制摘要”；哨兵扫描测试；`SECURITY.md` 隐私条目与“畸形诊断关闭端点、不 fence”的裁决；release 入口按所有者决定 | 已合入 [#601](https://github.com/prisena/prisena/pull/601)，`f5743d8b`（ADR-0170）；普通构建提供录制、导出与“保存最近 30 秒”，导出仅经 NSSavePanel；原生 GUI pending |
+| 3 | WebView 仪表（无新命令） | 外层 envelope parse/ajv；拆 `pluginDecode`（校验 / 模型构造）；tabular header 与 Arrow 解码；网格首次可见与滚动手势汇总；Event Timing（`type` 形式）与 `event.timeStamp` 回退；主线程延迟下界；resize/focus/遮挡瞬时事件；Editor Window 投影提交；`retained*` 作内存代理；环境字段；profiling 构建下的 `<Profiler>` 五区域 | 3a 已合入 [#600](https://github.com/prisena/prisena/pull/600)，`7460a3e8`；3b 已合入 [#602](https://github.com/prisena/prisena/pull/602)，`b7a77495`；原生 GUI pending |
+| 4 | 独立诊断通道（证据驱动，ADR ②） | 双向继承 datagram FD（包 ≤ 2 KiB、显式 socket 缓冲、序号与丢弃计数、限速、专用阻塞接收线程、Off 时不读、收到 `SCM_RIGHTS` 即关闭端点）；Worker 进行中阶段与 partial；冷启动分解；沿用阶段 2 已实现的 owner WebView↔Host 经 `invoke` 四时间戳校准；排队原因、可记账的内存峰值与 spill（区分 Worker 与单 Query 归属）；先做 Seatbelt 下发送的原生验证 | 已合入 [#603](https://github.com/prisena/prisena/pull/603)，`e6c3ecde`（ADR-0171）；含 Lead 复核修复的发送路径丢失（`b5947c95`）；原生 GUI pending |
+| 5 | 分析与基线 | `scripts/perf/` 摘要与对照脚本；关闭态微基准、热 Query 同二进制 A/B、冷 Open 探针；V1 stderr 的终态；owning docs 同步 | 已合入 [#604](https://github.com/prisena/prisena/pull/604)，`d64e098e`；证据在修复后的 `e2ae3f2d` 上重测，见 `evidence/observability-p5-20261006-fixed/`；原生 GUI pending |
 | 可选 | 实验 | `tauri/tracing` 实验构建、Instruments signpost、`samply` 对 Seatbelt Worker 的可行性 | 未排期 |
 
 ## 所有者已确认的决定
@@ -120,3 +120,9 @@
   修复后在 `e2ae3f2d` 上重建构建证明、重跑 12 项实验，覆盖全零、对照全部合格，修复前证据原样保留。
   workspace 单测 764 / Bun 1598 / Clippy / wire 86 / 六种前端选择 / Host 图 / 完整 Worker 门禁 / 6 项 spawned 真实进程检查全部通过。
   控制台会话全程锁定，原生 WKWebView/菜单/NSSavePanel 验收（`docs/LOCAL_ACCEPTANCE.md` 第 9 步）仍待所有者在解锁的桌面上完成。
+
+- 2026-10-06 合入收口：#599–#604 依阶段顺序 squash 合入 `main`（`518ab453`、`7460a3e8`、`f5743d8b`、`b7a77495`、`e6c3ecde`、`d64e098e`）。
+  叠放分支各加一个以 `main` 为第二父提交、树与原分支头相同的合并提交，再改基到 `main` 合入；
+  每次合入后核对 `main` 的树与该 PR 头的树完全一致，因此 `main` 与经完整门禁验证的阶段 5 树相同。
+  所有实现阶段已完成。剩余一项：所有者在解锁的桌面上按 `docs/LOCAL_ACCEPTANCE.md` 第 9 步完成原生 WKWebView/菜单/Editor/NSSavePanel 验收；
+  可选实验（`tauri/tracing`、Instruments signpost、`samply`）未排期，不属于完成条件。
