@@ -396,4 +396,8 @@ Its process helper rejects expired work even after exit 0 and bounds output/reap
 separate native Worker process groups remain owned by the formal Host lifecycle.
 Existing terminal timers and Query-account peak bookkeeping remain always-on;
 isolated new-gate probes cannot establish a zero total Off cost.
-The actual run evidence belongs in the phase5 verification record.
+The [phase5 verification record](research/observability-phase5-verification-20261006.md)
+preserves the actual samples, compiler/input/artifact proof and comparison limits.
+Warm Watching and both process-cold conditions qualified; both warm Recording
+attempts reported diagnostic loss and retain an unavailable A/B comparison.
+Native GUI acceptance remains separate and pending.

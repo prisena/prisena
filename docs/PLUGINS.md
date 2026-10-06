@@ -1910,3 +1910,10 @@ The bounded streaming consumer resolves each batch's Ready/Clock controls before
 consuming record packets. A Clock reply between a deferred Begin and its End
 cannot invert their order; both keep their genuine timestamps. Failed proof still
 closes only diagnostics, and expiry without proof remains explicitly unplaced.
+
+The [phase5 actual evidence](research/observability-phase5-verification-20261006.md)
+keeps all accepted timings and every coverage counter. A lossy capture prevents
+the baseline contrast even when business Jobs succeed; both warm Recording
+attempts are retained with that result. Warm Watching and process-cold Open have
+qualified coverage in the recorded runs. Interleaved Open read/decode summaries
+remain canonical/report observations without fabricated continuous trace spans.

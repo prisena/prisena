@@ -802,3 +802,7 @@ never echo input values. No new command, permission, persistence or network path
 introduced. The explicit runner stages ≤48 MiB of local evidence, creates files
 owner-readable only and publishes after source/artifact rechecks. Provenance without
 a compatible runtime/fixture/profile cannot qualify as A/B.
+The [phase5 evidence](research/observability-phase5-verification-20261006.md)
+preserves raw samples and validated canonical captures with hash-bound provenance.
+Timing success does not conceal diagnostic loss: both warm Recording comparisons
+remain unavailable, separately from the qualified Watching and cold runs.

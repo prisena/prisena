@@ -31,8 +31,8 @@
 | 1b | 开发态状态栏与帧直方图 | Job Channel 终态事件携带有界的 `workerTiming`；Vite define 控制的开发态状态栏一行（最近一次 Open/Query/Preview 的分段与最近一秒帧统计，按窗口）；全关开关；rAF 只在可见且开启时运行；V1 记录与 stderr 行为不变；无新命令、无持久化、无 HUD 覆盖层 | [#599](https://github.com/prisena/prisena/pull/599) 复核中：`__PRISENA_DIAGNOSTICS__` define、⌥⌘P 与点击切换、`frontend-selection:check` 证明构建中为零字节；已补齐 1a 的十个字段，`0caf0864`，原生 GUI pending |
 | 2 | 录制与导出（安全边界，ADR ①） | V1 闭合枚举扩出带起点、窗口序号的类型化记录；三处启动期开关改为运行时开关；录制状态机（默认 60 秒，可延长到本次录制内开始的 Job 结束 ≤ 10 分钟，Watching 保存最近 30 秒，都经预览）；WebView 段用生成的类型化请求提交；Host 合并、按来源配额与速率；身份重映射与时间相对化；`NSSavePanel` 导出单个 `.json`（`traceEvents` + `prisena` 键）；“复制摘要”；哨兵扫描测试；`SECURITY.md` 隐私条目与“畸形诊断关闭端点、不 fence”的裁决；release 入口按所有者决定 | 已实现并修复 Lead 的五项阻塞复核：#601 修正 `dee21aed`，完整门禁与跟进只读复核通过，叠放 #600/#599；ADR-0170 已落地；Lead 两位只读复核已确认五项修正 Closed（`dee21aed`/`2dc90ad9`，整合 `ab8d25d1`）；原生 GUI 验收仍待完成 |
 | 3 | WebView 仪表（无新命令） | 外层 envelope parse/ajv；拆 `pluginDecode`（校验 / 模型构造）；tabular header 与 Arrow 解码；网格首次可见与滚动手势汇总；Event Timing（`type` 形式）与 `event.timeStamp` 回退；主线程延迟下界；resize/focus/遮挡瞬时事件；Editor Window 投影提交；`retained*` 作内存代理；环境字段；profiling 构建下的 `<Profiler>` 五区域 | 3a [#600](https://github.com/prisena/prisena/pull/600) 已完成实现与自动复核，`6a81fb20`，叠放 #599，原生 GUI pending；3b [#602](https://github.com/prisena/prisena/pull/602) 已实现并接入 #601 五项修正，`7370576b`；原版独立复核发现三项 P2，本次独立修复及两轴复核已闭合，自动化复核通过，待 Lead 固定 SHA 再复核；原生 GUI pending，见[契约](observability-phase3b-contract-20261006.md) |
-| 4 | 独立诊断通道（证据驱动，ADR ②） | 双向继承 datagram FD（包 ≤ 2 KiB、显式 socket 缓冲、序号与丢弃计数、限速、专用阻塞接收线程、Off 时不读、收到 `SCM_RIGHTS` 即关闭端点）；Worker 进行中阶段与 partial；冷启动分解；沿用阶段 2 已实现的 owner WebView↔Host 经 `invoke` 四时间戳校准；排队原因、可记账的内存峰值与 spill（区分 Worker 与单 Query 归属）；先做 Seatbelt 下发送的原生验证 | draft [#603](https://github.com/prisena/prisena/pull/603)，实现与七项复核修复完成（`685d00d6`，测试跟进 `215cac47`）；私有一致 target 门禁与真实 Seatbelt 验证通过，待 Lead 再复核；原生 GUI pending |
-| 5 | 分析与基线 | `scripts/perf/` 摘要与对照脚本；关闭态微基准、热 Query 同二进制 A/B、冷 Open 探针；V1 stderr 的终态；owning docs 同步 | 当前实现：有界 Rust 生成契约/CLI、真实正式路径与关闭态 probes 已落代码；实际基线与最终门禁尚待回填，原生 GUI pending |
+| 4 | 独立诊断通道（证据驱动，ADR ②） | 双向继承 datagram FD（包 ≤ 2 KiB、显式 socket 缓冲、序号与丢弃计数、限速、专用阻塞接收线程、Off 时不读、收到 `SCM_RIGHTS` 即关闭端点）；Worker 进行中阶段与 partial；冷启动分解；沿用阶段 2 已实现的 owner WebView↔Host 经 `invoke` 四时间戳校准；排队原因、可记账的内存峰值与 spill（区分 Worker 与单 Query 归属）；先做 Seatbelt 下发送的原生验证 | draft [#603](https://github.com/prisena/prisena/pull/603)，七项复核修复 `685d00d6`、测试跟进 `215cac47`，真实冷探针另修 clock-proof 批内顺序 `8acd716a`；私有一致 target 完整门禁与真实 Seatbelt 验证通过，待 Lead 再复核；原生 GUI pending |
+| 5 | 分析与基线 | `scripts/perf/` 摘要与对照脚本；关闭态微基准、热 Query 同二进制 A/B、冷 Open 探针；V1 stderr 的终态；owning docs 同步 | draft [#604](https://github.com/prisena/prisena/pull/604)，实现与实际非 GUI 基线完成，测量源码 `6ad9125b`；Rust762/Bun1598/86份wire、完整门禁与同二进制真实Seatbelt检查通过。Watching 热 Query、两种冷 Open 覆盖合格；两次 Recording 热 Query 有诊断丢失，保留样本且 A/B unavailable。V1保留同typed观察、默认无输出，独立测stderr I/O；见[验证](observability-phase5-verification-20261006.md)。Lead复核/squash与原生GUI仍pending，整体未关账 |
 | 可选 | 实验 | `tauri/tracing` 实验构建、Instruments signpost、`samply` 对 Seatbelt Worker 的可行性 | 未排期 |
 
 ## 所有者已确认的决定
@@ -96,3 +96,18 @@
   Host/完整Worker/import/registration/marks通过。70项浏览器主题/最小窗口检查通过。
   早期共享 target 证据不能绑定固定 SHA；本次记录真实输入与二进制 hash，见阶段4验证。
   Lead 再复核、phase5与原生GUI仍 pending，不宣称整体完成。
+
+- 阶段4真实冷 Open 基线在旧序列复现 Clock proof 到达后 End 超过 deferred Begin：
+  受控单测先失败 `[End, Begin]`，`8acd716a` 改为同批先处理闭合控制再按原序处理记录，
+  58项Host单测/Clippy通过并push #603；phase5已合入，最终冷录制partial为零。
+- 阶段5 [#604](https://github.com/prisena/prisena/pull/604) 的代码与实际非GUI实验完成：
+  固定测量源码 `6ad9125b`，同一私有target/opt3/normal/锁定依赖/编译输入与binary hash，
+  每条件24测量样本、每block两次warmup，Off微基准+热Query+真正process-cold Open。
+  Watching热Query及Recording/Watching冷Open覆盖合格；两次Recording热Query分别
+  localOverflow2/4，保留两次完整样本且比较unavailable，不能宣称低开销。
+  Rust762/Bun1598/86份wire、完整Host/Worker和生成/构建/选择门禁、V1十项、
+  正式Seatbelt spawned六项与Ready锁隔离一项、浏览器70项通过。
+  typed stderr兼容保留且默认关闭，实际768行/146688B独立I/O测量，未重复采Job指标。
+  [原始证据与验证](observability-phase5-verification-20261006.md)保留所有数值/缺测/误差。
+  可选Instruments/samply/tracing不是必选实现；仍须Lead复核/squash及用户解锁后的
+  真正WKWebView/menu/Editor/NSSavePanel验收，总体未关账。

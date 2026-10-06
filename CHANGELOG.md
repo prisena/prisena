@@ -10,6 +10,9 @@ interfaces are still experimental.
   Query and process-cold Open samples, paired Off controls and separate V1 sink
   evidence. Keep normal/profiling and GUI/subprocess evidence distinct; native
   GUI acceptance remains pending. V1 stderr BrokenPipe cannot change Job results.
+  Preserve actual24-sample Off/On warm and process-cold experiments, including
+  both lossy warm Recording attempts with unavailable comparisons. Watching and
+  cold comparisons retain complete coverage and native clock uncertainty.
 
 - Repair Worker capture lifecycle and accuracy: stale Off cannot stop a newer
   recording; genuine Worker spans and resource counters appear in exported
@@ -27,7 +30,8 @@ interfaces are still experimental.
   cutoff partial evidence. Queue reason sets, Query/cohort reservation peaks and
   exact executed-plan spill metrics enter bounded local captures; spill rows stay
   bucketed. Receiver Off/retirement isolates diagnostics from Jobs and authority.
-  Native GUI acceptance and phase5 baselines remain pending.
+  Native GUI acceptance remains pending; actual phase5 evidence is recorded
+  separately with source/artifact/fixture provenance and comparison limits.
 
 - Activate cold/reconnecting Editor diagnostics from the authenticated owner's
   cached capture state before the first projection, preserving real initial
