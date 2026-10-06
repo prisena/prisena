@@ -1,3 +1,4 @@
+import { measureUiAction } from "../../performance/uiActionPerformance";
 import {
   useEffect,
   useId,
@@ -1349,7 +1350,7 @@ function ExplorerFileEntry({
         aria-describedby={shortcutHelpId}
         aria-current={isActive ? "true" : undefined}
         title={`${entry.relativeDisplayPath}\n${t("explorer.openOrFocusHelp")}`}
-        onClick={() => openable && onActivate(entry.entryId, "focusOrOpen")}
+        onClick={(event) => { if (openable) measureUiAction("open",event.nativeEvent,() => onActivate(entry.entryId, "focusOrOpen")); }}
         onKeyDown={openable ? handleShortcut : undefined}
         onDragStart={(event) => {
           const payload = { rootId, entryId: entry.entryId };

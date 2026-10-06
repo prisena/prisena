@@ -30,7 +30,7 @@
 | 1a | Worker 定长分段计时 | `WorkerJobTiming` 新增 Open（源附着、读取、元数据解码、结构捕获、Document 构造）与 Query（排队等待、规划、执行、编码、指标收集）的 `optional uint64` 字段；SDK 提供闭合的阶段上报接口；Parquet Open 与共享 Query 执行器上报；Host 以新的 `PluginPerformanceStage` 变体写 V1 stderr；最宽快照夹具与描述符摘要更新；spawned Worker 的 ignored 测试断言字段存在；不新增通道、命令或设置 | 已合入 [#598](https://github.com/prisena/prisena/pull/598)，`e6fcd012`；最宽控制消息余量 2,276 B；真实 Worker 探针 Open 五段与 Query 五段均非零；未做原生 GUI 验收 |
 | 1b | 开发态状态栏与帧直方图 | Job Channel 终态事件携带有界的 `workerTiming`；Vite define 控制的开发态状态栏一行（最近一次 Open/Query/Preview 的分段与最近一秒帧统计，按窗口）；全关开关；rAF 只在可见且开启时运行；V1 记录与 stderr 行为不变；无新命令、无持久化、无 HUD 覆盖层 | [#599](https://github.com/prisena/prisena/pull/599) 复核中：`__PRISENA_DIAGNOSTICS__` define、⌥⌘P 与点击切换、`frontend-selection:check` 证明构建中为零字节；已补齐 1a 的十个字段，`0caf0864`，原生 GUI pending |
 | 2 | 录制与导出（安全边界，ADR ①） | V1 闭合枚举扩出带起点、窗口序号的类型化记录；三处启动期开关改为运行时开关；录制状态机（默认 60 秒，可延长到本次录制内开始的 Job 结束 ≤ 10 分钟，Watching 保存最近 30 秒，都经预览）；WebView 段用生成的类型化请求提交；Host 合并、按来源配额与速率；身份重映射与时间相对化；`NSSavePanel` 导出单个 `.json`（`traceEvents` + `prisena` 键）；“复制摘要”；哨兵扫描测试；`SECURITY.md` 隐私条目与“畸形诊断关闭端点、不 fence”的裁决；release 入口按所有者决定 | 已实现并修复 Lead 的五项阻塞复核：#601 修正 `dee21aed`，完整门禁与跟进只读复核通过，叠放 #600/#599；ADR-0170 已落地；Lead 独立复核及原生 GUI 验收仍待完成 |
-| 3 | WebView 仪表（无新命令） | 外层 envelope parse/ajv；拆 `pluginDecode`（校验 / 模型构造）；tabular header 与 Arrow 解码；网格首次可见与滚动手势汇总；Event Timing（`type` 形式）与 `event.timeStamp` 回退；主线程延迟下界；resize/focus/遮挡瞬时事件；Editor Window 投影提交；`retained*` 作内存代理；环境字段；profiling 构建下的 `<Profiler>` 五区域 | 3a [#600](https://github.com/prisena/prisena/pull/600) 已完成实现与自动复核，`6a81fb20`，叠放 #599，原生 GUI pending；3b 已另行实现于 stacked draft #602；本阶段分支不包含其代码，Lead 复核及原生 GUI pending |
+| 3 | WebView 仪表（无新命令） | 外层 envelope parse/ajv；拆 `pluginDecode`（校验 / 模型构造）；tabular header 与 Arrow 解码；网格首次可见与滚动手势汇总；Event Timing（`type` 形式）与 `event.timeStamp` 回退；主线程延迟下界；resize/focus/遮挡瞬时事件；Editor Window 投影提交；`retained*` 作内存代理；环境字段；profiling 构建下的 `<Profiler>` 五区域 | 3a [#600](https://github.com/prisena/prisena/pull/600) 已完成实现与自动复核，`6a81fb20`，叠放 #599，原生 GUI pending；3b [#602](https://github.com/prisena/prisena/pull/602) 已实现并接入 #601 五项修正，`7370576b`；原版独立复核发现三项 P2，本次独立修复及两轴复核已闭合，自动化复核通过，待 Lead 固定 SHA 再复核；原生 GUI pending，见[契约](observability-phase3b-contract-20261006.md) |
 | 4 | 独立诊断通道（证据驱动，ADR ②） | 双向继承 datagram FD（包 ≤ 2 KiB、显式 socket 缓冲、序号与丢弃计数、限速、专用阻塞接收线程、Off 时不读、收到 `SCM_RIGHTS` 即关闭端点）；Worker 进行中阶段与 partial；冷启动分解；沿用阶段 2 已实现的 owner WebView↔Host 经 `invoke` 四时间戳校准；排队原因、可记账的内存峰值与 spill（区分 Worker 与单 Query 归属）；先做 Seatbelt 下发送的原生验证 | 待开始 |
 | 5 | 分析与基线 | `scripts/perf/` 摘要与对照脚本；关闭态微基准、热 Query 同二进制 A/B、冷 Open 探针；V1 stderr 的终态；owning docs 同步 | 待开始 |
 | 可选 | 实验 | `tauri/tracing` 实验构建、Instruments signpost、`samply` 对 Seatbelt Worker 的可行性 | 未排期 |
@@ -48,9 +48,27 @@
 - 阶段 1b 的 [#599](https://github.com/prisena/prisena/pull/599) 已整理到 `main` 基线，完成十项阶段字段的有界转发；提交 `0caf0864`。Worker 报告自动化门禁和 Browser Mock 视觉检查通过。原生桌面锁定，WKWebView 验收仍未完成，不能用 spawned Worker 测试代替。
 - 阶段 3a 的 [#600](https://github.com/prisena/prisena/pull/600) 已修正首次网格探针结束后反复检查布局、稳定同网格/同启用周期的滚动上下文；`6a81fb20`，叠放 #599，自动门禁与 15 项浏览器探针通过；原生 GUI pending。
 - 阶段 2 已实现闭合记录与运行时三开关、完整阶段分类、Host 有界状态机/配额/身份/四时间戳、生成 WebView 段、预览/原生单 JSON/复制摘要及普通构建全入口；两份草案已按 R1+W / structuralExact 收敛并纳入提交 `7d26b550`，draft [#601](https://github.com/prisena/prisena/pull/601)。晚到运行时复核由 `777138b2` 闭合：普通/DEV 上下文共用不可复用的启用周期 token，Off/换代立即撤销手势、Job 帧与所有旧 render probe 的 rAF/定时器，无须再滚动/回调，无读时钟/写日志/flush；旧 expiry 不能消费新同 key probe，状态/代际未变则保留聚合。Bun 1,526 / Rust workspace 703 项测试、fmt/clippy、82 份生成契约、构建/选择/边界门禁与 4 项真实 spawned Worker 检查通过；此纯前端跟进重跑 Bun/构建/生成/五种选择，未改 Rust，其既有门禁证据保持。浏览器预览 10 项与网格 19 项（DEV 与 nonDEV）检查、light/dark 最小窗口通过。详见[验证记录](observability-phase2-verification-20261006.md)。Lead 复核及原生 GUI pending，不能声称总体完成。
-- 阶段 3b 已另行实现于 stacked draft #602，正在接入阶段 2 阻塞修正；阶段 4、5 尚未实现。对比文档 §6 中的排队原因、可记账的内存峰值与 spill 未在原台账写全，随阶段 4 补齐；须区分 Worker 级和单 Query 级，无法归属时明确缺测。
+- 阶段 3b 实现提交 `6867fa02`、draft [#602](https://github.com/prisena/prisena/pull/602)，已实现 Event Timing/独立 handler fallback、10 Hz 主线程延迟下界、窗口/刷新事实、Editor 实际投影 commit、环境及显式 profiling 构建五区域，沿用 #601 四时间戳/目录 authority 与运行时关闭周期；生产 normal/profiling 浏览器夹具各 13 项通过，light/dark/system 最小窗口复核通过。Bun 1,543 / Rust workspace 706 项测试、fmt/clippy、83 份生成契约、普通/profiling 构建、六种选择与 Host/Worker 门禁、9 项 opt-in 原生 V1 单测和 4 项真实 spawned 检查通过；两轴复核无剩余 blocker。完整验证见[验证记录](observability-phase3b-verification-20261006.md)。原生 GUI pending，不能声称全部可观测性完成。
+- 阶段 4、5 尚未实现。对比文档 §6 中的排队原因、可记账的内存峰值与 spill 未在原台账写全，随阶段 4 补齐；须区分 Worker 级和单 Query 级，无法归属时明确缺测。
 - 当前 Worker 固定终态计时始终采集，Host/WebView 的关闭不等于 Worker 零计时开销。阶段 4 明确运行时门禁范围，阶段 5 测量实际关闭态成本。
 - 阶段 4 的新复核边界：可考虑可选 FD 202，但独立诊断不能复用 descriptor lane（现 send 可等待 2 秒且容忍坏包，不同于诊断 try-send/坏包关闭）；Off 不读准确指 Host 诊断接收端，Worker 控制端仍须接 Begin/Stop。此条是待实现边界，不声称新增通道已经落地。
 - 可选 tracing/signpost/samply 实验不属于必选完成条件。
 
-- 阶段 2 的早期“复核 clean”证据已被 Lead 在 `3fe73598` 复现的五项有效阻塞推翻。修正代码 `dee21aed89e3c4b570a2a96fe0f98ecacf4cbafe`：native/JS 双侧精确目标及 Editor owner-realm callback、所有冻结模式与不可信数值时间、Host 拒收/真实本地丢失一次记账、Watching 固定截止点 1s 全 realm drain/唯一 nonce/缺席覆盖、probe checked 时间差及控制采样持锁。追加变量发送延迟、晚校准不改旧轴和真正损失重试语义回归。Bun 1,531 / Rust 713、完整门禁及 4 项真实 spawned 通过；跟进 Standards/Spec 无剩余阻塞，仅表示本地复核，Lead 独立复核及 native GUI 仍 pending。阶段 3b 在 #602 已实现，正接入本次修正；阶段 4/5 仍未实现，不能宣称总体完成。
+- 阶段 2 的早期“复核 clean”证据已被 Lead 在 `3fe73598` 复现的五项有效阻塞推翻。修正代码 `dee21aed89e3c4b570a2a96fe0f98ecacf4cbafe`：native/JS 双侧精确目标及 Editor owner-realm callback、所有冻结模式与不可信数值时间、Host 拒收/真实本地丢失一次记账、Watching 固定截止点 1s 全 realm drain/唯一 nonce/缺席覆盖、probe checked 时间差及控制采样持锁。追加变量发送延迟、晚校准不改旧轴和真正损失重试语义回归。Bun 1,531 / Rust 713、完整门禁及 4 项真实 spawned 通过；跟进 Standards/Spec 无剩余阻塞，仅表示本地复核，Lead 独立复核及 native GUI 仍 pending。阶段 3b 在 #602 已实现，并已接入本次修正；阶段 4/5 仍未实现，不能宣称总体完成。
+
+- 阶段 3b 合并固定代码 `7370576bf44b0ac5c6296b4b58a62917308d3a55` 接入 #601 修正 `dee21aed`，保留显式 native/JS 目标、snapshot nonce 与环境、每条记录原时钟轴和 512 行/256 KiB 预览。合并 Spec 再发现首次 Editor 投影可早于诊断启用，已在认证连接上先同步传递 owner 已缓存的生成状态；nonce/record subscription 先于启用与 probe，原业务交付/确认无等待，失败不抑制 didRender。单独 child log 首次 receive/commit、取消/重启、真正 nonce/初始记录保留回归通过，移除 seed 后回归失败。完整 Bun 1,550 / Rust 716、普通及 profiling 构建、83 份 wire、六种选择与 Host/Worker 门禁、9 项 opt-in 和 4 项真实 spawned 均通过；生产 normal/profiling 各 13 项、预览 light/dark/system 最小窗口 10 项、网格 19 项通过；跟进两轴复核 clean 仍不等于 Lead 批准或原生验收。原生 GUI pending；阶段 4/5 未实现，不宣称总体完成。
+
+
+- 阶段 3b 的 `ab8d25d1` 经 Lead 独立复核仍有三项 P2，旧本地 clean 证据不能替代该复核。
+  本次独立修正保留 #601 五项修复：UI action 使用私有随机 incarnation，真实 owner/Editor/reload
+  导出不同 ordinal，Editor projection 的有意共享关联保留；Event Timing 把未检查 entries 与已知
+  dropped records 分开，实际 ordinary/DEV 上下文均按启用周期转发，Host 按 realm 累计高水位去重；
+  导出显式保留 reportOmittedRows 与 summaryOmittedRows。540 groups 真实三段导出512行/28遗漏，
+  720 groups 导出208遗漏。完整回归与门禁见[新增修复证据](observability-phase3b-verification-20261006.md#accuracy-review-repairs)。
+  Lead 再复核与原生 GUI 仍 pending，不能宣称整体完成。
+
+- 阶段3b三项准确性修复固定生产 SHA `2c3e95ca9b9d714dbd60eb26932fb34e4d448c05`：
+  Bun1559 / Rust721 / opt-in native V1 9 / 真实 spawned4 全通过；fmt/clippy、83份wire、
+  普通/profiling构建、六种选择、Host/完整Worker门禁与两轴复核通过。浏览器 light/dark/system
+  的1080×700与960×640十项、normal WebView十三项通过，均不是原生GUI验收。
+  #603同步该修复后独立再验证；phase5及原生收口仍待完成。

@@ -42,6 +42,22 @@
       ],
       "type": "object"
     },
+    "PerformanceFeatureAvailabilityV1": {
+      "enum": [
+        "available",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "PerformanceFrontendBuildV1": {
+      "enum": [
+        "normal",
+        "profiling",
+        "mixed",
+        "unavailable"
+      ],
+      "type": "string"
+    },
     "PerformancePresentationV1": {
       "oneOf": [
         {
@@ -151,8 +167,68 @@
       ],
       "type": "string"
     },
+    "PerformanceWebviewEnvironmentV1": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "$ref": "#/definitions/PerformanceFrontendBuildV1"
+        },
+        "eventTiming": {
+          "$ref": "#/definitions/PerformanceFeatureAvailabilityV1"
+        },
+        "occlusion": {
+          "$ref": "#/definitions/PerformanceFeatureAvailabilityV1"
+        },
+        "refreshIntervalUs": {
+          "format": "uint32",
+          "maximum": 1000000,
+          "minimum": 1000,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "build",
+        "eventTiming",
+        "occlusion"
+      ],
+      "type": "object"
+    },
     "PluginPerformanceCode": {
       "enum": [
+        "available",
+        "unavailable",
+        "pointerInput",
+        "keyboardInput",
+        "otherInput",
+        "actionTab",
+        "actionTool",
+        "actionDocument",
+        "actionExecute",
+        "actionCancel",
+        "actionOpen",
+        "focused",
+        "unfocused",
+        "visible",
+        "hidden",
+        "suspendedGap",
+        "normalBuild",
+        "profilingBuild",
+        "windowChanged",
+        "profilerWorkbenchMount",
+        "profilerWorkbenchUpdate",
+        "profilerWorkbenchNestedUpdate",
+        "profilerDocumentMount",
+        "profilerDocumentUpdate",
+        "profilerDocumentNestedUpdate",
+        "profilerResultGridMount",
+        "profilerResultGridUpdate",
+        "profilerResultGridNestedUpdate",
+        "profilerToolsMount",
+        "profilerToolsUpdate",
+        "profilerToolsNestedUpdate",
+        "profilerEditorProjectionMount",
+        "profilerEditorProjectionUpdate",
+        "profilerEditorProjectionNestedUpdate",
         "partial",
         "logicalOwnership",
         "unknownPayloads",
@@ -354,6 +430,27 @@
         "gridFirstVisible",
         "scrollGesture",
         "scrollGestureFrameGapMax",
+        "eventTimingSupport",
+        "eventTimingDuration",
+        "eventTimingInputDelay",
+        "inputHandlerDelay",
+        "actionHandler",
+        "mainThreadDelayLowerBound",
+        "heartbeatGapDiscarded",
+        "windowResize",
+        "windowFocus",
+        "windowVisibility",
+        "windowOcclusionSupport",
+        "refreshInterval",
+        "refreshIntervalSupport",
+        "reactRenderSupport",
+        "reactRenderActual",
+        "reactRenderBase",
+        "editorProjectionBuild",
+        "editorProjectionSend",
+        "editorProjectionReceived",
+        "editorProjectionCommit",
+        "editorProjectionExpired",
         "ack",
         "cancel",
         "cancelControl",
@@ -425,6 +522,9 @@
       "minimum": 0,
       "type": "integer"
     },
+    "environment": {
+      "$ref": "#/definitions/PerformanceWebviewEnvironmentV1"
+    },
     "final": {
       "type": "boolean"
     },
@@ -451,6 +551,16 @@
       "minimum": 1,
       "type": "integer"
     },
+    "skippedEntries": {
+      "description": "Cumulative uninspected observer entries in this authenticated realm/generation.",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "skippedEntriesSaturated": {
+      "type": "boolean"
+    },
     "snapshotSequence": {
       "format": "uint32",
       "maximum": 4294967295,
@@ -467,7 +577,9 @@
     "realmInstance",
     "records",
     "schemaVersion",
-    "sequence"
+    "sequence",
+    "skippedEntries",
+    "skippedEntriesSaturated"
   ],
   "title": "PerformanceSegmentRequestV1",
   "type": "object",

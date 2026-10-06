@@ -579,9 +579,52 @@ async fn capture_environment<R: Runtime>(app: &AppHandle<R>) -> Result<CaptureEn
             },
             selected_plugins: plugins,
             settings,
+            device: capture_device(),
         },
         identities,
     ))
+}
+
+/// Read once per explicit Record/Watch start. No host/model names or system text.
+fn capture_device() -> PerformanceDeviceV1 {
+    let process = objc2_foundation::NSProcessInfo::processInfo();
+    let bounded_cores = |n: usize| u16::try_from(n).ok().filter(|n| (1..=1024).contains(n));
+    PerformanceDeviceV1 {
+        chip_family: if cfg!(target_arch = "aarch64") {
+            PerformanceChipFamilyV1::AppleSilicon
+        } else {
+            PerformanceChipFamilyV1::Unavailable
+        },
+        cpu_architecture: if cfg!(target_arch = "aarch64") {
+            PerformanceCpuArchitectureV1::Arm64
+        } else {
+            PerformanceCpuArchitectureV1::Unavailable
+        },
+        processor_count: bounded_cores(process.processorCount()),
+        active_processor_count: bounded_cores(process.activeProcessorCount()),
+        physical_memory_bytes: Some(process.physicalMemory())
+            .filter(|n| (1..=MAX_EXPORT_COUNT).contains(n)),
+        thermal_state: match process.thermalState() {
+            objc2_foundation::NSProcessInfoThermalState::Nominal => {
+                PerformanceThermalStateV1::Nominal
+            }
+            objc2_foundation::NSProcessInfoThermalState::Fair => PerformanceThermalStateV1::Fair,
+            objc2_foundation::NSProcessInfoThermalState::Serious => {
+                PerformanceThermalStateV1::Serious
+            }
+            objc2_foundation::NSProcessInfoThermalState::Critical => {
+                PerformanceThermalStateV1::Critical
+            }
+            _ => PerformanceThermalStateV1::Unavailable,
+        },
+        low_power_mode: if process.isLowPowerModeEnabled() {
+            PerformanceLowPowerModeV1::Enabled
+        } else {
+            PerformanceLowPowerModeV1::Disabled
+        },
+        // A low-power flag does not establish AC/battery source; do not infer it.
+        power_source: PerformancePowerSourceV1::Unavailable,
+    }
 }
 
 pub(crate) fn dispatch_menu<R: Runtime>(

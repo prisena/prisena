@@ -1,3 +1,4 @@
+import { measureUiAction } from "../../performance/uiActionPerformance";
 import { createContext, Fragment, useContext, type ReactElement, type ReactNode } from "react";
 import type { Formatters } from "../../format";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -372,7 +373,7 @@ export function DocumentLink({ label, target, icon, mark, openLink }: {
       className={`document-link is-${target.kind}`}
       aria-label={destination}
       title={destination}
-      onClick={() => openLink(target, label)}
+      onClick={(event) => measureUiAction("document",event.nativeEvent,() => openLink(target, label))}
     >
       {glyph}
       {label}
@@ -413,7 +414,7 @@ export function DocumentPageAction({ label, target, icon, openLink, refused = fa
       title={reason ?? destination}
       disabled={!openLink || reason !== null}
       aria-description={reason ?? destination}
-      onClick={() => openLink?.(target, label)}
+      onClick={(event) => measureUiAction("document",event.nativeEvent,() => openLink?.(target, label))}
     >
       {glyph !== null && <WorkbenchIcon name={glyph} />}
       <span className="document-page-action__label">{label}</span>

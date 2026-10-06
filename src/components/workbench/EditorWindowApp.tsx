@@ -1,3 +1,5 @@
+import { EditorProjectionReceiver } from "../../performance/editorProjectionPerformance";
+import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { WorkbenchProps } from "../../types";
@@ -44,6 +46,8 @@ export function EditorWindowApp({ id }: { id: string }) {
   const { t } = useI18n();
   const [props, setProps] = useState<WorkbenchProps | null>(null);
   const received = useRef<WorkbenchProps | null>(null);
+  const projection = useRef<EditorProjectionReceiver | null>(null);
+  if (!projection.current) projection.current = new EditorProjectionReceiver();
   const [failed, setFailed] = useState(false);
   const [presented, setPresented] = useState(false);
   const [explaining, setExplaining] = useState(false);
@@ -64,7 +68,8 @@ export function EditorWindowApp({ id }: { id: string }) {
       : Promise.resolve();
     void ready.then(() => {
       if (disposed) return;
-      disconnect = host.connect(id, window, (snapshot) => {
+      disconnect = host.connect(id, window, (snapshot, token) => {
+        projection.current?.receive(snapshot,token);
         const nextIds = new Set(snapshot?.panes.flatMap((pane) => pane.tabs.map((tab) => tab.tabId)) ?? []);
         const withdrawn = received.current?.panes.some((pane) => pane.tabs.some((tab) => !nextIds.has(tab.tabId)));
         received.current = snapshot;
@@ -72,11 +77,12 @@ export function EditorWindowApp({ id }: { id: string }) {
         // window. The target must never appear before the old UI releases it.
         if (snapshot === null || withdrawn) flushSync(() => setProps(snapshot));
         else setProps(snapshot);
-      }, { nativeLabel: label, onPresented: () => setPresented(true) });
+      }, { nativeLabel: label, onPresented: () => setPresented(true), onPerformanceState: state => { void performanceCaptureClient.start(state); } });
       if (label) void performanceCaptureClient.start();
     }).catch(() => { if (!disposed) setFailed(true); });
     return () => {
       disposed = true;
+      projection.current?.cancel();
       performanceCaptureClient.dispose();
       disconnect?.();
       window.removeEventListener("beforeunload", closing);
@@ -89,10 +95,17 @@ export function EditorWindowApp({ id }: { id: string }) {
     // Hidden WKWebViews may not run animation frames. DOM layout commit is the
     // acknowledgement that this exact retained view arrived in the window the
     // owner already revealed for it (ADR-0125).
-    if (props) parentEditorWindowHost()?.didRender(id, window, props);
+    if (props) {
+      const host = parentEditorWindowHost();
+      try {
+        const token = projection.current?.committed(props);
+        if (token) host?.didCommitProjection?.(id,window,props,token);
+      } catch { /* diagnostics cannot suppress the Tab's business acknowledgement */ }
+      host?.didRender(id, window, props);
+    }
   }, [id, props, t]);
   return <div className="app-root editor-window-root">
-    {props ? <InspectorWorkbench {...props} auxiliaryWindow />
+    {props ? <PerformanceProfiler region="EditorProjection"><InspectorWorkbench {...props} auxiliaryWindow /></PerformanceProfiler>
       : explaining ? <div className="empty-table" role="status">{t(failed ? "workspace.editorWindowUnavailable" : "workspace.editorWindowLoading")}</div>
       : null}
   </div>;

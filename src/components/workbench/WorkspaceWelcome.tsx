@@ -1,3 +1,4 @@
+import { measureUiAction } from "../../performance/uiActionPerformance";
 import { isMessageKey, useI18n, type MessageKey } from "../../i18n";
 import type { FormatId } from "../../formats/frontend";
 import {
@@ -185,7 +186,7 @@ function WelcomeLink({
       className="workspace-welcome__link"
       title={help}
       disabled={busy}
-      onClick={onOpen}
+      onClick={(event) => measureUiAction("open",event.nativeEvent,onOpen)}
     >
       {pending ? <Spinner /> : <WorkbenchIcon name={icon} />}
       <span>{label}</span>

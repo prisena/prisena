@@ -257,4 +257,9 @@ Frozen expires after ten minutes independently of Watching. This is typed data-f
 evidence, with unplaced Worker starts and explicit missing coverage, not a release
 performance guarantee. See [ADR-0170](decisions/0170-record-data-free-performance-captures-through-the-host.md).
 Automated/presentation verification does not complete the pending native GUI gate.
-Phases 3b/4/5 remain outstanding.
+Phase 3b adds bounded Event Timing and separate registered-handler delay, foreground
+heartbeat lower bounds, window events/refresh intervals, owner/Editor projection commit
+correlation, bounded environment and explicit missing-evidence semantics. Five fixed React
+regions provide real actual/base elapsed only in the explicit profiling build; normal
+production remains unavailable. See the [phase 3b contract](research/observability-phase3b-contract-20261006.md).
+Native GUI remains pending; phases 4/5 remain outstanding.

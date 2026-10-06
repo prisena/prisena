@@ -24,6 +24,7 @@ interface Profile {
   configPath?: string;
   query: boolean;
   generate: boolean;
+  profiling?: boolean;
 }
 
 /** A repository source the bundle may hold: the application's, or a plugin directory's. */
@@ -56,6 +57,7 @@ const documentPathSources = [
 async function inspectProfile(profile: Profile, outputRoot: string, recordings: readonly Recording[]): Promise<void> {
   const rendered = new Map<string, number>();
   const initial = new Set<string>();
+  const renderers = new Set<string>();
   let checkedConfig = false;
   const auditPlugin: Plugin = {
     name: "prisena-selected-frontend-module-audit",
@@ -66,6 +68,7 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
       assert.equal(config.define.__PRISENA_BROWSER_MOCK__, "false", `${profile.name}: Browser Mock recordings in a build`);
       // Only the dev server shows the development performance line.
       assert.equal(config.define.__PRISENA_DIAGNOSTICS__, "false", `${profile.name}: development diagnostics in a build`);
+      assert.equal(config.define.__PRISENA_REACT_PROFILING__, String(profile.profiling === true), `${profile.name}: explicit React build flavor`);
       const selectedPlugins = profile.plugins ?? ["parquet"];
       for (const manifest of PLUGIN_MANIFESTS) {
         assert.equal(config.define[pluginDefineName(manifest.id)], String(selectedPlugins.includes(manifest.id)),
@@ -81,6 +84,7 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
       for (const artifact of Object.values(bundle)) {
         if (artifact.type !== "chunk") continue;
         for (const [path, module] of Object.entries(artifact.modules)) {
+          if (module.renderedLength > 0 && /react-dom\/cjs\/react-dom-(client\.production|profiling\.profiling)\.js$/.test(path)) renderers.add(path.split("/").pop()!);
           const source = sourceModule(path);
           if (source !== null) {
             rendered.set(source, (rendered.get(source) ?? 0) + module.renderedLength);
@@ -92,6 +96,8 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
   };
 
   const previousConfig = process.env.PRISENA_BUILD_CONFIG;
+  const previousProfiling = process.env.PRISENA_REACT_PROFILING;
+  process.env.PRISENA_REACT_PROFILING = profile.profiling ? "1" : "0";
   if (profile.configPath === undefined) delete process.env.PRISENA_BUILD_CONFIG;
   else process.env.PRISENA_BUILD_CONFIG = profile.configPath;
   try {
@@ -110,10 +116,14 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
       },
     });
   } finally {
+    if (previousProfiling === undefined) delete process.env.PRISENA_REACT_PROFILING;
+    else process.env.PRISENA_REACT_PROFILING = previousProfiling;
     if (previousConfig === undefined) delete process.env.PRISENA_BUILD_CONFIG;
     else process.env.PRISENA_BUILD_CONFIG = previousConfig;
   }
 
+  assert(renderers.has(profile.profiling ? "react-dom-profiling.profiling.js" : "react-dom-client.production.js"), `${profile.name}: correct production renderer was not emitted`);
+  assert.equal(renderers.size,1,`${profile.name}: mixed renderers`);
   assert(checkedConfig, `${profile.name}: Vite did not resolve the selected build configuration`);
   checkBuildOutput(join(outputRoot, profile.name), recordings);
   assert(rendered.size > 0, `${profile.name}: Rollup rendered no source modules`);
@@ -194,6 +204,7 @@ async function main(): Promise<void> {
       { name: "parquet-preview-no-query", configPath: join(repositoryRoot, "build-configs/parquet-preview-no-query-development.json"), plugins: ["parquet"], query: false, generate: false },
       { name: "csv-development", configPath: join(repositoryRoot, "build-configs/csv-development.json"), plugins: ["parquet", "csv"], query: true, generate: true },
       { name: "default-parquet", query: true, generate: true },
+      { name: "default-parquet-profiling", query: true, generate: true, profiling: true },
     ];
     const extensionConfigPath = process.env.PRISENA_EXTENSION_PROBE_CONFIG;
     if (extensionConfigPath) {

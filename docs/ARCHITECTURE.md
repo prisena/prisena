@@ -718,3 +718,38 @@ calibration and is rebased in every freeze mode. Trusted Host rejections and rea
 client overflow are separately counted once. Checked probe offsets and serialized
 control timestamps isolate concurrent generations without recorder panic.
 Native GUI acceptance is pending; Browser Mock proves presentation only.
+
+Phase 3b's focused `src/performance/` modules add enabled foreground Event Timing,
+registered-action/feedback observation, 10-Hz main-thread-delay lower bounds, bounded
+refresh estimation and Editor projection correlation. Off/background cancellation
+invalidates queued callbacks. Real React callbacks exist only in the explicit profiling
+build; the current enabled-period monotonic anchor prevents an old render entering a
+new capture even when only descendants render. The five fixed regions carry closed
+region/phase codes, with actual/base elapsed rather than CPU/commit durations.
+
+The Editor's diagnostic correlation is generated separately from Workbench props;
+owner construction/send and child receipt/actual layout commit have genuine local
+starts. Existing popup-to-opener IPC and native owner directory validation remain the
+authority. At most eight owner/one child pending probes retain weak snapshot references
+for ten seconds. Diagnostic acknowledgements cannot suppress the existing first-Tab
+render acknowledgement. One bounded native environment snapshot at explicit start and
+per-clock closed WebView capability/build facts survive empty Watching snapshots with
+dense IDs. Physical WebContent memory and occlusion remain unavailable. Preview/report/
+summary retain 512 rows, 16 KiB and 120 lines. Detailed stage definitions and limits are
+in the [phase 3b contract](research/observability-phase3b-contract-20261006.md).
+
+For a cold or reconnecting Editor, the authenticated owner connection supplies its
+cached generated capture state before delivering the retained initial projection.
+Child startup prepares its realm nonce and recording subscription before enabling
+measurement/calibration, then asynchronously attaches target listeners and refreshes
+native state. An unchanged generation preserves early first-projection records;
+startup errors cannot delay delivery or suppress the business commit acknowledgement.
+
+Performance capture coverage separates record loss, uninspected observer entries,
+report-group omission and summary-group omission. Segment `skippedEntries` is a
+bounded cumulative realm/generation counter with Host high-water accounting and an
+explicit saturation flag; report/summary omitted row counts survive in exported
+manifest coverage. UI action attempt keys have private lazy random incarnations;
+Host dense ordinals keep independent realms/reloads separate while authenticated
+Editor projection keys retain their intentional shared correlation. Details are
+in the phase3b contract's accuracy follow-up.

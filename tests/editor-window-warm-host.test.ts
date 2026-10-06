@@ -402,3 +402,67 @@ test("a nonempty source withdraws its moved Tab before an earlier-created target
   expect(f.sources.get("retained")).toBe("editor-2-pane");
   expect(f.sources.get("tab")).toBe("editor-1-pane");
 });
+
+test("actual owner publication attaches bounded generated diagnostics without changing first-Tab acknowledgement or withdrawal", async () => {
+  const { pluginPerformanceLog } = await import("../src/api/pluginPerformance");
+  const f=fixture();
+  pluginPerformanceLog.setCaptureScope(1);pluginPerformanceLog.setEnabled(true);
+  try {
+    await f.warm();await f.host.open("tab");
+    const child=f.children[0];
+    let token:import("../src/generated/wire/types").PerformanceEditorProjectionV1|undefined;
+    const disconnect=f.bridge.connect(child.id,child.window,(_snapshot,value)=>{token=value;},{nativeLabel:child.label});
+    const value=f.snapshot("tab",1);f.publish(value);
+    expect(token?.captureGeneration).toBe(1);
+    expect(pluginPerformanceLog.snapshot().records.some(r=>r.stage==="editorProjectionBuild")).toBe(true);
+    expect(pluginPerformanceLog.snapshot().records.some(r=>r.stage==="editorProjectionSend")).toBe(true);
+    f.bridge.didCommitProjection(child.id,{} as Window,value,token!);
+    f.bridge.didCommitProjection(child.id,child.window,{...value},token!);
+    f.bridge.didCommitProjection(child.id,child.window,value,token!);
+    f.rendered(value);await settle();
+    const closeBefore=f.calls("close").length;
+    // All <15s timers include the diagnostic expiry. A real ack removed it;
+    // business first-Tab acknowledgement independently removed its watchdog.
+    f.expireIdle();await settle();
+    expect(f.calls("close").length).toBe(closeBefore);
+    expect(pluginPerformanceLog.snapshot().records.some(r=>r.stage==="editorProjectionExpired")).toBe(false);
+    f.publish(f.snapshot("tab",2));expect(token?.sequence).toBeGreaterThan(1);
+    disconnect();f.bridge.returnToMain(child.id,child.window);await settle();
+    expect(f.sources.get("tab")).toBe("main-pane");
+  } finally {pluginPerformanceLog.setEnabled(false);f.stop();}
+});
+
+
+test("a cold active Editor receives its authenticated capture state before its first real projection without delaying business delivery", async () => {
+  const { PluginPerformanceLog, pluginPerformanceLog } = await import("../src/api/pluginPerformance");
+  const { EditorProjectionReceiver } = await import("../src/performance/editorProjectionPerformance");
+  const { queryPerformanceContext } = await import("./pluginFixtures");
+  const view: import("../src/generated/wire/types").PerformanceCaptureStateView = { stateSequence: 7, captureGeneration: 1, phase: "recording", stderrMode: false, recordedHere: true, extendUntilJobsSettle: false, recordingAvailable: true, watchingAvailable: true, frozenRecords: 0 };
+  for (const fault of [false, true]) {
+    const childLog = new PluginPerformanceLog(); let at = 0;
+    const childContext = queryPerformanceContext(childLog, () => ++at);
+    const f = fixture({ performanceState: () => view });
+    const receiver = new EditorProjectionReceiver({ context: () => childLog.enabled ? childContext : undefined, generation: () => childLog.captureGeneration, timer: () => 1, cancel() {} });
+    pluginPerformanceLog.setCaptureScope(1); pluginPerformanceLog.setEnabled(true);
+    try {
+      await f.warm(); await f.host.open("tab"); const child = f.children[0]!; const snapshot = f.snapshot(); f.publish(snapshot);
+      let deliveries = 0, seeds = 0;
+      expect(() => f.bridge.connect(child.id, {} as Window, () => {}, { nativeLabel: child.label, onPerformanceState() { seeds++; } })).toThrow();
+      expect(seeds).toBe(0);
+      const disconnect = f.bridge.connect(child.id, child.window, (value, token) => {
+        if (!value) return; deliveries++; receiver.receive(value, token);
+        const completed = receiver.committed(value); if (completed) f.bridge.didCommitProjection(child.id, child.window, value, completed);
+        f.bridge.didRender(child.id, child.window, value);
+      }, { nativeLabel: child.label, onPerformanceState(state) {
+        seeds++; if (fault) throw Error("diagnostic startup failed");
+        childLog.setCaptureScope(state.captureGeneration); childLog.setEnabled(state.recordedHere && state.phase !== "off");
+      } });
+      expect(deliveries).toBe(1); expect(seeds).toBe(1);
+      expect(childLog.snapshot().records.filter(r => r.stage === "editorProjectionReceived")).toHaveLength(fault ? 0 : 1);
+      expect(childLog.snapshot().records.filter(r => r.stage === "editorProjectionCommit")).toHaveLength(fault ? 0 : 1);
+      const closed = f.calls("close").length; f.expireIdle(); await settle();
+      expect(f.calls("close").length).toBe(closed); expect(f.sources.get("tab")).toBe("editor-1-pane");
+      disconnect(); receiver.cancel();
+    } finally { childLog.setEnabled(false); pluginPerformanceLog.setEnabled(false); f.stop(); }
+  }
+});

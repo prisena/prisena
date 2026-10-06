@@ -56,6 +56,11 @@ const stages: ReadonlySet<string> = new Set(everyMember<PluginPerformanceStage>(
   "resultBridge", "envelopeParse", "envelopeValidate", "jsonDecode", "pluginDecode",
   "pluginValidate", "pluginModel", "tabularDecode", "gridFirstVisible",
   "scrollGesture", "scrollGestureFrameGapMax", "ack", "cancel",
+  "eventTimingSupport", "eventTimingDuration", "eventTimingInputDelay", "inputHandlerDelay", "actionHandler",
+  "mainThreadDelayLowerBound", "heartbeatGapDiscarded", "windowResize", "windowFocus", "windowVisibility",
+  "windowOcclusionSupport", "refreshInterval", "refreshIntervalSupport", "reactRenderSupport",
+  "reactRenderActual", "reactRenderBase", "editorProjectionBuild", "editorProjectionSend",
+  "editorProjectionReceived", "editorProjectionCommit", "editorProjectionExpired",
   "cancelControl", "cancelDrain",
   "statePublish", "renderCommit", "firstFrameOpportunity", "renderProbeExpired",
   "feedbackCommit", "firstFeedbackFrame",
@@ -113,12 +118,15 @@ export class PluginPerformanceLog {
   readonly #capacity: number;
   #enabled = false;
   #enabledEpoch = 0;
+  #enabledSinceMs: number | undefined;
   #lifetime = new AbortController();
   #records: PluginPerformanceRecord[] = [];
   #recordedAtMs: number[] = [];
   #scope: number | undefined;
   #listeners = new Set<() => void>();
   #dropped = 0;
+  #skippedEntries = 0;
+  #skippedEntriesSaturated = false;
 
   constructor(capacity = 1024) {
     if (!Number.isSafeInteger(capacity) || capacity < 1
@@ -129,8 +137,12 @@ export class PluginPerformanceLog {
   }
 
   get enabled(): boolean { return this.#enabled; }
+  get skippedEntries(): number { return this.#skippedEntries; }
+  get skippedEntriesSaturated(): boolean { return this.#skippedEntriesSaturated; }
   /** Changes on each real off/on transition, including ones between scroll events. */
   get enabledEpoch(): number { return this.#enabledEpoch; }
+  get captureGeneration(): number | undefined { return this.#scope; }
+  get enabledSinceMs(): number | undefined { return this.#enabledSinceMs; }
   /** One non-reusable token per capture period; invalidation cancels live probes synchronously. */
   get lifetimeSignal(): AbortSignal { return this.#lifetime.signal; }
 
@@ -138,7 +150,8 @@ export class PluginPerformanceLog {
     const changed = enabled !== this.#enabled;
     if (changed) this.#enabledEpoch += 1;
     this.#enabled = enabled;
-    if (!enabled) this.clear();
+    if (!enabled) { this.clear(); this.#enabledSinceMs = undefined; }
+    else if (changed) this.startEnabledClock();
     if (changed) this.invalidateLifetime();
   }
 
@@ -147,7 +160,13 @@ export class PluginPerformanceLog {
     this.#scope = generation;
     this.#enabledEpoch += 1;
     this.clear();
+    if (this.#enabled) this.startEnabledClock();
     this.invalidateLifetime();
+  }
+
+  private startEnabledClock(): void {
+    try { const at = performance.now(); this.#enabledSinceMs = Number.isFinite(at) && at >= 0 ? at : undefined; }
+    catch { this.#enabledSinceMs = undefined; }
   }
 
   private invalidateLifetime(): void {
@@ -166,10 +185,11 @@ export class PluginPerformanceLog {
     return this.#records.map((record, index) => ({ record, recordedAtMs: this.#recordedAtMs[index] ?? 0 }));
   }
 
-  record(value: unknown): boolean {
+  record(value: unknown, observedAtMs?: number): boolean {
     if (!this.#enabled || !validRecord(value)) return false;
     let recordedAtMs: number;
-    try { recordedAtMs = performance.now(); } catch { return false; }
+    try { recordedAtMs = observedAtMs ?? performance.now(); } catch { return false; }
+    if (!Number.isFinite(recordedAtMs) || recordedAtMs < 0 || recordedAtMs > 9_000_000_000_000) return false;
     // Copy only validated fields so a caller cannot mutate the retained event.
     const source = value as PluginPerformanceRecord;
     const retained = Object.freeze({
@@ -210,11 +230,31 @@ export class PluginPerformanceLog {
     this.#records = [];
     this.#recordedAtMs = [];
     this.#dropped = 0;
+    this.#skippedEntries = 0;
+    this.#skippedEntriesSaturated = false;
+  }
+
+  dropRecords(count: number): void {
+    if (this.#enabled && Number.isSafeInteger(count) && count > 0) {
+      this.#dropped = Math.min(1_000_000, this.#dropped + count);
+      this.notifyRecorded();
+    }
+  }
+  /** Uninspected observer entries have unknown eligibility and record count. */
+  skipEntries(count: number): void {
+    if (!this.#enabled || !Number.isSafeInteger(count) || count <= 0) return;
+    const total = this.#skippedEntries + count;
+    this.#skippedEntriesSaturated ||= total > Number.MAX_SAFE_INTEGER;
+    this.#skippedEntries = Math.min(Number.MAX_SAFE_INTEGER, total);
+    this.notifyRecorded();
+  }
+  private notifyRecorded(): void {
+    for (const listener of this.#listeners) { try { listener(); } catch { /* diagnostic listener only */ } }
   }
 }
 
 export interface PluginPerformanceContext {
-  readonly log: Pick<PluginPerformanceLog, "record">;
+  readonly log: Pick<PluginPerformanceLog, "record"> & Partial<Pick<PluginPerformanceLog, "dropRecords" | "skipEntries">>;
   readonly operation: PluginPerformanceOperation;
   readonly providerId?: string;
   readonly epochReference?: string;
@@ -228,6 +268,7 @@ export interface PluginPerformanceContext {
   readonly presentationLive?: () => boolean;
   /** Frontend-only lifetime/identity, never serialized or used as Job authority. */
   readonly lifetimeSignal?: AbortSignal;
+  readonly captureStartedAtMs?: number;
 }
 
 /** Listeners exist only for active bounded probes and are removed on their completion. */
@@ -362,7 +403,15 @@ export function enabledPluginPerformanceContext(
   if (!pluginPerformanceLog.enabled) return undefined;
   const epoch = pluginPerformanceLog.enabledEpoch;
   const live = () => pluginPerformanceLog.enabled && pluginPerformanceLog.enabledEpoch === epoch;
-  return { log: { record: value => live() && pluginPerformanceLog.record(value) }, operation, providerId, attemptId, epochReference, samplerLive: live, lifetimeSignal: pluginPerformanceLog.lifetimeSignal };
+  return {
+    log: {
+      record: (value, at) => live() && pluginPerformanceLog.record(value, at),
+      dropRecords(count: number): void { if (live()) pluginPerformanceLog.dropRecords(count); },
+      skipEntries(count: number): void { if (live()) pluginPerformanceLog.skipEntries(count); },
+    },
+    operation, providerId, attemptId, epochReference, samplerLive: live,
+    lifetimeSignal: pluginPerformanceLog.lifetimeSignal, captureStartedAtMs: pluginPerformanceLog.enabledSinceMs,
+  };
 }
 
 /** What development diagnostics receive besides the V1 log; never a Job's state. */
@@ -394,8 +443,10 @@ export function developmentPluginPerformanceContext(
   const attempt = Object.freeze({ key: attemptId ?? `context.${sequence}`, sequence });
   return {
     log: {
-      record(value: unknown): boolean {
-        const kept = live() && log.record(value);
+      dropRecords(count: number): void { if (live()) log.dropRecords(count); },
+      skipEntries(count: number): void { if (live()) log.skipEntries(count); },
+      record(value: unknown, at?: number): boolean {
+        const kept = live() && log.record(value, at);
         try {
           if (validRecord(value)) sink.observe(attempt, value);
         } catch {
@@ -412,7 +463,7 @@ export function developmentPluginPerformanceContext(
       try { sink.workerTiming(attempt, operation, timing); } catch { /* diagnostics only */ }
     },
     sampleJobFrames: log.enabled, samplerLive: live, presentationLive: () => true,
-    lifetimeSignal: log.lifetimeSignal,
+    lifetimeSignal: log.lifetimeSignal, captureStartedAtMs: log.enabledSinceMs,
   };
 }
 
@@ -424,8 +475,8 @@ export function observePluginPerformance(
     readonly outcome?: PluginPerformanceOutcome; readonly safeCode?: string } = {},
 ): void {
   if (!context) return;
-  recordPluginPerformanceDuration(context, stage,
-    pluginPerformanceNow(context) - startedAt, values);
+  const endedAt = pluginPerformanceNow(context);
+  recordPluginPerformanceDuration(context, stage, endedAt - startedAt, values, endedAt);
 }
 
 /** Accepts only the same bounded allowlist as ordinary elapsed-time records. */
@@ -435,6 +486,7 @@ export function recordPluginPerformanceDuration(
   durationMs: number,
   values: { readonly jobId?: string; readonly bytes?: number; readonly calls?: number;
     readonly outcome?: PluginPerformanceOutcome; readonly safeCode?: string } = {},
+  observedAtMs?: number,
 ): void {
   if (!context) return;
   try {
@@ -448,7 +500,7 @@ export function recordPluginPerformanceDuration(
       ...(context.epochReference === undefined ? {} : { epochReference: context.epochReference }),
       ...(context.attemptId === undefined ? {} : { attemptId: context.attemptId }),
       ...values,
-    });
+    }, observedAtMs);
   } catch {
     // Diagnostics cannot change a Job's result or publication disposition.
   }

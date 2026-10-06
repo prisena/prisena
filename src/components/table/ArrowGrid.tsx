@@ -1,3 +1,4 @@
+import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
 import { useMemo, useState, type ReactNode } from "react";
 import type { Table } from "apache-arrow";
 import { useI18n } from "../../i18n";
@@ -94,7 +95,7 @@ export function ArrowGrid({
     committed: () => pluginRenderPerformance.committed(candidateRenderKey, "grid"),
   }, [candidateRenderKey]);
   return (
-    <VirtualTable<number>
+    <PerformanceProfiler region="ResultGrid"><VirtualTable<number>
       ariaLabel={ariaLabel}
       columns={allColumns}
       rows={rows}
@@ -108,7 +109,7 @@ export function ArrowGrid({
       windowControls={windowControls}
       performanceKind={performanceKind}
       visibleRowsProbe={visibleRowsProbe}
-    />
+    /></PerformanceProfiler>
   );
 }
 

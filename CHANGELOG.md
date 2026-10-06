@@ -5,6 +5,24 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Performance capture accuracy: independent WebViews and reloads now retain
+  distinct UI action identities; uninspected Event Timing entries are counted
+  separately from dropped records; report and summary group omissions are retained
+  in exported coverage. Native GUI acceptance remains pending.
+
+- Activate cold/reconnecting Editor diagnostics from the authenticated owner's
+  cached capture state before the first projection, preserving real initial
+  receive/commit observations without waiting or changing the Tab acknowledgement.
+
+- Add bounded foreground WebView Event Timing, separate registered-handler delay,
+  heartbeat lower bounds, window/refresh observations and actual Editor projection
+  commits. Closed environment/capability facts and report definitions keep absent
+  physical memory/occlusion explicit. The explicit `build:profiling` flavor observes
+  actual/base React render elapsed in five fixed regions; normal production uses
+  the ordinary renderer and labels React render measurements unavailable. Off and capture changes isolate child-only renders and
+  immediately cancel pending collection. Native GUI acceptance remains pending;
+  phases 4/5 are still outstanding.
+
 - Isolate Performance state/token and flush events by native window, including
   owner-realm Editor callbacks. Save Last 30 Seconds now drains all relevant realms
   at a fixed Host cutoff for up to one second while Watching continues. Rebase

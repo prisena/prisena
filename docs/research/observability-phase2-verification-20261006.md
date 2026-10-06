@@ -157,7 +157,7 @@ menus, owner/Editor/reload paths, recording/Watching/stop/extension, cancellatio
 NSSavePanel JSON export, permissions and failure cleanup, summary copy, and light/dark/
 system/minimum-window behavior; bind the acceptance to its tested Git commit.
 
-Phase 3b is implemented separately in stacked draft [#602](https://github.com/prisena/prisena/pull/602) and awaits review; this branch alone does not contain it. Phase 4 and phase 5 remain unimplemented. Phase 4 must include queue reasons,
+Phase 3b is implemented separately in stacked draft [#602](https://github.com/prisena/prisena/pull/602) and awaits review; phase 2 alone does not contain it; the phase 3b stack now includes the repair at `7370576b`. Phase 4 and phase 5 remain unimplemented. Phase 4 must include queue reasons,
 accountable memory peaks and spill, distinguishing Worker-level and Query ownership.
 Fixed Worker terminal timing is still always enabled, so Off is not a zero-cost Worker
 claim. Independent diagnostic FDs, in-progress stages and baseline/analysis scripts remain outside this implementation; additional interaction/Editor instrumentation is in #602.

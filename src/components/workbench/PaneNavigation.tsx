@@ -1,3 +1,4 @@
+import { measureUiAction } from "../../performance/uiActionPerformance";
 import {
   memo,
   useCallback,
@@ -574,7 +575,7 @@ function WorkbenchTab({
               aria-keyshortcuts="ArrowLeft ArrowRight Home End Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
               tabIndex={active ? 0 : -1}
               title={tooltip}
-              onClick={onActivate}
+              onClick={(event) => measureUiAction("tab",event.nativeEvent,onActivate)}
               onKeyDown={(event) => {
                 if (isContextMenuKey(event)) {
                   event.preventDefault();
@@ -597,7 +598,7 @@ function WorkbenchTab({
                 if (nextIndex === null) return;
                 event.preventDefault();
                 const nextTab = tabs[nextIndex];
-                onActivateTab(nextTab.tabId);
+                measureUiAction("tab",event.nativeEvent,() => onActivateTab(nextTab.tabId));
                 document.getElementById(inspectionTabId(nextTab.tabId))?.focus();
               }}
             >

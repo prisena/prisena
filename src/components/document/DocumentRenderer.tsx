@@ -1,3 +1,5 @@
+import { measureUiAction } from "../../performance/uiActionPerformance";
+import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
 import { Component, useMemo, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { documentBlockTool, type ResolvedDocumentPage } from "../../formats/frontend/documentModel";
@@ -166,7 +168,11 @@ const NO_PROJECTION = () => Promise.reject(new Error("This Session cannot projec
 const NO_ROWS = () => Promise.reject(new Error("This Session cannot read rows now"));
 const NO_LINK = () => undefined;
 
-export function DocumentRenderer({
+export function DocumentRenderer(props: Parameters<typeof DocumentRendererContent>[0]) {
+  return <PerformanceProfiler region="Document"><DocumentRendererContent {...props} /></PerformanceProfiler>;
+}
+
+function DocumentRendererContent({
   view,
   page: resolved,
   landing,
@@ -372,7 +378,7 @@ function WorkbenchPageRead({ tone, icon, label, description, onActivate }: {
 }) {
   return (
     <button type="button" className={`document-page-action is-${tone}`} title={description}
-      aria-description={description} onClick={onActivate}>
+      aria-description={description} onClick={(event) => measureUiAction("document",event.nativeEvent,onActivate)}>
       <WorkbenchIcon name={icon} />
       <span className="document-page-action__label">{label}</span>
     </button>

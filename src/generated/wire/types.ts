@@ -874,12 +874,19 @@ export type PerformanceCaptureControlRequestV1 = ({
 export type PerformanceCaptureEndReasonV1 = ("manual" | "deadline" | "jobsSettled" | "extensionLimit" | "watchingSnapshot");
 export type PerformanceCaptureModeV1 = ("recording" | "watching");
 export type PerformanceCapturePhaseV1 = ("off" | "watching" | "recording" | "stopping");
+export type PerformanceChipFamilyV1 = ("appleSilicon" | "intel" | "unavailable");
+export type PerformanceCpuArchitectureV1 = ("arm64" | "x86_64" | "unavailable");
 export type PerformanceDisplayTimeUnitV1 = "ms";
 export type PerformanceExportOutcomeV1 = ("saved" | "canceled" | "failed" | "expired");
+export type PerformanceFeatureAvailabilityV1 = ("available" | "unavailable");
 export type PerformanceFileSchemaV1 = "prisena-performance-capture-v1";
+export type PerformanceFrontendBuildV1 = ("normal" | "profiling" | "mixed" | "unavailable");
 export type PerformanceKind = ("span" | "summary" | "sample" | "instant");
+export type PerformanceLowPowerModeV1 = ("enabled" | "disabled" | "unavailable");
+export type PerformanceMetricDefinitionV1 = ("eventTimingThreshold16MsQuantum8Ms" | "inputTimeStampToRegisteredHandler" | "mainThreadDelayLowerBound100MsHeartbeat" | "reactActualAndBaseRenderElapsed" | "logicalRetainedCountsNotPhysicalMemory" | "realmLocalProjectionBoundaries" | "observedRefreshIntervalNotAdvertisedRate" | "skippedEventTimingEntriesNotRecords");
 export type PerformancePlacementV1 = ("placed" | "unplaced" | "beforeCapture" | "unaligned");
 export type PerformancePlatformV1 = "macos";
+export type PerformancePowerSourceV1 = ("ac" | "battery" | "unavailable");
 export type PerformancePrecisionV1 = "structuralExact";
 export type PerformancePresentationV1 = ({
     readonly kind: "owner";
@@ -890,12 +897,13 @@ export type PerformancePresentationV1 = ({
 export type PerformanceReportVariantV1 = ("ordinary" | "withVaultWait");
 export type PerformanceSegmentDispositionV1 = ("accepted" | "duplicate" | "rateLimited" | "invalid" | "closed" | "inactive" | "outOfScope");
 export type PerformanceSegmentSchemaV1 = "prisena-performance-segment-v1";
+export type PerformanceThermalStateV1 = ("nominal" | "fair" | "serious" | "critical" | "unavailable");
 export type PerformanceTraceLaneNameV1 = ("nativeHost" | "alignedWebview" | "unalignedWebview");
 export type PerformanceTraceMetadataNameV1 = "process_name";
 export type PerformanceTraceNameV1 = (PluginPerformanceStage | PerformanceTraceMetadataNameV1);
 export type PerformanceTracePhaseV1 = ("X" | "C" | "M" | "i");
 export type PerformanceTraceScopeV1 = "t";
-export type PerformanceUnavailableV1 = ("workerStarts" | "cpuTime" | "memoryPeaks" | "queueReasons" | "inProgressWorkerStages");
+export type PerformanceUnavailableV1 = ("workerStarts" | "cpuTime" | "memoryPeaks" | "queueReasons" | "inProgressWorkerStages" | "eventTiming" | "inputHandlerTiming" | "reactRenderDuration" | "physicalWebContentMemory" | "windowOcclusion" | "refreshInterval" | "chipModel" | "powerSource");
 /**
  * The reply of the generation directory picker.
  *
@@ -934,7 +942,7 @@ export type PlanMetricMode = "actual";
 export type PlanMetricScope = ("operator" | "operatorPartition");
 export type PlanMetricUnit = ("rows" | "bytes" | "nanoseconds" | "count" | "timestamp" | "ratio" | "native");
 export type PlanPhaseFamily = ("logical" | "physical" | "runtime");
-export type PluginPerformanceCode = ("partial" | "logicalOwnership" | "unknownPayloads" | "encodedEquivalent" | "replaced" | "capacity" | "notObserved" | "routeChanged" | "notVisible" | "feedbackSuperseded" | "requestCanceled" | "requestFailed" | "publicationRejected" | "admissionRejected" | "controlRefused" | "tooLate" | "notCanceled" | "invalidClock" | "frameUnavailable" | "noFrames" | "frameLimit" | "rafYesLongTaskYes" | "rafYesLongTaskNo" | "rafNoLongTaskYes" | "rafNoLongTaskNo" | "runResult" | "preview" | "document" | "invalidIdentity" | "invalidCatalog" | "duplicateWorker" | "duplicateOperation" | "unknownWorker" | "unknownOperation" | "ownerMismatch" | "invalidAuthority" | "requestConflict" | "referenceNotFound" | "invalidState" | "permissionDenied" | "payloadTooLarge" | "capacityExceeded" | "operationInFlight" | "operationCancelled" | "workerFailure" | "workerEpochFailed" | "adapterPanic" | "adapterState" | "adapterUnavailable" | "canceled" | "cleanupFailed" | "connectionRevisionRevoked" | "credentialExpired" | "credentialTimeout" | "credentialUnavailable" | "csvContractViolation" | "destinationChanged" | "directoryUnavailable" | "duplicateSession" | "endpointUnavailable" | "executionTimeout" | "generatedReadbackFailed" | "generatedReadbackMismatch" | "generationOutputMismatch" | "incompleteOutput" | "invalid" | "invalidCredential" | "invalidDocument" | "invalidGenerationRequest" | "invalidGenerationResultEnvelope" | "invalidOpenBudget" | "invalidProjection" | "invalidQueryDeclaration" | "invalidQueryRunEnvelope" | "invalidReadPolicy" | "invalidReadRange" | "invalidRequest" | "invalidSessionPublication" | "invalidSource" | "linkedOutput" | "missingGenerationResultEnvelope" | "missingOutput" | "missingOutputAuthority" | "missingOwner" | "missingQueryRunEnvelope" | "missingQueryTarget" | "missingSession" | "missingSessionPublication" | "missingSessionSource" | "nameConflict" | "objectUnavailable" | "openBudgetOverflow" | "openDeadlineExceeded" | "openSourceByteLimit" | "outputAuthorityMismatch" | "outputDepthExceeded" | "outputEntriesExceeded" | "outputExists" | "outputIdentityMismatch" | "outputSizeInvalid" | "outputSizeMismatch" | "outputTypeMismatch" | "pageIntrospectionFailed" | "parquetCaptureFailed" | "previewFailed" | "privateResult" | "privateSchemaMismatch" | "providerBuildFailed" | "publicationStateInvalid" | "publicationStateUnknown" | "publicationUnavailable" | "queryDeclarationMissing" | "queryExecutionFailed" | "queryHoldExpired" | "queryInjectedFailure" | "queryMemoryExhausted" | "queryPlanningFailed" | "querySettingsInvalid" | "querySettingsMissing" | "queryTableInvalid" | "readAttemptTimeout" | "readByteLimit" | "readDeadlineExceeded" | "readRangeLimit" | "readRequestLimit" | "resultPreparationFailed" | "resultTooLarge" | "retainedAccountOverflow" | "revisionGuardUnavailable" | "runtimeUnavailable" | "sessionOwnerMismatch" | "sessionRetentionLimit" | "sessionSourceMismatch" | "shortRead" | "sourceChanged" | "sourceFenced" | "sourceKindMismatch" | "sourceOutsideScope" | "sourceReadFailed" | "sourceReleased" | "sourceUnavailable" | "stagingConflict" | "symlinkOutput" | "unexpectedGenerationResultEnvelope" | "unexpectedOutput" | "unexpectedQueryRunEnvelope" | "unexpectedSessionPublication" | "unknownSession" | "unspecified" | "unsupported" | "unsupportedOutputMember" | "unsupportedSource" | "workerRetentionLimit" | "workerSessionLimit" | "writeFailed" | "queryExecutionBudgetExceeded" | "queryResourcePolicyDraining" | "queryMemoryOvercommitted" | "otherFailure");
+export type PluginPerformanceCode = ("available" | "unavailable" | "pointerInput" | "keyboardInput" | "otherInput" | "actionTab" | "actionTool" | "actionDocument" | "actionExecute" | "actionCancel" | "actionOpen" | "focused" | "unfocused" | "visible" | "hidden" | "suspendedGap" | "normalBuild" | "profilingBuild" | "windowChanged" | "profilerWorkbenchMount" | "profilerWorkbenchUpdate" | "profilerWorkbenchNestedUpdate" | "profilerDocumentMount" | "profilerDocumentUpdate" | "profilerDocumentNestedUpdate" | "profilerResultGridMount" | "profilerResultGridUpdate" | "profilerResultGridNestedUpdate" | "profilerToolsMount" | "profilerToolsUpdate" | "profilerToolsNestedUpdate" | "profilerEditorProjectionMount" | "profilerEditorProjectionUpdate" | "profilerEditorProjectionNestedUpdate" | "partial" | "logicalOwnership" | "unknownPayloads" | "encodedEquivalent" | "replaced" | "capacity" | "notObserved" | "routeChanged" | "notVisible" | "feedbackSuperseded" | "requestCanceled" | "requestFailed" | "publicationRejected" | "admissionRejected" | "controlRefused" | "tooLate" | "notCanceled" | "invalidClock" | "frameUnavailable" | "noFrames" | "frameLimit" | "rafYesLongTaskYes" | "rafYesLongTaskNo" | "rafNoLongTaskYes" | "rafNoLongTaskNo" | "runResult" | "preview" | "document" | "invalidIdentity" | "invalidCatalog" | "duplicateWorker" | "duplicateOperation" | "unknownWorker" | "unknownOperation" | "ownerMismatch" | "invalidAuthority" | "requestConflict" | "referenceNotFound" | "invalidState" | "permissionDenied" | "payloadTooLarge" | "capacityExceeded" | "operationInFlight" | "operationCancelled" | "workerFailure" | "workerEpochFailed" | "adapterPanic" | "adapterState" | "adapterUnavailable" | "canceled" | "cleanupFailed" | "connectionRevisionRevoked" | "credentialExpired" | "credentialTimeout" | "credentialUnavailable" | "csvContractViolation" | "destinationChanged" | "directoryUnavailable" | "duplicateSession" | "endpointUnavailable" | "executionTimeout" | "generatedReadbackFailed" | "generatedReadbackMismatch" | "generationOutputMismatch" | "incompleteOutput" | "invalid" | "invalidCredential" | "invalidDocument" | "invalidGenerationRequest" | "invalidGenerationResultEnvelope" | "invalidOpenBudget" | "invalidProjection" | "invalidQueryDeclaration" | "invalidQueryRunEnvelope" | "invalidReadPolicy" | "invalidReadRange" | "invalidRequest" | "invalidSessionPublication" | "invalidSource" | "linkedOutput" | "missingGenerationResultEnvelope" | "missingOutput" | "missingOutputAuthority" | "missingOwner" | "missingQueryRunEnvelope" | "missingQueryTarget" | "missingSession" | "missingSessionPublication" | "missingSessionSource" | "nameConflict" | "objectUnavailable" | "openBudgetOverflow" | "openDeadlineExceeded" | "openSourceByteLimit" | "outputAuthorityMismatch" | "outputDepthExceeded" | "outputEntriesExceeded" | "outputExists" | "outputIdentityMismatch" | "outputSizeInvalid" | "outputSizeMismatch" | "outputTypeMismatch" | "pageIntrospectionFailed" | "parquetCaptureFailed" | "previewFailed" | "privateResult" | "privateSchemaMismatch" | "providerBuildFailed" | "publicationStateInvalid" | "publicationStateUnknown" | "publicationUnavailable" | "queryDeclarationMissing" | "queryExecutionFailed" | "queryHoldExpired" | "queryInjectedFailure" | "queryMemoryExhausted" | "queryPlanningFailed" | "querySettingsInvalid" | "querySettingsMissing" | "queryTableInvalid" | "readAttemptTimeout" | "readByteLimit" | "readDeadlineExceeded" | "readRangeLimit" | "readRequestLimit" | "resultPreparationFailed" | "resultTooLarge" | "retainedAccountOverflow" | "revisionGuardUnavailable" | "runtimeUnavailable" | "sessionOwnerMismatch" | "sessionRetentionLimit" | "sessionSourceMismatch" | "shortRead" | "sourceChanged" | "sourceFenced" | "sourceKindMismatch" | "sourceOutsideScope" | "sourceReadFailed" | "sourceReleased" | "sourceUnavailable" | "stagingConflict" | "symlinkOutput" | "unexpectedGenerationResultEnvelope" | "unexpectedOutput" | "unexpectedQueryRunEnvelope" | "unexpectedSessionPublication" | "unknownSession" | "unspecified" | "unsupported" | "unsupportedOutputMember" | "unsupportedSource" | "workerRetentionLimit" | "workerSessionLimit" | "writeFailed" | "queryExecutionBudgetExceeded" | "queryResourcePolicyDraining" | "queryMemoryOvercommitted" | "otherFailure");
 /**
  * The Workbench operation one duration belongs to.
  *
@@ -962,7 +970,7 @@ export type PluginPerformanceRealm = ("webview" | "nativeHost" | "worker");
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "PluginPerformanceStage".
  */
-export type PluginPerformanceStage = ("dispatch" | "jobEvents" | "firstJobReading" | "terminalObserved" | "resultBridge" | "envelopeParse" | "envelopeValidate" | "jsonDecode" | "pluginDecode" | "pluginValidate" | "pluginModel" | "tabularDecode" | "gridFirstVisible" | "scrollGesture" | "scrollGestureFrameGapMax" | "ack" | "cancel" | "cancelControl" | "cancelDrain" | "statePublish" | "renderCommit" | "firstFrameOpportunity" | "renderProbeExpired" | "feedbackCommit" | "firstFeedbackFrame" | "cancelFeedbackCommit" | "firstCancelFeedbackFrame" | "frameApiSupport" | "frameGapMax" | "nativeDispatch" | "nativeWatch" | "nativeFetch" | "nativeCancel" | "vaultWait" | "workerExecute" | "workerFinalize" | "workerOpenSource" | "workerOpenRead" | "workerOpenDecode" | "workerOpenCapture" | "workerOpenDocument" | "workerQueryQueueWait" | "workerQueryPlan" | "workerQueryExecute" | "workerQueryEncode" | "workerQueryMetrics" | "truncated" | "retainedSessions" | "retainedLiveSessions" | "retainedFileTabs" | "retainedRunTabs" | "retainedLatestReferences" | "retainedLogicalRuns" | "retainedRunObjects" | "retainedPayloadObjects" | "retainedEncodedBytes" | "retainedUnknownBytes" | "retainedLiveLeases" | "controlReadTotal" | "controlWrittenTotal" | "bulkReadTotal" | "bulkWrittenTotal");
+export type PluginPerformanceStage = ("dispatch" | "jobEvents" | "firstJobReading" | "terminalObserved" | "resultBridge" | "envelopeParse" | "envelopeValidate" | "jsonDecode" | "pluginDecode" | "pluginValidate" | "pluginModel" | "tabularDecode" | "gridFirstVisible" | "scrollGesture" | "scrollGestureFrameGapMax" | "eventTimingSupport" | "eventTimingDuration" | "eventTimingInputDelay" | "inputHandlerDelay" | "actionHandler" | "mainThreadDelayLowerBound" | "heartbeatGapDiscarded" | "windowResize" | "windowFocus" | "windowVisibility" | "windowOcclusionSupport" | "refreshInterval" | "refreshIntervalSupport" | "reactRenderSupport" | "reactRenderActual" | "reactRenderBase" | "editorProjectionBuild" | "editorProjectionSend" | "editorProjectionReceived" | "editorProjectionCommit" | "editorProjectionExpired" | "ack" | "cancel" | "cancelControl" | "cancelDrain" | "statePublish" | "renderCommit" | "firstFrameOpportunity" | "renderProbeExpired" | "feedbackCommit" | "firstFeedbackFrame" | "cancelFeedbackCommit" | "firstCancelFeedbackFrame" | "frameApiSupport" | "frameGapMax" | "nativeDispatch" | "nativeWatch" | "nativeFetch" | "nativeCancel" | "vaultWait" | "workerExecute" | "workerFinalize" | "workerOpenSource" | "workerOpenRead" | "workerOpenDecode" | "workerOpenCapture" | "workerOpenDocument" | "workerQueryQueueWait" | "workerQueryPlan" | "workerQueryExecute" | "workerQueryEncode" | "workerQueryMetrics" | "truncated" | "retainedSessions" | "retainedLiveSessions" | "retainedFileTabs" | "retainedRunTabs" | "retainedLatestReferences" | "retainedLogicalRuns" | "retainedRunObjects" | "retainedPayloadObjects" | "retainedEncodedBytes" | "retainedUnknownBytes" | "retainedLiveLeases" | "controlReadTotal" | "controlWrittenTotal" | "bulkReadTotal" | "bulkWrittenTotal");
 /**
  * The reply of `export_connection_settings`.
  *
@@ -1353,6 +1361,7 @@ export interface WireRoots {
     readonly PerformanceCaptureTokenRequestV1: PerformanceCaptureTokenRequestV1;
     readonly PerformanceClockProbeReplyV1: PerformanceClockProbeReplyV1;
     readonly PerformanceClockProbeRequestV1: PerformanceClockProbeRequestV1;
+    readonly PerformanceEditorProjectionV1: PerformanceEditorProjectionV1;
     readonly PerformanceExportOutcomeV1: PerformanceExportOutcomeV1;
     readonly PerformanceSegmentReceiptV1: PerformanceSegmentReceiptV1;
     readonly PerformanceSegmentRequestV1: PerformanceSegmentRequestV1;
@@ -2667,12 +2676,16 @@ export interface PerformanceAppVersionV1 {
 export interface PerformanceCaptureBodyV1 {
     readonly manifest: PerformanceCaptureManifestV1;
     readonly records: readonly PerformanceCaptureRecordV1[];
+    /**
+     * @maxItems 512
+     */
     readonly report: readonly PerformanceReportRowV1[];
 }
 export interface PerformanceCaptureEnvironmentV1 {
     readonly appVersion: PerformanceAppVersionV1;
     readonly buildProfile: PerformanceBuildProfileV1;
     readonly debugAssertions: boolean;
+    readonly device: PerformanceDeviceV1;
     readonly osVersion: PerformanceOsVersionV1;
     /**
      * @maxItems 32
@@ -2704,9 +2717,11 @@ export interface PerformanceCaptureManifestV1 {
     readonly capture: PerformanceCaptureFactsV1;
     readonly clocks: readonly PerformanceClockWindowV1[];
     readonly coverage: PerformanceCoverageV1;
+    readonly definitions: readonly PerformanceMetricDefinitionV1[];
     readonly environment?: PerformanceCaptureEnvironmentV1;
     readonly exportByteCapacity: number;
     readonly extensionLimitSeconds: number;
+    readonly frontendBuild: PerformanceFrontendBuildV1;
     readonly osVersionAvailable: boolean;
     readonly platform: PerformancePlatformV1;
     readonly precision: PerformancePrecisionV1;
@@ -2720,6 +2735,7 @@ export interface PerformanceCaptureManifestV1 {
 export interface PerformanceCapturePreviewV1 {
     readonly beforeCaptureCount: number;
     readonly coverage: PerformanceCoverageV1;
+    readonly definitions?: readonly PerformanceMetricDefinitionV1[];
     readonly recordCount: number;
     /**
      * @maxItems 512
@@ -2727,6 +2743,7 @@ export interface PerformanceCapturePreviewV1 {
     readonly report: readonly PerformanceReportRowV1[];
     readonly summary: string;
     readonly unalignedCount: number;
+    readonly unavailable?: readonly PerformanceUnavailableV1[];
     readonly unplacedCount: number;
 }
 export interface PerformanceCaptureRecordV1 {
@@ -2794,6 +2811,7 @@ export interface PerformanceClockProbeV1 {
 export interface PerformanceClockWindowV1 {
     readonly aligned: boolean;
     readonly clock: number;
+    readonly environment?: PerformanceWebviewEnvironmentV1;
     readonly uncertaintyUs?: number;
     readonly window: number;
 }
@@ -2812,12 +2830,43 @@ export interface PerformanceCoverageV1 {
     readonly projectionOmitted: number;
     readonly quotaExceeded: number;
     readonly rateLimited: number;
+    readonly reportOmittedRows: number;
+    readonly skippedEntries: number;
+    readonly skippedEntriesSaturated: boolean;
+    readonly summaryOmittedRows: number;
     readonly unalignedWindow: number;
 }
 export interface PerformanceDeclaredPluginV1 {
     readonly epochs: readonly number[];
     readonly pluginId: string;
     readonly provider: number;
+}
+/**
+ * Start-of-capture native snapshot. No machine model/name or free system text.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "PerformanceDeviceV1".
+ */
+export interface PerformanceDeviceV1 {
+    readonly activeProcessorCount?: number;
+    readonly chipFamily: PerformanceChipFamilyV1;
+    readonly cpuArchitecture: PerformanceCpuArchitectureV1;
+    readonly lowPowerMode: PerformanceLowPowerModeV1;
+    readonly physicalMemoryBytes?: number;
+    readonly powerSource: PerformancePowerSourceV1;
+    readonly processorCount?: number;
+    readonly thermalState: PerformanceThermalStateV1;
+}
+/**
+ * Correlation only, passed alongside the retained Editor projection; never source authority.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "PerformanceEditorProjectionV1".
+ */
+export interface PerformanceEditorProjectionV1 {
+    readonly captureGeneration: number;
+    readonly connection: number;
+    readonly sequence: number;
 }
 export interface PerformanceOsVersionV1 {
     readonly major: number;
@@ -2826,6 +2875,7 @@ export interface PerformanceOsVersionV1 {
 }
 export interface PerformanceReportRowV1 {
     readonly canceled: number;
+    readonly code?: PluginPerformanceCode;
     readonly count: number;
     readonly failed: number;
     readonly maxUs?: number;
@@ -2862,6 +2912,7 @@ export interface PerformanceSegmentRequestV1 {
      */
     readonly clockProbes: readonly PerformanceClockProbeV1[];
     readonly dropped: number;
+    readonly environment?: PerformanceWebviewEnvironmentV1;
     readonly final: boolean;
     readonly presentation: PerformancePresentationV1;
     readonly realmInstance: string;
@@ -2871,6 +2922,11 @@ export interface PerformanceSegmentRequestV1 {
     readonly records: readonly PerformanceSegmentRecordV1[];
     readonly schemaVersion: PerformanceSegmentSchemaV1;
     readonly sequence: number;
+    /**
+     * Cumulative uninspected observer entries in this authenticated realm/generation.
+     */
+    readonly skippedEntries: number;
+    readonly skippedEntriesSaturated: boolean;
     readonly snapshotSequence?: number;
 }
 export interface PerformanceSettingsV1 {
@@ -2931,6 +2987,12 @@ export interface PerformanceTraceEventV1 {
     readonly s?: PerformanceTraceScopeV1;
     readonly tid: number;
     readonly ts: number;
+}
+export interface PerformanceWebviewEnvironmentV1 {
+    readonly build: PerformanceFrontendBuildV1;
+    readonly eventTiming: PerformanceFeatureAvailabilityV1;
+    readonly occlusion: PerformanceFeatureAvailabilityV1;
+    readonly refreshIntervalUs?: number;
 }
 export interface PlanArtifact {
     readonly artifactId: string;

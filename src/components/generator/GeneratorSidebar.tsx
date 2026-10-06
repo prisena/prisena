@@ -1,3 +1,4 @@
+import { measureUiAction } from "../../performance/uiActionPerformance";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { GenerationSnapshot, WorkspaceRootBinding } from "../../types";
@@ -282,7 +283,7 @@ function CurrentGeneration({ snapshot, controller, headingRef }: {
           <WorkbenchIcon name="duplicate" />{t("generator.showTab")}
         </button>
         {active ? (
-          <button type="button" disabled={busy !== null || snapshot.phase === "canceling"} onClick={() => void controller.cancel()}>{t("generator.cancel")}</button>
+          <button type="button" disabled={busy !== null || snapshot.phase === "canceling"} onClick={(event) => measureUiAction("cancel",event.nativeEvent,() => void controller.cancel())}>{t("generator.cancel")}</button>
         ) : null}
         {terminal ? (
           <button type="button" disabled={busy !== null} onClick={controller.newBatch}>{t("generator.newBatch")}</button>

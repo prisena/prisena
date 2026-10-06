@@ -316,3 +316,20 @@ retains opt-in V1 stderr. Runtime capture gates control Host/lane/WebView collec
 fixed Worker terminal timing still runs. No tracing subscriber or permission was
 added. See the [capture contract](research/observability-phase2-contract-20261006.md).
 Native WKWebView/menu/save-panel acceptance is still pending.
+
+### Explicit React profiling build
+
+Normal `bun run build` / `app:build` keep the ordinary production renderer. They
+report React render measurements unavailable; neither recording nor Watching switches
+the renderer. `bun run build:profiling` (equivalently `PRISENA_REACT_PROFILING=1 bun run build`)
+uses the existing locked `react-dom/profiling` entry for `react-dom/client` only. Native
+experiments may use `PRISENA_REACT_PROFILING=1 bun run app:build`; no package, version,
+permission or tracing subscriber changes. Only `0` and `1` are accepted.
+
+Five fixed Profiler regions report actual/base render elapsed/estimate and phase,
+never CPU or commit duration. Capture remains initially Off in this explicit flavor.
+The manifest records the normal/profiling/mixed/unavailable flavor and per-realm facts;
+never mix profiling with normal acceptance or performance baselines. The bundle-selection
+gate audits six selections and their actual production renderer. See the
+[phase 3b contract](research/observability-phase3b-contract-20261006.md).
+Native GUI acceptance remains pending for both flavors.

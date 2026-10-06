@@ -12,6 +12,7 @@
     "worker:build": "bun run scripts/build-worker.ts",
     "build": "tsc -b && bun run build:bundle",
     "typecheck": "tsc -b",
+    "build:profiling": "PRISENA_REACT_PROFILING=1 bun run build",
     "build:bundle": "bun run plugin-imports:check && vite build && bun run scripts/check-dist-assets.ts",
     "build:native": "bun run scripts/build-native-frontend.ts",
     "marks:check": "bun run scripts/semantic-marks/compile.ts check",

@@ -719,3 +719,23 @@ syncs and atomically renames it, cleaning candidates on failure. Cancel preserve
 Frozen; ownership/token are rechecked after the panel. No new Tauri permission or
 network authority is added. Native GUI/panel acceptance remains pending and is a
 separate release gate; browser/serialization checks cannot sign it off.
+
+Phase 3b collects only closed interaction categories/actions/regions/phases and bounded
+numbers. It never reads event targets, selectors, keys, button text or input values into
+observations. The same-realm timestamp fallback rejects foreign/epoch-valued clocks;
+per-realm rates and immediate Off/background cancellation bound observers and callbacks.
+Editor tokens are generated generation/connection/sequence correlations, not child
+native authority, and exact retained snapshot/window matching guards acknowledgements.
+Diagnostic failures cannot suppress the first-Tab business acknowledgement. The native
+start snapshot exports only closed chip/architecture/thermal/low-power enums and bounded
+core/memory counts; exact chip model, AC/battery source, physical WebContent memory and
+occlusion are unavailable. No OS sampling per record, free system description, machine
+name or actual PID is added. Profiling is an explicit renderer flavor, not a new permission.
+See the [phase 3b contract](docs/research/observability-phase3b-contract-20261006.md).
+
+UI action correlation uses lazy private random incarnations, never calendar time,
+window labels or device identity; only dense Host ordinals reach captures. Failure
+to obtain randomness suppresses diagnostic observation and preserves handler
+results. New numeric entry/omission coverage adds no authority, arbitrary text or
+upload. Invalid/regressing realm counters close diagnostics only and cannot fence
+a Worker or change a Job result.

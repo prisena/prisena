@@ -252,3 +252,15 @@ one shared pending drain under sustained observations,
 Off cleanup, generation-isolated splitting/final flush, failure accounting and token-only canceled save.
 Browser fixtures prove presentation only. The native checklist is
 [Local Acceptance step 9](../LOCAL_ACCEPTANCE.md#native-smoke); it is not yet signed off.
+
+## Phase 3b implemented extension
+
+The [phase 3b contract](observability-phase3b-contract-20261006.md) adds all remaining
+WebView stages to the same exhaustive Rust classification. It defines input sources,
+100-ms heartbeat lower bounds, window/refresh facts, five actual profiling regions and
+Editor local-start/commit correlation. Segment environment uses closed enums and bounded
+numbers, authenticated to its registered clock; capability/build metadata survives an
+empty rolling snapshot. Preview/report/summary remain 512 rows, 16 KiB and 120 lines with
+reserved missing/omitted notices. Ordinary builds retain unavailable React render,
+physical WebContent memory, occlusion and unsupported environment evidence. No command,
+permission, native authority or business Job result changes.

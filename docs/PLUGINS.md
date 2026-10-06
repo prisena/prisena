@@ -1822,9 +1822,32 @@ Lane counters enabled after a connection opens are marked partial, with bytes om
 from the canonical sample. A malformed capture segment closes diagnostics only;
 ADR-0164 business-protocol fencing remains separate.
 
+The [phase 3b extension](research/observability-phase3b-contract-20261006.md) classifies
+all added WebView Event Timing/action, heartbeat/window/refresh, React region/phase and
+Editor projection stages. The phase 2 commands accept their generated typed segments;
+no child or plugin gains authority. Reports keep input sources/categories, action codes
+and React region/phase distinct. Only the explicit profiling build supplies real React
+actual/base elapsed observations; normal production reports them unavailable. `retained*`
+remain logical retention proxies, not physical WebContent memory. Window occlusion and
+unavailable environment fields are explicit. Diagnostics preserve all Job and Editor
+business acknowledgements, including when an observer fails.
+
 Performance state/flush transport explicitly targets each native WebviewWindow,
 including the connected Editor's owner-allocated callback transport. Save Watching
 uses a Host cutoff and a unique one-second all-realm drain; late post-cutoff records
 stay in Watching, while unavailable finals and unaligned tails remain explicit
 coverage. Valid client overflow and trusted Host refusals are counted separately,
 once, including rate-limited finals; no diagnostic exception changes Job behavior.
+
+Cold/reconnecting Editor diagnostics use the owner's cached generated state after
+child-connection authentication and before initial projection delivery. Prepared
+nonce/subscription startup observes genuine first receive/commit without a new
+command or business wait. Same-generation refresh retains those observations;
+Off/replace/dispose retires them, and diagnostic failure preserves `didRender`.
+
+The phase3b accuracy follow-up separates uninspected Event Timing entries from
+known dropped records. Generated segments carry cumulative realm/generation entry
+counts, and final manifest coverage includes report/summary omitted group counts.
+Private UI action incarnations are de-identified by the Host; shared Editor
+projection attempts keep their intentional correlation. Limits and units are
+owned by the [phase3b contract](research/observability-phase3b-contract-20261006.md).

@@ -4,6 +4,7 @@ import type { WorkspaceWindowEvent, WorkspaceWindowPlatform } from "../editorWin
 import type { EditorWindowScreenPoint, EditorWindowTabOffset, FocusWorkspaceWindowRequest } from "../generated/wire/types";
 import { validateWorkspaceWindowEvent } from "../generated/wire/validators";
 import { validateWire } from "./wire";
+import { performanceCaptureClient } from "./performanceCapture";
 import { readWorkspaceWindowGeometry } from "./workspaceWindowGeometry";
 
 export function decodeWorkspaceWindowEvent(raw: unknown): WorkspaceWindowEvent {
@@ -34,6 +35,7 @@ export function startNativeWindowDrag(nativeLabel: string): Promise<void> {
 export function createNativeWorkspaceWindowPlatform(ownerLabel: string): WorkspaceWindowPlatform {
   return {
     ownerLabel,
+    performanceState: performanceCaptureClient.snapshot,
     listenPerformance: (label, name, receive) => listen<unknown>(name, event => receive(event.payload), { target: { kind: "WebviewWindow", label } }),
     read: readWorkspaceWindowGeometry,
     async focus(nativeLabel, focusRequestId) {

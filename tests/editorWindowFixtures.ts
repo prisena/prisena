@@ -7,6 +7,7 @@ import {
   type WorkspaceWindowPlatform,
 } from "../src/editorWindows";
 import type { WorkbenchProps } from "../src/types";
+import type { PerformanceCaptureStateView } from "../src/generated/wire/types";
 
 /**
  * A Workspace owner on a controlled native window platform, as the warm-host
@@ -36,7 +37,7 @@ export function disposeHosts() {
  * one hidden native window at a time: it refuses to open another until that
  * one is presented or its native close succeeds.
  */
-export function editorWindowHostFixture({ tabs = ["tab", "other"], nativeSlot = false } = {}) {
+export function editorWindowHostFixture({ tabs = ["tab", "other"], nativeSlot = false, performanceState }: { tabs?: string[]; nativeSlot?: boolean; performanceState?: () => PerformanceCaptureStateView } = {}) {
   const events: Array<{ kind: string; tab?: string; id?: string; pointer?: EditorWindowPointer }> = [];
   const sources = new Map<string, string>(tabs.map((tab) => [tab, "main-pane"]));
   const timeoutCallbacks = new Map<number, { callback: () => void; delay: number }>();
@@ -93,6 +94,7 @@ export function editorWindowHostFixture({ tabs = ["tab", "other"], nativeSlot = 
     addEventListener() {}, removeEventListener() {},
   };
   const nativeWindows: WorkspaceWindowPlatform = {
+    performanceState,
     ownerLabel: "main",
     read() { events.push({ kind: "read" }); return readResult?.() ?? Promise.resolve(geometry); },
     async focus(id) { events.push({ kind: "focus", id }); return true; },

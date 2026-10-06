@@ -128,6 +128,7 @@ pub fn roots() -> Vec<Root> {
         Root::input::<EditorWindowTabOffset>(),
         // Opt-in diagnostics.
         Root::input::<PerformanceSegmentRequestV1>(),
+        Root::output::<PerformanceEditorProjectionV1>(),
         Root::input::<PerformanceCaptureControlRequestV1>(),
         Root::input::<PerformanceCaptureTokenRequestV1>(),
         Root::input::<PerformanceClockProbeRequestV1>(),

@@ -1,3 +1,4 @@
+import { measureUiAction } from "../../performance/uiActionPerformance";
 import { isMessageKey, useI18n, type MessageKey } from "../../i18n";
 import { selectedManifestForPlugin, selectedManifestForTargetKind } from "../../formats/frontend/catalog";
 import { useLayoutEffect, useRef } from "react";
@@ -190,7 +191,7 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
               className="account-action"
               disabled={!failed && !tab.cancellable}
               title={!failed && !tab.cancellable ? t("workspace.openCancelUnavailable") : undefined}
-              onClick={failed ? onClose : onCancel}
+              onClick={(event) => measureUiAction(failed ? "tab" : "cancel",event.nativeEvent,failed ? onClose : onCancel)}
             >
               <span className="account-action__icon" aria-hidden="true"><WorkbenchIcon name="close" /></span>
               <span className="account-action__label">{t(failed ? "workspace.openClose" : canceling ? "workspace.openCanceling" : "workspace.openCancel")}</span>

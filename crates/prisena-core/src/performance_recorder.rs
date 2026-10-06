@@ -104,6 +104,7 @@ impl Default for Identities {
     }
 }
 struct RealmState {
+    skipped_entries: u64,
     clock: u16,
     label: String,
     instance: String,
@@ -237,6 +238,7 @@ impl Active {
             window,
             aligned: false,
             uncertainty_us: None,
+            environment: None,
         });
         clock
     }
@@ -286,6 +288,7 @@ impl Active {
             let probe_bucket = self.realms[i].probe_bucket;
             let clock = self.new_clock(label);
             self.realms[i] = RealmState {
+                skipped_entries: 0,
                 clock,
                 label: label.into(),
                 instance: instance.into(),
@@ -305,6 +308,7 @@ impl Active {
         }
         let clock = self.new_clock(label);
         self.realms.push(RealmState {
+            skipped_entries: 0,
             clock,
             label: label.into(),
             instance: instance.into(),
@@ -972,10 +976,13 @@ impl PerformanceRecorder {
         if s.ingress_saturated || s.blocked.contains(owner) {
             return PerformanceSegmentDispositionV1::Closed;
         }
-        if !request
-            .records
-            .iter()
-            .all(PerformanceSegmentRecordV1::valid)
+        if request.environment.is_some_and(|e| !e.valid())
+            || request.skipped_entries > MAX_EXPORT_COUNT
+            || (request.skipped_entries_saturated && request.skipped_entries != MAX_EXPORT_COUNT)
+            || !request
+                .records
+                .iter()
+                .all(PerformanceSegmentRecordV1::valid)
         {
             if s.blocked.len() < 64 || s.blocked.contains(owner) {
                 s.blocked.insert(owner.into());
@@ -1044,8 +1051,11 @@ impl PerformanceRecorder {
         if request.sequence == 0
             || request.snapshot_sequence == Some(0)
             || request.dropped > 1_000_000
+            || request.skipped_entries > MAX_EXPORT_COUNT
+            || (request.skipped_entries_saturated && request.skipped_entries != MAX_EXPORT_COUNT)
             || request.records.len() > 256
             || request.clock_probes.len() > 8
+            || request.environment.is_some_and(|e| !e.valid())
             || !request
                 .records
                 .iter()
@@ -1059,6 +1069,12 @@ impl PerformanceRecorder {
         if request.sequence <= a.realms[i].last {
             a.coverage.duplicate += total as u64;
             return receipt(PerformanceSegmentDispositionV1::Duplicate, 0);
+        }
+        if request.skipped_entries < a.realms[i].skipped_entries {
+            a.realms[i].closed = true;
+            a.coverage.invalid += 1;
+            a.coverage.closed_realms += 1;
+            return receipt(PerformanceSegmentDispositionV1::Invalid, 0);
         }
         if request.final_segment
             && let Some(snapshot) = a
@@ -1079,12 +1095,23 @@ impl PerformanceRecorder {
         a.coverage.missing_segments += (request.sequence - a.realms[i].last - 1) as u64;
         a.realms[i].last = request.sequence;
         a.coverage.local_overflow += request.dropped as u64;
+        let skipped = a
+            .coverage
+            .skipped_entries
+            .saturating_add(request.skipped_entries - a.realms[i].skipped_entries);
+        a.realms[i].skipped_entries = request.skipped_entries;
+        a.coverage.skipped_entries_saturated |=
+            request.skipped_entries_saturated || skipped > MAX_EXPORT_COUNT;
+        a.coverage.skipped_entries = skipped.min(MAX_EXPORT_COUNT);
         if !a.realms[i].bucket.take(now) {
             a.coverage.rate_limited += total as u64;
             return receipt(PerformanceSegmentDispositionV1::RateLimited, 0);
         }
         a.realms[i].finalized |=
             request.final_segment && a.phase == PerformanceCapturePhaseV1::Stopping;
+        if let Some(environment) = request.environment {
+            a.clocks[(a.realms[i].clock - 2) as usize].environment = Some(environment);
+        }
         for p in request.clock_probes {
             let realm = &mut a.realms[i];
             if !realm
@@ -1435,6 +1462,13 @@ fn freeze(
     }
     let mut maps: [BTreeMap<u32, u32>; 6] = std::array::from_fn(|_| BTreeMap::new());
     maps[0].insert(1, 1);
+    fn dense(map: &mut BTreeMap<u32, u32>, old: u32) -> u32 {
+        if old == 0 {
+            return 0;
+        }
+        let next = map.len() as u32 + 1;
+        *map.entry(old).or_insert(next)
+    }
     for (i, stored) in observations.iter_mut().enumerate() {
         let r = &mut stored.record;
         r.seq = (i + 1) as u32;
@@ -1449,13 +1483,6 @@ fn freeze(
                 r.placement = PerformancePlacementV1::BeforeCapture;
             }
         }
-        fn dense(map: &mut BTreeMap<u32, u32>, old: u32) -> u32 {
-            if old == 0 {
-                return 0;
-            }
-            let next = map.len() as u32 + 1;
-            *map.entry(old).or_insert(next)
-        }
         r.clock = if r.clock <= 1 {
             r.clock
         } else {
@@ -1466,6 +1493,12 @@ fn freeze(
         r.job = dense(&mut maps[2], r.job);
         r.epoch = dense(&mut maps[3], r.epoch as u32) as u16;
         r.provider = dense(&mut maps[4], r.provider as u32) as u16;
+    }
+    // Capability/build facts belong to a registered bounded realm lifetime,
+    // not the rolling record window. Keep them even in an empty Watching snapshot.
+    for clock in clocks.iter().filter(|c| c.environment.is_some()) {
+        dense(&mut maps[0], clock.window as u32);
+        dense(&mut maps[5], clock.clock as u32);
     }
     for clock in &mut clocks {
         clock.clock = maps[5]
@@ -1487,7 +1520,7 @@ fn freeze(
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|_| "performanceCaptureUnavailable")?;
     let records: Vec<_> = observations.into_iter().map(|r| r.record).collect();
-    let preview = crate::performance_capture_file::preview(&records, coverage);
+    let preview = crate::performance_capture_file::preview_with_clocks(&records, coverage, &clocks);
     Ok(FrozenPerformanceCapture {
         facts,
         environment,
@@ -1567,12 +1600,325 @@ mod tests {
             realm_instance: realm.into(),
             sequence,
             presentation: PerformancePresentationV1::Owner,
+            environment: None,
             final_segment: false,
             snapshot_sequence: None,
             dropped: 0,
+            skipped_entries: 0,
+            skipped_entries_saturated: false,
             clock_probes: Vec::new(),
             records,
         }
+    }
+    #[test]
+    fn independent_ui_incarnations_export_distinct_attempts_but_projection_links_remain_shared() {
+        let (c, r) = setup(false, false);
+        let raw = [
+            format!("ui:{}:1", "a".repeat(32)),
+            format!("ui:{}:1", "b".repeat(32)),
+            format!("ui:{}:1", "c".repeat(32)),
+        ];
+        let submit = |label: &str, realm: &str, sequence: u32, stage, attempt: &str| {
+            let mut record = input();
+            record.stage = stage;
+            record.attempt_id = Some(attempt.into());
+            let mut q = request(1, sequence, realm, vec![record]);
+            if label != "owner" {
+                q.presentation = PerformancePresentationV1::Editor {
+                    native_label: label.into(),
+                };
+            }
+            assert_eq!(r.segment("owner", label, q).accepted_records, 1);
+        };
+        probe(&r, 1, "owner", "0000000000000001");
+        probe(&r, 1, "editor", "0000000000000002");
+        submit(
+            "owner",
+            "0000000000000001",
+            1,
+            Stage::ActionHandler,
+            &raw[0],
+        );
+        submit(
+            "editor",
+            "0000000000000002",
+            1,
+            Stage::ActionHandler,
+            &raw[1],
+        );
+        submit(
+            "owner",
+            "0000000000000001",
+            2,
+            Stage::EditorProjectionBuild,
+            "projection:1:1",
+        );
+        submit(
+            "editor",
+            "0000000000000002",
+            2,
+            Stage::EditorProjectionCommit,
+            "projection:1:1",
+        );
+        probe(&r, 1, "owner", "0000000000000003");
+        submit(
+            "owner",
+            "0000000000000003",
+            1,
+            Stage::ActionHandler,
+            &raw[2],
+        );
+        c.set(60_000_000);
+        r.tick();
+        c.set(61_000_000);
+        r.tick();
+        let token = r.view("owner", false).capture_token.unwrap();
+        let f = r.frozen("owner", &token).unwrap();
+        let bytes = crate::performance_capture_file::encode(
+            &f.records,
+            &f.preview,
+            f.environment,
+            f.clocks,
+            f.facts,
+        )
+        .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let records = body["prisena"]["records"].as_array().unwrap();
+        let actions: Vec<_> = records
+            .iter()
+            .filter(|r| r["stage"] == "actionHandler")
+            .collect();
+        let attempts: BTreeSet<_> = actions
+            .iter()
+            .map(|r| r["attempt"].as_u64().unwrap())
+            .collect();
+        assert_eq!(attempts.len(), 3);
+        assert!(!attempts.contains(&0));
+        assert_eq!(actions[0]["window"], actions[2]["window"]);
+        let projection: Vec<_> = records
+            .iter()
+            .filter(|r| {
+                r["stage"] == "editorProjectionBuild" || r["stage"] == "editorProjectionCommit"
+            })
+            .collect();
+        assert_eq!(projection.len(), 2);
+        assert_eq!(projection[0]["attempt"], projection[1]["attempt"]);
+        let text = String::from_utf8(bytes).unwrap();
+        for value in raw.iter().map(String::as_str).chain([
+            "projection:1:1",
+            "0000000000000001",
+            "0000000000000002",
+            "0000000000000003",
+        ]) {
+            assert!(!text.contains(value));
+            assert!(!f.preview.summary.contains(value));
+        }
+    }
+    #[test]
+    fn skipped_entries_are_cumulative_per_realm_even_for_rate_refusals_replay_and_reload() {
+        let (c, r) = setup(false, false);
+        probe(&r, 1, "owner", "0000000000000001");
+        let mut q = request(1, 1, "0000000000000001", vec![]);
+        q.skipped_entries = 36;
+        q.dropped = 96;
+        assert_eq!(r.segment("owner", "owner", q).accepted_records, 0);
+        for seq in 2..=8 {
+            let mut q = request(1, seq, "0000000000000001", vec![]);
+            q.skipped_entries = 36;
+            let receipt = r.segment("owner", "owner", q);
+            if seq == 8 {
+                assert_eq!(
+                    receipt.disposition,
+                    PerformanceSegmentDispositionV1::RateLimited
+                );
+            }
+        }
+        // An older duplicate legitimately carries a lower cumulative total.
+        // It must be ignored before counter-regression admission checks.
+        let mut replay = request(1, 1, "0000000000000001", vec![]);
+        replay.skipped_entries = 0;
+        assert_eq!(
+            r.segment("owner", "owner", replay).disposition,
+            PerformanceSegmentDispositionV1::Duplicate
+        );
+        probe(&r, 1, "editor", "0000000000000002");
+        let mut editor = request(1, 1, "0000000000000002", vec![]);
+        editor.skipped_entries = 5;
+        r.segment("owner", "editor", editor);
+        probe(&r, 1, "owner", "0000000000000003");
+        let mut reload = request(1, 1, "0000000000000003", vec![]);
+        reload.skipped_entries = 2;
+        r.segment("owner", "owner", reload);
+        c.set(60_000_000);
+        r.tick();
+        c.set(61_000_000);
+        r.tick();
+        let token = r.view("owner", false).capture_token.unwrap();
+        let f = r.frozen("owner", &token).unwrap();
+        let bytes = crate::performance_capture_file::encode(
+            &f.records,
+            &f.preview,
+            f.environment,
+            f.clocks,
+            f.facts,
+        )
+        .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["skippedEntries"],
+            43
+        );
+        assert_eq!(body["prisena"]["manifest"]["coverage"]["localOverflow"], 96);
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["skippedEntriesSaturated"],
+            false
+        );
+        assert!(f.preview.summary.contains("43 (entries, not records)"));
+    }
+    #[test]
+    fn regressing_or_oversized_entry_counters_close_only_diagnostic_realm_and_saturation_is_visible()
+     {
+        for invalid in [2, MAX_EXPORT_COUNT + 1] {
+            let (_, r) = setup(false, false);
+            probe(&r, 1, "owner", "0000000000000001");
+            let mut q = request(1, 1, "0000000000000001", vec![]);
+            q.skipped_entries = 3;
+            r.segment("owner", "owner", q);
+            let mut q = request(1, 2, "0000000000000001", vec![]);
+            q.skipped_entries = invalid;
+            assert_eq!(
+                r.segment("owner", "owner", q).disposition,
+                PerformanceSegmentDispositionV1::Invalid
+            );
+        }
+        let (c, r) = setup(false, false);
+        probe(&r, 1, "owner", "0000000000000001");
+        let mut q = request(1, 1, "0000000000000001", vec![]);
+        q.skipped_entries = MAX_EXPORT_COUNT;
+        q.skipped_entries_saturated = true;
+        r.segment("owner", "owner", q);
+        c.set(60_000_000);
+        r.tick();
+        c.set(61_000_000);
+        r.tick();
+        let token = r.view("owner", false).capture_token.unwrap();
+        let f = r.frozen("owner", &token).unwrap();
+        assert_eq!(f.preview.coverage.skipped_entries, MAX_EXPORT_COUNT);
+        assert!(f.preview.coverage.skipped_entries_saturated);
+        assert!(f.preview.summary.contains("lower bound: counter saturated"));
+    }
+    #[test]
+    fn valid_three_segment_capture_exports_exact_report_and_summary_omission_units() {
+        use PluginPerformanceCode as C;
+        let (c, r) = setup(false, false);
+        probe(&r, 1, "owner", "0000000000000001");
+        let stages = [
+            Stage::EventTimingDuration,
+            Stage::EventTimingInputDelay,
+            Stage::InputHandlerDelay,
+            Stage::ActionHandler,
+            Stage::ReactRenderActual,
+            Stage::ReactRenderBase,
+        ];
+        let operations = [
+            Operation::Job,
+            Operation::Open,
+            Operation::Query,
+            Operation::Generate,
+            Operation::DataPreview,
+            Operation::MetadataPreview,
+        ];
+        let codes = [
+            C::ProfilerWorkbenchMount,
+            C::ProfilerWorkbenchUpdate,
+            C::ProfilerWorkbenchNestedUpdate,
+            C::ProfilerDocumentMount,
+            C::ProfilerDocumentUpdate,
+            C::ProfilerDocumentNestedUpdate,
+            C::ProfilerResultGridMount,
+            C::ProfilerResultGridUpdate,
+            C::ProfilerResultGridNestedUpdate,
+            C::ProfilerToolsMount,
+            C::ProfilerToolsUpdate,
+            C::ProfilerToolsNestedUpdate,
+            C::ProfilerEditorProjectionMount,
+            C::ProfilerEditorProjectionUpdate,
+            C::ProfilerEditorProjectionNestedUpdate,
+        ];
+        let mut records = vec![];
+        for stage in stages {
+            for operation in operations {
+                for code in codes {
+                    let mut record = input();
+                    record.stage = stage;
+                    record.operation = operation;
+                    record.safe_code = Some(code);
+                    record.duration_ms = 1.0;
+                    assert!(record.valid());
+                    records.push(record);
+                }
+            }
+        }
+        assert_eq!(records.len(), 540);
+        for (i, chunk) in records.chunks(180).enumerate() {
+            let q = request(1, i as u32 + 1, "0000000000000001", chunk.to_vec());
+            let bytes = serde_json::to_vec(&q).unwrap();
+            assert!(bytes.len() < 64 * 1024);
+            let decoded: PerformanceSegmentRequestV1 = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(r.segment("owner", "owner", decoded).accepted_records, 180);
+        }
+        c.set(60_000_000);
+        r.tick();
+        c.set(61_000_000);
+        r.tick();
+        let token = r.view("owner", false).capture_token.unwrap();
+        let f = r.frozen("owner", &token).unwrap();
+        let bytes = crate::performance_capture_file::encode(
+            &f.records,
+            &f.preview,
+            f.environment.clone(),
+            f.clocks.clone(),
+            f.facts,
+        )
+        .unwrap();
+        assert!(bytes.len() <= 16 * 1024 * 1024);
+        assert!(serde_json::to_vec(&f.preview).unwrap().len() <= 256 * 1024);
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["prisena"]["records"].as_array().unwrap().len(), 540);
+        assert_eq!(body["prisena"]["report"].as_array().unwrap().len(), 512);
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["reportOmittedRows"],
+            28
+        );
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["summaryOmittedRows"]
+                .as_u64()
+                .unwrap(),
+            540 - (f
+                .preview
+                .summary
+                .lines()
+                .filter(|l| l.starts_with("Webview/"))
+                .count() as u64)
+        );
+        assert_eq!(body["prisena"]["manifest"]["coverage"]["exportOmitted"], 0);
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["projectionOmitted"],
+            0
+        );
+        assert!(f.preview.summary.len() <= 16384);
+        assert!(f.preview.summary.lines().count() <= 120);
+        assert_eq!(
+            bytes,
+            crate::performance_capture_file::encode(
+                &f.records,
+                &f.preview,
+                f.environment,
+                f.clocks,
+                f.facts
+            )
+            .unwrap()
+        );
     }
     fn probe(
         r: &PerformanceRecorder,
@@ -1598,6 +1944,97 @@ mod tests {
         r.tick();
         let token = r.view("owner", false).capture_token.unwrap();
         r.frozen("owner", &token).unwrap()
+    }
+    #[test]
+    fn webview_capabilities_survive_empty_and_expired_watching_records_with_dense_ids() {
+        let (c, r) = setup(true, false);
+        probe(&r, 1, "owner", "realm.1");
+        let environment = PerformanceWebviewEnvironmentV1 {
+            build: PerformanceFrontendBuildV1::Profiling,
+            event_timing: PerformanceFeatureAvailabilityV1::Available,
+            occlusion: PerformanceFeatureAvailabilityV1::Unavailable,
+            refresh_interval_us: Some(16667),
+        };
+        let mut req = request(1, 1, "realm.1", Vec::new());
+        req.environment = Some(environment);
+        assert_eq!(
+            r.segment("owner", "owner", req).disposition,
+            PerformanceSegmentDispositionV1::Accepted
+        );
+        for (index, expiry) in [0, WATCH_US + 1].into_iter().enumerate() {
+            c.set(expiry);
+            r.control(
+                "owner",
+                PerformanceCaptureControlRequestV1::SaveWatch {
+                    capture_generation: 1,
+                },
+            )
+            .unwrap();
+            let (_, flush) = r.take_flush().unwrap();
+            let mut final_segment = request(1, index as u32 + 2, "realm.1", Vec::new());
+            final_segment.final_segment = true;
+            final_segment.snapshot_sequence = flush.snapshot_sequence;
+            r.segment("owner", "owner", final_segment);
+            r.tick();
+            let token = r.view("owner", false).capture_token.unwrap();
+            let frozen = r.frozen("owner", &token).unwrap();
+            assert_eq!(frozen.preview.coverage.missing_final, 0);
+            assert!(frozen.records.is_empty());
+            assert_eq!(frozen.clocks.len(), 1);
+            assert_eq!(frozen.clocks[0].window, 1);
+            assert_eq!(frozen.clocks[0].clock, 2);
+            assert_eq!(
+                frozen.clocks[0].environment.unwrap().build,
+                PerformanceFrontendBuildV1::Profiling
+            );
+            let bytes = crate::performance_capture_file::encode(
+                &frozen.records,
+                &frozen.preview,
+                None,
+                frozen.clocks,
+                frozen.facts,
+            )
+            .unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["prisena"]["manifest"]["frontendBuild"], "profiling");
+            assert!(
+                !json["prisena"]["manifest"]["unavailable"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == "eventTiming" || v == "refreshInterval")
+            );
+            assert!(!String::from_utf8(bytes).unwrap().contains("realm.1"));
+        }
+    }
+    #[test]
+    fn impossible_webview_capability_closes_only_that_endpoint_and_leaves_jobs_alone() {
+        let (c, r) = setup(false, false);
+        probe(&r, 1, "owner", "realm.1");
+        probe(&r, 1, "editor", "realm.2");
+        let mut req = request(1, 1, "realm.1", Vec::new());
+        req.environment = Some(PerformanceWebviewEnvironmentV1 {
+            build: PerformanceFrontendBuildV1::Mixed,
+            event_timing: PerformanceFeatureAvailabilityV1::Available,
+            occlusion: PerformanceFeatureAvailabilityV1::Unavailable,
+            refresh_interval_us: Some(16667),
+        });
+        assert_eq!(
+            r.segment("owner", "owner", req).disposition,
+            PerformanceSegmentDispositionV1::Invalid
+        );
+        assert_eq!(
+            r.segment("owner", "editor", request(1, 1, "realm.2", vec![input()]))
+                .disposition,
+            PerformanceSegmentDispositionV1::Accepted
+        );
+        assert_eq!(
+            r.view("owner", false).phase,
+            PerformanceCapturePhaseV1::Recording
+        );
+        let f = stop(&c, &r);
+        assert_eq!(f.preview.coverage.closed_realms, 1);
+        assert_eq!(f.records.len(), 1);
     }
     #[test]
     fn all_freezes_rebase_each_unaligned_clock_and_reject_numeric_calendar_sentinels() {

@@ -16,6 +16,9 @@ function buildSelection() {
 }
 
 const selection = buildSelection();
+const profilingSetting = process.env.PRISENA_REACT_PROFILING ?? "0";
+if (profilingSetting !== "0" && profilingSetting !== "1") throw new Error("PRISENA_REACT_PROFILING must be 0 or 1");
+const reactProfiling = profilingSetting === "1";
 
 /** The specifier the generated registration uses for one frontend entry. */
 function registrySpecifier(entry: string): string {
@@ -146,13 +149,16 @@ function defineDevelopmentDiagnostics(): Plugin {
 
 export default defineConfig({
   plugins: [omitUnselectedPluginImports(), serveBrowserMockRecordings(), defineDevelopmentDiagnostics(), react()],
-  define: frontendDefines(selection, PLUGIN_MANIFESTS),
+  define: { ...frontendDefines(selection, PLUGIN_MANIFESTS), __PRISENA_REACT_PROFILING__: JSON.stringify(reactProfiling) },
   optimizeDeps: {
     // The application has one HTML entry. Experiments may retain upstream
     // template HTML under spikes/; those are not runnable frontend entries.
     entries: ["index.html"],
   },
   resolve: {
+    // Only the explicit flavor replaces the renderer. Keep react-dom's shared
+    // internals (including flushSync) on the existing locked package.
+    alias: reactProfiling ? [{ find: /^react-dom\/client$/, replacement: resolve(dependencyRoot, "react-dom/profiling.js") }] : [],
     dedupe: [
       "@codemirror/language",
       "@codemirror/state",

@@ -11,8 +11,10 @@ import {
   validatePerformanceCapturePreviewV1, validatePerformanceExportOutcomeV1,
 } from "../generated/wire/validators";
 import { validateWire } from "./wire";
+import { pluginPerformanceLog, safePluginPerformanceCode, enabledPluginPerformanceContext } from "./pluginPerformance";
+
+import { webviewPerformance } from "../performance/webviewPerformance";
 import { editorWindowId, parentEditorWindowHost, type PerformanceCaptureEventName } from "../editorWindows";
-import { pluginPerformanceLog, safePluginPerformanceCode } from "./pluginPerformance";
 
 export interface PerformanceCapturePorts {
   invoke(command: string, args?: InvokeArgs): Promise<unknown>;
@@ -38,6 +40,9 @@ export class PerformanceCaptureClient {
   #origin = 0;
   #sequence = 0;
   #dropped = 0;
+  #skippedEntries = 0;
+  #skippedEntriesSaturated = false;
+  #skippedPending = false;
   #probes: PerformanceClockProbeV1[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
   #flushRequest: Promise<void> | undefined;
@@ -57,7 +62,7 @@ export class PerformanceCaptureClient {
     return () => { this.#listeners.delete(listener); };
   };
 
-  async start(): Promise<void> {
+  async start(initialState?: PerformanceCaptureStateView): Promise<void> {
     if (this.#started) return;
     this.#started = true;
     const startup = ++this.#startup;
@@ -69,6 +74,10 @@ export class PerformanceCaptureClient {
     try {
       const random = crypto.getRandomValues(new Uint8Array(8));
       this.#realm = Array.from(random, n => n.toString(16).padStart(2, "0")).join("");
+      this.#unlisten.push(pluginPerformanceLog.subscribeRecorded(() => this.schedule()));
+      // The nonce and recording subscription exist before a synchronous owner seed
+      // can calibrate or observe the child's genuine first projection.
+      if (initialState) this.apply(initialState);
       if (!await attach("prisena://performance-capture/changed", value => {
         try { if (startup === this.#startup) this.apply(value); } catch { this.disable(); }
       })) return;
@@ -79,7 +88,6 @@ export class PerformanceCaptureClient {
           if (request.captureGeneration === this.#view.captureGeneration) void this.flush(true, request.snapshotSequence);
         } catch { this.disable(); }
       })) return;
-      this.#unlisten.push(pluginPerformanceLog.subscribeRecorded(() => this.schedule()));
       const initial = await this.ports.invoke("performance_capture_state");
       if (startup === this.#startup) this.apply(initial);
     } catch { if (startup === this.#startup) this.disable(); }
@@ -103,12 +111,15 @@ export class PerformanceCaptureClient {
       pluginPerformanceLog.setCaptureScope(generation);
       pluginPerformanceLog.clear();
       this.#sequence = this.#dropped = 0;
+      this.#skippedEntries = 0;
+      this.#skippedEntriesSaturated = this.#skippedPending = false;
       this.#probes = [];
       this.#tokens = 4;
       if (enabled) { this.#origin = this.ports.now(); this.#refilledAt = this.#origin; }
     }
     if (stopping) { this.#tokens = 4; this.#refilledAt = this.ports.now(); }
     pluginPerformanceLog.setEnabled(enabled);
+    try { webviewPerformance.update(enabled ? enabledPluginPerformanceContext("job") : undefined); } catch { webviewPerformance.stop(); }
     if (!enabled) this.disable();
     for (const listener of this.#listeners) listener();
     if (reset && enabled) { this.#calibration = this.calibrate(generation); this.scheduleCalibration(); }
@@ -148,7 +159,7 @@ export class PerformanceCaptureClient {
     if (this.#timer !== undefined) this.ports.cancelTimer(this.#timer);
     this.#timer = undefined;
   }
-  private disable(): void { this.#scope += 1; this.#pendingFlush = undefined; this.cancelScheduled(); if (this.#calibrateTimer !== undefined) this.ports.cancelTimer(this.#calibrateTimer); this.#calibrateTimer = undefined; pluginPerformanceLog.setEnabled(false); }
+  private disable(): void { webviewPerformance.stop(); this.#scope += 1; this.#pendingFlush = undefined; this.cancelScheduled(); if (this.#calibrateTimer !== undefined) this.ports.cancelTimer(this.#calibrateTimer); this.#calibrateTimer = undefined; pluginPerformanceLog.setEnabled(false); }
 
   /** Concurrent callers share one bounded drain, including during calibration. */
   flush(final = false, snapshotSequence?: number): Promise<void> {
@@ -158,7 +169,7 @@ export class PerformanceCaptureClient {
     if (this.#flushRequest) return this.#flushRequest;
     this.#flushRequest = this.drainFlushes().finally(() => {
       this.#flushRequest = undefined;
-      if (pluginPerformanceLog.enabled && (pluginPerformanceLog.timedSnapshot().length > 0 || this.#dropped > 0)) this.schedule(true);
+      if (pluginPerformanceLog.enabled && (pluginPerformanceLog.timedSnapshot().length > 0 || this.#dropped > 0 || this.#skippedPending || pluginPerformanceLog.skippedEntries > 0)) this.schedule(true);
     });
     return this.#flushRequest;
   }
@@ -179,7 +190,12 @@ export class PerformanceCaptureClient {
     if (!final && this.#tokens < 1) { this.schedule(true); return; }
     const snapshot = pluginPerformanceLog.snapshot();
     const pending = pluginPerformanceLog.timedSnapshot();
-    if (!final && pending.length === 0 && snapshot.dropped === 0 && this.#dropped === 0) return;
+    const skipped = pluginPerformanceLog.skippedEntries;
+    if (!final && pending.length === 0 && snapshot.dropped === 0 && this.#dropped === 0 && skipped === 0 && !this.#skippedPending) return;
+    const totalSkipped = this.#skippedEntries + skipped;
+    this.#skippedEntriesSaturated ||= pluginPerformanceLog.skippedEntriesSaturated || totalSkipped > Number.MAX_SAFE_INTEGER;
+    this.#skippedEntries = Math.min(Number.MAX_SAFE_INTEGER,totalSkipped);
+    this.#skippedPending ||= skipped > 0 || this.#skippedEntriesSaturated;
     pluginPerformanceLog.clear();
     const generation = this.#view.recordedHere && this.#view.phase !== "off" ? this.#view.captureGeneration : 0;
     const records: PerformanceSegmentRecordV1[] = pending.filter(entry => entry.record.realm === "webview").map(({ record, recordedAtMs }) => ({
@@ -208,7 +224,7 @@ export class PerformanceCaptureClient {
         let request: PerformanceSegmentRequestV1 = {
           schemaVersion: "prisena-performance-segment-v1", captureGeneration: generation,
           realmInstance: this.#realm, sequence: ++this.#sequence, presentation: this.ports.presentation?.() ?? { kind: "owner" },
-          final: false, ...(snapshotSequence === undefined ? {} : { snapshotSequence }), dropped, clockProbes: this.#probes, records: chunk,
+          final: false, ...(snapshotSequence === undefined ? {} : { snapshotSequence }), dropped, skippedEntries: this.#skippedEntries, skippedEntriesSaturated: this.#skippedEntriesSaturated, clockProbes: this.#probes, records: chunk, environment: webviewPerformance.environment(),
         };
         while (bytes(request).byteLength > MAX_SEGMENT_BYTES && chunk.length > 0) {
           chunk = chunk.slice(0, -1); request = { ...request, records: chunk };
@@ -226,6 +242,7 @@ export class PerformanceCaptureClient {
         try {
           const receipt = validateWire(await this.ports.invoke("submit_performance_segment", bytes(request)), validatePerformanceSegmentReceiptV1, "Performance segment receipt");
           if (receipt.acceptedRecords + receipt.droppedRecords !== chunk.length) throw new Error("Invalid receipt counts");
+          if (scope === this.#scope && generation === (this.#view.recordedHere ? this.#view.captureGeneration : 0)) this.#skippedPending = false;
           // A trusted Host refusal is already counted in Host coverage. Only
           // unsent records or a transport without a trustworthy receipt are local loss.
         } catch { if (scope === this.#scope && generation === (this.#view.recordedHere ? this.#view.captureGeneration : 0)) this.#dropped = Math.min(1_000_000, this.#dropped + request.dropped + chunk.length); }
@@ -237,7 +254,7 @@ export class PerformanceCaptureClient {
     this.apply(await this.ports.invoke("control_performance_capture", bytes(request)));
   }
   async preview(token: string): Promise<PerformanceCapturePreviewV1> {
-    const preview = validateWire(await this.ports.invoke("preview_performance_capture", bytes({ captureToken: token })), validatePerformanceCapturePreviewV1, "Performance capture preview", { maxBytes: 128 * 1024 });
+    const preview = validateWire(await this.ports.invoke("preview_performance_capture", bytes({ captureToken: token })), validatePerformanceCapturePreviewV1, "Performance capture preview", { maxBytes: 256 * 1024 });
     if (new TextEncoder().encode(preview.summary).byteLength > 16384) throw new Error("Invalid summary bound");
     return preview;
   }
