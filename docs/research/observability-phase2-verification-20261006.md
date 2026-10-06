@@ -4,8 +4,42 @@ This is implementation and automated/browser evidence for `claude/observability-
 stacked on #600 (`6a81fb20`) and #599 (`0caf0864`). Initial implementation commit:
 `7d26b550481ba23f3c592066839a922931b4c842`; runtime lifetime followup:
 `777138b280a25b9723acbc8e73d6ae6f176a1cd8`;
-[draft PR #601](https://github.com/prisena/prisena/pull/601). Subsequent ledger-only
-backfill does not change the tested production code. It is **not native GUI acceptance**.
+[draft PR #601](https://github.com/prisena/prisena/pull/601). The blocking-review repair commit is
+`dee21aed89e3c4b570a2a96fe0f98ecacf4cbafe`; subsequent evidence backfill does not change that production code. It is **not native GUI acceptance**.
+
+## Blocking-review repair evidence
+
+Lead rejected the earlier implementation at `3fe73598` after reproducing five valid
+issues. They are repaired in `dee21aed89e3c4b570a2a96fe0f98ecacf4cbafe`, with fixed
+production SHA evidence rather than a documentation downgrade. Lead's independent
+re-review and native GUI acceptance remain pending.
+
+| Lead finding | Actual reproduction and regression |
+| --- | --- |
+| State/flush broadcast | Native MockRuntime against actual Tauri Emitter delivered three listeners rather than one before repair. Production now emits to explicit labels; two Workspace + Editor tests exercise actual native filtering and actual Tauri JS callback registration in the inherited owner realm. Other owners do not receive owner tokens or flushes; disconnect/stale startup cannot forward callbacks. |
+| Numeric calendar leakage | A legal-schema calendar end offset was accepted before repair. Both Recording and Watching now reject positive/negative calendar sentinels in multiple/reloaded realms and scan full exported JSON plus summary. No-proof offsets are checked against Host generation elapsed; variable batch delivery remains valid. Immutable observation axes preserve negative before-capture starts after later calibration. |
+| Host-refusal double count | Trusted Host partial/rate refusal produced an extra empty client segment with dropped=1 before repair. Trusted refusals are now counted once by Host coverage; real unsent/untrusted losses retain their bounded declarations across repeated transport failures. Exhausted-bucket final with dropped=7 counts localOverflow=7, rateLimited once and missingFinal=0; duplicate/next final does not recount. |
+| Save Watching omitted tail | Restoring the former immediate-freeze path fails the regression because it produces a token before owner/Editor drains. Host now fixes a cutoff, includes late aligned pre-cutoff records, excludes later records from Frozen while retaining them in Watching, and waits up to one second for unique snapshot finals from all target realms. Reload/old nonce/missing target cannot falsely complete; timeout reports missingFinal and the bounded arena retains the cutoff window. |
+| Probe underflow | Controlled future-generation probe panicked with subtraction overflow and poisoned the mutex before repair. Checked offsets reject the stale probe without changing its realm; new probe/segment/freeze still succeed. A controlled concurrent Stop/new-record test also proves cutoff sampling holds the generation lock. |
+
+Current checks at the repair SHA:
+
+- Full Bun suite: **1,531 passed**, zero failed, 142 files, 30,050 assertions.
+- Locked Rust workspace: **713 passed**, zero failed, 11 intentionally ignored;
+  workspace rustfmt and all-target Clippy passed.
+- Normal build, 82-schema wire check, registration, plugin import boundaries, five
+  frontend selections, engine-free Host and full Worker feature/selection gates passed.
+- Opt-in native V1 suite: nine passed. Real spawned Worker checks: four passed,
+  including actual timings through recorder/export, Document/Preview/Query,
+  Generate and process-loss/retry.
+- Followup two-axis read-only reviews are clean after their additional loss/time-axis
+  findings were fixed; this is not Lead approval.
+- Browser dialog: ten checks, light/dark at 1080×700; visual inspection and no
+  horizontal overflow (858px dialog client/scroll width). Grid fixture: nineteen
+  checks. These are browser presentation, not WKWebView/native acceptance.
+
+Repair logs: `/tmp/prisena-p2-review-{red-*,final-*,core-final,client-final}.log`.
+No CI, new integration target, Tauri permission, Job change or upload was added.
 
 ## Implemented scope
 
@@ -36,7 +70,7 @@ ADR-0170 and owning documents record R1+W / structuralExact. The original two un
 drafts in `observability-p2-contract` remain untouched; resolved copies enter this branch.
 The ledger includes the Lead's `3c5032c7` / `eac22073` decisions and remaining scope.
 
-## Automated checks
+## Historical initial automated checks
 
 All commands ran from this worktree with the locked dependency graphs. Rust checks used
 `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0` to avoid extra
@@ -57,7 +91,7 @@ debug-cache growth; these flags do not change diagnostic authority or runtime ga
 | `bun run default-worker:check` | Feature selections, native plugin fixtures, unit tests, Clippy and graph checks passed |
 | Opt-in native V1 unit suite | `PRISENA_TRACE_PLUGIN_PERF=1 cargo test -p prisena --locked plugin_performance::tests`: nine passed, with actual emission/dedup assertions |
 | Real spawned Worker unit probes | Four passed: real Open/Query timings, Document/Preview/Query, Generate and Worker loss/retry; timing probe also ingests real terminal evidence into the recorder and validates the exported JSON |
-| Two-axis review | Standards: no remaining blockers; Spec: no remaining blockers; focused privacy/count review also clean |
+| Initial two-axis review | Historical pre-Lead result; Lead subsequently found five valid blockers, superseded by the repair evidence below |
 | `git diff --check` | Passed |
 
 The reproducible spawned command, after building the same Worker selection, is:
@@ -123,11 +157,10 @@ menus, owner/Editor/reload paths, recording/Watching/stop/extension, cancellatio
 NSSavePanel JSON export, permissions and failure cleanup, summary copy, and light/dark/
 system/minimum-window behavior; bind the acceptance to its tested Git commit.
 
-Phase 3b, phase 4 and phase 5 remain unimplemented. Phase 4 must include queue reasons,
+Phase 3b is implemented separately in stacked draft [#602](https://github.com/prisena/prisena/pull/602) and awaits review; this branch alone does not contain it. Phase 4 and phase 5 remain unimplemented. Phase 4 must include queue reasons,
 accountable memory peaks and spill, distinguishing Worker-level and Query ownership.
 Fixed Worker terminal timing is still always enabled, so Off is not a zero-cost Worker
-claim. Independent diagnostic FDs, in-progress stages, additional interaction/Editor
-instrumentation and baseline/analysis scripts remain outside this implementation.
+claim. Independent diagnostic FDs, in-progress stages and baseline/analysis scripts remain outside this implementation; additional interaction/Editor instrumentation is in #602.
 Phase 4 may use optional FD 202, but cannot reuse the descriptor lane: diagnostic
 try-send/close-on-malformed semantics differ from its bounded blocking/tolerant behavior.
 Off/no-read concerns the Host diagnostic receiver; Worker control must still receive
