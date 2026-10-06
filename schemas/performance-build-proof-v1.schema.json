@@ -63,6 +63,10 @@
       "minItems": 1,
       "type": "array"
     },
+    "compilerSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
     "fixtureBytes": {
       "format": "uint64",
       "maximum": 9007199254740991,
@@ -98,6 +102,7 @@
   },
   "required": [
     "artifacts",
+    "compilerSha256",
     "fixtureBytes",
     "fixtureSha256",
     "rustVersion",

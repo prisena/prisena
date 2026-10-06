@@ -56,15 +56,22 @@ export function compilerFacts(line: string) {
   return { features: features.sort() };
 }
 
+export function rejectCompilerOverrides(env: Record<string, string | undefined>) {
+  if (["RUSTC", "CARGO_BUILD_RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"].some(k => env[k])) throw new Error("Compiler overrides or wrappers are incompatible with this baseline.");
+}
 export async function buildProof() {
   const root = resolve(process.cwd());
+  rejectCompilerOverrides(process.env);
   const target = resolve(root, "target"); mkdirSync(target, { recursive: true });
   if (realpathSync(target) !== target) throw new Error("Baseline target must be private to this worktree.");
   const environment = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("CARGO_PROFILE_") && !["CARGO_TARGET_DIR", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"].includes(k)));
   Object.assign(environment, { CARGO_PROFILE_RELEASE_DEBUG: "0", CARGO_INCREMENTAL: "0", CARGO_BUILD_JOBS: "1", CARGO_TARGET_DIR: target });
   const source = (await command(["git", "rev-parse", "HEAD"], environment)).out.trim();
   if ((await command(["git", "status", "--porcelain"], environment)).out.trim()) throw new Error("Build proof requires clean committed source.");
-  const rust = (await command(["rustc", "--version"], environment)).out.match(/^rustc (\d+\.\d+\.\d+)/)?.[1]; if (!rust) throw new Error("No toolchain version.");
+  const compiler = (await command(["rustup", "which", "rustc"], environment)).out.trim();
+  Object.assign(environment, { RUSTC: compiler, CARGO_BUILD_RUSTC: compiler, RUSTC_WRAPPER: "", RUSTC_WORKSPACE_WRAPPER: "", CARGO_BUILD_RUSTC_WRAPPER: "", CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER: "" });
+  const compilerHash = await hashArtifact(compiler);
+  const rust = (await command([compiler, "--version"], environment)).out.match(/^rustc (\d+\.\d+\.\d+)/)?.[1]; if (!rust) throw new Error("No toolchain version.");
   const packages = ["prisena", "prisena-core", "prisena-model", "prisena-format-plugin-contract", "prisena-format-plugin-host", "prisena-format-worker-runtime", "prisena-worker-diagnostics", "prisena-default-worker", "prisena-parquet", "prisena-query", "prisena-generator", "prisena-plugin-sdk", "prisena-plugin-parquet", "prisena-plugin-parquet-wire"];
   await command(["cargo", "clean", "--release", ...packages.flatMap(p => ["-p", p])], environment);
   const directory = resolve(root, "target/perf-build"); mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -85,7 +92,7 @@ export async function buildProof() {
     writeFileSync(resolve(directory, `${role}.log`), result.err, { mode: 0o600 });
     const crate = pkg === "prisena" ? "prisena_lib" : pkg.replaceAll("-", "_");
     const calls = result.err.split("\n").filter(l => l.includes("Running `") && l.includes(`--crate-name ${crate} `) && (role === "worker" ? l.includes("--crate-type bin") : l.includes("--test")));
-    if (calls.length !== 1) throw new Error("Missing unique actual compiler invocation.");
+    if (calls.length !== 1 || !calls[0].includes(`${compiler} --crate-name`)) throw new Error("Missing unique actual compiler invocation.");
     const cfg = compilerFacts(calls[0]).features;
     if (selected && JSON.stringify(cfg) !== JSON.stringify(["generate", "plugin-parquet", "query"])) throw new Error("Actual Worker features do not match the normal product selection.");
     let executable: string | undefined;
@@ -108,7 +115,7 @@ export async function buildProof() {
   if (!Bun.argv[2]) throw new Error("A new disposable fixture path is required.");
   await command(["cargo", "run", "--release", "--locked", "-p", "prisena-parquet", "--example", "generate_plugin_perf_fixture", "--", fixture], environment);
   const inputs = workspaceInputs(root);
-  const proof = { schemaVersion: "prisena-performance-build-proof-v1", sourceSha: source, rustVersion: rust, workspaceInputsSha256: inputs.sha256, workspaceDependencyFiles: inputs.count, fixtureSha256: await hashArtifact(fixture), fixtureBytes: statSync(fixture).size, artifacts };
+  const proof = { schemaVersion: "prisena-performance-build-proof-v1", sourceSha: source, rustVersion: rust, compilerSha256: compilerHash, workspaceInputsSha256: inputs.sha256, workspaceDependencyFiles: inputs.count, fixtureSha256: await hashArtifact(fixture), fixtureBytes: statSync(fixture).size, artifacts };
   if (!validatePerformanceBuildProofV1(proof) || (await command(["git", "rev-parse", "HEAD"], environment)).out.trim() !== source || (await command(["git", "status", "--porcelain"], environment)).out.trim()) throw new Error("Build source changed or proof is invalid.");
   writeFileSync(resolve(root, "target/release/observability-build-proof.json"), JSON.stringify(proof), { mode: 0o600 });
   writeFileSync(resolve(directory, "executables.json"), JSON.stringify(paths), { mode: 0o600 });

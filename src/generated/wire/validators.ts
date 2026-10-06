@@ -24915,7 +24915,7 @@ return errors === 0;
 }
 
 export const validatePerformanceBuildProofV1 = validate467 as unknown as WireValidator<PerformanceBuildProofV1>;
-const schema196 = {"additionalProperties":false,"properties":{"artifacts":{"items":{"$ref":"#/definitions/PerformanceBuildArtifactV1"},"maxItems":8,"minItems":1,"type":"array"},"fixtureBytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"fixtureSha256":{"pattern":"^[0-9a-f]{64}$","type":"string"},"rustVersion":{"pattern":"^[0-9]+\\.[0-9]+\\.[0-9]+$","type":"string"},"schemaVersion":{"pattern":"^prisena-performance-build-proof-v1$","type":"string"},"sourceSha":{"pattern":"^[0-9a-f]{40}$","type":"string"},"workspaceDependencyFiles":{"maximum":10000,"minimum":1,"type":"integer"},"workspaceInputsSha256":{"pattern":"^[0-9a-f]{64}$","type":"string"}},"required":["artifacts","fixtureBytes","fixtureSha256","rustVersion","schemaVersion","sourceSha","workspaceDependencyFiles","workspaceInputsSha256"],"type":"object"};
+const schema196 = {"additionalProperties":false,"properties":{"artifacts":{"items":{"$ref":"#/definitions/PerformanceBuildArtifactV1"},"maxItems":8,"minItems":1,"type":"array"},"compilerSha256":{"pattern":"^[0-9a-f]{64}$","type":"string"},"fixtureBytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"fixtureSha256":{"pattern":"^[0-9a-f]{64}$","type":"string"},"rustVersion":{"pattern":"^[0-9]+\\.[0-9]+\\.[0-9]+$","type":"string"},"schemaVersion":{"pattern":"^prisena-performance-build-proof-v1$","type":"string"},"sourceSha":{"pattern":"^[0-9a-f]{40}$","type":"string"},"workspaceDependencyFiles":{"maximum":10000,"minimum":1,"type":"integer"},"workspaceInputsSha256":{"pattern":"^[0-9a-f]{64}$","type":"string"}},"required":["artifacts","compilerSha256","fixtureBytes","fixtureSha256","rustVersion","schemaVersion","sourceSha","workspaceDependencyFiles","workspaceInputsSha256"],"type":"object"};
 const schema197 = {"additionalProperties":false,"properties":{"compilerInvocationSha256":{"pattern":"^[0-9a-f]{64}$","type":"string"},"debugInfo":{"type":"boolean"},"incremental":{"type":"boolean"},"optimized":{"type":"boolean"},"role":{"$ref":"#/definitions/PerformanceBuildArtifactRoleV1"},"selectedProductFeatures":{"type":"boolean"},"sha256":{"pattern":"^[0-9a-f]{64}$","type":"string"}},"required":["compilerInvocationSha256","debugInfo","incremental","optimized","role","selectedProductFeatures","sha256"],"type":"object"};
 const schema198 = {"enum":["worker","hostHarness","laneHarness","runtimeHarness","diagnosticsHarness","spawnedHarness","productionJavascript"],"type":"string"};
 
@@ -25074,7 +25074,7 @@ validate468.errors = vErrors;
 return errors === 0;
 }
 
-const pattern188 = new RegExp("^prisena-performance-build-proof-v1$", "u");
+const pattern189 = new RegExp("^prisena-performance-build-proof-v1$", "u");
 
 function validate467(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -25082,14 +25082,14 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if(((((((((data.artifacts === undefined) && (missing0 = "artifacts")) || ((data.fixtureBytes === undefined) && (missing0 = "fixtureBytes"))) || ((data.fixtureSha256 === undefined) && (missing0 = "fixtureSha256"))) || ((data.rustVersion === undefined) && (missing0 = "rustVersion"))) || ((data.schemaVersion === undefined) && (missing0 = "schemaVersion"))) || ((data.sourceSha === undefined) && (missing0 = "sourceSha"))) || ((data.workspaceDependencyFiles === undefined) && (missing0 = "workspaceDependencyFiles"))) || ((data.workspaceInputsSha256 === undefined) && (missing0 = "workspaceInputsSha256"))){
+if((((((((((data.artifacts === undefined) && (missing0 = "artifacts")) || ((data.compilerSha256 === undefined) && (missing0 = "compilerSha256"))) || ((data.fixtureBytes === undefined) && (missing0 = "fixtureBytes"))) || ((data.fixtureSha256 === undefined) && (missing0 = "fixtureSha256"))) || ((data.rustVersion === undefined) && (missing0 = "rustVersion"))) || ((data.schemaVersion === undefined) && (missing0 = "schemaVersion"))) || ((data.sourceSha === undefined) && (missing0 = "sourceSha"))) || ((data.workspaceDependencyFiles === undefined) && (missing0 = "workspaceDependencyFiles"))) || ((data.workspaceInputsSha256 === undefined) && (missing0 = "workspaceInputsSha256"))){
 validate467.errors = [wireIssue(instancePath,"required",{missingProperty: missing0})];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((((key0 === "artifacts") || (key0 === "fixtureBytes")) || (key0 === "fixtureSha256")) || (key0 === "rustVersion")) || (key0 === "schemaVersion")) || (key0 === "sourceSha")) || (key0 === "workspaceDependencyFiles")) || (key0 === "workspaceInputsSha256"))){
+if(!(func2.call(schema196.properties, key0))){
 validate467.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -25138,25 +25138,19 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.fixtureBytes !== undefined){
-let data2 = data.fixtureBytes;
+if(data.compilerSha256 !== undefined){
+let data2 = data.compilerSha256;
 const _errs5 = errors;
-if(!(((typeof data2 == "number") && (!(data2 % 1) && !isNaN(data2))) && (isFinite(data2)))){
-validate467.errors = [wireIssue(instancePath+"/fixtureBytes","type",{type: "integer"})];
+if(errors === _errs5){
+if(typeof data2 === "string"){
+if(!pattern117.test(data2)){
+validate467.errors = [wireIssue(instancePath+"/compilerSha256","pattern",{pattern: "^[0-9a-f]{64}$"})];
 return false;
 }
-if(errors === _errs5){
-if((typeof data2 == "number") && (isFinite(data2))){
-if(data2 > 9007199254740991 || isNaN(data2)){
-validate467.errors = [wireIssue(instancePath+"/fixtureBytes","maximum",{comparison: "<=", limit: 9007199254740991})];
-return false;
 }
 else {
-if(data2 < 0 || isNaN(data2)){
-validate467.errors = [wireIssue(instancePath+"/fixtureBytes","minimum",{comparison: ">=", limit: 0})];
+validate467.errors = [wireIssue(instancePath+"/compilerSha256","type",{type: "string"})];
 return false;
-}
-}
 }
 }
 var valid0 = _errs5 === errors;
@@ -25165,12 +25159,39 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.fixtureSha256 !== undefined){
-let data3 = data.fixtureSha256;
+if(data.fixtureBytes !== undefined){
+let data3 = data.fixtureBytes;
 const _errs7 = errors;
+if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
+validate467.errors = [wireIssue(instancePath+"/fixtureBytes","type",{type: "integer"})];
+return false;
+}
 if(errors === _errs7){
-if(typeof data3 === "string"){
-if(!pattern117.test(data3)){
+if((typeof data3 == "number") && (isFinite(data3))){
+if(data3 > 9007199254740991 || isNaN(data3)){
+validate467.errors = [wireIssue(instancePath+"/fixtureBytes","maximum",{comparison: "<=", limit: 9007199254740991})];
+return false;
+}
+else {
+if(data3 < 0 || isNaN(data3)){
+validate467.errors = [wireIssue(instancePath+"/fixtureBytes","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs7 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.fixtureSha256 !== undefined){
+let data4 = data.fixtureSha256;
+const _errs9 = errors;
+if(errors === _errs9){
+if(typeof data4 === "string"){
+if(!pattern117.test(data4)){
 validate467.errors = [wireIssue(instancePath+"/fixtureSha256","pattern",{pattern: "^[0-9a-f]{64}$"})];
 return false;
 }
@@ -25180,18 +25201,18 @@ validate467.errors = [wireIssue(instancePath+"/fixtureSha256","type",{type: "str
 return false;
 }
 }
-var valid0 = _errs7 === errors;
+var valid0 = _errs9 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.rustVersion !== undefined){
-let data4 = data.rustVersion;
-const _errs9 = errors;
-if(errors === _errs9){
-if(typeof data4 === "string"){
-if(!pattern180.test(data4)){
+let data5 = data.rustVersion;
+const _errs11 = errors;
+if(errors === _errs11){
+if(typeof data5 === "string"){
+if(!pattern180.test(data5)){
 validate467.errors = [wireIssue(instancePath+"/rustVersion","pattern",{pattern: "^[0-9]+\\.[0-9]+\\.[0-9]+$"})];
 return false;
 }
@@ -25201,18 +25222,18 @@ validate467.errors = [wireIssue(instancePath+"/rustVersion","type",{type: "strin
 return false;
 }
 }
-var valid0 = _errs9 === errors;
+var valid0 = _errs11 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.schemaVersion !== undefined){
-let data5 = data.schemaVersion;
-const _errs11 = errors;
-if(errors === _errs11){
-if(typeof data5 === "string"){
-if(!pattern188.test(data5)){
+let data6 = data.schemaVersion;
+const _errs13 = errors;
+if(errors === _errs13){
+if(typeof data6 === "string"){
+if(!pattern189.test(data6)){
 validate467.errors = [wireIssue(instancePath+"/schemaVersion","pattern",{pattern: "^prisena-performance-build-proof-v1$"})];
 return false;
 }
@@ -25222,18 +25243,18 @@ validate467.errors = [wireIssue(instancePath+"/schemaVersion","type",{type: "str
 return false;
 }
 }
-var valid0 = _errs11 === errors;
+var valid0 = _errs13 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.sourceSha !== undefined){
-let data6 = data.sourceSha;
-const _errs13 = errors;
-if(errors === _errs13){
-if(typeof data6 === "string"){
-if(!pattern182.test(data6)){
+let data7 = data.sourceSha;
+const _errs15 = errors;
+if(errors === _errs15){
+if(typeof data7 === "string"){
+if(!pattern182.test(data7)){
 validate467.errors = [wireIssue(instancePath+"/sourceSha","pattern",{pattern: "^[0-9a-f]{40}$"})];
 return false;
 }
@@ -25243,45 +25264,45 @@ validate467.errors = [wireIssue(instancePath+"/sourceSha","type",{type: "string"
 return false;
 }
 }
-var valid0 = _errs13 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.workspaceDependencyFiles !== undefined){
-let data7 = data.workspaceDependencyFiles;
-const _errs15 = errors;
-if(!(((typeof data7 == "number") && (!(data7 % 1) && !isNaN(data7))) && (isFinite(data7)))){
-validate467.errors = [wireIssue(instancePath+"/workspaceDependencyFiles","type",{type: "integer"})];
-return false;
-}
-if(errors === _errs15){
-if((typeof data7 == "number") && (isFinite(data7))){
-if(data7 > 10000 || isNaN(data7)){
-validate467.errors = [wireIssue(instancePath+"/workspaceDependencyFiles","maximum",{comparison: "<=", limit: 10000})];
-return false;
-}
-else {
-if(data7 < 1 || isNaN(data7)){
-validate467.errors = [wireIssue(instancePath+"/workspaceDependencyFiles","minimum",{comparison: ">=", limit: 1})];
-return false;
-}
-}
-}
-}
 var valid0 = _errs15 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
-if(data.workspaceInputsSha256 !== undefined){
-let data8 = data.workspaceInputsSha256;
+if(data.workspaceDependencyFiles !== undefined){
+let data8 = data.workspaceDependencyFiles;
 const _errs17 = errors;
+if(!(((typeof data8 == "number") && (!(data8 % 1) && !isNaN(data8))) && (isFinite(data8)))){
+validate467.errors = [wireIssue(instancePath+"/workspaceDependencyFiles","type",{type: "integer"})];
+return false;
+}
 if(errors === _errs17){
-if(typeof data8 === "string"){
-if(!pattern117.test(data8)){
+if((typeof data8 == "number") && (isFinite(data8))){
+if(data8 > 10000 || isNaN(data8)){
+validate467.errors = [wireIssue(instancePath+"/workspaceDependencyFiles","maximum",{comparison: "<=", limit: 10000})];
+return false;
+}
+else {
+if(data8 < 1 || isNaN(data8)){
+validate467.errors = [wireIssue(instancePath+"/workspaceDependencyFiles","minimum",{comparison: ">=", limit: 1})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs17 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.workspaceInputsSha256 !== undefined){
+let data9 = data.workspaceInputsSha256;
+const _errs19 = errors;
+if(errors === _errs19){
+if(typeof data9 === "string"){
+if(!pattern117.test(data9)){
 validate467.errors = [wireIssue(instancePath+"/workspaceInputsSha256","pattern",{pattern: "^[0-9a-f]{64}$"})];
 return false;
 }
@@ -25291,10 +25312,11 @@ validate467.errors = [wireIssue(instancePath+"/workspaceInputsSha256","type",{ty
 return false;
 }
 }
-var valid0 = _errs17 === errors;
+var valid0 = _errs19 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -31410,7 +31432,7 @@ return errors === 0;
 
 export const validatePerformanceCaptureStateView = validate588 as unknown as WireValidator<PerformanceCaptureStateView>;
 const schema249 = {"additionalProperties":false,"properties":{"captureGeneration":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"captureToken":{"pattern":"^[0-9a-f]{32}$","type":"string"},"extendUntilJobsSettle":{"type":"boolean"},"frozenRecords":{"maximum":4294967295,"minimum":0,"type":"integer"},"phase":{"$ref":"#/definitions/PerformanceCapturePhaseV1"},"recordedHere":{"type":"boolean"},"recordingAvailable":{"type":"boolean"},"stateSequence":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"stderrMode":{"type":"boolean"},"watchingAvailable":{"type":"boolean"}},"required":["captureGeneration","extendUntilJobsSettle","frozenRecords","phase","recordedHere","recordingAvailable","stateSequence","stderrMode","watchingAvailable"],"type":"object"};
-const pattern191 = new RegExp("^[0-9a-f]{32}$", "u");
+const pattern192 = new RegExp("^[0-9a-f]{32}$", "u");
 const schema250 = {"enum":["off","watching","recording","stopping"],"type":"string"};
 
 function validate589(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -31481,7 +31503,7 @@ let data1 = data.captureToken;
 const _errs4 = errors;
 if(errors === _errs4){
 if(typeof data1 === "string"){
-if(!pattern191.test(data1)){
+if(!pattern192.test(data1)){
 validate588.errors = [wireIssue(instancePath+"/captureToken","pattern",{pattern: "^[0-9a-f]{32}$"})];
 return false;
 }
@@ -39589,7 +39611,7 @@ return errors === 0;
 }
 
 const schema317 = {"additionalProperties":false,"properties":{"code":{"maxLength":96,"minLength":1,"pattern":"^[\\u0020-\\u007e]+$","type":"string"},"detailOmitted":{"type":"boolean"},"diagnostic":{"$ref":"#/definitions/OperationDiagnosticV1"},"subject":{"maxLength":96,"minLength":1,"pattern":"^[\\u0020-\\u007e]+$","type":"string"}},"required":["code","detailOmitted","subject"],"type":"object"};
-const pattern218 = new RegExp("^[\\u0020-\\u007e]+$", "u");
+const pattern219 = new RegExp("^[\\u0020-\\u007e]+$", "u");
 
 function validate722(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -39626,7 +39648,7 @@ validate722.errors = [wireIssue(instancePath+"/code","minLength",{limit: 1})];
 return false;
 }
 else {
-if(!pattern218.test(data0)){
+if(!pattern219.test(data0)){
 validate722.errors = [wireIssue(instancePath+"/code","pattern",{pattern: "^[\\u0020-\\u007e]+$"})];
 return false;
 }
@@ -39683,7 +39705,7 @@ validate722.errors = [wireIssue(instancePath+"/subject","minLength",{limit: 1})]
 return false;
 }
 else {
-if(!pattern218.test(data3)){
+if(!pattern219.test(data3)){
 validate722.errors = [wireIssue(instancePath+"/subject","pattern",{pattern: "^[\\u0020-\\u007e]+$"})];
 return false;
 }
@@ -42439,7 +42461,7 @@ return errors === 0;
 
 export const validateWorkspaceWindowEvent = validate769 as unknown as WireValidator<WorkspaceWindowEvent>;
 const schema336 = {"additionalProperties":false,"properties":{"focusRequestId":{"maxLength":64,"minLength":1,"pattern":"^[\\x21-\\x7E]{1,64}$","type":"string"},"kind":{"$ref":"#/definitions/WorkspaceWindowEventKind"},"nativeLabel":{"pattern":"^[\\s\\S]+$","type":"string"}},"required":["kind","nativeLabel"],"type":"object"};
-const pattern231 = new RegExp("^[\\x21-\\x7E]{1,64}$", "u");
+const pattern232 = new RegExp("^[\\x21-\\x7E]{1,64}$", "u");
 const schema337 = {"enum":["focused","closed"],"type":"string"};
 
 function validate770(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -42493,7 +42515,7 @@ validate769.errors = [wireIssue(instancePath+"/focusRequestId","minLength",{limi
 return false;
 }
 else {
-if(!pattern231.test(data0)){
+if(!pattern232.test(data0)){
 validate769.errors = [wireIssue(instancePath+"/focusRequestId","pattern",{pattern: "^[\\x21-\\x7E]{1,64}$"})];
 return false;
 }

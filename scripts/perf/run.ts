@@ -102,7 +102,9 @@ export async function runBaseline(args: readonly string[]) {
   if (!validateWorkerDescriptionV1(description) || !/^[0-9a-f]{16}$/.test(description.buildId) || description.plugins.length !== 1 || description.plugins[0].id !== "parquet" ||
     !description.plugins[0].operationCatalog.operations.some(o => o.class === "engineExecution") ||
     !description.plugins[0].operationCatalog.operations.some(o => o.class === "generation")) throw new Error("Worker does not prove the required selected build.");
-  const rust = (await command(["rustc", "--version"])).out.match(/^rustc (\d+\.\d+\.\d+)/)?.[1];
+  const compiler = (await command(["rustup", "which", "rustc"])).out.trim();
+  if (await digest(compiler) !== proof.compilerSha256) throw new Error("Compiler artifact does not match the build proof.");
+  const rust = (await command([compiler, "--version"])).out.match(/^rustc (\d+\.\d+\.\d+)/)?.[1];
   if (!rust || rust !== proof.rustVersion) throw new Error("Could not establish the runtime toolchain version.");
   const javascript = kind === "webview";
   const spawned = kind === "warm" || kind === "cold";

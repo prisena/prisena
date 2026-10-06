@@ -326,6 +326,8 @@ pub struct PerformanceBuildProofV1 {
     #[schemars(regex(pattern = "^[0-9]+\\.[0-9]+\\.[0-9]+$"))]
     pub rust_version: String,
     #[schemars(regex(pattern = "^[0-9a-f]{64}$"))]
+    pub compiler_sha256: String,
+    #[schemars(regex(pattern = "^[0-9a-f]{64}$"))]
     pub workspace_inputs_sha256: String,
     #[schemars(regex(pattern = "^[0-9a-f]{64}$"))]
     pub fixture_sha256: String,

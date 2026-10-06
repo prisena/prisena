@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { compilerFacts } from "../scripts/perf/build-proof";
+import { compilerFacts, rejectCompilerOverrides } from "../scripts/perf/build-proof";
 import { compare, decode, MAX_INPUT_BYTES, statistics, summarize } from "../scripts/perf/analyze";
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -43,6 +43,8 @@ function capture() {
 
 describe("bounded Rust-validated local performance analysis", () => {
   test("actual compiler facts reject overrides and alternate codegen spellings", () => {
+    for (const key of ["RUSTC", "RUSTC_WRAPPER", "CARGO_BUILD_RUSTC", "RUSTC_WORKSPACE_WRAPPER"]) expect(() => rejectCompilerOverrides({ [key]: "other-compiler" })).toThrow();
+    expect(() => rejectCompilerOverrides({ RUSTC_WRAPPER: "" })).not.toThrow();
     expect(compilerFacts("rustc -C opt-level=3 --cfg 'feature=\"query\"'").features).toEqual(["query"]);
     for (const extra of ["-Copt-level=0", "-C debuginfo=2", "-Cincremental=cache", "--codegen=debuginfo=full", "-C 'opt-level=0'"]) expect(() => compilerFacts(`rustc -C opt-level=3 ${extra}`)).toThrow();
   });

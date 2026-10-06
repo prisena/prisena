@@ -2830,6 +2830,7 @@ export interface PerformanceBuildProofV1 {
         PerformanceBuildArtifactV1,
         ...readonly (PerformanceBuildArtifactV1)[]
     ];
+    readonly compilerSha256: string;
     readonly fixtureBytes: number;
     readonly fixtureSha256: string;
     readonly rustVersion: string;
