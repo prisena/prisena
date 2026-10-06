@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { PluginPerformanceLog } from "../src/api/pluginPerformance";
+import { PluginPerformanceLog, PluginPerformanceContextCache, developmentPluginPerformanceContext } from "../src/api/pluginPerformance";
 import {
   MAX_SCROLL_FRAME_CALLBACKS,
   ScrollGesturePerformance,
   type ScrollGesturePorts,
 } from "../src/components/table/scrollGesturePerformance";
+import { DevStatusStore } from "../src/diagnostics/devStatusStore";
 import { queryPerformanceContext } from "./pluginFixtures";
 
 function fixture({ frame = true, visible = true } = {}) {
@@ -309,4 +310,24 @@ test("gesture records contain closed kinds and Job correlation, never instance d
   expect(snapshot).not.toContain("scrollTop");
   expect(snapshot).not.toContain("987");
   expect(f.log.snapshot().records[0]).toMatchObject({ safeCode: "document", jobId: "job-grid-1" });
+});
+
+test("actual development contexts aggregate scrolls throughout one enabled period", () => {
+  const f = fixture();
+  const store = new DevStatusStore();
+  const cache = new PluginPerformanceContextCache(operation => ({
+    ...developmentPluginPerformanceContext(f.log, store, operation), now: f.context.now,
+  }), () => f.log.enabledEpoch);
+  const key = {};
+  f.probe.processedScroll(key, cache.get("query"), "runResult");
+  f.advance(20);
+  f.probe.processedScroll(key, cache.get("query"), "runResult");
+  expect(f.log.snapshot().records).toHaveLength(0);
+  f.advance(170);
+  expect(f.log.snapshot().records.filter(record => record.stage === "scrollGesture"))
+    .toMatchObject([{ calls: 2, outcome: "observed", durationMs: 170 }]);
+  const original = cache.get("query");
+  f.log.setEnabled(false);
+  f.log.setEnabled(true);
+  expect(cache.get("query")).not.toBe(original);
 });

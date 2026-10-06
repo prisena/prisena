@@ -195,12 +195,114 @@ pub enum FormatJobProgressState {
     Canceling,
 }
 
+/// The longest Worker duration a terminal Job event forwards: the one hour a
+/// plugin performance record may state.
+pub const MAX_JOB_WORKER_TIMING_MICROS: u64 = 60 * 60 * 1_000_000;
+/// The largest private result size a terminal Job event forwards: the bytes a
+/// plugin performance record may state.
+pub const MAX_JOB_WORKER_TIMING_BYTES: u64 = MAX_PLUGIN_PERFORMANCE_BYTES;
+
+/// The Worker's own diagnostic timings for one Job, forwarded on its terminal
+/// event so a development build can show where the time went. Numbers only:
+/// each is the Worker's reported value when it is within its bound and is
+/// omitted otherwise, so a Worker can neither carry text here nor make the
+/// event invalid. It never changes the Job's state or result. The phase
+/// durations are the Worker's coarse local observations (`WorkerJobTiming`,
+/// as the plugin guide's Jobs and events defines them); an absent one was
+/// not observed.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatJobWorkerTiming {
+    /// The adapter call, including reading, execution and result preparation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub execution_micros: Option<u64>,
+    /// The runtime's result validation and publication bookkeeping.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub finalization_micros: Option<u64>,
+    /// The private result payload's size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_BYTES"))]
+    pub private_result_bytes: Option<u64>,
+    /// Open: source attachment and revision.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub open_source_micros: Option<u64>,
+    /// Open: footer, metadata and index reads, including source wait.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub open_read_micros: Option<u64>,
+    /// Open: metadata loading beyond those reads (decoding, validation, setup).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub open_decode_micros: Option<u64>,
+    /// Open: Page structure capture, retained accounting and the Overview.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub open_capture_micros: Option<u64>,
+    /// Open: Inspection Document construction and reply encoding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub open_document_micros: Option<u64>,
+    /// Query: runtime admission to its execution slot and permit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub query_queue_wait_micros: Option<u64>,
+    /// Query: parsing, logical and physical planning.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub query_plan_micros: Option<u64>,
+    /// Query: creating and draining the executed plan's stream.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub query_execute_micros: Option<u64>,
+    /// Query: Arrow IPC and frame encoding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub query_encode_micros: Option<u64>,
+    /// Query: terminal metrics and plan evidence from the executed plan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_JOB_WORKER_TIMING_MICROS"))]
+    pub query_metrics_micros: Option<u64>,
+}
+
+impl FormatJobWorkerTiming {
+    /// The bounded reading of a Worker's reported timing, or nothing when no
+    /// field of it is within its bound. A saturated duration is dropped.
+    pub fn from_worker(
+        timing: &prisena_format_plugin_host::contract::grpc_wire::WorkerJobTiming,
+    ) -> Option<Self> {
+        let micros =
+            |value: Option<u64>| value.filter(|&value| value <= MAX_JOB_WORKER_TIMING_MICROS);
+        let reading = Self {
+            execution_micros: micros(timing.execution_micros),
+            finalization_micros: micros(timing.finalization_micros),
+            private_result_bytes: timing
+                .private_result_bytes
+                .filter(|&bytes| bytes <= MAX_JOB_WORKER_TIMING_BYTES),
+            open_source_micros: micros(timing.open_source_micros),
+            open_read_micros: micros(timing.open_read_micros),
+            open_decode_micros: micros(timing.open_decode_micros),
+            open_capture_micros: micros(timing.open_capture_micros),
+            open_document_micros: micros(timing.open_document_micros),
+            query_queue_wait_micros: micros(timing.query_queue_wait_micros),
+            query_plan_micros: micros(timing.query_plan_micros),
+            query_execute_micros: micros(timing.query_execute_micros),
+            query_encode_micros: micros(timing.query_encode_micros),
+            query_metrics_micros: micros(timing.query_metrics_micros),
+        };
+        (reading != Self::default()).then_some(reading)
+    }
+}
+
 /// One event of a dispatched Job, pushed by the Host on the dispatch
 /// command's Channel (`onEvent`) until the Job is terminal: `submitted` once
 /// the Host knows the Job, `progress` whenever a newer nonterminal reading
 /// differs from the last one sent, then exactly one terminal event —
 /// `completed` (the result is ready to fetch), `failed` or `canceled`. Every
 /// event names the dispatched Job. Progress counters are exact decimals.
+/// `completed` and `failed` may carry the Worker's diagnostic timing.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FormatJobEvent {
@@ -240,6 +342,8 @@ pub enum FormatJobEvent {
     Completed {
         #[schemars(regex = "HOST_ID_PATTERN")]
         job_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        worker_timing: Option<FormatJobWorkerTiming>,
     },
     /// The Worker's failure code and subject, or the Host's own when it could
     /// no longer follow the Job (a lost epoch, a closed Window, a fenced
@@ -257,6 +361,8 @@ pub enum FormatJobEvent {
         diagnostic: Option<prisena_format_plugin_host::contract::OperationDiagnosticV1>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         detail_omitted: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        worker_timing: Option<FormatJobWorkerTiming>,
     },
     #[serde(rename_all = "camelCase")]
     Canceled {
@@ -1945,6 +2051,7 @@ mod tests {
             },
             FormatJobEvent::Completed {
                 job_id: "job-1".into(),
+                worker_timing: None,
             },
             FormatJobEvent::Failed {
                 job_id: "job-1".into(),
@@ -1952,6 +2059,7 @@ mod tests {
                 subject: None,
                 diagnostic: None,
                 detail_omitted: false,
+                worker_timing: None,
             },
             FormatJobEvent::Canceled {
                 job_id: "job-2".into(),
@@ -1981,6 +2089,100 @@ mod tests {
                 .collect::<Vec<_>>(),
             [false, false, true, true, true]
         );
+    }
+
+    #[test]
+    fn worker_timing_forwards_only_bounded_numbers() {
+        use prisena_format_plugin_host::contract::grpc_wire::WorkerJobTiming;
+        let reported = WorkerJobTiming {
+            execution_micros: Some(37_583),
+            finalization_micros: Some(MAX_JOB_WORKER_TIMING_MICROS + 1),
+            private_result_bytes: Some(4_096),
+            query_queue_wait_micros: Some(0),
+            query_plan_micros: Some(2_917),
+            // A saturated phase is no reading.
+            query_execute_micros: Some(u64::MAX),
+            ..Default::default()
+        };
+        let timing = FormatJobWorkerTiming::from_worker(&reported).unwrap();
+        assert_eq!(
+            timing,
+            FormatJobWorkerTiming {
+                execution_micros: Some(37_583),
+                private_result_bytes: Some(4_096),
+                query_queue_wait_micros: Some(0),
+                query_plan_micros: Some(2_917),
+                ..Default::default()
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(FormatJobEvent::Completed {
+                job_id: "job-1".into(),
+                worker_timing: Some(timing),
+            })
+            .unwrap(),
+            serde_json::json!({
+                "kind": "completed", "jobId": "job-1",
+                "workerTiming": {
+                    "executionMicros": 37_583, "privateResultBytes": 4_096,
+                    "queryQueueWaitMicros": 0, "queryPlanMicros": 2_917,
+                },
+            })
+        );
+        // Every Worker phase crosses under its camel-case name.
+        let phases = WorkerJobTiming {
+            open_source_micros: Some(1),
+            open_read_micros: Some(2),
+            open_decode_micros: Some(3),
+            open_capture_micros: Some(4),
+            open_document_micros: Some(5),
+            query_queue_wait_micros: Some(6),
+            query_plan_micros: Some(7),
+            query_execute_micros: Some(8),
+            query_encode_micros: Some(9),
+            query_metrics_micros: Some(10),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(FormatJobWorkerTiming::from_worker(&phases)).unwrap(),
+            serde_json::json!({
+                "openSourceMicros": 1, "openReadMicros": 2, "openDecodeMicros": 3,
+                "openCaptureMicros": 4, "openDocumentMicros": 5, "queryQueueWaitMicros": 6,
+                "queryPlanMicros": 7, "queryExecuteMicros": 8, "queryEncodeMicros": 9,
+                "queryMetricsMicros": 10,
+            })
+        );
+        // Nothing within its bound, or nothing reported, forwards nothing.
+        for reported in [
+            WorkerJobTiming::default(),
+            WorkerJobTiming {
+                execution_micros: Some(u64::MAX),
+                private_result_bytes: Some(MAX_JOB_WORKER_TIMING_BYTES + 1),
+                ..Default::default()
+            },
+        ] {
+            assert_eq!(FormatJobWorkerTiming::from_worker(&reported), None);
+        }
+        let at_bounds = WorkerJobTiming {
+            execution_micros: Some(MAX_JOB_WORKER_TIMING_MICROS),
+            finalization_micros: Some(0),
+            private_result_bytes: Some(MAX_JOB_WORKER_TIMING_BYTES),
+            ..Default::default()
+        };
+        assert_eq!(
+            FormatJobWorkerTiming::from_worker(&at_bounds),
+            Some(FormatJobWorkerTiming {
+                execution_micros: Some(MAX_JOB_WORKER_TIMING_MICROS),
+                finalization_micros: Some(0),
+                private_result_bytes: Some(MAX_JOB_WORKER_TIMING_BYTES),
+                ..Default::default()
+            })
+        );
+        // The bounds keep every forwarded value an exact JavaScript number.
+        const {
+            assert!(MAX_JOB_WORKER_TIMING_MICROS < 1 << 53);
+            assert!(MAX_JOB_WORKER_TIMING_BYTES < 1 << 53);
+        }
     }
 
     #[test]

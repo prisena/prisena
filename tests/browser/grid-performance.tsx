@@ -93,6 +93,15 @@ try {
   render("job-visible");
   await settle();
   check(firstVisible("job-visible").length === 1, "later layout commits do not duplicate gridFirstVisible");
+  let completedGeometryReads = 0;
+  const visibleBounds = viewport.getBoundingClientRect.bind(viewport);
+  viewport.getBoundingClientRect = () => { completedGeometryReads += 1; return visibleBounds(); };
+  flushSync(() => {
+    viewport.scrollTop = 320;
+    viewport.dispatchEvent(new Event("scroll", { bubbles: true }));
+  });
+  await settle();
+  check(completedGeometryReads === 0, "child-only scroll after completion skips visibility geometry");
 
   fixture.style.visibility = "hidden";
   arm("job-hidden");
@@ -101,6 +110,25 @@ try {
   check(firstVisible("job-hidden").length === 0, "CSS-hidden rows do not claim visibility despite positive geometry");
   expire("job-hidden");
   fixture.style.visibility = "";
+
+  fixture.style.visibility = "hidden";
+  arm("job-expired");
+  render("job-expired");
+  await wait(10_050);
+  const expiredViewport = fixture.querySelector<HTMLDivElement>(".virtual-table__viewport")!;
+  let expiredGeometryReads = 0;
+  const expiredBounds = expiredViewport.getBoundingClientRect.bind(expiredViewport);
+  expiredViewport.getBoundingClientRect = () => { expiredGeometryReads += 1; return expiredBounds(); };
+  fixture.style.visibility = "";
+  flushSync(() => {
+    expiredViewport.scrollTop = 320;
+    expiredViewport.dispatchEvent(new Event("scroll", { bubbles: true }));
+  });
+  await settle();
+  check(expiredGeometryReads === 0 && firstVisible("job-expired").length === 0
+    && records.some(record => record.jobId === "job-expired" && record.stage === "renderProbeExpired"
+      && record.outcome === "failed" && record.safeCode === "notObserved"),
+  "child-only scroll after ten-second expiry skips visibility geometry");
 
   fixture.style.height = "0px";
   fixture.style.overflow = "hidden";
@@ -179,7 +207,7 @@ try {
   report.dataset.result = "failed";
   report.textContent = [...results, `FAIL ${String(error)}`].join("\n");
 } finally {
-  for (const key of ["job-visible", "job-hidden", "job-collapsed", "job-empty", "job-overscan", "job-disabled"]) {
+  for (const key of ["job-visible", "job-hidden", "job-expired", "job-collapsed", "job-empty", "job-overscan", "job-disabled"]) {
     expire(key);
   }
   root.unmount();

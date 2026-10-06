@@ -63,12 +63,15 @@ This is a real client DOM regression, not native WKWebView acceptance.
 ## Grid performance diagnostics
 
 Open `/tests/browser/grid-performance.html` on the local development server.
-The report must have `data-result="passed"` and 13 `PASS` lines. It mounts
+The report must have `data-result="passed"` and 15 `PASS` lines. Run it on
+both the default development server and `PRISENA_DEV_STATUS=0 bun run dev:browser`.
+It mounts
 the production ArrowGrid/VirtualTable in React StrictMode and checks one
 `gridFirstVisible` only when a real data row intersects the viewport. Hidden
 rows, an empty table, a collapsed clipping ancestor and visible overscan rows
 cannot claim a viewport commit; revealing actual viewport rows completes the
-pending probe. Processed scroll updates produce one `scrollGesture` and one
+pending probe. Child-only scrolls after successful completion and the ten-second
+expiry perform no diagnostic visibility geometry reads. Processed scroll updates produce one `scrollGesture` and one
 `scrollGestureFrameGapMax` after quiet, using the real rAF sampler. With
 diagnostics off, diagnostic call stacks make no clock, timer or rAF calls.
 

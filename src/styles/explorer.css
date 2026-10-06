@@ -29,6 +29,18 @@
 .status-bar__revision { color: var(--text-muted); }
 .status-bar__busy { color: var(--text-primary); }
 .status-bar .tag { font-size: 11px; }
+/* The development build's performance line: one muted line that truncates
+   rather than wraps; the frame count turns to the warning tone after a frame
+   longer than 50 ms. */
+.status-bar__dev { flex: 0 1 auto; overflow: hidden; }
+.status-bar__dev-toggle { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; height: 20px; padding: 0 6px; overflow: hidden; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: 3px; font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }
+.status-bar__dev-toggle:hover { color: var(--text-secondary); background: var(--surface-hover); }
+.status-bar__dev-toggle:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.status-bar__dev-job, .status-bar__dev-frames { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The Job reading gives way first; the frame reading keeps its width longer. */
+.status-bar__dev-job { flex: 0 10 auto; }
+.status-bar__dev-frames { flex: 0 1 auto; }
+.status-bar__dev[data-tone="warning"] .status-bar__dev-frames { color: var(--status-warning-fg); }
 .workspace-split-host { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; }
 
 .workspace-explorer { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: 44px minmax(0, 1fr); overflow: hidden; color: var(--text-secondary); background: transparent; }

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { Table } from "apache-arrow";
 import { useI18n } from "../../i18n";
 import type { ResultColumn } from "../../types";
@@ -89,11 +89,10 @@ export function ArrowGrid({
     [dataColumns, leadingColumns],
   );
   const candidateRenderKey = gridRenderKey ?? pluginGridRenderKey(table);
-  const renderKey = candidateRenderKey !== undefined
-    && pluginRenderPerformance.hasPendingGrid(candidateRenderKey) ? candidateRenderKey : undefined;
-  const onVisibleRowsCommit = useCallback(() => {
-    if (renderKey !== undefined) pluginRenderPerformance.committed(renderKey, "grid");
-  }, [renderKey]);
+  const visibleRowsProbe = useMemo(() => candidateRenderKey === undefined ? undefined : {
+    pending: () => pluginRenderPerformance.hasPendingGrid(candidateRenderKey),
+    committed: () => pluginRenderPerformance.committed(candidateRenderKey, "grid"),
+  }, [candidateRenderKey]);
   return (
     <VirtualTable<number>
       ariaLabel={ariaLabel}
@@ -108,7 +107,7 @@ export function ArrowGrid({
       emptyLabel={emptyLabel}
       windowControls={windowControls}
       performanceKind={performanceKind}
-      onVisibleRowsCommit={renderKey === undefined ? undefined : onVisibleRowsCommit}
+      visibleRowsProbe={visibleRowsProbe}
     />
   );
 }

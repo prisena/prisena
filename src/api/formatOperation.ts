@@ -13,6 +13,7 @@ import type {
   FormatJobResultEnvelope,
   FormatJobResultRequest,
   FormatJobTarget,
+  FormatJobWorkerTiming,
   FormatPayloadKind,
   FormatQueryRequest,
   GenerationResultEnvelopeV1,
@@ -645,7 +646,9 @@ export async function runFormatJob(
   dispatch: (channel: FormatJobChannel) => Promise<FormatDispatchResponse>,
   ports: FormatJobRunPorts = {},
 ): Promise<FormatJobOutcome> {
-  const frameSample = beginNativePluginFramePerformance(ports.performance);
+  // Development diagnostics alone do not start the opt-in Job frame sampler.
+  const frameSample = ports.performance?.sampleJobFrames === false
+    ? undefined : beginNativePluginFramePerformance(ports.performance);
   if (!frameSample) return followFormatJob(dispatch, ports);
   try {
     return await followFormatJob(dispatch, ports);
@@ -746,6 +749,7 @@ async function followFormatJob(
         return;
       case "completed": {
         requireJob(event.jobId);
+        forwardWorkerTiming(context, event.workerTiming);
         // The last progress reading (never a failure) with its terminal state.
         const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "succeeded" });
         record(reading);
@@ -758,6 +762,7 @@ async function followFormatJob(
       // 7 of 8 outputs read as a regression the Window refused (#532).
       case "failed": {
         requireJob(event.jobId);
+        forwardWorkerTiming(context, event.workerTiming);
         const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "failed", failureCode: event.code });
         record(reading);
         finish(reading, new FormatJobFailure(event.jobId, "failed", event.code, event.subject ?? null, event.diagnostic, event.detailOmitted));
@@ -801,6 +806,15 @@ async function followFormatJob(
   }
   follow.replyJobId = dispatched.jobId;
   return terminal;
+}
+
+/** Development diagnostics only: a terminal event's Worker timing never affects its Job. */
+function forwardWorkerTiming(
+  context: PluginPerformanceContext | undefined,
+  timing: FormatJobWorkerTiming | undefined,
+): void {
+  if (timing === undefined || context?.workerTiming === undefined) return;
+  try { context.workerTiming(timing); } catch { /* diagnostics only */ }
 }
 
 export interface ClaimedFormatJobResult<T> {

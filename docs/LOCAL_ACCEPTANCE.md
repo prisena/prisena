@@ -54,6 +54,14 @@ cargo test -p prisena-default-worker --lib spawned_worker -- --ignored
 This is the current retest checklist for bridge/backend changes, not a
 completed run. Use the real native app, not the Browser Mock.
 
+`bun run dev` shows the development performance line in the Status Bar and
+runs its animation-frame loop while the line is visible
+([Building Prisena](BUILD.md#development-performance-line)). An acceptance or
+baseline record states whether it was on (the default, or hidden with ⌥⌘P
+part way) or off (`PRISENA_DEV_STATUS=0 bun run dev`, or a `vite build`
+app such as an isolated `tauri build --debug`); measurements meant for
+comparison use the off state.
+
 1. Start the app with `bun run dev`.
 2. Confirm the Host's `prisena format worker:` log line names the Worker
    binary, its build, and the admitted plugin(s) — for the default build,

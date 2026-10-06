@@ -1,4 +1,6 @@
+import type { DevelopmentPerformanceAttempt } from "../types";
 import type {
+  FormatJobWorkerTiming,
   PluginPerformanceOperation,
   PluginPerformanceOutcome,
   PluginPerformanceRealm,
@@ -7,6 +9,8 @@ import type {
   PluginPerformanceStage,
 } from "../generated/wire/types";
 import { everyMember } from "../shared/everyMember";
+import { DEV_DIAGNOSTICS } from "../diagnostics/devDiagnostics";
+import { devStatusStore } from "../diagnostics/devStatusStore";
 
 /**
  * Opt-in, bounded, data-free plugin timings. Each realm records only its own
@@ -105,6 +109,7 @@ function validRecord(value: unknown): value is PluginPerformanceRecord {
 export class PluginPerformanceLog {
   readonly #capacity: number;
   #enabled = false;
+  #enabledEpoch = 0;
   #records: PluginPerformanceRecord[] = [];
   #dropped = 0;
 
@@ -117,8 +122,11 @@ export class PluginPerformanceLog {
   }
 
   get enabled(): boolean { return this.#enabled; }
+  /** Changes on each real off/on transition, including ones between scroll events. */
+  get enabledEpoch(): number { return this.#enabledEpoch; }
 
   setEnabled(enabled: boolean): void {
+    if (enabled !== this.#enabled) this.#enabledEpoch += 1;
     this.#enabled = enabled;
     if (!enabled) this.clear();
   }
@@ -171,6 +179,10 @@ export interface PluginPerformanceContext {
   readonly epochReference?: string;
   readonly attemptId?: string;
   readonly now?: () => number;
+  /** Development diagnostics only: the Worker timing a terminal Job event forwarded. */
+  readonly workerTiming?: (timing: FormatJobWorkerTiming) => void;
+  /** False when only development diagnostics observe: the opt-in Job frame sampler stays off. */
+  readonly sampleJobFrames?: boolean;
 }
 
 /** A payload decoder's diagnostic correlation, separate from its evidence. */
@@ -285,9 +297,61 @@ export function enabledPluginPerformanceContext(
   attemptId?: string,
   epochReference?: string,
 ): PluginPerformanceContext | undefined {
+  if (DEV_DIAGNOSTICS) {
+    return developmentPluginPerformanceContext(pluginPerformanceLog, devStatusStore,
+      operation, providerId, attemptId, epochReference);
+  }
   return pluginPerformanceLog.enabled
     ? { log: pluginPerformanceLog, operation, providerId, attemptId, epochReference }
     : undefined;
+}
+
+/** What development diagnostics receive besides the V1 log; never a Job's state. */
+export interface PluginPerformanceDevelopmentSink {
+  observe(attempt: DevelopmentPerformanceAttempt, record: PluginPerformanceRecord): void;
+  workerTiming(attempt: DevelopmentPerformanceAttempt, operation: PluginPerformanceOperation, timing: FormatJobWorkerTiming): void;
+}
+
+let developmentContexts = 0;
+
+/**
+ * A development build's context: every observation goes to the V1 log, which
+ * keeps it only while explicitly enabled and exactly as it would otherwise,
+ * and to `sink`, which receives it whether or not the log is enabled.
+ * Contexts of one attempt share its attempt identity; one without an attempt
+ * identity is its own attempt.
+ */
+export function developmentPluginPerformanceContext(
+  log: PluginPerformanceLog,
+  sink: PluginPerformanceDevelopmentSink,
+  operation: PluginPerformanceOperation,
+  providerId?: string,
+  attemptId?: string,
+  epochReference?: string,
+): PluginPerformanceContext {
+  const sequence = ++developmentContexts;
+  const attempt = Object.freeze({ key: attemptId ?? `context.${sequence}`, sequence });
+  return {
+    log: {
+      record(value: unknown): boolean {
+        const kept = log.record(value);
+        try {
+          if (validRecord(value)) sink.observe(attempt, value);
+        } catch {
+          // Development diagnostics cannot change the V1 log or the Job.
+        }
+        return kept;
+      },
+    },
+    operation,
+    providerId,
+    attemptId,
+    epochReference,
+    workerTiming(timing: FormatJobWorkerTiming): void {
+      try { sink.workerTiming(attempt, operation, timing); } catch { /* diagnostics only */ }
+    },
+    sampleJobFrames: log.enabled,
+  };
 }
 
 export function observePluginPerformance(
@@ -325,5 +389,28 @@ export function recordPluginPerformanceDuration(
     });
   } catch {
     // Diagnostics cannot change a Job's result or publication disposition.
+  }
+}
+
+/** One mounted consumer shares its context throughout an enabled period. */
+export class PluginPerformanceContextCache {
+  #context: PluginPerformanceContext | undefined;
+  #operation: PluginPerformanceOperation | undefined;
+  #epoch: number | undefined;
+
+  constructor(
+    private readonly resolve: (operation: PluginPerformanceOperation) => PluginPerformanceContext | undefined
+      = enabledPluginPerformanceContext,
+    private readonly epoch: () => number = () => pluginPerformanceLog.enabledEpoch,
+  ) {}
+
+  get(operation: PluginPerformanceOperation): PluginPerformanceContext | undefined {
+    const epoch = this.epoch();
+    if (epoch !== this.#epoch || operation !== this.#operation) {
+      this.#epoch = epoch;
+      this.#operation = operation;
+      this.#context = this.resolve(operation);
+    }
+    return this.#context;
   }
 }

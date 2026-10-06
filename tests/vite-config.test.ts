@@ -82,3 +82,36 @@ describe("Browser Mock recordings", () => {
     expect(await serve("/src/main.tsx")).toBe("next");
   });
 });
+
+// The Status Bar's development performance line (`src/diagnostics/`): the dev
+// server shows it unless `PRISENA_DEV_STATUS=0` asks for a clean frontend, and
+// every build removes it (`scripts/check-selected-frontend-bundle.ts`).
+describe("Development diagnostics", () => {
+  type ConfigHook = (config: UserConfig, env: ConfigEnv) => UserConfig;
+  const plugin = (viteConfig.plugins ?? []).flat().find((candidate): candidate is Plugin => (
+    typeof candidate === "object" && candidate !== null && "name" in candidate
+      && candidate.name === "prisena-development-diagnostics"
+  ));
+
+  test("are defined only for the dev server, which PRISENA_DEV_STATUS=0 turns off", () => {
+    if (!plugin) throw new Error("vite.config.ts registers no development diagnostics plugin");
+    const config = plugin.config as ConfigHook;
+    const previous = process.env.PRISENA_DEV_STATUS;
+    try {
+      delete process.env.PRISENA_DEV_STATUS;
+      expect(config({}, { command: "build", mode: "production" }).define)
+        .toEqual({ __PRISENA_DIAGNOSTICS__: "false" });
+      expect(config({}, { command: "serve", mode: "development" }).define)
+        .toEqual({ __PRISENA_DIAGNOSTICS__: "true" });
+      process.env.PRISENA_DEV_STATUS = "0";
+      expect(config({}, { command: "serve", mode: "development" }).define)
+        .toEqual({ __PRISENA_DIAGNOSTICS__: "false" });
+      process.env.PRISENA_DEV_STATUS = "1";
+      expect(config({}, { command: "serve", mode: "development" }).define)
+        .toEqual({ __PRISENA_DIAGNOSTICS__: "true" });
+    } finally {
+      if (previous === undefined) delete process.env.PRISENA_DEV_STATUS;
+      else process.env.PRISENA_DEV_STATUS = previous;
+    }
+  });
+});
