@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { PerformanceCapturePreviewV1, PerformanceCaptureStateView, PerformanceSegmentRequestV1, PluginPerformanceCode } from "../src/generated/wire/types";
-import { PerformanceCaptureClient, type PerformanceCapturePorts } from "../src/api/performanceCapture";
+import { PerformanceCaptureClient, nativePerformanceCapturePorts, type PerformanceCapturePorts } from "../src/api/performanceCapture";
 import { PLUGIN_PERFORMANCE_SCHEMA, pluginPerformanceLog, enabledPluginPerformanceContext, developmentPluginPerformanceContext } from "../src/api/pluginPerformance";
 import { WebviewPerformance, type WebviewPerformancePorts } from "../src/performance/webviewPerformance";
 
@@ -334,4 +334,67 @@ test("authenticated startup seed observes immediately with a prepared stable non
     expect(f.segments().at(-1)?.realmInstance).not.toBe(firstRealm);
     expect(f.segments().at(-1)?.sequence).toBe(1);
   } finally { f.client.dispose(); }
+});
+
+// WebKit throws "Can only call Window.clearTimeout on instances of Window" when a
+// Window timer runs with another receiver; Bun's timers do not check it.
+const windowReceiverOnly = <A extends unknown[], R>(fn: (...args: A) => R) => function (this: unknown, ...args: A): R {
+  if (this !== undefined && this !== globalThis) throw new TypeError("Window method called with a foreign receiver");
+  return fn(...args);
+};
+async function withWebKitTimerReceivers(run: () => Promise<void>): Promise<void> {
+  const original = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+  globalThis.setTimeout = windowReceiverOnly(original.setTimeout) as unknown as typeof setTimeout;
+  globalThis.clearTimeout = windowReceiverOnly(original.clearTimeout) as unknown as typeof clearTimeout;
+  try { await run(); } finally { globalThis.setTimeout = original.setTimeout; globalThis.clearTimeout = original.clearTimeout; }
+}
+const frozenToken = "0123456789abcdef0123456789abcdef";
+function hostEvents(ports: Partial<PerformanceCapturePorts> = {}) {
+  const listeners = new Map<string, (payload: unknown) => void>();
+  const client = new PerformanceCaptureClient({
+    ...nativePerformanceCapturePorts(),
+    async invoke(command) {
+      if (command === "performance_capture_state") return state({ phase: "recording", captureGeneration: 1, recordedHere: true });
+      if (command === "performance_clock_probe") return { captureGeneration: 1, ticket: 1, hostReceiveUs: 0, hostSendUs: 0 };
+      if (command === "submit_performance_segment") return { disposition: "accepted", acceptedRecords: 1, droppedRecords: 0 };
+      throw new Error(`unexpected ${command}`);
+    },
+    async listen(name, receive) { listeners.set(name, receive); return () => { listeners.delete(name); }; },
+    ...ports,
+  });
+  return { client, changed: (view: PerformanceCaptureStateView) => listeners.get("prisena://performance-capture/changed")!(view) };
+}
+
+test("WebView timer ports call the browser timers without a foreign receiver", () => withWebKitTimerReceivers(async () => {
+  const ports = nativePerformanceCapturePorts();
+  const handle = ports.timer(() => { throw new Error("a cancelled timer ran"); }, 60_000);
+  expect(() => ports.cancelTimer(handle)).not.toThrow();
+  expect(Number.isFinite(ports.now())).toBe(true);
+}));
+
+test("a capture frozen after Stop notifies its owner and turns collection Off under WebKit timer rules", () => withWebKitTimerReceivers(async () => {
+  pluginPerformanceLog.setEnabled(false);
+  const { client, changed } = hostEvents();
+  try {
+    await client.start();
+    // The 30-second calibration timer and the one-second drain timer are both pending.
+    expect(record()).toBe(true);
+    let notified = 0; client.subscribe(() => { notified += 1; });
+    changed(state({ stateSequence: 2, phase: "stopping", captureGeneration: 1, recordedHere: true }));
+    changed(state({ stateSequence: 3, frozenRecords: 1, captureToken: frozenToken }));
+    expect(notified).toBe(2);
+    expect(client.snapshot()).toMatchObject({ phase: "off", captureToken: frozenToken });
+    expect(pluginPerformanceLog.enabled).toBe(false);
+  } finally { client.dispose(); }
+}));
+
+test("Off holds and the Host event does not throw when a timer port fails", async () => {
+  pluginPerformanceLog.setEnabled(false);
+  const { client, changed } = hostEvents({ timer: () => 1 as unknown as ReturnType<typeof setTimeout>, cancelTimer: () => { throw new TypeError("foreign receiver"); } });
+  try {
+    await client.start();
+    expect(record()).toBe(true);
+    expect(() => changed(state({ stateSequence: 2, frozenRecords: 1, captureToken: frozenToken }))).not.toThrow();
+    expect(pluginPerformanceLog.enabled).toBe(false);
+  } finally { client.dispose(); }
 });
