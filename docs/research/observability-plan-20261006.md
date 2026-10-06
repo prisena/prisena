@@ -1,0 +1,42 @@
+# 可观测性实施计划，2026-10-06
+
+仓库所有者在 2026-10-06 读完[方案对比](observability-design-comparison-20261005.md)后要求“全部按照建议的方案开始做”。
+本文是执行台账：记录基线、原则、各阶段范围、完成条件与状态；它不是原生验收记录。
+设计依据是对比文档 §6 的综合方案；[方案 A](observability-design-20261005.md)、[方案 B](observability-design-b-20261005.md)
+与两份审查（[A](observability-design-review-20261005.md)、[B](observability-design-b-review-20261005.md)）保留为设计输入，不再改写。
+
+## 基线与协作
+
+- 基线：`fe53be59`（#596）。
+- 每个阶段一个 PR，分支名 `claude/observability-<阶段>`；由 Orca Worker 实现，draft PR 经 Lead 复核。
+  合入 `main` 的授权待所有者确认；确认前各阶段 PR 以前一阶段分支为 base 叠放。
+- 本阶段开始时在台账补充设计说明，合入后回填 PR 与提交。
+
+## 原则
+
+- 六条底线不变：诊断默认关闭；有界；无数据（不含源路径、文件名、SQL、值、原始错误）；诊断失败不改变任何 Job 结果；不新增 Tauri 权限、WebView 不提供文件路径；无遥测、无上传。
+- 不引入 `tracing-subscriber`；在 V1 闭合枚举上扩展类型化记录。`tauri/tracing` 只做显式实验构建，永不用于验收与基线。
+- 导出包严格 data-free：身份在离开 Host 内存前重映射为稠密序号，时间相对化，无 PID、窗口标签、日历时间与自由文本日志。
+- 不新增 CI、pre-push hook 或 integration-test target；需要真实进程的测试默认 `#[ignore]`，由文档给出命令。
+- 只有不可逆的跨进程契约、导出 authority 与产品范围才写 ADR，且 ADR 随首个实现 PR 落地。
+- 每个 PR 写明是否做了原生 GUI（WKWebView）验收；Browser Mock 不能代替。
+- 加法式 proto 改动按常规流程：改 `format_worker.proto`、用 protoc 33.4 重生成 `EXPECTED_DESCRIPTOR_SHA256`、把最宽值放进 `the_widest_result_snapshot_fits_one_control_message` 夹具。
+
+## 阶段
+
+| 阶段 | 范围 | 完成条件 | 状态 |
+| --- | --- | --- | --- |
+| 0 | 设计记录与本台账 | 五份设计文档与本文进入 `docs/research/` | 本 PR |
+| 1a | Worker 定长分段计时 | `WorkerJobTiming` 新增 Open（源附着、读取、元数据解码、结构捕获、Document 构造）与 Query（排队等待、规划、执行、编码、指标收集）的 `optional uint64` 字段；SDK 提供闭合的阶段上报接口；Parquet Open 与共享 Query 执行器上报；Host 以新的 `PluginPerformanceStage` 变体写 V1 stderr；最宽快照夹具与描述符摘要更新；spawned Worker 的 ignored 测试断言字段存在；不新增通道、命令或设置 | 进行中 |
+| 1b | 开发态状态栏与帧直方图 | Job Channel 终态事件携带有界的 `workerTiming`；Vite define 控制的开发态状态栏一行（最近一次 Open/Query/Preview 的分段与最近一秒帧统计，按窗口）；全关开关；rAF 只在可见且开启时运行；V1 记录与 stderr 行为不变；无新命令、无持久化、无 HUD 覆盖层 | 进行中 |
+| 2 | 录制与导出（安全边界，ADR ①） | V1 闭合枚举扩出带起点、窗口序号的类型化记录；三处启动期开关改为运行时开关；录制状态机（默认 60 秒，可延长到本次录制内开始的 Job 结束 ≤ 10 分钟，Watching 保存最近 30 秒，都经预览）；WebView 段用生成的类型化请求提交；Host 合并、按来源配额与速率；身份重映射与时间相对化；`NSSavePanel` 导出单个 `.json`（`traceEvents` + `prisena` 键）；“复制摘要”；哨兵扫描测试；`SECURITY.md` 隐私条目与“畸形诊断关闭端点、不 fence”的裁决；release 入口按所有者决定 | 契约起草中 |
+| 3 | WebView 仪表（无新命令） | 外层 envelope parse/ajv；拆 `pluginDecode`（校验 / 模型构造）；tabular header 与 Arrow 解码；网格首次可见与滚动手势汇总；Event Timing（`type` 形式）与 `event.timeStamp` 回退；主线程延迟下界；resize/focus/遮挡瞬时事件；Editor Window 投影提交；`retained*` 作内存代理；环境字段；profiling 构建下的 `<Profiler>` 五区域 | 待开始 |
+| 4 | 独立诊断通道（证据驱动，ADR ②） | 双向继承 datagram FD（包 ≤ 2 KiB、显式 socket 缓冲、序号与丢弃计数、限速、专用阻塞接收线程、Off 时不读、收到 `SCM_RIGHTS` 即关闭端点）；Worker 进行中阶段与 partial；冷启动分解；owner WebView↔Host 经 `invoke` 的四时间戳校准；先做 Seatbelt 下发送的原生验证 | 待开始 |
+| 5 | 分析与基线 | `scripts/perf/` 摘要与对照脚本；关闭态微基准、热 Query 同二进制 A/B、冷 Open 探针；V1 stderr 的终态；owning docs 同步 | 待开始 |
+| 可选 | 实验 | `tauri/tracing` 实验构建、Instruments signpost、`samply` 对 Seatbelt Worker 的可行性 | 未排期 |
+
+## 待所有者决定
+
+1. 普通构建是否提供录制与导出，以及是否允许从 Watching“保存最近 30 秒”（决定 ADR ① 的范围；第 2 阶段契约同时写两种变体）。
+2. 导出计数精度：结构与传输计数精确、只对数据基数分桶（建议），还是全部分桶。
+3. 是否沿用插件平台计划的授权，由 Lead 在复核后 squash 合入各阶段 PR。
