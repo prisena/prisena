@@ -1166,8 +1166,9 @@ within the measured call; they are not engine CPU time, distributed timestamps
 or a partition of the entire Job. An unentered or unavailable phase stays
 absent; an observed duration below one microsecond may be zero. The first
 adapter report for each closed phase wins. The fixed terminal accumulator allocates
-nothing and takes no lock. Enabled streaming additionally performs bounded packet
-construction and nonblocking try-send; diagnostics never change the Job result.
+nothing and takes no lock. Enabled streaming additionally enqueues each record,
+without a lock, for the Worker's diagnostic thread, the only sender; diagnostics
+never change the Job result.
 
 | Optional field | Measured portion |
 | --- | --- |
@@ -1865,8 +1866,11 @@ reservation peaks share the authoritative ledger; typed spill metrics use the
 exact executed Arc, with rows bucketed. No descriptor authority or permission changes.
 
 The fixed terminal timing accumulator remains allocation/lock free. Enabled
-streaming read/decode reporting additionally allocates bounded packet records and
-uses nonblocking send/try-locks; Off adds no diagnostic clock reads.
+streaming enqueues records into one bounded lock-free queue and never touches the
+socket on a business thread. The dedicated diagnostic thread alone sends, at most
+8 packets per 10 ms turn, and keeps a batch a full peer buffer or the packet budget
+refuses for its next turn; only a full queue or an invalid record is counted as
+loss. Off adds no diagnostic clock reads.
 
 
 The revision check, acknowledged receiver park, tail drain and gate change are
@@ -1879,7 +1883,9 @@ at most1,024 queued mapping entries and1,024 installed mappings (2,048 total).
 Contended/full authority handoff marks only diagnostics unavailable; it is not
 counted as a fabricated dropped record. Received packet/source loss is capture-
 endpoint coverage independent of the packet's first owner, counted once in record
-units, including association expiry and receiver/pending overflow.
+units, including association expiry and receiver/pending overflow. A batch can mix
+Jobs: records of a Job not yet associated wait in order for at most one second while
+the rest proceed, and only they count as lost after it.
 
 Query/cohort peak snapshots come from the already-required account close
 transaction, without a separate diagnostic ledger lock or scan. Finalization

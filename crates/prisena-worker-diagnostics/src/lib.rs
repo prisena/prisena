@@ -1,12 +1,13 @@
 //! Optional engine-free diagnostics. No business transport or Worker authority.
 pub use prisena_format_plugin_contract::worker_diagnostics::{
-    Edge, Kind, MAX_LEASE_MS, MAX_PACKET, Packet, Record, Stage,
+    Edge, Kind, MAX_LEASE_MS, MAX_PACKET, MAX_RECORDS, Packet, Record, Stage,
 };
 use std::collections::VecDeque;
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -15,6 +16,10 @@ use std::time::Instant;
 const BUFFER_BYTES: libc::c_int = 32 * 1024;
 const QUEUE_RECORDS: usize = 2048;
 const PACKETS_PER_SECOND: u64 = 1000;
+/// Records waiting for the diagnostic thread, the only thread that sends them.
+const PENDING_RECORDS: usize = 1024;
+/// Record packets the diagnostic thread sends in one turn.
+const PACKETS_PER_TURN: usize = 8;
 
 /// The OS monotonic clock is shared across native processes. Its absolute
 /// value is private; the Host requires a round-trip proof and exports offsets.
@@ -56,13 +61,34 @@ pub fn pair() -> io::Result<(UnixDatagram, UnixDatagram)> {
     Ok((a, b))
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Delivery {
+    Sent,
+    /// Nothing was written: the peer's buffer or the packet budget is full.
+    Full,
+    Failed,
+}
+
 /// Exactly one nonblocking syscall; there is no retry or wait for capacity.
-fn try_send(socket: &UnixDatagram, packet: &Packet) -> bool {
+fn deliver(socket: &UnixDatagram, packet: &Packet) -> Delivery {
     let mut bytes = [0; MAX_PACKET];
     let Ok(n) = packet.encode(&mut bytes) else {
-        return false;
+        return Delivery::Failed;
     };
-    socket.send(&bytes[..n]).is_ok_and(|sent| sent == n)
+    match socket.send(&bytes[..n]) {
+        Ok(sent) if sent == n => Delivery::Sent,
+        Err(error)
+            if error.kind() == io::ErrorKind::WouldBlock
+                || error.raw_os_error() == Some(libc::ENOBUFS) =>
+        {
+            Delivery::Full
+        }
+        _ => Delivery::Failed,
+    }
+}
+
+fn try_send(socket: &UnixDatagram, packet: &Packet) -> bool {
+    deliver(socket, packet) == Delivery::Sent
 }
 
 /// Ancillary space accepts up to the kernel's maximum rights packet. Every
@@ -170,7 +196,11 @@ struct Shared {
     send_lock: Mutex<()>,
     next_scope: AtomicU64,
     send_rate: Mutex<(u64, u32)>,
-    pending: Mutex<VecDeque<(u64, Record)>>,
+    // Producers enqueue without a lock and never wait; only the diagnostic
+    // thread takes records out and sends them, so no producer can collide
+    // with a send. A full queue is the only source of producer loss.
+    pending: SyncSender<(u64, Record)>,
+    queued: Mutex<Receiver<(u64, Record)>>,
     probes: Mutex<VecDeque<(u64, u64)>>,
 }
 impl Shared {
@@ -302,6 +332,95 @@ impl Shared {
             false
         }
     }
+    /// Never waits and never touches the socket. An invalid record (such as one
+    /// timestamped after closure) is its own loss and never spoils a batch.
+    fn enqueue(&self, generation: u64, record: Record) {
+        if !record.valid(Kind::Records) || self.pending.try_send((generation, record)).is_err() {
+            self.loss(generation, 1);
+        }
+    }
+    /// At most one packet of `generation`'s records, oldest first; queued
+    /// records of any other generation are discarded.
+    fn take_queued(&self, generation: u64) -> Vec<Record> {
+        let Ok(queued) = self.queued.lock() else {
+            return vec![];
+        };
+        let mut records = Vec::new();
+        while records.len() < MAX_RECORDS {
+            match queued.try_recv() {
+                Ok((g, record)) if g == generation => records.push(record),
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        records
+    }
+    fn discard_queued(&self) {
+        if let Ok(queued) = self.queued.lock() {
+            while queued.try_recv().is_ok() {}
+        }
+    }
+    /// The diagnostic thread's send of one record batch. A full peer buffer or
+    /// an exhausted packet budget writes nothing and loses nothing: the caller
+    /// keeps the batch for its next turn.
+    fn send_records(&self, generation: u64, records: &[Record]) -> Delivery {
+        if !self.open.load(Ordering::Acquire)
+            || self.generation.load(Ordering::Acquire) != generation
+        {
+            return Delivery::Failed;
+        }
+        let now = monotonic_ns();
+        let allowed = self.send_rate.lock().is_ok_and(|mut rate| {
+            if now.saturating_sub(rate.0) >= 1_000_000_000 {
+                *rate = (now, 0);
+            }
+            if rate.1 >= 500 {
+                false
+            } else {
+                rate.1 += 1;
+                true
+            }
+        });
+        if !allowed {
+            return Delivery::Full;
+        }
+        let Ok(_send) = self.send_lock.lock() else {
+            return Delivery::Failed;
+        };
+        let sequence = self
+            .sequence
+            .fetch_add(1, Ordering::Relaxed)
+            .saturating_add(1);
+        if sequence == u64::MAX {
+            self.open.store(false, Ordering::Release);
+            return Delivery::Failed;
+        }
+        let dropped = self.take_loss(generation);
+        let packet = Packet {
+            kind: Kind::Records,
+            generation,
+            sequence,
+            dropped,
+            lease_ms: 0,
+            records: records.to_vec(),
+        };
+        let delivery = self
+            .socket
+            .lock()
+            .ok()
+            .and_then(|s| s.as_ref().map(|s| deliver(s, &packet)))
+            .unwrap_or(Delivery::Failed);
+        match delivery {
+            Delivery::Sent => {}
+            // The loss count rides on the next packet instead.
+            Delivery::Full => self.loss(generation, dropped),
+            Delivery::Failed => self.loss(
+                generation,
+                dropped.saturating_add(u32::try_from(records.len()).unwrap_or(u32::MAX)),
+            ),
+        }
+        delivery
+    }
     fn close(&self) {
         self.generation.store(0, Ordering::Release);
         self.open.store(false, Ordering::Release);
@@ -348,15 +467,16 @@ impl Sampler {
         }
         generation
     }
+    /// Timestamp now and enqueue: no lock, socket or wake I/O, so it is safe
+    /// under business locks. The diagnostic thread sends within its next turn.
     pub fn record(&self, generation: u64, mut record: Record) {
         if generation == 0 || self.generation() != generation {
             return;
         }
         record.tick = self.0.clock();
-        self.0.send(Kind::Records, generation, 0, vec![record]);
+        self.0.enqueue(generation, record);
     }
-    /// For scheduler/accounting decision points under business locks: only a
-    /// bounded try-lock and enqueue, never socket or wake I/O.
+    /// A Begin for a scheduler/accounting decision point under business locks.
     pub fn deferred_scope_begin(
         &self,
         job: u64,
@@ -387,18 +507,9 @@ impl Sampler {
         );
         Some((generation, scope))
     }
-    pub fn defer_record(&self, generation: u64, mut record: Record) {
-        if generation == 0 || self.generation() != generation {
-            return;
-        }
-        record.tick = self.0.clock();
-        if let Ok(mut queue) = self.0.pending.try_lock()
-            && queue.len() < 256
-        {
-            queue.push_back((generation, record));
-            return;
-        }
-        self.0.loss(generation, 1);
+    /// The same enqueue as `record`, named for call sites under business locks.
+    pub fn defer_record(&self, generation: u64, record: Record) {
+        self.record(generation, record);
     }
     pub fn bootstrap_span(&self, stage: Stage, start: u64, end: u64) {
         let generation = self.generation();
@@ -439,7 +550,7 @@ impl Sampler {
     }
     pub fn record_at(&self, generation: u64, record: Record) {
         if generation != 0 && self.generation() == generation {
-            self.0.send(Kind::Records, generation, 0, vec![record]);
+            self.0.enqueue(generation, record);
         }
     }
     pub fn end_without_begin(&self, job: u64, stage: Stage) {
@@ -508,8 +619,8 @@ pub struct Scope {
     finished: bool,
 }
 impl Scope {
-    /// Terminal commit occurs under the runtime state lock: only enqueue here.
-    /// The receiver thread owns all subsequent socket work.
+    /// Terminal commit occurs under the runtime state lock; like every record,
+    /// this only enqueues and the diagnostic thread owns the socket work.
     pub fn defer_finish(mut self, failed: bool, canceled: bool, incomplete: bool) {
         use prisena_format_plugin_contract::worker_diagnostics::{CANCELED, FAILED};
         self.sampler.defer_record(
@@ -621,6 +732,7 @@ impl Endpoint {
         let (reader, writer) = UnixStream::pair()?;
         reader.set_nonblocking(true)?;
         writer.set_nonblocking(true)?;
+        let (pending, queued) = sync_channel(PENDING_RECORDS);
         let shared = Arc::new(Shared {
             socket: Mutex::new(Some(socket)),
             open: AtomicBool::new(true),
@@ -637,7 +749,8 @@ impl Endpoint {
             send_lock: Mutex::new(()),
             next_scope: AtomicU64::new(0),
             send_rate: Mutex::new((0, 0)),
-            pending: Mutex::new(VecDeque::new()),
+            pending,
+            queued: Mutex::new(queued),
             probes: Mutex::new(VecDeque::new()),
         });
         let wake = Arc::new(Wake {
@@ -820,6 +933,7 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
     let mut period = 0;
     let mut packets = 0;
     let mut renewed = 0;
+    let mut carry: Option<(u64, Vec<Record>)> = None;
     loop {
         let Ok(mut c) = wake.control.lock() else {
             shared.close();
@@ -875,25 +989,7 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
         }
         if !host && enabled {
             let current = shared.generation.load(Ordering::Acquire);
-            let records = shared
-                .pending
-                .lock()
-                .map(|mut q| {
-                    let mut records = Vec::new();
-                    while records.len()
-                        < prisena_format_plugin_contract::worker_diagnostics::MAX_RECORDS
-                    {
-                        let Some((g, r)) = q.pop_front() else { break };
-                        if g == current {
-                            records.push(r)
-                        }
-                    }
-                    records
-                })
-                .unwrap_or_default();
-            if !records.is_empty() {
-                shared.send(Kind::Records, current, 0, records);
-            }
+            flush_records(&shared, current, &mut carry);
         }
         let mut fds = [
             libc::pollfd {
@@ -1005,9 +1101,8 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
                         if let Ok(mut rate) = shared.send_rate.lock() {
                             *rate = (0, 0);
                         }
-                        if let Ok(mut pending) = shared.pending.lock() {
-                            pending.clear();
-                        }
+                        shared.discard_queued();
+                        carry = None;
                     }
                     generation = packet.generation;
                     sequence = packet.sequence;
@@ -1054,10 +1149,42 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
             }
         }
     }
+    if !host {
+        // A closing Worker endpoint still sends what its producers queued.
+        let current = shared.generation.load(Ordering::Acquire);
+        if current != 0 {
+            flush_records(&shared, current, &mut carry);
+        }
+    }
     shared.close();
     if let Ok(mut c) = wake.control.lock() {
         c.applied = c.revision;
         wake.applied.notify_all();
+    }
+}
+
+/// The diagnostic thread is the only record sender. A batch the peer buffer
+/// or packet budget refuses is kept, in order, for the next turn.
+fn flush_records(shared: &Shared, generation: u64, carry: &mut Option<(u64, Vec<Record>)>) {
+    for _ in 0..PACKETS_PER_TURN {
+        let records = match carry.take() {
+            Some((g, records)) if g == generation => records,
+            _ => {
+                let records = shared.take_queued(generation);
+                if records.is_empty() {
+                    return;
+                }
+                records
+            }
+        };
+        match shared.send_records(generation, &records) {
+            Delivery::Sent => {}
+            Delivery::Full => {
+                *carry = Some((generation, records));
+                return;
+            }
+            Delivery::Failed => return,
+        }
     }
 }
 
@@ -1084,7 +1211,7 @@ mod tests {
         }
     }
     #[test]
-    fn deferred_loss_never_waits_and_is_saturating_and_incarnation_scoped() {
+    fn producer_loss_is_only_a_full_queue_never_waits_and_is_incarnation_scoped() {
         let _serial = SERIAL.lock().unwrap();
         let (a, b) = pair().unwrap();
         let host = Endpoint::host(a).unwrap();
@@ -1092,35 +1219,45 @@ mod tests {
         assert!(host.set_generation(501));
         let sampler = worker.sampler();
         until(|| sampler.generation() == 501);
-        let pending = sampler.0.pending.lock().unwrap();
-        let send = sampler.0.send_lock.lock().unwrap();
-        let (finished, wait) = std::sync::mpsc::channel();
-        let other = sampler.clone();
-        let thread = std::thread::spawn(move || {
-            other.defer_record(
-                501,
-                Record {
-                    job: 1,
-                    scope: 0,
-                    tick: 0,
-                    value: 3,
-                    auxiliary: 0,
-                    stage: Stage::SpillRows,
-                    edge: Edge::Summary,
-                    flags: 0,
-                },
-            );
-            finished.send(()).unwrap();
+        let record = Record {
+            job: 1,
+            scope: 0,
+            tick: 0,
+            value: 3,
+            auxiliary: 0,
+            stage: Stage::SpillRows,
+            edge: Edge::Summary,
+            flags: 0,
+        };
+        {
+            // Keep the diagnostic thread out of the queue so nothing drains.
+            let queued = sampler.0.queued.lock().unwrap();
+            let send = sampler.0.send_lock.lock().unwrap();
+            let (finished, wait) = std::sync::mpsc::channel();
+            let other = sampler.clone();
+            let thread = std::thread::spawn(move || {
+                for _ in 0..=PENDING_RECORDS {
+                    other.defer_record(501, record);
+                }
+                finished.send(()).unwrap();
+            });
+            let completed = wait.recv_timeout(Duration::from_secs(1)).is_ok();
+            drop(send);
+            drop(queued);
+            thread.join().unwrap();
+            assert!(completed, "a full queue is loss, never a wait");
+        }
+        // Every queued record arrives; the one beyond capacity is the only loss.
+        let (mut delivered, mut dropped) = (0, 0_u64);
+        until(|| {
+            for packet in host.drain() {
+                if packet.kind == Kind::Records {
+                    delivered += packet.records.len();
+                    dropped += u64::from(packet.dropped);
+                }
+            }
+            delivered == PENDING_RECORDS && dropped == 1
         });
-        let completed = wait.recv_timeout(Duration::from_secs(1)).is_ok();
-        drop(send);
-        drop(pending);
-        thread.join().unwrap();
-        assert!(
-            completed,
-            "diagnostic loss must return with producer locks still held"
-        );
-        assert_eq!(worker.counters().dropped, 1);
         sampler.0.loss(501, u32::MAX);
         sampler.0.loss(501, 1);
         assert_eq!(sampler.0.take_loss(501), u32::MAX);
@@ -1130,6 +1267,120 @@ mod tests {
         until(|| sampler.generation() == 502);
         sampler.0.loss(501, 99);
         assert_eq!(worker.counters().dropped, 0);
+    }
+    #[test]
+    fn producers_never_lose_records_while_the_sender_is_busy() {
+        let _serial = SERIAL.lock().unwrap();
+        let (a, b) = pair().unwrap();
+        let host = Endpoint::host(a).unwrap();
+        let worker = Endpoint::worker(b, 0).unwrap();
+        assert!(host.set_generation(31));
+        let sampler = worker.sampler();
+        until(|| sampler.generation() == 31);
+        until(|| host.drain().iter().any(|p| p.kind == Kind::Ready));
+        {
+            // The diagnostic thread holds these for one send or receive. A
+            // producer arriving meanwhile neither waits nor loses its records.
+            let send = sampler.0.send_lock.lock().unwrap();
+            let socket = sampler.0.socket.lock().unwrap();
+            let producer = sampler.clone();
+            let (done, finished) = std::sync::mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                let scope = producer.scope(7, Stage::Job).unwrap();
+                producer.defer_record(
+                    31,
+                    Record {
+                        job: 7,
+                        scope: 0,
+                        tick: 0,
+                        value: 1,
+                        auxiliary: 0,
+                        stage: Stage::SpillRows,
+                        edge: Edge::Summary,
+                        flags: 0,
+                    },
+                );
+                scope.finish(false);
+                done.send(()).unwrap();
+            });
+            assert!(
+                finished.recv_timeout(Duration::from_secs(1)).is_ok(),
+                "producers never wait for the sender"
+            );
+            thread.join().unwrap();
+            assert_eq!(
+                worker.counters().dropped,
+                0,
+                "a busy sender is not exhausted capacity"
+            );
+            drop(socket);
+            drop(send);
+        }
+        let mut records = vec![];
+        until(|| {
+            for packet in host.drain() {
+                if packet.kind == Kind::Records {
+                    assert_eq!(packet.dropped, 0);
+                    records.extend(packet.records);
+                }
+            }
+            records.len() == 3
+        });
+        assert_eq!(
+            records.iter().map(|r| r.edge).collect::<Vec<_>>(),
+            [Edge::Begin, Edge::Summary, Edge::End]
+        );
+    }
+    #[test]
+    fn a_full_peer_buffer_delays_records_without_losing_them() {
+        let _serial = SERIAL.lock().unwrap();
+        let (a, b) = pair().unwrap();
+        let worker = Endpoint::worker(b, 0).unwrap();
+        assert!(try_send(&a, &p(Kind::Begin, 3, 1)));
+        until(|| worker.sampler().generation() == 3);
+        // The raw Host side does not read yet, so its 32 KiB buffer fills
+        // long before these 1,024 records (25 packets) are sent.
+        let sampler = worker.sampler();
+        for value in 1..=PENDING_RECORDS as u64 {
+            sampler.record(
+                3,
+                Record {
+                    job: 1,
+                    scope: 0,
+                    tick: 0,
+                    value,
+                    auxiliary: 0,
+                    stage: Stage::SpillRows,
+                    edge: Edge::Summary,
+                    flags: 0,
+                },
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let (mut values, mut dropped) = (vec![], 0_u64);
+        let end = Instant::now() + Duration::from_secs(2);
+        while values.len() < PENDING_RECORDS {
+            assert!(
+                Instant::now() < end,
+                "only {} records arrived; worker {:?}",
+                values.len(),
+                worker.counters()
+            );
+            match receive(&a) {
+                Ok(packet) if packet.kind == Kind::Records => {
+                    dropped += u64::from(packet.dropped);
+                    values.extend(packet.records.iter().map(|r| r.value));
+                }
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(1)),
+            }
+        }
+        assert_eq!(dropped, 0);
+        assert_eq!(worker.counters().dropped, 0);
+        assert!(
+            values.windows(2).all(|w| w[0] < w[1]),
+            "records stay in order"
+        );
     }
     #[test]
     fn off_parks_immediately_without_reads_clocks_or_next_business_action() {
@@ -1156,7 +1407,7 @@ mod tests {
         assert!(host.set_generation(0));
     }
     #[test]
-    fn concurrent_scopes_have_unique_ids_and_do_not_reorder_packets() {
+    fn concurrent_scopes_have_unique_ids_arrive_in_order_and_lose_nothing() {
         let _serial = SERIAL.lock().unwrap();
         let (a, b) = pair().unwrap();
         let host = Endpoint::host(a).unwrap();
@@ -1173,17 +1424,29 @@ mod tests {
                 });
             }
         });
-        std::thread::sleep(Duration::from_millis(30));
-        assert!(host.counters().open);
-        let mut ids = std::collections::BTreeSet::new();
-        for packet in host.drain() {
-            for record in packet.records {
-                if record.edge == Edge::Begin {
-                    assert!(ids.insert(record.scope));
+        let mut begun = std::collections::BTreeSet::new();
+        let mut ended = std::collections::BTreeSet::new();
+        let mut dropped = 0_u64;
+        until(|| {
+            for packet in host.drain() {
+                dropped += u64::from(packet.dropped);
+                for record in packet.records {
+                    match record.edge {
+                        Edge::Begin => assert!(begun.insert(record.scope)),
+                        Edge::End => {
+                            assert!(begun.contains(&record.scope), "an End before its Begin");
+                            assert!(ended.insert(record.scope));
+                        }
+                        _ => {}
+                    }
                 }
             }
-        }
-        assert!(!ids.is_empty());
+            ended.len() == 64
+        });
+        assert_eq!(begun.len(), 64);
+        assert_eq!(dropped, 0);
+        assert_eq!(worker.counters().dropped, 0);
+        assert!(host.counters().open);
     }
     #[test]
     fn oversized_packet_retires_only_diagnostics_and_full_socket_send_never_waits() {
@@ -1358,22 +1621,27 @@ mod tests {
         until(|| host.drain().iter().any(|p| p.kind == Kind::Ready));
         let sample = worker.sampler();
         let old = sample.scope(1, Stage::Job).unwrap();
-        let guard = sample.0.pending.lock().unwrap();
-        sample.defer_record(
-            1,
-            Record {
-                job: 1,
-                scope: 0,
-                tick: 0,
-                value: 1,
-                auxiliary: 0,
-                stage: Stage::SpillRows,
-                edge: Edge::Summary,
-                flags: 0,
-            },
-        );
-        drop(guard);
-        assert_eq!(worker.counters().dropped, 1);
+        {
+            // A queue the diagnostic thread cannot drain fills; one more is loss.
+            let queued = sample.0.queued.lock().unwrap();
+            for _ in 0..=PENDING_RECORDS {
+                sample.defer_record(
+                    1,
+                    Record {
+                        job: 1,
+                        scope: 0,
+                        tick: 0,
+                        value: 1,
+                        auxiliary: 0,
+                        stage: Stage::SpillRows,
+                        edge: Edge::Summary,
+                        flags: 0,
+                    },
+                );
+            }
+            assert!(worker.counters().dropped >= 1);
+            drop(queued);
+        }
         assert!(host.set_generation(0));
         until(|| sample.generation() == 0);
         assert!(host.set_generation(2));

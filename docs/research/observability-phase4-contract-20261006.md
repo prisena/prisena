@@ -43,7 +43,10 @@ Jobs/owners. Diagnostics retire without invoking business fencing or shutdown.
 
 Private receiver semantic validation precedes enqueue. Unknown/out-of-range
 stage/edge/reason/shape/rights/oversize retires only that diagnostic endpoint;
-unknown early Job association is bounded loss. All packet/table/arena/export bounds
+unknown early Job association is bounded loss of only that Job's records; the rest of
+their batch proceeds. Worker producers only enqueue (1,024 records, lock-free); the
+diagnostic thread alone sends and keeps a refused batch for its next turn, so loss
+means a full queue or an invalid record. All packet/table/arena/export bounds
 and Off behavior are executable unit/native gates, documented in the verification
 record. Browser fixture is illustrative presentation only; native GUI is pending.
 

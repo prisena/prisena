@@ -5,6 +5,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Worker diagnostic records are no longer lost to momentary contention. Every
+  producer now enqueues into one bounded lock-free queue and the Worker's
+  diagnostic thread alone sends, keeping a batch a full peer buffer or the packet
+  budget refuses for its next turn; only a full queue or an invalid record is
+  loss. The Host delivers the associated records of a mixed batch at once and
+  counts only a never-associated Job's records as lost. Phase5's warm Recording
+  baselines had lost 2 and 4 records this way.
+
 - Repair Worker capture lifecycle and accuracy: stale Off cannot stop a newer
   recording; genuine Worker spans and resource counters appear in exported
   timelines with their native clock error. Source loss remains visible across
