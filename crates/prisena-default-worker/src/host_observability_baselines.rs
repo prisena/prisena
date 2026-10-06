@@ -74,6 +74,22 @@ fn ingest(
                 observed.push((input.generation, job.clone(), flag));
             }
         }
+        if input.clock_proved
+            && input.owner == OWNER
+            && input.record.edge == Edge::Summary
+            && input.record.flags == 0
+        {
+            let flag = match input.record.stage {
+                Stage::QueryReservation => 4,
+                Stage::CohortReservation => 8,
+                _ => 0,
+            };
+            if flag != 0
+                && let Some(job) = input.job.as_ref()
+            {
+                observed.push((input.generation, job.clone(), flag));
+            }
+        }
         recorder.ingest_worker_stream(input, anchor, now);
     }
     observed
@@ -155,13 +171,17 @@ impl Pump {
         }
         self.signal.1.notify_all();
     }
-    fn require_tail(&self, recorder: &PerformanceRecorder, job: &str) {
+    fn require_tail(&self, recorder: &PerformanceRecorder, job: &str, required: u8) {
         let Some((_, generation)) = recorder.active_identity() else {
             return;
         };
         let mut state = self.signal.0.lock().unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
-        while state.jobs.get(&(generation, job.into())) != Some(&3) {
+        while !state
+            .jobs
+            .get(&(generation, job.into()))
+            .is_some_and(|flags| flags & required == required)
+        {
             let remaining = deadline
                 .checked_duration_since(Instant::now())
                 .expect("proved complete Worker scope missing");
@@ -425,8 +445,6 @@ fn open(
     let session = receipt.attachment.unwrap().session_handle;
     let claimed_at = Instant::now();
     let claim = claimed_at.duration_since(start).as_nanos() as u64;
-    let binding = h.workbench.job_worker(&job).unwrap();
-    h.workbench.forget_settled_jobs(&binding).unwrap();
     (session, terminal, claim, job, claimed_at)
 }
 fn query(
@@ -496,8 +514,6 @@ fn query(
         .accept_decoded_result(&job, snapshot.result.unwrap())
         .unwrap();
     let result = elapsed(start);
-    let binding = h.workbench.job_worker(&job).unwrap();
-    h.workbench.forget_settled_jobs(&binding).unwrap();
     (terminal, result, job)
 }
 fn merge_coverage(
@@ -625,6 +641,10 @@ fn observability_spawned_baselines() {
         begin(&recorder, mode);
         pump.active(mode != PerformanceBaselineModeV1::Off);
         let mut block_jobs = Vec::with_capacity(14);
+        // Keep parked, healthy endpoints alive until freeze. Worker shutdown
+        // then lies outside its measured Job observation interval; genuine
+        // closure before park remains visible and fails this experiment.
+        let mut parked_endpoints = Vec::with_capacity(14);
         for index in 0..14 {
             require_phase(&recorder, mode);
             let measured = index >= 2;
@@ -649,7 +669,27 @@ fn observability_spawned_baselines() {
                 let (_, terminal, claim, job, claimed_at) = open(&h, &fixture, &runtime, &recorder);
                 let total = claimed_at.duration_since(total).as_nanos() as u64;
                 require_phase(&recorder, mode);
-                pump.require_tail(&recorder, &job);
+                pump.require_tail(&recorder, &job, 3);
+                if mode != PerformanceBaselineModeV1::Off {
+                    let endpoint = h
+                        .connection
+                        .diagnostic_endpoint()
+                        .expect("a cold On sample needs diagnostics");
+                    assert!(
+                        endpoint.counters().open,
+                        "diagnostics must be healthy before the explicit post-Job cutoff"
+                    );
+                    assert!(
+                        endpoint.set_generation(0),
+                        "the Host receiver must acknowledge its parked read set"
+                    );
+                    assert!(endpoint.counters().parked && endpoint.counters().open);
+                    let _ = ingest(
+                        &recorder,
+                        prisena_format_plugin_host::drain_worker_diagnostics(),
+                    );
+                    parked_endpoints.push(endpoint);
+                }
                 drop(h);
                 assert!(
                     worker_children(&worker_binary()).is_empty(),
@@ -672,11 +712,12 @@ fn observability_spawned_baselines() {
             }
         }
         for job in &block_jobs {
-            pump.require_tail(&recorder, job);
+            pump.require_tail(&recorder, job, 15);
         }
         let name = format!("{}-{:?}-{:?}.json", workload, mode, block).to_ascii_lowercase();
         let coverage = finish(&recorder, mode, &name);
         pump.active(false);
+        drop(parked_endpoints);
         for s in series.iter_mut().filter(|s| s.mode == mode) {
             merge_coverage(&mut s.capture_coverage, coverage.clone());
         }

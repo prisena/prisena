@@ -204,7 +204,7 @@
         },
         "maxCallsLog2": {
           "format": "uint8",
-          "maximum": 255,
+          "maximum": 64,
           "minimum": 0,
           "type": "integer"
         },

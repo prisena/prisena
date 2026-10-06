@@ -28669,7 +28669,7 @@ validate476.errors = vErrors;
 return errors === 0;
 }
 
-const schema229 = {"additionalProperties":false,"properties":{"attempt":{"maximum":4294967295,"minimum":0,"type":"integer"},"bytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"bytesLog2":{"maximum":255,"minimum":0,"type":"integer"},"calls":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"callsLog2":{"maximum":255,"minimum":0,"type":"integer"},"clock":{"maximum":65535,"minimum":0,"type":"integer"},"code":{"$ref":"#/definitions/PluginPerformanceCode"},"durUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"epoch":{"maximum":65535,"minimum":0,"type":"integer"},"job":{"maximum":4294967295,"minimum":0,"type":"integer"},"kind":{"$ref":"#/definitions/PerformanceKind"},"lanePartial":{"type":"boolean"},"operation":{"$ref":"#/definitions/PluginPerformanceOperation"},"outcome":{"$ref":"#/definitions/PluginPerformanceOutcome"},"placement":{"$ref":"#/definitions/PerformancePlacementV1"},"provider":{"maximum":65535,"minimum":0,"type":"integer"},"realm":{"$ref":"#/definitions/PluginPerformanceRealm"},"seq":{"maximum":4294967295,"minimum":0,"type":"integer"},"stage":{"$ref":"#/definitions/PluginPerformanceStage"},"startUs":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"window":{"maximum":65535,"minimum":0,"type":"integer"}},"required":["attempt","clock","durUs","epoch","job","kind","operation","placement","provider","realm","seq","stage","window"],"type":"object"};
+const schema229 = {"additionalProperties":false,"properties":{"attempt":{"maximum":4294967295,"minimum":0,"type":"integer"},"bytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"bytesLog2":{"maximum":64,"minimum":0,"type":"integer"},"calls":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"callsLog2":{"maximum":64,"minimum":0,"type":"integer"},"clock":{"maximum":65535,"minimum":0,"type":"integer"},"code":{"$ref":"#/definitions/PluginPerformanceCode"},"durUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"epoch":{"maximum":65535,"minimum":0,"type":"integer"},"job":{"maximum":4294967295,"minimum":0,"type":"integer"},"kind":{"$ref":"#/definitions/PerformanceKind"},"lanePartial":{"type":"boolean"},"operation":{"$ref":"#/definitions/PluginPerformanceOperation"},"outcome":{"$ref":"#/definitions/PluginPerformanceOutcome"},"placement":{"$ref":"#/definitions/PerformancePlacementV1"},"provider":{"maximum":65535,"minimum":0,"type":"integer"},"realm":{"$ref":"#/definitions/PluginPerformanceRealm"},"seq":{"maximum":4294967295,"minimum":0,"type":"integer"},"stage":{"$ref":"#/definitions/PluginPerformanceStage"},"startUs":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"window":{"maximum":65535,"minimum":0,"type":"integer"}},"required":["attempt","clock","durUs","epoch","job","kind","operation","placement","provider","realm","seq","stage","window"],"type":"object"};
 const schema230 = {"enum":["available","unavailable","pointerInput","keyboardInput","otherInput","actionTab","actionTool","actionDocument","actionExecute","actionCancel","actionOpen","focused","unfocused","visible","hidden","suspendedGap","normalBuild","profilingBuild","windowChanged","profilerWorkbenchMount","profilerWorkbenchUpdate","profilerWorkbenchNestedUpdate","profilerDocumentMount","profilerDocumentUpdate","profilerDocumentNestedUpdate","profilerResultGridMount","profilerResultGridUpdate","profilerResultGridNestedUpdate","profilerToolsMount","profilerToolsUpdate","profilerToolsNestedUpdate","profilerEditorProjectionMount","profilerEditorProjectionUpdate","profilerEditorProjectionNestedUpdate","partial","queueClassLimit","queueExecutionPermit","queueWeightedUnits","queueMemoryOvercommit","queueWindowRotation","queueProtectedHead","nativeClockProved","missingBegin","missingEnd","stillRunningAtCutoff","logicalOwnership","unknownPayloads","encodedEquivalent","replaced","capacity","notObserved","routeChanged","notVisible","feedbackSuperseded","requestCanceled","requestFailed","publicationRejected","admissionRejected","controlRefused","tooLate","notCanceled","invalidClock","frameUnavailable","noFrames","frameLimit","rafYesLongTaskYes","rafYesLongTaskNo","rafNoLongTaskYes","rafNoLongTaskNo","runResult","preview","document","invalidIdentity","invalidCatalog","duplicateWorker","duplicateOperation","unknownWorker","unknownOperation","ownerMismatch","invalidAuthority","requestConflict","referenceNotFound","invalidState","permissionDenied","payloadTooLarge","capacityExceeded","operationInFlight","operationCancelled","workerFailure","workerEpochFailed","adapterPanic","adapterState","adapterUnavailable","canceled","cleanupFailed","connectionRevisionRevoked","credentialExpired","credentialTimeout","credentialUnavailable","csvContractViolation","destinationChanged","directoryUnavailable","duplicateSession","endpointUnavailable","executionTimeout","generatedReadbackFailed","generatedReadbackMismatch","generationOutputMismatch","incompleteOutput","invalid","invalidCredential","invalidDocument","invalidGenerationRequest","invalidGenerationResultEnvelope","invalidOpenBudget","invalidProjection","invalidQueryDeclaration","invalidQueryRunEnvelope","invalidReadPolicy","invalidReadRange","invalidRequest","invalidSessionPublication","invalidSource","linkedOutput","missingGenerationResultEnvelope","missingOutput","missingOutputAuthority","missingOwner","missingQueryRunEnvelope","missingQueryTarget","missingSession","missingSessionPublication","missingSessionSource","nameConflict","objectUnavailable","openBudgetOverflow","openDeadlineExceeded","openSourceByteLimit","outputAuthorityMismatch","outputDepthExceeded","outputEntriesExceeded","outputExists","outputIdentityMismatch","outputSizeInvalid","outputSizeMismatch","outputTypeMismatch","pageIntrospectionFailed","parquetCaptureFailed","previewFailed","privateResult","privateSchemaMismatch","providerBuildFailed","publicationStateInvalid","publicationStateUnknown","publicationUnavailable","queryDeclarationMissing","queryExecutionFailed","queryHoldExpired","queryInjectedFailure","queryMemoryExhausted","queryPlanningFailed","querySettingsInvalid","querySettingsMissing","queryTableInvalid","readAttemptTimeout","readByteLimit","readDeadlineExceeded","readRangeLimit","readRequestLimit","resultPreparationFailed","resultTooLarge","retainedAccountOverflow","revisionGuardUnavailable","runtimeUnavailable","sessionOwnerMismatch","sessionRetentionLimit","sessionSourceMismatch","shortRead","sourceChanged","sourceFenced","sourceKindMismatch","sourceOutsideScope","sourceReadFailed","sourceReleased","sourceUnavailable","stagingConflict","symlinkOutput","unexpectedGenerationResultEnvelope","unexpectedOutput","unexpectedQueryRunEnvelope","unexpectedSessionPublication","unknownSession","unspecified","unsupported","unsupportedOutputMember","unsupportedSource","workerRetentionLimit","workerSessionLimit","writeFailed","queryExecutionBudgetExceeded","queryResourcePolicyDraining","queryMemoryOvercommitted","otherFailure"],"type":"string"};
 
 function validate534(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -28873,8 +28873,8 @@ return false;
 }
 if(errors === _errs6){
 if((typeof data2 == "number") && (isFinite(data2))){
-if(data2 > 255 || isNaN(data2)){
-validate533.errors = [wireIssue(instancePath+"/bytesLog2","maximum",{comparison: "<=", limit: 255})];
+if(data2 > 64 || isNaN(data2)){
+validate533.errors = [wireIssue(instancePath+"/bytesLog2","maximum",{comparison: "<=", limit: 64})];
 return false;
 }
 else {
@@ -28927,8 +28927,8 @@ return false;
 }
 if(errors === _errs10){
 if((typeof data4 == "number") && (isFinite(data4))){
-if(data4 > 255 || isNaN(data4)){
-validate533.errors = [wireIssue(instancePath+"/callsLog2","maximum",{comparison: "<=", limit: 255})];
+if(data4 > 64 || isNaN(data4)){
+validate533.errors = [wireIssue(instancePath+"/callsLog2","maximum",{comparison: "<=", limit: 64})];
 return false;
 }
 else {
@@ -29288,7 +29288,7 @@ validate533.errors = vErrors;
 return errors === 0;
 }
 
-const schema237 = {"additionalProperties":false,"properties":{"canceled":{"maximum":4294967295,"minimum":0,"type":"integer"},"code":{"$ref":"#/definitions/PluginPerformanceCode"},"count":{"maximum":4294967295,"minimum":0,"type":"integer"},"failed":{"maximum":4294967295,"minimum":0,"type":"integer"},"maxBytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"maxCalls":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"maxCallsLog2":{"maximum":255,"minimum":0,"type":"integer"},"maxUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"medianUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"operation":{"$ref":"#/definitions/PluginPerformanceOperation"},"p95Us":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"partial":{"maximum":4294967295,"minimum":0,"type":"integer"},"realm":{"$ref":"#/definitions/PluginPerformanceRealm"},"stage":{"$ref":"#/definitions/PluginPerformanceStage"},"variant":{"$ref":"#/definitions/PerformanceReportVariantV1"}},"required":["canceled","count","failed","operation","realm","stage","variant"],"type":"object"};
+const schema237 = {"additionalProperties":false,"properties":{"canceled":{"maximum":4294967295,"minimum":0,"type":"integer"},"code":{"$ref":"#/definitions/PluginPerformanceCode"},"count":{"maximum":4294967295,"minimum":0,"type":"integer"},"failed":{"maximum":4294967295,"minimum":0,"type":"integer"},"maxBytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"maxCalls":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"maxCallsLog2":{"maximum":64,"minimum":0,"type":"integer"},"maxUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"medianUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"operation":{"$ref":"#/definitions/PluginPerformanceOperation"},"p95Us":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"partial":{"maximum":4294967295,"minimum":0,"type":"integer"},"realm":{"$ref":"#/definitions/PluginPerformanceRealm"},"stage":{"$ref":"#/definitions/PluginPerformanceStage"},"variant":{"$ref":"#/definitions/PerformanceReportVariantV1"}},"required":["canceled","count","failed","operation","realm","stage","variant"],"type":"object"};
 const schema238 = {"enum":["ordinary","withVaultWait"],"type":"string"};
 
 function validate554(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -29483,8 +29483,8 @@ return false;
 }
 if(errors === _errs13){
 if((typeof data6 == "number") && (isFinite(data6))){
-if(data6 > 255 || isNaN(data6)){
-validate549.errors = [wireIssue(instancePath+"/maxCallsLog2","maximum",{comparison: "<=", limit: 255})];
+if(data6 > 64 || isNaN(data6)){
+validate549.errors = [wireIssue(instancePath+"/maxCallsLog2","maximum",{comparison: "<=", limit: 64})];
 return false;
 }
 else {
@@ -29795,7 +29795,7 @@ return errors === 0;
 }
 
 const schema239 = {"additionalProperties":false,"properties":{"args":{"$ref":"#/definitions/PerformanceTraceArgsV1"},"dur":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"name":{"$ref":"#/definitions/PerformanceTraceNameV1"},"ph":{"$ref":"#/definitions/PerformanceTracePhaseV1"},"pid":{"maximum":255,"minimum":0,"type":"integer"},"s":{"$ref":"#/definitions/PerformanceTraceScopeV1"},"tid":{"maximum":4294967295,"minimum":0,"type":"integer"},"ts":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":["args","name","ph","pid","tid","ts"],"type":"object"};
-const schema240 = {"additionalProperties":false,"properties":{"attempt":{"maximum":4294967295,"minimum":0,"type":"integer"},"bytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"bytesLog2":{"maximum":255,"minimum":0,"type":"integer"},"calls":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"callsLog2":{"maximum":255,"minimum":0,"type":"integer"},"code":{"$ref":"#/definitions/PluginPerformanceCode"},"epoch":{"maximum":65535,"minimum":0,"type":"integer"},"job":{"maximum":4294967295,"minimum":0,"type":"integer"},"name":{"$ref":"#/definitions/PerformanceTraceLaneNameV1"},"provider":{"maximum":65535,"minimum":0,"type":"integer"},"seq":{"maximum":4294967295,"minimum":0,"type":"integer"},"value":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"window":{"maximum":65535,"minimum":0,"type":"integer"}},"required":["attempt","epoch","job","provider","seq","window"],"type":"object"};
+const schema240 = {"additionalProperties":false,"properties":{"attempt":{"maximum":4294967295,"minimum":0,"type":"integer"},"bytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"bytesLog2":{"maximum":64,"minimum":0,"type":"integer"},"calls":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"callsLog2":{"maximum":64,"minimum":0,"type":"integer"},"code":{"$ref":"#/definitions/PluginPerformanceCode"},"epoch":{"maximum":65535,"minimum":0,"type":"integer"},"job":{"maximum":4294967295,"minimum":0,"type":"integer"},"name":{"$ref":"#/definitions/PerformanceTraceLaneNameV1"},"provider":{"maximum":65535,"minimum":0,"type":"integer"},"seq":{"maximum":4294967295,"minimum":0,"type":"integer"},"value":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"window":{"maximum":65535,"minimum":0,"type":"integer"}},"required":["attempt","epoch","job","provider","seq","window"],"type":"object"};
 const schema241 = {"enum":["nativeHost","alignedWebview","unalignedWebview","worker"],"type":"string"};
 
 function validate561(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -29897,8 +29897,8 @@ return false;
 }
 if(errors === _errs6){
 if((typeof data2 == "number") && (isFinite(data2))){
-if(data2 > 255 || isNaN(data2)){
-validate559.errors = [wireIssue(instancePath+"/bytesLog2","maximum",{comparison: "<=", limit: 255})];
+if(data2 > 64 || isNaN(data2)){
+validate559.errors = [wireIssue(instancePath+"/bytesLog2","maximum",{comparison: "<=", limit: 64})];
 return false;
 }
 else {
@@ -29951,8 +29951,8 @@ return false;
 }
 if(errors === _errs10){
 if((typeof data4 == "number") && (isFinite(data4))){
-if(data4 > 255 || isNaN(data4)){
-validate559.errors = [wireIssue(instancePath+"/callsLog2","maximum",{comparison: "<=", limit: 255})];
+if(data4 > 64 || isNaN(data4)){
+validate559.errors = [wireIssue(instancePath+"/callsLog2","maximum",{comparison: "<=", limit: 64})];
 return false;
 }
 else {
@@ -31015,8 +31015,8 @@ return false;
 }
 if(errors === _errs6){
 if((typeof data2 == "number") && (isFinite(data2))){
-if(data2 > 255 || isNaN(data2)){
-validate580.errors = [wireIssue(instancePath+"/bytesLog2","maximum",{comparison: "<=", limit: 255})];
+if(data2 > 64 || isNaN(data2)){
+validate580.errors = [wireIssue(instancePath+"/bytesLog2","maximum",{comparison: "<=", limit: 64})];
 return false;
 }
 else {
@@ -31069,8 +31069,8 @@ return false;
 }
 if(errors === _errs10){
 if((typeof data4 == "number") && (isFinite(data4))){
-if(data4 > 255 || isNaN(data4)){
-validate580.errors = [wireIssue(instancePath+"/callsLog2","maximum",{comparison: "<=", limit: 255})];
+if(data4 > 64 || isNaN(data4)){
+validate580.errors = [wireIssue(instancePath+"/callsLog2","maximum",{comparison: "<=", limit: 64})];
 return false;
 }
 else {

@@ -5,6 +5,7 @@ import { resolve, relative, dirname } from "node:path";
 import { decode, readBounded, summarize } from "./analyze";
 import { validateWorkerDescriptionV1, validatePerformanceBuildProofV1 } from "../../src/generated/wire/validators";
 import { workspaceInputs } from "./build-proof";
+import { runCommand } from "./process";
 import type { PerformanceComparisonContextV1, PerformanceBuildArtifactRoleV1 } from "../../src/generated/wire/types";
 
 function closedJSON(text: string): unknown { try { return JSON.parse(text) as unknown; } catch { throw new Error("Probe or build proof is not valid JSON."); } }
@@ -30,24 +31,8 @@ async function digest(path: string): Promise<string> {
   if (n !== size) throw new Error("Artifact changed during hashing.");
   return hash.digest("hex");
 }
-async function drain(stream: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array> {
-  const reader = stream.getReader(); const chunks: Uint8Array[] = []; let length = 0;
-  while (true) { const { value, done } = await reader.read(); if (done) break;
-    length += value.byteLength; if (length > max) { await reader.cancel(); throw new Error("Probe output exceeded its byte limit."); } chunks.push(value);
-  }
-  const result = new Uint8Array(length); let offset = 0;
-  for (const c of chunks) { result.set(c, offset); offset += c.byteLength; }
-  return result;
-}
 async function command(argv: string[], env: Record<string, string | undefined> = {}, max = 2 * 1024 * 1024) {
-  const child = Bun.spawn(argv, { env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
-  let escalation: ReturnType<typeof setTimeout> | undefined;
-  const timeout = setTimeout(() => { child.kill(); escalation = setTimeout(() => child.kill(9), 2000); }, 15 * 60 * 1000);
-  try {
-    const [out, err, status] = await Promise.all([drain(child.stdout, max), drain(child.stderr, max), child.exited]);
-    if (status !== 0) throw new Error("Local probe failed; this experiment is incomplete.");
-    return { out: new TextDecoder("utf-8", { fatal: true }).decode(out), err: new TextDecoder("utf-8", { fatal: true }).decode(err) };
-  } catch (error) { child.kill(); throw error; } finally { clearTimeout(timeout); if (escalation) clearTimeout(escalation); }
+  return runCommand(argv, { ...process.env, ...env }, max);
 }
 function safeArtifact(value: unknown): void {
   const json = JSON.stringify(value);
@@ -114,7 +99,8 @@ export async function runBaseline(args: readonly string[]) {
     harness: kind, warmupsPerBlock: spawned ? 2 : 0, samplesPerCondition: 24,
     executorThreads: 2, targetPartitions: 1, executionBackstopSeconds: 120,
     defaultQuerySettings: true, fixtureRole: spawned ? "validatedWide128Columns96RowGroups96000Rows" : "unusedControlProvenance", osCacheFlushed: false,
-    untimedMinimumStartCadenceMs: spawned ? 250 : 0, compilerProofSha256: await digest(resolve(root, "target/release/observability-build-proof.json")),
+    untimedMinimumStartCadenceMs: spawned ? 250 : 0,
+    coldEndpointObservationCutoff: kind === "cold" ? "healthyParkAfterCompleteJobBeforeShutdown" : "notApplicable", compilerProofSha256: await digest(resolve(root, "target/release/observability-build-proof.json")),
   };
   const context: PerformanceComparisonContextV1 = {
     sourceSha: source, sourceDirty: false, workerSha256: workerHash, harnessSha256: harnessHash,

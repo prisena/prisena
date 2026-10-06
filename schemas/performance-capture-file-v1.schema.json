@@ -382,7 +382,7 @@
         },
         "bytesLog2": {
           "format": "uint8",
-          "maximum": 255,
+          "maximum": 64,
           "minimum": 0,
           "type": "integer"
         },
@@ -394,7 +394,7 @@
         },
         "callsLog2": {
           "format": "uint8",
-          "maximum": 255,
+          "maximum": 64,
           "minimum": 0,
           "type": "integer"
         },
@@ -1049,7 +1049,7 @@
         },
         "maxCallsLog2": {
           "format": "uint8",
-          "maximum": 255,
+          "maximum": 64,
           "minimum": 0,
           "type": "integer"
         },
@@ -1359,7 +1359,7 @@
         },
         "bytesLog2": {
           "format": "uint8",
-          "maximum": 255,
+          "maximum": 64,
           "minimum": 0,
           "type": "integer"
         },
@@ -1371,7 +1371,7 @@
         },
         "callsLog2": {
           "format": "uint8",
-          "maximum": 255,
+          "maximum": 64,
           "minimum": 0,
           "type": "integer"
         },

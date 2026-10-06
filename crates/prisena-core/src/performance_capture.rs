@@ -716,8 +716,10 @@ pub struct PerformanceCaptureRecordV1 {
     #[schemars(range(max = "MAX_EXPORT_COUNT"))]
     pub calls: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 64))]
     pub bytes_log2: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 64))]
     pub calls_log2: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lane_partial: Option<bool>,
@@ -771,6 +773,7 @@ pub struct PerformanceReportRowV1 {
     #[schemars(range(max = "MAX_EXPORT_COUNT"))]
     pub max_calls: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 64))]
     pub max_calls_log2: Option<u8>,
     pub failed: u32,
     pub canceled: u32,

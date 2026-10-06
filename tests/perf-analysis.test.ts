@@ -60,6 +60,10 @@ describe("bounded Rust-validated local performance analysis", () => {
     expect(() => decode(bytes("x".repeat(16385)))).toThrow();
     expect(() => decode(new TextEncoder().encode("[".repeat(65) + "0" + "]".repeat(65)))).toThrow();
     expect(() => decode(bytes(baseline(31)))).toThrow();
+    const exactString = capture(); exactString.prisena.manifest.appVersion = "x".repeat(16384);
+    expect(() => decode(bytes(exactString))).not.toThrow();
+    exactString.prisena.manifest.appVersion += "x";
+    expect(() => decode(bytes(exactString))).toThrow();
     const calendar = capture(); calendar.prisena.manifest.capture.durationUs = 1_791_244_800_000;
     expect(() => decode(bytes(calendar))).toThrow("recording-window");
     expect(() => decode(bytes({ ...baseline(), secret: "/tmp/private SELECT value raw-error" }))).toThrow("supported Rust-generated schema");
@@ -138,11 +142,16 @@ describe("bounded Rust-validated local performance analysis", () => {
   });
   test("exact structural counts and cardinality buckets cannot be mixed", () => {
     const f = capture(); Object.assign(f.prisena, { records: [{ ...record(1), kind: "sample", stage: "querySpilledRows", calls: 25, callsLog2: 255 }] });
-    expect(() => decode(bytes(f))).toThrow("bucket units");
+    expect(() => decode(bytes(f))).toThrow();
     Object.assign(f.prisena, { records: [{ ...record(1), kind: "sample", stage: "querySpilledRows", callsLog2: 5 }] });
     const s = summarize(decode(bytes(f)));
     expect(s.rows[0].n).toBe(0);
     expect("maxCallsLog2" in s.rows[0] && s.rows[0].maxCallsLog2).toBe(5);
+    Object.assign(f.prisena, { records: [{ ...record(1), bytesLog2: 64 }] });
+    const bucket = summarize(decode(bytes(f)));
+    expect("maxBytesLog2" in bucket.rows[0] && bucket.rows[0].maxBytesLog2).toBe(64);
+    Object.assign(f.prisena, { records: [{ ...record(1), bytesLog2: 65 }] });
+    expect(() => decode(bytes(f))).toThrow();
   });
   test("trace stage/phase/time/identity/value must match its canonical record", () => {
     const f = capture();

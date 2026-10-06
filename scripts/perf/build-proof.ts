@@ -3,6 +3,7 @@ import { createReadStream, readFileSync, readdirSync, statSync, realpathSync, mk
 import { resolve } from "node:path";
 import { validatePerformanceBuildProofV1 } from "../../src/generated/wire/validators";
 import type { PerformanceBuildArtifactRoleV1, PerformanceBuildProofV1 } from "../../src/generated/wire/types";
+import { runCommand } from "./process";
 export async function hashArtifact(path: string): Promise<string> {
   if (statSync(path).size > 2 * 1024 ** 3) throw new Error("Artifact exceeds its hash budget.");
   const expected = statSync(path).size; let n = 0;
@@ -22,19 +23,7 @@ export function workspaceInputs(root: string) {
   return { count, sha256: h.digest("hex") };
 }
 async function command(argv: string[], env: Record<string, string | undefined>, max = 32 * 1024 * 1024) {
-  const child = Bun.spawn(argv, { env, stdout: "pipe", stderr: "pipe" });
-  let escalation: ReturnType<typeof setTimeout> | undefined;
-  const deadline = setTimeout(() => { child.kill(); escalation = setTimeout(() => child.kill(9), 2000); }, 60 * 60 * 1000);
-  const bounded = async (stream: ReadableStream<Uint8Array>) => {
-    const chunks: Uint8Array[] = []; let n = 0; const reader = stream.getReader(); while (true) { const { value: c, done } = await reader.read(); if (done) break; if ((n += c.length) > max) { child.kill(9); throw new Error("Build log exceeded its budget."); } chunks.push(c); }
-    const out = new Uint8Array(n); let at = 0; for (const c of chunks) { out.set(c, at); at += c.length; } return new TextDecoder().decode(out);
-  };
-  let out: string, err: string, status: number;
-  try { [out, err, status] = await Promise.all([bounded(child.stdout), bounded(child.stderr), child.exited]); }
-  catch (error) { child.kill(9); throw error; }
-  finally { clearTimeout(deadline); if (escalation) clearTimeout(escalation); }
-  if (status !== 0) throw new Error("The explicit baseline build failed; inspect the local build log.");
-  return { out, err };
+  return runCommand(argv, env, max, 60 * 60 * 1000);
 }
 
 /** Reject conflicting spellings; these are actual compiler words, not directory names. */

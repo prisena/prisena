@@ -342,6 +342,9 @@ path and are separate from GUI acceptance. Warm Query asserts one Worker epoch a
 Session; cold Open asserts each Worker is newly spawned and reaped. Off/Recording
 and Off/Watching runs retain 24 samples per condition in balanced blocks; capture
 blocks prove accepted placed begin/end records and bounded final-tail drain.
+Cold per-Job observations park a healthy receiver after complete scopes, ingest
+queued tail and retain the endpoint until freeze; subsequent shutdown is outside
+that observation interval. Warm Query additionally proves reservation summaries.
 The JS Off gate probe uses production modules under Bun and proves no performance
 clock read or record; it is not a WebKit run. Fixed terminal timing, paired empty-loop
 controls, timer-call floor and stderr I/O perturbation are recorded separately.

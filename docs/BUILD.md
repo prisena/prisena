@@ -362,7 +362,7 @@ is unavailable below 20 samples. Loss, cancellation, partial scopes, placement,
 clock uncertainty and report omissions remain separate fields.
 
 `bun scripts/perf/build-proof.ts <new-disposable-wide-fixture>` builds the selected
-release Worker and six probes in this worktree's private target after cleaning only
+release Worker and five native probes in this worktree's private target after cleaning only
 workspace release packages. It checks actual verbose rustc features/codegen, records
 hash-bound source/artifact/compiler proof and audits transitive `.d` source inputs.
 It also compiles the production JS probe and invokes the existing create-only wide
@@ -385,4 +385,15 @@ production modules into Bun with development diagnostics disabled; it is not a
 WKWebView or GUI baseline. Timer-pair minimum and unknown nominal resolution are
 reported separately. Keep fixed always-on Worker terminal timing separate from new
 Off gate cost, and opt-in stderr serialization/pipe I/O separate from capture cost.
+Cold On observations end after proved complete Open/Finalize scopes and a healthy,
+acknowledged Host receiver park; queued tail is ingested and the endpoint retained
+through freeze before cleanup. This excludes subsequent Worker shutdown from the
+per-Job capture interval without suppressing closure/loss inside it. Warm Query
+also waits for its authoritative Query/cohort reservation summaries outside timing.
+The summary CLI exposes a same-file balanced Off/On contrast only with complete
+coverage facts, one capture mode, identical iteration policy and ≥20 eligible samples.
+Its process helper rejects expired work even after exit 0 and bounds output/reaping;
+separate native Worker process groups remain owned by the formal Host lifecycle.
+Existing terminal timers and Query-account peak bookkeeping remain always-on;
+isolated new-gate probes cannot establish a zero total Off cost.
 The actual run evidence belongs in the phase5 verification record.

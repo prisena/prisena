@@ -36,7 +36,7 @@ export function decode(bytes: Uint8Array): Input {
     let depth = 0, quoted = false, escaped = false, stringBytes = 0;
     for (const byte of bytes) {
       if (quoted) {
-        if (++stringBytes > 16 * 1024) throw new Error();
+        if ((escaped || byte !== 34) && ++stringBytes > 16 * 1024) throw new Error();
         if (escaped) escaped = false;
         else if (byte === 92) escaped = true;
         else if (byte === 34) quoted = false;
@@ -74,7 +74,7 @@ export function decode(bytes: Uint8Array): Input {
       if (r.durUs > 3_600_000_000 || (r.startUs !== undefined && Math.abs(r.startUs) > value.prisena.manifest.capture.durationUs + 3_600_000_000)) throw new Error("Record exceeds its relative-time bound.");
       const proof = clocks.get(r.clock);
       if ((r.bytes !== undefined && r.bytesLog2 !== undefined) || (r.calls !== undefined && r.callsLog2 !== undefined)
-        || (r.bytesLog2 !== undefined && r.bytesLog2 > 53) || (r.callsLog2 !== undefined && r.callsLog2 > 53)
+        || (r.bytesLog2 !== undefined && r.bytesLog2 > 64) || (r.callsLog2 !== undefined && r.callsLog2 > 64)
         || (r.stage === "querySpilledRows" && r.calls !== undefined)) throw new Error("Record mixes exact and cardinality-bucket units.");
       const needsProof = r.realm === "worker" || r.realm === "webview";
       const allowedClock = r.realm === "webview" ? r.clock > 1 : r.clock === 1;
@@ -151,25 +151,27 @@ export function summarize(input: Input) {
           blocks: [...new Set(s.samples.map(x => x.block))],
         };
       }),
+      contrasts: baselineContrasts(input),
       omittedRows: 0,
     };
   }
   type Group = { realm: string; operation: string; stage: string; kind: string; code: string | null;
     durations: number[]; failed: number; canceled: number; partial: number; records: number; unaligned: number; unplaced: number;
-    maxBytes: number | null; maxCalls: number | null; maxCallsLog2: number | null };
+    maxBytes: number | null; maxBytesLog2: number | null; maxCalls: number | null; maxCallsLog2: number | null };
   const groups = new Map<string, Group>();
   for (const r of input.prisena.records) {
     const key = `${r.realm}/${r.operation}/${r.stage}/${r.kind}/${r.code ?? ""}`;
     let g = groups.get(key);
     if (!g) { g = { realm: r.realm, operation: r.operation, stage: r.stage, kind: r.kind, code: r.code ?? null,
       durations: [], failed: 0, canceled: 0, partial: 0, records: 0, unaligned: 0, unplaced: 0,
-      maxBytes: null, maxCalls: null, maxCallsLog2: null }; groups.set(key, g); }
+      maxBytes: null, maxBytesLog2: null, maxCalls: null, maxCallsLog2: null }; groups.set(key, g); }
     g.records++;
     if (r.outcome === "failed") g.failed++;
     if (r.outcome === "canceled") g.canceled++;
     if (r.placement === "unaligned") g.unaligned++;
     if (r.placement === "unplaced") g.unplaced++;
     if (r.bytes !== undefined) g.maxBytes = Math.max(g.maxBytes ?? 0, r.bytes);
+    if (r.bytesLog2 !== undefined) g.maxBytesLog2 = Math.max(g.maxBytesLog2 ?? 0, r.bytesLog2);
     if (r.calls !== undefined) g.maxCalls = Math.max(g.maxCalls ?? 0, r.calls);
     if (r.callsLog2 !== undefined) g.maxCallsLog2 = Math.max(g.maxCallsLog2 ?? 0, r.callsLog2);
     const partial = r.lanePartial === true || partialCodes.has(r.code ?? "") || r.placement === "beforeCapture";
@@ -239,13 +241,18 @@ export function compare(a: Input, b: Input) {
     if (durationRows.some(r => r.failed > 0 || r.canceled > 0 || r.partial > 0)) reasons.push("incompleteOrFailedSamples");
     if (summary.omittedRows > 0) reasons.push("analysisRowsOmitted");
     if ("series" in input) {
-      if (input.series.some(s => s.samples.some(x => x.droppedRecords > 0) ||
-        (s.captureCoverage && (s.captureCoverage.counters.some(c => c.count > 0 && !["duplicate", "reportOmittedRows", "summaryOmittedRows", "projectionOmitted", "otherOwnerRecords", "outsideWindow"].includes(c.kind)) ||
-          s.captureCoverage.partialRecords > 0)))) reasons.push("captureLossOrIncompleteCoverage");
+      for (const series of input.series) reasons.push(...baselineCoverageReasons(series));
+      if (input.series.some(s => s.samples.some(x => x.droppedRecords > 0))) reasons.push("captureLossOrIncompleteCoverage");
     } else {
       const c = input.prisena.manifest.coverage;
       if (c.rateLimited || c.quotaExceeded || c.invalid || c.localOverflow || c.identityOverflow || c.missingSegments || c.closedRealms || c.missingFinal ||
         c.workerTailUnavailable || c.exportOmitted || c.unalignedWindow || c.skippedEntries || c.skippedEntriesSaturated) reasons.push("captureLossOrIncompleteCoverage");
+    }
+  }
+  if ("series" in a && "series" in b) {
+    for (const series of a.series) {
+      const other = b.series.find(s => s.producer === series.producer && s.metric === series.metric && s.mode === series.mode);
+      if (other) reasons.push(...baselineIterationReasons([series, other]));
     }
   }
   const changes = reasons.length ? [] : sa.rows.slice(0, MAX_ROWS).map(row => {
@@ -257,6 +264,65 @@ export function compare(a: Input, b: Input) {
   });
   return { comparable: reasons.length === 0, provenanceCompatible, reasons: [...new Set(reasons)], changes, a: sa, b: sb,
     note: "A/B requires reviewed artifact provenance and compatible sample definitions. No automatic sum of stages or claim of CPU/GUI performance." };
+}
+
+// Integration: insert these constants/helpers BEFORE if (import.meta.main).
+// summarize() invokes baselineContrasts() from that block; appending constants
+// after it would leave them uninitialized during actual CLI execution.
+const coverageKinds: Record<import("../../src/generated/wire/types").PerformanceBaselineCoverageKindV1, true> = {
+  rateLimited:true, quotaExceeded:true, invalid:true, duplicate:true, localOverflow:true,
+  afterCutoff:true, identityOverflow:true, missingSegments:true, closedRealms:true,
+  missingFinal:true, workerTailUnavailable:true, exportOmitted:true, reportOmittedRows:true,
+  summaryOmittedRows:true, projectionOmitted:true, skippedEntries:true, skippedEntriesSaturated:true,
+  otherOwnerRecords:true, outsideWindow:true, unalignedWindow:true,
+};
+const spawnedElapsedMetrics = new Set<import("../../src/generated/wire/types").PerformanceBaselineMetricV1>([
+  "warmQueryTerminal", "warmQueryResult", "coldSpawnReady", "coldOpenTerminal", "coldOpenClaim", "coldOpenTotal",
+]);
+function baselineCoverageReasons(s: PerformanceBaselineFileV1["series"][number]): string[] {
+  const reasons: string[] = [];
+  if (s.producer === "spawnedHost" && (s.mode === "recording" || s.mode === "watching") &&
+    (!s.captureCoverage || s.captureCoverage.counters.length !== Object.keys(coverageKinds).length ||
+     Object.keys(coverageKinds).some(k => !s.captureCoverage?.counters.some(c => c.kind === k)))) reasons.push("missingCaptureCoverageFacts");
+  if (s.captureCoverage && (s.captureCoverage.partialRecords > 0 || s.captureCoverage.counters.some(c => c.count > 0 && !["duplicate", "reportOmittedRows", "summaryOmittedRows", "projectionOmitted", "otherOwnerRecords", "outsideWindow"].includes(c.kind)))) reasons.push("captureLossOrIncompleteCoverage");
+  return reasons;
+}
+// Reuse for a matched producer/metric/mode pair in cross-run compare(), too.
+function baselineIterationReasons(series: readonly PerformanceBaselineFileV1["series"][number][]): string[] {
+  const reasons: string[] = [];
+  // Different loop sizes amortize fixed timer/loop costs differently. A
+  // single comparison permits one identical iteration count in both arms.
+  const iterations = new Set(series.flatMap(s => s.samples.map(x => x.iterations)));
+  if (iterations.size !== 1) reasons.push("inconsistentIterationPolicy");
+  if (series.some(s => s.producer === "spawnedHost" && spawnedElapsedMetrics.has(s.metric) &&
+    s.samples.some(x => x.iterations !== 1))) reasons.push("invalidSpawnedIterations");
+  return reasons;
+}
+export function baselineContrasts(input: PerformanceBaselineFileV1) {
+  return input.series.filter(s => s.mode === "off").flatMap(off => {
+    const conditions = input.series.filter(on => on.producer === off.producer && on.metric === off.metric &&
+      (on.mode === "recording" || on.mode === "watching"));
+    const mixedCaptureModes = new Set(conditions.map(on => on.mode)).size > 1;
+    return conditions.map(on => {
+      const eligible = (s: typeof off) => s.samples.filter(x => x.outcome === "succeeded" && !x.partial && x.droppedRecords === 0);
+      const a = statistics(eligible(off).map(x => x.elapsedNs / x.iterations));
+      const b = statistics(eligible(on).map(x => x.elapsedNs / x.iterations));
+      const reasons = [...baselineCoverageReasons(off), ...baselineCoverageReasons(on), ...baselineIterationReasons([off, on])];
+      if (mixedCaptureModes) reasons.push("mixedCaptureConditions");
+      const c = input.comparisonContext;
+      if (!c) reasons.push("missingArtifactOrFixtureProvenance");
+      else if (c.sourceDirty || !["normal", "nativeOnly"].includes(c.frontend) || c.stderr !== "disabled") reasons.push("incompatibleSourceFrontendOrStderr");
+      if (a.n < 20 || b.n < 20) reasons.push("insufficientEligibleSamples");
+      if ([off,on].some(s => eligible(s).length !== s.samples.length)) reasons.push("incompleteOrFailedSamples");
+      const balanced = (s: typeof off, first: string, second: string) => s.samples.filter(x => x.block === first).length === 12 && s.samples.filter(x => x.block === second).length === 12 && s.samples.length === 24;
+      if (!balanced(off,"a1","a2") || !balanced(on,"b1","b2")) reasons.push("unbalancedConditionBlocks");
+      const delta = reasons.length || a.median === null || b.median === null ? null : b.median - a.median;
+      return { producer:off.producer, metric:off.metric, condition:on.mode, comparable:reasons.length===0,
+        reasons:[...new Set(reasons)], off:a, on:b, deltaMedian:delta,
+        percentMedian:delta===null || a.median===null || a.median===0 ? null : delta/a.median*100,
+        deltaP95:reasons.length || a.p95===null || b.p95===null ? null : b.p95-a.p95 };
+    });
+  });
 }
 
 if (import.meta.main) {

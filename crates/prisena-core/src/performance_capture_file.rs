@@ -91,8 +91,10 @@ pub struct PerformanceTraceArgsV1 {
     #[schemars(range(max = "MAX_EXPORT_COUNT"))]
     pub calls: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 64))]
     pub bytes_log2: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 64))]
     pub calls_log2: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<PluginPerformanceCode>,
