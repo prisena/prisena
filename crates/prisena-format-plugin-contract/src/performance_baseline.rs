@@ -327,6 +327,10 @@ pub struct PerformanceBuildProofV1 {
     pub rust_version: String,
     #[schemars(regex(pattern = "^[0-9a-f]{64}$"))]
     pub workspace_inputs_sha256: String,
+    #[schemars(regex(pattern = "^[0-9a-f]{64}$"))]
+    pub fixture_sha256: String,
+    #[schemars(range(max = 9007199254740991_u64))]
+    pub fixture_bytes: u64,
     #[schemars(range(min = 1, max = 10000))]
     pub workspace_dependency_files: u32,
     #[schemars(length(min = 1, max = 8))]

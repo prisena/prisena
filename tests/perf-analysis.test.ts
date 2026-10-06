@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { compilerFacts } from "../scripts/perf/build-proof";
 import { compare, decode, MAX_INPUT_BYTES, statistics, summarize } from "../scripts/perf/analyze";
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -41,6 +42,10 @@ function capture() {
 }
 
 describe("bounded Rust-validated local performance analysis", () => {
+  test("actual compiler facts reject overrides and alternate codegen spellings", () => {
+    expect(compilerFacts("rustc -C opt-level=3 --cfg 'feature=\"query\"'").features).toEqual(["query"]);
+    for (const extra of ["-Copt-level=0", "-C debuginfo=2", "-Cincremental=cache", "--codegen=debuginfo=full", "-C 'opt-level=0'"]) expect(() => compilerFacts(`rustc -C opt-level=3 ${extra}`)).toThrow();
+  });
   test("nearest rank, even median and unavailable small-sample p95", () => {
     expect(statistics([1, 3]).median).toBe(2);
     expect(statistics(Array.from({ length: 19 }, (_, i) => i + 1)).p95).toBeNull();

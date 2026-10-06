@@ -7,6 +7,7 @@ import { validateWorkerDescriptionV1, validatePerformanceBuildProofV1 } from "..
 import { workspaceInputs } from "./build-proof";
 import type { PerformanceComparisonContextV1, PerformanceBuildArtifactRoleV1 } from "../../src/generated/wire/types";
 
+function closedJSON(text: string): unknown { try { return JSON.parse(text) as unknown; } catch { throw new Error("Probe or build proof is not valid JSON."); } }
 const PREFIX = "prisena-performance-baseline ";
 const probes = {
   host: "plugin_performance::tests::observability_host_off_microbaseline",
@@ -89,15 +90,15 @@ export async function runBaseline(args: readonly string[]) {
   if (!/^[0-9a-f]{40}$/.test(source) || (await command(["git", "status", "--porcelain"])).out.trim()) throw new Error("Baseline requires a committed clean source tree.");
   auditInputs(root, worker, harness, kind === "webview");
   const [workerHash, harnessHash, fixtureHash] = await Promise.all([digest(worker), digest(harness), digest(fixture)]);
-  const proof: unknown = JSON.parse(new TextDecoder().decode(readBounded(resolve(root, "target/release/observability-build-proof.json"))));
+  const proof = closedJSON(new TextDecoder().decode(readBounded(resolve(root, "target/release/observability-build-proof.json"))));
   const inputs = workspaceInputs(root);
-  if (!validatePerformanceBuildProofV1(proof) || proof.sourceSha !== source || proof.workspaceInputsSha256 !== inputs.sha256 || proof.workspaceDependencyFiles !== inputs.count) throw new Error("Missing, stale or inconsistent compiler/source build proof.");
+  if (!validatePerformanceBuildProofV1(proof) || proof.sourceSha !== source || proof.workspaceInputsSha256 !== inputs.sha256 || proof.workspaceDependencyFiles !== inputs.count || proof.fixtureSha256 !== fixtureHash || proof.fixtureBytes !== statSync(fixture).size) throw new Error("Missing, stale or inconsistent compiler/source build proof.");
   const role: PerformanceBuildArtifactRoleV1 = kind === "webview" ? "productionJavascript" : ["warm", "cold"].includes(kind) ? "spawnedHarness" : kind === "host" || kind === "stderr" ? "hostHarness" : kind === "lane" ? "laneHarness" : kind === "worker" ? "diagnosticsHarness" : "runtimeHarness";
   for (const [expectedRole, hash] of [["worker", workerHash], [role, harnessHash]] as const) {
     const artifact = proof.artifacts.find(a => a.role === expectedRole && a.sha256 === hash);
     if (!artifact || !artifact.optimized || artifact.debugInfo || artifact.incremental || (expectedRole === "worker" && !artifact.selectedProductFeatures)) throw new Error("Artifact hash or actual compiler configuration lacks proof.");
   }
-  const description = JSON.parse((await command([worker, "--describe"], { PRISENA_TRACE_PLUGIN_PERF: undefined }, 1024 * 1024)).out) as unknown;
+  const description = closedJSON((await command([worker, "--describe"], { PRISENA_TRACE_PLUGIN_PERF: undefined }, 1024 * 1024)).out);
   if (!validateWorkerDescriptionV1(description) || !/^[0-9a-f]{16}$/.test(description.buildId) || description.plugins.length !== 1 || description.plugins[0].id !== "parquet" ||
     !description.plugins[0].operationCatalog.operations.some(o => o.class === "engineExecution") ||
     !description.plugins[0].operationCatalog.operations.some(o => o.class === "generation")) throw new Error("Worker does not prove the required selected build.");
