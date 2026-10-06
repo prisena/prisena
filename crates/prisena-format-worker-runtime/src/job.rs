@@ -42,6 +42,7 @@ use crate::{
     query_resources::{QueryMemoryAccount, QueryMemoryLedger},
     sandbox::SandboxExtension,
     source::{AdapterLocalSourceForm, AdapterSourceAccessError, AdapterSourceAuthority},
+    timing::{WorkerStageTiming, WorkerTimingStage, saturating_micros},
 };
 
 #[cfg(test)]
@@ -422,9 +423,18 @@ pub struct JobExecutionContext {
     credential_expiry: Option<u64>,
     unix_clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     publication: Option<Arc<GenerationPublicationControl>>,
+    timing: Arc<WorkerStageTiming>,
 }
 
 impl JobExecutionContext {
+    /// Record one coarse, Worker-local monotonic duration. The first report
+    /// per stage wins (including a measured zero); missing remains unavailable.
+    /// Conversion saturates at u64::MAX. This performs no allocation, locking
+    /// or callback and cannot change the Job's outcome or authority.
+    pub fn report_timing(&self, stage: WorkerTimingStage, elapsed: Duration) {
+        self.timing.report(stage, elapsed);
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.cancellation.is_cancelled()
     }
@@ -702,8 +712,10 @@ struct JobRecord {
     /// the channel has sent its settled snapshot.
     channel_open: bool,
     terminal_at: Option<Instant>,
+    received_at: Instant,
     execution_micros: Option<u64>,
     finalization_micros: Option<u64>,
+    phase_timing: WorkerJobTiming,
 }
 
 #[derive(Clone, Debug)]
@@ -769,12 +781,16 @@ impl JobRecord {
                     GenerationOutputDispositionV1::Unknown => GenerationOutputDisposition::Unknown,
                 },
             ) as i32,
-            worker_timing: (self.execution_micros.is_some() || self.finalization_micros.is_some())
-                .then(|| WorkerJobTiming {
-                    execution_micros: self.execution_micros,
-                    finalization_micros: self.finalization_micros,
-                    private_result_bytes: self.result.as_ref().map(|result| result.encoded_bytes),
-                }),
+            worker_timing: (self.terminal()
+                && (self.execution_micros.is_some()
+                    || self.finalization_micros.is_some()
+                    || self.phase_timing != WorkerJobTiming::default()))
+            .then(|| WorkerJobTiming {
+                execution_micros: self.execution_micros,
+                finalization_micros: self.finalization_micros,
+                private_result_bytes: self.result.as_ref().map(|result| result.encoded_bytes),
+                ..self.phase_timing
+            }),
         }
     }
 }
@@ -1024,13 +1040,14 @@ impl JobRuntime {
         channel: u64,
         request: SubmitJobRequest,
     ) -> Result<String, Status> {
+        let received_at = Instant::now();
         let (job_id, launches) = {
             let mut state = self.lock()?;
             self.reap_locked(&mut state, Instant::now());
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
             }
-            self.admit_locked(&mut state, &request, channel)?
+            self.admit_locked(&mut state, &request, channel, received_at)?
         };
         self.spawn_launches(launches);
         self.state_changed.notify_waiters();
@@ -1126,6 +1143,7 @@ impl JobRuntime {
         state: &mut RuntimeState,
         request: &SubmitJobRequest,
         channel: u64,
+        received_at: Instant,
     ) -> Result<(String, Vec<ExecutionLaunch>), Status> {
         let owner = request
             .owner
@@ -1545,8 +1563,10 @@ impl JobRuntime {
                 channel,
                 channel_open: true,
                 terminal_at: None,
+                received_at,
                 execution_micros: None,
                 finalization_micros: None,
+                phase_timing: WorkerJobTiming::default(),
             },
         );
         state.queue.push_back(job_id.clone());
@@ -2642,6 +2662,10 @@ impl JobRuntime {
                 .ok_or_else(|| Status::internal("queued Job disappeared"))?;
             job.slot_reserved = true;
             job.units_reserved = job.class == ScheduleClass::Query;
+            if job.class == ScheduleClass::Query {
+                job.phase_timing.query_queue_wait_micros =
+                    Some(saturating_micros(job.received_at.elapsed()));
+            }
             if requires_credentials {
                 let source_reference = job
                     .source_reference
@@ -2689,6 +2713,7 @@ impl JobRuntime {
         let job_id = launch.job.job_id.clone();
         let weak = Arc::downgrade(self);
         let progress_job = job_id.clone();
+        let phase_timing = Arc::new(WorkerStageTiming::default());
         let context = JobExecutionContext {
             cancellation: launch.cancellation.clone(),
             progress: Arc::new(move |progress| {
@@ -2704,6 +2729,7 @@ impl JobRuntime {
                 .and_then(AdapterCredential::expires_unix_seconds),
             unix_clock: Arc::clone(&self.unix_clock),
             publication: launch.publication.clone(),
+            timing: Arc::clone(&phase_timing),
         };
         let execution_timeout = launch.execution_timeout;
         let cancel_drain = launch.cancel_drain;
@@ -2783,6 +2809,7 @@ impl JobRuntime {
                 outcome,
                 execution_duration.load(Ordering::Acquire),
                 finalization_started,
+                phase_timing.snapshot(),
             );
         });
     }
@@ -2821,6 +2848,7 @@ impl JobRuntime {
         outcome: Result<PreparedResult, AdapterFailure>,
         execution_micros: u64,
         finalization_started: Instant,
+        mut phase_timing: WorkerJobTiming,
     ) {
         let launches = {
             let Ok(mut state) = self.state.lock() else {
@@ -2829,6 +2857,8 @@ impl JobRuntime {
             };
             if let Some(job) = state.jobs.get_mut(job_id) {
                 job.execution_micros = (execution_micros > 0).then_some(execution_micros);
+                phase_timing.query_queue_wait_micros = job.phase_timing.query_queue_wait_micros;
+                job.phase_timing = phase_timing;
             }
             let canceled = state
                 .jobs
@@ -4511,6 +4541,17 @@ mod tests {
             context: JobExecutionContext,
         ) -> Result<AdapterResult, AdapterFailure> {
             self.executions.fetch_add(1, Ordering::Relaxed);
+            if matches!(
+                job.private_request.as_slice(),
+                b"timing" | b"timing-failure"
+            ) {
+                context.report_timing(WorkerTimingStage::OpenSource, Duration::from_micros(17));
+                context.report_timing(WorkerTimingStage::OpenRead, Duration::MAX);
+                context.report_timing(WorkerTimingStage::OpenRead, Duration::from_micros(99));
+                if job.private_request == b"timing-failure" {
+                    return Err(AdapterFailure::new("controlledFailure", "timing"));
+                }
+            }
             self.last_result_payload_bytes
                 .store(job.result_policy.payload_bytes, Ordering::Release);
             // A Generation reports its own phases; any other progress from it
@@ -5089,6 +5130,98 @@ mod tests {
             AckDisposition::Claimed
         );
         session_id
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn terminal_timings_merge_first_reports_without_changing_success_or_failure() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        for (sequence, payload, expected) in [
+            (1, b"timing".as_slice(), JobState::Succeeded),
+            (2, b"timing-failure".as_slice(), JobState::Failed),
+        ] {
+            let id = submit(
+                &runtime,
+                request(
+                    &catalog,
+                    sequence,
+                    "lifecycle.open",
+                    owner(OwnerKind::Open, "window-1", &format!("open-{sequence}")),
+                    None,
+                    payload,
+                ),
+            )
+            .unwrap();
+            wait_for_state(&runtime, &id, expected).await;
+            let snapshot = snapshot(&runtime, &id);
+            let timing = snapshot.worker_timing.unwrap();
+            assert_eq!(timing.open_source_micros, Some(17));
+            assert_eq!(timing.open_read_micros, Some(u64::MAX));
+            assert_eq!(timing.open_decode_micros, None);
+            assert_eq!(timing.query_queue_wait_micros, None);
+            assert_eq!(timing.query_plan_micros, None);
+            if expected == JobState::Succeeded {
+                assert!(snapshot.result.is_some());
+                assert!(snapshot.failure.is_none());
+            } else {
+                assert!(snapshot.result.is_none());
+                assert_eq!(
+                    snapshot.failure.unwrap().code.as_deref(),
+                    Some("controlledFailure")
+                );
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn queue_wait_ends_at_the_permit_and_is_missing_for_a_queued_cancellation() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(
+            JobRuntimePolicy {
+                query_concurrency: 1,
+                ..JobRuntimePolicy::default()
+            },
+            Arc::clone(&adapter),
+        );
+        let first = open_session(&runtime, &catalog, 1, "window-1").await;
+        let second = open_session(&runtime, &catalog, 2, "window-2").await;
+        let query = |sequence, window, session, payload: &[u8]| {
+            request(
+                &catalog,
+                sequence,
+                "lifecycle.query",
+                owner(OwnerKind::Session, window, session),
+                Some(session),
+                payload,
+            )
+        };
+        let running = submit(&runtime, query(3, "window-1", &first, b"block")).unwrap();
+        wait_for_state(&runtime, &running, JobState::Running).await;
+        let canceled = submit(&runtime, query(4, "window-2", &second, b"echo")).unwrap();
+        wait_for_state(&runtime, &canceled, JobState::Queued).await;
+        assert!(snapshot(&runtime, &running).worker_timing.is_none());
+        assert!(snapshot(&runtime, &canceled).worker_timing.is_none());
+        runtime
+            .cancel(CancelJobRequest {
+                context: Some(runtime.context.clone()),
+                job: Some(JobReference {
+                    job_id: Some(canceled.clone()),
+                }),
+                cancellation_nonce: Some("cancel-timing-4".into()),
+            })
+            .unwrap();
+        wait_for_state(&runtime, &canceled, JobState::Canceled).await;
+        assert!(snapshot(&runtime, &canceled).worker_timing.is_none());
+        let queued = submit(&runtime, query(5, "window-2", &second, b"echo")).unwrap();
+        wait_for_state(&runtime, &queued, JobState::Queued).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        adapter.release();
+        wait_for_state(&runtime, &running, JobState::Succeeded).await;
+        wait_for_state(&runtime, &queued, JobState::Succeeded).await;
+        let timing = snapshot(&runtime, &queued).worker_timing.unwrap();
+        assert!(timing.query_queue_wait_micros.unwrap() >= 10_000);
+        assert!(timing.query_execute_micros.is_none());
+        assert!(timing.open_source_micros.is_none());
     }
 
     #[test]
@@ -6497,8 +6630,22 @@ mod tests {
             channel: TEST_CHANNEL,
             channel_open: true,
             terminal_at: Some(Instant::now()),
+            received_at: Instant::now(),
             execution_micros: Some(u64::MAX),
             finalization_micros: Some(u64::MAX),
+            phase_timing: WorkerJobTiming {
+                open_source_micros: Some(u64::MAX),
+                open_read_micros: Some(u64::MAX),
+                open_decode_micros: Some(u64::MAX),
+                open_capture_micros: Some(u64::MAX),
+                open_document_micros: Some(u64::MAX),
+                query_queue_wait_micros: Some(u64::MAX),
+                query_plan_micros: Some(u64::MAX),
+                query_execute_micros: Some(u64::MAX),
+                query_encode_micros: Some(u64::MAX),
+                query_metrics_micros: Some(u64::MAX),
+                ..Default::default()
+            },
             id,
         }
     }
@@ -6621,14 +6768,34 @@ mod tests {
                 execution_micros,
                 finalization_micros,
                 private_result_bytes,
+                open_source_micros,
+                open_read_micros,
+                open_decode_micros,
+                open_capture_micros,
+                open_document_micros,
+                query_queue_wait_micros,
+                query_plan_micros,
+                query_execute_micros,
+                query_encode_micros,
+                query_metrics_micros,
             } = worker_timing.as_ref().unwrap();
             assert_eq!(
                 [
                     *execution_micros,
                     *finalization_micros,
-                    *private_result_bytes
+                    *private_result_bytes,
+                    *open_source_micros,
+                    *open_read_micros,
+                    *open_decode_micros,
+                    *open_capture_micros,
+                    *open_document_micros,
+                    *query_queue_wait_micros,
+                    *query_plan_micros,
+                    *query_execute_micros,
+                    *query_encode_micros,
+                    *query_metrics_micros,
                 ],
-                [Some(u64::MAX); 3]
+                [Some(u64::MAX); 13]
             );
 
             let event =
@@ -6641,8 +6808,9 @@ mod tests {
                 "the rest of a result snapshot takes {rest} bytes"
             );
             println!(
-                "widest {} result snapshot: {bytes} bytes, {rest} beside its envelope",
-                if query { "Query" } else { "Generation" }
+                "widest {} result snapshot: {bytes} bytes, {rest} beside its envelope, {} bytes remaining",
+                if query { "Query" } else { "Generation" },
+                CONTROL_ENCODED_MESSAGE_BYTES - bytes,
             );
         }
     }
@@ -7308,6 +7476,7 @@ mod tests {
             credential_expiry: Some(10),
             unix_clock: Arc::new(move || observed_clock.load(Ordering::Acquire)),
             publication: None,
+            timing: Arc::new(WorkerStageTiming::default()),
         };
 
         assert!(context.authorize_read_attempt().is_ok());

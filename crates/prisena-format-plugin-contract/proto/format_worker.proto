@@ -346,6 +346,18 @@ message WorkerJobTiming {
   optional uint64 execution_micros = 1;
   optional uint64 finalization_micros = 2;
   optional uint64 private_result_bytes = 3;
+  // Coarse Worker-local monotonic durations. Missing means unobserved, not zero.
+  // These fixed diagnostic fields do not change any Job/result semantics.
+  optional uint64 open_source_micros = 4;
+  optional uint64 open_read_micros = 5;
+  optional uint64 open_decode_micros = 6;
+  optional uint64 open_capture_micros = 7;
+  optional uint64 open_document_micros = 8;
+  optional uint64 query_queue_wait_micros = 9;
+  optional uint64 query_plan_micros = 10;
+  optional uint64 query_execute_micros = 11;
+  optional uint64 query_encode_micros = 12;
+  optional uint64 query_metrics_micros = 13;
 }
 
 enum CredentialKind {

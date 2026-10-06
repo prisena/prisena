@@ -1158,6 +1158,42 @@ not shorten the wait behind a long running Query in the only Query slot.
 The operation contract's `oldest-eligible-capacity-scheduling` semantic
 revision v2 names this rule; protobuf remains v3.
 
+Terminal `WorkerJobTiming` snapshots retain `execution_micros`,
+`finalization_micros` and `private_result_bytes`, and may carry these fixed,
+optional coarse phase durations. All durations use the Worker's local
+monotonic clock, in saturating `uint64` microseconds. They include waiting
+within the measured call; they are not engine CPU time, distributed timestamps
+or a partition of the entire Job. An unentered or unavailable phase stays
+absent; an observed duration below one microsecond may be zero. The first
+adapter report for each closed phase wins. Reporting allocates nothing and
+takes no lock; diagnostics failure does not change the Job's result.
+
+| Optional field | Measured portion |
+| --- | --- |
+| `open_source_micros` | Descriptor attachment and source revision (`fstat`); remote source setup without local descriptor attachment |
+| `open_read_micros` | Parquet footer/metadata and optional index reader calls, including source wait; CSV bounded source reading |
+| `open_decode_micros` | Metadata load elapsed time minus those reader calls: Thrift decoding, metadata validation and Arrow schema/setup |
+| `open_capture_micros` | Coarse Page structure capture, retained-accounting and Overview assembly; no probe in `check_live` or cancel drain |
+| `open_document_micros` | Inspection Document construction and private reply encoding |
+| `query_queue_wait_micros` | Runtime admission to execution slot/permit acquisition, before any credential wait |
+| `query_plan_micros` | `sql_with_options` plus `create_physical_plan`; parsing and logical planning are not split |
+| `query_execute_micros` | Executed-plan stream creation and draining |
+| `query_encode_micros` | Arrow IPC body and JSON header/frame encoding |
+| `query_metrics_micros` | Terminal metrics and bounded executed-plan evidence collection from the exact executed physical-plan `Arc` |
+
+The Parquet metadata loader interleaves source reads and decoding, so the
+read/decode split preserves its existing calls and ranges and measures the
+remaining metadata work as a coarse residual, not pure Thrift CPU time.
+Query metrics include the existing terminal plan formatting/projection that
+collects those metrics. Completed scopes may survive a later failure or
+cancellation; phases never reached remain unavailable. A Query canceled before
+it acquires its permit has no queue-wait observation. Plugins lacking a phase
+omit it. The development CSV plugin reports source attachment/revision,
+bounded source reading and document construction; it has no Parquet metadata
+decode or Page capture phase. These fields travel only on the existing bounded
+terminal Job channel; they add no message, result fetch or protocol semantic
+revision.
+
 `dispatch_format_operation`, `dispatch_format_query` and
 `dispatch_format_generation` take a `tauri::ipc::Channel<FormatJobEvent>`
 beside the request (private payloads are nested JSON objects). The Host
@@ -1386,9 +1422,16 @@ paths) cover the WebView stages
 (`dispatch`, `jobEvents`, `firstJobReading`, `terminalObserved`,
 `resultBridge`, decode, `ack`, cancellation, render), the native ones
 (`nativeDispatch`, `nativeWatch`, `nativeFetch`, `nativeCancel`) and the
-Worker's reported `workerExecute` and `workerFinalize` timings, plus
+Worker's reported `workerExecute` and `workerFinalize` timings, the optional
+`workerOpenSource`, `workerOpenRead`, `workerOpenDecode`, `workerOpenCapture`,
+`workerOpenDocument`, `workerQueryQueueWait`, `workerQueryPlan`,
+`workerQueryExecute`, `workerQueryEncode` and `workerQueryMetrics` coarse
+durations above (each present stage emitted at most once per Job), plus
 per-process lane byte counters that attribute nothing to a single Job
 ([diagnostics record](research/plugin-performance-diagnostics-v1.md)).
+The Worker carries fixed terminal timing observations as before; the
+environment flag controls opt-in Host stderr emission, which remains bounded
+and admits no source paths, SQL, data values or raw errors.
 
 ## Recognition
 

@@ -63,7 +63,9 @@ use prisena_model::document::{
     KeyValueRow, KeyValuesLayout, MAX_ROWS_COLUMNS, MAX_TABLE_ROWS, MAX_TEXT_BYTES, OutlineNode,
     Page, TableColumn, TreeTableExpansion, TreeTableRow, Value, ValueKind,
 };
-use prisena_plugin_sdk::adapter::{GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest};
+use prisena_plugin_sdk::adapter::{
+    GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest, WorkerTimingStage,
+};
 use prisena_plugin_sdk::document_support::{
     BoundedJsonRows, RowsWindow, bounded_utf8, decode_rows_request, encode_document_page,
     encode_open_document, encode_rows_frame, operation_of, query_columns,
@@ -689,6 +691,7 @@ impl CsvFunctions for CsvAdapter {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let request = decode::<CsvOpenRequest>(&job.private_request, "csv-open")?;
+        let source_started = Instant::now();
         let source = job
             .source
             .as_ref()
@@ -714,10 +717,13 @@ impl CsvFunctions for CsvAdapter {
         context.check_cancelled()?;
         context.report_progress("capture", 0, None);
         let local = LocalSource::observe(&file)?;
+        context.report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
         if local.stamp().bytes > budget.source_bytes {
             return Err(AdapterFailure::new("openSourceByteLimit", "csv"));
         }
+        let read_started = Instant::now();
         let bytes = local.capture(&context, deadline_at)?;
+        context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
         context.report_progress("validate", 0, None);
         let preferred = local
             .path()
@@ -739,6 +745,8 @@ impl CsvFunctions for CsvAdapter {
         })?;
         context.check_cancelled()?;
         local.ensure_unchanged()?;
+        // CSV has no Parquet metadata decode or Page structure capture phase.
+        let document_started = Instant::now();
         let revision = local.source_revision();
         let path = local.path();
         let source_name = path
@@ -778,6 +786,7 @@ impl CsvFunctions for CsvAdapter {
                 warnings: &warnings,
             }),
         )?;
+        context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
         let retained_bytes = retained_bytes(&session);
         if retained_bytes > budget.subject_retained_bytes {
             return Err(AdapterFailure::new("sessionRetentionLimit", "csv"));

@@ -11,7 +11,7 @@
 //! validation, generation progress and the Preview window framing.
 
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(feature = "generate")]
 use prisena_format_plugin_contract::InspectionTargetShapeV1;
@@ -31,15 +31,17 @@ use prisena_model::{OpenBudgetPolicy, RemoteReadBudgetPolicy};
 use prisena_parquet::metadata_tables::METADATA_TABLES;
 use prisena_parquet::quick_look::quick_look_account;
 use prisena_parquet::{
-    ColumnChunk, LeafColumnStorage, OpenedParquetFile, ParquetOpenBudget, ParquetOverview,
-    ParquetPage, ParquetPreviewScope, ParquetSubject, RemoteParquetOverviewProvenance, RowGroup,
-    ensure_unchanged, get_column_chunks, get_parquet_pages, get_row_groups,
-    inspect_parquet_file_from_random_access, inspect_parquet_file_with_control,
-    inspect_parquet_page_detail_from_random_access, leaf_column_storage, parquet_arrow_schema,
-    preview_parquet_data_from_random_access,
+    ColumnChunk, LeafColumnStorage, OpenedParquetFile, ParquetOpenBudget, ParquetOpenTimingStage,
+    ParquetOverview, ParquetPage, ParquetPreviewScope, ParquetSubject,
+    RemoteParquetOverviewProvenance, RowGroup, ensure_unchanged, get_column_chunks,
+    get_parquet_pages, get_row_groups, inspect_parquet_file_from_random_access_with_timing,
+    inspect_parquet_file_with_control_and_timing, inspect_parquet_page_detail_from_random_access,
+    leaf_column_storage, parquet_arrow_schema, preview_parquet_data_from_random_access,
 };
 use prisena_plugin_parquet_wire::quick_look::QuickLookRequest;
-use prisena_plugin_sdk::adapter::{MetadataTable, QueryTable, QueryTableRequest, RetainedTable};
+use prisena_plugin_sdk::adapter::{
+    MetadataTable, QueryTable, QueryTableRequest, RetainedTable, WorkerTimingStage,
+};
 use prisena_plugin_sdk::document_support::{
     decode_rows_request, encode_document_page, encode_open_document, encode_outline_children,
 };
@@ -328,6 +330,7 @@ impl ParquetAdapter {
         request: ParquetOpenRequest,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
+        let source_started = Instant::now();
         let source = job
             .source
             .as_ref()
@@ -345,6 +348,24 @@ impl ParquetAdapter {
         let process_headroom = self.sessions.retained_headroom(job.read_policy)?;
         context.check_cancelled()?;
         context.report_progress("capture", 0, None);
+        let timing_context = context.clone();
+        let observe_open = move |stage, elapsed| {
+            // The leaf signals only after its existing initial fstat/revision
+            // witness. Include adapter descriptor attachment up to that point.
+            let elapsed = match stage {
+                ParquetOpenTimingStage::Source => source_started.elapsed(),
+                _ => elapsed,
+            };
+            timing_context.report_timing(
+                match stage {
+                    ParquetOpenTimingStage::Source => WorkerTimingStage::OpenSource,
+                    ParquetOpenTimingStage::Read => WorkerTimingStage::OpenRead,
+                    ParquetOpenTimingStage::Decode => WorkerTimingStage::OpenDecode,
+                    ParquetOpenTimingStage::Capture => WorkerTimingStage::OpenCapture,
+                },
+                elapsed,
+            );
+        };
 
         let (subject, mut overview, session_source) = if source.is_remote() {
             let credential = job
@@ -373,11 +394,13 @@ impl ParquetAdapter {
                 None,
                 Arc::clone(&read_budget),
             );
-            let captured = runtime.block_on(inspect_parquet_file_from_random_access(
+            context.report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
+            let captured = runtime.block_on(inspect_parquet_file_from_random_access_with_timing(
                 reader.as_ref(),
                 provenance,
                 0,
                 &open_budget,
+                Some(&observe_open),
             ));
             let (subject, overview) =
                 captured.map_err(|_| reader.failure_or("parquetCaptureFailed", "open"))?;
@@ -402,7 +425,7 @@ impl ParquetAdapter {
                     .metadata_source_read_bytes,
                 process_headroom,
             ));
-            let captured = inspect_parquet_file_with_control(
+            let captured = inspect_parquet_file_with_control_and_timing(
                 OpenedParquetFile {
                     file: Arc::clone(file.descriptor()),
                     path: file.path().to_owned(),
@@ -410,6 +433,7 @@ impl ParquetAdapter {
                 0,
                 &open_budget,
                 capture.clone(),
+                Some(&observe_open),
             );
             let (subject, overview) = captured.map_err(|_| {
                 if context.is_cancelled() {
@@ -425,6 +449,7 @@ impl ParquetAdapter {
             (subject, overview, SessionSource::Local)
         };
         context.check_cancelled()?;
+        let document_started = Instant::now();
         overview.session_id = session_id.clone();
         let overview_bytes = serde_json::to_vec(&overview)
             .map_err(|_| AdapterFailure::new("privateResult", "overview"))?
@@ -452,6 +477,7 @@ impl ParquetAdapter {
                 },
             ),
         )?;
+        context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
         let query_revision = query_revision(&overview.source_revision);
         let session = ParquetSession {
             source_reference: source.source_reference().to_owned(),

@@ -14,6 +14,7 @@
 use std::collections::BTreeSet;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::time::Instant;
 
 use datafusion::catalog::TableProvider;
 use datafusion::common::tree_node::TreeNodeRecursion;
@@ -39,7 +40,7 @@ use prisena_model::query_result::{
     QueryRunResultHeaderV2,
 };
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, MetadataTable, QueryTable, QueryTableRequest,
+    DefaultFormatAdapter, MetadataTable, QueryTable, QueryTableRequest, WorkerTimingStage,
 };
 use prisena_plugin_sdk::plugin::DeclaredQuerySetting;
 #[cfg(test)]
@@ -47,8 +48,8 @@ use prisena_plugin_sdk::plugin_support::current_thread_runtime;
 use prisena_plugin_sdk::plugin_support::{decode, query_profile_identity, query_runtime};
 use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
 use prisena_query::{
-    ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput,
-    execute_datafusion_run_with_limits_and_cooperation_typed,
+    ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput, ExecutionTimingObserver,
+    ExecutionTimingStage, execute_datafusion_run_with_limits_and_cooperation_observed,
 };
 
 #[cfg(all(test, feature = "plugin-parquet", feature = "query"))]
@@ -237,7 +238,17 @@ pub(crate) fn execute_query_job(
         tokio::select! {
             biased;
             _ = context.cancelled() => Err(AdapterFailure::canceled()),
-            output = execute_table_query(&table, &request.sql, &job.job_id, settings, retention, job.query_memory.clone()) => output,
+            output = execute_table_query(
+                &table,
+                &request.sql,
+                &job.job_id,
+                settings,
+                retention,
+                QueryExecutionResources {
+                    memory: job.query_memory.clone(),
+                    timing: Some(&context),
+                },
+            ) => output,
         }
     });
     // Retain only pure table facts; providers/guard and every plan owner must
@@ -247,6 +258,7 @@ pub(crate) fn execute_query_job(
     let output = output?;
     context.check_cancelled()?;
     context.report_progress("validate", 1, Some(2));
+    let encoding_started = Instant::now();
     let frame = encode_query_frame(
         output,
         QueryFrameFacts {
@@ -257,7 +269,9 @@ pub(crate) fn execute_query_job(
             cell_character_limit: policy.cell_characters,
             payload_limit_bytes: policy.payload_bytes,
         },
-    )?;
+    );
+    context.report_timing(WorkerTimingStage::QueryEncode, encoding_started.elapsed());
+    let frame = frame?;
     let query_run = run_envelope(&job, query, target_kind, &facts, &frame);
     context.report_progress("complete", 2, Some(2));
     Ok(AdapterResult {
@@ -283,6 +297,12 @@ fn check_metadata_tables(tables: &[MetadataTable]) -> Result<(), AdapterFailure>
     }
 }
 
+#[derive(Default)]
+struct QueryExecutionResources<'a> {
+    memory: Option<QueryMemoryAccount>,
+    timing: Option<&'a JobExecutionContext>,
+}
+
 /// Execute against the plugin's tables, then let the plugin validate its
 /// source Revision; an engine failure is explained by the plugin's recorded
 /// source failure when there is one. A decoder that panics on malformed
@@ -293,7 +313,7 @@ async fn execute_table_query(
     run_id: &str,
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
-    memory: Option<QueryMemoryAccount>,
+    resources: QueryExecutionResources<'_>,
 ) -> Result<DataFusionQueryOutput, AdapterFailure> {
     let execution = AssertUnwindSafe(execute_query_with_resources_async(
         Arc::clone(&table.provider),
@@ -302,7 +322,7 @@ async fn execute_table_query(
         run_id,
         settings,
         retention,
-        memory,
+        resources,
     ))
     .catch_unwind()
     .await
@@ -333,8 +353,16 @@ pub(crate) async fn execute_query_async(
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
 ) -> Result<DataFusionQueryOutput, QueryFailure> {
-    execute_query_with_resources_async(provider, metadata, sql, run_id, settings, retention, None)
-        .await
+    execute_query_with_resources_async(
+        provider,
+        metadata,
+        sql,
+        run_id,
+        settings,
+        retention,
+        QueryExecutionResources::default(),
+    )
+    .await
 }
 
 async fn execute_query_with_resources_async(
@@ -344,8 +372,9 @@ async fn execute_query_with_resources_async(
     run_id: &str,
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
-    memory: Option<QueryMemoryAccount>,
+    resources: QueryExecutionResources<'_>,
 ) -> Result<DataFusionQueryOutput, QueryFailure> {
+    let QueryExecutionResources { memory, timing } = resources;
     let context = build_context_with_resources(&settings, memory).map_err(|error| {
         QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
     })?;
@@ -368,10 +397,15 @@ async fn execute_query_with_resources_async(
         .with_allow_ddl(false)
         .with_allow_dml(false)
         .with_allow_statements(false);
-    let dataframe = context
-        .sql_with_options(sql, options)
-        .await
-        .map_err(|error| QueryFailure::Planning(public_planning_diagnostic(&error)))?;
+    let sql_started = timing.map(|_| Instant::now());
+    let planned = context.sql_with_options(sql, options).await;
+    let sql_elapsed = sql_started.map(|started| started.elapsed());
+    let dataframe = planned.map_err(|error| {
+        if let (Some(timing), Some(elapsed)) = (timing, sql_elapsed) {
+            timing.report_timing(WorkerTimingStage::QueryPlan, elapsed);
+        }
+        QueryFailure::Planning(public_planning_diagnostic(&error))
+    })?;
     let tables = tables_read(&context, dataframe.logical_plan(), &registered);
     let observed_engine_options = observe_engine_options(&context);
     let cooperation = if settings.enforce_batch_size_in_joins {
@@ -379,12 +413,29 @@ async fn execute_query_with_resources_async(
     } else {
         ExecutionCooperation::EngineDefault
     };
-    let execution = execute_datafusion_run_with_limits_and_cooperation_typed(
+    let observer = |stage, elapsed| {
+        if let Some(timing) = timing {
+            let (stage, elapsed) = match stage {
+                // Report once with the two actual planning call durations;
+                // retained logical snapshots and evidence are not planning.
+                ExecutionTimingStage::Planning => (
+                    WorkerTimingStage::QueryPlan,
+                    sql_elapsed.unwrap_or_default().saturating_add(elapsed),
+                ),
+                ExecutionTimingStage::Execution => (WorkerTimingStage::QueryExecute, elapsed),
+                ExecutionTimingStage::Metrics => (WorkerTimingStage::QueryMetrics, elapsed),
+            };
+            timing.report_timing(stage, elapsed);
+        }
+    };
+    let observer: Option<&ExecutionTimingObserver<'_>> = timing.map(|_| &observer as _);
+    let execution = execute_datafusion_run_with_limits_and_cooperation_observed(
         &context,
         dataframe,
         run_id,
         retention,
         cooperation,
+        observer,
     )
     .await
     .map_err(|error| {
@@ -983,7 +1034,10 @@ mod tests {
                     "run-memory",
                     engine,
                     ExecutionRetentionLimits::managed_defaults(8),
-                    Some(memory.clone()),
+                    QueryExecutionResources {
+                        memory: Some(memory.clone()),
+                        timing: None,
+                    },
                 ));
             let failure = outcome
                 .err()
@@ -1025,7 +1079,7 @@ mod tests {
                 "run-test",
                 DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap(),
                 ExecutionRetentionLimits::managed_defaults(8),
-                None,
+                QueryExecutionResources::default(),
             ))
             .err()
             .expect("the panic fails the Query");

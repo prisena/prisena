@@ -284,6 +284,16 @@ mod tests {
                 execution_micros: Some(u64::MAX),
                 finalization_micros: Some(u64::MAX),
                 private_result_bytes: None,
+                open_source_micros: Some(u64::MAX),
+                open_read_micros: Some(u64::MAX),
+                open_decode_micros: Some(u64::MAX),
+                open_capture_micros: Some(u64::MAX),
+                open_document_micros: Some(u64::MAX),
+                query_queue_wait_micros: Some(u64::MAX),
+                query_plan_micros: Some(u64::MAX),
+                query_execute_micros: Some(u64::MAX),
+                query_encode_micros: Some(u64::MAX),
+                query_metrics_micros: Some(u64::MAX),
             }),
             ..Default::default()
         };

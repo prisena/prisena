@@ -14,12 +14,14 @@ pub mod metadata_tables;
 #[cfg(test)]
 mod mutation_tests;
 mod open_budget;
+mod open_timing;
 mod page_header;
 pub mod quick_look;
 
 pub use capture::ParquetCaptureControl;
 pub use column_storage::{LeafColumnStorage, LeafLevels, fold_leaf_columns, leaf_column_storage};
 pub use open_budget::ParquetOpenBudget;
+pub use open_timing::{ParquetOpenTimingObserver, ParquetOpenTimingStage};
 
 pub use inspection::{
     PREVIEW_CELL_CHARACTERS, PREVIEW_RESPONSE_BYTES, PageDecodedEntries, PageDecodedEntry,
@@ -40,13 +42,11 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use bytes::{Bytes, BytesMut};
 use chrono::{DateTime, SecondsFormat, Utc};
-use datafusion::parquet::arrow::arrow_reader::{
-    ArrowReaderOptions, ParquetRecordBatchReaderBuilder,
-};
+use datafusion::parquet::arrow::arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions};
 use datafusion::parquet::arrow::async_reader::MetadataFetch;
 use datafusion::parquet::basic::{
     ConvertedType, DecimalType, GeometryType, IntType, LogicalType, Repetition, TimeUnit,
@@ -61,6 +61,7 @@ use datafusion::parquet::schema::types::Type as ParquetType;
 use serde::Serialize;
 
 use capture::{CaptureFile, CaptureReads, RequiredRetention, UncontrolledCapture, serialized_len};
+use open_timing::{MetadataRandomAccess, MetadataReader, MetadataTiming};
 
 use prisena_model::{
     CommandResult, DataTypeFamily, FileStamp, FileWitness, coverage, file_witness, make_scoped_id,
@@ -503,8 +504,20 @@ pub fn inspect_parquet_file_with_control(
     policy: &ParquetOpenBudget,
     control: Arc<dyn ParquetCaptureControl>,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
+    inspect_parquet_file_with_control_and_timing(source, session_number, policy, control, None)
+}
+
+/// The controlled Open with an optional data-free timing sink. Observations
+/// cover completed metadata and capture scopes; failures leave missing scopes.
+pub fn inspect_parquet_file_with_control_and_timing(
+    source: OpenedParquetFile,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+    control: Arc<dyn ParquetCaptureControl>,
+    observer: Option<&ParquetOpenTimingObserver>,
+) -> CommandResult<(ParquetSubject, ParquetOverview)> {
     contained::contained("Parquet Open", || {
-        capture_local(source, session_number, policy, control)
+        capture_local(source, session_number, policy, control, observer)
     })
 }
 
@@ -513,9 +526,10 @@ fn capture_local(
     session_number: u64,
     policy: &ParquetOpenBudget,
     control: Arc<dyn ParquetCaptureControl>,
+    observer: Option<&ParquetOpenTimingObserver>,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
-    let (subject, footer_bytes, offset_index_warning) =
-        load_parquet_subject_with_evidence(source, policy, Arc::clone(&control))?;
+    let (subject, footer_bytes, offset_index_warning, capture_started) =
+        load_parquet_subject_with_evidence(source, policy, Arc::clone(&control), observer)?;
     control.check_live()?;
     let mut overview = build_overview(
         &subject.path,
@@ -528,6 +542,7 @@ fn capture_local(
         overview.warnings.push(warning);
     }
     control.check_live()?;
+    open_timing::report_elapsed(observer, ParquetOpenTimingStage::Capture, capture_started);
     Ok((subject, overview))
 }
 
@@ -624,9 +639,31 @@ pub async fn inspect_parquet_file_from_random_access<Reader>(
 where
     Reader: ParquetRandomAccess + ?Sized,
 {
+    inspect_parquet_file_from_random_access_with_timing(
+        reader,
+        provenance,
+        session_number,
+        policy,
+        None,
+    )
+    .await
+}
+
+/// Random-access Open with the same optional, completed-scope observations as
+/// the controlled local Open. No timer is attached to structure Page reads.
+pub async fn inspect_parquet_file_from_random_access_with_timing<Reader>(
+    reader: &Reader,
+    provenance: RemoteParquetOverviewProvenance,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+    observer: Option<&ParquetOpenTimingObserver>,
+) -> CommandResult<(ParquetSubject, ParquetOverview)>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
     contained::contained_async(
         "Parquet Open",
-        capture_from_random_access(reader, provenance, session_number, policy),
+        capture_from_random_access(reader, provenance, session_number, policy, observer),
     )
     .await
 }
@@ -636,6 +673,7 @@ async fn capture_from_random_access<Reader>(
     provenance: RemoteParquetOverviewProvenance,
     session_number: u64,
     policy: &ParquetOpenBudget,
+    observer: Option<&ParquetOpenTimingObserver>,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)>
 where
     Reader: ParquetRandomAccess + ?Sized,
@@ -643,19 +681,16 @@ where
     validate_remote_provenance(&provenance)?;
     let counted = CountingRandomAccess::new(reader);
     let file_size = counted.len();
-    let footer_bytes = remote_footer_size(&counted, policy).await?;
-
-    let initial_metadata = Arc::new(
-        ParquetMetaDataReader::new()
-            .with_column_index_policy(PageIndexPolicy::Skip)
-            .with_offset_index_policy(PageIndexPolicy::Skip)
-            .load_and_finish(ChunkedMetadataFetch { reader: &counted }, file_size)
-            .await
-            .map_err(|error| format!("The remote object is not readable Parquet: {error}"))?,
-    );
-    validate_remote_overview_bounds(&initial_metadata, policy)?;
-    let mut retention =
-        retain_remote_offset_indexes(&counted, Arc::clone(&initial_metadata), policy).await;
+    let metadata_timing = observer.map(|_| MetadataTiming::new());
+    let (footer_bytes, initial_metadata, mut retention) = if let Some(timing) = &metadata_timing {
+        load_remote_open_metadata(&MetadataRandomAccess::new(&counted, timing), policy).await?
+    } else {
+        load_remote_open_metadata(&counted, policy).await?
+    };
+    if let Some(timing) = &metadata_timing {
+        timing.report(observer);
+    }
+    let capture_started = observer.map(|_| Instant::now());
 
     let path = PathBuf::from(&provenance.source_path);
     let stamp = FileStamp {
@@ -726,7 +761,30 @@ where
     if let Some(warning) = retention.warning {
         overview.warnings.push(warning);
     }
+    open_timing::report_elapsed(observer, ParquetOpenTimingStage::Capture, capture_started);
     Ok((subject, overview))
+}
+
+async fn load_remote_open_metadata<Reader>(
+    reader: &Reader,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<(u64, Arc<ParquetMetaData>, OffsetIndexRetention)>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    let footer_bytes = remote_footer_size(reader, policy).await?;
+    let initial_metadata = Arc::new(
+        ParquetMetaDataReader::new()
+            .with_column_index_policy(PageIndexPolicy::Skip)
+            .with_offset_index_policy(PageIndexPolicy::Skip)
+            .load_and_finish(ChunkedMetadataFetch { reader }, reader.len())
+            .await
+            .map_err(|error| format!("The remote object is not readable Parquet: {error}"))?,
+    );
+    validate_remote_overview_bounds(&initial_metadata, policy)?;
+    let retention =
+        retain_remote_offset_indexes(reader, Arc::clone(&initial_metadata), policy).await;
+    Ok((footer_bytes, initial_metadata, retention))
 }
 
 struct CountingRandomAccess<'a, Reader: ?Sized> {
@@ -1013,7 +1071,9 @@ fn load_parquet_subject_with_evidence(
     source: OpenedParquetFile,
     policy: &ParquetOpenBudget,
     control: Arc<dyn ParquetCaptureControl>,
-) -> CommandResult<(ParquetSubject, u64, Option<String>)> {
+    observer: Option<&ParquetOpenTimingObserver>,
+) -> CommandResult<(ParquetSubject, u64, Option<String>, Option<Instant>)> {
+    let source_started = observer.map(|_| Instant::now());
     let reads = CaptureReads::new(control);
     reads.check_live()?;
     // Every valid Parquet footer needs at least its length/magic trailer. A
@@ -1034,7 +1094,13 @@ fn load_parquet_subject_with_evidence(
         .try_clone()
         .map_err(|error| format!("Could not read opened Parquet subject: {error}"))?;
     let mut file = CaptureFile::new(capture, stamp.bytes, Arc::clone(&reads));
-    let footer_bytes = read_footer_size(&mut file, stamp.bytes)?;
+    open_timing::report_elapsed(observer, ParquetOpenTimingStage::Source, source_started);
+    let metadata_timing = observer.map(|_| MetadataTiming::new());
+    let footer_bytes = if let Some(timing) = &metadata_timing {
+        read_footer_size(&mut MetadataReader::new(&mut file, timing), stamp.bytes)?
+    } else {
+        read_footer_size(&mut file, stamp.bytes)?
+    };
     enforce_limit("Parquet footer bytes", footer_bytes, policy.footer_bytes)?;
     reads.check_retained_bytes(policy.subject_retained_bytes, footer_bytes)?;
     reads.check_live()?;
@@ -1044,16 +1110,27 @@ fn load_parquet_subject_with_evidence(
     footer_subject
         .seek(SeekFrom::Start(0))
         .map_err(|error| format!("Could not rewind selected file: {error}"))?;
-    let builder = ParquetRecordBatchReaderBuilder::try_new(footer_subject);
+    let decoded = load_local_open_metadata(
+        footer_subject,
+        ArrowReaderOptions::default(),
+        metadata_timing.as_ref(),
+    );
     reads.check_live()?;
-    let builder =
-        builder.map_err(|error| format!("The selected file is not readable Parquet: {error}"))?;
-    let initial_metadata = Arc::clone(builder.metadata());
-    let mut retention =
-        retain_bounded_offset_indexes(&file, Arc::clone(&initial_metadata), policy)?;
+    let initial_metadata =
+        decoded.map_err(|error| format!("The selected file is not readable Parquet: {error}"))?;
+    let mut retention = retain_bounded_offset_indexes(
+        &file,
+        Arc::clone(&initial_metadata),
+        policy,
+        metadata_timing.as_ref(),
+    )?;
     // Optional index decoding may downgrade a format error, but cancellation,
     // deadline and source-read refusal must always terminate the whole Open.
     reads.check_live()?;
+    if let Some(timing) = &metadata_timing {
+        timing.report(observer);
+    }
+    let capture_started = observer.map(|_| Instant::now());
 
     let mut subject = ParquetSubject {
         path,
@@ -1103,7 +1180,23 @@ fn load_parquet_subject_with_evidence(
     reads.check_live()?;
     ensure_open_witness_unchanged(&subject, file.file(), opened_witness)?;
 
-    Ok((subject, footer_bytes, retention.warning))
+    Ok((subject, footer_bytes, retention.warning, capture_started))
+}
+
+fn load_local_open_metadata(
+    file: CaptureFile,
+    options: ArrowReaderOptions,
+    timing: Option<&MetadataTiming>,
+) -> ParquetResult<Arc<ParquetMetaData>> {
+    // This is exactly the loader called by try_new_with_options. Keep its
+    // Arrow-schema checks and footer/index policies rather than substituting
+    // decode_metadata, which would change read ranges and loading behavior.
+    let loaded = if let Some(timing) = timing {
+        ArrowReaderMetadata::load(&MetadataReader::new(file, timing), options)
+    } else {
+        ArrowReaderMetadata::load(&file, options)
+    };
+    loaded.map(|metadata| Arc::clone(metadata.metadata()))
 }
 
 fn checked_total(left: u64, right: u64) -> CommandResult<u64> {
@@ -1160,6 +1253,7 @@ fn retain_bounded_offset_indexes(
     capture_file: &CaptureFile,
     initial_metadata: Arc<ParquetMetaData>,
     policy: &ParquetOpenBudget,
+    timing: Option<&MetadataTiming>,
 ) -> CommandResult<OffsetIndexRetention> {
     let declared_bytes = match declared_offset_index_bytes(&initial_metadata) {
         Ok(Some(bytes)) => bytes,
@@ -1211,14 +1305,14 @@ fn retain_bounded_offset_indexes(
         .with_column_index_policy(PageIndexPolicy::Skip)
         .with_offset_index_policy(PageIndexPolicy::Optional);
     let before_read_bytes = capture_file.delivered_bytes();
-    let decoded = ParquetRecordBatchReaderBuilder::try_new_with_options(file, options);
+    let decoded = load_local_open_metadata(file, options, timing);
     let source_bytes = capture_file
         .delivered_bytes()
         .checked_sub(before_read_bytes)
         .ok_or_else(|| "Parquet optional source-read accounting regressed".to_owned())?;
     Ok(match decoded {
-        Ok(builder) => OffsetIndexRetention {
-            metadata: Arc::clone(builder.metadata()),
+        Ok(metadata) => OffsetIndexRetention {
+            metadata,
             warning: None,
             retained_bytes: declared_bytes,
             source_bytes,
@@ -2313,6 +2407,169 @@ mod tests {
 
     fn opened(session_number: u64) -> (ParquetSubject, ParquetOverview) {
         inspect_parquet_file(&parquet_fixture(), session_number).expect("fixture should open")
+    }
+
+    #[test]
+    fn open_timing_preserves_local_reads_progress_and_evidence_when_sink_panics() {
+        let run = |observer: Option<&ParquetOpenTimingObserver>| {
+            let control = Arc::new(TestCaptureControl::default());
+            let (subject, overview) = inspect_parquet_file_with_control_and_timing(
+                OpenedParquetFile::open(&parquet_fixture()).unwrap(),
+                71,
+                &ParquetOpenBudget::default(),
+                control.clone(),
+                observer,
+            )
+            .expect("diagnostics do not change a successful Open");
+            (subject, overview, control)
+        };
+        let (plain, plain_overview, plain_control) = run(None);
+        let stages = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed = stages.clone();
+        let observe = move |stage, _| observed.lock().unwrap().push(stage);
+        let broken = |_, _| panic!("diagnostic sink failed");
+        for observer in [&observe as &ParquetOpenTimingObserver, &broken] {
+            let (timed, mut overview, control) = run(Some(observer));
+            // Every Open creates a fresh identity; compare its evidence.
+            overview.session_id.clone_from(&plain_overview.session_id);
+            assert_eq!(
+                serde_json::to_value(&overview).unwrap(),
+                serde_json::to_value(&plain_overview).unwrap()
+            );
+            assert_eq!(
+                serde_json::to_value(timed.structure.as_ref()).unwrap(),
+                serde_json::to_value(plain.structure.as_ref()).unwrap()
+            );
+            assert_eq!(
+                timed.metadata_source_read_bytes(),
+                plain.metadata_source_read_bytes()
+            );
+            assert_eq!(
+                *control.requests.lock().unwrap(),
+                *plain_control.requests.lock().unwrap()
+            );
+            assert_eq!(
+                *control.completions.lock().unwrap(),
+                *plain_control.completions.lock().unwrap()
+            );
+            assert_eq!(
+                *control.progress.lock().unwrap(),
+                *plain_control.progress.lock().unwrap()
+            );
+        }
+        assert_eq!(
+            *stages.lock().unwrap(),
+            [
+                ParquetOpenTimingStage::Source,
+                ParquetOpenTimingStage::Read,
+                ParquetOpenTimingStage::Decode,
+                ParquetOpenTimingStage::Capture
+            ]
+        );
+    }
+
+    #[test]
+    fn open_timing_keeps_only_completed_metadata_scopes_after_capture_cancellation() {
+        let stages = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed = stages.clone();
+        let observe = move |stage, _| observed.lock().unwrap().push(stage);
+        let control = Arc::new(TestCaptureControl {
+            cancel_at_header_read: Some(1),
+            ..TestCaptureControl::default()
+        });
+        let result = inspect_parquet_file_with_control_and_timing(
+            OpenedParquetFile::open(&parquet_fixture()).unwrap(),
+            71,
+            &ParquetOpenBudget::default(),
+            control,
+            Some(&observe),
+        );
+        assert!(result.is_err());
+        assert_eq!(
+            *stages.lock().unwrap(),
+            [
+                ParquetOpenTimingStage::Source,
+                ParquetOpenTimingStage::Read,
+                ParquetOpenTimingStage::Decode
+            ]
+        );
+    }
+
+    #[test]
+    fn open_timing_preserves_remote_ranges_and_evidence_when_sink_panics() {
+        struct MemoryReader {
+            bytes: Bytes,
+            ranges: std::sync::Mutex<Vec<std::ops::Range<u64>>>,
+        }
+        impl ParquetRandomAccess for MemoryReader {
+            fn len(&self) -> u64 {
+                self.bytes.len() as u64
+            }
+
+            fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+                Box::pin(async move {
+                    self.ranges.lock().unwrap().push(range.clone());
+                    let start = usize::try_from(range.start).unwrap();
+                    let end = usize::try_from(range.end).unwrap();
+                    self.bytes
+                        .get(start..end)
+                        .map(Bytes::copy_from_slice)
+                        .ok_or_else(|| "range is outside the fixture".to_owned())
+                })
+            }
+        }
+        let bytes = Bytes::from(std::fs::read(parquet_fixture()).unwrap());
+        let run = |observer: Option<&ParquetOpenTimingObserver>| {
+            let reader = MemoryReader {
+                bytes: bytes.clone(),
+                ranges: Default::default(),
+            };
+            let (subject, overview) =
+                futures::executor::block_on(inspect_parquet_file_from_random_access_with_timing(
+                    &reader,
+                    RemoteParquetOverviewProvenance {
+                        source_name: "fixture.parquet".to_owned(),
+                        source_path: "s3://warehouse/fixture.parquet".to_owned(),
+                        source_revision: "remote-revision.fixture".to_owned(),
+                        modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
+                    },
+                    71,
+                    &ParquetOpenBudget::default(),
+                    observer,
+                ))
+                .expect("diagnostics do not change a successful remote Open");
+            (subject, overview, reader.ranges.into_inner().unwrap())
+        };
+        let (plain, plain_overview, plain_ranges) = run(None);
+        let stages = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed = stages.clone();
+        let observe = move |stage, _| observed.lock().unwrap().push(stage);
+        let broken = |_, _| panic!("diagnostic sink failed");
+        for observer in [&observe as &ParquetOpenTimingObserver, &broken] {
+            let (timed, mut overview, ranges) = run(Some(observer));
+            overview.session_id.clone_from(&plain_overview.session_id);
+            assert_eq!(ranges, plain_ranges);
+            assert_eq!(
+                timed.metadata_source_read_bytes(),
+                plain.metadata_source_read_bytes()
+            );
+            assert_eq!(
+                serde_json::to_value(&overview).unwrap(),
+                serde_json::to_value(&plain_overview).unwrap()
+            );
+            assert_eq!(
+                serde_json::to_value(timed.structure.as_ref()).unwrap(),
+                serde_json::to_value(plain.structure.as_ref()).unwrap()
+            );
+        }
+        assert_eq!(
+            *stages.lock().unwrap(),
+            [
+                ParquetOpenTimingStage::Read,
+                ParquetOpenTimingStage::Decode,
+                ParquetOpenTimingStage::Capture
+            ]
+        );
     }
 
     /// The physical family follows the bytes: every width of integer and
