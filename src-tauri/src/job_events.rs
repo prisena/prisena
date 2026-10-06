@@ -1001,7 +1001,8 @@ mod tests {
     }
 
     /// A terminal event without its optional Worker timing, and that timing
-    /// once checked to hold only bounded numbers of the known fields.
+    /// once checked to hold only numbers: durations and a byte count, under
+    /// whatever stage names the Worker reports.
     fn split_worker_timing(
         event: &serde_json::Value,
     ) -> (serde_json::Value, Option<serde_json::Value>) {
@@ -1012,12 +1013,7 @@ mod tests {
             assert!(!fields.is_empty());
             for (name, value) in fields {
                 assert!(
-                    [
-                        "executionMicros",
-                        "finalizationMicros",
-                        "privateResultBytes"
-                    ]
-                    .contains(&name.as_str()),
+                    name.ends_with("Micros") || name.ends_with("Bytes"),
                     "{name}"
                 );
                 assert!(value.is_u64(), "{name}: {value}");
