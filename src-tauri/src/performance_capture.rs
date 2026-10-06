@@ -722,7 +722,7 @@ pub(crate) fn dispatch_menu<R: Runtime>(
 mod tests {
     #[test]
     fn normal_and_stop_tail_use_the_same_bracketed_anchor_with_explicit_gap_error() {
-        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Record, Stage};
+        use prisena_format_plugin_host::contract::worker_diagnostics::{Edge, Record, Stage};
         use std::sync::atomic::AtomicU64;
         struct Clock(AtomicU64);
         impl prisena_core::performance_recorder::PerformanceClock for Clock {
@@ -752,7 +752,7 @@ mod tests {
                         epoch: "epoch".into(),
                         job: Some("host-job".into()),
                         operation: Some(
-                            prisena_format_plugin_contract::OperationClassV1::EngineExecution,
+                            prisena_format_plugin_host::contract::OperationClassV1::EngineExecution,
                         ),
                         record: Record {
                             job: 1,
