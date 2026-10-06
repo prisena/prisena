@@ -122,7 +122,7 @@ export async function runBaseline(args: readonly string[]) {
     pending.push([path, value]);
   };
   for (const stderr of arms) {
-    const argv = javascript ? [process.execPath, harness] : [harness, probes[kind as keyof typeof probes], "--exact", "--ignored", "--nocapture", "--test-threads=1"];
+    const argv = javascript ? [process.execPath, harness] : [harness, probes[kind as keyof typeof probes], "--exact", "--ignored", "--nocapture", "--quiet", "--test-threads=1"];
     const result = await command(argv, {
       PRISENA_TRACE_PLUGIN_PERF: stderr ? "1" : undefined,
       PRISENA_SMOKE_WORKER: worker, PRISENA_BASELINE_FIXTURE: fixture,
