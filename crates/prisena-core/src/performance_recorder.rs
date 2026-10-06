@@ -2296,7 +2296,7 @@ mod tests {
                 .preview
                 .summary
                 .lines()
-                .filter(|l| l.starts_with("Webview/"))
+                .filter(|l| l.starts_with("webview/"))
                 .count() as u64)
         );
         assert_eq!(body["prisena"]["manifest"]["coverage"]["exportOmitted"], 0);

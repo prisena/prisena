@@ -159,7 +159,15 @@ export class PerformanceCaptureClient {
     if (this.#timer !== undefined) this.ports.cancelTimer(this.#timer);
     this.#timer = undefined;
   }
-  private disable(): void { webviewPerformance.stop(); this.#scope += 1; this.#pendingFlush = undefined; this.cancelScheduled(); if (this.#calibrateTimer !== undefined) this.ports.cancelTimer(this.#calibrateTimer); this.#calibrateTimer = undefined; pluginPerformanceLog.setEnabled(false); }
+  /** Off holds even when a cleanup step throws: collection stops before timers are cancelled. */
+  private disable(): void {
+    this.#scope += 1; this.#pendingFlush = undefined;
+    const timers = [this.#timer, this.#calibrateTimer];
+    this.#timer = this.#calibrateTimer = undefined;
+    pluginPerformanceLog.setEnabled(false);
+    try { webviewPerformance.stop(); } catch { /* diagnostics only */ }
+    for (const handle of timers) if (handle !== undefined) { try { this.ports.cancelTimer(handle); } catch { /* diagnostics only */ } }
+  }
 
   /** Concurrent callers share one bounded drain, including during calibration. */
   flush(final = false, snapshotSequence?: number): Promise<void> {
@@ -277,15 +285,23 @@ export function listenPerformanceCaptureEvent(name: PerformanceCaptureEventName,
   }
   return listen(name, event => receive(event.payload), { target: { kind: "WebviewWindow", label: getCurrentWindow().label } });
 }
-export const performanceCaptureClient = new PerformanceCaptureClient({
-  invoke: (command, args) => invoke(command, args),
-  listen: (name, receive) => {
-    if (name !== "prisena://performance-capture/changed" && name !== "prisena://performance-capture/flush") return Promise.reject(new Error("performanceCaptureUnavailable"));
-    return listenPerformanceCaptureEvent(name, receive);
-  },
-  presentation: () => { const label = isTauri() ? getCurrentWindow().label : ""; return label.startsWith("prisena-editor-") ? { kind: "editor", nativeLabel: label } : { kind: "owner" }; },
-  now: () => performance.now(), timer: (callback, delay) => setTimeout(callback, delay), cancelTimer: clearTimeout,
-});
+/**
+ * The WebView's ports. The client calls them as methods, so each browser
+ * function is called inside a wrapper: WebKit rejects `clearTimeout` and
+ * other Window methods invoked with the ports object as their receiver.
+ */
+export function nativePerformanceCapturePorts(): PerformanceCapturePorts {
+  return {
+    invoke: (command, args) => invoke(command, args),
+    listen: (name, receive) => {
+      if (name !== "prisena://performance-capture/changed" && name !== "prisena://performance-capture/flush") return Promise.reject(new Error("performanceCaptureUnavailable"));
+      return listenPerformanceCaptureEvent(name, receive);
+    },
+    presentation: () => { const label = isTauri() ? getCurrentWindow().label : ""; return label.startsWith("prisena-editor-") ? { kind: "editor", nativeLabel: label } : { kind: "owner" }; },
+    now: () => performance.now(), timer: (callback, delay) => setTimeout(callback, delay), cancelTimer: handle => clearTimeout(handle),
+  };
+}
+export const performanceCaptureClient = new PerformanceCaptureClient(nativePerformanceCapturePorts());
 if (isTauri()) document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && pluginPerformanceLog.enabled) void performanceCaptureClient.calibrate();
 });

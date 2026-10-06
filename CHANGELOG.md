@@ -5,6 +5,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Native WKWebView capture state updates work again. The WebView's timer port
+  passed `clearTimeout` as a method, which WebKit rejects, so the owner's state
+  update threw when a capture froze: its Status Bar stayed on "Finishing", the
+  preview did not open until another render, and the error path left WebView
+  collection enabled after Off. The port now calls the timer functions directly
+  and turning collection Off no longer depends on cancelling timers. Found during
+  native GUI acceptance; Bun's receiver-tolerant timers had hidden it.
+
+- Copied capture summaries use the same wire names as the preview table, such as
+  `webview/query/eventTimingDuration · pointerInput`, write `unavailable` for
+  missing values and list unavailable measurements by name, instead of Rust debug
+  names and `Some(…)`/`None`.
+
 - Worker diagnostic records are no longer lost to momentary contention. Every
   producer now enqueues into one bounded lock-free queue and the Worker's
   diagnostic thread alone sends, keeping a batch a full peer buffer or the packet

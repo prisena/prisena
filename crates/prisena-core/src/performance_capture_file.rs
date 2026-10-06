@@ -233,7 +233,7 @@ pub fn preview_with_clocks(
     }
     let mut report = Vec::new();
     let mut summary = String::from(
-        "Prisena local performance capture\nDurations are observed boundaries, not CPU time. Worker terminal timings have no observed start.\nEvent Timing: threshold16ms, duration quantum8ms; timestamp-to-registered-handler input delay is a separate distribution, neither is INP.\nMain-thread delay: lower-bound samples from100ms heartbeat, not LongTask counts; ambiguous suspension gaps excluded.\nReact actual/base: render elapsed/estimate, not CPU or commit duration; normal builds unavailable.\nRetained counts: logical ownership proxies, not physical WebContent memory. Editor projection spans are realm-local; cross-realm clocks require authenticated four-timestamp alignment with reported uncertainty.\nRefresh interval: observed visible/focused rAF opportunities, not advertised screen rate.\nWorker streams: genuine begin/end or partial lower bounds; missing begins remain unplaced. Native shared monotonic clock requires a subprocess round-trip proof.\nQueue reasons: observed set at scheduler decisions, not additive times. Query/cohort reservation peaks are ledger bytes, not RSS; exact executed Arc spill bytes/counts, row cardinality buckets. Open read/decode and aggregate two-call Query planning are summaries.\n",
+        "Prisena local performance capture\nDurations are observed boundaries, not CPU time. Worker terminal timings have no observed start.\nEvent Timing: threshold 16 ms, duration quantum 8 ms; timestamp-to-registered-handler input delay is a separate distribution, neither is INP.\nMain-thread delay: lower-bound samples from 100 ms heartbeat, not LongTask counts; ambiguous suspension gaps excluded.\nReact actual/base: render elapsed/estimate, not CPU or commit duration; normal builds unavailable.\nRetained counts: logical ownership proxies, not physical WebContent memory. Editor projection spans are realm-local; cross-realm clocks require authenticated four-timestamp alignment with reported uncertainty.\nRefresh interval: observed visible/focused rAF opportunities, not advertised screen rate.\nWorker streams: genuine begin/end or partial lower bounds; missing begins remain unplaced. Native shared monotonic clock requires a subprocess round-trip proof.\nQueue reasons: observed set at scheduler decisions, not additive times. Query/cohort reservation peaks are ledger bytes, not RSS; exact executed Arc spill bytes/counts, row cardinality buckets. Open read/decode and aggregate two-call Query planning are summaries.\n",
     );
     let summary_group_limit = 120_usize.saturating_sub(summary.lines().count() + 4);
     let mut summary_groups = 0;
@@ -275,13 +275,15 @@ pub fn preview_with_clocks(
             max_us: max,
         };
         if summary_groups < summary_group_limit {
+            let name = format!("{}/{}/{}", wire(&realm), wire(&operation), wire(&stage));
             let line = format!(
-                "{realm:?}/{operation:?}/{stage:?}{}{code:?}: n={}, medianUs={}, p95Us={}, maxUs={}, failed={}, canceled={}\n",
-                if vault { " withVaultWait" } else { "" },
+                "{name}{}{}: n={}, medianUs={}, p95Us={}, maxUs={}, failed={}, canceled={}\n",
+                code.map_or_else(String::new, |code| format!(" · {}", wire(&code))),
+                if vault { " · withVaultWait" } else { "" },
                 group.count,
-                median.map_or("unavailable".into(), |n| n.to_string()),
-                p95.map_or("unavailable".into(), |n| n.to_string()),
-                max.map_or("unavailable".into(), |n| n.to_string()),
+                optional(median),
+                optional(p95),
+                optional(max),
                 group.failed,
                 group.canceled
             );
@@ -293,11 +295,11 @@ pub fn preview_with_clocks(
                     | Stage::QuerySpilledRows
             ) {
                 format!(
-                    "{realm:?}/{operation:?}/{stage:?}: n={}, maxBytes={:?}, maxCalls={:?}, cardinalityLog2={:?}, partial={}\n",
+                    "{name}: n={}, maxBytes={}, maxCalls={}, cardinalityLog2={}, partial={}\n",
                     group.count,
-                    group.max_bytes,
-                    group.max_calls,
-                    group.max_calls_log2,
+                    optional(group.max_bytes),
+                    optional(group.max_calls),
+                    optional(group.max_calls_log2),
                     group.partial
                 )
             } else {
@@ -315,7 +317,7 @@ pub fn preview_with_clocks(
     coverage.summary_omitted_rows = report.len().saturating_sub(summary_groups) as u32;
     report.truncate(512);
     let notice = format!(
-        "Skipped uninspected Event Timing entries: {}{} (entries, not records).\nReport omitted rows: {omitted}; summary omitted rows: {}; summary lists {summary_groups} groups; export report is capped at512 rows.\nUnavailable: {:?}\n",
+        "Skipped uninspected Event Timing entries: {}{} (entries, not records).\nReport omitted rows: {omitted}; summary omitted rows: {}; summary lists {summary_groups} groups; export report is capped at 512 rows.\nUnavailable: {}\n",
         coverage.skipped_entries,
         if coverage.skipped_entries_saturated {
             " (lower bound: counter saturated)"
@@ -324,6 +326,10 @@ pub fn preview_with_clocks(
         },
         coverage.summary_omitted_rows,
         unavailable(records, clocks)
+            .iter()
+            .map(wire)
+            .collect::<Vec<_>>()
+            .join(", ")
     );
     if summary.len() + notice.len() <= 16384 {
         summary.push_str(&notice);
@@ -714,6 +720,16 @@ fn frontend_build(clocks: &[PerformanceClockWindowV1]) -> PerformanceFrontendBui
         _ => PerformanceFrontendBuildV1::Unavailable,
     }
 }
+/// The camelCase name a closed value has on the wire and in the preview table.
+fn wire<T: Serialize>(value: &T) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(name)) => name,
+        _ => "unavailable".into(),
+    }
+}
+fn optional(value: Option<impl std::fmt::Display>) -> String {
+    value.map_or_else(|| "unavailable".into(), |value| value.to_string())
+}
 fn unavailable(
     records: &[PerformanceCaptureRecordV1],
     clocks: &[PerformanceClockWindowV1],
@@ -1082,7 +1098,7 @@ mod tests {
             720 - p
                 .summary
                 .lines()
-                .filter(|l| l.starts_with("Webview/") || l.starts_with("NativeHost/"))
+                .filter(|l| l.starts_with("webview/") || l.starts_with("nativeHost/"))
                 .count() as u64
         );
         assert_eq!(
@@ -1227,7 +1243,7 @@ mod tests {
             .summary
             .lines()
             .filter(|l| {
-                ["Webview/", "NativeHost/", "Worker/"]
+                ["webview/", "nativeHost/", "worker/"]
                     .iter()
                     .any(|prefix| l.starts_with(prefix))
             })
@@ -1318,7 +1334,7 @@ mod tests {
             144 - p
                 .summary
                 .lines()
-                .filter(|l| l.starts_with("Webview/"))
+                .filter(|l| l.starts_with("webview/"))
                 .count()
         );
         let body: serde_json::Value =
@@ -1331,6 +1347,38 @@ mod tests {
             body["prisena"]["manifest"]["coverage"]["summaryOmittedRows"],
             p.coverage.summary_omitted_rows
         );
+    }
+    #[test]
+    fn summary_lines_use_wire_names_and_explicit_unavailable_values() {
+        let mut timing = record(1, Stage::EventTimingDuration, 0, 16_000);
+        timing.code = Some(PluginPerformanceCode::PointerInput);
+        let mut peak = record(2, Stage::QueryReservationPeak, 0, 0);
+        peak.realm = Realm::Worker;
+        peak.clock = 1;
+        peak.kind = PerformanceKind::Sample;
+        peak.bytes = Some(2048);
+        let p = preview(&[timing, peak], PerformanceCoverageV1::default());
+        for expected in [
+            "Event Timing: threshold 16 ms, duration quantum 8 ms;",
+            "lower-bound samples from 100 ms heartbeat",
+            "webview/query/eventTimingDuration · pointerInput: n=1, medianUs=16000, p95Us=unavailable, maxUs=16000, failed=0, canceled=0",
+            "worker/query/queryReservationPeak: n=1, maxBytes=2048, maxCalls=unavailable, cardinalityLog2=unavailable, partial=0",
+            "export report is capped at 512 rows.",
+            "Unavailable: cpuTime, physicalWebContentMemory, windowOcclusion",
+        ] {
+            assert!(p.summary.contains(expected), "{expected}\n{}", p.summary);
+        }
+        for debug in [
+            "Some(",
+            "None",
+            "Webview",
+            "PointerInput",
+            "CpuTime",
+            "[",
+            "]",
+        ] {
+            assert!(!p.summary.contains(debug), "{debug}\n{}", p.summary);
+        }
     }
     #[test]
     fn bounded_writer_rejects_overflow_without_partial_append() {
