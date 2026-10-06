@@ -315,7 +315,8 @@ development line without removing these controls. `PRISENA_TRACE_PLUGIN_PERF`
 retains opt-in V1 stderr. Runtime capture gates control Host/lane/WebView collection;
 fixed Worker terminal timing still runs. No tracing subscriber or permission was
 added. See the [capture contract](research/observability-phase2-contract-20261006.md).
-Native WKWebView/menu/save-panel acceptance is still pending.
+Native WKWebView, menu and save-panel acceptance passed on 2026-10-07; see the
+[native record](research/observability-native-acceptance-20261007.md).
 
 ### Explicit React profiling build
 
@@ -332,7 +333,7 @@ The manifest records the normal/profiling/mixed/unavailable flavor and per-realm
 never mix profiling with normal acceptance or performance baselines. The bundle-selection
 gate audits six selections and their actual production renderer. See the
 [phase 3b contract](research/observability-phase3b-contract-20261006.md).
-Native GUI acceptance remains pending for both flavors.
+Native GUI acceptance passed for both flavors on 2026-10-07 ([record](research/observability-native-acceptance-20261007.md)).
 
 ## Worker diagnostic verification
 

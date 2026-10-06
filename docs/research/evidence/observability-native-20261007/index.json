@@ -1,0 +1,202 @@
+{
+ "date": "2026-10-07",
+ "desktop": "macOS 27.0.1 (26A434) arm64",
+ "files": [
+  {
+   "bytes": 231308,
+   "capture": {
+    "durationUs": 60000000,
+    "eligibleJobsPending": 0,
+    "eligibleJobsStarted": 0,
+    "endReason": "deadline",
+    "extended": false,
+    "mode": "recording"
+   },
+   "coverage": {
+    "afterCutoff": 1,
+    "duplicate": 2,
+    "localOverflow": 110,
+    "workerTailUnavailable": 1
+   },
+   "exportMode": "0600",
+   "frontendBuild": "normal",
+   "generatedValidator": "valid true",
+   "path": "normal-847ea2e3/final-rec60.json",
+   "records": 797,
+   "sentinelHits": {},
+   "sha256": "74df8fed31f5da621a9995d7292b37eb8f16c034e5164bba443723ba4016857a",
+   "validatorFirstError": null
+  },
+  {
+   "bytes": 85511,
+   "capture": {
+    "durationUs": 8953694,
+    "eligibleJobsPending": 0,
+    "eligibleJobsStarted": 0,
+    "endReason": "manual",
+    "extended": false,
+    "mode": "recording"
+   },
+   "coverage": {
+    "localOverflow": 36,
+    "workerTailUnavailable": 1
+   },
+   "exportMode": "0600",
+   "frontendBuild": "normal",
+   "generatedValidator": "valid true",
+   "path": "normal-847ea2e3/manual-stop.json",
+   "records": 261,
+   "sentinelHits": {},
+   "sha256": "bf5f1ab63ae98f10ac58b35a2ba535a56bac306079d5dfd0231faa1b470e8ca4",
+   "validatorFirstError": null
+  },
+  {
+   "bytes": 191840,
+   "capture": {
+    "durationUs": 68997188,
+    "eligibleJobsPending": 0,
+    "eligibleJobsStarted": 1,
+    "endReason": "jobsSettled",
+    "extended": true,
+    "mode": "recording"
+   },
+   "coverage": {
+    "afterCutoff": 12
+   },
+   "exportMode": "0600",
+   "frontendBuild": "normal",
+   "generatedValidator": "valid false",
+   "path": "normal-ae1ad524/extend-jobs-settled.json",
+   "records": 737,
+   "sentinelHits": {},
+   "sha256": "9ad1457ea2b74ea158419b6a19eef47e16780978a9cd74daf4642e81c50acab0",
+   "validatorFirstError": "{\"path\":\"/prisena/manifest/clocks/1/environment/refreshIntervalUs\",\"keyword\":\"type\",\"params\":{\"type\":\"integer\"}}"
+  },
+  {
+   "bytes": 63744,
+   "capture": {
+    "durationUs": 600000000,
+    "eligibleJobsPending": 1,
+    "eligibleJobsStarted": 1,
+    "endReason": "extensionLimit",
+    "extended": true,
+    "mode": "recording"
+   },
+   "coverage": {
+    "workerTailUnavailable": 1
+   },
+   "exportMode": "0600",
+   "frontendBuild": "normal",
+   "generatedValidator": "valid false",
+   "path": "normal-ae1ad524/extension-limit.json",
+   "records": 215,
+   "sentinelHits": {},
+   "sha256": "46b34cfb8b62ad4b2de3a46087a72ebb60f00b6de53aa89b6900de333de793b0",
+   "validatorFirstError": "{\"path\":\"/prisena/manifest/clocks/0/environment/refreshIntervalUs\",\"keyword\":\"type\",\"params\":{\"type\":\"integer\"}}"
+  },
+  {
+   "bytes": 12581,
+   "exportMode": "0600",
+   "path": "normal-ae1ad524/rec60-copied-summary.txt",
+   "sentinelHits": {},
+   "sha256": "48498803fb863da08bdb751e3861040d069965cca1fe98c3697a655c722df418"
+  },
+  {
+   "bytes": 305833,
+   "capture": {
+    "durationUs": 60000000,
+    "eligibleJobsPending": 0,
+    "eligibleJobsStarted": 0,
+    "endReason": "deadline",
+    "extended": false,
+    "mode": "recording"
+   },
+   "coverage": {
+    "afterCutoff": 1,
+    "duplicate": 2,
+    "localOverflow": 364,
+    "summaryOmittedRows": 7,
+    "workerTailUnavailable": 1
+   },
+   "exportMode": "0600",
+   "frontendBuild": "normal",
+   "generatedValidator": "valid false",
+   "path": "normal-ae1ad524/rec60-deadline.json",
+   "records": 1051,
+   "sentinelHits": {},
+   "sha256": "2f27fed7a4d70f6290c54c67ba9fdf038575f424a4aa053d16c8bb75e69b7878",
+   "validatorFirstError": "{\"path\":\"/prisena/manifest/clocks/1/environment/refreshIntervalUs\",\"keyword\":\"type\",\"params\":{\"type\":\"integer\"}}"
+  },
+  {
+   "bytes": 73846,
+   "capture": {
+    "durationUs": 30000000,
+    "eligibleJobsPending": 0,
+    "eligibleJobsStarted": 0,
+    "endReason": "watchingSnapshot",
+    "extended": false,
+    "mode": "watching"
+   },
+   "coverage": {
+    "duplicate": 4,
+    "localOverflow": 228
+   },
+   "exportMode": "0600",
+   "frontendBuild": "normal",
+   "generatedValidator": "valid false",
+   "path": "normal-ae1ad524/watch-generate2.json",
+   "records": 267,
+   "sentinelHits": {},
+   "sha256": "f2e4b40456e9f524a7a33b3ed4828e1aa900db579493f53ab78c9875fc80f2f8",
+   "validatorFirstError": "{\"path\":\"/prisena/manifest/clocks/1/environment/refreshIntervalUs\",\"keyword\":\"type\",\"params\":{\"type\":\"integer\"}}"
+  },
+  {
+   "bytes": 76839,
+   "capture": {
+    "durationUs": 30000000,
+    "eligibleJobsPending": 0,
+    "eligibleJobsStarted": 0,
+    "endReason": "watchingSnapshot",
+    "extended": false,
+    "mode": "watching"
+   },
+   "coverage": {
+    "localOverflow": 56
+   },
+   "exportMode": "0600",
+   "frontendBuild": "normal",
+   "generatedValidator": "valid false",
+   "path": "normal-ae1ad524/watch-snapshot.json",
+   "records": 296,
+   "sentinelHits": {},
+   "sha256": "b99c7c48838afba0481ddfd9d754da168b6376d2c8b1301f6ca6ff61e146b66b",
+   "validatorFirstError": "{\"path\":\"/prisena/manifest/clocks/1/environment/refreshIntervalUs\",\"keyword\":\"type\",\"params\":{\"type\":\"integer\"}}"
+  },
+  {
+   "bytes": 402706,
+   "capture": {
+    "durationUs": 60000000,
+    "eligibleJobsPending": 0,
+    "eligibleJobsStarted": 0,
+    "endReason": "deadline",
+    "extended": false,
+    "mode": "recording"
+   },
+   "coverage": {
+    "afterCutoff": 6,
+    "duplicate": 2,
+    "localOverflow": 166,
+    "summaryOmittedRows": 32
+   },
+   "exportMode": "0600",
+   "frontendBuild": "profiling",
+   "generatedValidator": "valid true",
+   "path": "profiling-847ea2e3/profiling-rec60.json",
+   "records": 1409,
+   "sentinelHits": {},
+   "sha256": "1a89abf5ddfa816d29c3edef2b2b78cce627911f92da2b6d4d04be61bb891f60",
+   "validatorFirstError": null
+  }
+ ],
+ "schema": "prisena-observability-native-acceptance-evidence-v1"
+}

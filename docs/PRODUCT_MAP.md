@@ -256,13 +256,15 @@ single-JSON export and Copy Summary. Default Off, local memory only, no upload;
 Frozen expires after ten minutes independently of Watching. This is typed data-free
 evidence, with unplaced Worker starts and explicit missing coverage, not a release
 performance guarantee. See [ADR-0170](decisions/0170-record-data-free-performance-captures-through-the-host.md).
-Automated/presentation verification does not complete the pending native GUI gate.
+Automated/presentation verification does not replace the native GUI gate, which passed on
+2026-10-07 ([record](research/observability-native-acceptance-20261007.md)).
 Phase 3b adds bounded Event Timing and separate registered-handler delay, foreground
 heartbeat lower bounds, window events/refresh intervals, owner/Editor projection commit
 correlation, bounded environment and explicit missing-evidence semantics. Five fixed React
 regions provide real actual/base elapsed only in the explicit profiling build; normal
 production remains unavailable. See the [phase 3b contract](research/observability-phase3b-contract-20261006.md).
-Native GUI remains pending. Phase4 implements optional independent Worker streams,
+Native GUI acceptance passed for normal and profiling builds. Phase4 implements
+optional independent Worker streams,
 real scopes/partial, queue reasons and reservation/spill evidence under ADR-0171;
 phase5 analysis and actual non-GUI baselines are implemented.
 
@@ -270,9 +272,9 @@ Local capture analysis also has bounded typed summary/compare tools and explicit
 Off, warm Query and process-cold Open probes. Their recorded evidence is non-GUI
 and bound to source, features, profile, fixture and binary hashes. It provides no
 performance SLA or OS cache-cold claim. Native WKWebView/menu/NSSavePanel acceptance
-remains pending until exercised on an unlocked desktop.
+passed on an unlocked desktop on 2026-10-07 ([record](research/observability-native-acceptance-20261007.md)).
 The [phase5 evidence](research/observability-phase5-verification-20261006.md),
 re-measured after the Lead review fixed a Worker send-path loss, has complete
 capture coverage and qualified warm and process-cold Recording/Watching comparisons;
-block-to-block variance exceeds any capture effect they could resolve. Native GUI
-acceptance still prevents overall closeout.
+block-to-block variance exceeds any capture effect they could resolve. Native GUI acceptance has since passed; it found and
+fixed a WebKit state-update defect and nullable export fields ([#606](https://github.com/prisena/prisena/pull/606), [#607](https://github.com/prisena/prisena/pull/607)).

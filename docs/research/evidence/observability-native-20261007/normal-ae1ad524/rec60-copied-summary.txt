@@ -1,0 +1,119 @@
+Prisena local performance capture
+Durations are observed boundaries, not CPU time. Worker terminal timings have no observed start.
+Event Timing: threshold 16 ms, duration quantum 8 ms; timestamp-to-registered-handler input delay is a separate distribution, neither is INP.
+Main-thread delay: lower-bound samples from 100 ms heartbeat, not LongTask counts; ambiguous suspension gaps excluded.
+React actual/base: render elapsed/estimate, not CPU or commit duration; normal builds unavailable.
+Retained counts: logical ownership proxies, not physical WebContent memory. Editor projection spans are realm-local; cross-realm clocks require authenticated four-timestamp alignment with reported uncertainty.
+Refresh interval: observed visible/focused rAF opportunities, not advertised screen rate.
+Worker streams: genuine begin/end or partial lower bounds; missing begins remain unplaced. Native shared monotonic clock requires a subprocess round-trip proof.
+Queue reasons: observed set at scheduler decisions, not additive times. Query/cohort reservation peaks are ledger bytes, not RSS; exact executed Arc spill bytes/counts, row cardinality buckets. Open read/decode and aggregate two-call Query planning are summaries.
+webview/job/eventTimingDuration á pointerInput: n=11, medianUs=16000, p95Us=unavailable, maxUs=24000, failed=0, canceled=0
+webview/job/eventTimingDuration á keyboardInput: n=78, medianUs=16000, p95Us=24000, maxUs=24000, failed=0, canceled=0
+webview/job/eventTimingDuration á otherInput: n=49, medianUs=16000, p95Us=16000, maxUs=16000, failed=0, canceled=0
+webview/job/eventTimingInputDelay á pointerInput: n=11, medianUs=0, p95Us=unavailable, maxUs=1000, failed=0, canceled=0
+webview/job/eventTimingInputDelay á keyboardInput: n=78, medianUs=1000, p95Us=5000, maxUs=7000, failed=0, canceled=0
+webview/job/eventTimingInputDelay á otherInput: n=49, medianUs=0, p95Us=0, maxUs=1000, failed=0, canceled=0
+webview/job/inputHandlerDelay á actionTab: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/job/inputHandlerDelay á actionDocument: n=2, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/job/inputHandlerDelay á actionExecute: n=4, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/job/inputHandlerDelay á actionCancel: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/job/actionHandler á actionTab: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/job/actionHandler á actionDocument: n=2, medianUs=1000, p95Us=unavailable, maxUs=1000, failed=0, canceled=0
+webview/job/actionHandler á actionExecute: n=4, medianUs=1000, p95Us=unavailable, maxUs=1000, failed=0, canceled=0
+webview/job/actionHandler á actionCancel: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/job/mainThreadDelayLowerBound: n=518, medianUs=4000, p95Us=5000, maxUs=14000, failed=0, canceled=0
+webview/job/refreshInterval: n=1, medianUs=17000, p95Us=unavailable, maxUs=17000, failed=0, canceled=0
+webview/job/feedbackCommit: n=8, medianUs=4000, p95Us=unavailable, maxUs=9000, failed=0, canceled=0
+webview/job/firstFeedbackFrame: n=8, medianUs=26000, p95Us=unavailable, maxUs=41000, failed=0, canceled=0
+webview/open/dispatch: n=1, medianUs=5000, p95Us=unavailable, maxUs=5000, failed=0, canceled=0
+webview/open/jobEvents: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/open/firstJobReading: n=1, medianUs=4000, p95Us=unavailable, maxUs=4000, failed=0, canceled=0
+webview/open/terminalObserved: n=1, medianUs=7000, p95Us=unavailable, maxUs=7000, failed=0, canceled=0
+webview/open/resultBridge: n=1, medianUs=2000, p95Us=unavailable, maxUs=2000, failed=0, canceled=0
+webview/open/envelopeParse: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/open/envelopeValidate: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/open/jsonDecode: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/open/pluginDecode: n=1, medianUs=1000, p95Us=unavailable, maxUs=1000, failed=0, canceled=0
+webview/open/pluginValidate: n=1, medianUs=1000, p95Us=unavailable, maxUs=1000, failed=0, canceled=0
+webview/open/pluginModel: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/open/ack: n=1, medianUs=2000, p95Us=unavailable, maxUs=2000, failed=0, canceled=0
+webview/open/statePublish: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/open/renderCommit: n=1, medianUs=7000, p95Us=unavailable, maxUs=7000, failed=0, canceled=0
+webview/open/firstFrameOpportunity: n=1, medianUs=32000, p95Us=unavailable, maxUs=32000, failed=0, canceled=0
+webview/open/frameGapMax: n=1, medianUs=5000, p95Us=unavailable, maxUs=5000, failed=0, canceled=0
+webview/dataPreview/dispatch: n=1, medianUs=7000, p95Us=unavailable, maxUs=7000, failed=0, canceled=0
+webview/dataPreview/jobEvents: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/dataPreview/firstJobReading: n=1, medianUs=7000, p95Us=unavailable, maxUs=7000, failed=0, canceled=0
+webview/dataPreview/terminalObserved: n=1, medianUs=7000, p95Us=unavailable, maxUs=7000, failed=0, canceled=0
+webview/dataPreview/resultBridge: n=1, medianUs=5000, p95Us=unavailable, maxUs=5000, failed=0, canceled=0
+webview/dataPreview/envelopeParse: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/dataPreview/envelopeValidate: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/dataPreview/jsonDecode: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/dataPreview/pluginDecode: n=1, medianUs=1000, p95Us=unavailable, maxUs=1000, failed=0, canceled=0
+webview/dataPreview/pluginValidate: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/dataPreview/pluginModel: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/dataPreview/tabularDecode: n=1, medianUs=1000, p95Us=unavailable, maxUs=1000, failed=0, canceled=0
+webview/dataPreview/gridFirstVisible: n=1, medianUs=31000, p95Us=unavailable, maxUs=31000, failed=0, canceled=0
+webview/dataPreview/scrollGesture: n=1, medianUs=554000, p95Us=unavailable, maxUs=554000, failed=0, canceled=0
+webview/dataPreview/scrollGestureFrameGapMax: n=1, medianUs=18000, p95Us=unavailable, maxUs=18000, failed=0, canceled=0
+webview/dataPreview/ack: n=1, medianUs=5000, p95Us=unavailable, maxUs=5000, failed=0, canceled=0
+webview/dataPreview/frameGapMax: n=0, medianUs=unavailable, p95Us=unavailable, maxUs=unavailable, failed=1, canceled=0
+webview/query/dispatch: n=4, medianUs=7500, p95Us=unavailable, maxUs=8000, failed=0, canceled=0
+webview/query/jobEvents: n=4, medianUs=0, p95Us=unavailable, maxUs=1000, failed=0, canceled=0
+webview/query/firstJobReading: n=4, medianUs=7500, p95Us=unavailable, maxUs=8000, failed=0, canceled=0
+webview/query/terminalObserved: n=1, medianUs=7000, p95Us=unavailable, maxUs=7000, failed=2, canceled=1
+webview/query/resultBridge: n=1, medianUs=6000, p95Us=unavailable, maxUs=6000, failed=0, canceled=0
+webview/query/envelopeParse: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/query/envelopeValidate: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/query/jsonDecode: n=1, medianUs=1000, p95Us=unavailable, maxUs=1000, failed=0, canceled=0
+webview/query/pluginDecode: n=1, medianUs=2000, p95Us=unavailable, maxUs=2000, failed=0, canceled=0
+webview/query/pluginValidate: n=1, medianUs=1000, p95Us=unavailable, maxUs=1000, failed=0, canceled=0
+webview/query/pluginModel: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/query/tabularDecode: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/query/gridFirstVisible: n=1, medianUs=31000, p95Us=unavailable, maxUs=31000, failed=0, canceled=0
+webview/query/ack: n=1, medianUs=2000, p95Us=unavailable, maxUs=2000, failed=0, canceled=0
+webview/query/cancel: n=1, medianUs=2000, p95Us=unavailable, maxUs=2000, failed=0, canceled=0
+webview/query/cancelControl: n=1, medianUs=5000, p95Us=unavailable, maxUs=5000, failed=0, canceled=0
+webview/query/cancelDrain: n=0, medianUs=unavailable, p95Us=unavailable, maxUs=unavailable, failed=0, canceled=1
+webview/query/statePublish: n=1, medianUs=0, p95Us=unavailable, maxUs=0, failed=0, canceled=0
+webview/query/renderCommit: n=1, medianUs=30000, p95Us=unavailable, maxUs=30000, failed=0, canceled=0
+webview/query/firstFrameOpportunity: n=1, medianUs=46000, p95Us=unavailable, maxUs=46000, failed=0, canceled=0
+webview/query/renderProbeExpired: n=0, medianUs=unavailable, p95Us=unavailable, maxUs=unavailable, failed=2, canceled=2
+webview/query/feedbackCommit: n=4, medianUs=4000, p95Us=unavailable, maxUs=4000, failed=0, canceled=0
+webview/query/firstFeedbackFrame: n=1, medianUs=22000, p95Us=unavailable, maxUs=22000, failed=0, canceled=0
+webview/query/cancelFeedbackCommit: n=1, medianUs=3000, p95Us=unavailable, maxUs=3000, failed=0, canceled=0
+webview/query/frameGapMax: n=1, medianUs=26000, p95Us=unavailable, maxUs=26000, failed=3, canceled=0
+nativeHost/job/nativeDispatch: n=1, medianUs=1048, p95Us=unavailable, maxUs=1048, failed=0, canceled=0
+nativeHost/job/nativeWatch: n=3, medianUs=2695, p95Us=unavailable, maxUs=4217, failed=2, canceled=1
+nativeHost/job/nativeFetch: n=3, medianUs=1258, p95Us=unavailable, maxUs=4802, failed=0, canceled=0
+nativeHost/job/nativeCancel: n=1, medianUs=350, p95Us=unavailable, maxUs=350, failed=0, canceled=0
+nativeHost/open/nativeDispatch: n=1, medianUs=1113, p95Us=unavailable, maxUs=1113, failed=0, canceled=0
+nativeHost/query/nativeDispatch: n=4, medianUs=1162, p95Us=unavailable, maxUs=1505, failed=0, canceled=0
+worker/job/workerExecute: n=3, medianUs=2108, p95Us=unavailable, maxUs=4039, failed=2, canceled=1
+worker/job/workerFinalize: n=3, medianUs=50, p95Us=unavailable, maxUs=349, failed=2, canceled=1
+worker/job/workerOpenSource: n=1, medianUs=14, p95Us=unavailable, maxUs=14, failed=0, canceled=0
+worker/job/workerOpenRead: n=1, medianUs=398, p95Us=unavailable, maxUs=398, failed=0, canceled=0
+worker/job/workerOpenDecode: n=1, medianUs=394, p95Us=unavailable, maxUs=394, failed=0, canceled=0
+worker/job/workerOpenCapture: n=1, medianUs=3072, p95Us=unavailable, maxUs=3072, failed=0, canceled=0
+worker/job/workerOpenDocument: n=1, medianUs=140, p95Us=unavailable, maxUs=140, failed=0, canceled=0
+worker/job/workerQueryQueueWait: n=1, medianUs=91, p95Us=unavailable, maxUs=91, failed=2, canceled=1
+worker/job/workerQueryPlan: n=1, medianUs=473, p95Us=unavailable, maxUs=473, failed=1, canceled=0
+worker/job/workerQueryExecute: n=1, medianUs=219, p95Us=unavailable, maxUs=219, failed=0, canceled=0
+worker/job/workerQueryEncode: n=1, medianUs=257, p95Us=unavailable, maxUs=257, failed=0, canceled=0
+worker/job/workerQueryMetrics: n=1, medianUs=149, p95Us=unavailable, maxUs=149, failed=0, canceled=0
+worker/job/workerPhaseExecute: n=1, medianUs=286, p95Us=unavailable, maxUs=286, failed=0, canceled=0
+worker/job/workerPhaseFinalize: n=1, medianUs=51, p95Us=unavailable, maxUs=51, failed=0, canceled=0
+worker/job/workerQueueInterval: n=1, medianUs=11, p95Us=unavailable, maxUs=11, failed=0, canceled=0
+worker/open/workerPhaseExecute: n=1, medianUs=4039, p95Us=unavailable, maxUs=4039, failed=0, canceled=0
+worker/open/workerPhaseFinalize: n=1, medianUs=48, p95Us=unavailable, maxUs=48, failed=0, canceled=0
+worker/open/workerPhaseOpenSource: n=1, medianUs=15, p95Us=unavailable, maxUs=15, failed=0, canceled=0
+worker/open/workerPhaseOpenCapture: n=1, medianUs=3074, p95Us=unavailable, maxUs=3074, failed=0, canceled=0
+worker/open/workerPhaseOpenDocument: n=1, medianUs=140, p95Us=unavailable, maxUs=140, failed=0, canceled=0
+worker/open/workerQueueInterval: n=1, medianUs=6, p95Us=unavailable, maxUs=6, failed=0, canceled=0
+worker/query/workerPhaseExecute: n=4, medianUs=2109, p95Us=unavailable, maxUs=2109, failed=0, canceled=0
+worker/query/workerPhaseFinalize: n=1, medianUs=350, p95Us=unavailable, maxUs=350, failed=2, canceled=1
+worker/query/workerPhaseQueryPlan: n=3, medianUs=237, p95Us=unavailable, maxUs=273, failed=0, canceled=0
+worker/query/workerPhaseQueryExecute: n=1, medianUs=221, p95Us=unavailable, maxUs=221, failed=0, canceled=0
+Skipped uninspected Event Timing entries: 0 (entries, not records).
+Report omitted rows: 0; summary omitted rows: 7; summary lists 107 groups; export report is capped at 512 rows.
+Unavailable: cpuTime, physicalWebContentMemory, windowOcclusion, chipModel, powerSource, queueReasons, inProgressWorkerStages, reactRenderDuration
