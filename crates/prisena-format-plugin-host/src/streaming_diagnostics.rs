@@ -570,18 +570,36 @@ pub fn drain_worker_diagnostics() -> Vec<WorkerDiagnosticObservation> {
                 e.pending.push_back((at, p, received));
                 continue;
             }
-            if p.records
-                .iter()
-                .any(|r| r.job != 0 && !e.jobs.contains_key(&r.job))
-            {
+            // A batch can mix Jobs. Records of a Job the Host has not
+            // associated yet wait, in order, for at most one second; only they
+            // count as lost after it. The batch's other records proceed now.
+            let (records, waiting): (Vec<Record>, Vec<Record>) = p
+                .records
+                .into_iter()
+                .partition(|r| r.job == 0 || e.jobs.contains_key(&r.job));
+            if !waiting.is_empty() {
                 if at.elapsed() < Duration::from_secs(1) {
-                    e.pending.push_back((at, p, received));
+                    e.pending.push_back((
+                        at,
+                        Packet {
+                            kind: p.kind,
+                            generation: p.generation,
+                            sequence: p.sequence,
+                            // Packet loss was already counted when it arrived.
+                            dropped: 0,
+                            lease_ms: p.lease_ms,
+                            records: waiting,
+                        },
+                        received,
+                    ));
                 } else {
-                    e.overflow = e.overflow.saturating_add(p.records.len() as u64);
+                    e.overflow = e.overflow.saturating_add(waiting.len() as u64);
                 }
+            }
+            if records.is_empty() {
                 continue;
             }
-            let coherent = p.records.iter().all(|r| {
+            let coherent = records.iter().all(|r| {
                 use prisena_worker_diagnostics::Edge;
                 let key = (r.job, r.scope);
                 match r.edge {
@@ -602,7 +620,7 @@ pub fn drain_worker_diagnostics() -> Vec<WorkerDiagnosticObservation> {
                 e.pending.clear();
                 break;
             }
-            for record in p.records {
+            for record in records {
                 let job = e.jobs.get(&record.job);
                 out.push(WorkerDiagnosticObservation {
                     generation,
@@ -1146,6 +1164,36 @@ mod tests {
                 .sum::<u64>(),
             1
         );
+        // A batch mixing an associated Job with one never associated: the
+        // associated record is delivered at once; only the other waits and,
+        // past its one-second bound, is the only loss.
+        send(packet(3, vec![record(2), record(99)], 0));
+        until(|| endpoint.counters().received == 3);
+        let mixed = drain_worker_diagnostics();
+        assert!(
+            mixed
+                .iter()
+                .any(|o| o.job.as_deref() == Some("host-A") && o.dropped == 0)
+        );
+        assert!(mixed.iter().all(|o| o.dropped == 0));
+        {
+            let mut r = registry().lock().unwrap();
+            let e = r
+                .entries
+                .iter_mut()
+                .find(|e| e.process == "process-loss")
+                .unwrap();
+            assert_eq!(e.pending.len(), 1);
+            assert_eq!(e.pending.front().unwrap().1.records.len(), 1);
+            e.pending.front_mut().unwrap().0 = Instant::now() - Duration::from_secs(2);
+        }
+        assert_eq!(
+            drain_worker_diagnostics()
+                .iter()
+                .map(|o| o.dropped)
+                .sum::<u64>(),
+            1
+        );
         // Pending capacity rejects a real packet but still accounts its source loss.
         {
             let mut r = registry().lock().unwrap();
@@ -1162,8 +1210,8 @@ mod tests {
                 ));
             }
         }
-        send(packet(3, vec![record(2)], 13));
-        until(|| endpoint.counters().received == 3);
+        send(packet(4, vec![record(2)], 13));
+        until(|| endpoint.counters().received == 4);
         assert_eq!(
             drain_worker_diagnostics()
                 .iter()

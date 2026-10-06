@@ -87,7 +87,9 @@ pub struct Packet {
 pub struct InvalidPacket;
 
 impl Record {
-    fn valid(self, kind: Kind) -> bool {
+    /// Whether `encode` accepts this record in a `kind` packet; a producer can
+    /// refuse one invalid record without spoiling the batch it would join.
+    pub fn valid(self, kind: Kind) -> bool {
         const MAX_COUNT: u64 = 9_007_199_254_740_991;
         if matches!(kind, Kind::Probe | Kind::Clock) {
             return self.job == 0

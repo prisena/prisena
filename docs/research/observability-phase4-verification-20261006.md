@@ -284,3 +284,35 @@ this provides actual subprocess closure of the ordering preflight finding.
 The preceding sections preserve their historical SHA/gate counts; current
 phase5 implementation/evidence is completed, while Lead review and native GUI
 acceptance remain pending.
+
+### Phase5 warm-Recording loss follow-up (Lead review, 2026-10-06)
+
+Phase5's two warm Recording baselines lost 2 and 4 records (`localOverflow`).
+Re-running the release baseline harness with temporary origin counters under full
+CPU load reproduced the loss in one of three runs, reported by the Worker itself
+(`workerPacket`), not by the Host queue or Job association. The cause was the
+producer send path: a Job or Query thread sent its scope Begin/End directly, but
+took the send and socket mutexes with `try_lock`, and the diagnostic thread holds
+them every 10 ms to flush deferred records and poll. A collision dropped the whole
+packet. The unit test `producers_never_lose_records_while_the_sender_is_busy`
+first failed with 2 lost records while those locks were held.
+
+Every producer now validates and enqueues its record into one bounded lock-free
+1,024-record queue and never touches the socket. The Worker's diagnostic thread is
+the only sender: at most 8 packets of at most 42 records per 10 ms turn, one
+nonblocking send each. A batch refused by a full peer buffer or the 500 packets/s
+budget is kept for the next turn; only a full queue or an invalid record is loss.
+`a_full_peer_buffer_delays_records_without_losing_them` fails (688 of 1,024
+arrive) when that batch is dropped instead. The previous concurrency test, which
+accepted partial arrival, now requires all 64 scopes, Begin before End, and zero
+loss. Because a batch now mixes Jobs, the Host delivers associated records at
+once and holds only a not-yet-associated Job's records, counting only them as
+lost after one second; `packet_and_association_loss_is_once_per_capture_and_independent_of_first_owner`
+covers a mixed batch. ADR-0171 and the phase4 contract state these semantics.
+
+With the fix, six full warm Recording baselines under the same full CPU load
+(168 recorded Jobs) left all 20 coverage counters at zero. The workspace suite
+(764 passed), Clippy with warnings denied, the diagnostics crate repeated 25 times
+and the six spawned-Worker checks (including real Sort spill: count 3,
+294,181,416 bytes) passed. Phase5 re-measures its baselines on this source. This
+is not native GUI acceptance.

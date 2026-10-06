@@ -23,10 +23,15 @@ the pure contract owns its fixed-width private PSD1 wire.
 
 Packets are at most 2048 bytes: 32-byte header plus at most 42 fixed 48-byte records.
 Version, kind, stage, edge, reason, shape, counters and reserved bytes are closed.
-Both socket buffers explicitly request 32KiB. Try-send performs one nonblocking
-send with no retry; source send budget is 500 packets/second, receiver flood bound
-1,000/second. No diagnostic socket I/O occurs under business locks; those sites
-queue into a 256-record deferred buffer. Host receivers have 2,048-record queues.
+Both socket buffers explicitly request 32KiB. No producer thread performs
+diagnostic socket I/O or waits: each record is validated and enqueued, without a
+lock, into one bounded 1,024-record queue, and only a full queue or an invalid
+record is producer loss. The Worker's diagnostic thread is the only record sender:
+each 10 ms turn sends at most 8 packets, each one nonblocking send. A batch that a
+full peer buffer or the 500 packets/second source budget refuses is kept, in order,
+for the next turn, so transient Host back-pressure delays records instead of
+losing them. The receiver flood bound is 1,000 packets/second. Host receivers have
+2,048-record queues.
 Each receiver uses its own thread and wake stream, independent of business Tokio.
 Host Off removes its diagnostic FD from poll, sends a generation-specific Stop,
 and acknowledges the parked state before return. Worker control continues to
@@ -45,8 +50,9 @@ and [Unix-domain rights implementation](https://github.com/apple-oss-distributio
 
 The socket supplies trusted provider/process epoch. Host-accepted Job mappings
 supply owner, Job and one accepted-attempt identity; Worker self-reported owners
-never exist. Unknown early Jobs wait at most 1 second within 256 packets; 32 endpoints
-and 1,024 Jobs each are bounded. Native CLOCK_MONOTONIC is placed only after an
+never exist. Records of a Job not yet associated wait at most 1 second within 256
+packets while the rest of their batch proceeds; only they count as lost after it.
+32 endpoints and 1,024 Jobs each are bounded. Native CLOCK_MONOTONIC is placed only after an
 outstanding generation-specific probe echoes Host-send/Worker-receive/Worker-send,
 with Host-receive completing the proof. Export only relative offsets and a
 conservative round-trip/anchor uncertainty, never an absolute clock or real ID.
