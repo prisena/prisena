@@ -1867,3 +1867,25 @@ exact executed Arc, with rows bucketed. No descriptor authority or permission ch
 The fixed terminal timing accumulator remains allocation/lock free. Enabled
 streaming read/decode reporting additionally allocates bounded packet records and
 uses nonblocking send/try-locks; Off adds no diagnostic clock reads.
+
+
+The revision check, acknowledged receiver park, tail drain and gate change are
+one protected Host transition. A stale Off refresh cannot stop a newer generation.
+Launch/Ready/accepted-Job paths offer bounded trusted metadata; they never enter
+the diagnostic registry or wait for endpoint acknowledgement. Each exact endpoint
+owns a single accepted-Ready canonical cell and a generation-tagged mapping queue.
+At most32 bindings exist across pending/registered endpoints; each endpoint has
+at most1,024 queued mapping entries and1,024 installed mappings (2,048 total).
+Contended/full authority handoff marks only diagnostics unavailable; it is not
+counted as a fabricated dropped record. Received packet/source loss is capture-
+endpoint coverage independent of the packet's first owner, counted once in record
+units, including association expiry and receiver/pending overflow.
+
+Query/cohort peak snapshots come from the already-required account close
+transaction, without a separate diagnostic ledger lock or scan. Finalization
+ends after the actual terminal commit and state-lock wait; preparation success
+cannot override late cancellation, source/envelope rejection or accounting failure.
+Failed/canceled counts remain visible for partial records while duration
+quantiles exclude them. Worker trace lanes use synthetic IDs and dense owner/epoch
+axes; terminal-only or unproved starts remain unplaced. The reserved shared native
+clock and conservative proof/anchor error remain in every frozen mode.

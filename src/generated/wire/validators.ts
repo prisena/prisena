@@ -27794,7 +27794,7 @@ return errors === 0;
 
 const schema215 = {"additionalProperties":false,"properties":{"args":{"$ref":"#/definitions/PerformanceTraceArgsV1"},"dur":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"name":{"$ref":"#/definitions/PerformanceTraceNameV1"},"ph":{"$ref":"#/definitions/PerformanceTracePhaseV1"},"pid":{"maximum":255,"minimum":0,"type":"integer"},"s":{"$ref":"#/definitions/PerformanceTraceScopeV1"},"tid":{"maximum":4294967295,"minimum":0,"type":"integer"},"ts":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":["args","name","ph","pid","tid","ts"],"type":"object"};
 const schema216 = {"additionalProperties":false,"properties":{"attempt":{"maximum":4294967295,"minimum":0,"type":"integer"},"bytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"bytesLog2":{"maximum":255,"minimum":0,"type":"integer"},"calls":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"callsLog2":{"maximum":255,"minimum":0,"type":"integer"},"code":{"$ref":"#/definitions/PluginPerformanceCode"},"epoch":{"maximum":65535,"minimum":0,"type":"integer"},"job":{"maximum":4294967295,"minimum":0,"type":"integer"},"name":{"$ref":"#/definitions/PerformanceTraceLaneNameV1"},"provider":{"maximum":65535,"minimum":0,"type":"integer"},"seq":{"maximum":4294967295,"minimum":0,"type":"integer"},"value":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"window":{"maximum":65535,"minimum":0,"type":"integer"}},"required":["attempt","epoch","job","provider","seq","window"],"type":"object"};
-const schema217 = {"enum":["nativeHost","alignedWebview","unalignedWebview"],"type":"string"};
+const schema217 = {"enum":["nativeHost","alignedWebview","unalignedWebview","worker"],"type":"string"};
 
 function validate514(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -27803,7 +27803,7 @@ if(typeof data !== "string"){
 validate514.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((data === "nativeHost") || (data === "alignedWebview")) || (data === "unalignedWebview"))){
+if(!((((data === "nativeHost") || (data === "alignedWebview")) || (data === "unalignedWebview")) || (data === "worker"))){
 validate514.errors = [wireIssue(instancePath,"enum",{allowedValues: schema217.enum})];
 return false;
 }

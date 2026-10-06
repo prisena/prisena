@@ -195,6 +195,11 @@ pub fn preview_with_clocks(
         group.max_bytes = group.max_bytes.max(r.bytes);
         group.max_calls = group.max_calls.max(r.calls);
         group.max_calls_log2 = group.max_calls_log2.max(r.calls_log2);
+        match r.outcome {
+            Some(Outcome::Failed) => group.failed += 1,
+            Some(Outcome::Canceled) => group.canceled += 1,
+            _ => {}
+        }
         if matches!(
             r.code,
             Some(
@@ -210,8 +215,7 @@ pub fn preview_with_clocks(
             continue;
         }
         match r.outcome {
-            Some(Outcome::Failed) => group.failed += 1,
-            Some(Outcome::Canceled) => group.canceled += 1,
+            Some(Outcome::Failed | Outcome::Canceled) => {}
             _ if matches!(r.kind, PerformanceKind::Span | PerformanceKind::Summary) => {
                 group.durations.push(r.dur_us)
             }
@@ -343,6 +347,7 @@ fn project(
     let mut events = Vec::new();
     type AxisLanes = BTreeMap<(u8, u16), Vec<Vec<(i64, i64)>>>;
     let mut lanes: AxisLanes = BTreeMap::new();
+    let mut worker_axes: BTreeMap<(u16, u16), u16> = BTreeMap::new();
     let mut ordered: Vec<_> = records.iter().collect();
     ordered.sort_by_key(|r| (r.start_us.unwrap_or(i64::MAX), std::cmp::Reverse(r.dur_us)));
     for r in ordered {
@@ -358,7 +363,7 @@ fn project(
             (Realm::NativeHost, _) => 1,
             (Realm::Webview, PerformancePlacementV1::Unaligned) => 3,
             (Realm::Webview, _) => 2,
-            _ => continue,
+            (Realm::Worker, _) => 4,
         };
         let (ph, dur, scope) = match r.kind {
             PerformanceKind::Summary => continue,
@@ -378,7 +383,14 @@ fn project(
                 Some(PerformanceTraceScopeV1::Thread),
             ),
         };
-        let axis = if pid == 3 { r.clock } else { r.window };
+        let axis = if pid == 4 {
+            let next = worker_axes.len() as u16 + 1;
+            *worker_axes.entry((r.window, r.epoch)).or_insert(next)
+        } else if pid == 3 {
+            r.clock
+        } else {
+            r.window
+        };
         let end = start.saturating_add(r.dur_us as i64);
         let slots = lanes.entry((pid, axis)).or_default();
         let lane = if r.kind == PerformanceKind::Span {
@@ -610,12 +622,14 @@ pub enum PerformanceTraceLaneNameV1 {
     NativeHost,
     AlignedWebview,
     UnalignedWebview,
+    Worker,
 }
 fn metadata() -> Vec<PerformanceTraceEventV1> {
     [
         (1, PerformanceTraceLaneNameV1::NativeHost),
         (2, PerformanceTraceLaneNameV1::AlignedWebview),
         (3, PerformanceTraceLaneNameV1::UnalignedWebview),
+        (4, PerformanceTraceLaneNameV1::Worker),
     ]
     .into_iter()
     .map(|(pid, name)| PerformanceTraceEventV1 {
@@ -859,11 +873,37 @@ mod tests {
         let events = project(&records, &mut coverage);
         assert_eq!(events[0].tid, events[1].tid);
         assert_ne!(events[0].tid, events[2].tid);
-        let crossing: Vec<_> = (0..65)
-            .map(|i| record(i + 1, Stage::Dispatch, i as i64, 100))
-            .collect();
-        assert_eq!(project(&crossing, &mut coverage).len(), 64);
-        assert_eq!(coverage.projection_omitted, 1);
+        for realm in [Realm::Webview, Realm::Worker] {
+            let crossing: Vec<_> = (0..65)
+                .map(|i| {
+                    let mut r = record(i + 1, Stage::Dispatch, i as i64, 100);
+                    r.realm = realm;
+                    if realm == Realm::Worker {
+                        r.stage = Stage::WorkerPhaseQueryExecute;
+                        r.epoch = 1;
+                    }
+                    r
+                })
+                .collect();
+            let preview = preview(&crossing, PerformanceCoverageV1::default());
+            let json: serde_json::Value = serde_json::from_slice(
+                &encode(&crossing, &preview, None, vec![], facts()).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                json["traceEvents"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|e| e["ph"] == "X")
+                    .count(),
+                64
+            );
+            assert_eq!(
+                json["prisena"]["manifest"]["coverage"]["projectionOmitted"],
+                1
+            );
+        }
     }
     #[test]
     fn worker_unplaced_summary_and_before_capture_never_become_x() {

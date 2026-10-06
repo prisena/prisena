@@ -4,6 +4,10 @@ pub const HEADER: usize = 32;
 pub const RECORD_BYTES: usize = 48;
 pub const MAX_RECORDS: usize = (MAX_PACKET - HEADER) / RECORD_BYTES;
 pub const MAX_LEASE_MS: u32 = 610_000;
+// Bit zero denotes incomplete observation. The mutually exclusive terminal
+// bits carry the actual committed outcome, independent of preparation success.
+pub const FAILED: u8 = 2;
+pub const CANCELED: u8 = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -94,7 +98,12 @@ impl Record {
                 && self.tick > 0
                 && (kind != Kind::Probe || (self.value == 0 && self.auxiliary == 0));
         }
-        if kind != Kind::Records || self.flags & !1 != 0 || self.tick == 0 {
+        if kind != Kind::Records
+            || self.flags & !7 != 0
+            || self.flags & 6 == 6
+            || (self.flags & 6 != 0 && self.edge != Edge::End)
+            || self.tick == 0
+        {
             return false;
         }
         if self.job == 0 && !matches!(self.stage, Stage::Sandbox | Stage::Hello | Stage::Lanes) {
@@ -307,5 +316,36 @@ mod tests {
         b[4] = 4;
         b[40 + 32] = 255;
         assert!(Packet::decode(&b).is_err());
+    }
+    #[test]
+    fn terminal_outcomes_are_closed_and_never_allowed_on_begin_or_summary() {
+        for edge in [Edge::Begin, Edge::End] {
+            for flags in 0..=255 {
+                let packet = Packet {
+                    kind: Kind::Records,
+                    generation: 1,
+                    sequence: 1,
+                    dropped: 0,
+                    lease_ms: 0,
+                    records: vec![Record {
+                        job: 1,
+                        scope: 1,
+                        tick: 1,
+                        value: 0,
+                        auxiliary: 0,
+                        stage: Stage::Finalize,
+                        edge,
+                        flags,
+                    }],
+                };
+                let mut bytes = [0; MAX_PACKET];
+                let valid = if edge == Edge::Begin {
+                    flags <= 1
+                } else {
+                    matches!(flags, 0..=5)
+                };
+                assert_eq!(packet.encode(&mut bytes).is_ok(), valid, "{edge:?} {flags}");
+            }
+        }
     }
 }

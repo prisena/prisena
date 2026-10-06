@@ -190,3 +190,52 @@ also pass. A structural comparison of all83 generated roots against the original
 phase4 schemas confirms their enum/property/required supersets are retained.
 No unresolved local Standards/Spec finding remains; Lead independent review is
 still required. Production remains bound to `e094d980`; only documentation follows.
+
+
+## Independent phase4 review repairs
+
+Lead review rejected the earlier local clean conclusion with seven effective
+findings. The repair preserves the already-pushed #602 accuracy commit2c3e95ca
+and #601 five closed repairs. It closes:
+
+1. Stale Off: revision validation, acknowledged park/drain and transition share
+   one protection; barrier tests retain a later generation and park true Off,
+   including a registration queued during park acknowledgement.
+2. Worker projection: genuine scopes/resources produce final-JSON X/C and closed
+   Worker metadata on dense owner/epoch lanes.65 crossing spans retain64 with one
+   explicit omission; terminal-only/unproved starts remain unplaced.
+3. Native proof: reserved clock1 retains conservative maximum uncertainty across
+   frozen modes, including empty Watching after eviction. Wrong owner/generation
+   or unproved metadata cannot widen it.
+4. Loss: trusted endpoint/capture markers precede associated records; first-owner
+   exclusion cannot erase loss. Source/pending/receiver overflow and association
+   expiry retain record loss once. Refused authority mappings are unavailable,
+   never fabricated record counts.
+5. Nonwaiting loss: saturating incarnation-tagged atomics replace the loss mutex;
+   deterministic producer-lock contention returns before guards release, and
+   old generation loss cannot carry into a new recording.
+6. Finalize: observed End follows terminal commit/state-lock wait; late cancel and
+   missing Query envelope carry actual closed outcomes. Nonterminal accounting
+   faults remain incomplete. Partial failure/cancel totals remain in the report,
+   with no complete duration quantiles. Peak snapshots use the existing close
+   transaction instead of extra diagnostic ledger locks under RuntimeState.
+7. Ready isolation: local real startup pairs, endpoint-owned canonical cells and
+   bounded trusted queues avoid diagnostic registry waits in startup/Ready/Jobs.
+   Contention, full32 total admission and stale replacement cells have unit
+   regressions; an ignored genuine described/supervised Ready test holds both
+   diagnostic locks until actual Ready/directory observation finishes.
+
+The real confined Sort export additionally checks X/C against canonical seq,
+identity, timestamps/durations/bytes/counts and native error against the sampled
+maximum, with before/recorder/after anchor uncertainty like production. Normal
+and acknowledged Stop tails share that exact helper; a controlled2ms sampling gap
+exports2100µs proof/anchor uncertainty, and a reversed bracket stays unplaced.
+
+Earlier cross-worktree target evidence cannot bind a fixed SHA: Lead observed
+workspace dependency inputs pointing at a different tree. This repair uses the
+real private `observability-p4-streaming/target` directory, with one source tree,
+features/profile and actual compiler inputs/binary hashes recorded. Only stale
+workspace-package artifacts in the legacy task cache were cleaned (23.7GiB);
+source, fixtures and prior evidence were preserved. Final gate results follow
+once this repair source is fixed. Native GUI/NSSavePanel remain pending; phase5
+and overall closeout are not claimed complete.

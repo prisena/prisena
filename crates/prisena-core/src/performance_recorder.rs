@@ -1389,7 +1389,9 @@ impl PerformanceRecorder {
             return;
         }
         a.prune(now);
-        if let Some(uncertainty) = input.clock_uncertainty_us {
+        if input.clock_proved
+            && let Some(uncertainty) = input.clock_uncertainty_us
+        {
             let uncertainty = uncertainty.min(u32::MAX as u64) as u32;
             if let Some(clock) = a.clocks.iter_mut().find(|c| c.clock == 1) {
                 clock.uncertainty_us = Some(clock.uncertainty_us.unwrap_or(0).max(uncertainty));
@@ -1404,6 +1406,14 @@ impl PerformanceRecorder {
             }
         }
         let r = input.record;
+        let outcome = if r.flags & prisena_format_plugin_contract::worker_diagnostics::CANCELED != 0
+        {
+            Outcome::Canceled
+        } else if r.flags & prisena_format_plugin_contract::worker_diagnostics::FAILED != 0 {
+            Outcome::Failed
+        } else {
+            Outcome::Observed
+        };
         let (stage, duration, bytes, calls, code) = match r.stage {
             D::Sandbox => (S::WorkerSandboxInit, 0, None, None, None),
             D::Hello => (S::WorkerHello, 0, None, None, None),
@@ -1516,6 +1526,7 @@ impl PerformanceRecorder {
                         a.coverage.invalid += 1;
                         return;
                     }
+                    stored.record.outcome = Some(outcome);
                     stored.record.dur_us = (end - begin) as u64;
                     stored.record.code = Some(
                         if r.flags & 1 != 0 || stored.record.lane_partial == Some(true) {
@@ -1528,6 +1539,7 @@ impl PerformanceRecorder {
                     stored.stream_open = false;
                     a.worker_scopes.insert(key, (stream_id, event_at));
                 } else {
+                    stored.record.outcome = Some(outcome);
                     stored.record.code = Some(PluginPerformanceCode::MissingBegin);
                     stored.stream_open = false;
                     stored.at = event_at;
@@ -1584,7 +1596,7 @@ impl PerformanceRecorder {
             job,
             epoch,
             provider: a.ids.providers.get(Some(&input.provider), &mut a.coverage) as u16,
-            outcome: Some(Outcome::Observed),
+            outcome: Some(outcome),
             code: code.or(Some(if r.edge == Edge::Begin || r.flags & 1 != 0 {
                 PluginPerformanceCode::Partial
             } else if r.edge == Edge::End {
@@ -1883,10 +1895,14 @@ fn freeze(
         dense(&mut maps[5], clock.clock as u32);
     }
     for clock in &mut clocks {
-        clock.clock = maps[5]
-            .get(&(clock.clock as u32))
-            .copied()
-            .map_or(0, |n| n as u16 + 1);
+        // Clock one is the proved shared native clock, reserved independently
+        // from the WebView clock table. Its error bound survives empty snapshots.
+        if clock.clock != 1 {
+            clock.clock = maps[5]
+                .get(&(clock.clock as u32))
+                .copied()
+                .map_or(0, |n| n as u16 + 1);
+        }
         clock.window = maps[0].get(&(clock.window as u32)).copied().unwrap_or(0) as u16;
     }
     clocks.retain(|c| c.window != 0 && c.clock != 0);
@@ -3713,6 +3729,14 @@ mod tests {
         r.tick();
         let f = frozen_stream(&r);
         assert_eq!(f.records.len(), 3);
+        assert_eq!(
+            f.clocks
+                .iter()
+                .find(|c| c.clock == 1)
+                .unwrap()
+                .uncertainty_us,
+            Some(100)
+        );
         let complete = &f.records[0];
         assert_eq!(complete.dur_us, 4000);
         assert_eq!(complete.code, Some(PluginPerformanceCode::Available));
@@ -3732,6 +3756,24 @@ mod tests {
         )
         .unwrap();
         let text = String::from_utf8(bytes).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let scopes: Vec<_> = json["traceEvents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["pid"] == 4 && e["ph"] == "X")
+            .collect();
+        assert_eq!(
+            scopes.len(),
+            1,
+            "terminal-only and unproved records have no fake trace span"
+        );
+        assert_eq!(scopes[0]["dur"], 4000);
+        assert_eq!(json["prisena"]["manifest"]["clocks"][0]["clock"], 1);
+        assert_eq!(
+            json["prisena"]["manifest"]["clocks"][0]["uncertaintyUs"],
+            100
+        );
         for sentinel in [
             "1791244800000",
             "SENTINEL",
@@ -3743,6 +3785,101 @@ mod tests {
             assert!(!text.contains(sentinel));
             assert!(!f.preview.summary.contains(sentinel));
         }
+    }
+    #[test]
+    fn worker_export_separates_epochs_and_preserves_resource_counters_and_terminal_outcome() {
+        use prisena_format_plugin_contract::worker_diagnostics::{CANCELED, Edge, Stage as D};
+        let (c, r) = setup(false, false);
+        c.set(1000);
+        feed_stream(&r, &c, stream(1, D::Finalize, Edge::Begin, 1, 1000, true));
+        c.set(2000);
+        let mut end = stream(1, D::Finalize, Edge::End, 1, 2000, true);
+        end.record.flags = 1 | CANCELED;
+        end.clock_uncertainty_us = Some(250);
+        feed_stream(&r, &c, end);
+        let mut counter = stream(1, D::QueryReservation, Edge::Summary, 0, 2000, true);
+        counter.epoch = "second-private-epoch".into();
+        counter.record.value = 123456;
+        feed_stream(&r, &c, counter);
+        // Invalid owner/generation/unproved uncertainty cannot widen a trusted clock.
+        for (generation, owner, proved) in
+            [(0, "owner", true), (1, "other", true), (1, "owner", false)]
+        {
+            let mut wrong = stream(generation, D::SpillRows, Edge::Summary, 0, 2000, proved);
+            wrong.owner = owner.into();
+            wrong.clock_uncertainty_us = Some(999999);
+            feed_stream(&r, &c, wrong);
+        }
+        c.set(60_000_000);
+        r.tick();
+        c.set(61_000_000);
+        r.tick();
+        let f = frozen_stream(&r);
+        assert_eq!(
+            f.records[0].outcome,
+            Some(crate::host_api::PluginPerformanceOutcome::Canceled)
+        );
+        assert_eq!(
+            f.clocks
+                .iter()
+                .find(|c| c.clock == 1)
+                .unwrap()
+                .uncertainty_us,
+            Some(250)
+        );
+        let json: serde_json::Value = serde_json::from_slice(
+            &crate::performance_capture_file::encode(
+                &f.records,
+                &f.preview,
+                f.environment,
+                f.clocks,
+                f.facts,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let events = json["traceEvents"].as_array().unwrap();
+        let scope = events
+            .iter()
+            .find(|e| e["pid"] == 4 && e["ph"] == "X")
+            .unwrap();
+        let resource = events
+            .iter()
+            .find(|e| e["pid"] == 4 && e["ph"] == "C")
+            .unwrap();
+        assert_ne!(scope["tid"], resource["tid"]);
+        assert_eq!(resource["args"]["bytes"], 123456);
+        assert!(events.iter().any(|e| e["pid"] == 4 && e["ph"] == "M"));
+        let canceled = json["prisena"]["report"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["canceled"] == 1)
+            .unwrap();
+        assert_eq!(canceled["partial"], 1);
+        assert_eq!(canceled["medianUs"], serde_json::Value::Null);
+        assert_eq!(canceled["p95Us"], serde_json::Value::Null);
+    }
+    #[test]
+    fn invalid_flagged_end_cannot_change_the_observed_begin_outcome() {
+        use prisena_format_plugin_contract::worker_diagnostics::{CANCELED, Edge, Stage as D};
+        let (c, r) = setup(false, false);
+        c.set(1000);
+        feed_stream(&r, &c, stream(1, D::Finalize, Edge::Begin, 1, 1000, true));
+        let mut end = stream(1, D::Finalize, Edge::End, 1, 500, true);
+        end.record.flags = 1 | CANCELED;
+        feed_stream(&r, &c, end);
+        c.set(60_000_000);
+        r.tick();
+        c.set(61_000_000);
+        r.tick();
+        let f = frozen_stream(&r);
+        assert_eq!(f.preview.coverage.invalid, 1);
+        assert_eq!(
+            f.records[0].outcome,
+            Some(crate::host_api::PluginPerformanceOutcome::Observed)
+        );
+        assert_eq!(f.records[0].code, Some(PluginPerformanceCode::MissingEnd));
     }
     #[test]
     fn a_genuine_end_repairs_provisional_missing_end_after_reported_loss() {
@@ -3844,6 +3981,46 @@ mod tests {
         assert_eq!(f.records[0].dur_us, 0);
         assert_eq!(f.records[0].code, Some(PluginPerformanceCode::MissingEnd));
         assert_eq!(f.preview.coverage.closed_realms, 1);
+    }
+    #[test]
+    fn empty_watching_snapshot_keeps_native_proof_and_error_after_history_expires() {
+        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Stage as D};
+        let (c, r) = setup(true, false);
+        c.set(1000);
+        let mut counter = stream(1, D::QueryReservation, Edge::Summary, 0, 1000, true);
+        counter.record.value = 1024;
+        counter.clock_uncertainty_us = Some(321);
+        feed_stream(&r, &c, counter);
+        c.set(40_000_000);
+        r.tick();
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+        )
+        .unwrap();
+        c.set(41_000_000);
+        r.tick();
+        let f = frozen_stream(&r);
+        assert!(f.records.is_empty());
+        let json: serde_json::Value = serde_json::from_slice(
+            &crate::performance_capture_file::encode(
+                &f.records,
+                &f.preview,
+                f.environment,
+                f.clocks,
+                f.facts,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(json["prisena"]["manifest"]["clocks"][0]["clock"], 1);
+        assert_eq!(json["prisena"]["manifest"]["clocks"][0]["window"], 1);
+        assert_eq!(
+            json["prisena"]["manifest"]["clocks"][0]["uncertaintyUs"],
+            321
+        );
     }
     #[test]
     fn watching_retains_real_old_begin_and_clips_completion_to_snapshot_cutoff() {

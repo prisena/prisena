@@ -230,7 +230,10 @@ struct ConnectionInner {
     policies: Mutex<HostPolicyState>,
     /// The Host end of the descriptor lane (ADR-0165), once attached.
     descriptors: Mutex<Option<StdUnixDatagram>>,
-    diagnostics: Mutex<Option<Arc<prisena_worker_diagnostics::Endpoint>>>,
+    diagnostics: std::sync::OnceLock<(
+        Arc<prisena_worker_diagnostics::Endpoint>,
+        Arc<crate::streaming_diagnostics::Binding>,
+    )>,
     /// The connection's Job channel (ADR-0168), once opened.
     job_channel: Mutex<Option<Arc<JobChannel>>>,
     /// Counts what the channel delivered: each pushed snapshot and its end.
@@ -627,7 +630,7 @@ impl WorkerConnection {
                 maximum_accepted_cancel_drain_seconds: 0,
             }),
             descriptors: Mutex::new(None),
-            diagnostics: Mutex::new(None),
+            diagnostics: std::sync::OnceLock::new(),
             job_channel: Mutex::new(None),
             job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
         });
@@ -1137,7 +1140,10 @@ impl WorkerConnection {
 
     /// An optional isolated diagnostic endpoint, never a readiness condition.
     pub fn diagnostic_endpoint(&self) -> Option<Arc<prisena_worker_diagnostics::Endpoint>> {
-        self.inner.diagnostics.lock().ok()?.clone()
+        self.inner
+            .diagnostics
+            .get()
+            .map(|(endpoint, _)| endpoint.clone())
     }
     /// Called only after the Host accepts this exact epoch's Job mapping.
     pub fn bind_diagnostic_job(
@@ -1147,14 +1153,16 @@ impl WorkerConnection {
         host_id: &str,
         operation: OperationClassV1,
     ) {
-        if let Some(endpoint) = self.diagnostic_endpoint() {
-            crate::streaming_diagnostics::bind(&endpoint, worker_id, owner, host_id, operation);
+        if let Some((_, binding)) = self.inner.diagnostics.get() {
+            crate::streaming_diagnostics::bind(binding, worker_id, owner, host_id, operation);
         }
     }
-    pub(crate) fn attach_diagnostics(&self, endpoint: Arc<prisena_worker_diagnostics::Endpoint>) {
-        if let Ok(mut slot) = self.inner.diagnostics.lock() {
-            *slot = Some(endpoint);
-        }
+    pub(crate) fn attach_diagnostics(
+        &self,
+        endpoint: Arc<prisena_worker_diagnostics::Endpoint>,
+        binding: Arc<crate::streaming_diagnostics::Binding>,
+    ) {
+        let _ = self.inner.diagnostics.set((endpoint, binding));
     }
 
     pub fn apply_worker_job_settings(
@@ -2218,7 +2226,7 @@ mod tests {
                     maximum_accepted_cancel_drain_seconds: 0,
                 }),
                 descriptors: Mutex::new(None),
-                diagnostics: Mutex::new(None),
+                diagnostics: std::sync::OnceLock::new(),
                 job_channel: Mutex::new(None),
                 job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
             }),

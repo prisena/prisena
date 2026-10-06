@@ -777,6 +777,7 @@ struct JobRecord {
     phase_timing: WorkerJobTiming,
     diagnostic_admission_generation: u64,
     diagnostic_peak: Option<u64>,
+    diagnostic_cohort_peak: Option<u64>,
     diagnostic_queue: Option<(u64, u64)>,
     diagnostic_reasons: u8,
 }
@@ -935,6 +936,8 @@ pub(crate) struct JobRuntime {
     /// starts, so a test can hold a result there and act on its Job.
     #[cfg(test)]
     preparation_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    #[cfg(test)]
+    finalization_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 struct ExecutionLaunch {
@@ -1002,6 +1005,8 @@ impl JobRuntime {
             unix_clock: Arc::new(unix_seconds),
             #[cfg(test)]
             preparation_hook: Mutex::new(None),
+            #[cfg(test)]
+            finalization_hook: Mutex::new(None),
         });
         runtime.watch_query_memory();
         Ok(runtime)
@@ -1641,6 +1646,7 @@ impl JobRuntime {
                     .get()
                     .map_or(0, |s| s.generation()),
                 diagnostic_peak: None,
+                diagnostic_cohort_peak: None,
                 diagnostic_queue: self.diagnostics.get().and_then(|s| {
                     s.deferred_scope_begin(
                         job_id
@@ -3026,15 +3032,13 @@ impl JobRuntime {
                 Ok(result) => runtime.prepare_result(result).await,
                 Err(failure) => Err(failure),
             };
-            if let Some(scope) = finalize_scope {
-                scope.finish(outcome.is_err());
-            }
             runtime.finish_execution(
                 &job_id,
                 outcome,
                 execution_duration.load(Ordering::Acquire),
                 finalization_started,
                 phase_timing.snapshot(),
+                finalize_scope,
             );
         });
     }
@@ -3074,7 +3078,12 @@ impl JobRuntime {
         execution_micros: u64,
         finalization_started: Instant,
         mut phase_timing: WorkerJobTiming,
+        finalize_scope: Option<prisena_worker_diagnostics::Scope>,
     ) {
+        #[cfg(test)]
+        if let Some(hook) = self.finalization_hook.lock().unwrap().clone() {
+            hook();
+        }
         let launches = {
             let Ok(mut state) = self.state.lock() else {
                 self.worker_shutdown.cancel();
@@ -3160,15 +3169,40 @@ impl JobRuntime {
                         .min(u64::MAX as u128) as u64,
                 );
             }
+            if let Some(scope) = finalize_scope {
+                let terminal = state.jobs.get(job_id).map(|j| j.state);
+                scope.defer_finish(
+                    terminal == Some(JobState::Failed),
+                    terminal == Some(JobState::Canceled),
+                    !matches!(
+                        terminal,
+                        Some(JobState::Succeeded | JobState::Failed | JobState::Canceled)
+                    ),
+                );
+            }
             if let (Some(sampler), Some(job)) = (self.diagnostics.get(), state.jobs.get(job_id)) {
                 let generation = sampler.generation();
-                let numeric = job_id
-                    .strip_prefix("job-")
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(0);
-                if let Some(peak) = job.diagnostic_peak {
-                    sampler.defer_record(generation,prisena_format_plugin_contract::worker_diagnostics::Record{job:numeric,scope:0,tick:0,value:peak,auxiliary:0,stage:prisena_format_plugin_contract::worker_diagnostics::Stage::QueryReservation,edge:prisena_format_plugin_contract::worker_diagnostics::Edge::Summary,flags:u8::from(job.state!=JobState::Succeeded||generation!=job.diagnostic_admission_generation)});
-                    sampler.defer_record(generation,prisena_format_plugin_contract::worker_diagnostics::Record{job:numeric,scope:0,tick:0,value:self.query_memory.usage().peak,auxiliary:0,stage:prisena_format_plugin_contract::worker_diagnostics::Stage::CohortReservation,edge:prisena_format_plugin_contract::worker_diagnostics::Edge::Summary,flags:u8::from(job.state!=JobState::Succeeded||generation!=job.diagnostic_admission_generation)});
+                if generation != 0
+                    && let (Some(peak), Some(cohort_peak)) =
+                        (job.diagnostic_peak, job.diagnostic_cohort_peak)
+                {
+                    let numeric = job_id
+                        .strip_prefix("job-")
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0);
+                    let flags = u8::from(
+                        job.state != JobState::Succeeded
+                            || generation != job.diagnostic_admission_generation,
+                    );
+                    for (stage,value) in [
+                        (prisena_format_plugin_contract::worker_diagnostics::Stage::QueryReservation,peak),
+                        (prisena_format_plugin_contract::worker_diagnostics::Stage::CohortReservation,cohort_peak),
+                    ] {
+                        sampler.defer_record(generation,prisena_format_plugin_contract::worker_diagnostics::Record {
+                            job:numeric,scope:0,tick:0,value,auxiliary:0,stage,
+                            edge:prisena_format_plugin_contract::worker_diagnostics::Edge::Summary,flags,
+                        });
+                    }
                 }
             }
             self.select_launches_locked(&mut state).unwrap_or_else(|_| {
@@ -4455,12 +4489,15 @@ fn release_running_resources(
         .queued_parameter_bytes
         .checked_sub(job.parameter_bytes)
         .ok_or_else(failure)?;
-    let peak = job.query_memory.as_ref().and_then(|account| account.peak());
-    if let Some(account) = &job.query_memory {
-        account.close().map_err(|_| failure())?;
-    }
+    let peaks = job
+        .query_memory
+        .as_ref()
+        .map(|account| account.close_with_peaks())
+        .transpose()
+        .map_err(|_| failure())?;
     let job = state.jobs.get_mut(job_id).ok_or_else(failure)?;
-    job.diagnostic_peak = peak;
+    job.diagnostic_peak = peaks.map(|p| p.query);
+    job.diagnostic_cohort_peak = peaks.map(|p| p.cohort);
     job.query_memory = None;
     state.query_resources.units_in_use = units;
     job.units_reserved = false;
@@ -6387,6 +6424,7 @@ mod tests {
     async fn query_success_requires_one_exactly_correlated_run_envelope() {
         let adapter = TestAdapter::new();
         let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let (diagnostic_host, _diagnostic_worker) = diagnostic_pair(&runtime);
         let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
 
         for (sequence, payload, expected_code) in [
@@ -6418,6 +6456,11 @@ mod tests {
             assert_eq!(
                 snapshot.failure.and_then(|failure| failure.code).as_deref(),
                 Some(expected_code)
+            );
+            let end = diagnostic_end(&diagnostic_host, &id).await;
+            assert_eq!(
+                end.flags,
+                1 | prisena_format_plugin_contract::worker_diagnostics::FAILED
             );
         }
     }
@@ -6962,6 +7005,7 @@ mod tests {
             },
             diagnostic_admission_generation: 0,
             diagnostic_peak: None,
+            diagnostic_cohort_peak: None,
             diagnostic_queue: None,
             diagnostic_reasons: 0,
             id,
@@ -8419,6 +8463,119 @@ mod tests {
         .expect("the adapter released the Session");
     }
 
+    fn diagnostic_pair(
+        runtime: &JobRuntime,
+    ) -> (
+        Arc<prisena_worker_diagnostics::Endpoint>,
+        Arc<prisena_worker_diagnostics::Endpoint>,
+    ) {
+        let (a, b) = prisena_worker_diagnostics::pair().unwrap();
+        let host = prisena_worker_diagnostics::Endpoint::host(a).unwrap();
+        let worker = prisena_worker_diagnostics::Endpoint::worker(b, 1).unwrap();
+        runtime.set_diagnostic_sampler(worker.sampler());
+        assert!(host.set_generation(1));
+        (host, worker)
+    }
+    async fn diagnostic_end(
+        host: &prisena_worker_diagnostics::Endpoint,
+        id: &str,
+    ) -> prisena_worker_diagnostics::Record {
+        let job = id.strip_prefix("job-").unwrap().parse::<u64>().unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if let Some(record) = host.drain().into_iter().flat_map(|p| p.records).find(|r| {
+                    r.job == job
+                        && r.stage == prisena_worker_diagnostics::Stage::Finalize
+                        && r.edge == prisena_worker_diagnostics::Edge::End
+                }) {
+                    return record;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn finalization_scope_includes_terminal_state_lock_wait_and_finishes_after_commit() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let (host, _worker) = diagnostic_pair(&runtime);
+        let hold = PreparationHold::install(&runtime);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        *runtime.finalization_hook.lock().unwrap() = Some(Arc::new(move || {
+            sender.send(()).unwrap();
+        }));
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"open",
+            ),
+        )
+        .unwrap();
+        hold.entered().await;
+        let state = runtime.state.lock().unwrap();
+        hold.release();
+        receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        let numeric = id.strip_prefix("job-").unwrap().parse::<u64>().unwrap();
+        assert!(
+            !host
+                .drain()
+                .into_iter()
+                .flat_map(|p| p.records)
+                .any(|r| r.job == numeric
+                    && r.stage == prisena_worker_diagnostics::Stage::Finalize
+                    && r.edge == prisena_worker_diagnostics::Edge::End)
+        );
+        let release_tick = prisena_worker_diagnostics::monotonic_ns();
+        drop(state);
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let end = diagnostic_end(&host, &id).await;
+        assert!(
+            end.tick >= release_tick,
+            "Finalize ends after state lock wait and terminal commit"
+        );
+        assert_eq!(end.flags, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn finalization_without_a_terminal_commit_does_not_invent_a_failed_outcome() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let (host, _worker) = diagnostic_pair(&runtime);
+        let hold = PreparationHold::install(&runtime);
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"open",
+            ),
+        )
+        .unwrap();
+        hold.entered().await;
+        // Inject an existing business accounting fault before completion. The
+        // terminal helper refuses commit; diagnostics must describe only that
+        // incomplete boundary, without inventing Failed/Canceled.
+        runtime.state.lock().unwrap().active.open = 0;
+        hold.release();
+        let end = diagnostic_end(&host, &id).await;
+        assert_eq!(end.flags, 1);
+        assert!(shutdown.is_cancelled());
+        assert_eq!(
+            runtime.state.lock().unwrap().jobs[&id].state,
+            JobState::Running
+        );
+    }
+
     /// A result is prepared before finalization takes the state lock: while
     /// its preparation is held the lock is free and the Job still runs. The
     /// digest it reports is of the very bytes it keeps, and the Worker's
@@ -8520,6 +8677,7 @@ mod tests {
             },
             Arc::clone(&adapter),
         );
+        let (diagnostic_host, _diagnostic_worker) = diagnostic_pair(&runtime);
         let hold = PreparationHold::install(&runtime);
         let open = |sequence: u64| {
             request(
@@ -8563,6 +8721,11 @@ mod tests {
         );
         drop(state);
         assert!(!shutdown.is_cancelled());
+        let end = diagnostic_end(&diagnostic_host, &first).await;
+        assert_eq!(
+            end.flags,
+            1 | prisena_format_plugin_contract::worker_diagnostics::CANCELED
+        );
     }
 
     /// Anonymous credentials for the remote Job's pending readiness.

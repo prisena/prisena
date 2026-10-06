@@ -751,3 +751,16 @@ preflights rights without installing them and drops the socket to release queued
 references. Native startup proofs and generation-ticket clocks are private; only
 relative time/dense IDs reach export. Default Off parks Host reads; Worker receives
 Begin/Stop, with610-second lease fallback. No upload or persistence is introduced.
+
+
+Worker diagnostic authority handoffs never wait for the registry on a business
+path. Accepted Ready canonicalization is endpoint-owned and subject to the same
+attempt/stale guard as business publication; a retired cell cannot rewrite a
+replacement. Queued Jobs retain the accepted endpoint and capture generation.
+Pending/registered bindings together cap32, with per-endpoint1,024 queued and
+1,024 installed mappings. Failed authority handoff closes diagnostics only and
+never invents record loss. Record loss is an incarnation-tagged saturating atomic
+count; overflow/association expiry preserve trusted capture coverage independently
+of the packet's first owner. Revision validation, receiver park/drain and Off
+transition share protection. These repairs add no Tauri/Seatbelt/file authority,
+raw identifiers, calendar time, value text or upload behavior.

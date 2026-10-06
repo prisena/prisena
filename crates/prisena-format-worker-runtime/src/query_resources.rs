@@ -24,6 +24,11 @@ pub struct QueryMemoryUsage {
     pub overcommitted: bool,
     pub fault: bool,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct QueryMemoryPeaks {
+    pub query: u64,
+    pub cohort: u64,
+}
 
 #[derive(Default)]
 struct Account {
@@ -268,13 +273,22 @@ impl QueryMemoryAccount {
 
     /// Retire once after cleanup; stale handles cannot recreate registration.
     pub fn close(&self) -> Result<(), QueryMemoryError> {
+        self.close_with_peaks().map(|_| ())
+    }
+    /// Snapshot the authoritative peaks in the already-required close
+    /// transaction, without another diagnostic lock or account scan.
+    pub fn close_with_peaks(&self) -> Result<QueryMemoryPeaks, QueryMemoryError> {
         self.update(|state, job| {
             let account = state.accounts.get(job).ok_or(QueryMemoryError::Invariant)?;
             if account.reserved != 0 || !account.consumers.is_empty() {
                 return Err(QueryMemoryError::Invariant);
             }
+            let peaks = QueryMemoryPeaks {
+                query: account.peak,
+                cohort: state.peak,
+            };
             state.accounts.remove(job);
-            Ok(())
+            Ok(peaks)
         })
     }
 }
@@ -282,6 +296,40 @@ impl QueryMemoryAccount {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn close_snapshots_query_and_cohort_peaks_from_the_authoritative_transaction() {
+        let ledger = Arc::new(QueryMemoryLedger::default());
+        ledger.activate(Some(230)).unwrap();
+        let a = ledger.open("a").unwrap();
+        let b = ledger.open("b").unwrap();
+        a.register(1).unwrap();
+        b.register(2).unwrap();
+        a.grow(1, 150, true).unwrap();
+        b.grow(2, 80, true).unwrap();
+        assert_eq!(a.grow(1, 1, true), Err(QueryMemoryError::Capacity));
+        a.shrink(1, 150).unwrap();
+        a.unregister(1).unwrap();
+        assert_eq!(
+            a.close_with_peaks().unwrap(),
+            QueryMemoryPeaks {
+                query: 150,
+                cohort: 230
+            }
+        );
+        assert_eq!(a.peak(), None);
+        b.shrink(2, 80).unwrap();
+        b.unregister(2).unwrap();
+        assert_eq!(
+            b.close_with_peaks().unwrap(),
+            QueryMemoryPeaks {
+                query: 80,
+                cohort: 230
+            }
+        );
+        assert_eq!(ledger.usage().accounts, 0);
+        assert_eq!(ledger.usage().reserved, 0);
+        assert_eq!(a.close_with_peaks(), Err(QueryMemoryError::Invariant));
+    }
 
     #[test]
     fn competing_queries_share_one_capacity_and_failed_growth_changes_no_counts() {

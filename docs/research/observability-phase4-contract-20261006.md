@@ -46,3 +46,18 @@ stage/edge/reason/shape/rights/oversize retires only that diagnostic endpoint;
 unknown early Job association is bounded loss. All packet/table/arena/export bounds
 and Off behavior are executable unit/native gates, documented in the verification
 record. Browser fixture is illustrative presentation only; native GUI is pending.
+
+
+The protected Host revision transition includes park/drain before Off completes;
+old Off work cannot interrupt a later generation. Launch/Ready/Job producers
+never wait for the diagnostic registry. Exactly32 endpoint bindings span pending
+and registered states; each has1,024 pending and1,024 installed mapping entries.
+Refused authority handoffs are unavailable, not record-count loss. Source packet
+loss and actual rejected records are independent trusted capture coverage and
+counted once even when the first associated owner is excluded. Finalize ends
+at actual terminal commit (after state-lock wait); nonterminal accounting faults
+remain incomplete without an invented failed outcome. Partial failed/canceled
+rows preserve outcome totals and exclude duration distributions. Peak snapshots
+are from the existing authority's close transaction. Worker timelines use dense
+owner/epoch lanes and genuine X/C/i records; native clock1 and conservative error
+are preserved even in empty Watching exports.

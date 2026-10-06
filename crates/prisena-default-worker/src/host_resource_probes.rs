@@ -670,10 +670,19 @@ fn spawned_worker_capture_maps_streams_resources_and_spill() {
         },
     );
     let job = submit(&h.workbench, &session, SORT, 2, None, true, 1);
+    let maximum_uncertainty = std::cell::Cell::new(0u64);
     let drain = |inputs: Vec<prisena_format_plugin_host::WorkerDiagnosticObservation>| {
-        let native = prisena_format_plugin_host::diagnostic_monotonic_ns();
+        let before = prisena_format_plugin_host::diagnostic_monotonic_ns();
         let now = recorder.now_us();
-        for input in inputs {
+        let after = prisena_format_plugin_host::diagnostic_monotonic_ns();
+        let native = before + after.saturating_sub(before) / 2;
+        for mut input in inputs {
+            if input.clock_proved
+                && let Some(error) = input.clock_uncertainty_us.as_mut()
+            {
+                *error = error.saturating_add(after.saturating_sub(before).div_ceil(1000));
+                maximum_uncertainty.set(maximum_uncertainty.get().max(*error));
+            }
             recorder.ingest_worker_stream(input, native, now);
         }
     };
@@ -690,8 +699,9 @@ fn spawned_worker_capture_maps_streams_resources_and_spill() {
     }
     std::thread::sleep(Duration::from_millis(30));
     drain(prisena_format_plugin_host::drain_worker_diagnostics());
-    drain(prisena_format_plugin_host::park_worker_diagnostics());
-    prisena_format_plugin_host::set_worker_diagnostic_capture(None, 0, 2);
+    drain(prisena_format_plugin_host::set_worker_diagnostic_capture(
+        None, 0, 2,
+    ));
     recorder.control("window-spawned", Control::Stop).unwrap();
     std::thread::sleep(Duration::from_millis(1010));
     recorder.tick();
@@ -749,6 +759,49 @@ fn spawned_worker_capture_maps_streams_resources_and_spill() {
     )
     .unwrap();
     let text = String::from_utf8(bytes).unwrap();
+    let json: Value = serde_json::from_str(&text).unwrap();
+    let events = json["traceEvents"].as_array().unwrap();
+    for (stage, phase) in [
+        (Stage::WorkerSandboxInit, "X"),
+        (Stage::WorkerPhaseQueryExecute, "X"),
+        (Stage::QueryReservationPeak, "C"),
+        (Stage::QuerySpill, "C"),
+    ] {
+        let name = serde_json::to_value(stage).unwrap();
+        assert!(
+            events
+                .iter()
+                .any(|e| e["pid"] == 4 && e["ph"] == phase && e["name"] == name),
+            "real confined stage {stage:?} must appear in the exported timeline"
+        );
+    }
+    let clock = json["prisena"]["manifest"]["clocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["clock"] == 1)
+        .unwrap();
+    assert_eq!(clock["aligned"], true);
+    assert!(clock["uncertaintyUs"].as_u64().is_some_and(|n| n > 0));
+    assert_eq!(clock["uncertaintyUs"], maximum_uncertainty.get());
+    for record in records
+        .iter()
+        .filter(|r| matches!(r.stage, Stage::WorkerPhaseQueryExecute | Stage::QuerySpill))
+    {
+        let event = events
+            .iter()
+            .find(|e| e["args"]["seq"] == record.seq)
+            .unwrap();
+        assert_eq!(event["ts"], record.start_us.unwrap());
+        assert_eq!(event["args"]["job"], record.job);
+        assert_eq!(event["args"]["epoch"], record.epoch);
+        if record.stage == Stage::QuerySpill {
+            assert_eq!(event["args"]["bytes"], record.bytes.unwrap());
+            assert_eq!(event["args"]["calls"], record.calls.unwrap());
+        } else {
+            assert_eq!(event["dur"], record.dur_us);
+        }
+    }
     for sentinel in [
         pressure.to_str().unwrap(),
         SORT,

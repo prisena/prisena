@@ -1280,7 +1280,8 @@
       "enum": [
         "nativeHost",
         "alignedWebview",
-        "unalignedWebview"
+        "unalignedWebview",
+        "worker"
       ],
       "type": "string"
     },

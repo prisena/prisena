@@ -71,6 +71,7 @@ pub(crate) struct StartedWorker {
     launch_nonce: String,
     process_epoch: String,
     connection: Arc<WorkerConnection>,
+    diagnostic_binding: Option<Arc<crate::streaming_diagnostics::Binding>>,
 }
 
 impl StartedWorker {
@@ -79,7 +80,9 @@ impl StartedWorker {
     }
 
     pub(crate) fn canonicalize_diagnostic_epoch(&self, epoch: &str) {
-        crate::streaming_diagnostics::canonicalize_epoch(&self.process_epoch, epoch);
+        if let Some(binding) = &self.diagnostic_binding {
+            binding.canonicalize(epoch);
+        }
     }
     pub(crate) fn connection(&self) -> Arc<WorkerConnection> {
         Arc::clone(&self.connection)
@@ -216,6 +219,7 @@ pub(crate) fn start_worker(
         .map_err(|_| launch("socket configuration"))?;
     let deadline = Instant::now() + Duration::from_millis(STARTUP_HELLO_TIMEOUT_MILLIS);
     let diagnostic_generation = crate::streaming_diagnostics::bootstrap_generation();
+    let mut diagnostic_startup = Vec::with_capacity(2);
     let spawn_start = (diagnostic_generation != 0).then(prisena_worker_diagnostics::monotonic_ns);
     let process = spawn_worker(
         executable,
@@ -235,14 +239,11 @@ pub(crate) fn start_worker(
     )
     .map_err(|error| launch(&error.to_string()))?;
     if let Some(start) = spawn_start {
-        crate::streaming_diagnostics::record_startup(
-            diagnostic_generation,
-            &plugin.provider_id,
-            &process_epoch,
+        diagnostic_startup.push((
             crate::streaming_diagnostics::NativeStartupStage::PosixSpawn,
             start,
             prisena_worker_diagnostics::monotonic_ns(),
-        );
+        ));
     }
     drop((
         child_control,
@@ -302,32 +303,32 @@ pub(crate) fn start_worker(
         }
     };
     if let Some(start) = lanes_start {
-        crate::streaming_diagnostics::record_startup(
-            diagnostic_generation,
-            &plugin.provider_id,
-            &process_epoch,
+        diagnostic_startup.push((
             crate::streaming_diagnostics::NativeStartupStage::LaneConnect,
             start,
             prisena_worker_diagnostics::monotonic_ns(),
-        );
+        ));
     }
     drop(diagnostic_pair);
     connection.attach_descriptor_lane(descriptor_lane);
-    if let Some(endpoint) = diagnostic_endpoint {
-        crate::streaming_diagnostics::register(
+    let diagnostic_binding = diagnostic_endpoint.and_then(|endpoint| {
+        let binding = crate::streaming_diagnostics::register(
             &endpoint,
             &plugin.provider_id,
             &process_epoch,
             diagnostic_generation,
-        );
-        connection.attach_diagnostics(endpoint);
-    }
+            diagnostic_startup,
+        )?;
+        connection.attach_diagnostics(endpoint, binding.clone());
+        Some(binding)
+    });
     Ok(StartedWorker {
         process,
         control,
         launch_nonce,
         process_epoch,
         connection: Arc::new(connection),
+        diagnostic_binding,
     })
 }
 

@@ -161,7 +161,9 @@ struct Shared {
     open: AtomicBool,
     generation: AtomicU64,
     sequence: AtomicU64,
-    dropped: Mutex<(u64, u32)>,
+    // Upper bits are a non-reused local incarnation; lower bits are the
+    // saturating record count. A stale producer cannot charge a new generation.
+    dropped: AtomicU64,
     deadline: AtomicU64,
     clocks: AtomicU64,
     received: AtomicU64,
@@ -173,30 +175,56 @@ struct Shared {
 }
 impl Shared {
     fn loss(&self, generation: u64, count: u32) {
-        if let Ok(mut d) = self.dropped.lock() {
-            if self.generation.load(Ordering::Acquire) != generation {
+        let mut previous = self.dropped.load(Ordering::Acquire);
+        let incarnation = previous >> 32;
+        for _ in 0..32 {
+            if generation == 0
+                || self.generation.load(Ordering::Acquire) != generation
+                || previous >> 32 != incarnation
+            {
                 return;
             }
-            if d.0 != generation {
-                *d = (generation, 0);
+            let next =
+                (previous & !(u32::MAX as u64)) | (previous as u32).saturating_add(count) as u64;
+            match self.dropped.compare_exchange_weak(
+                previous,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return,
+                Err(actual) => previous = actual,
             }
-            d.1 = d.1.saturating_add(count);
         }
+        // Exhaustion is diagnostic unavailability, never a wait under a Job lock.
+        self.open.store(false, Ordering::Release);
     }
     fn take_loss(&self, generation: u64) -> u32 {
+        let previous = self.dropped.load(Ordering::Acquire);
+        if self.generation.load(Ordering::Acquire) != generation {
+            return 0;
+        }
         self.dropped
-            .try_lock()
-            .map(|mut d| {
-                if self.generation.load(Ordering::Acquire) != generation {
-                    0
-                } else if d.0 == generation {
-                    std::mem::take(&mut d.1)
-                } else {
-                    *d = (generation, 0);
-                    0
-                }
-            })
-            .unwrap_or(0)
+            .compare_exchange(
+                previous,
+                previous & !(u32::MAX as u64),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .map_or(0, |n| n as u32)
+    }
+    fn publish_generation(&self, generation: u64) {
+        if self.generation.load(Ordering::Acquire) == generation {
+            return;
+        }
+        self.generation.store(0, Ordering::Release);
+        let incarnation = (self.dropped.load(Ordering::Acquire) >> 32).saturating_add(1);
+        if incarnation > u32::MAX as u64 {
+            self.open.store(false, Ordering::Release);
+            return;
+        }
+        self.dropped.store(incarnation << 32, Ordering::Release);
+        self.generation.store(generation, Ordering::Release);
     }
 
     fn clock(&self) -> u64 {
@@ -480,6 +508,31 @@ pub struct Scope {
     finished: bool,
 }
 impl Scope {
+    /// Terminal commit occurs under the runtime state lock: only enqueue here.
+    /// The receiver thread owns all subsequent socket work.
+    pub fn defer_finish(mut self, failed: bool, canceled: bool, incomplete: bool) {
+        use prisena_format_plugin_contract::worker_diagnostics::{CANCELED, FAILED};
+        self.sampler.defer_record(
+            self.generation,
+            Record {
+                job: self.job,
+                scope: self.scope,
+                tick: 0,
+                value: 0,
+                auxiliary: 0,
+                stage: self.stage,
+                edge: Edge::End,
+                flags: if canceled {
+                    1 | CANCELED
+                } else if failed {
+                    1 | FAILED
+                } else {
+                    u8::from(incomplete)
+                },
+            },
+        );
+        self.finished = true;
+    }
     pub fn is_current(&self) -> bool {
         self.generation != 0 && self.sampler.generation() == self.generation
     }
@@ -551,6 +604,12 @@ pub struct Endpoint {
     host: bool,
 }
 impl Endpoint {
+    /// Mark diagnostics unavailable with atomics only. Business callers never
+    /// wait for socket disposal; the private receiver performs it on exit.
+    pub fn unavailable(&self) {
+        self.shared.generation.store(0, Ordering::Release);
+        self.shared.open.store(false, Ordering::Release);
+    }
     pub fn host(socket: UnixDatagram) -> io::Result<Arc<Self>> {
         Self::new(socket, true, 0)
     }
@@ -567,7 +626,7 @@ impl Endpoint {
             open: AtomicBool::new(true),
             generation: AtomicU64::new(bootstrap),
             sequence: AtomicU64::new(0),
-            dropped: Mutex::new((bootstrap, 0)),
+            dropped: AtomicU64::new(1 << 32),
             deadline: AtomicU64::new(if bootstrap > 0 {
                 monotonic_ns().saturating_add(MAX_LEASE_MS as u64 * 1_000_000)
             } else {
@@ -692,18 +751,11 @@ impl Endpoint {
         Counters {
             clocks: self.shared.clocks.load(Ordering::Relaxed),
             received: self.shared.received.load(Ordering::Relaxed),
-            dropped: self
-                .shared
-                .dropped
-                .try_lock()
-                .map(|d| {
-                    if d.0 == self.shared.generation.load(Ordering::Acquire) {
-                        d.1
-                    } else {
-                        0
-                    }
-                })
-                .unwrap_or(0),
+            dropped: if self.shared.generation.load(Ordering::Acquire) != 0 {
+                self.shared.dropped.load(Ordering::Acquire) as u32
+            } else {
+                0
+            },
             open: self.shared.open.load(Ordering::Acquire),
             parked,
             queue_dropped,
@@ -785,7 +837,7 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
             }
             period = 0;
             packets = 0;
-            shared.generation.store(generation, Ordering::Release);
+            shared.publish_generation(generation);
             if generation == 0 {
                 if old != 0 {
                     shared.send(Kind::Stop, old, 0, vec![]);
@@ -936,7 +988,8 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
                 } else {
                     c.overflow = c
                         .overflow
-                        .saturating_add(packet.records.len().max(1) as u64);
+                        .saturating_add(packet.records.len() as u64)
+                        .saturating_add(packet.dropped as u64);
                 }
             }
         } else {
@@ -964,7 +1017,7 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
                             .saturating_add(packet.lease_ms as u64 * 1_000_000),
                         Ordering::Release,
                     );
-                    shared.generation.store(generation, Ordering::Release);
+                    shared.publish_generation(generation);
                     shared.send(Kind::Ready, generation, 0, vec![]);
                 }
                 Kind::Stop => {
@@ -1029,6 +1082,54 @@ mod tests {
             lease_ms: if kind == Kind::Begin { MAX_LEASE_MS } else { 0 },
             records: vec![],
         }
+    }
+    #[test]
+    fn deferred_loss_never_waits_and_is_saturating_and_incarnation_scoped() {
+        let _serial = SERIAL.lock().unwrap();
+        let (a, b) = pair().unwrap();
+        let host = Endpoint::host(a).unwrap();
+        let worker = Endpoint::worker(b, 0).unwrap();
+        assert!(host.set_generation(501));
+        let sampler = worker.sampler();
+        until(|| sampler.generation() == 501);
+        let pending = sampler.0.pending.lock().unwrap();
+        let send = sampler.0.send_lock.lock().unwrap();
+        let (finished, wait) = std::sync::mpsc::channel();
+        let other = sampler.clone();
+        let thread = std::thread::spawn(move || {
+            other.defer_record(
+                501,
+                Record {
+                    job: 1,
+                    scope: 0,
+                    tick: 0,
+                    value: 3,
+                    auxiliary: 0,
+                    stage: Stage::SpillRows,
+                    edge: Edge::Summary,
+                    flags: 0,
+                },
+            );
+            finished.send(()).unwrap();
+        });
+        let completed = wait.recv_timeout(Duration::from_secs(1)).is_ok();
+        drop(send);
+        drop(pending);
+        thread.join().unwrap();
+        assert!(
+            completed,
+            "diagnostic loss must return with producer locks still held"
+        );
+        assert_eq!(worker.counters().dropped, 1);
+        sampler.0.loss(501, u32::MAX);
+        sampler.0.loss(501, 1);
+        assert_eq!(sampler.0.take_loss(501), u32::MAX);
+        assert!(host.set_generation(0));
+        until(|| sampler.generation() == 0);
+        assert!(host.set_generation(502));
+        until(|| sampler.generation() == 502);
+        sampler.0.loss(501, 99);
+        assert_eq!(worker.counters().dropped, 0);
     }
     #[test]
     fn off_parks_immediately_without_reads_clocks_or_next_business_action() {

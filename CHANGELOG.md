@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Repair Worker capture lifecycle and accuracy: stale Off cannot stop a newer
+  recording; genuine Worker spans and resource counters appear in exported
+  timelines with their native clock error. Source loss remains visible across
+  owners, and finalization/partial failure and cancellation totals reflect the
+  actual terminal commit. Diagnostic contention no longer delays Worker readiness
+  or adds a loss/peak mutex wait under Job state. Native GUI remains pending.
+
 - Performance capture accuracy: independent WebViews and reloads now retain
   distinct UI action identities; uninspected Event Timing entries are counted
   separately from dropped records; report and summary group omissions are retained
