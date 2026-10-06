@@ -34,6 +34,7 @@ export function startNativeWindowDrag(nativeLabel: string): Promise<void> {
 export function createNativeWorkspaceWindowPlatform(ownerLabel: string): WorkspaceWindowPlatform {
   return {
     ownerLabel,
+    listenPerformance: (label, name, receive) => listen<unknown>(name, event => receive(event.payload), { target: { kind: "WebviewWindow", label } }),
     read: readWorkspaceWindowGeometry,
     async focus(nativeLabel, focusRequestId) {
       const request: FocusWorkspaceWindowRequest = {

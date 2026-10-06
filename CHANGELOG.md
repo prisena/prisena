@@ -1,10 +1,25 @@
 # Changelog
-
 All notable project changes are recorded here. The project follows semantic
 versioning in intent, but `0.x` releases may make incompatible changes while the
 interfaces are still experimental.
 
 ## Unreleased
+
+- Isolate Performance state/token and flush events by native window, including
+  owner-realm Editor callbacks. Save Last 30 Seconds now drains all relevant realms
+  at a fixed Host cutoff for up to one second while Watching continues. Rebase
+  unaligned clocks in every freeze mode, reject unproved calendar offsets, preserve
+  genuine client losses separately from Host refusal counts, and reject stale clock
+  probes without panicking the recorder. Native GUI acceptance remains pending.
+
+- Add ordinary-build, default-off local Performance recording, explicit Watching,
+  bounded preview/Copy Summary and native single-JSON export. Rust-owned closed
+  segments, owner/generation/realm admission, quotas, four timestamp clocks and
+  dense relative export preserve Job results; NSSavePanel uses atomic 0600 saving.
+  ADR-0170 records R1+W/structuralExact. Native GUI acceptance remains pending.
+  Off and generation changes immediately cancel pending scroll, Job-frame and
+  render probes; non-reusable lifetime tokens and callback identity checks keep
+  new capture periods isolated in both ordinary and development builds.
 
 - Opt-in V1 WebView diagnostics split framed-envelope parsing/validation,
   plugin validation/model construction and Arrow decoding while preserving

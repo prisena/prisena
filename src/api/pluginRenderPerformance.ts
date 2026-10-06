@@ -1,6 +1,7 @@
 import {
   observePluginPerformance,
   safePluginPerformanceId,
+  subscribePluginPerformanceInvalidation,
   type PluginPerformanceContext,
   type PluginPerformanceOutcome,
 } from "./pluginPerformance";
@@ -29,7 +30,8 @@ interface PendingSurface {
   readonly commitStage: "feedbackCommit" | "cancelFeedbackCommit" | "renderCommit" | "gridFirstVisible";
   readonly frameStage: "firstFeedbackFrame" | "firstCancelFeedbackFrame" | "firstFrameOpportunity";
   readonly startedAt: number;
-  readonly timer: number;
+  timer?: number;
+  unsubscribeLifetime?: () => void;
   mounts: number;
   committed: boolean;
   firstFrame?: number;
@@ -49,12 +51,15 @@ export class PluginRenderPerformance {
   }
 
   hasPendingGrid(key: string): boolean {
-    return this.#pending.has(this.pendingKey(key, "grid"));
+    const pendingKey = this.pendingKey(key, "grid");
+    const pending = this.#pending.get(pendingKey);
+    if (pending && !this.isLive(pending)) { this.finish(pendingKey, pending, false); return false; }
+    return pending !== undefined;
   }
 
   arm(context: PluginPerformanceContext | undefined, correlation: RenderCorrelation, startedAt: number): void {
     const { key, jobId } = correlation;
-    if (!context || !safePluginPerformanceId(key)
+    if (!context || context.lifetimeSignal?.aborted || (correlation.kind === "grid" ? context.samplerLive?.() : (context.presentationLive?.() ?? context.samplerLive?.())) === false || !safePluginPerformanceId(key)
       || (jobId !== undefined && !safePluginPerformanceId(jobId))) return;
     const pendingKey = this.pendingKey(key, correlation.kind);
     this.expirePending(pendingKey, "replaced", "canceled");
@@ -62,19 +67,29 @@ export class PluginRenderPerformance {
       const oldest = this.#pending.keys().next().value;
       if (oldest) this.expirePending(oldest, "capacity", "failed");
     }
+    const pending: PendingSurface = {
+      context, jobId, startedAt, mounts: 0, committed: false,
+      commitStage: correlation.kind === "feedback" ? "feedbackCommit"
+        : correlation.kind === "cancelFeedback" ? "cancelFeedbackCommit"
+          : correlation.kind === "grid" ? "gridFirstVisible" : "renderCommit",
+      frameStage: correlation.kind === "feedback" ? "firstFeedbackFrame"
+        : correlation.kind === "cancelFeedback" ? "firstCancelFeedbackFrame" : "firstFrameOpportunity",
+    };
+    this.#pending.set(pendingKey, pending);
+    pending.unsubscribeLifetime = subscribePluginPerformanceInvalidation(context,
+      () => this.finish(pendingKey, pending, false));
+    if (this.#pending.get(pendingKey) !== pending) return;
     try {
-      const timer = this.#ports.setTimer(
-        () => this.expirePending(pendingKey, "notObserved", "failed"), RENDER_TIMEOUT_MS,
-      );
-      this.#pending.set(pendingKey, {
-        context, jobId, startedAt, timer, mounts: 0, committed: false,
-        commitStage: correlation.kind === "feedback" ? "feedbackCommit"
-          : correlation.kind === "cancelFeedback" ? "cancelFeedbackCommit"
-            : correlation.kind === "grid" ? "gridFirstVisible" : "renderCommit",
-        frameStage: correlation.kind === "feedback" ? "firstFeedbackFrame"
-          : correlation.kind === "cancelFeedback" ? "firstCancelFeedbackFrame" : "firstFrameOpportunity",
-      });
+      const timer = this.#ports.setTimer(() => {
+        // A canceled callback already queued by the browser cannot expire a replacement.
+        if (this.#pending.get(pendingKey) === pending) {
+          this.expirePending(pendingKey, "notObserved", "failed");
+        }
+      }, RENDER_TIMEOUT_MS);
+      if (this.#pending.get(pendingKey) === pending) pending.timer = timer;
+      else this.#ports.clearTimer(timer);
     } catch {
+      this.finish(pendingKey, pending, false);
       // A broken diagnostic scheduler must not affect File or Run publication.
     }
   }
@@ -84,6 +99,7 @@ export class PluginRenderPerformance {
     const pendingKey = this.pendingKey(key, kind);
     const pending = this.#pending.get(pendingKey);
     if (!pending) return undefined;
+    if (!this.isLive(pending)) { this.finish(pendingKey, pending, false); return undefined; }
     if (pending.commitStage === "gridFirstVisible") {
       // The grid calls only after a real, nonempty viewport commits. This is
       // DOM evidence, so it does not claim the result surface's frame stages.
@@ -112,10 +128,12 @@ export class PluginRenderPerformance {
         pending.firstFrame = this.#ports.requestFrame(() => {
           pending.firstFrame = undefined;
           if (this.#pending.get(pendingKey) !== pending) return;
+          if (!this.isLive(pending)) { this.finish(pendingKey, pending, false); return; }
           try {
             pending.secondFrame = this.#ports.requestFrame(() => {
               pending.secondFrame = undefined;
               if (this.#pending.get(pendingKey) !== pending) return;
+              if (!this.isLive(pending)) { this.finish(pendingKey, pending, false); return; }
               if (pending.mounts === 0) {
                 this.expirePending(pendingKey, "routeChanged", "canceled");
               } else if (!this.#ports.visible()) {
@@ -153,6 +171,7 @@ export class PluginRenderPerformance {
   private expirePending(key: string, safeCode: string, outcome: PluginPerformanceOutcome): void {
     const pending = this.#pending.get(key);
     if (!pending) return;
+    if (!this.isLive(pending)) { this.finish(key, pending, false); return; }
     try {
       observePluginPerformance(pending.context, "renderProbeExpired", pending.startedAt,
         { ...(pending.jobId ? { jobId: pending.jobId } : {}), safeCode, outcome });
@@ -160,17 +179,26 @@ export class PluginRenderPerformance {
     finally { this.finish(key, pending); }
   }
 
-  private finish(key: string, pending: PendingSurface): void {
+  private isLive(pending: PendingSurface): boolean {
+    return !pending.context.lifetimeSignal?.aborted && (pending.commitStage === "gridFirstVisible"
+      ? pending.context.samplerLive?.()
+      : (pending.context.presentationLive?.() ?? pending.context.samplerLive?.())) !== false;
+  }
+
+  private finish(key: string, pending: PendingSurface, flush = true): void {
     if (this.#pending.get(key) !== pending) return;
     this.#pending.delete(key);
-    try { this.#ports.clearTimer(pending.timer); } catch { /* diagnostics only */ }
+    pending.unsubscribeLifetime?.();
+    if (pending.timer !== undefined) {
+      try { this.#ports.clearTimer(pending.timer); } catch { /* diagnostics only */ }
+    }
     if (pending.firstFrame !== undefined) {
       try { this.#ports.cancelFrame(pending.firstFrame); } catch { /* diagnostics only */ }
     }
     if (pending.secondFrame !== undefined) {
       try { this.#ports.cancelFrame(pending.secondFrame); } catch { /* diagnostics only */ }
     }
-    try { this.#ports.flush(); } catch { /* diagnostics only */ }
+    if (flush) { try { this.#ports.flush(); } catch { /* diagnostics only */ } }
   }
 }
 

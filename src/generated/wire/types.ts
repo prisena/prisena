@@ -855,6 +855,47 @@ export type NewPluginOperationKind = ("open" | "generate");
 export type OpenRootDisposition = ("focusOrOpen" | "newWindow");
 export type OperationClassV1 = ("open" | "retainedProjection" | "liveRead" | "engineExecution" | "generation" | "control");
 export type OperationFailureStage = ("planning" | "execution" | "projection");
+export type PerformanceArchitectureV1 = ("arm64" | "x86_64" | "unknown");
+export type PerformanceBuildProfileV1 = ("debug" | "release" | "custom");
+export type PerformanceCaptureControlRequestV1 = ({
+    readonly action: "record";
+    readonly extendUntilJobsSettle: boolean;
+} | {
+    readonly action: "watch";
+} | {
+    readonly action: "stop";
+} | {
+    readonly action: "saveWatch";
+    readonly captureGeneration: number;
+} | {
+    readonly action: "discard";
+    readonly captureToken: string;
+});
+export type PerformanceCaptureEndReasonV1 = ("manual" | "deadline" | "jobsSettled" | "extensionLimit" | "watchingSnapshot");
+export type PerformanceCaptureModeV1 = ("recording" | "watching");
+export type PerformanceCapturePhaseV1 = ("off" | "watching" | "recording" | "stopping");
+export type PerformanceDisplayTimeUnitV1 = "ms";
+export type PerformanceExportOutcomeV1 = ("saved" | "canceled" | "failed" | "expired");
+export type PerformanceFileSchemaV1 = "prisena-performance-capture-v1";
+export type PerformanceKind = ("span" | "summary" | "sample" | "instant");
+export type PerformancePlacementV1 = ("placed" | "unplaced" | "beforeCapture" | "unaligned");
+export type PerformancePlatformV1 = "macos";
+export type PerformancePrecisionV1 = "structuralExact";
+export type PerformancePresentationV1 = ({
+    readonly kind: "owner";
+} | {
+    readonly kind: "editor";
+    readonly nativeLabel: string;
+});
+export type PerformanceReportVariantV1 = ("ordinary" | "withVaultWait");
+export type PerformanceSegmentDispositionV1 = ("accepted" | "duplicate" | "rateLimited" | "invalid" | "closed" | "inactive" | "outOfScope");
+export type PerformanceSegmentSchemaV1 = "prisena-performance-segment-v1";
+export type PerformanceTraceLaneNameV1 = ("nativeHost" | "alignedWebview" | "unalignedWebview");
+export type PerformanceTraceMetadataNameV1 = "process_name";
+export type PerformanceTraceNameV1 = (PluginPerformanceStage | PerformanceTraceMetadataNameV1);
+export type PerformanceTracePhaseV1 = ("X" | "C" | "M" | "i");
+export type PerformanceTraceScopeV1 = "t";
+export type PerformanceUnavailableV1 = ("workerStarts" | "cpuTime" | "memoryPeaks" | "queueReasons" | "inProgressWorkerStages");
 /**
  * The reply of the generation directory picker.
  *
@@ -893,6 +934,7 @@ export type PlanMetricMode = "actual";
 export type PlanMetricScope = ("operator" | "operatorPartition");
 export type PlanMetricUnit = ("rows" | "bytes" | "nanoseconds" | "count" | "timestamp" | "ratio" | "native");
 export type PlanPhaseFamily = ("logical" | "physical" | "runtime");
+export type PluginPerformanceCode = ("partial" | "logicalOwnership" | "unknownPayloads" | "encodedEquivalent" | "replaced" | "capacity" | "notObserved" | "routeChanged" | "notVisible" | "feedbackSuperseded" | "requestCanceled" | "requestFailed" | "publicationRejected" | "admissionRejected" | "controlRefused" | "tooLate" | "notCanceled" | "invalidClock" | "frameUnavailable" | "noFrames" | "frameLimit" | "rafYesLongTaskYes" | "rafYesLongTaskNo" | "rafNoLongTaskYes" | "rafNoLongTaskNo" | "runResult" | "preview" | "document" | "invalidIdentity" | "invalidCatalog" | "duplicateWorker" | "duplicateOperation" | "unknownWorker" | "unknownOperation" | "ownerMismatch" | "invalidAuthority" | "requestConflict" | "referenceNotFound" | "invalidState" | "permissionDenied" | "payloadTooLarge" | "capacityExceeded" | "operationInFlight" | "operationCancelled" | "workerFailure" | "workerEpochFailed" | "adapterPanic" | "adapterState" | "adapterUnavailable" | "canceled" | "cleanupFailed" | "connectionRevisionRevoked" | "credentialExpired" | "credentialTimeout" | "credentialUnavailable" | "csvContractViolation" | "destinationChanged" | "directoryUnavailable" | "duplicateSession" | "endpointUnavailable" | "executionTimeout" | "generatedReadbackFailed" | "generatedReadbackMismatch" | "generationOutputMismatch" | "incompleteOutput" | "invalid" | "invalidCredential" | "invalidDocument" | "invalidGenerationRequest" | "invalidGenerationResultEnvelope" | "invalidOpenBudget" | "invalidProjection" | "invalidQueryDeclaration" | "invalidQueryRunEnvelope" | "invalidReadPolicy" | "invalidReadRange" | "invalidRequest" | "invalidSessionPublication" | "invalidSource" | "linkedOutput" | "missingGenerationResultEnvelope" | "missingOutput" | "missingOutputAuthority" | "missingOwner" | "missingQueryRunEnvelope" | "missingQueryTarget" | "missingSession" | "missingSessionPublication" | "missingSessionSource" | "nameConflict" | "objectUnavailable" | "openBudgetOverflow" | "openDeadlineExceeded" | "openSourceByteLimit" | "outputAuthorityMismatch" | "outputDepthExceeded" | "outputEntriesExceeded" | "outputExists" | "outputIdentityMismatch" | "outputSizeInvalid" | "outputSizeMismatch" | "outputTypeMismatch" | "pageIntrospectionFailed" | "parquetCaptureFailed" | "previewFailed" | "privateResult" | "privateSchemaMismatch" | "providerBuildFailed" | "publicationStateInvalid" | "publicationStateUnknown" | "publicationUnavailable" | "queryDeclarationMissing" | "queryExecutionFailed" | "queryHoldExpired" | "queryInjectedFailure" | "queryMemoryExhausted" | "queryPlanningFailed" | "querySettingsInvalid" | "querySettingsMissing" | "queryTableInvalid" | "readAttemptTimeout" | "readByteLimit" | "readDeadlineExceeded" | "readRangeLimit" | "readRequestLimit" | "resultPreparationFailed" | "resultTooLarge" | "retainedAccountOverflow" | "revisionGuardUnavailable" | "runtimeUnavailable" | "sessionOwnerMismatch" | "sessionRetentionLimit" | "sessionSourceMismatch" | "shortRead" | "sourceChanged" | "sourceFenced" | "sourceKindMismatch" | "sourceOutsideScope" | "sourceReadFailed" | "sourceReleased" | "sourceUnavailable" | "stagingConflict" | "symlinkOutput" | "unexpectedGenerationResultEnvelope" | "unexpectedOutput" | "unexpectedQueryRunEnvelope" | "unexpectedSessionPublication" | "unknownSession" | "unspecified" | "unsupported" | "unsupportedOutputMember" | "unsupportedSource" | "workerRetentionLimit" | "workerSessionLimit" | "writeFailed" | "queryExecutionBudgetExceeded" | "queryResourcePolicyDraining" | "queryMemoryOvercommitted" | "otherFailure");
 /**
  * The Workbench operation one duration belongs to.
  *
@@ -920,7 +962,7 @@ export type PluginPerformanceRealm = ("webview" | "nativeHost" | "worker");
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "PluginPerformanceStage".
  */
-export type PluginPerformanceStage = ("dispatch" | "jobEvents" | "firstJobReading" | "terminalObserved" | "resultBridge" | "envelopeParse" | "envelopeValidate" | "jsonDecode" | "pluginDecode" | "pluginValidate" | "pluginModel" | "tabularDecode" | "gridFirstVisible" | "scrollGesture" | "scrollGestureFrameGapMax" | "ack" | "cancel" | "cancelControl" | "cancelDrain" | "statePublish" | "renderCommit" | "firstFrameOpportunity" | "renderProbeExpired" | "feedbackCommit" | "firstFeedbackFrame" | "cancelFeedbackCommit" | "firstCancelFeedbackFrame" | "frameApiSupport" | "frameGapMax" | "nativeDispatch" | "nativeWatch" | "nativeFetch" | "nativeCancel" | "workerExecute" | "workerFinalize" | "workerOpenSource" | "workerOpenRead" | "workerOpenDecode" | "workerOpenCapture" | "workerOpenDocument" | "workerQueryQueueWait" | "workerQueryPlan" | "workerQueryExecute" | "workerQueryEncode" | "workerQueryMetrics" | "truncated" | "retainedSessions" | "retainedLiveSessions" | "retainedFileTabs" | "retainedRunTabs" | "retainedLatestReferences" | "retainedLogicalRuns" | "retainedRunObjects" | "retainedPayloadObjects" | "retainedEncodedBytes" | "retainedUnknownBytes" | "retainedLiveLeases" | "controlReadTotal" | "controlWrittenTotal" | "bulkReadTotal" | "bulkWrittenTotal");
+export type PluginPerformanceStage = ("dispatch" | "jobEvents" | "firstJobReading" | "terminalObserved" | "resultBridge" | "envelopeParse" | "envelopeValidate" | "jsonDecode" | "pluginDecode" | "pluginValidate" | "pluginModel" | "tabularDecode" | "gridFirstVisible" | "scrollGesture" | "scrollGestureFrameGapMax" | "ack" | "cancel" | "cancelControl" | "cancelDrain" | "statePublish" | "renderCommit" | "firstFrameOpportunity" | "renderProbeExpired" | "feedbackCommit" | "firstFeedbackFrame" | "cancelFeedbackCommit" | "firstCancelFeedbackFrame" | "frameApiSupport" | "frameGapMax" | "nativeDispatch" | "nativeWatch" | "nativeFetch" | "nativeCancel" | "vaultWait" | "workerExecute" | "workerFinalize" | "workerOpenSource" | "workerOpenRead" | "workerOpenDecode" | "workerOpenCapture" | "workerOpenDocument" | "workerQueryQueueWait" | "workerQueryPlan" | "workerQueryExecute" | "workerQueryEncode" | "workerQueryMetrics" | "truncated" | "retainedSessions" | "retainedLiveSessions" | "retainedFileTabs" | "retainedRunTabs" | "retainedLatestReferences" | "retainedLogicalRuns" | "retainedRunObjects" | "retainedPayloadObjects" | "retainedEncodedBytes" | "retainedUnknownBytes" | "retainedLiveLeases" | "controlReadTotal" | "controlWrittenTotal" | "bulkReadTotal" | "bulkWrittenTotal");
 /**
  * The reply of `export_connection_settings`.
  *
@@ -1302,8 +1344,21 @@ export interface WireRoots {
     readonly NewPluginOperationSelection: NewPluginOperationSelection;
     readonly OpenDocumentResultV1: OpenDocumentResultV1;
     readonly OpenRootDisposition: OpenRootDisposition;
+    readonly PerformanceCaptureControlRequestV1: PerformanceCaptureControlRequestV1;
+    readonly PerformanceCaptureFileV1: PerformanceCaptureFileV1;
+    readonly PerformanceCaptureFlushV1: PerformanceCaptureFlushV1;
+    readonly PerformanceCapturePreviewV1: PerformanceCapturePreviewV1;
+    readonly PerformanceCaptureRecordV1: PerformanceCaptureRecordV1;
+    readonly PerformanceCaptureStateView: PerformanceCaptureStateView;
+    readonly PerformanceCaptureTokenRequestV1: PerformanceCaptureTokenRequestV1;
+    readonly PerformanceClockProbeReplyV1: PerformanceClockProbeReplyV1;
+    readonly PerformanceClockProbeRequestV1: PerformanceClockProbeRequestV1;
+    readonly PerformanceExportOutcomeV1: PerformanceExportOutcomeV1;
+    readonly PerformanceSegmentReceiptV1: PerformanceSegmentReceiptV1;
+    readonly PerformanceSegmentRequestV1: PerformanceSegmentRequestV1;
     readonly PickGenerationDirectoryResponse: PickGenerationDirectoryResponse;
     readonly PickWorkspaceRootResponse: PickWorkspaceRootResponse;
+    readonly PluginPerformanceCode: PluginPerformanceCode;
     readonly PluginPerformanceSnapshot: PluginPerformanceSnapshot;
     readonly PortableSettingsExportResponse: PortableSettingsExportResponse;
     readonly PreferenceMutationRequest: PreferenceMutationRequest;
@@ -2602,6 +2657,281 @@ export interface OperationFailureV1 {
     readonly diagnostic?: OperationDiagnosticV1;
     readonly subject: string;
 }
+export interface PerformanceAppVersionV1 {
+    readonly buildMetadata: boolean;
+    readonly major: number;
+    readonly minor: number;
+    readonly patch: number;
+    readonly prerelease: boolean;
+}
+export interface PerformanceCaptureBodyV1 {
+    readonly manifest: PerformanceCaptureManifestV1;
+    readonly records: readonly PerformanceCaptureRecordV1[];
+    readonly report: readonly PerformanceReportRowV1[];
+}
+export interface PerformanceCaptureEnvironmentV1 {
+    readonly appVersion: PerformanceAppVersionV1;
+    readonly buildProfile: PerformanceBuildProfileV1;
+    readonly debugAssertions: boolean;
+    readonly osVersion: PerformanceOsVersionV1;
+    /**
+     * @maxItems 32
+     */
+    readonly selectedPlugins: readonly PerformanceDeclaredPluginV1[];
+    readonly settings: PerformanceSettingsV1;
+}
+export interface PerformanceCaptureFactsV1 {
+    readonly durationUs: number;
+    readonly eligibleJobsPending: number;
+    readonly eligibleJobsStarted: number;
+    readonly endReason: PerformanceCaptureEndReasonV1;
+    readonly extended: boolean;
+    readonly mode: PerformanceCaptureModeV1;
+}
+export interface PerformanceCaptureFileV1 {
+    readonly displayTimeUnit: PerformanceDisplayTimeUnitV1;
+    readonly prisena: PerformanceCaptureBodyV1;
+    readonly traceEvents: readonly PerformanceTraceEventV1[];
+}
+export interface PerformanceCaptureFlushV1 {
+    readonly captureGeneration: number;
+    readonly snapshotSequence?: number;
+}
+export interface PerformanceCaptureManifestV1 {
+    readonly appVersion: string;
+    readonly architecture: PerformanceArchitectureV1;
+    readonly buildId: string;
+    readonly capture: PerformanceCaptureFactsV1;
+    readonly clocks: readonly PerformanceClockWindowV1[];
+    readonly coverage: PerformanceCoverageV1;
+    readonly environment?: PerformanceCaptureEnvironmentV1;
+    readonly exportByteCapacity: number;
+    readonly extensionLimitSeconds: number;
+    readonly osVersionAvailable: boolean;
+    readonly platform: PerformancePlatformV1;
+    readonly precision: PerformancePrecisionV1;
+    readonly recordCapacity: number;
+    readonly recordingLimitSeconds: number;
+    readonly schemaVersion: PerformanceFileSchemaV1;
+    readonly unavailable: readonly PerformanceUnavailableV1[];
+    readonly watchingWindowSeconds: number;
+    readonly workerTerminalTimingAlwaysEnabled: boolean;
+}
+export interface PerformanceCapturePreviewV1 {
+    readonly beforeCaptureCount: number;
+    readonly coverage: PerformanceCoverageV1;
+    readonly recordCount: number;
+    /**
+     * @maxItems 512
+     */
+    readonly report: readonly PerformanceReportRowV1[];
+    readonly summary: string;
+    readonly unalignedCount: number;
+    readonly unplacedCount: number;
+}
+export interface PerformanceCaptureRecordV1 {
+    readonly attempt: number;
+    readonly bytes?: number;
+    readonly bytesLog2?: number;
+    readonly calls?: number;
+    readonly callsLog2?: number;
+    readonly clock: number;
+    readonly code?: PluginPerformanceCode;
+    readonly durUs: number;
+    readonly epoch: number;
+    readonly job: number;
+    readonly kind: PerformanceKind;
+    readonly lanePartial?: boolean;
+    readonly operation: PluginPerformanceOperation;
+    readonly outcome?: PluginPerformanceOutcome;
+    readonly placement: PerformancePlacementV1;
+    readonly provider: number;
+    readonly realm: PluginPerformanceRealm;
+    readonly seq: number;
+    readonly stage: PluginPerformanceStage;
+    readonly startUs?: number;
+    readonly window: number;
+}
+export interface PerformanceCaptureStateView {
+    readonly captureGeneration: number;
+    readonly captureToken?: string;
+    readonly extendUntilJobsSettle: boolean;
+    readonly frozenRecords: number;
+    readonly phase: PerformanceCapturePhaseV1;
+    readonly recordedHere: boolean;
+    readonly recordingAvailable: boolean;
+    readonly stateSequence: number;
+    readonly stderrMode: boolean;
+    readonly watchingAvailable: boolean;
+}
+export interface PerformanceCaptureTokenRequestV1 {
+    readonly captureToken: string;
+}
+export interface PerformanceClockProbeReplyV1 {
+    readonly captureGeneration: number;
+    readonly hostReceiveUs: number;
+    readonly hostSendUs: number;
+    readonly ticket: number;
+}
+export interface PerformanceClockProbeRequestV1 {
+    readonly captureGeneration: number;
+    readonly presentation: PerformancePresentationV1;
+    readonly realmInstance: string;
+}
+/**
+ * Four timestamps, in their own monotonic realms. The Host ticket authenticates its pair.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "PerformanceClockProbeV1".
+ */
+export interface PerformanceClockProbeV1 {
+    readonly clientReceiveMs: number;
+    readonly clientSendMs: number;
+    readonly hostReceiveUs: number;
+    readonly hostSendUs: number;
+    readonly ticket: number;
+}
+export interface PerformanceClockWindowV1 {
+    readonly aligned: boolean;
+    readonly clock: number;
+    readonly uncertaintyUs?: number;
+    readonly window: number;
+}
+export interface PerformanceCoverageV1 {
+    readonly afterCutoff: number;
+    readonly closedRealms: number;
+    readonly duplicate: number;
+    readonly exportOmitted: number;
+    readonly identityOverflow: number;
+    readonly invalid: number;
+    readonly localOverflow: number;
+    readonly missingFinal: number;
+    readonly missingSegments: number;
+    readonly otherOwnerRecords: number;
+    readonly outsideWindow: number;
+    readonly projectionOmitted: number;
+    readonly quotaExceeded: number;
+    readonly rateLimited: number;
+    readonly unalignedWindow: number;
+}
+export interface PerformanceDeclaredPluginV1 {
+    readonly epochs: readonly number[];
+    readonly pluginId: string;
+    readonly provider: number;
+}
+export interface PerformanceOsVersionV1 {
+    readonly major: number;
+    readonly minor: number;
+    readonly patch: number;
+}
+export interface PerformanceReportRowV1 {
+    readonly canceled: number;
+    readonly count: number;
+    readonly failed: number;
+    readonly maxUs?: number;
+    readonly medianUs?: number;
+    readonly operation: PluginPerformanceOperation;
+    readonly p95Us?: number;
+    readonly realm: PluginPerformanceRealm;
+    readonly stage: PluginPerformanceStage;
+    readonly variant: PerformanceReportVariantV1;
+}
+export interface PerformanceSegmentReceiptV1 {
+    readonly acceptedRecords: number;
+    readonly disposition: PerformanceSegmentDispositionV1;
+    readonly droppedRecords: number;
+}
+export interface PerformanceSegmentRecordV1 {
+    readonly attemptId?: string;
+    readonly bytes?: number;
+    readonly calls?: number;
+    readonly durationMs: number;
+    readonly endOffsetMs: number;
+    readonly epochReference?: string;
+    readonly jobId?: string;
+    readonly operation: PluginPerformanceOperation;
+    readonly outcome?: PluginPerformanceOutcome;
+    readonly providerId?: string;
+    readonly safeCode?: PluginPerformanceCode;
+    readonly stage: PluginPerformanceStage;
+}
+export interface PerformanceSegmentRequestV1 {
+    readonly captureGeneration: number;
+    /**
+     * @maxItems 8
+     */
+    readonly clockProbes: readonly PerformanceClockProbeV1[];
+    readonly dropped: number;
+    readonly final: boolean;
+    readonly presentation: PerformancePresentationV1;
+    readonly realmInstance: string;
+    /**
+     * @maxItems 256
+     */
+    readonly records: readonly PerformanceSegmentRecordV1[];
+    readonly schemaVersion: PerformanceSegmentSchemaV1;
+    readonly sequence: number;
+    readonly snapshotSequence?: number;
+}
+export interface PerformanceSettingsV1 {
+    readonly cancelDrainSeconds: number;
+    readonly controlTimeoutSeconds: number;
+    readonly credentialWaitSeconds: number;
+    readonly evidenceWindowRows: number;
+    readonly generateConcurrency: number;
+    readonly generateExecutionSeconds?: number;
+    readonly liveReadConcurrency: number;
+    readonly openConcurrency: number;
+    readonly openDeadlineSeconds: number;
+    readonly processRetainedMib: number;
+    readonly processSessions: number;
+    readonly queryBatchSize: number;
+    readonly queryConcurrency: number;
+    readonly queryDiskSpill: boolean;
+    readonly queryExecutionSeconds?: number;
+    readonly queryExecutionUnits?: number;
+    readonly queryExecutorThreads: number;
+    readonly queryMemoryLimitMib?: number;
+    readonly queryMemoryMib?: number;
+    readonly queryTargetPartitions: number;
+    readonly queuedJobs: number;
+    readonly queuedJobsPerWindow: number;
+    readonly queuedParametersMib: number;
+    readonly resultBatchSummaries: number;
+    readonly resultCellCharacters: number;
+    readonly resultPayloadMib: number;
+    readonly resultRows: number;
+    readonly sessionRetainedMib: number;
+    readonly transferTimeoutSeconds: number;
+    readonly unclaimedResultMib: number;
+    readonly unclaimedResultSeconds: number;
+    readonly unclaimedResults: number;
+}
+export interface PerformanceTraceArgsV1 {
+    readonly attempt: number;
+    readonly bytes?: number;
+    readonly bytesLog2?: number;
+    readonly calls?: number;
+    readonly callsLog2?: number;
+    readonly code?: PluginPerformanceCode;
+    readonly epoch: number;
+    readonly job: number;
+    readonly name?: PerformanceTraceLaneNameV1;
+    readonly provider: number;
+    readonly seq: number;
+    readonly value?: number;
+    readonly window: number;
+}
+export interface PerformanceTraceEventV1 {
+    readonly args: PerformanceTraceArgsV1;
+    readonly dur?: number;
+    readonly name: PerformanceTraceNameV1;
+    readonly ph: PerformanceTracePhaseV1;
+    readonly pid: number;
+    readonly s?: PerformanceTraceScopeV1;
+    readonly tid: number;
+    readonly ts: number;
+}
 export interface PlanArtifact {
     readonly artifactId: string;
     readonly availability: ArtifactAvailability;
@@ -2741,7 +3071,7 @@ export interface PluginPerformanceRecord {
     readonly outcome?: PluginPerformanceOutcome;
     readonly providerId?: string;
     readonly realm: PluginPerformanceRealm;
-    readonly safeCode?: string;
+    readonly safeCode?: PluginPerformanceCode;
     readonly schemaVersion: "prisena-plugin-performance-v1";
     readonly stage: PluginPerformanceStage;
 }

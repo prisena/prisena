@@ -82,6 +82,7 @@ struct ConnectionWatch {
 }
 
 struct WatchedJob {
+    owner: String,
     id: u64,
     workbench: Arc<Workbench>,
     job_id: String,
@@ -280,10 +281,12 @@ impl JobEventHub {
         credentials: Arc<dyn JobCredentials>,
     ) {
         let job_id = dispatched.job_id.clone();
+        crate::performance_capture::recorder().job_started(workbench.window_id(), &job_id);
         let _ = channel.send(FormatJobEvent::Submitted {
             job_id: job_id.clone(),
         });
         let Some(worker) = workbench.job_worker(&job_id) else {
+            crate::performance_capture::recorder().job_settled(workbench.window_id(), &job_id);
             let _ = channel.send(host_failure(
                 job_id,
                 &SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"),
@@ -304,6 +307,7 @@ impl JobEventHub {
                 wake: Arc::new(Notify::new()),
             });
         watch.jobs.push(WatchedJob {
+            owner: workbench.window_id().to_owned(),
             id,
             workbench,
             job_id,
@@ -576,7 +580,14 @@ impl WatchedJob {
             }
             _ => return,
         };
-        crate::plugin_performance::observe_watch(self.started, job_id, self.readings, outcome);
+        crate::plugin_performance::observe_watch(
+            self.started,
+            &self.owner,
+            job_id,
+            self.readings,
+            outcome,
+        );
+        crate::performance_capture::recorder().job_settled(&self.owner, job_id);
     }
 }
 
@@ -654,12 +665,26 @@ fn read(batch: WatchBatch, worker: &WorkerPresentationBinding) -> Vec<(u64, Read
 }
 
 fn observe_worker_diagnostics(workbench: &Workbench, job_id: &str, snapshot: &JobSnapshot) {
-    if snapshot.worker_timing.is_none() {
+    if !crate::plugin_performance::collecting() || snapshot.worker_timing.is_none() {
         return;
     }
-    crate::plugin_performance::observe_worker_timing(snapshot, job_id);
+    let binding = workbench.job_worker(job_id);
+    crate::plugin_performance::observe_worker_timing(
+        snapshot,
+        job_id,
+        workbench.window_id(),
+        binding.as_ref(),
+    );
     if let Ok(Some((provider, counts))) = workbench.wire_counts_for_job(job_id) {
-        crate::plugin_performance::observe_wire_counts(&provider, job_id, counts);
+        crate::plugin_performance::observe_wire_counts(
+            workbench.window_id(),
+            &provider,
+            job_id,
+            counts,
+            binding
+                .as_ref()
+                .map(|binding| binding.epoch_reference.as_str()),
+        );
     }
 }
 
@@ -964,6 +989,7 @@ mod tests {
         let sequence = prepare_open(&workbench, "open-complete", r#"{"holdMillis":400}"#);
         let dispatched = submit(&workbench, sequence);
         let job_id = dispatched.job_id.clone();
+        crate::performance_capture::recorder().job_started(workbench.window_id(), &job_id);
         let events = watch(&hub, &workbench, &dispatched);
         let events = wait_until(&events, terminal);
         assert_eq!(
@@ -1137,6 +1163,7 @@ mod tests {
         let sequence = prepare_open(&workbench, "open-failed", r#"{"fail":"sourceChanged"}"#);
         let dispatched = submit(&workbench, sequence);
         let job_id = dispatched.job_id.clone();
+        crate::performance_capture::recorder().job_started(workbench.window_id(), &job_id);
         let events = wait_until(&watch(&hub, &workbench, &dispatched), terminal);
         assert_eq!(events[0]["kind"], "submitted");
         let (failed, _timing) = split_worker_timing(events.last().unwrap());
@@ -1157,6 +1184,7 @@ mod tests {
         let sequence = prepare_open(&workbench, "open-canceled", r#"{"holdUntilCanceled":true}"#);
         let dispatched = submit(&workbench, sequence);
         let job_id = dispatched.job_id.clone();
+        crate::performance_capture::recorder().job_started(workbench.window_id(), &job_id);
         let events = watch(&hub, &workbench, &dispatched);
         wait_until(&events, |events| {
             events.iter().any(|event| event["state"] == "running")
@@ -1188,6 +1216,7 @@ mod tests {
         let sequence = prepare_open(workbench, open_request_id, "{}");
         let dispatched = submit(workbench, sequence);
         let job_id = dispatched.job_id.clone();
+        crate::performance_capture::recorder().job_started(workbench.window_id(), &job_id);
         let events = wait_until(&watch(hub, workbench, &dispatched), terminal);
         assert_eq!(events.last().unwrap()["kind"], "completed", "{events:?}");
         job_id
@@ -1247,6 +1276,7 @@ mod tests {
         let sequence = prepare_open(&workbench, "open-closed", r#"{"holdUntilCanceled":true}"#);
         let dispatched = submit(&workbench, sequence);
         let job_id = dispatched.job_id.clone();
+        crate::performance_capture::recorder().job_started(workbench.window_id(), &job_id);
         let events = watch(&hub, &workbench, &dispatched);
         wait_until(&events, |events| {
             events.iter().any(|event| event["state"] == "running")

@@ -1,0 +1,330 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "PerformanceCoverageV1": {
+      "additionalProperties": false,
+      "properties": {
+        "afterCutoff": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "closedRealms": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "duplicate": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "exportOmitted": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "identityOverflow": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "invalid": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "localOverflow": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missingFinal": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missingSegments": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "otherOwnerRecords": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outsideWindow": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "projectionOmitted": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "quotaExceeded": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rateLimited": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unalignedWindow": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "afterCutoff",
+        "closedRealms",
+        "duplicate",
+        "exportOmitted",
+        "identityOverflow",
+        "invalid",
+        "localOverflow",
+        "missingFinal",
+        "missingSegments",
+        "otherOwnerRecords",
+        "outsideWindow",
+        "projectionOmitted",
+        "quotaExceeded",
+        "rateLimited",
+        "unalignedWindow"
+      ],
+      "type": "object"
+    },
+    "PerformanceReportRowV1": {
+      "additionalProperties": false,
+      "properties": {
+        "canceled": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "count": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failed": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxUs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "medianUs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "operation": {
+          "$ref": "#/definitions/PluginPerformanceOperation"
+        },
+        "p95Us": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "realm": {
+          "$ref": "#/definitions/PluginPerformanceRealm"
+        },
+        "stage": {
+          "$ref": "#/definitions/PluginPerformanceStage"
+        },
+        "variant": {
+          "$ref": "#/definitions/PerformanceReportVariantV1"
+        }
+      },
+      "required": [
+        "canceled",
+        "count",
+        "failed",
+        "operation",
+        "realm",
+        "stage",
+        "variant"
+      ],
+      "type": "object"
+    },
+    "PerformanceReportVariantV1": {
+      "enum": [
+        "ordinary",
+        "withVaultWait"
+      ],
+      "type": "string"
+    },
+    "PluginPerformanceOperation": {
+      "description": "The Workbench operation one duration belongs to.",
+      "enum": [
+        "job",
+        "open",
+        "metadataPreview",
+        "dataPreview",
+        "query",
+        "generate"
+      ],
+      "type": "string"
+    },
+    "PluginPerformanceRealm": {
+      "description": "The realm whose own monotonic clock measured one duration.",
+      "enum": [
+        "webview",
+        "nativeHost",
+        "worker"
+      ],
+      "type": "string"
+    },
+    "PluginPerformanceStage": {
+      "description": "The measured stage, or a retained-object count sampled with it.",
+      "enum": [
+        "dispatch",
+        "jobEvents",
+        "firstJobReading",
+        "terminalObserved",
+        "resultBridge",
+        "envelopeParse",
+        "envelopeValidate",
+        "jsonDecode",
+        "pluginDecode",
+        "pluginValidate",
+        "pluginModel",
+        "tabularDecode",
+        "gridFirstVisible",
+        "scrollGesture",
+        "scrollGestureFrameGapMax",
+        "ack",
+        "cancel",
+        "cancelControl",
+        "cancelDrain",
+        "statePublish",
+        "renderCommit",
+        "firstFrameOpportunity",
+        "renderProbeExpired",
+        "feedbackCommit",
+        "firstFeedbackFrame",
+        "cancelFeedbackCommit",
+        "firstCancelFeedbackFrame",
+        "frameApiSupport",
+        "frameGapMax",
+        "nativeDispatch",
+        "nativeWatch",
+        "nativeFetch",
+        "nativeCancel",
+        "vaultWait",
+        "workerExecute",
+        "workerFinalize",
+        "workerOpenSource",
+        "workerOpenRead",
+        "workerOpenDecode",
+        "workerOpenCapture",
+        "workerOpenDocument",
+        "workerQueryQueueWait",
+        "workerQueryPlan",
+        "workerQueryExecute",
+        "workerQueryEncode",
+        "workerQueryMetrics",
+        "truncated",
+        "retainedSessions",
+        "retainedLiveSessions",
+        "retainedFileTabs",
+        "retainedRunTabs",
+        "retainedLatestReferences",
+        "retainedLogicalRuns",
+        "retainedRunObjects",
+        "retainedPayloadObjects",
+        "retainedEncodedBytes",
+        "retainedUnknownBytes",
+        "retainedLiveLeases",
+        "controlReadTotal",
+        "controlWrittenTotal",
+        "bulkReadTotal",
+        "bulkWrittenTotal"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "beforeCaptureCount": {
+      "format": "uint32",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "coverage": {
+      "$ref": "#/definitions/PerformanceCoverageV1"
+    },
+    "recordCount": {
+      "format": "uint32",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "report": {
+      "items": {
+        "$ref": "#/definitions/PerformanceReportRowV1"
+      },
+      "maxItems": 512,
+      "type": "array"
+    },
+    "summary": {
+      "maxLength": 16384,
+      "type": "string"
+    },
+    "unalignedCount": {
+      "format": "uint32",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "unplacedCount": {
+      "format": "uint32",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "beforeCaptureCount",
+    "coverage",
+    "recordCount",
+    "report",
+    "summary",
+    "unalignedCount",
+    "unplacedCount"
+  ],
+  "title": "PerformanceCapturePreviewV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

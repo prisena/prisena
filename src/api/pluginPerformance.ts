@@ -1,4 +1,4 @@
-import type { DevelopmentPerformanceAttempt } from "../types";
+import type { DevelopmentPerformanceAttempt, TimedPluginPerformanceEntry } from "../types";
 import type {
   FormatJobWorkerTiming,
   PluginPerformanceOperation,
@@ -7,7 +7,9 @@ import type {
   PluginPerformanceRecord,
   PluginPerformanceSnapshot,
   PluginPerformanceStage,
+  PluginPerformanceCode,
 } from "../generated/wire/types";
+import { validatePluginPerformanceCode } from "../generated/wire/validators";
 import { everyMember } from "../shared/everyMember";
 import { DEV_DIAGNOSTICS } from "../diagnostics/devDiagnostics";
 import { devStatusStore } from "../diagnostics/devStatusStore";
@@ -28,6 +30,7 @@ export type {
   PluginPerformanceRecord,
   PluginPerformanceSnapshot,
   PluginPerformanceStage,
+  PluginPerformanceCode,
 };
 
 export const PLUGIN_PERFORMANCE_SCHEMA: PluginPerformanceRecord["schemaVersion"] = "prisena-plugin-performance-v1";
@@ -36,7 +39,7 @@ const MAX_DURATION_MS = 60 * 60 * 1000;
 const MAX_OBSERVED_BYTES = 1024 * 1024 * 1024;
 const MAX_OBSERVED_CALLS = 1_000_000;
 const ID = /^[A-Za-z][A-Za-z0-9._:-]{0,95}$/;
-const SAFE_CODE = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
+
 const allowedFields = new Set([
   "schemaVersion", "realm", "operation", "stage", "providerId", "attemptId",
   "jobId", "epochReference", "durationMs", "bytes", "calls", "outcome", "safeCode",
@@ -58,7 +61,7 @@ const stages: ReadonlySet<string> = new Set(everyMember<PluginPerformanceStage>(
   "feedbackCommit", "firstFeedbackFrame",
   "cancelFeedbackCommit", "firstCancelFeedbackFrame",
   "frameApiSupport", "frameGapMax",
-  "nativeDispatch", "nativeWatch", "nativeFetch", "nativeCancel", "truncated",
+  "nativeDispatch", "nativeWatch", "nativeFetch", "nativeCancel", "vaultWait", "truncated",
   "workerExecute", "workerFinalize",
   "workerOpenSource", "workerOpenRead", "workerOpenDecode", "workerOpenCapture", "workerOpenDocument",
   "workerQueryQueueWait", "workerQueryPlan", "workerQueryExecute", "workerQueryEncode", "workerQueryMetrics",
@@ -102,7 +105,7 @@ function validRecord(value: unknown): value is PluginPerformanceRecord {
     && (record.outcome === undefined
       || (typeof record.outcome === "string" && outcomes.has(record.outcome)))
     && (record.safeCode === undefined
-      || (typeof record.safeCode === "string" && SAFE_CODE.test(record.safeCode)));
+      || validatePluginPerformanceCode(record.safeCode));
 }
 
 /** No source path, SQL text, payload, raw error or arbitrary label is accepted. */
@@ -110,7 +113,11 @@ export class PluginPerformanceLog {
   readonly #capacity: number;
   #enabled = false;
   #enabledEpoch = 0;
+  #lifetime = new AbortController();
   #records: PluginPerformanceRecord[] = [];
+  #recordedAtMs: number[] = [];
+  #scope: number | undefined;
+  #listeners = new Set<() => void>();
   #dropped = 0;
 
   constructor(capacity = 1024) {
@@ -124,15 +131,45 @@ export class PluginPerformanceLog {
   get enabled(): boolean { return this.#enabled; }
   /** Changes on each real off/on transition, including ones between scroll events. */
   get enabledEpoch(): number { return this.#enabledEpoch; }
+  /** One non-reusable token per capture period; invalidation cancels live probes synchronously. */
+  get lifetimeSignal(): AbortSignal { return this.#lifetime.signal; }
 
   setEnabled(enabled: boolean): void {
-    if (enabled !== this.#enabled) this.#enabledEpoch += 1;
+    const changed = enabled !== this.#enabled;
+    if (changed) this.#enabledEpoch += 1;
     this.#enabled = enabled;
     if (!enabled) this.clear();
+    if (changed) this.invalidateLifetime();
+  }
+
+  setCaptureScope(generation: number): void {
+    if (generation === this.#scope) return;
+    this.#scope = generation;
+    this.#enabledEpoch += 1;
+    this.clear();
+    this.invalidateLifetime();
+  }
+
+  private invalidateLifetime(): void {
+    const previous = this.#lifetime;
+    this.#lifetime = new AbortController();
+    previous.abort();
+  }
+
+  subscribeRecorded(listener: () => void): () => void {
+    if (this.#listeners.size >= 4) return () => undefined;
+    this.#listeners.add(listener);
+    return () => { this.#listeners.delete(listener); };
+  }
+
+  timedSnapshot(): ReadonlyArray<TimedPluginPerformanceEntry> {
+    return this.#records.map((record, index) => ({ record, recordedAtMs: this.#recordedAtMs[index] ?? 0 }));
   }
 
   record(value: unknown): boolean {
     if (!this.#enabled || !validRecord(value)) return false;
+    let recordedAtMs: number;
+    try { recordedAtMs = performance.now(); } catch { return false; }
     // Copy only validated fields so a caller cannot mutate the retained event.
     const source = value as PluginPerformanceRecord;
     const retained = Object.freeze({
@@ -152,9 +189,12 @@ export class PluginPerformanceLog {
     });
     if (this.#records.length === this.#capacity) {
       this.#records.shift();
+      this.#recordedAtMs.shift();
       this.#dropped += 1;
     }
     this.#records.push(retained);
+    this.#recordedAtMs.push(recordedAtMs);
+    for (const listener of this.#listeners) { try { listener(); } catch { /* diagnostic listener only */ } }
     return true;
   }
 
@@ -168,6 +208,7 @@ export class PluginPerformanceLog {
 
   clear(): void {
     this.#records = [];
+    this.#recordedAtMs = [];
     this.#dropped = 0;
   }
 }
@@ -183,6 +224,22 @@ export interface PluginPerformanceContext {
   readonly workerTiming?: (timing: FormatJobWorkerTiming) => void;
   /** False when only development diagnostics observe: the opt-in Job frame sampler stays off. */
   readonly sampleJobFrames?: boolean;
+  readonly samplerLive?: () => boolean;
+  readonly presentationLive?: () => boolean;
+  /** Frontend-only lifetime/identity, never serialized or used as Job authority. */
+  readonly lifetimeSignal?: AbortSignal;
+}
+
+/** Listeners exist only for active bounded probes and are removed on their completion. */
+export function subscribePluginPerformanceInvalidation(
+  context: PluginPerformanceContext, invalidate: () => void,
+): () => void {
+  const signal = context.lifetimeSignal;
+  if (!signal) return () => undefined;
+  const listener = () => { try { invalidate(); } catch { /* diagnostic cleanup only */ } };
+  if (signal.aborted) { listener(); return () => undefined; }
+  signal.addEventListener("abort", listener, { once: true });
+  return () => signal.removeEventListener("abort", listener);
 }
 
 /** A payload decoder's diagnostic correlation, separate from its evidence. */
@@ -280,15 +337,16 @@ export function withPluginPayloadPerformance<T>(
   }
 }
 
-/** The default is off. P02's native opt-in/collection is a separate slice. */
+/** Host capture state owns the default-off runtime gate. */
 export const pluginPerformanceLog = new PluginPerformanceLog();
 
 export function pluginPerformanceNow(context?: PluginPerformanceContext): number {
   return context ? context.now?.() ?? performance.now() : 0;
 }
 
-export function safePluginPerformanceCode(value: unknown): string | undefined {
-  return typeof value === "string" && SAFE_CODE.test(value) ? value : undefined;
+export function safePluginPerformanceCode(value: unknown): PluginPerformanceCode | undefined {
+  if (value === undefined || typeof value !== "string" || !/^[A-Za-z][A-Za-z0-9._:-]{0,63}$/.test(value)) return undefined;
+  return validatePluginPerformanceCode(value) ? value : "otherFailure";
 }
 
 export function enabledPluginPerformanceContext(
@@ -301,9 +359,10 @@ export function enabledPluginPerformanceContext(
     return developmentPluginPerformanceContext(pluginPerformanceLog, devStatusStore,
       operation, providerId, attemptId, epochReference);
   }
-  return pluginPerformanceLog.enabled
-    ? { log: pluginPerformanceLog, operation, providerId, attemptId, epochReference }
-    : undefined;
+  if (!pluginPerformanceLog.enabled) return undefined;
+  const epoch = pluginPerformanceLog.enabledEpoch;
+  const live = () => pluginPerformanceLog.enabled && pluginPerformanceLog.enabledEpoch === epoch;
+  return { log: { record: value => live() && pluginPerformanceLog.record(value) }, operation, providerId, attemptId, epochReference, samplerLive: live, lifetimeSignal: pluginPerformanceLog.lifetimeSignal };
 }
 
 /** What development diagnostics receive besides the V1 log; never a Job's state. */
@@ -329,12 +388,14 @@ export function developmentPluginPerformanceContext(
   attemptId?: string,
   epochReference?: string,
 ): PluginPerformanceContext {
+  const epoch = log.enabledEpoch;
+  const live = () => log.enabled && log.enabledEpoch === epoch;
   const sequence = ++developmentContexts;
   const attempt = Object.freeze({ key: attemptId ?? `context.${sequence}`, sequence });
   return {
     log: {
       record(value: unknown): boolean {
-        const kept = log.record(value);
+        const kept = live() && log.record(value);
         try {
           if (validRecord(value)) sink.observe(attempt, value);
         } catch {
@@ -350,7 +411,8 @@ export function developmentPluginPerformanceContext(
     workerTiming(timing: FormatJobWorkerTiming): void {
       try { sink.workerTiming(attempt, operation, timing); } catch { /* diagnostics only */ }
     },
-    sampleJobFrames: log.enabled,
+    sampleJobFrames: log.enabled, samplerLive: live, presentationLive: () => true,
+    lifetimeSignal: log.lifetimeSignal,
   };
 }
 

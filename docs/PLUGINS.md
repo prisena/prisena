@@ -1481,12 +1481,18 @@ geometry, including child-only scrolls after completion or ten-second expiry.
 Scroll sampling is local to the mounted UI realm, with at most four active
 gestures and 4,096 rAF
 callbacks per gesture. Unmount cancels a partial gesture.
-Each mounted grid reuses its diagnostic context within one enabled period;
-off/on transitions isolate subsequent gestures. The development Status Bar
-alone does not enable this opt-in scroll sampler.
-No record includes scroll offsets or cell content. Existing V1 validation, ring capacity and
-native flush behavior remain unchanged; no command, permission, setting,
-persistence or network upload is added.
+Each mounted grid reuses its diagnostic context within one enabled period.
+Off and capture-generation replacement synchronously cancel active scroll and
+Job-frame samplers plus pending grid/result/feedback render probes, releasing
+their rAF/timer handles without another scroll, callback, clock read or flush.
+Contexts carry a non-reusable frontend lifetime token; queued old callbacks cannot
+record into or expire probes in a new capture period. Unchanged enabled state and
+generation preserve gesture aggregation. The development Status Bar alone does
+not enable this opt-in scroll sampler. Development presentation probes newly
+started while capture is already Off retain their independent enablement;
+an Off/on or generation transition still retires every preceding probe.
+No record includes scroll offsets or cell content. The V1 ring remains bounded; capture adds generated typed raw-segment commands
+and runtime gates, with no new permission, setting persistence or upload.
 
 A development frontend (Vite's dev server: `bun run dev`, `bun run
 dev:browser`) also shows one Status Bar line in each Workbench Window
@@ -1802,3 +1808,23 @@ settings snapshot, 60 KiB result envelope and 64 KiB complete control-message
 bounds stay unchanged. No engine enters the Host/contract/common runtime.
 These limits do not cover Session retained evidence, metadata arrays, decode
 buffers, results or RSS; execution units are not CPU quota or total threads.
+
+## Local performance recording and export
+
+Ordinary builds provide Performance controls and the native Help submenu under
+[ADR-0170](decisions/0170-record-data-free-performance-captures-through-the-host.md).
+The [capture contract](research/observability-phase2-contract-20261006.md) owns the
+exhaustive stage classification, closed code enum, runtime gates, owner/generation/realm
+validation, limits, clocks, preview and native export. New adapter stages must be
+classified there without changing results. Worker terminal durations do not establish
+a start and remain unplaced; the independent Worker diagnostic FD is deferred.
+Lane counters enabled after a connection opens are marked partial, with bytes omitted
+from the canonical sample. A malformed capture segment closes diagnostics only;
+ADR-0164 business-protocol fencing remains separate.
+
+Performance state/flush transport explicitly targets each native WebviewWindow,
+including the connected Editor's owner-allocated callback transport. Save Watching
+uses a Host cutoff and a unique one-second all-realm drain; late post-cutoff records
+stay in Watching, while unavailable finals and unaligned tails remain explicit
+coverage. Valid client overflow and trusted Host refusals are counted separately,
+once, including rate-limited finals; no diagnostic exception changes Job behavior.

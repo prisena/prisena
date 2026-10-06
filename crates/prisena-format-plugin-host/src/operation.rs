@@ -14,7 +14,7 @@ use std::{
     path::Path,
     pin::Pin,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     task::{Context, Poll},
@@ -245,10 +245,40 @@ struct HostPolicyState {
     maximum_accepted_cancel_drain_seconds: u64,
 }
 
+// Packed enabled bit + epoch gives an atomic, coherent lifecycle sample.
+static WIRE_COUNTING: OnceLock<AtomicU64> = OnceLock::new();
+fn wire_gate() -> &'static AtomicU64 {
+    WIRE_COUNTING.get_or_init(|| {
+        AtomicU64::new(if std::env::var_os("PRISENA_TRACE_PLUGIN_PERF").is_some() {
+            3
+        } else {
+            0
+        })
+    })
+}
+fn wire_counting_gate() -> u64 {
+    wire_gate().load(Ordering::Relaxed)
+}
+fn wire_counting_complete(control: u64, bulk: u64, before: u64, after: u64) -> bool {
+    before == after && after & 1 != 0 && control == after && bulk == after
+}
+/// Runtime diagnostic counting only; never changes transport behavior.
+pub fn set_wire_counting(enabled: bool) {
+    let _ = wire_gate().fetch_update(Ordering::AcqRel, Ordering::Relaxed, |old| {
+        if (old & 1 != 0) == enabled {
+            None
+        } else if enabled {
+            Some(((old >> 1).saturating_add(1) << 1) | 1)
+        } else {
+            Some(old & !1)
+        }
+    });
+}
+
 #[derive(Default)]
 struct ConnectorCounts {
     supplied: AtomicU32,
-    wire_enabled: bool,
+    opened_gate: u64,
     read_bytes: AtomicU64,
     written_bytes: AtomicU64,
 }
@@ -257,6 +287,8 @@ struct ConnectorCounts {
 /// streams. These are plugin-process/lane totals, not per-Job attribution.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct WorkerWireCounts {
+    /// False when counting began after connection opening or crossed an off/on boundary.
+    pub complete: bool,
     pub control_read_bytes: u64,
     pub control_written_bytes: u64,
     pub bulk_read_bytes: u64,
@@ -277,7 +309,7 @@ impl<T: AsyncRead + Unpin> AsyncRead for CountedIo<T> {
         let this = self.get_mut();
         let before = buffer.filled().len();
         let result = Pin::new(&mut this.stream).poll_read(cx, buffer);
-        if this.counts.wire_enabled && matches!(&result, Poll::Ready(Ok(()))) {
+        if wire_counting_gate() & 1 != 0 && matches!(&result, Poll::Ready(Ok(()))) {
             this.counts
                 .read_bytes
                 .fetch_add((buffer.filled().len() - before) as u64, Ordering::Relaxed);
@@ -295,7 +327,7 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for CountedIo<T> {
         let this = self.get_mut();
         let result = Pin::new(&mut this.stream).poll_write(cx, bytes);
         if let Poll::Ready(Ok(written)) = &result
-            && this.counts.wire_enabled
+            && wire_counting_gate() & 1 != 0
         {
             this.counts
                 .written_bytes
@@ -312,7 +344,7 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for CountedIo<T> {
         let this = self.get_mut();
         let result = Pin::new(&mut this.stream).poll_write_vectored(cx, buffers);
         if let Poll::Ready(Ok(written)) = &result
-            && this.counts.wire_enabled
+            && wire_counting_gate() & 1 != 0
         {
             this.counts
                 .written_bytes
@@ -463,13 +495,13 @@ impl WorkerConnection {
                 .build()
                 .map_err(|_| WorkerConnectionError::InvalidConfiguration)?,
         );
-        let wire_enabled = std::env::var_os("PRISENA_TRACE_PLUGIN_PERF").is_some();
+        let opened_gate = wire_counting_gate();
         let control_connector = Arc::new(ConnectorCounts {
-            wire_enabled,
+            opened_gate,
             ..ConnectorCounts::default()
         });
         let bulk_connector = Arc::new(ConnectorCounts {
-            wire_enabled,
+            opened_gate,
             ..ConnectorCounts::default()
         });
         let channel_budget = remaining(deadline)?;
@@ -1550,7 +1582,9 @@ impl WorkerConnection {
     }
 
     pub fn wire_counts(&self) -> WorkerWireCounts {
-        WorkerWireCounts {
+        let before = wire_counting_gate();
+        let mut counts = WorkerWireCounts {
+            complete: false,
             control_read_bytes: self
                 .inner
                 .control_connector
@@ -1567,7 +1601,15 @@ impl WorkerConnection {
                 .bulk_connector
                 .written_bytes
                 .load(Ordering::Acquire),
-        }
+        };
+        let after = wire_counting_gate();
+        counts.complete = wire_counting_complete(
+            self.inner.control_connector.opened_gate,
+            self.inner.bulk_connector.opened_gate,
+            before,
+            after,
+        );
+        counts
     }
 }
 
@@ -2557,13 +2599,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn lane_counts_require_one_uninterrupted_enabled_epoch() {
+        assert!(wire_counting_complete(3, 3, 3, 3));
+        for tuple in [
+            (0, 0, 3, 3),
+            (3, 3, 2, 2),
+            (3, 3, 5, 5),
+            (3, 3, 3, 5),
+            (3, 5, 5, 5),
+        ] {
+            assert!(!wire_counting_complete(tuple.0, tuple.1, tuple.2, tuple.3));
+        }
+    }
+
     #[tokio::test]
     async fn counted_io_records_completed_reads_and_writes() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let (stream, mut peer) = tokio::io::duplex(64);
+        set_wire_counting(true);
         let counts = Arc::new(ConnectorCounts {
-            wire_enabled: true,
+            opened_gate: wire_counting_gate(),
             ..ConnectorCounts::default()
         });
         let mut counted = CountedIo {

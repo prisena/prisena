@@ -1,6 +1,7 @@
 import {
   pluginPerformanceNow,
   recordPluginPerformanceDuration,
+  subscribePluginPerformanceInvalidation,
   type PluginPerformanceContext,
 } from "./pluginPerformance";
 
@@ -26,7 +27,7 @@ export class PluginFramePerformance {
   }
 
   begin(context: PluginPerformanceContext | undefined): PluginFrameSample | undefined {
-    if (!context) return undefined;
+    if (!context || context.samplerLive?.() === false || context.lifetimeSignal?.aborted) return undefined;
     let hasFrame = false;
     let hasLongTask = false;
     try {
@@ -41,6 +42,16 @@ export class PluginFramePerformance {
 
     let finished = false;
     let frameHandle: number | undefined;
+    let unsubscribeLifetime: (() => void) | undefined;
+    const cancel = () => {
+      if (finished) return;
+      finished = true;
+      unsubscribeLifetime?.();
+      if (frameHandle !== undefined) {
+        try { this.#ports.cancelFrame(frameHandle); } catch { /* diagnostic only */ }
+        frameHandle = undefined;
+      }
+    };
     let frameCount = 0;
     let maxGapMs = 0;
     let failure: "frameUnavailable" | "notVisible" | "invalidClock" | "noFrames" | undefined;
@@ -51,6 +62,7 @@ export class PluginFramePerformance {
     const tick: FrameRequestCallback = () => {
       frameHandle = undefined;
       if (finished || failure) return;
+      if (context.samplerLive?.() === false || context.lifetimeSignal?.aborted) { cancel(); return; }
       if (!this.#visible()) {
         failure = "notVisible";
         return;
@@ -70,7 +82,8 @@ export class PluginFramePerformance {
         failure = "frameUnavailable";
       }
     };
-    if (!failure) {
+    unsubscribeLifetime = subscribePluginPerformanceInvalidation(context, cancel);
+    if (!failure && !finished) {
       try {
         frameHandle = this.#ports.requestFrame(tick);
       } catch {
@@ -81,10 +94,8 @@ export class PluginFramePerformance {
     return {
       finish: () => {
         if (finished) return;
-        finished = true;
-        if (frameHandle !== undefined) {
-          try { this.#ports.cancelFrame(frameHandle); } catch { /* diagnostic only */ }
-        }
+        cancel();
+        if (context.samplerLive?.() === false || context.lifetimeSignal?.aborted) return;
         if (!failure && !this.#visible()) failure = "notVisible";
         if (!failure && frameCount === 0) failure = "noFrames";
         recordPluginPerformanceDuration(context, "frameGapMax", failure ? 0 : maxGapMs, {

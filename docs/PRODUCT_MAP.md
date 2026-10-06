@@ -247,3 +247,14 @@ Browser Mock is presentation evidence; a package/RPC pass is not a native UI
 pass. [Security Policy](../SECURITY.md), [domain glossary](../CONTEXT.md) and
 [decision records](decisions/) retain the detailed constraints and accepted
 future decisions.
+
+## Local performance evidence
+
+Ordinary builds implement manual 60-second recording (optional eligible-Job extension
+≤600 seconds), explicit Watching with Save Last 30 Seconds, bounded preview, native
+single-JSON export and Copy Summary. Default Off, local memory only, no upload;
+Frozen expires after ten minutes independently of Watching. This is typed data-free
+evidence, with unplaced Worker starts and explicit missing coverage, not a release
+performance guarantee. See [ADR-0170](decisions/0170-record-data-free-performance-captures-through-the-host.md).
+Automated/presentation verification does not complete the pending native GUI gate.
+Phases 3b/4/5 remain outstanding.

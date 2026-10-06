@@ -45,6 +45,7 @@ use prisena_plugin_parquet_wire::quick_look::{
 };
 
 use crate::Root;
+use prisena_core::performance_capture::*;
 
 pub fn roots() -> Vec<Root> {
     vec![
@@ -126,6 +127,19 @@ pub fn roots() -> Vec<Root> {
         Root::input::<EditorWindowScreenPoint>(),
         Root::input::<EditorWindowTabOffset>(),
         // Opt-in diagnostics.
+        Root::input::<PerformanceSegmentRequestV1>(),
+        Root::input::<PerformanceCaptureControlRequestV1>(),
+        Root::input::<PerformanceCaptureTokenRequestV1>(),
+        Root::input::<PerformanceClockProbeRequestV1>(),
+        Root::output::<PluginPerformanceCode>(),
+        Root::output::<PerformanceSegmentReceiptV1>(),
+        Root::output::<PerformanceCaptureStateView>(),
+        Root::output::<PerformanceCaptureFlushV1>(),
+        Root::output::<PerformanceClockProbeReplyV1>(),
+        Root::output::<PerformanceCapturePreviewV1>(),
+        Root::output::<PerformanceExportOutcomeV1>(),
+        Root::output::<PerformanceCaptureRecordV1>(),
+        Root::output::<prisena_core::performance_capture_file::PerformanceCaptureFileV1>(),
         Root::input::<PluginPerformanceSnapshot>(),
         // The browser development realm's recording index; never in production.
         Root::output::<BrowserMockDocumentIndexV1>(),

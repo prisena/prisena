@@ -32,7 +32,7 @@ pub use descriptor_lane::open_without_links;
 pub use operation::{
     FrozenHostJobPolicy, HostChannelJob, HostJobRequest, HostJobResult, HostResultStream,
     PreparedHostJob, RetainedProjectionError, WorkerConnection, WorkerConnectionConfig,
-    WorkerConnectionError, WorkerWireCounts,
+    WorkerConnectionError, WorkerWireCounts, set_wire_counting,
 };
 pub use recognition::{
     RecognitionCatalog, RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode,

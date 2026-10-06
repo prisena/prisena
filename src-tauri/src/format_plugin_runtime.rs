@@ -140,6 +140,47 @@ impl FormatPluginRuntime {
             .is_some_and(FormatCapabilitySupervisor::opens_file_targets)
     }
 
+    pub(crate) fn performance_plugins(
+        &self,
+    ) -> Result<
+        (
+            Vec<prisena_core::performance_capture::PerformanceDeclaredPluginV1>,
+            Vec<prisena_core::performance_capture::PerformanceProviderIdentity>,
+        ),
+        String,
+    > {
+        use prisena_core::performance_capture::{
+            PerformanceDeclaredPluginV1, PerformanceProviderIdentity,
+        };
+        let directory = self
+            .supervisor()
+            .ok_or_else(|| "performanceCaptureUnavailable".to_owned())?
+            .read_directory()
+            .map_err(|_| "performanceCaptureUnavailable".to_owned())?;
+        let mut plugins = Vec::new();
+        let mut identities = Vec::new();
+        for w in directory
+            .workers
+            .into_iter()
+            .filter(|w| valid_plugin_id(&w.plugin_id))
+            .take(32)
+        {
+            plugins.push(PerformanceDeclaredPluginV1 {
+                plugin_id: w.plugin_id.clone(),
+                provider: 0,
+                epochs: Vec::new(),
+            });
+            if let Some(provider) = w.verified_worker_group_id {
+                identities.push(PerformanceProviderIdentity {
+                    plugin_id: w.plugin_id,
+                    provider_id: provider,
+                    epoch_reference: w.epoch_reference,
+                });
+            }
+        }
+        Ok((plugins, identities))
+    }
+
     fn supervisor(&self) -> Option<&FormatCapabilitySupervisor> {
         self.inner.supervisor.as_ref()
     }

@@ -3,7 +3,7 @@
 //! PRISENA_TRACE_PLUGIN_PERF is present at process startup.
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -12,22 +12,75 @@ use prisena_core::host_api::{
     MAX_PLUGIN_PERFORMANCE_DURATION_MS as MAX_DURATION_MS,
     MAX_PLUGIN_PERFORMANCE_RECORDS as MAX_RECORDS, PLUGIN_PERFORMANCE_SCHEMA_V1 as SCHEMA,
     PluginPerformanceOperation as Operation, PluginPerformanceOutcome as Outcome,
-    PluginPerformanceRealm as Realm, PluginPerformanceRecord, PluginPerformanceSnapshot,
-    PluginPerformanceStage as Stage,
+    PluginPerformanceRealm as Realm, PluginPerformanceRecord, PluginPerformanceStage as Stage,
 };
 
+#[cfg(test)]
 const MAX_BATCH_BYTES: usize = 2 * 1024 * 1024;
 const PREFIX: &str = "prisena-plugin-performance ";
 static ENABLED: OnceLock<bool> = OnceLock::new();
+static COLLECTING: AtomicBool = AtomicBool::new(false);
 static EMITTED: AtomicUsize = AtomicUsize::new(0);
+static REPORTED_WIRE_JOBS: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
 static REPORTED_WORKER_STAGES: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
 
-pub(crate) fn enabled() -> bool {
+pub(crate) fn stderr_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var_os("PRISENA_TRACE_PLUGIN_PERF").is_some())
 }
 
+pub(crate) fn set_collecting(enabled: bool) {
+    COLLECTING.store(enabled, Ordering::Release);
+}
+pub(crate) fn collecting() -> bool {
+    stderr_enabled() || COLLECTING.load(Ordering::Relaxed)
+}
+fn deliver(
+    owner: &str,
+    record: &PluginPerformanceRecord,
+    start: Option<Instant>,
+    partial: bool,
+    capture_calls: Option<u64>,
+) {
+    emit(record);
+    if COLLECTING.load(Ordering::Relaxed) {
+        let recorder = crate::performance_capture::recorder();
+        let absolute = start.map(|start| {
+            recorder
+                .now_us()
+                .saturating_sub(start.elapsed().as_micros().min(u64::MAX as u128) as u64)
+        });
+        let mut capture_record;
+        let record = if let Some(calls) = capture_calls {
+            capture_record = record.clone();
+            capture_record.calls = Some(calls);
+            &capture_record
+        } else {
+            record
+        };
+        recorder.ingest(owner, record, absolute, partial);
+    }
+}
+pub(crate) fn emit_segment_record(
+    record: &prisena_core::performance_capture::PerformanceSegmentRecordV1,
+) {
+    emit(&PluginPerformanceRecord {
+        schema_version: SCHEMA.into(),
+        realm: Realm::Webview,
+        operation: record.operation,
+        stage: record.stage,
+        duration_ms: record.duration_ms,
+        provider_id: record.provider_id.clone(),
+        epoch_reference: record.epoch_reference.clone(),
+        attempt_id: record.attempt_id.clone(),
+        job_id: record.job_id.clone(),
+        bytes: record.bytes,
+        calls: record.calls,
+        outcome: record.outcome,
+        safe_code: record.safe_code,
+    });
+}
 pub(crate) fn started() -> Option<Instant> {
-    enabled().then(Instant::now)
+    collecting().then(Instant::now)
 }
 
 fn safe_id(value: &str) -> bool {
@@ -40,15 +93,6 @@ fn safe_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
 }
 
-fn safe_code(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 64
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1..].iter().all(u8::is_ascii_alphanumeric)
-}
-
-/// The bounds the record's schema states; its vocabulary is its type.
 fn valid(record: &PluginPerformanceRecord, expected_realm: Realm) -> bool {
     record.schema_version == SCHEMA
         && record.realm == expected_realm
@@ -60,11 +104,10 @@ fn valid(record: &PluginPerformanceRecord, expected_realm: Realm) -> bool {
         && record.job_id.as_deref().is_none_or(safe_id)
         && record.bytes.is_none_or(|bytes| bytes <= MAX_OBSERVED_BYTES)
         && record.calls.is_none_or(|calls| calls <= MAX_CALLS)
-        && record.safe_code.as_deref().is_none_or(safe_code)
 }
 
 fn emit(record: &PluginPerformanceRecord) {
-    if !enabled() || !valid(record, record.realm) {
+    if !stderr_enabled() || !valid(record, record.realm) {
         return;
     }
     let index = EMITTED.fetch_add(1, Ordering::Relaxed);
@@ -98,12 +141,16 @@ fn emit(record: &PluginPerformanceRecord) {
 
 pub(crate) fn observe(
     started: Option<Instant>,
+    owner: &str,
     operation: Operation,
     stage: Stage,
     job_id: Option<&str>,
     bytes: Option<u64>,
     outcome: Outcome,
 ) {
+    if !collecting() {
+        return;
+    }
     let Some(started) = started else { return };
     let record = PluginPerformanceRecord {
         schema_version: SCHEMA.into(),
@@ -120,7 +167,42 @@ pub(crate) fn observe(
         outcome: Some(outcome),
         safe_code: None,
     };
-    emit(&record);
+    deliver(owner, &record, Some(started), false, None);
+}
+
+pub(crate) fn observe_vault_wait(
+    started: Option<Instant>,
+    duration_ms: f64,
+    owner: &str,
+    operation: Operation,
+    job_id: Option<&str>,
+    outcome: Outcome,
+) {
+    if !collecting() {
+        return;
+    }
+    let Some(started) = started else { return };
+    deliver(
+        owner,
+        &PluginPerformanceRecord {
+            schema_version: SCHEMA.into(),
+            realm: Realm::NativeHost,
+            operation,
+            stage: Stage::VaultWait,
+            duration_ms,
+            provider_id: None,
+            epoch_reference: None,
+            attempt_id: None,
+            job_id: job_id.map(str::to_owned),
+            bytes: None,
+            calls: Some(1),
+            outcome: Some(outcome),
+            safe_code: None,
+        },
+        Some(started),
+        false,
+        None,
+    );
 }
 
 /// One watched Job's whole Host watch, emitted once at its terminal event:
@@ -128,26 +210,36 @@ pub(crate) fn observe(
 /// batched readings that covered the Job.
 pub(crate) fn observe_watch(
     started: Option<Instant>,
+    owner: &str,
     job_id: &str,
     readings: u64,
     outcome: Outcome,
 ) {
+    if !collecting() {
+        return;
+    }
     let Some(started) = started else { return };
-    emit(&PluginPerformanceRecord {
-        schema_version: SCHEMA.into(),
-        realm: Realm::NativeHost,
-        operation: Operation::Job,
-        stage: Stage::NativeWatch,
-        duration_ms: started.elapsed().as_secs_f64() * 1000.0,
-        provider_id: None,
-        epoch_reference: None,
-        attempt_id: None,
-        job_id: Some(job_id.to_owned()),
-        bytes: None,
-        calls: Some(readings.min(MAX_CALLS)),
-        outcome: Some(outcome),
-        safe_code: None,
-    });
+    deliver(
+        owner,
+        &PluginPerformanceRecord {
+            schema_version: SCHEMA.into(),
+            realm: Realm::NativeHost,
+            operation: Operation::Job,
+            stage: Stage::NativeWatch,
+            duration_ms: started.elapsed().as_secs_f64() * 1000.0,
+            provider_id: None,
+            epoch_reference: None,
+            attempt_id: None,
+            job_id: Some(job_id.to_owned()),
+            bytes: None,
+            calls: Some(readings.min(MAX_CALLS)),
+            outcome: Some(outcome),
+            safe_code: None,
+        },
+        Some(started),
+        false,
+        Some(readings),
+    );
 }
 
 /// Diagnostic-only Worker durations arrive with a terminal snapshot. The
@@ -156,22 +248,67 @@ pub(crate) fn observe_watch(
 pub(crate) fn observe_worker_timing(
     snapshot: &prisena_format_plugin_host::contract::grpc_wire::JobSnapshot,
     host_job_id: &str,
+    owner: &str,
+    binding: Option<&prisena_core::WorkerPresentationBinding>,
 ) {
-    if !enabled() || !safe_id(host_job_id) {
+    if !collecting() || !safe_id(host_job_id) {
         return;
     }
     let Some(timing) = &snapshot.worker_timing else {
         return;
     };
-    let seen = REPORTED_WORKER_STAGES.get_or_init(|| Mutex::new(BTreeSet::new()));
     for record in worker_timing_records(timing, host_job_id) {
-        let key = format!("{host_job_id}:{:?}", record.stage);
-        let Ok(mut records) = seen.lock() else { return };
-        if records.len() >= MAX_RECORDS * 2 || !records.insert(key) {
-            continue;
+        if stderr_enabled() {
+            let seen = REPORTED_WORKER_STAGES.get_or_init(|| Mutex::new(BTreeSet::new()));
+            if let Ok(mut records) = seen.lock() {
+                let key = format!("{host_job_id}:{:?}", record.stage);
+                if records.len() < MAX_RECORDS * 2 && records.insert(key) {
+                    drop(records);
+                    emit(&record);
+                }
+            }
         }
-        drop(records);
-        emit(&record);
+        if COLLECTING.load(Ordering::Relaxed) {
+            let record = capture_worker_record(record, snapshot, binding);
+            crate::performance_capture::recorder().ingest(owner, &record, None, false);
+        }
+    }
+}
+
+fn capture_worker_record(
+    mut record: PluginPerformanceRecord,
+    snapshot: &prisena_format_plugin_host::contract::grpc_wire::JobSnapshot,
+    binding: Option<&prisena_core::WorkerPresentationBinding>,
+) -> PluginPerformanceRecord {
+    use prisena_core::performance_capture::PluginPerformanceCode as Code;
+    use prisena_format_plugin_host::contract::grpc_wire::JobState;
+    record.outcome = Some(match JobState::try_from(snapshot.state) {
+        Ok(JobState::Failed) => Outcome::Failed,
+        Ok(JobState::Canceled) => Outcome::Canceled,
+        _ => Outcome::Observed,
+    });
+    record.safe_code = snapshot
+        .failure
+        .as_ref()
+        .and_then(|failure| failure.code.as_deref())
+        .map(|code| {
+            <Code as serde::Deserialize>::deserialize(serde::de::value::StrDeserializer::<
+                serde::de::value::Error,
+            >::new(code))
+            .unwrap_or(Code::OtherFailure)
+        });
+    if let Some(binding) = binding {
+        record.provider_id = Some(binding.worker_group_id.clone());
+        record.epoch_reference = Some(binding.epoch_reference.clone());
+    }
+    record
+}
+
+pub(crate) fn elapsed_if_collecting(start: Option<Instant>) -> f64 {
+    if collecting() {
+        start.map_or(0.0, |s| s.elapsed().as_secs_f64() * 1000.0)
+    } else {
+        0.0
     }
 }
 
@@ -222,26 +359,29 @@ fn worker_timing_records<'a>(
 /// terminal Job is observed. Concurrent Jobs share them; no per-Job byte claim
 /// follows from the handle used to locate the process.
 pub(crate) fn observe_wire_counts(
+    owner: &str,
     provider_id: &str,
     host_job_id: &str,
     counts: prisena_format_plugin_host::WorkerWireCounts,
+    epoch_reference: Option<&str>,
 ) {
-    if !enabled() || !safe_id(provider_id) || !safe_id(host_job_id) {
+    if !collecting() || !safe_id(provider_id) || !safe_id(host_job_id) {
         return;
     }
-    let seen = REPORTED_WORKER_STAGES.get_or_init(|| Mutex::new(BTreeSet::new()));
-    let Ok(mut records) = seen.lock() else { return };
-    if records.len() >= MAX_RECORDS * 2 || !records.insert(format!("{host_job_id}:wire")) {
-        return;
-    }
-    drop(records);
+    let stderr_fresh = if stderr_enabled() {
+        let seen = REPORTED_WIRE_JOBS.get_or_init(|| Mutex::new(BTreeSet::new()));
+        seen.lock()
+            .is_ok_and(|mut s| s.len() < MAX_RECORDS * 2 && s.insert(host_job_id.to_owned()))
+    } else {
+        false
+    };
     for (stage, bytes) in [
         (Stage::ControlReadTotal, counts.control_read_bytes),
         (Stage::ControlWrittenTotal, counts.control_written_bytes),
         (Stage::BulkReadTotal, counts.bulk_read_bytes),
         (Stage::BulkWrittenTotal, counts.bulk_written_bytes),
     ] {
-        emit(&PluginPerformanceRecord {
+        let record = PluginPerformanceRecord {
             schema_version: SCHEMA.into(),
             realm: Realm::NativeHost,
             operation: Operation::Job,
@@ -255,20 +395,28 @@ pub(crate) fn observe_wire_counts(
             calls: None,
             outcome: Some(Outcome::Observed),
             safe_code: None,
-        });
+        };
+        if stderr_fresh {
+            emit(&record)
+        }
+        if COLLECTING.load(Ordering::Relaxed) {
+            let recorder = crate::performance_capture::recorder();
+            let now = recorder.now_us();
+            let mut record = record;
+            record.epoch_reference = epoch_reference.map(str::to_owned);
+            recorder.ingest(owner, &record, Some(now), !counts.complete);
+        }
     }
 }
 
-#[tauri::command]
-pub(crate) fn plugin_performance_mode() -> bool {
-    enabled()
-}
-
-fn parse_snapshot(snapshot_json: &str) -> Result<PluginPerformanceSnapshot, &'static str> {
+#[cfg(test)]
+fn parse_snapshot(
+    snapshot_json: &str,
+) -> Result<prisena_core::host_api::PluginPerformanceSnapshot, &'static str> {
     if snapshot_json.len() > MAX_BATCH_BYTES {
         return Err("pluginPerformanceBatchTooLarge");
     }
-    let snapshot: PluginPerformanceSnapshot =
+    let snapshot: prisena_core::host_api::PluginPerformanceSnapshot =
         serde_json::from_str(snapshot_json).map_err(|_| "pluginPerformanceBatchInvalid")?;
     if snapshot.schema_version != SCHEMA
         || snapshot.records.len() > MAX_RECORDS
@@ -281,37 +429,6 @@ fn parse_snapshot(snapshot_json: &str) -> Result<PluginPerformanceSnapshot, &'st
         return Err("pluginPerformanceBatchInvalid");
     }
     Ok(snapshot)
-}
-
-/// Caller text is parsed, validated and reserialized. No raw WebView text is
-/// printed, including on rejection. This command never accepts a file path.
-#[tauri::command]
-pub(crate) fn submit_plugin_performance_snapshot(snapshot_json: String) -> Result<(), String> {
-    if !enabled() {
-        return Err("pluginPerformanceDisabled".into());
-    }
-    let snapshot = parse_snapshot(&snapshot_json).map_err(str::to_owned)?;
-    for record in &snapshot.records {
-        emit(record);
-    }
-    if snapshot.dropped > 0 {
-        emit(&PluginPerformanceRecord {
-            schema_version: SCHEMA.into(),
-            realm: Realm::Webview,
-            operation: Operation::Job,
-            stage: Stage::Truncated,
-            duration_ms: 0.0,
-            provider_id: None,
-            epoch_reference: None,
-            attempt_id: None,
-            job_id: None,
-            bytes: None,
-            calls: Some(snapshot.dropped),
-            outcome: None,
-            safe_code: None,
-        });
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -440,14 +557,18 @@ mod tests {
         );
     }
 
+    static EMISSION_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn explicit_native_mode_emits_only_validated_records() {
-        if !enabled() {
+        let _guard = EMISSION_TEST_LOCK.lock().unwrap();
+        if !stderr_enabled() {
             return;
         }
         let before = EMITTED.load(Ordering::Relaxed);
         observe(
             Some(Instant::now()),
+            "main",
             Operation::Query,
             Stage::NativeDispatch,
             Some("job-1"),
@@ -457,6 +578,7 @@ mod tests {
         assert_eq!(EMITTED.load(Ordering::Relaxed), before + 1);
         observe(
             Some(Instant::now()),
+            "main",
             Operation::Query,
             Stage::NativeDispatch,
             Some("/private/secret.parquet"),
@@ -558,7 +680,8 @@ mod tests {
 
     #[test]
     fn one_terminal_worker_timing_is_reported_once_per_stage() {
-        if !enabled() {
+        let _guard = EMISSION_TEST_LOCK.lock().unwrap();
+        if !stderr_enabled() {
             return;
         }
         let snapshot = prisena_format_plugin_host::contract::grpc_wire::JobSnapshot {
@@ -582,52 +705,99 @@ mod tests {
             ..Default::default()
         };
         let before = EMITTED.load(Ordering::Relaxed);
-        observe_worker_timing(&snapshot, "job-timing-test-1");
-        observe_worker_timing(&snapshot, "job-timing-test-1");
-        observe_worker_timing(&snapshot, "/private/secret.parquet");
+        observe_worker_timing(&snapshot, "job-timing-test-1", "main", None);
+        observe_worker_timing(&snapshot, "job-timing-test-1", "main", None);
+        observe_worker_timing(&snapshot, "/private/secret.parquet", "main", None);
         assert_eq!(EMITTED.load(Ordering::Relaxed), before + 12);
     }
 
     #[test]
     fn absent_worker_timing_does_not_consume_a_later_stage_observation() {
-        if !enabled() {
+        let _guard = EMISSION_TEST_LOCK.lock().unwrap();
+        if !stderr_enabled() {
             return;
         }
         let mut snapshot = prisena_format_plugin_host::contract::grpc_wire::JobSnapshot::default();
         let before = EMITTED.load(Ordering::Relaxed);
-        observe_worker_timing(&snapshot, "job-later-stage");
+        observe_worker_timing(&snapshot, "job-later-stage", "main", None);
         snapshot.worker_timing = Some(Default::default());
-        observe_worker_timing(&snapshot, "job-later-stage");
+        observe_worker_timing(&snapshot, "job-later-stage", "main", None);
         assert_eq!(EMITTED.load(Ordering::Relaxed), before);
         snapshot.worker_timing.as_mut().unwrap().open_read_micros = Some(0);
-        observe_worker_timing(&snapshot, "job-later-stage");
-        observe_worker_timing(&snapshot, "job-later-stage");
+        observe_worker_timing(&snapshot, "job-later-stage", "main", None);
+        observe_worker_timing(&snapshot, "job-later-stage", "main", None);
         assert_eq!(EMITTED.load(Ordering::Relaxed), before + 1);
         snapshot
             .worker_timing
             .as_mut()
             .unwrap()
             .query_execute_micros = Some(500);
-        observe_worker_timing(&snapshot, "job-later-stage");
-        observe_worker_timing(&snapshot, "job-later-stage");
+        observe_worker_timing(&snapshot, "job-later-stage", "main", None);
+        observe_worker_timing(&snapshot, "job-later-stage", "main", None);
         assert_eq!(EMITTED.load(Ordering::Relaxed), before + 2);
     }
 
     #[test]
     fn cumulative_wire_counts_are_reported_once_for_the_plugin_process() {
-        if !enabled() {
+        let _guard = EMISSION_TEST_LOCK.lock().unwrap();
+        if !stderr_enabled() {
             return;
         }
         let counts = prisena_format_plugin_host::WorkerWireCounts {
+            complete: true,
             control_read_bytes: 10,
             control_written_bytes: 20,
             bulk_read_bytes: 30,
             bulk_written_bytes: 40,
         };
         let before = EMITTED.load(Ordering::Relaxed);
-        observe_wire_counts("prisena.plugin.parquet.v1", "job-wire-test-1", counts);
-        observe_wire_counts("prisena.plugin.parquet.v1", "job-wire-test-1", counts);
-        observe_wire_counts("/private/secret", "job-wire-test-2", counts);
+        observe_wire_counts(
+            "main",
+            "prisena.plugin.parquet.v1",
+            "job-wire-test-1",
+            counts,
+            None,
+        );
+        observe_wire_counts(
+            "main",
+            "prisena.plugin.parquet.v1",
+            "job-wire-test-1",
+            counts,
+            None,
+        );
+        observe_wire_counts("main", "/private/secret", "job-wire-test-2", counts, None);
         assert_eq!(EMITTED.load(Ordering::Relaxed), before + 4);
+    }
+    #[test]
+    fn capture_worker_outcomes_and_exact_epoch_keep_stderr_projection_unchanged() {
+        use prisena_format_plugin_host::contract::grpc_wire::{
+            JobSnapshot, JobState, WorkerJobTiming,
+        };
+        let timing = WorkerJobTiming {
+            execution_micros: Some(500),
+            ..Default::default()
+        };
+        let binding = prisena_core::WorkerPresentationBinding {
+            worker_group_id: "plugin-parquet".into(),
+            entry_reference: "entry-1".into(),
+            epoch_reference: "epoch-old".into(),
+        };
+        for (state, outcome) in [
+            (JobState::Failed, Outcome::Failed),
+            (JobState::Canceled, Outcome::Canceled),
+            (JobState::Succeeded, Outcome::Observed),
+        ] {
+            let snapshot = JobSnapshot {
+                state: state as i32,
+                ..Default::default()
+            };
+            let legacy = worker_timing_records(&timing, "job-1").next().unwrap();
+            assert_eq!(legacy.outcome, Some(Outcome::Observed));
+            assert_eq!(legacy.provider_id, None);
+            let capture = capture_worker_record(legacy, &snapshot, Some(&binding));
+            assert_eq!(capture.outcome, Some(outcome));
+            assert_eq!(capture.provider_id.as_deref(), Some("plugin-parquet"));
+            assert_eq!(capture.epoch_reference.as_deref(), Some("epoch-old"));
+        }
     }
 }

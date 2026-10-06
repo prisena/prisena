@@ -683,3 +683,38 @@ records designs for a Query executor and for cross-Window fairness and process
 budgets. The subsequent [phase 5 implementation](research/plugin-followup-executor-scheduling-20261005.md)
 adds configurable per-Query async threads and per-class owning-Window rotation;
 shared executors and process budgets remain deferred, and defaults stay unchanged.
+
+## Performance capture
+
+The engine-free Host owns default-off, owner-bound recording and explicit Watching,
+with a separate Frozen snapshot. Rust `performance_capture`, `performance_recorder`
+and `performance_capture_file` own closed records, bounded state and the ≤16-MiB
+single-JSON projection; Tauri's `performance_capture` facade owns authenticated raw
+ingress, state events, native menus and NSSavePanel saving. WebView `PerformanceCaptureClient`
+uses generated validators and raw typed segments; ordinary Status Bar controls
+provide preview, save and prefetched Copy Summary. No diagnostic failure enters the
+Workbench's Job/result authority.
+
+Every WebView capture period has a non-reusable frontend lifetime signal. Off and
+generation replacement synchronously cancel active gesture/Job-frame loops and
+pending grid/result/feedback probes, releasing frames and timers without reading
+diagnostic clocks or initiating a flush. Queued old callbacks cannot consume a
+replacement probe. This lifecycle is shared by ordinary and development contexts;
+development presentation probes newly created while capture is already Off keep
+their independent Status Bar enablement.
+
+[ADR-0170](decisions/0170-record-data-free-performance-captures-through-the-host.md)
+and the [capture contract](research/observability-phase2-contract-20261006.md) own
+commands, source/rate/capacity bounds, four timestamp clock proofs, TTL/cutoff rules,
+relative identity mapping, stage classification and atomic 0600 export. Watching
+and Frozen coexist; expiration cannot stop Watching. Worker terminal durations remain unplaced because their start timestamps are unavailable.
+State/token and flush events explicitly target each native WebviewWindow label;
+JS listens to that same target. Editors allocate callbacks in their connected
+owner IPC realm and retire forwarding on reconnect/disconnect/close. Save Watching
+fixes one cutoff and drains all relevant realms for at most one second using a
+unique snapshot ID, reports missing finals, and keeps later observations in active
+Watching. Each unaligned observation retains its original clock axis through later
+calibration and is rebased in every freeze mode. Trusted Host rejections and real
+client overflow are separately counted once. Checked probe offsets and serialized
+control timestamps isolate concurrent generations without recorder panic.
+Native GUI acceptance is pending; Browser Mock proves presentation only.

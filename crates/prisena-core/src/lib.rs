@@ -10,6 +10,9 @@ mod host;
 /// Every Tauri command and event payload (ADR-0155 decision 6).
 pub mod host_api;
 pub mod open_budget_config;
+pub mod performance_capture;
+pub mod performance_capture_file;
+pub mod performance_recorder;
 pub mod remote_discovery;
 mod source_authority;
 pub mod workspace_root;

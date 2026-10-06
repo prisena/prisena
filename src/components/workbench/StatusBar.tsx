@@ -7,6 +7,7 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { cx } from "../../shared/classNames";
 import { WorkerAvailabilitySummary } from "./WorkerAvailabilitySummary";
+import { PerformanceCaptureButton } from "./PerformanceCaptureButton";
 import { DEV_DIAGNOSTICS } from "../../diagnostics/devDiagnostics";
 import { DevStatusSegment } from "../../diagnostics/DevStatusSegment";
 
@@ -97,6 +98,7 @@ export function StatusBar({
       <div className="status-bar__group status-bar__group--right">
         {/* The one persistent Worker Availability Summary (ADR-0145): ambient,
           * bounded and non-modal, in every Workspace and Editor Window. */}
+        <PerformanceCaptureButton />
         <WorkerAvailabilitySummary />
         {overview && <Tag tone="neutral">{t("app.guarded")}</Tag>}
         {browserPreview && (

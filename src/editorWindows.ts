@@ -23,9 +23,12 @@ import type {
 /** Where the reader let go of a Tab, in screen coordinates. */
 export type EditorWindowPointer = EditorWindowScreenPoint;
 
+export type PerformanceCaptureEventName = "prisena://performance-capture/changed" | "prisena://performance-capture/flush";
+
 /** Native Window identity and control, separate from Workspace/Tab ownership. */
 export interface WorkspaceWindowPlatform {
   ownerLabel: string;
+  listenPerformance?(label: string, name: PerformanceCaptureEventName, receive: (payload: unknown) => void): Promise<() => void>;
   read(): Promise<WorkspaceWindowGeometry>;
   focus(nativeLabel: string, focusRequestId?: string): Promise<boolean>;
   close(nativeLabel: string): Promise<unknown>;
@@ -99,6 +102,7 @@ interface EditorWindowEntry {
    * connected. `null` wherever there is no shell, e.g. the Browser Mock.
    */
   nativeLabel: string | null;
+  performanceListeners: Set<() => void>;
   whenSettled: Promise<void>;
   settle(): void;
   retryClose?: () => Promise<boolean>;
@@ -122,6 +126,7 @@ function pointerIsInsideWindow(
 }
 
 export interface EditorWindowHost {
+  listenPerformance(id: string, child: Window, name: PerformanceCaptureEventName, receive: (payload: unknown) => void): Promise<() => void>;
   connect(
     id: string,
     child: Window,
@@ -146,8 +151,8 @@ export interface EditorWindowHost {
 
 type OwnerWindow = Window & { [HOST_KEY]?: EditorWindowHost };
 
-export function parentEditorWindowHost(): EditorWindowHost | null {
-  try { return (window.opener as OwnerWindow | null)?.[HOST_KEY] ?? null; }
+export function parentEditorWindowHost(documentWindow: Window = window): EditorWindowHost | null {
+  try { return (documentWindow.opener as OwnerWindow | null)?.[HOST_KEY] ?? null; }
   catch { return null; }
 }
 
@@ -235,6 +240,8 @@ export function createEditorWindowHost({
     // the request is the acknowledged content, not the reveal.
     if (entry.assignment && (!entry.rendered || !entry.snapshot)) tabIds.add(entry.assignment.tabId);
     for (const tabId of tabIds) resolving.delete(tabId);
+    for (const unlisten of entry.performanceListeners) { try { unlisten(); } catch { /* diagnostic only */ } }
+    entry.performanceListeners.clear();
     entry.snapshot = null;
     entry.listener?.(null);
     entry.listener = null;
@@ -362,7 +369,7 @@ export function createEditorWindowHost({
     const entry: EditorWindowEntry = {
       id, window: child, assignment, connected: false, presented: false, presenting: false,
       rendered: false, onPresented: null, snapshot: null, listener: null, timeout: 0,
-      focused: null, nativeLabel: null, whenSettled, settle,
+      focused: null, nativeLabel: null, performanceListeners: new Set(), whenSettled, settle,
     };
     entries.set(id, entry);
     if (nativeWindows) staging = entry;
@@ -388,12 +395,33 @@ export function createEditorWindowHost({
     }, 100);
   };
   const host: EditorWindowHost = {
+    async listenPerformance(id, child, name, receive) {
+      const entry = entries.get(id);
+      if ((name !== "prisena://performance-capture/changed" && name !== "prisena://performance-capture/flush") || !entry || entry.window !== child || !entry.connected || !entry.nativeLabel || !entry.listener
+        || stopping || !nativeWindows?.listenPerformance || entry.performanceListeners.size >= 2) throw new Error("performanceCaptureUnavailable");
+      const connection = entry.listener;
+      let disposed = false;
+      let nativeUnlisten: (() => void) | undefined;
+      const unsubscribe = () => { if (disposed) return; disposed = true; entry.performanceListeners.delete(unsubscribe); try { void Promise.resolve(nativeUnlisten?.()).catch(() => undefined); } catch { /* diagnostic only */ } };
+      entry.performanceListeners.add(unsubscribe);
+      try {
+        nativeUnlisten = await nativeWindows.listenPerformance(entry.nativeLabel, name, payload => {
+          if (!disposed && !stopping && entries.get(id) === entry && entry.listener === connection) {
+            try { receive(payload); } catch { /* diagnostic only */ }
+          }
+        });
+        if (disposed || stopping || entries.get(id) !== entry || entry.listener !== connection) { void Promise.resolve(nativeUnlisten()).catch(() => undefined); unsubscribe(); }
+        return unsubscribe;
+      } catch (error) { unsubscribe(); throw error; }
+    },
     connect(id, child, receive, options) {
       const entry = entries.get(id);
       if (!entry || entry.window !== child || stopping) throw new Error("Unknown editor window");
       entry.nativeLabel = options?.nativeLabel ?? null;
       entry.onPresented = options?.onPresented ?? null;
       const shownBefore = entry.presented;
+      for (const unlisten of entry.performanceListeners) { try { unlisten(); } catch { /* diagnostic only */ } }
+      entry.performanceListeners.clear();
       entry.listener = receive;
       if (!entry.connected) {
         entry.connected = true;
@@ -408,7 +436,12 @@ export function createEditorWindowHost({
       // one connecting into a warm window learns when `present` resolves.
       if (shownBefore) announcePresented(entry);
       if (entry.snapshot) receive(entry.snapshot);
-      return () => { if (entry.listener === receive) entry.listener = null; };
+      return () => {
+        if (entry.listener !== receive) return;
+        entry.listener = null;
+        for (const unlisten of entry.performanceListeners) { try { unlisten(); } catch { /* diagnostic only */ } }
+        entry.performanceListeners.clear();
+      };
     },
     didRender(id, child, snapshot) {
       const entry = entries.get(id);
