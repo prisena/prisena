@@ -74,6 +74,13 @@ pub fn run_native_worker_process(
     validate_config(&config)?;
     validate_process_envelope()?;
     let descriptors = parse_descriptors(descriptor_arguments)?;
+    let diagnostics = descriptors.diagnostics.and_then(|fd| {
+        let socket = unsafe { UnixDatagram::from_raw_fd(fd) };
+        (set_close_on_exec(fd).is_ok()
+            && validate_unix_socket(fd, libc::SOCK_DGRAM).is_ok()
+            && prisena_worker_diagnostics::configure(&socket).is_ok())
+        .then_some(socket)
+    });
     let mut startup = unsafe { UnixStream::from_raw_fd(descriptors.startup) };
     let operation_control = unsafe { UnixStream::from_raw_fd(descriptors.operation_control) };
     let operation_data = unsafe { UnixStream::from_raw_fd(descriptors.operation_data) };
@@ -84,24 +91,49 @@ pub fn run_native_worker_process(
     }
     set_close_on_exec(descriptor_lane.as_raw_fd())?;
     validate_unix_socket(descriptor_lane.as_raw_fd(), libc::SOCK_DGRAM)?;
-    reject_unexpected_inherited_fds(&[
+    let mut inherited = vec![
         descriptors.startup,
         descriptors.operation_control,
         descriptors.operation_data,
         descriptors.descriptor_lane,
-    ])?;
+    ];
+    if let Some(socket) = &diagnostics {
+        inherited.push(socket.as_raw_fd());
+    }
+    reject_unexpected_inherited_fds(&inherited)?;
     // From here the process reaches nothing but its descriptors, its own
     // scratch directory, the system's base services and, for a
     // remote-reading plugin, the network (ADR-0167).
     let scratch = create_scratch_directory()
         .map_err(|_| NativeWorkerProcessError::new("confinementUnavailable", "scratch"))?;
+    let sandbox_start = (diagnostics.is_some() && descriptors.diagnostic_generation != 0)
+        .then(prisena_worker_diagnostics::monotonic_ns);
     confine_process(Confinement {
         network: reads_remote_sources(&config.operation_catalog),
         scratch: Some(scratch.clone()),
     })
     .map_err(|_| NativeWorkerProcessError::new("confinementUnavailable", "sandbox"))?;
+    let sandbox_end = sandbox_start.map(|_| prisena_worker_diagnostics::monotonic_ns());
     let _scratch = ScratchDirectory(scratch);
+    // Starting the private thread after confinement proves all replies are
+    // from the confined Worker. Optional failure is diagnostic-only.
+    let diagnostics = diagnostics.and_then(|socket| {
+        prisena_worker_diagnostics::Endpoint::worker(socket, descriptors.diagnostic_generation).ok()
+    });
 
+    if let (Some(endpoint), Some(start), Some(end)) = (&diagnostics, sandbox_start, sandbox_end) {
+        endpoint.sampler().bootstrap_span(
+            prisena_format_plugin_contract::worker_diagnostics::Stage::Sandbox,
+            start,
+            end,
+        );
+    }
+    let hello_scope = diagnostics.as_ref().and_then(|d| {
+        d.sampler().scope(
+            0,
+            prisena_format_plugin_contract::worker_diagnostics::Stage::Hello,
+        )
+    });
     let request: WorkerStartupRequestV2 = read_json_frame(&mut startup)?;
     if !valid_sha256_hex(&request.launch_nonce)
         || !valid_wire_id(&request.process_epoch, MAX_ID_BYTES)
@@ -130,9 +162,14 @@ pub fn run_native_worker_process(
         adapter,
     )
     .map_err(|_| NativeWorkerProcessError::new("operationRuntime", "configuration"))?
-    .with_descriptor_lane(descriptor_lane);
+    .with_descriptor_lane(descriptor_lane)
+    .with_diagnostics(diagnostics.clone());
 
     write_json_frame(&mut startup, &hello)?;
+    if let Some(scope) = hello_scope {
+        scope.finish(false);
+    }
+    let _diagnostics = diagnostics;
     let operation_thread = std::thread::Builder::new()
         .name("prisena-format-worker-runtime".into())
         .spawn(move || runtime.run())
@@ -193,6 +230,8 @@ struct Descriptors {
     operation_data: i32,
     descriptor_lane: i32,
     connection_epoch: u64,
+    diagnostics: Option<i32>,
+    diagnostic_generation: u64,
 }
 
 fn parse_descriptors(
@@ -204,7 +243,7 @@ fn parse_descriptors(
         .map(|value| value.to_str())
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| NativeWorkerProcessError::new("invalidArguments", "encoding"))?;
-    if text.len() != 10
+    if !matches!(text.len(), 10 | 14)
         || text[0] != "--startup-fd"
         || text[2] != "--operation-control-fd"
         || text[4] != "--operation-data-fd"
@@ -225,23 +264,44 @@ fn parse_descriptors(
         operation_control: descriptor(3)?,
         operation_data: descriptor(5)?,
         descriptor_lane: descriptor(7)?,
+        diagnostics: if text.len() == 14 {
+            if text[10] != "--diagnostic-fd"
+                || text[11] != "202"
+                || text[12] != "--diagnostic-generation"
+            {
+                return Err(NativeWorkerProcessError::new(
+                    "invalidArguments",
+                    "diagnostic",
+                ));
+            }
+            Some(descriptor(11)?)
+        } else {
+            None
+        },
+        diagnostic_generation: if text.len() == 14 {
+            text[13].parse::<u64>().map_err(|_| {
+                NativeWorkerProcessError::new("invalidArguments", "diagnostic-generation")
+            })?
+        } else {
+            0
+        },
         connection_epoch: text[9]
             .parse::<u64>()
             .ok()
             .filter(|value| *value > 0)
             .ok_or_else(|| NativeWorkerProcessError::new("invalidArguments", "connection-epoch"))?,
     };
-    if [
+    let mut unique = vec![
         parsed.startup,
         parsed.operation_control,
         parsed.operation_data,
         parsed.descriptor_lane,
-    ]
-    .into_iter()
-    .collect::<BTreeSet<_>>()
-    .len()
-        != 4
-    {
+    ];
+    if let Some(fd) = parsed.diagnostics {
+        unique.push(fd);
+    }
+    let expected = unique.len();
+    if unique.into_iter().collect::<BTreeSet<_>>().len() != expected {
         return Err(NativeWorkerProcessError::new(
             "invalidArguments",
             "duplicate-descriptor",
@@ -596,6 +656,8 @@ mod tests {
                 operation_data: 200,
                 descriptor_lane: 201,
                 connection_epoch: 7,
+                diagnostics: None,
+                diagnostic_generation: 0,
             }
         );
     }

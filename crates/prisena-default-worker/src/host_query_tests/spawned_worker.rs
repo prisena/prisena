@@ -762,3 +762,78 @@ fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
         "the replacement was not reaped"
     );
 }
+
+#[test]
+#[ignore = "real optional FD202 through posix_spawn and Seatbelt; build the Worker first"]
+fn spawned_worker_diagnostics_are_confined_and_optional() {
+    let _serial = one_spawned_worker_at_a_time();
+    let hosted = HostedPlugin::spawn("parquet");
+    let pid = worker_children(&worker_binary())[0];
+    let epoch = directory_entry(hosted.spawned()).epoch_reference;
+    let endpoint = hosted
+        .connection
+        .diagnostic_endpoint()
+        .expect("optional FD202 created");
+    assert!(endpoint.counters().parked);
+    let session = hosted.open_demo();
+    assert_eq!(
+        first_count(&hosted.query(&session, "SELECT COUNT(*) FROM data")),
+        6000
+    );
+    assert!(endpoint.set_generation(1));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        // Ready is emitted only by the receiver created AFTER confine_process.
+        if endpoint
+            .drain()
+            .iter()
+            .any(|p| p.kind == prisena_format_plugin_contract::worker_diagnostics::Kind::Ready)
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no post-Seatbelt reply");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(endpoint.probe());
+    loop {
+        if let Some(packet) = endpoint
+            .drain()
+            .into_iter()
+            .find(|p| p.kind == prisena_format_plugin_contract::worker_diagnostics::Kind::Clock)
+        {
+            let r = packet.records[0];
+            // Actual Host-send / Worker-receive / Worker-send / Host-receive.
+            let received = prisena_worker_diagnostics::monotonic_ns();
+            assert!(
+                r.tick > 0
+                    && r.tick <= r.value
+                    && r.value <= r.auxiliary
+                    && r.auxiliary <= received
+            );
+            assert!(received - r.tick < 1_000_000_000);
+            break;
+        }
+        assert!(Instant::now() < deadline, "no confined clock reply");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        first_count(&hosted.query(&session, "SELECT COUNT(*) FROM data")),
+        6000
+    );
+    assert!(endpoint.set_generation(0));
+    assert!(endpoint.counters().parked);
+    let before = endpoint.counters();
+    assert_eq!(
+        first_count(&hosted.query(&session, "SELECT COUNT(*) FROM data")),
+        6000
+    );
+    std::thread::sleep(Duration::from_millis(30));
+    let after = endpoint.counters();
+    assert_eq!(before.received, after.received);
+    assert_eq!(before.clocks, after.clocks);
+    assert_eq!(worker_children(&worker_binary()), vec![pid]);
+    assert_eq!(directory_entry(hosted.spawned()).epoch_reference, epoch);
+    drop(endpoint);
+    drop(hosted);
+    assert!(!process_exists(pid));
+}

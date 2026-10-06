@@ -8,6 +8,7 @@ rust-version = "1.94"
 publish = false
 
 [dependencies]
+prisena-worker-diagnostics = { path = "../prisena-worker-diagnostics" }
 hyper-util.workspace = true
 getrandom = "0.3.4"
 libc = "0.2"

@@ -125,6 +125,10 @@ fn control_without_start<R: Runtime>(
         .lock()
         .map_err(|_| "performanceCaptureUnavailable")?;
     if matches!(request, PerformanceCaptureControlRequestV1::Stop) {
+        if recorder().worker_gate_view().1.is_some() {
+            drain_worker_stream();
+            recorder().note_worker_tail_unavailable();
+        }
         pending.retire(owner);
     }
     let directory = app.state::<crate::editor_windows::EditorWindowDirectory>();
@@ -160,12 +164,46 @@ pub(crate) fn recorder() -> &'static Arc<PerformanceRecorder> {
 fn wake() -> &'static Arc<tokio::sync::Notify> {
     WAKE.get_or_init(|| Arc::new(tokio::sync::Notify::new()))
 }
+fn drain_worker_stream() {
+    let before = prisena_format_plugin_host::diagnostic_monotonic_ns();
+    let recorder_us = recorder().now_us();
+    let after = prisena_format_plugin_host::diagnostic_monotonic_ns();
+    let anchor = before.saturating_add(after.saturating_sub(before) / 2);
+    for mut input in prisena_format_plugin_host::drain_worker_diagnostics() {
+        if let Some(u) = &mut input.clock_uncertainty_us {
+            *u = u.saturating_add(after.saturating_sub(before).div_ceil(1000));
+        }
+        recorder().ingest_worker_stream(input, anchor, recorder_us);
+    }
+}
+fn refresh_worker_gate() {
+    let (revision, active) = recorder().worker_gate_view();
+    match active {
+        Some((owner, generation)) => prisena_format_plugin_host::set_worker_diagnostic_capture(
+            Some(&owner),
+            generation,
+            revision,
+        ),
+        None => {
+            let tail = prisena_format_plugin_host::park_worker_diagnostics();
+            if !tail.is_empty() {
+                let native = prisena_format_plugin_host::diagnostic_monotonic_ns();
+                let recorder_us = recorder().now_us();
+                for input in tail {
+                    recorder().ingest_worker_stream(input, native, recorder_us);
+                }
+            }
+            prisena_format_plugin_host::set_worker_diagnostic_capture(None, 0, revision);
+        }
+    }
+}
 pub(crate) fn refresh_gates() {
     let collecting = recorder().collecting();
     crate::plugin_performance::set_collecting(collecting);
     prisena_format_plugin_host::set_wire_counting(
         collecting || crate::plugin_performance::stderr_enabled(),
     );
+    refresh_worker_gate();
     wake().notify_one();
 }
 fn publish<R: Runtime>(app: &AppHandle<R>) {
@@ -222,8 +260,15 @@ pub(crate) fn install<R: Runtime>(app: AppHandle<R>) {
             } else {
                 tokio::select! {_=wake().notified()=>{},_=tokio::time::sleep(Duration::from_millis(100))=>{}}
             }
+            if recorder().collecting() {
+                drain_worker_stream();
+            }
             if recorder().has_deadlines() {
-                recorder().tick()
+                let before = recorder().worker_gate_view().1;
+                recorder().tick();
+                if before.is_some() && recorder().worker_gate_view().1.is_none() {
+                    recorder().note_worker_tail_unavailable();
+                }
             }
             let next = recorder().sequence();
             if next != sequence {
@@ -233,6 +278,7 @@ pub(crate) fn install<R: Runtime>(app: AppHandle<R>) {
                 prisena_format_plugin_host::set_wire_counting(
                     collecting || crate::plugin_performance::stderr_enabled(),
                 );
+                refresh_worker_gate();
                 publish(&app)
             }
             if let Some((owner, request)) = recorder().take_flush() {

@@ -307,6 +307,9 @@ export function renderValidators(schemas: WireSchemas): string {
     allErrors: false,
     allowUnionTypes: true,
     discriminator: true,
+    // Closed wire enums contain only strings; emit comparisons even above AJV's
+    // default loop threshold, avoiding its generic deep-equality runtime.
+    loopEnum: 10000,
     inlineRefs: false,
     messages: false,
     // `maxLength` counts UTF-16 code units (`String.length`), as the

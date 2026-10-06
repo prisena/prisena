@@ -29,6 +29,7 @@ pub struct QueryMemoryUsage {
 struct Account {
     consumers: BTreeMap<u64, u64>,
     reserved: u64,
+    peak: u64,
 }
 
 #[derive(Default)]
@@ -204,6 +205,7 @@ impl QueryMemoryAccount {
             }
             *current = consumer_total;
             account.reserved = query;
+            account.peak = account.peak.max(query);
             state.reserved = total;
             state.peak = state.peak.max(total);
             Ok(())
@@ -256,8 +258,15 @@ impl QueryMemoryAccount {
         })
     }
 
-    /// Retire once, after cleanup/finalization. Terminal pure results retain no
-    /// account. A stale engine handle cannot recreate a retired registration.
+    /// Peak in the same authoritative successful-grow transaction, not RSS.
+    pub fn peak(&self) -> Option<u64> {
+        let state = self.ledger.ledger.lock().ok()?;
+        (!state.fault)
+            .then(|| state.accounts.get(&self.job).map(|a| a.peak))
+            .flatten()
+    }
+
+    /// Retire once after cleanup; stale handles cannot recreate registration.
     pub fn close(&self) -> Result<(), QueryMemoryError> {
         self.update(|state, job| {
             let account = state.accounts.get(job).ok_or(QueryMemoryError::Invariant)?;
@@ -328,14 +337,22 @@ mod tests {
         assert!(ledger.usage().overcommitted);
         assert_eq!(account.grow(7, 1, true), Err(QueryMemoryError::Capacity));
         assert_eq!(account.reserved(), 150);
+        assert_eq!(account.peak(), Some(150));
         account.shrink(7, 75).unwrap();
         assert!(!ledger.usage().overcommitted);
         account.grow(7, 25, true).unwrap();
         account.shrink(7, 100).unwrap();
+        assert_eq!(account.peak(), Some(150));
         account.unregister(7).unwrap();
         account.close().unwrap();
         assert_eq!(ledger.usage().reserved, 0);
         assert!(!ledger.usage().fault);
+        assert_eq!(account.peak(), None);
+        ledger.activate(Some(100)).unwrap();
+        assert_eq!(ledger.usage().peak, 0);
+        let fresh = ledger.open("new").unwrap();
+        assert_eq!(fresh.peak(), Some(0));
+        fresh.close().unwrap();
     }
 
     #[test]

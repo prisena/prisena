@@ -13,6 +13,7 @@ export const en = {
   "performance.counts": "{records} records · {unplaced} without an observed start · {unaligned} on separate clocks · {before} began before capture",
   "performance.coverage": "{dropped} rejected records · {missing} missing segments or final flushes · {identities} identity overflows",
   "performance.stage": "Observed stage", "performance.samples": "Observed", "performance.failedSamples": "Failed", "performance.canceledSamples": "Canceled", "performance.median": "Median",
+  "performance.partialSamples": "Partial", "performance.maxBytes": "Maximum bytes", "performance.maxCount": "Maximum count", "performance.cardinalityBucket": "Log₂ bucket {bucket}",
   "performance.p95": "p95 (20+ samples)", "performance.max": "Maximum", "performance.unavailable": "Unavailable",
   "performance.previous": "Previous", "performance.next": "Next", "performance.page": "Page {page} of {pages}",
   "performance.export": "Export JSON…", "performance.copy": "Copy summary", "performance.discard": "Discard capture",

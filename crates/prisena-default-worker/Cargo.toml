@@ -34,6 +34,7 @@ test = false
 bench = false
 
 [dependencies]
+prisena-worker-diagnostics = { path = "../prisena-worker-diagnostics" }
 datafusion.workspace = true
 futures-util.workspace = true
 libc = "0.2"

@@ -24,6 +24,8 @@ pub enum ParquetOpenTimingStage {
     Decode,
     /// Required structure capture, retention accounting and Overview assembly.
     Capture,
+    /// A boundary marker, not a completed duration.
+    CaptureBegin,
 }
 
 /// A best-effort diagnostic sink. Its failure cannot change capture results.

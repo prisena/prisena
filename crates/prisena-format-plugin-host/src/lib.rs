@@ -20,7 +20,13 @@ mod diagnostic;
 mod operation;
 mod recognition;
 mod sandbox_extension;
+mod streaming_diagnostics;
 mod supervision;
+pub use prisena_worker_diagnostics::monotonic_ns as diagnostic_monotonic_ns;
+pub use streaming_diagnostics::{
+    NativeStartupStage, WorkerDiagnosticObservation, drain_worker_diagnostics,
+    park_worker_diagnostics, set_worker_diagnostic_capture,
+};
 mod validation;
 
 pub use availability::{

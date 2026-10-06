@@ -626,3 +626,150 @@ fn runtime_probe_query_resources() {
     drop(b);
     drop(h);
 }
+
+#[test]
+#[ignore = "real confined FD202 / Host mapping / exact Arc Sort spill; requires PRISENA_RESOURCE_PRESSURE_FIXTURE"]
+fn spawned_worker_capture_maps_streams_resources_and_spill() {
+    use prisena_core::host_api::PluginPerformanceStage as Stage;
+    use prisena_core::performance_capture::PerformanceCaptureControlRequestV1 as Control;
+    use prisena_core::performance_recorder::{MonotonicPerformanceClock, PerformanceRecorder};
+    let _serial = one_spawned_worker_at_a_time();
+    struct Off;
+    impl Drop for Off {
+        fn drop(&mut self) {
+            prisena_format_plugin_host::set_worker_diagnostic_capture(None, 0, 100);
+        }
+    }
+    let _off = Off;
+    // Crowded parent FD table exercises source normalization above198..202.
+    let crowded = (0..220)
+        .map(|_| std::fs::File::open("/dev/null").unwrap())
+        .collect::<Vec<_>>();
+    let recorder = PerformanceRecorder::new(Arc::new(MonotonicPerformanceClock::default()));
+    recorder
+        .control(
+            "window-spawned",
+            Control::Record {
+                extend_until_jobs_settle: false,
+            },
+        )
+        .unwrap();
+    prisena_format_plugin_host::set_worker_diagnostic_capture(Some("window-spawned"), 1, 1);
+    let h = HostedPlugin::spawn("parquet");
+    let pid = worker_children(&worker_binary())[0];
+    let pressure =
+        std::path::PathBuf::from(std::env::var_os("PRISENA_RESOURCE_PRESSURE_FIXTURE").unwrap());
+    let session = open(&h.workbench, "diagnostic-pressure", &pressure);
+    apply(
+        &h,
+        1,
+        WorkerJobSettingsV1 {
+            query_concurrency: 1,
+            query_memory_mib: Some(256),
+            ..Default::default()
+        },
+    );
+    let job = submit(&h.workbench, &session, SORT, 2, None, true, 1);
+    let drain = |inputs: Vec<prisena_format_plugin_host::WorkerDiagnosticObservation>| {
+        let native = prisena_format_plugin_host::diagnostic_monotonic_ns();
+        let now = recorder.now_us();
+        for input in inputs {
+            recorder.ingest_worker_stream(input, native, now);
+        }
+    };
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        drain(prisena_format_plugin_host::drain_worker_diagnostics());
+        let snapshot = h.workbench.poll_job(&job).unwrap().unwrap();
+        if terminal(&snapshot) {
+            assert_eq!(state(&snapshot), JobState::Succeeded, "{snapshot:?}");
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(30));
+    drain(prisena_format_plugin_host::drain_worker_diagnostics());
+    drain(prisena_format_plugin_host::park_worker_diagnostics());
+    prisena_format_plugin_host::set_worker_diagnostic_capture(None, 0, 2);
+    recorder.control("window-spawned", Control::Stop).unwrap();
+    std::thread::sleep(Duration::from_millis(1010));
+    recorder.tick();
+    let token = recorder
+        .view("window-spawned", false)
+        .capture_token
+        .unwrap();
+    let frozen = recorder.frozen("window-spawned", &token).unwrap();
+    let records = &frozen.records;
+    println!(
+        "capture coverage={:?} endpointOpen={} observations={:?}",
+        frozen.preview.coverage,
+        h.connection.diagnostic_endpoint().unwrap().counters().open,
+        records
+            .iter()
+            .map(|r| (r.stage, r.job, r.attempt, r.code, r.dur_us))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        records
+            .iter()
+            .any(|r| r.stage == Stage::WorkerSandboxInit && r.start_us.is_some()),
+        "bootstrap starts must be real"
+    );
+    assert!(
+        records
+            .iter()
+            .any(|r| r.stage == Stage::WorkerPhaseQueryExecute
+                && r.job != 0
+                && r.attempt != 0
+                && r.dur_us > 0)
+    );
+    assert!(
+        records
+            .iter()
+            .any(|r| r.stage == Stage::QueryReservationPeak && r.bytes.is_some_and(|n| n > 0))
+    );
+    let spill = records
+        .iter()
+        .find(|r| r.stage == Stage::QuerySpill)
+        .expect("exact executed Arc spill sample");
+    assert!(
+        spill.calls.is_some_and(|n| n > 0) && spill.bytes.is_some_and(|n| n > 0),
+        "real Sort must spill: {spill:?}"
+    );
+    assert!(records.iter().any(|r| r.stage == Stage::QuerySpilledRows
+        && r.calls.is_none()
+        && r.calls_log2.is_some()));
+    let bytes = prisena_core::performance_capture_file::encode(
+        records,
+        &frozen.preview,
+        frozen.environment,
+        frozen.clocks,
+        frozen.facts,
+    )
+    .unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    for sentinel in [
+        pressure.to_str().unwrap(),
+        SORT,
+        "window-spawned",
+        job.as_str(),
+        "1791244800000",
+        "diagnostic-pressure",
+    ] {
+        assert!(!text.contains(sentinel));
+        assert!(!frozen.preview.summary.contains(sentinel));
+    }
+    println!(
+        "confined capture records={} spill_count={:?} spill_bytes={:?}",
+        records.len(),
+        spill.calls,
+        spill.bytes
+    );
+    h.connection.diagnostic_endpoint().unwrap().retire();
+    assert!(!h.query(&session, "SELECT COUNT(*) FROM data").is_empty());
+    assert_eq!(worker_children(&worker_binary()), vec![pid]);
+    drop(h);
+    assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
+    drop(crowded);
+}

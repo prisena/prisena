@@ -690,6 +690,11 @@ where
     if let Some(timing) = &metadata_timing {
         timing.report(observer);
     }
+    open_timing::report(
+        observer,
+        ParquetOpenTimingStage::CaptureBegin,
+        Duration::ZERO,
+    );
     let capture_started = observer.map(|_| Instant::now());
 
     let path = PathBuf::from(&provenance.source_path);
@@ -1130,6 +1135,11 @@ fn load_parquet_subject_with_evidence(
     if let Some(timing) = &metadata_timing {
         timing.report(observer);
     }
+    open_timing::report(
+        observer,
+        ParquetOpenTimingStage::CaptureBegin,
+        Duration::ZERO,
+    );
     let capture_started = observer.map(|_| Instant::now());
 
     let mut subject = ParquetSubject {
@@ -2463,6 +2473,7 @@ mod tests {
                 ParquetOpenTimingStage::Source,
                 ParquetOpenTimingStage::Read,
                 ParquetOpenTimingStage::Decode,
+                ParquetOpenTimingStage::CaptureBegin,
                 ParquetOpenTimingStage::Capture
             ]
         );
@@ -2490,7 +2501,8 @@ mod tests {
             [
                 ParquetOpenTimingStage::Source,
                 ParquetOpenTimingStage::Read,
-                ParquetOpenTimingStage::Decode
+                ParquetOpenTimingStage::Decode,
+                ParquetOpenTimingStage::CaptureBegin
             ]
         );
     }
@@ -2567,6 +2579,7 @@ mod tests {
             [
                 ParquetOpenTimingStage::Read,
                 ParquetOpenTimingStage::Decode,
+                ParquetOpenTimingStage::CaptureBegin,
                 ParquetOpenTimingStage::Capture
             ]
         );

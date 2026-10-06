@@ -424,15 +424,74 @@ pub struct JobExecutionContext {
     unix_clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     publication: Option<Arc<GenerationPublicationControl>>,
     timing: Arc<WorkerStageTiming>,
+    diagnostics: Option<prisena_worker_diagnostics::Sampler>,
+    diagnostic_job: u64,
+    diagnostic_generation: u64,
 }
 
 impl JobExecutionContext {
+    /// Optional real begin/end scope; sampler failures affect diagnostics only.
+    pub fn diagnostic_scope(
+        &self,
+        stage: prisena_format_plugin_contract::worker_diagnostics::Stage,
+    ) -> Option<prisena_worker_diagnostics::Scope> {
+        self.diagnostics.as_ref()?.scope(self.diagnostic_job, stage)
+    }
+    pub fn diagnostic_missing_begin(
+        &self,
+        stage: prisena_format_plugin_contract::worker_diagnostics::Stage,
+    ) {
+        if let Some(s) = &self.diagnostics {
+            s.end_without_begin(self.diagnostic_job, stage);
+        }
+    }
+    pub fn diagnostics_enabled(&self) -> bool {
+        self.diagnostics
+            .as_ref()
+            .is_some_and(|s| s.generation() != 0)
+    }
+    pub fn diagnostic_summary(
+        &self,
+        stage: prisena_format_plugin_contract::worker_diagnostics::Stage,
+        value: u64,
+        auxiliary: u64,
+        partial: bool,
+    ) {
+        let Some(s) = &self.diagnostics else { return };
+        let generation = s.generation();
+        s.record(
+            generation,
+            prisena_format_plugin_contract::worker_diagnostics::Record {
+                job: self.diagnostic_job,
+                scope: 0,
+                tick: 0,
+                value,
+                auxiliary,
+                stage,
+                edge: prisena_format_plugin_contract::worker_diagnostics::Edge::Summary,
+                flags: u8::from(partial || generation != self.diagnostic_generation),
+            },
+        );
+    }
+
     /// Record one coarse, Worker-local monotonic duration. The first report
     /// per stage wins (including a measured zero); missing remains unavailable.
-    /// Conversion saturates at u64::MAX. This performs no allocation, locking
-    /// or callback and cannot change the Job's outcome or authority.
+    /// Conversion saturates at u64::MAX. The fixed terminal accumulator performs
+    /// no allocation or locking. Enabled read/decode streaming additionally
+    /// performs bounded optional try-send; diagnostics cannot change Job outcomes.
     pub fn report_timing(&self, stage: WorkerTimingStage, elapsed: Duration) {
         self.timing.report(stage, elapsed);
+        if let Some(stage) = match stage {
+            WorkerTimingStage::OpenRead => {
+                Some(prisena_format_plugin_contract::worker_diagnostics::Stage::OpenRead)
+            }
+            WorkerTimingStage::OpenDecode => {
+                Some(prisena_format_plugin_contract::worker_diagnostics::Stage::OpenDecode)
+            }
+            _ => None,
+        } {
+            self.diagnostic_summary(stage, saturating_micros(elapsed), 0, false);
+        }
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -716,6 +775,10 @@ struct JobRecord {
     execution_micros: Option<u64>,
     finalization_micros: Option<u64>,
     phase_timing: WorkerJobTiming,
+    diagnostic_admission_generation: u64,
+    diagnostic_peak: Option<u64>,
+    diagnostic_queue: Option<(u64, u64)>,
+    diagnostic_reasons: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -856,6 +919,7 @@ struct RuntimeState {
 
 pub(crate) struct JobRuntime {
     state: Mutex<RuntimeState>,
+    diagnostics: std::sync::OnceLock<prisena_worker_diagnostics::Sampler>,
     adapter: Arc<dyn FormatWorkerAdapter>,
     query_memory: Arc<QueryMemoryLedger>,
     /// Descriptors the Host delivered for the local grants of Opens.
@@ -903,6 +967,7 @@ impl JobRuntime {
         }
         let query_memory = adapter.query_memory_ledger().unwrap_or_default();
         let runtime = Arc::new(Self {
+            diagnostics: std::sync::OnceLock::new(),
             state: Mutex::new(RuntimeState {
                 policy,
                 managed_settings: WorkerJobSettingsV1::default(),
@@ -940,6 +1005,10 @@ impl JobRuntime {
         });
         runtime.watch_query_memory();
         Ok(runtime)
+    }
+
+    pub(crate) fn set_diagnostic_sampler(&self, sampler: prisena_worker_diagnostics::Sampler) {
+        let _ = self.diagnostics.set(sampler);
     }
 
     pub(crate) fn reserve_staged_input(
@@ -1567,6 +1636,22 @@ impl JobRuntime {
                 execution_micros: None,
                 finalization_micros: None,
                 phase_timing: WorkerJobTiming::default(),
+                diagnostic_admission_generation: self
+                    .diagnostics
+                    .get()
+                    .map_or(0, |s| s.generation()),
+                diagnostic_peak: None,
+                diagnostic_queue: self.diagnostics.get().and_then(|s| {
+                    s.deferred_scope_begin(
+                        job_id
+                            .strip_prefix("job-")
+                            .and_then(|s| s.parse().ok())
+                            .unwrap_or(0),
+                        prisena_format_plugin_contract::worker_diagnostics::Stage::Queue,
+                        false,
+                    )
+                }),
+                diagnostic_reasons: 0,
             },
         );
         state.queue.push_back(job_id.clone());
@@ -2484,8 +2569,69 @@ impl JobRuntime {
         }
     }
 
+    fn diagnostic_queue_reason(
+        &self,
+        state: &mut RuntimeState,
+        class: ScheduleClass,
+        only: Option<usize>,
+        reason: prisena_format_plugin_contract::worker_diagnostics::QueueReason,
+    ) {
+        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Record, Stage};
+        let Some(sampler) = self.diagnostics.get() else {
+            return;
+        };
+        let generation = sampler.generation();
+        if generation == 0 {
+            return;
+        }
+        for (index, id) in state.queue.iter().enumerate() {
+            if only.is_some_and(|only| only != index) {
+                continue;
+            }
+            let Some(job) = state.jobs.get_mut(id) else {
+                continue;
+            };
+            if job.class != class {
+                continue;
+            }
+            let numeric = job
+                .id
+                .strip_prefix("job-")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            if job.diagnostic_queue.is_none_or(|(g, _)| g != generation) {
+                job.diagnostic_queue = sampler.deferred_scope_begin(numeric, Stage::Queue, true);
+                job.diagnostic_reasons = 0;
+            }
+            let bit = 1u8 << (reason as u8 - 1);
+            if job.diagnostic_reasons & bit != 0 {
+                continue;
+            }
+            job.diagnostic_reasons |= bit;
+            sampler.defer_record(
+                generation,
+                Record {
+                    job: numeric,
+                    scope: 0,
+                    tick: 0,
+                    value: reason as u64,
+                    auxiliary: 0,
+                    stage: Stage::Queue,
+                    edge: Edge::Summary,
+                    flags: 0,
+                },
+            );
+        }
+    }
+
     fn choose_class_head(&self, state: &mut RuntimeState, class: ScheduleClass) -> Option<usize> {
         if state.active.get(class) >= class_limit(&state.policy, class) {
+            self.diagnostic_queue_reason(
+                state,
+                class,
+                None,
+                prisena_format_plugin_contract::worker_diagnostics::QueueReason::ClassLimit,
+            );
             return None;
         }
         let turns = &state.window_turns[class.index()];
@@ -2507,6 +2653,9 @@ impl JobRuntime {
         if class == ScheduleClass::Query {
             let usage = self.query_memory.usage();
             if usage.overcommitted || usage.fault {
+                if !usage.fault {
+                    self.diagnostic_queue_reason(state,class,None,prisena_format_plugin_contract::worker_diagnostics::QueueReason::MemoryOvercommit);
+                }
                 return None;
             }
             if state.query_resources.effective.execution_units.is_none() {
@@ -2537,6 +2686,7 @@ impl JobRuntime {
                     return Some(index);
                 }
                 if protected.bypass_remaining == 0 {
+                    self.diagnostic_queue_reason(state,class,None,prisena_format_plugin_contract::worker_diagnostics::QueueReason::ProtectedHead);
                     return None;
                 }
             }
@@ -2546,6 +2696,7 @@ impl JobRuntime {
             if job.declaration.requires_execution_permit
                 && state.active.execution_permits >= state.policy.query_concurrency
             {
+                self.diagnostic_queue_reason(state,class,Some(index),prisena_format_plugin_contract::worker_diagnostics::QueueReason::ExecutionPermit);
                 continue;
             }
             if class == ScheduleClass::Query
@@ -2553,9 +2704,16 @@ impl JobRuntime {
                     .query_resources
                     .fits(job.query_resources.as_ref()?.execution_weight)
             {
+                let protected_id = job.id.clone();
+                self.diagnostic_queue_reason(
+                    state,
+                    class,
+                    Some(index),
+                    prisena_format_plugin_contract::worker_diagnostics::QueueReason::WeightedUnits,
+                );
                 if state.query_resources.protected.is_none() {
                     state.query_resources.protected = Some(ProtectedHead {
-                        job_id: job.id.clone(),
+                        job_id: protected_id,
                         bypass_remaining: heads.len().saturating_sub(1),
                     });
                 }
@@ -2568,6 +2726,28 @@ impl JobRuntime {
                     return None;
                 }
                 continue;
+            }
+            for other in heads.iter().copied().filter(|other| *other != index) {
+                let candidate = &state.jobs[&state.queue[other]];
+                if candidate.declaration.requires_execution_permit
+                    && state.active.execution_permits >= state.policy.query_concurrency
+                {
+                    continue;
+                }
+                if class == ScheduleClass::Query
+                    && !candidate
+                        .query_resources
+                        .as_ref()
+                        .is_some_and(|q| state.query_resources.fits(q.execution_weight))
+                {
+                    continue;
+                }
+                self.diagnostic_queue_reason(
+                    state,
+                    class,
+                    Some(other),
+                    prisena_format_plugin_contract::worker_diagnostics::QueueReason::WindowRotation,
+                );
             }
             return Some(index);
         }
@@ -2660,6 +2840,27 @@ impl JobRuntime {
                 .jobs
                 .get_mut(&job_id)
                 .ok_or_else(|| Status::internal("queued Job disappeared"))?;
+            if let (Some(sampler), Some((generation, scope))) =
+                (self.diagnostics.get(), job.diagnostic_queue.take())
+            {
+                sampler.defer_record(
+                    generation,
+                    prisena_format_plugin_contract::worker_diagnostics::Record {
+                        job: job
+                            .id
+                            .strip_prefix("job-")
+                            .and_then(|s| s.parse().ok())
+                            .unwrap_or(0),
+                        scope,
+                        tick: 0,
+                        value: 0,
+                        auxiliary: 0,
+                        stage: prisena_format_plugin_contract::worker_diagnostics::Stage::Queue,
+                        edge: prisena_format_plugin_contract::worker_diagnostics::Edge::End,
+                        flags: 0,
+                    },
+                );
+            }
             job.slot_reserved = true;
             job.units_reserved = job.class == ScheduleClass::Query;
             if job.class == ScheduleClass::Query {
@@ -2730,6 +2931,12 @@ impl JobRuntime {
             unix_clock: Arc::clone(&self.unix_clock),
             publication: launch.publication.clone(),
             timing: Arc::clone(&phase_timing),
+            diagnostics: self.diagnostics.get().cloned(),
+            diagnostic_job: job_id
+                .strip_prefix("job-")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0),
+            diagnostic_generation: self.diagnostics.get().map_or(0, |s| s.generation()),
         };
         let execution_timeout = launch.execution_timeout;
         let cancel_drain = launch.cancel_drain;
@@ -2741,7 +2948,13 @@ impl JobRuntime {
         tokio::spawn(async move {
             let mut task = tokio::task::spawn_blocking(move || {
                 let started = Instant::now();
+                let scope = context.diagnostic_scope(
+                    prisena_format_plugin_contract::worker_diagnostics::Stage::Job,
+                );
                 let outcome = adapter.execute(launch.job, context);
+                if let Some(scope) = scope {
+                    scope.finish(outcome.is_err());
+                }
                 reported_duration.store(
                     started.elapsed().as_micros().min(u64::MAX as u128) as u64,
                     Ordering::Release,
@@ -2799,11 +3012,23 @@ impl JobRuntime {
             }
             // Finalization starts here and includes the result's preparation:
             // the Worker's reported finalization still covers the digest.
+            let finalize_scope = runtime.diagnostics.get().and_then(|s| {
+                s.scope(
+                    job_id
+                        .strip_prefix("job-")
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0),
+                    prisena_format_plugin_contract::worker_diagnostics::Stage::Finalize,
+                )
+            });
             let finalization_started = Instant::now();
             let outcome = match outcome {
                 Ok(result) => runtime.prepare_result(result).await,
                 Err(failure) => Err(failure),
             };
+            if let Some(scope) = finalize_scope {
+                scope.finish(outcome.is_err());
+            }
             runtime.finish_execution(
                 &job_id,
                 outcome,
@@ -2934,6 +3159,17 @@ impl JobRuntime {
                         .as_micros()
                         .min(u64::MAX as u128) as u64,
                 );
+            }
+            if let (Some(sampler), Some(job)) = (self.diagnostics.get(), state.jobs.get(job_id)) {
+                let generation = sampler.generation();
+                let numeric = job_id
+                    .strip_prefix("job-")
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
+                if let Some(peak) = job.diagnostic_peak {
+                    sampler.defer_record(generation,prisena_format_plugin_contract::worker_diagnostics::Record{job:numeric,scope:0,tick:0,value:peak,auxiliary:0,stage:prisena_format_plugin_contract::worker_diagnostics::Stage::QueryReservation,edge:prisena_format_plugin_contract::worker_diagnostics::Edge::Summary,flags:u8::from(job.state!=JobState::Succeeded||generation!=job.diagnostic_admission_generation)});
+                    sampler.defer_record(generation,prisena_format_plugin_contract::worker_diagnostics::Record{job:numeric,scope:0,tick:0,value:self.query_memory.usage().peak,auxiliary:0,stage:prisena_format_plugin_contract::worker_diagnostics::Stage::CohortReservation,edge:prisena_format_plugin_contract::worker_diagnostics::Edge::Summary,flags:u8::from(job.state!=JobState::Succeeded||generation!=job.diagnostic_admission_generation)});
+                }
             }
             self.select_launches_locked(&mut state).unwrap_or_else(|_| {
                 self.worker_shutdown.cancel();
@@ -3284,6 +3520,56 @@ impl JobRuntime {
         });
     }
 
+    fn unavailable_diagnostic_spill(&self, job: &JobRecord) {
+        if job.class != ScheduleClass::Query {
+            return;
+        }
+        if let Some(s) = self.diagnostics.get() {
+            let generation = s.generation();
+            if generation != 0 {
+                s.defer_record(
+                    generation,
+                    prisena_format_plugin_contract::worker_diagnostics::Record {
+                        job: job
+                            .id
+                            .strip_prefix("job-")
+                            .and_then(|id| id.parse().ok())
+                            .unwrap_or(0),
+                        scope: 0,
+                        tick: 0,
+                        value: 0,
+                        auxiliary: 0,
+                        stage: prisena_format_plugin_contract::worker_diagnostics::Stage::Spill,
+                        edge: prisena_format_plugin_contract::worker_diagnostics::Edge::Partial,
+                        flags: 1,
+                    },
+                );
+            }
+        }
+    }
+    fn finish_diagnostic_queue(&self, job: &mut JobRecord) {
+        if let (Some(s), Some((generation, scope))) =
+            (self.diagnostics.get(), job.diagnostic_queue.take())
+        {
+            s.defer_record(
+                generation,
+                prisena_format_plugin_contract::worker_diagnostics::Record {
+                    job: job
+                        .id
+                        .strip_prefix("job-")
+                        .and_then(|id| id.parse().ok())
+                        .unwrap_or(0),
+                    scope,
+                    tick: 0,
+                    value: 0,
+                    auxiliary: 0,
+                    stage: prisena_format_plugin_contract::worker_diagnostics::Stage::Queue,
+                    edge: prisena_format_plugin_contract::worker_diagnostics::Edge::End,
+                    flags: 1,
+                },
+            );
+        }
+    }
     fn finish_failure_locked(
         &self,
         state: &mut RuntimeState,
@@ -3297,6 +3583,8 @@ impl JobRuntime {
         let Some(job) = state.jobs.get_mut(job_id) else {
             return;
         };
+        self.finish_diagnostic_queue(job);
+        self.unavailable_diagnostic_spill(job);
         if job.class == ScheduleClass::Open
             && let Some(source) = &job.source
         {
@@ -3324,6 +3612,8 @@ impl JobRuntime {
         let Some(job) = state.jobs.get_mut(job_id) else {
             return;
         };
+        self.finish_diagnostic_queue(job);
+        self.unavailable_diagnostic_spill(job);
         if job.class == ScheduleClass::Open
             && let Some(source) = &job.source
         {
@@ -4165,10 +4455,12 @@ fn release_running_resources(
         .queued_parameter_bytes
         .checked_sub(job.parameter_bytes)
         .ok_or_else(failure)?;
+    let peak = job.query_memory.as_ref().and_then(|account| account.peak());
     if let Some(account) = &job.query_memory {
         account.close().map_err(|_| failure())?;
     }
     let job = state.jobs.get_mut(job_id).ok_or_else(failure)?;
+    job.diagnostic_peak = peak;
     job.query_memory = None;
     state.query_resources.units_in_use = units;
     job.units_reserved = false;
@@ -5183,6 +5475,11 @@ mod tests {
             },
             Arc::clone(&adapter),
         );
+        let (host_socket, worker_socket) = prisena_worker_diagnostics::pair().unwrap();
+        let diag_host = prisena_worker_diagnostics::Endpoint::host(host_socket).unwrap();
+        let diag_worker = prisena_worker_diagnostics::Endpoint::worker(worker_socket, 1).unwrap();
+        runtime.set_diagnostic_sampler(diag_worker.sampler());
+        assert!(diag_host.set_generation(1));
         let first = open_session(&runtime, &catalog, 1, "window-1").await;
         let second = open_session(&runtime, &catalog, 2, "window-2").await;
         let query = |sequence, window, session, payload: &[u8]| {
@@ -5222,6 +5519,23 @@ mod tests {
         assert!(timing.query_queue_wait_micros.unwrap() >= 10_000);
         assert!(timing.query_execute_micros.is_none());
         assert!(timing.open_source_micros.is_none());
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let packets = diag_host.drain();
+        let records = packets.iter().flat_map(|p| &p.records).collect::<Vec<_>>();
+        let canceled_numeric = canceled
+            .strip_prefix("job-")
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        assert!(records.iter().any(|r| r.job == canceled_numeric
+            && r.stage == prisena_worker_diagnostics::Stage::Queue
+            && r.edge == prisena_worker_diagnostics::Edge::End
+            && r.flags == 1));
+        assert!(records.iter().any(|r| r.job == canceled_numeric
+            && r.stage == prisena_worker_diagnostics::Stage::Queue
+            && r.edge == prisena_worker_diagnostics::Edge::Summary
+            && r.value == 1));
+        assert!(!runtime.worker_shutdown.is_cancelled());
     }
 
     #[test]
@@ -6646,6 +6960,10 @@ mod tests {
                 query_metrics_micros: Some(u64::MAX),
                 ..Default::default()
             },
+            diagnostic_admission_generation: 0,
+            diagnostic_peak: None,
+            diagnostic_queue: None,
+            diagnostic_reasons: 0,
             id,
         }
     }
@@ -7477,6 +7795,9 @@ mod tests {
             unix_clock: Arc::new(move || observed_clock.load(Ordering::Acquire)),
             publication: None,
             timing: Arc::new(WorkerStageTiming::default()),
+            diagnostics: None,
+            diagnostic_job: 0,
+            diagnostic_generation: 0,
         };
 
         assert!(context.authorize_read_attempt().is_ok());

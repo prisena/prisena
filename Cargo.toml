@@ -6,6 +6,7 @@ members = [
     "crates/prisena-format-plugin-contract",
     "crates/prisena-format-plugin-host",
     "crates/prisena-format-worker-runtime",
+    "crates/prisena-worker-diagnostics",
     "crates/prisena-model",
     "crates/prisena-csv",
     "crates/prisena-default-worker",

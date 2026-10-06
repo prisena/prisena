@@ -1165,8 +1165,9 @@ monotonic clock, in saturating `uint64` microseconds. They include waiting
 within the measured call; they are not engine CPU time, distributed timestamps
 or a partition of the entire Job. An unentered or unavailable phase stays
 absent; an observed duration below one microsecond may be zero. The first
-adapter report for each closed phase wins. Reporting allocates nothing and
-takes no lock; diagnostics failure does not change the Job's result.
+adapter report for each closed phase wins. The fixed terminal accumulator allocates
+nothing and takes no lock. Enabled streaming additionally performs bounded packet
+construction and nonblocking try-send; diagnostics never change the Job result.
 
 | Optional field | Measured portion |
 | --- | --- |
@@ -1817,7 +1818,7 @@ The [capture contract](research/observability-phase2-contract-20261006.md) owns 
 exhaustive stage classification, closed code enum, runtime gates, owner/generation/realm
 validation, limits, clocks, preview and native export. New adapter stages must be
 classified there without changing results. Worker terminal durations do not establish
-a start and remain unplaced; the independent Worker diagnostic FD is deferred.
+a start and remain unplaced; the independent optional Worker diagnostic FD is specified below.
 Lane counters enabled after a connection opens are marked partial, with bytes omitted
 from the canonical sample. A malformed capture segment closes diagnostics only;
 ADR-0164 business-protocol fencing remains separate.
@@ -1844,3 +1845,18 @@ child-connection authentication and before initial projection delivery. Prepared
 nonce/subscription startup observes genuine first receive/commit without a new
 command or business wait. Same-generation refresh retains those observations;
 Off/replace/dispose retires them, and diagnostic failure preserves `didRender`.
+
+### Optional Worker performance streams
+
+[ADR-0171](decisions/0171-isolate-bounded-worker-diagnostic-streams.md) and the
+[phase4 stage contract](research/observability-phase4-contract-20261006.md) own the
+independent optional FD202, closed2048-byte packets, source rates and trusted
+Host Job mapping. Its dedicated receiver parks on Off; diagnostics never fence
+a Worker or change a terminal result. Real scopes/partial and queue reason sets
+complement unplaced fixed terminal timing. Query/account and Worker/cohort
+reservation peaks share the authoritative ledger; typed spill metrics use the
+exact executed Arc, with rows bucketed. No descriptor authority or permission changes.
+
+The fixed terminal timing accumulator remains allocation/lock free. Enabled
+streaming read/decode reporting additionally allocates bounded packet records and
+uses nonblocking send/try-locks; Off adds no diagnostic clock reads.

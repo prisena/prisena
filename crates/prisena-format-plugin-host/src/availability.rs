@@ -876,6 +876,9 @@ fn complete_launch(
                         entry.entry_reference,
                         started.process_epoch()
                     ));
+                    if let Some(epoch) = &entry.epoch_reference {
+                        started.canonicalize_diagnostic_epoch(epoch);
+                    }
                     entry.started = Some(started);
                     entry.status = WorkerAvailabilityStatusV1::Ready;
                     entry.recovery = WorkerRecoveryStateV1::None;

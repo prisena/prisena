@@ -1,0 +1,11 @@
+[package]
+name = "prisena-worker-diagnostics"
+version = "0.1.0"
+description = "Bounded optional private Worker diagnostic datagrams"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+libc = "0.2"
+prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }

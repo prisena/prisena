@@ -744,3 +744,17 @@ Child startup prepares its realm nonce and recording subscription before enablin
 measurement/calibration, then asynchronously attaches target listeners and refreshes
 native state. An unchanged generation preserves early first-projection records;
 startup errors cannot delay delivery or suppress the business commit acknowledgement.
+
+## Worker diagnostic stream ownership
+
+The engine-free `prisena-worker-diagnostics` leaf owns optional FD202 transport and
+receiver lifetimes; the pure plugin contract owns fixed private wire. Host
+`streaming_diagnostics` binds trusted socket provider/epoch to accepted owner/Job
+mappings, then the core recorder converts proved native clocks to relative time.
+[ADR-0171](decisions/0171-isolate-bounded-worker-diagnostic-streams.md) and the
+[stage contract](research/observability-phase4-contract-20261006.md) specify packet,
+rate, table and lifecycle bounds. Diagnostic failure closes that endpoint only.
+Stop acknowledges Host receiver parking and drains queued evidence; in-flight
+tails have explicit coverage. Worker-bearing snapshots retain the1-second bounded
+cleanup window. Compact private scope IDs preserve the8MiB conversion arena and
+16MiB export cap; generation changes isolate losses, proof tickets and associations.

@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 use std::ffi::CString;
 use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::path::Path;
@@ -39,6 +39,7 @@ const CHILD_CONTROL_FD: libc::c_int = 198;
 const CHILD_OPERATION_CONTROL_FD: libc::c_int = 199;
 const CHILD_OPERATION_DATA_FD: libc::c_int = 200;
 const CHILD_DESCRIPTOR_LANE_FD: libc::c_int = 201;
+const CHILD_DIAGNOSTIC_FD: libc::c_int = 202;
 
 /// Why one start attempt failed: a bounded diagnostic for the capability
 /// directory and a human-readable line for the Host's log.
@@ -77,6 +78,9 @@ impl StartedWorker {
         &self.process_epoch
     }
 
+    pub(crate) fn canonicalize_diagnostic_epoch(&self, epoch: &str) {
+        crate::streaming_diagnostics::canonicalize_epoch(&self.process_epoch, epoch);
+    }
     pub(crate) fn connection(&self) -> Arc<WorkerConnection> {
         Arc::clone(&self.connection)
     }
@@ -201,20 +205,45 @@ pub(crate) fn start_worker(
         UnixStream::pair().map_err(|_| launch("no socket pair"))?;
     let (descriptor_lane, child_descriptor_lane) =
         UnixDatagram::pair().map_err(|_| launch("no socket pair"))?;
+    // Optional configuration failure never changes the business launch.
+    let diagnostic_pair = prisena_worker_diagnostics::pair().ok();
+    let diagnostic_endpoint = diagnostic_pair
+        .as_ref()
+        .and_then(|(host, _)| host.try_clone().ok())
+        .and_then(|host| prisena_worker_diagnostics::Endpoint::host(host).ok());
     control
         .set_nonblocking(true)
         .map_err(|_| launch("socket configuration"))?;
     let deadline = Instant::now() + Duration::from_millis(STARTUP_HELLO_TIMEOUT_MILLIS);
+    let diagnostic_generation = crate::streaming_diagnostics::bootstrap_generation();
+    let spawn_start = (diagnostic_generation != 0).then(prisena_worker_diagnostics::monotonic_ns);
     let process = spawn_worker(
         executable,
         &plugin.plugin_id,
-        &child_control,
-        &child_operation_control,
-        &child_operation_data,
+        [
+            &child_control,
+            &child_operation_control,
+            &child_operation_data,
+        ],
         &child_descriptor_lane,
+        diagnostic_pair
+            .as_ref()
+            .filter(|_| diagnostic_endpoint.is_some())
+            .map(|(_, child)| child),
         connection_epoch,
+        diagnostic_generation,
     )
     .map_err(|error| launch(&error.to_string()))?;
+    if let Some(start) = spawn_start {
+        crate::streaming_diagnostics::record_startup(
+            diagnostic_generation,
+            &plugin.provider_id,
+            &process_epoch,
+            crate::streaming_diagnostics::NativeStartupStage::PosixSpawn,
+            start,
+            prisena_worker_diagnostics::monotonic_ns(),
+        );
+    }
     drop((
         child_control,
         child_operation_control,
@@ -238,6 +267,7 @@ pub(crate) fn start_worker(
             ),
         ));
     }
+    let lanes_start = (diagnostic_generation != 0).then(prisena_worker_diagnostics::monotonic_ns);
     let connection = WorkerConnection::connect_until(
         operation_control,
         operation_data,
@@ -271,7 +301,27 @@ pub(crate) fn start_worker(
             ));
         }
     };
+    if let Some(start) = lanes_start {
+        crate::streaming_diagnostics::record_startup(
+            diagnostic_generation,
+            &plugin.provider_id,
+            &process_epoch,
+            crate::streaming_diagnostics::NativeStartupStage::LaneConnect,
+            start,
+            prisena_worker_diagnostics::monotonic_ns(),
+        );
+    }
+    drop(diagnostic_pair);
     connection.attach_descriptor_lane(descriptor_lane);
+    if let Some(endpoint) = diagnostic_endpoint {
+        crate::streaming_diagnostics::register(
+            &endpoint,
+            &plugin.provider_id,
+            &process_epoch,
+            diagnostic_generation,
+        );
+        connection.attach_diagnostics(endpoint);
+    }
     Ok(StartedWorker {
         process,
         control,
@@ -515,15 +565,29 @@ impl Drop for SpawnAttributes {
 fn spawn_worker(
     path: &Path,
     plugin_id: &str,
-    child_control: &UnixStream,
-    child_operation_control: &UnixStream,
-    child_operation_data: &UnixStream,
+    child_streams: [&UnixStream; 3],
     child_descriptor_lane: &UnixDatagram,
+    child_diagnostics: Option<&UnixDatagram>,
     connection_epoch: u64,
+    diagnostic_generation: u64,
 ) -> io::Result<ProcessHandle> {
+    let [child_control, child_operation_control, child_operation_data] = child_streams;
+    // All sources live above every fixed target before actions overwrite any FD.
+    // Otherwise a parent source at 198..202 can alias a different authority lane.
+    let sources = [
+        child_control.as_raw_fd(),
+        child_operation_control.as_raw_fd(),
+        child_operation_data.as_raw_fd(),
+        child_descriptor_lane.as_raw_fd(),
+    ]
+    .map(duplicate_spawn_source);
+    let sources = sources.into_iter().collect::<io::Result<Vec<_>>>()?;
+    let diagnostic_source =
+        child_diagnostics.and_then(|s| duplicate_spawn_source(s.as_raw_fd()).ok());
+    let child_diagnostics = diagnostic_source.as_ref();
     let executable = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "worker path contains NUL"))?;
-    let arguments = [
+    let mut arguments = [
         "--plugin".to_owned(),
         plugin_id.to_owned(),
         "--startup-fd".to_owned(),
@@ -538,9 +602,20 @@ fn spawn_worker(
         connection_epoch.to_string(),
     ]
     .into_iter()
-    .map(CString::new)
-    .collect::<Result<Vec<_>, _>>()
-    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "argument contains NUL"))?;
+    .collect::<Vec<_>>();
+    if child_diagnostics.is_some() {
+        arguments.extend([
+            "--diagnostic-fd".into(),
+            CHILD_DIAGNOSTIC_FD.to_string(),
+            "--diagnostic-generation".into(),
+            diagnostic_generation.to_string(),
+        ]);
+    }
+    let arguments = arguments
+        .into_iter()
+        .map(CString::new)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "argument contains NUL"))?;
     let dev_null = CString::new("/dev/null").expect("static path has no NUL");
     let root_directory = CString::new("/").expect("static path has no NUL");
     let mut actions = SpawnFileActions::new()?;
@@ -560,13 +635,10 @@ fn spawn_worker(
         })?;
     }
     for (socket, target) in [
-        (child_control.as_raw_fd(), CHILD_CONTROL_FD),
-        (
-            child_operation_control.as_raw_fd(),
-            CHILD_OPERATION_CONTROL_FD,
-        ),
-        (child_operation_data.as_raw_fd(), CHILD_OPERATION_DATA_FD),
-        (child_descriptor_lane.as_raw_fd(), CHILD_DESCRIPTOR_LANE_FD),
+        (sources[0].as_raw_fd(), CHILD_CONTROL_FD),
+        (sources[1].as_raw_fd(), CHILD_OPERATION_CONTROL_FD),
+        (sources[2].as_raw_fd(), CHILD_OPERATION_DATA_FD),
+        (sources[3].as_raw_fd(), CHILD_DESCRIPTOR_LANE_FD),
     ] {
         spawn_result(unsafe {
             libc::posix_spawn_file_actions_adddup2(&mut actions.value, socket, target)
@@ -575,6 +647,33 @@ fn spawn_worker(
             spawn_result(unsafe {
                 libc::posix_spawn_file_actions_addclose(&mut actions.value, socket)
             })?;
+        }
+    }
+    if let Some(socket) = child_diagnostics {
+        // Failure rebuilding the spawn without optional diagnostics cannot
+        // affect the existing four mandatory descriptor actions.
+        let mut result = unsafe {
+            libc::posix_spawn_file_actions_adddup2(
+                &mut actions.value,
+                socket.as_raw_fd(),
+                CHILD_DIAGNOSTIC_FD,
+            )
+        };
+        if result == 0 {
+            result = unsafe {
+                libc::posix_spawn_file_actions_addclose(&mut actions.value, socket.as_raw_fd())
+            };
+        }
+        if result != 0 {
+            return spawn_worker(
+                path,
+                plugin_id,
+                child_streams,
+                child_descriptor_lane,
+                None,
+                connection_epoch,
+                diagnostic_generation,
+            );
         }
     }
     spawn_result(unsafe {
@@ -610,6 +709,16 @@ fn spawn_worker(
         pid: Some(pid),
         process_group: Some(pid),
     })
+}
+
+fn duplicate_spawn_source(fd: libc::c_int) -> io::Result<OwnedFd> {
+    let fd = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, CHILD_DIAGNOSTIC_FD + 1) };
+    if fd < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        // SAFETY: fcntl returned a new owned descriptor.
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    }
 }
 
 fn spawn_attribute_flags() -> libc::c_short {

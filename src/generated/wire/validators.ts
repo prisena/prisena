@@ -23856,7 +23856,7 @@ validate439.errors = vErrors;
 return errors === 0;
 }
 
-const schema187 = {"additionalProperties":false,"properties":{"afterCutoff":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"closedRealms":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"duplicate":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"exportOmitted":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"identityOverflow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"invalid":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"localOverflow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"missingFinal":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"missingSegments":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"otherOwnerRecords":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"outsideWindow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"projectionOmitted":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"quotaExceeded":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"rateLimited":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"unalignedWindow":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["afterCutoff","closedRealms","duplicate","exportOmitted","identityOverflow","invalid","localOverflow","missingFinal","missingSegments","otherOwnerRecords","outsideWindow","projectionOmitted","quotaExceeded","rateLimited","unalignedWindow"],"type":"object"};
+const schema187 = {"additionalProperties":false,"properties":{"afterCutoff":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"closedRealms":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"duplicate":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"exportOmitted":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"identityOverflow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"invalid":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"localOverflow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"missingFinal":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"missingSegments":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"otherOwnerRecords":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"outsideWindow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"projectionOmitted":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"quotaExceeded":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"rateLimited":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"unalignedWindow":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"workerTailUnavailable":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["afterCutoff","closedRealms","duplicate","exportOmitted","identityOverflow","invalid","localOverflow","missingFinal","missingSegments","otherOwnerRecords","outsideWindow","projectionOmitted","quotaExceeded","rateLimited","unalignedWindow","workerTailUnavailable"],"type":"object"};
 
 function validate448(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -23864,7 +23864,7 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((((((((((((((data.afterCutoff === undefined) && (missing0 = "afterCutoff")) || ((data.closedRealms === undefined) && (missing0 = "closedRealms"))) || ((data.duplicate === undefined) && (missing0 = "duplicate"))) || ((data.exportOmitted === undefined) && (missing0 = "exportOmitted"))) || ((data.identityOverflow === undefined) && (missing0 = "identityOverflow"))) || ((data.invalid === undefined) && (missing0 = "invalid"))) || ((data.localOverflow === undefined) && (missing0 = "localOverflow"))) || ((data.missingFinal === undefined) && (missing0 = "missingFinal"))) || ((data.missingSegments === undefined) && (missing0 = "missingSegments"))) || ((data.otherOwnerRecords === undefined) && (missing0 = "otherOwnerRecords"))) || ((data.outsideWindow === undefined) && (missing0 = "outsideWindow"))) || ((data.projectionOmitted === undefined) && (missing0 = "projectionOmitted"))) || ((data.quotaExceeded === undefined) && (missing0 = "quotaExceeded"))) || ((data.rateLimited === undefined) && (missing0 = "rateLimited"))) || ((data.unalignedWindow === undefined) && (missing0 = "unalignedWindow"))){
+if(((((((((((((((((data.afterCutoff === undefined) && (missing0 = "afterCutoff")) || ((data.closedRealms === undefined) && (missing0 = "closedRealms"))) || ((data.duplicate === undefined) && (missing0 = "duplicate"))) || ((data.exportOmitted === undefined) && (missing0 = "exportOmitted"))) || ((data.identityOverflow === undefined) && (missing0 = "identityOverflow"))) || ((data.invalid === undefined) && (missing0 = "invalid"))) || ((data.localOverflow === undefined) && (missing0 = "localOverflow"))) || ((data.missingFinal === undefined) && (missing0 = "missingFinal"))) || ((data.missingSegments === undefined) && (missing0 = "missingSegments"))) || ((data.otherOwnerRecords === undefined) && (missing0 = "otherOwnerRecords"))) || ((data.outsideWindow === undefined) && (missing0 = "outsideWindow"))) || ((data.projectionOmitted === undefined) && (missing0 = "projectionOmitted"))) || ((data.quotaExceeded === undefined) && (missing0 = "quotaExceeded"))) || ((data.rateLimited === undefined) && (missing0 = "rateLimited"))) || ((data.unalignedWindow === undefined) && (missing0 = "unalignedWindow"))) || ((data.workerTailUnavailable === undefined) && (missing0 = "workerTailUnavailable"))){
 validate448.errors = [wireIssue(instancePath,"required",{missingProperty: missing0})];
 return false;
 }
@@ -24282,6 +24282,34 @@ var valid0 = _errs30 === errors;
 else {
 var valid0 = true;
 }
+if(valid0){
+if(data.workerTailUnavailable !== undefined){
+let data15 = data.workerTailUnavailable;
+const _errs32 = errors;
+if(!(((typeof data15 == "number") && (!(data15 % 1) && !isNaN(data15))) && (isFinite(data15)))){
+validate448.errors = [wireIssue(instancePath+"/workerTailUnavailable","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs32){
+if((typeof data15 == "number") && (isFinite(data15))){
+if(data15 > 9007199254740991 || isNaN(data15)){
+validate448.errors = [wireIssue(instancePath+"/workerTailUnavailable","maximum",{comparison: "<=", limit: 9007199254740991})];
+return false;
+}
+else {
+if(data15 < 0 || isNaN(data15)){
+validate448.errors = [wireIssue(instancePath+"/workerTailUnavailable","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs32 === errors;
+}
+else {
+var valid0 = true;
+}
+}
 }
 }
 }
@@ -24308,7 +24336,7 @@ validate448.errors = vErrors;
 return errors === 0;
 }
 
-const schema188 = {"enum":["eventTimingThreshold16MsQuantum8Ms","inputTimeStampToRegisteredHandler","mainThreadDelayLowerBound100MsHeartbeat","reactActualAndBaseRenderElapsed","logicalRetainedCountsNotPhysicalMemory","realmLocalProjectionBoundaries","observedRefreshIntervalNotAdvertisedRate"],"type":"string"};
+const schema188 = {"enum":["eventTimingThreshold16MsQuantum8Ms","inputTimeStampToRegisteredHandler","mainThreadDelayLowerBound100MsHeartbeat","reactActualAndBaseRenderElapsed","logicalRetainedCountsNotPhysicalMemory","realmLocalProjectionBoundaries","observedRefreshIntervalNotAdvertisedRate","nativeSharedMonotonicClockRoundTrip","workerBeginsAndEndsOrPartial","queryAndCohortReservationPeakNotRss","exactExecutedArcSpillRowsBucketed","queueReasonsObservedSetNotAdditive","interleavedReadDecodeAndTwoCallPlanSummaries"],"type":"string"};
 
 function validate450(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -24317,7 +24345,7 @@ if(typeof data !== "string"){
 validate450.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((((((data === "eventTimingThreshold16MsQuantum8Ms") || (data === "inputTimeStampToRegisteredHandler")) || (data === "mainThreadDelayLowerBound100MsHeartbeat")) || (data === "reactActualAndBaseRenderElapsed")) || (data === "logicalRetainedCountsNotPhysicalMemory")) || (data === "realmLocalProjectionBoundaries")) || (data === "observedRefreshIntervalNotAdvertisedRate"))){
+if(!(((((((((((((data === "eventTimingThreshold16MsQuantum8Ms") || (data === "inputTimeStampToRegisteredHandler")) || (data === "mainThreadDelayLowerBound100MsHeartbeat")) || (data === "reactActualAndBaseRenderElapsed")) || (data === "logicalRetainedCountsNotPhysicalMemory")) || (data === "realmLocalProjectionBoundaries")) || (data === "observedRefreshIntervalNotAdvertisedRate")) || (data === "nativeSharedMonotonicClockRoundTrip")) || (data === "workerBeginsAndEndsOrPartial")) || (data === "queryAndCohortReservationPeakNotRss")) || (data === "exactExecutedArcSpillRowsBucketed")) || (data === "queueReasonsObservedSetNotAdditive")) || (data === "interleavedReadDecodeAndTwoCallPlanSummaries"))){
 validate450.errors = [wireIssue(instancePath,"enum",{allowedValues: schema188.enum})];
 return false;
 }
@@ -26105,7 +26133,7 @@ validate481.errors = vErrors;
 return errors === 0;
 }
 
-const schema204 = {"enum":["workerStarts","cpuTime","memoryPeaks","queueReasons","inProgressWorkerStages","eventTiming","inputHandlerTiming","reactRenderDuration","physicalWebContentMemory","windowOcclusion","refreshInterval","chipModel","powerSource"],"type":"string"};
+const schema204 = {"enum":["workerStarts","cpuTime","memoryPeaks","spillMetrics","queueReasons","inProgressWorkerStages","eventTiming","inputHandlerTiming","reactRenderDuration","physicalWebContentMemory","windowOcclusion","refreshInterval","chipModel","powerSource"],"type":"string"};
 
 function validate483(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -26114,7 +26142,7 @@ if(typeof data !== "string"){
 validate483.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((((((((((((data === "workerStarts") || (data === "cpuTime")) || (data === "memoryPeaks")) || (data === "queueReasons")) || (data === "inProgressWorkerStages")) || (data === "eventTiming")) || (data === "inputHandlerTiming")) || (data === "reactRenderDuration")) || (data === "physicalWebContentMemory")) || (data === "windowOcclusion")) || (data === "refreshInterval")) || (data === "chipModel")) || (data === "powerSource"))){
+if(!((((((((((((((data === "workerStarts") || (data === "cpuTime")) || (data === "memoryPeaks")) || (data === "spillMetrics")) || (data === "queueReasons")) || (data === "inProgressWorkerStages")) || (data === "eventTiming")) || (data === "inputHandlerTiming")) || (data === "reactRenderDuration")) || (data === "physicalWebContentMemory")) || (data === "windowOcclusion")) || (data === "refreshInterval")) || (data === "chipModel")) || (data === "powerSource"))){
 validate483.errors = [wireIssue(instancePath,"enum",{allowedValues: schema204.enum})];
 return false;
 }
@@ -26543,7 +26571,7 @@ return errors === 0;
 }
 
 const schema205 = {"additionalProperties":false,"properties":{"attempt":{"maximum":4294967295,"minimum":0,"type":"integer"},"bytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"bytesLog2":{"maximum":255,"minimum":0,"type":"integer"},"calls":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"callsLog2":{"maximum":255,"minimum":0,"type":"integer"},"clock":{"maximum":65535,"minimum":0,"type":"integer"},"code":{"$ref":"#/definitions/PluginPerformanceCode"},"durUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"epoch":{"maximum":65535,"minimum":0,"type":"integer"},"job":{"maximum":4294967295,"minimum":0,"type":"integer"},"kind":{"$ref":"#/definitions/PerformanceKind"},"lanePartial":{"type":"boolean"},"operation":{"$ref":"#/definitions/PluginPerformanceOperation"},"outcome":{"$ref":"#/definitions/PluginPerformanceOutcome"},"placement":{"$ref":"#/definitions/PerformancePlacementV1"},"provider":{"maximum":65535,"minimum":0,"type":"integer"},"realm":{"$ref":"#/definitions/PluginPerformanceRealm"},"seq":{"maximum":4294967295,"minimum":0,"type":"integer"},"stage":{"$ref":"#/definitions/PluginPerformanceStage"},"startUs":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"window":{"maximum":65535,"minimum":0,"type":"integer"}},"required":["attempt","clock","durUs","epoch","job","kind","operation","placement","provider","realm","seq","stage","window"],"type":"object"};
-const schema206 = {"enum":["available","unavailable","pointerInput","keyboardInput","otherInput","actionTab","actionTool","actionDocument","actionExecute","actionCancel","actionOpen","focused","unfocused","visible","hidden","suspendedGap","normalBuild","profilingBuild","windowChanged","profilerWorkbenchMount","profilerWorkbenchUpdate","profilerWorkbenchNestedUpdate","profilerDocumentMount","profilerDocumentUpdate","profilerDocumentNestedUpdate","profilerResultGridMount","profilerResultGridUpdate","profilerResultGridNestedUpdate","profilerToolsMount","profilerToolsUpdate","profilerToolsNestedUpdate","profilerEditorProjectionMount","profilerEditorProjectionUpdate","profilerEditorProjectionNestedUpdate","partial","logicalOwnership","unknownPayloads","encodedEquivalent","replaced","capacity","notObserved","routeChanged","notVisible","feedbackSuperseded","requestCanceled","requestFailed","publicationRejected","admissionRejected","controlRefused","tooLate","notCanceled","invalidClock","frameUnavailable","noFrames","frameLimit","rafYesLongTaskYes","rafYesLongTaskNo","rafNoLongTaskYes","rafNoLongTaskNo","runResult","preview","document","invalidIdentity","invalidCatalog","duplicateWorker","duplicateOperation","unknownWorker","unknownOperation","ownerMismatch","invalidAuthority","requestConflict","referenceNotFound","invalidState","permissionDenied","payloadTooLarge","capacityExceeded","operationInFlight","operationCancelled","workerFailure","workerEpochFailed","adapterPanic","adapterState","adapterUnavailable","canceled","cleanupFailed","connectionRevisionRevoked","credentialExpired","credentialTimeout","credentialUnavailable","csvContractViolation","destinationChanged","directoryUnavailable","duplicateSession","endpointUnavailable","executionTimeout","generatedReadbackFailed","generatedReadbackMismatch","generationOutputMismatch","incompleteOutput","invalid","invalidCredential","invalidDocument","invalidGenerationRequest","invalidGenerationResultEnvelope","invalidOpenBudget","invalidProjection","invalidQueryDeclaration","invalidQueryRunEnvelope","invalidReadPolicy","invalidReadRange","invalidRequest","invalidSessionPublication","invalidSource","linkedOutput","missingGenerationResultEnvelope","missingOutput","missingOutputAuthority","missingOwner","missingQueryRunEnvelope","missingQueryTarget","missingSession","missingSessionPublication","missingSessionSource","nameConflict","objectUnavailable","openBudgetOverflow","openDeadlineExceeded","openSourceByteLimit","outputAuthorityMismatch","outputDepthExceeded","outputEntriesExceeded","outputExists","outputIdentityMismatch","outputSizeInvalid","outputSizeMismatch","outputTypeMismatch","pageIntrospectionFailed","parquetCaptureFailed","previewFailed","privateResult","privateSchemaMismatch","providerBuildFailed","publicationStateInvalid","publicationStateUnknown","publicationUnavailable","queryDeclarationMissing","queryExecutionFailed","queryHoldExpired","queryInjectedFailure","queryMemoryExhausted","queryPlanningFailed","querySettingsInvalid","querySettingsMissing","queryTableInvalid","readAttemptTimeout","readByteLimit","readDeadlineExceeded","readRangeLimit","readRequestLimit","resultPreparationFailed","resultTooLarge","retainedAccountOverflow","revisionGuardUnavailable","runtimeUnavailable","sessionOwnerMismatch","sessionRetentionLimit","sessionSourceMismatch","shortRead","sourceChanged","sourceFenced","sourceKindMismatch","sourceOutsideScope","sourceReadFailed","sourceReleased","sourceUnavailable","stagingConflict","symlinkOutput","unexpectedGenerationResultEnvelope","unexpectedOutput","unexpectedQueryRunEnvelope","unexpectedSessionPublication","unknownSession","unspecified","unsupported","unsupportedOutputMember","unsupportedSource","workerRetentionLimit","workerSessionLimit","writeFailed","queryExecutionBudgetExceeded","queryResourcePolicyDraining","queryMemoryOvercommitted","otherFailure"],"type":"string"};
+const schema206 = {"enum":["available","unavailable","pointerInput","keyboardInput","otherInput","actionTab","actionTool","actionDocument","actionExecute","actionCancel","actionOpen","focused","unfocused","visible","hidden","suspendedGap","normalBuild","profilingBuild","windowChanged","profilerWorkbenchMount","profilerWorkbenchUpdate","profilerWorkbenchNestedUpdate","profilerDocumentMount","profilerDocumentUpdate","profilerDocumentNestedUpdate","profilerResultGridMount","profilerResultGridUpdate","profilerResultGridNestedUpdate","profilerToolsMount","profilerToolsUpdate","profilerToolsNestedUpdate","profilerEditorProjectionMount","profilerEditorProjectionUpdate","profilerEditorProjectionNestedUpdate","partial","queueClassLimit","queueExecutionPermit","queueWeightedUnits","queueMemoryOvercommit","queueWindowRotation","queueProtectedHead","nativeClockProved","missingBegin","missingEnd","stillRunningAtCutoff","logicalOwnership","unknownPayloads","encodedEquivalent","replaced","capacity","notObserved","routeChanged","notVisible","feedbackSuperseded","requestCanceled","requestFailed","publicationRejected","admissionRejected","controlRefused","tooLate","notCanceled","invalidClock","frameUnavailable","noFrames","frameLimit","rafYesLongTaskYes","rafYesLongTaskNo","rafNoLongTaskYes","rafNoLongTaskNo","runResult","preview","document","invalidIdentity","invalidCatalog","duplicateWorker","duplicateOperation","unknownWorker","unknownOperation","ownerMismatch","invalidAuthority","requestConflict","referenceNotFound","invalidState","permissionDenied","payloadTooLarge","capacityExceeded","operationInFlight","operationCancelled","workerFailure","workerEpochFailed","adapterPanic","adapterState","adapterUnavailable","canceled","cleanupFailed","connectionRevisionRevoked","credentialExpired","credentialTimeout","credentialUnavailable","csvContractViolation","destinationChanged","directoryUnavailable","duplicateSession","endpointUnavailable","executionTimeout","generatedReadbackFailed","generatedReadbackMismatch","generationOutputMismatch","incompleteOutput","invalid","invalidCredential","invalidDocument","invalidGenerationRequest","invalidGenerationResultEnvelope","invalidOpenBudget","invalidProjection","invalidQueryDeclaration","invalidQueryRunEnvelope","invalidReadPolicy","invalidReadRange","invalidRequest","invalidSessionPublication","invalidSource","linkedOutput","missingGenerationResultEnvelope","missingOutput","missingOutputAuthority","missingOwner","missingQueryRunEnvelope","missingQueryTarget","missingSession","missingSessionPublication","missingSessionSource","nameConflict","objectUnavailable","openBudgetOverflow","openDeadlineExceeded","openSourceByteLimit","outputAuthorityMismatch","outputDepthExceeded","outputEntriesExceeded","outputExists","outputIdentityMismatch","outputSizeInvalid","outputSizeMismatch","outputTypeMismatch","pageIntrospectionFailed","parquetCaptureFailed","previewFailed","privateResult","privateSchemaMismatch","providerBuildFailed","publicationStateInvalid","publicationStateUnknown","publicationUnavailable","queryDeclarationMissing","queryExecutionFailed","queryHoldExpired","queryInjectedFailure","queryMemoryExhausted","queryPlanningFailed","querySettingsInvalid","querySettingsMissing","queryTableInvalid","readAttemptTimeout","readByteLimit","readDeadlineExceeded","readRangeLimit","readRequestLimit","resultPreparationFailed","resultTooLarge","retainedAccountOverflow","revisionGuardUnavailable","runtimeUnavailable","sessionOwnerMismatch","sessionRetentionLimit","sessionSourceMismatch","shortRead","sourceChanged","sourceFenced","sourceKindMismatch","sourceOutsideScope","sourceReadFailed","sourceReleased","sourceUnavailable","stagingConflict","symlinkOutput","unexpectedGenerationResultEnvelope","unexpectedOutput","unexpectedQueryRunEnvelope","unexpectedSessionPublication","unknownSession","unspecified","unsupported","unsupportedOutputMember","unsupportedSource","workerRetentionLimit","workerSessionLimit","writeFailed","queryExecutionBudgetExceeded","queryResourcePolicyDraining","queryMemoryOvercommitted","otherFailure"],"type":"string"};
 
 function validate487(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -26552,7 +26580,7 @@ if(typeof data !== "string"){
 validate487.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((data === "available") || (data === "unavailable")) || (data === "pointerInput")) || (data === "keyboardInput")) || (data === "otherInput")) || (data === "actionTab")) || (data === "actionTool")) || (data === "actionDocument")) || (data === "actionExecute")) || (data === "actionCancel")) || (data === "actionOpen")) || (data === "focused")) || (data === "unfocused")) || (data === "visible")) || (data === "hidden")) || (data === "suspendedGap")) || (data === "normalBuild")) || (data === "profilingBuild")) || (data === "windowChanged")) || (data === "profilerWorkbenchMount")) || (data === "profilerWorkbenchUpdate")) || (data === "profilerWorkbenchNestedUpdate")) || (data === "profilerDocumentMount")) || (data === "profilerDocumentUpdate")) || (data === "profilerDocumentNestedUpdate")) || (data === "profilerResultGridMount")) || (data === "profilerResultGridUpdate")) || (data === "profilerResultGridNestedUpdate")) || (data === "profilerToolsMount")) || (data === "profilerToolsUpdate")) || (data === "profilerToolsNestedUpdate")) || (data === "profilerEditorProjectionMount")) || (data === "profilerEditorProjectionUpdate")) || (data === "profilerEditorProjectionNestedUpdate")) || (data === "partial")) || (data === "logicalOwnership")) || (data === "unknownPayloads")) || (data === "encodedEquivalent")) || (data === "replaced")) || (data === "capacity")) || (data === "notObserved")) || (data === "routeChanged")) || (data === "notVisible")) || (data === "feedbackSuperseded")) || (data === "requestCanceled")) || (data === "requestFailed")) || (data === "publicationRejected")) || (data === "admissionRejected")) || (data === "controlRefused")) || (data === "tooLate")) || (data === "notCanceled")) || (data === "invalidClock")) || (data === "frameUnavailable")) || (data === "noFrames")) || (data === "frameLimit")) || (data === "rafYesLongTaskYes")) || (data === "rafYesLongTaskNo")) || (data === "rafNoLongTaskYes")) || (data === "rafNoLongTaskNo")) || (data === "runResult")) || (data === "preview")) || (data === "document")) || (data === "invalidIdentity")) || (data === "invalidCatalog")) || (data === "duplicateWorker")) || (data === "duplicateOperation")) || (data === "unknownWorker")) || (data === "unknownOperation")) || (data === "ownerMismatch")) || (data === "invalidAuthority")) || (data === "requestConflict")) || (data === "referenceNotFound")) || (data === "invalidState")) || (data === "permissionDenied")) || (data === "payloadTooLarge")) || (data === "capacityExceeded")) || (data === "operationInFlight")) || (data === "operationCancelled")) || (data === "workerFailure")) || (data === "workerEpochFailed")) || (data === "adapterPanic")) || (data === "adapterState")) || (data === "adapterUnavailable")) || (data === "canceled")) || (data === "cleanupFailed")) || (data === "connectionRevisionRevoked")) || (data === "credentialExpired")) || (data === "credentialTimeout")) || (data === "credentialUnavailable")) || (data === "csvContractViolation")) || (data === "destinationChanged")) || (data === "directoryUnavailable")) || (data === "duplicateSession")) || (data === "endpointUnavailable")) || (data === "executionTimeout")) || (data === "generatedReadbackFailed")) || (data === "generatedReadbackMismatch")) || (data === "generationOutputMismatch")) || (data === "incompleteOutput")) || (data === "invalid")) || (data === "invalidCredential")) || (data === "invalidDocument")) || (data === "invalidGenerationRequest")) || (data === "invalidGenerationResultEnvelope")) || (data === "invalidOpenBudget")) || (data === "invalidProjection")) || (data === "invalidQueryDeclaration")) || (data === "invalidQueryRunEnvelope")) || (data === "invalidReadPolicy")) || (data === "invalidReadRange")) || (data === "invalidRequest")) || (data === "invalidSessionPublication")) || (data === "invalidSource")) || (data === "linkedOutput")) || (data === "missingGenerationResultEnvelope")) || (data === "missingOutput")) || (data === "missingOutputAuthority")) || (data === "missingOwner")) || (data === "missingQueryRunEnvelope")) || (data === "missingQueryTarget")) || (data === "missingSession")) || (data === "missingSessionPublication")) || (data === "missingSessionSource")) || (data === "nameConflict")) || (data === "objectUnavailable")) || (data === "openBudgetOverflow")) || (data === "openDeadlineExceeded")) || (data === "openSourceByteLimit")) || (data === "outputAuthorityMismatch")) || (data === "outputDepthExceeded")) || (data === "outputEntriesExceeded")) || (data === "outputExists")) || (data === "outputIdentityMismatch")) || (data === "outputSizeInvalid")) || (data === "outputSizeMismatch")) || (data === "outputTypeMismatch")) || (data === "pageIntrospectionFailed")) || (data === "parquetCaptureFailed")) || (data === "previewFailed")) || (data === "privateResult")) || (data === "privateSchemaMismatch")) || (data === "providerBuildFailed")) || (data === "publicationStateInvalid")) || (data === "publicationStateUnknown")) || (data === "publicationUnavailable")) || (data === "queryDeclarationMissing")) || (data === "queryExecutionFailed")) || (data === "queryHoldExpired")) || (data === "queryInjectedFailure")) || (data === "queryMemoryExhausted")) || (data === "queryPlanningFailed")) || (data === "querySettingsInvalid")) || (data === "querySettingsMissing")) || (data === "queryTableInvalid")) || (data === "readAttemptTimeout")) || (data === "readByteLimit")) || (data === "readDeadlineExceeded")) || (data === "readRangeLimit")) || (data === "readRequestLimit")) || (data === "resultPreparationFailed")) || (data === "resultTooLarge")) || (data === "retainedAccountOverflow")) || (data === "revisionGuardUnavailable")) || (data === "runtimeUnavailable")) || (data === "sessionOwnerMismatch")) || (data === "sessionRetentionLimit")) || (data === "sessionSourceMismatch")) || (data === "shortRead")) || (data === "sourceChanged")) || (data === "sourceFenced")) || (data === "sourceKindMismatch")) || (data === "sourceOutsideScope")) || (data === "sourceReadFailed")) || (data === "sourceReleased")) || (data === "sourceUnavailable")) || (data === "stagingConflict")) || (data === "symlinkOutput")) || (data === "unexpectedGenerationResultEnvelope")) || (data === "unexpectedOutput")) || (data === "unexpectedQueryRunEnvelope")) || (data === "unexpectedSessionPublication")) || (data === "unknownSession")) || (data === "unspecified")) || (data === "unsupported")) || (data === "unsupportedOutputMember")) || (data === "unsupportedSource")) || (data === "workerRetentionLimit")) || (data === "workerSessionLimit")) || (data === "writeFailed")) || (data === "queryExecutionBudgetExceeded")) || (data === "queryResourcePolicyDraining")) || (data === "queryMemoryOvercommitted")) || (data === "otherFailure"))){
+if(!(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((data === "available") || (data === "unavailable")) || (data === "pointerInput")) || (data === "keyboardInput")) || (data === "otherInput")) || (data === "actionTab")) || (data === "actionTool")) || (data === "actionDocument")) || (data === "actionExecute")) || (data === "actionCancel")) || (data === "actionOpen")) || (data === "focused")) || (data === "unfocused")) || (data === "visible")) || (data === "hidden")) || (data === "suspendedGap")) || (data === "normalBuild")) || (data === "profilingBuild")) || (data === "windowChanged")) || (data === "profilerWorkbenchMount")) || (data === "profilerWorkbenchUpdate")) || (data === "profilerWorkbenchNestedUpdate")) || (data === "profilerDocumentMount")) || (data === "profilerDocumentUpdate")) || (data === "profilerDocumentNestedUpdate")) || (data === "profilerResultGridMount")) || (data === "profilerResultGridUpdate")) || (data === "profilerResultGridNestedUpdate")) || (data === "profilerToolsMount")) || (data === "profilerToolsUpdate")) || (data === "profilerToolsNestedUpdate")) || (data === "profilerEditorProjectionMount")) || (data === "profilerEditorProjectionUpdate")) || (data === "profilerEditorProjectionNestedUpdate")) || (data === "partial")) || (data === "queueClassLimit")) || (data === "queueExecutionPermit")) || (data === "queueWeightedUnits")) || (data === "queueMemoryOvercommit")) || (data === "queueWindowRotation")) || (data === "queueProtectedHead")) || (data === "nativeClockProved")) || (data === "missingBegin")) || (data === "missingEnd")) || (data === "stillRunningAtCutoff")) || (data === "logicalOwnership")) || (data === "unknownPayloads")) || (data === "encodedEquivalent")) || (data === "replaced")) || (data === "capacity")) || (data === "notObserved")) || (data === "routeChanged")) || (data === "notVisible")) || (data === "feedbackSuperseded")) || (data === "requestCanceled")) || (data === "requestFailed")) || (data === "publicationRejected")) || (data === "admissionRejected")) || (data === "controlRefused")) || (data === "tooLate")) || (data === "notCanceled")) || (data === "invalidClock")) || (data === "frameUnavailable")) || (data === "noFrames")) || (data === "frameLimit")) || (data === "rafYesLongTaskYes")) || (data === "rafYesLongTaskNo")) || (data === "rafNoLongTaskYes")) || (data === "rafNoLongTaskNo")) || (data === "runResult")) || (data === "preview")) || (data === "document")) || (data === "invalidIdentity")) || (data === "invalidCatalog")) || (data === "duplicateWorker")) || (data === "duplicateOperation")) || (data === "unknownWorker")) || (data === "unknownOperation")) || (data === "ownerMismatch")) || (data === "invalidAuthority")) || (data === "requestConflict")) || (data === "referenceNotFound")) || (data === "invalidState")) || (data === "permissionDenied")) || (data === "payloadTooLarge")) || (data === "capacityExceeded")) || (data === "operationInFlight")) || (data === "operationCancelled")) || (data === "workerFailure")) || (data === "workerEpochFailed")) || (data === "adapterPanic")) || (data === "adapterState")) || (data === "adapterUnavailable")) || (data === "canceled")) || (data === "cleanupFailed")) || (data === "connectionRevisionRevoked")) || (data === "credentialExpired")) || (data === "credentialTimeout")) || (data === "credentialUnavailable")) || (data === "csvContractViolation")) || (data === "destinationChanged")) || (data === "directoryUnavailable")) || (data === "duplicateSession")) || (data === "endpointUnavailable")) || (data === "executionTimeout")) || (data === "generatedReadbackFailed")) || (data === "generatedReadbackMismatch")) || (data === "generationOutputMismatch")) || (data === "incompleteOutput")) || (data === "invalid")) || (data === "invalidCredential")) || (data === "invalidDocument")) || (data === "invalidGenerationRequest")) || (data === "invalidGenerationResultEnvelope")) || (data === "invalidOpenBudget")) || (data === "invalidProjection")) || (data === "invalidQueryDeclaration")) || (data === "invalidQueryRunEnvelope")) || (data === "invalidReadPolicy")) || (data === "invalidReadRange")) || (data === "invalidRequest")) || (data === "invalidSessionPublication")) || (data === "invalidSource")) || (data === "linkedOutput")) || (data === "missingGenerationResultEnvelope")) || (data === "missingOutput")) || (data === "missingOutputAuthority")) || (data === "missingOwner")) || (data === "missingQueryRunEnvelope")) || (data === "missingQueryTarget")) || (data === "missingSession")) || (data === "missingSessionPublication")) || (data === "missingSessionSource")) || (data === "nameConflict")) || (data === "objectUnavailable")) || (data === "openBudgetOverflow")) || (data === "openDeadlineExceeded")) || (data === "openSourceByteLimit")) || (data === "outputAuthorityMismatch")) || (data === "outputDepthExceeded")) || (data === "outputEntriesExceeded")) || (data === "outputExists")) || (data === "outputIdentityMismatch")) || (data === "outputSizeInvalid")) || (data === "outputSizeMismatch")) || (data === "outputTypeMismatch")) || (data === "pageIntrospectionFailed")) || (data === "parquetCaptureFailed")) || (data === "previewFailed")) || (data === "privateResult")) || (data === "privateSchemaMismatch")) || (data === "providerBuildFailed")) || (data === "publicationStateInvalid")) || (data === "publicationStateUnknown")) || (data === "publicationUnavailable")) || (data === "queryDeclarationMissing")) || (data === "queryExecutionFailed")) || (data === "queryHoldExpired")) || (data === "queryInjectedFailure")) || (data === "queryMemoryExhausted")) || (data === "queryPlanningFailed")) || (data === "querySettingsInvalid")) || (data === "querySettingsMissing")) || (data === "queryTableInvalid")) || (data === "readAttemptTimeout")) || (data === "readByteLimit")) || (data === "readDeadlineExceeded")) || (data === "readRangeLimit")) || (data === "readRequestLimit")) || (data === "resultPreparationFailed")) || (data === "resultTooLarge")) || (data === "retainedAccountOverflow")) || (data === "revisionGuardUnavailable")) || (data === "runtimeUnavailable")) || (data === "sessionOwnerMismatch")) || (data === "sessionRetentionLimit")) || (data === "sessionSourceMismatch")) || (data === "shortRead")) || (data === "sourceChanged")) || (data === "sourceFenced")) || (data === "sourceKindMismatch")) || (data === "sourceOutsideScope")) || (data === "sourceReadFailed")) || (data === "sourceReleased")) || (data === "sourceUnavailable")) || (data === "stagingConflict")) || (data === "symlinkOutput")) || (data === "unexpectedGenerationResultEnvelope")) || (data === "unexpectedOutput")) || (data === "unexpectedQueryRunEnvelope")) || (data === "unexpectedSessionPublication")) || (data === "unknownSession")) || (data === "unspecified")) || (data === "unsupported")) || (data === "unsupportedOutputMember")) || (data === "unsupportedSource")) || (data === "workerRetentionLimit")) || (data === "workerSessionLimit")) || (data === "writeFailed")) || (data === "queryExecutionBudgetExceeded")) || (data === "queryResourcePolicyDraining")) || (data === "queryMemoryOvercommitted")) || (data === "otherFailure"))){
 validate487.errors = [wireIssue(instancePath,"enum",{allowedValues: schema206.enum})];
 return false;
 }
@@ -26645,7 +26673,7 @@ validate497.errors = vErrors;
 return errors === 0;
 }
 
-const schema212 = {"enum":["dispatch","jobEvents","firstJobReading","terminalObserved","resultBridge","envelopeParse","envelopeValidate","jsonDecode","pluginDecode","pluginValidate","pluginModel","tabularDecode","gridFirstVisible","scrollGesture","scrollGestureFrameGapMax","eventTimingSupport","eventTimingDuration","eventTimingInputDelay","inputHandlerDelay","actionHandler","mainThreadDelayLowerBound","heartbeatGapDiscarded","windowResize","windowFocus","windowVisibility","windowOcclusionSupport","refreshInterval","refreshIntervalSupport","reactRenderSupport","reactRenderActual","reactRenderBase","editorProjectionBuild","editorProjectionSend","editorProjectionReceived","editorProjectionCommit","editorProjectionExpired","ack","cancel","cancelControl","cancelDrain","statePublish","renderCommit","firstFrameOpportunity","renderProbeExpired","feedbackCommit","firstFeedbackFrame","cancelFeedbackCommit","firstCancelFeedbackFrame","frameApiSupport","frameGapMax","nativeDispatch","nativeWatch","nativeFetch","nativeCancel","vaultWait","workerExecute","workerFinalize","workerOpenSource","workerOpenRead","workerOpenDecode","workerOpenCapture","workerOpenDocument","workerQueryQueueWait","workerQueryPlan","workerQueryExecute","workerQueryEncode","workerQueryMetrics","truncated","retainedSessions","retainedLiveSessions","retainedFileTabs","retainedRunTabs","retainedLatestReferences","retainedLogicalRuns","retainedRunObjects","retainedPayloadObjects","retainedEncodedBytes","retainedUnknownBytes","retainedLiveLeases","controlReadTotal","controlWrittenTotal","bulkReadTotal","bulkWrittenTotal"],"type":"string"};
+const schema212 = {"enum":["dispatch","jobEvents","firstJobReading","terminalObserved","resultBridge","envelopeParse","envelopeValidate","jsonDecode","pluginDecode","pluginValidate","pluginModel","tabularDecode","gridFirstVisible","scrollGesture","scrollGestureFrameGapMax","eventTimingSupport","eventTimingDuration","eventTimingInputDelay","inputHandlerDelay","actionHandler","mainThreadDelayLowerBound","heartbeatGapDiscarded","windowResize","windowFocus","windowVisibility","windowOcclusionSupport","refreshInterval","refreshIntervalSupport","reactRenderSupport","reactRenderActual","reactRenderBase","editorProjectionBuild","editorProjectionSend","editorProjectionReceived","editorProjectionCommit","editorProjectionExpired","ack","cancel","cancelControl","cancelDrain","statePublish","renderCommit","firstFrameOpportunity","renderProbeExpired","feedbackCommit","firstFeedbackFrame","cancelFeedbackCommit","firstCancelFeedbackFrame","frameApiSupport","frameGapMax","nativeDispatch","nativeWatch","nativeFetch","nativeCancel","vaultWait","workerExecute","workerFinalize","workerOpenSource","workerOpenRead","workerOpenDecode","workerOpenCapture","workerOpenDocument","workerQueryQueueWait","workerQueryPlan","workerQueryExecute","workerQueryEncode","workerQueryMetrics","nativePosixSpawn","nativeLaneConnect","workerSandboxInit","workerHello","workerLaneConnect","workerPhaseExecute","workerPhaseFinalize","workerPhaseOpenSource","workerPhaseOpenCapture","workerPhaseOpenDocument","workerPhaseQueryPlan","workerPhaseQueryExecute","workerPhaseQueryEncode","workerPhaseQueryMetrics","workerQueueInterval","workerQueueReasons","queryReservationPeak","workerCohortReservationPeak","querySpill","querySpilledRows","workerDiagnosticUnavailable","truncated","retainedSessions","retainedLiveSessions","retainedFileTabs","retainedRunTabs","retainedLatestReferences","retainedLogicalRuns","retainedRunObjects","retainedPayloadObjects","retainedEncodedBytes","retainedUnknownBytes","retainedLiveLeases","controlReadTotal","controlWrittenTotal","bulkReadTotal","bulkWrittenTotal"],"type":"string"};
 
 function validate499(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -26654,7 +26682,7 @@ if(typeof data !== "string"){
 validate499.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((data === "dispatch") || (data === "jobEvents")) || (data === "firstJobReading")) || (data === "terminalObserved")) || (data === "resultBridge")) || (data === "envelopeParse")) || (data === "envelopeValidate")) || (data === "jsonDecode")) || (data === "pluginDecode")) || (data === "pluginValidate")) || (data === "pluginModel")) || (data === "tabularDecode")) || (data === "gridFirstVisible")) || (data === "scrollGesture")) || (data === "scrollGestureFrameGapMax")) || (data === "eventTimingSupport")) || (data === "eventTimingDuration")) || (data === "eventTimingInputDelay")) || (data === "inputHandlerDelay")) || (data === "actionHandler")) || (data === "mainThreadDelayLowerBound")) || (data === "heartbeatGapDiscarded")) || (data === "windowResize")) || (data === "windowFocus")) || (data === "windowVisibility")) || (data === "windowOcclusionSupport")) || (data === "refreshInterval")) || (data === "refreshIntervalSupport")) || (data === "reactRenderSupport")) || (data === "reactRenderActual")) || (data === "reactRenderBase")) || (data === "editorProjectionBuild")) || (data === "editorProjectionSend")) || (data === "editorProjectionReceived")) || (data === "editorProjectionCommit")) || (data === "editorProjectionExpired")) || (data === "ack")) || (data === "cancel")) || (data === "cancelControl")) || (data === "cancelDrain")) || (data === "statePublish")) || (data === "renderCommit")) || (data === "firstFrameOpportunity")) || (data === "renderProbeExpired")) || (data === "feedbackCommit")) || (data === "firstFeedbackFrame")) || (data === "cancelFeedbackCommit")) || (data === "firstCancelFeedbackFrame")) || (data === "frameApiSupport")) || (data === "frameGapMax")) || (data === "nativeDispatch")) || (data === "nativeWatch")) || (data === "nativeFetch")) || (data === "nativeCancel")) || (data === "vaultWait")) || (data === "workerExecute")) || (data === "workerFinalize")) || (data === "workerOpenSource")) || (data === "workerOpenRead")) || (data === "workerOpenDecode")) || (data === "workerOpenCapture")) || (data === "workerOpenDocument")) || (data === "workerQueryQueueWait")) || (data === "workerQueryPlan")) || (data === "workerQueryExecute")) || (data === "workerQueryEncode")) || (data === "workerQueryMetrics")) || (data === "truncated")) || (data === "retainedSessions")) || (data === "retainedLiveSessions")) || (data === "retainedFileTabs")) || (data === "retainedRunTabs")) || (data === "retainedLatestReferences")) || (data === "retainedLogicalRuns")) || (data === "retainedRunObjects")) || (data === "retainedPayloadObjects")) || (data === "retainedEncodedBytes")) || (data === "retainedUnknownBytes")) || (data === "retainedLiveLeases")) || (data === "controlReadTotal")) || (data === "controlWrittenTotal")) || (data === "bulkReadTotal")) || (data === "bulkWrittenTotal"))){
+if(!((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((data === "dispatch") || (data === "jobEvents")) || (data === "firstJobReading")) || (data === "terminalObserved")) || (data === "resultBridge")) || (data === "envelopeParse")) || (data === "envelopeValidate")) || (data === "jsonDecode")) || (data === "pluginDecode")) || (data === "pluginValidate")) || (data === "pluginModel")) || (data === "tabularDecode")) || (data === "gridFirstVisible")) || (data === "scrollGesture")) || (data === "scrollGestureFrameGapMax")) || (data === "eventTimingSupport")) || (data === "eventTimingDuration")) || (data === "eventTimingInputDelay")) || (data === "inputHandlerDelay")) || (data === "actionHandler")) || (data === "mainThreadDelayLowerBound")) || (data === "heartbeatGapDiscarded")) || (data === "windowResize")) || (data === "windowFocus")) || (data === "windowVisibility")) || (data === "windowOcclusionSupport")) || (data === "refreshInterval")) || (data === "refreshIntervalSupport")) || (data === "reactRenderSupport")) || (data === "reactRenderActual")) || (data === "reactRenderBase")) || (data === "editorProjectionBuild")) || (data === "editorProjectionSend")) || (data === "editorProjectionReceived")) || (data === "editorProjectionCommit")) || (data === "editorProjectionExpired")) || (data === "ack")) || (data === "cancel")) || (data === "cancelControl")) || (data === "cancelDrain")) || (data === "statePublish")) || (data === "renderCommit")) || (data === "firstFrameOpportunity")) || (data === "renderProbeExpired")) || (data === "feedbackCommit")) || (data === "firstFeedbackFrame")) || (data === "cancelFeedbackCommit")) || (data === "firstCancelFeedbackFrame")) || (data === "frameApiSupport")) || (data === "frameGapMax")) || (data === "nativeDispatch")) || (data === "nativeWatch")) || (data === "nativeFetch")) || (data === "nativeCancel")) || (data === "vaultWait")) || (data === "workerExecute")) || (data === "workerFinalize")) || (data === "workerOpenSource")) || (data === "workerOpenRead")) || (data === "workerOpenDecode")) || (data === "workerOpenCapture")) || (data === "workerOpenDocument")) || (data === "workerQueryQueueWait")) || (data === "workerQueryPlan")) || (data === "workerQueryExecute")) || (data === "workerQueryEncode")) || (data === "workerQueryMetrics")) || (data === "nativePosixSpawn")) || (data === "nativeLaneConnect")) || (data === "workerSandboxInit")) || (data === "workerHello")) || (data === "workerLaneConnect")) || (data === "workerPhaseExecute")) || (data === "workerPhaseFinalize")) || (data === "workerPhaseOpenSource")) || (data === "workerPhaseOpenCapture")) || (data === "workerPhaseOpenDocument")) || (data === "workerPhaseQueryPlan")) || (data === "workerPhaseQueryExecute")) || (data === "workerPhaseQueryEncode")) || (data === "workerPhaseQueryMetrics")) || (data === "workerQueueInterval")) || (data === "workerQueueReasons")) || (data === "queryReservationPeak")) || (data === "workerCohortReservationPeak")) || (data === "querySpill")) || (data === "querySpilledRows")) || (data === "workerDiagnosticUnavailable")) || (data === "truncated")) || (data === "retainedSessions")) || (data === "retainedLiveSessions")) || (data === "retainedFileTabs")) || (data === "retainedRunTabs")) || (data === "retainedLatestReferences")) || (data === "retainedLogicalRuns")) || (data === "retainedRunObjects")) || (data === "retainedPayloadObjects")) || (data === "retainedEncodedBytes")) || (data === "retainedUnknownBytes")) || (data === "retainedLiveLeases")) || (data === "controlReadTotal")) || (data === "controlWrittenTotal")) || (data === "bulkReadTotal")) || (data === "bulkWrittenTotal"))){
 validate499.errors = [wireIssue(instancePath,"enum",{allowedValues: schema212.enum})];
 return false;
 }
@@ -27161,7 +27189,7 @@ validate486.errors = vErrors;
 return errors === 0;
 }
 
-const schema213 = {"additionalProperties":false,"properties":{"canceled":{"maximum":4294967295,"minimum":0,"type":"integer"},"code":{"$ref":"#/definitions/PluginPerformanceCode"},"count":{"maximum":4294967295,"minimum":0,"type":"integer"},"failed":{"maximum":4294967295,"minimum":0,"type":"integer"},"maxUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"medianUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"operation":{"$ref":"#/definitions/PluginPerformanceOperation"},"p95Us":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"realm":{"$ref":"#/definitions/PluginPerformanceRealm"},"stage":{"$ref":"#/definitions/PluginPerformanceStage"},"variant":{"$ref":"#/definitions/PerformanceReportVariantV1"}},"required":["canceled","count","failed","operation","realm","stage","variant"],"type":"object"};
+const schema213 = {"additionalProperties":false,"properties":{"canceled":{"maximum":4294967295,"minimum":0,"type":"integer"},"code":{"$ref":"#/definitions/PluginPerformanceCode"},"count":{"maximum":4294967295,"minimum":0,"type":"integer"},"failed":{"maximum":4294967295,"minimum":0,"type":"integer"},"maxBytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"maxCalls":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"maxCallsLog2":{"maximum":255,"minimum":0,"type":"integer"},"maxUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"medianUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"operation":{"$ref":"#/definitions/PluginPerformanceOperation"},"p95Us":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"partial":{"maximum":4294967295,"minimum":0,"type":"integer"},"realm":{"$ref":"#/definitions/PluginPerformanceRealm"},"stage":{"$ref":"#/definitions/PluginPerformanceStage"},"variant":{"$ref":"#/definitions/PerformanceReportVariantV1"}},"required":["canceled","count","failed","operation","realm","stage","variant"],"type":"object"};
 const schema214 = {"enum":["ordinary","withVaultWait"],"type":"string"};
 
 function validate507(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -27293,22 +27321,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.maxUs !== undefined){
-let data4 = data.maxUs;
+if(data.maxBytes !== undefined){
+let data4 = data.maxBytes;
 const _errs9 = errors;
 if(!(((typeof data4 == "number") && (!(data4 % 1) && !isNaN(data4))) && (isFinite(data4)))){
-validate502.errors = [wireIssue(instancePath+"/maxUs","type",{type: "integer"})];
+validate502.errors = [wireIssue(instancePath+"/maxBytes","type",{type: "integer"})];
 return false;
 }
 if(errors === _errs9){
 if((typeof data4 == "number") && (isFinite(data4))){
 if(data4 > 9007199254740991 || isNaN(data4)){
-validate502.errors = [wireIssue(instancePath+"/maxUs","maximum",{comparison: "<=", limit: 9007199254740991})];
+validate502.errors = [wireIssue(instancePath+"/maxBytes","maximum",{comparison: "<=", limit: 9007199254740991})];
 return false;
 }
 else {
 if(data4 < 0 || isNaN(data4)){
-validate502.errors = [wireIssue(instancePath+"/maxUs","minimum",{comparison: ">=", limit: 0})];
+validate502.errors = [wireIssue(instancePath+"/maxBytes","minimum",{comparison: ">=", limit: 0})];
 return false;
 }
 }
@@ -27320,22 +27348,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.medianUs !== undefined){
-let data5 = data.medianUs;
+if(data.maxCalls !== undefined){
+let data5 = data.maxCalls;
 const _errs11 = errors;
 if(!(((typeof data5 == "number") && (!(data5 % 1) && !isNaN(data5))) && (isFinite(data5)))){
-validate502.errors = [wireIssue(instancePath+"/medianUs","type",{type: "integer"})];
+validate502.errors = [wireIssue(instancePath+"/maxCalls","type",{type: "integer"})];
 return false;
 }
 if(errors === _errs11){
 if((typeof data5 == "number") && (isFinite(data5))){
 if(data5 > 9007199254740991 || isNaN(data5)){
-validate502.errors = [wireIssue(instancePath+"/medianUs","maximum",{comparison: "<=", limit: 9007199254740991})];
+validate502.errors = [wireIssue(instancePath+"/maxCalls","maximum",{comparison: "<=", limit: 9007199254740991})];
 return false;
 }
 else {
 if(data5 < 0 || isNaN(data5)){
-validate502.errors = [wireIssue(instancePath+"/medianUs","minimum",{comparison: ">=", limit: 0})];
+validate502.errors = [wireIssue(instancePath+"/maxCalls","minimum",{comparison: ">=", limit: 0})];
 return false;
 }
 }
@@ -27347,11 +27375,26 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.operation !== undefined){
+if(data.maxCallsLog2 !== undefined){
+let data6 = data.maxCallsLog2;
 const _errs13 = errors;
-if(!(validate491(data.operation, {instancePath:instancePath+"/operation",parentData:data,parentDataProperty:"operation",rootData}))){
-vErrors = vErrors === null ? validate491.errors : vErrors.concat(validate491.errors);
-errors = vErrors.length;
+if(!(((typeof data6 == "number") && (!(data6 % 1) && !isNaN(data6))) && (isFinite(data6)))){
+validate502.errors = [wireIssue(instancePath+"/maxCallsLog2","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs13){
+if((typeof data6 == "number") && (isFinite(data6))){
+if(data6 > 255 || isNaN(data6)){
+validate502.errors = [wireIssue(instancePath+"/maxCallsLog2","maximum",{comparison: "<=", limit: 255})];
+return false;
+}
+else {
+if(data6 < 0 || isNaN(data6)){
+validate502.errors = [wireIssue(instancePath+"/maxCallsLog2","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
 }
 var valid0 = _errs13 === errors;
 }
@@ -27359,50 +27402,53 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.p95Us !== undefined){
-let data7 = data.p95Us;
-const _errs14 = errors;
+if(data.maxUs !== undefined){
+let data7 = data.maxUs;
+const _errs15 = errors;
 if(!(((typeof data7 == "number") && (!(data7 % 1) && !isNaN(data7))) && (isFinite(data7)))){
-validate502.errors = [wireIssue(instancePath+"/p95Us","type",{type: "integer"})];
+validate502.errors = [wireIssue(instancePath+"/maxUs","type",{type: "integer"})];
 return false;
 }
-if(errors === _errs14){
+if(errors === _errs15){
 if((typeof data7 == "number") && (isFinite(data7))){
 if(data7 > 9007199254740991 || isNaN(data7)){
-validate502.errors = [wireIssue(instancePath+"/p95Us","maximum",{comparison: "<=", limit: 9007199254740991})];
+validate502.errors = [wireIssue(instancePath+"/maxUs","maximum",{comparison: "<=", limit: 9007199254740991})];
 return false;
 }
 else {
 if(data7 < 0 || isNaN(data7)){
-validate502.errors = [wireIssue(instancePath+"/p95Us","minimum",{comparison: ">=", limit: 0})];
+validate502.errors = [wireIssue(instancePath+"/maxUs","minimum",{comparison: ">=", limit: 0})];
 return false;
 }
 }
 }
 }
-var valid0 = _errs14 === errors;
+var valid0 = _errs15 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
-if(data.realm !== undefined){
-const _errs16 = errors;
-if(!(validate497(data.realm, {instancePath:instancePath+"/realm",parentData:data,parentDataProperty:"realm",rootData}))){
-vErrors = vErrors === null ? validate497.errors : vErrors.concat(validate497.errors);
-errors = vErrors.length;
-}
-var valid0 = _errs16 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.stage !== undefined){
+if(data.medianUs !== undefined){
+let data8 = data.medianUs;
 const _errs17 = errors;
-if(!(validate499(data.stage, {instancePath:instancePath+"/stage",parentData:data,parentDataProperty:"stage",rootData}))){
-vErrors = vErrors === null ? validate499.errors : vErrors.concat(validate499.errors);
-errors = vErrors.length;
+if(!(((typeof data8 == "number") && (!(data8 % 1) && !isNaN(data8))) && (isFinite(data8)))){
+validate502.errors = [wireIssue(instancePath+"/medianUs","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs17){
+if((typeof data8 == "number") && (isFinite(data8))){
+if(data8 > 9007199254740991 || isNaN(data8)){
+validate502.errors = [wireIssue(instancePath+"/medianUs","maximum",{comparison: "<=", limit: 9007199254740991})];
+return false;
+}
+else {
+if(data8 < 0 || isNaN(data8)){
+validate502.errors = [wireIssue(instancePath+"/medianUs","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
 }
 var valid0 = _errs17 === errors;
 }
@@ -27410,16 +27456,110 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.operation !== undefined){
+const _errs19 = errors;
+if(!(validate491(data.operation, {instancePath:instancePath+"/operation",parentData:data,parentDataProperty:"operation",rootData}))){
+vErrors = vErrors === null ? validate491.errors : vErrors.concat(validate491.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs19 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.p95Us !== undefined){
+let data10 = data.p95Us;
+const _errs20 = errors;
+if(!(((typeof data10 == "number") && (!(data10 % 1) && !isNaN(data10))) && (isFinite(data10)))){
+validate502.errors = [wireIssue(instancePath+"/p95Us","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs20){
+if((typeof data10 == "number") && (isFinite(data10))){
+if(data10 > 9007199254740991 || isNaN(data10)){
+validate502.errors = [wireIssue(instancePath+"/p95Us","maximum",{comparison: "<=", limit: 9007199254740991})];
+return false;
+}
+else {
+if(data10 < 0 || isNaN(data10)){
+validate502.errors = [wireIssue(instancePath+"/p95Us","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs20 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.partial !== undefined){
+let data11 = data.partial;
+const _errs22 = errors;
+if(!(((typeof data11 == "number") && (!(data11 % 1) && !isNaN(data11))) && (isFinite(data11)))){
+validate502.errors = [wireIssue(instancePath+"/partial","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs22){
+if((typeof data11 == "number") && (isFinite(data11))){
+if(data11 > 4294967295 || isNaN(data11)){
+validate502.errors = [wireIssue(instancePath+"/partial","maximum",{comparison: "<=", limit: 4294967295})];
+return false;
+}
+else {
+if(data11 < 0 || isNaN(data11)){
+validate502.errors = [wireIssue(instancePath+"/partial","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs22 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.realm !== undefined){
+const _errs24 = errors;
+if(!(validate497(data.realm, {instancePath:instancePath+"/realm",parentData:data,parentDataProperty:"realm",rootData}))){
+vErrors = vErrors === null ? validate497.errors : vErrors.concat(validate497.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs24 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.stage !== undefined){
+const _errs25 = errors;
+if(!(validate499(data.stage, {instancePath:instancePath+"/stage",parentData:data,parentDataProperty:"stage",rootData}))){
+vErrors = vErrors === null ? validate499.errors : vErrors.concat(validate499.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs25 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
 if(data.variant !== undefined){
-const _errs18 = errors;
+const _errs26 = errors;
 if(!(validate507(data.variant, {instancePath:instancePath+"/variant",parentData:data,parentDataProperty:"variant",rootData}))){
 vErrors = vErrors === null ? validate507.errors : vErrors.concat(validate507.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs18 === errors;
+var valid0 = _errs26 === errors;
 }
 else {
 var valid0 = true;
+}
+}
+}
+}
 }
 }
 }
@@ -30625,7 +30765,7 @@ if(typeof data !== "string"){
 validate562.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((data === "available") || (data === "unavailable")) || (data === "pointerInput")) || (data === "keyboardInput")) || (data === "otherInput")) || (data === "actionTab")) || (data === "actionTool")) || (data === "actionDocument")) || (data === "actionExecute")) || (data === "actionCancel")) || (data === "actionOpen")) || (data === "focused")) || (data === "unfocused")) || (data === "visible")) || (data === "hidden")) || (data === "suspendedGap")) || (data === "normalBuild")) || (data === "profilingBuild")) || (data === "windowChanged")) || (data === "profilerWorkbenchMount")) || (data === "profilerWorkbenchUpdate")) || (data === "profilerWorkbenchNestedUpdate")) || (data === "profilerDocumentMount")) || (data === "profilerDocumentUpdate")) || (data === "profilerDocumentNestedUpdate")) || (data === "profilerResultGridMount")) || (data === "profilerResultGridUpdate")) || (data === "profilerResultGridNestedUpdate")) || (data === "profilerToolsMount")) || (data === "profilerToolsUpdate")) || (data === "profilerToolsNestedUpdate")) || (data === "profilerEditorProjectionMount")) || (data === "profilerEditorProjectionUpdate")) || (data === "profilerEditorProjectionNestedUpdate")) || (data === "partial")) || (data === "logicalOwnership")) || (data === "unknownPayloads")) || (data === "encodedEquivalent")) || (data === "replaced")) || (data === "capacity")) || (data === "notObserved")) || (data === "routeChanged")) || (data === "notVisible")) || (data === "feedbackSuperseded")) || (data === "requestCanceled")) || (data === "requestFailed")) || (data === "publicationRejected")) || (data === "admissionRejected")) || (data === "controlRefused")) || (data === "tooLate")) || (data === "notCanceled")) || (data === "invalidClock")) || (data === "frameUnavailable")) || (data === "noFrames")) || (data === "frameLimit")) || (data === "rafYesLongTaskYes")) || (data === "rafYesLongTaskNo")) || (data === "rafNoLongTaskYes")) || (data === "rafNoLongTaskNo")) || (data === "runResult")) || (data === "preview")) || (data === "document")) || (data === "invalidIdentity")) || (data === "invalidCatalog")) || (data === "duplicateWorker")) || (data === "duplicateOperation")) || (data === "unknownWorker")) || (data === "unknownOperation")) || (data === "ownerMismatch")) || (data === "invalidAuthority")) || (data === "requestConflict")) || (data === "referenceNotFound")) || (data === "invalidState")) || (data === "permissionDenied")) || (data === "payloadTooLarge")) || (data === "capacityExceeded")) || (data === "operationInFlight")) || (data === "operationCancelled")) || (data === "workerFailure")) || (data === "workerEpochFailed")) || (data === "adapterPanic")) || (data === "adapterState")) || (data === "adapterUnavailable")) || (data === "canceled")) || (data === "cleanupFailed")) || (data === "connectionRevisionRevoked")) || (data === "credentialExpired")) || (data === "credentialTimeout")) || (data === "credentialUnavailable")) || (data === "csvContractViolation")) || (data === "destinationChanged")) || (data === "directoryUnavailable")) || (data === "duplicateSession")) || (data === "endpointUnavailable")) || (data === "executionTimeout")) || (data === "generatedReadbackFailed")) || (data === "generatedReadbackMismatch")) || (data === "generationOutputMismatch")) || (data === "incompleteOutput")) || (data === "invalid")) || (data === "invalidCredential")) || (data === "invalidDocument")) || (data === "invalidGenerationRequest")) || (data === "invalidGenerationResultEnvelope")) || (data === "invalidOpenBudget")) || (data === "invalidProjection")) || (data === "invalidQueryDeclaration")) || (data === "invalidQueryRunEnvelope")) || (data === "invalidReadPolicy")) || (data === "invalidReadRange")) || (data === "invalidRequest")) || (data === "invalidSessionPublication")) || (data === "invalidSource")) || (data === "linkedOutput")) || (data === "missingGenerationResultEnvelope")) || (data === "missingOutput")) || (data === "missingOutputAuthority")) || (data === "missingOwner")) || (data === "missingQueryRunEnvelope")) || (data === "missingQueryTarget")) || (data === "missingSession")) || (data === "missingSessionPublication")) || (data === "missingSessionSource")) || (data === "nameConflict")) || (data === "objectUnavailable")) || (data === "openBudgetOverflow")) || (data === "openDeadlineExceeded")) || (data === "openSourceByteLimit")) || (data === "outputAuthorityMismatch")) || (data === "outputDepthExceeded")) || (data === "outputEntriesExceeded")) || (data === "outputExists")) || (data === "outputIdentityMismatch")) || (data === "outputSizeInvalid")) || (data === "outputSizeMismatch")) || (data === "outputTypeMismatch")) || (data === "pageIntrospectionFailed")) || (data === "parquetCaptureFailed")) || (data === "previewFailed")) || (data === "privateResult")) || (data === "privateSchemaMismatch")) || (data === "providerBuildFailed")) || (data === "publicationStateInvalid")) || (data === "publicationStateUnknown")) || (data === "publicationUnavailable")) || (data === "queryDeclarationMissing")) || (data === "queryExecutionFailed")) || (data === "queryHoldExpired")) || (data === "queryInjectedFailure")) || (data === "queryMemoryExhausted")) || (data === "queryPlanningFailed")) || (data === "querySettingsInvalid")) || (data === "querySettingsMissing")) || (data === "queryTableInvalid")) || (data === "readAttemptTimeout")) || (data === "readByteLimit")) || (data === "readDeadlineExceeded")) || (data === "readRangeLimit")) || (data === "readRequestLimit")) || (data === "resultPreparationFailed")) || (data === "resultTooLarge")) || (data === "retainedAccountOverflow")) || (data === "revisionGuardUnavailable")) || (data === "runtimeUnavailable")) || (data === "sessionOwnerMismatch")) || (data === "sessionRetentionLimit")) || (data === "sessionSourceMismatch")) || (data === "shortRead")) || (data === "sourceChanged")) || (data === "sourceFenced")) || (data === "sourceKindMismatch")) || (data === "sourceOutsideScope")) || (data === "sourceReadFailed")) || (data === "sourceReleased")) || (data === "sourceUnavailable")) || (data === "stagingConflict")) || (data === "symlinkOutput")) || (data === "unexpectedGenerationResultEnvelope")) || (data === "unexpectedOutput")) || (data === "unexpectedQueryRunEnvelope")) || (data === "unexpectedSessionPublication")) || (data === "unknownSession")) || (data === "unspecified")) || (data === "unsupported")) || (data === "unsupportedOutputMember")) || (data === "unsupportedSource")) || (data === "workerRetentionLimit")) || (data === "workerSessionLimit")) || (data === "writeFailed")) || (data === "queryExecutionBudgetExceeded")) || (data === "queryResourcePolicyDraining")) || (data === "queryMemoryOvercommitted")) || (data === "otherFailure"))){
+if(!(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((data === "available") || (data === "unavailable")) || (data === "pointerInput")) || (data === "keyboardInput")) || (data === "otherInput")) || (data === "actionTab")) || (data === "actionTool")) || (data === "actionDocument")) || (data === "actionExecute")) || (data === "actionCancel")) || (data === "actionOpen")) || (data === "focused")) || (data === "unfocused")) || (data === "visible")) || (data === "hidden")) || (data === "suspendedGap")) || (data === "normalBuild")) || (data === "profilingBuild")) || (data === "windowChanged")) || (data === "profilerWorkbenchMount")) || (data === "profilerWorkbenchUpdate")) || (data === "profilerWorkbenchNestedUpdate")) || (data === "profilerDocumentMount")) || (data === "profilerDocumentUpdate")) || (data === "profilerDocumentNestedUpdate")) || (data === "profilerResultGridMount")) || (data === "profilerResultGridUpdate")) || (data === "profilerResultGridNestedUpdate")) || (data === "profilerToolsMount")) || (data === "profilerToolsUpdate")) || (data === "profilerToolsNestedUpdate")) || (data === "profilerEditorProjectionMount")) || (data === "profilerEditorProjectionUpdate")) || (data === "profilerEditorProjectionNestedUpdate")) || (data === "partial")) || (data === "queueClassLimit")) || (data === "queueExecutionPermit")) || (data === "queueWeightedUnits")) || (data === "queueMemoryOvercommit")) || (data === "queueWindowRotation")) || (data === "queueProtectedHead")) || (data === "nativeClockProved")) || (data === "missingBegin")) || (data === "missingEnd")) || (data === "stillRunningAtCutoff")) || (data === "logicalOwnership")) || (data === "unknownPayloads")) || (data === "encodedEquivalent")) || (data === "replaced")) || (data === "capacity")) || (data === "notObserved")) || (data === "routeChanged")) || (data === "notVisible")) || (data === "feedbackSuperseded")) || (data === "requestCanceled")) || (data === "requestFailed")) || (data === "publicationRejected")) || (data === "admissionRejected")) || (data === "controlRefused")) || (data === "tooLate")) || (data === "notCanceled")) || (data === "invalidClock")) || (data === "frameUnavailable")) || (data === "noFrames")) || (data === "frameLimit")) || (data === "rafYesLongTaskYes")) || (data === "rafYesLongTaskNo")) || (data === "rafNoLongTaskYes")) || (data === "rafNoLongTaskNo")) || (data === "runResult")) || (data === "preview")) || (data === "document")) || (data === "invalidIdentity")) || (data === "invalidCatalog")) || (data === "duplicateWorker")) || (data === "duplicateOperation")) || (data === "unknownWorker")) || (data === "unknownOperation")) || (data === "ownerMismatch")) || (data === "invalidAuthority")) || (data === "requestConflict")) || (data === "referenceNotFound")) || (data === "invalidState")) || (data === "permissionDenied")) || (data === "payloadTooLarge")) || (data === "capacityExceeded")) || (data === "operationInFlight")) || (data === "operationCancelled")) || (data === "workerFailure")) || (data === "workerEpochFailed")) || (data === "adapterPanic")) || (data === "adapterState")) || (data === "adapterUnavailable")) || (data === "canceled")) || (data === "cleanupFailed")) || (data === "connectionRevisionRevoked")) || (data === "credentialExpired")) || (data === "credentialTimeout")) || (data === "credentialUnavailable")) || (data === "csvContractViolation")) || (data === "destinationChanged")) || (data === "directoryUnavailable")) || (data === "duplicateSession")) || (data === "endpointUnavailable")) || (data === "executionTimeout")) || (data === "generatedReadbackFailed")) || (data === "generatedReadbackMismatch")) || (data === "generationOutputMismatch")) || (data === "incompleteOutput")) || (data === "invalid")) || (data === "invalidCredential")) || (data === "invalidDocument")) || (data === "invalidGenerationRequest")) || (data === "invalidGenerationResultEnvelope")) || (data === "invalidOpenBudget")) || (data === "invalidProjection")) || (data === "invalidQueryDeclaration")) || (data === "invalidQueryRunEnvelope")) || (data === "invalidReadPolicy")) || (data === "invalidReadRange")) || (data === "invalidRequest")) || (data === "invalidSessionPublication")) || (data === "invalidSource")) || (data === "linkedOutput")) || (data === "missingGenerationResultEnvelope")) || (data === "missingOutput")) || (data === "missingOutputAuthority")) || (data === "missingOwner")) || (data === "missingQueryRunEnvelope")) || (data === "missingQueryTarget")) || (data === "missingSession")) || (data === "missingSessionPublication")) || (data === "missingSessionSource")) || (data === "nameConflict")) || (data === "objectUnavailable")) || (data === "openBudgetOverflow")) || (data === "openDeadlineExceeded")) || (data === "openSourceByteLimit")) || (data === "outputAuthorityMismatch")) || (data === "outputDepthExceeded")) || (data === "outputEntriesExceeded")) || (data === "outputExists")) || (data === "outputIdentityMismatch")) || (data === "outputSizeInvalid")) || (data === "outputSizeMismatch")) || (data === "outputTypeMismatch")) || (data === "pageIntrospectionFailed")) || (data === "parquetCaptureFailed")) || (data === "previewFailed")) || (data === "privateResult")) || (data === "privateSchemaMismatch")) || (data === "providerBuildFailed")) || (data === "publicationStateInvalid")) || (data === "publicationStateUnknown")) || (data === "publicationUnavailable")) || (data === "queryDeclarationMissing")) || (data === "queryExecutionFailed")) || (data === "queryHoldExpired")) || (data === "queryInjectedFailure")) || (data === "queryMemoryExhausted")) || (data === "queryPlanningFailed")) || (data === "querySettingsInvalid")) || (data === "querySettingsMissing")) || (data === "queryTableInvalid")) || (data === "readAttemptTimeout")) || (data === "readByteLimit")) || (data === "readDeadlineExceeded")) || (data === "readRangeLimit")) || (data === "readRequestLimit")) || (data === "resultPreparationFailed")) || (data === "resultTooLarge")) || (data === "retainedAccountOverflow")) || (data === "revisionGuardUnavailable")) || (data === "runtimeUnavailable")) || (data === "sessionOwnerMismatch")) || (data === "sessionRetentionLimit")) || (data === "sessionSourceMismatch")) || (data === "shortRead")) || (data === "sourceChanged")) || (data === "sourceFenced")) || (data === "sourceKindMismatch")) || (data === "sourceOutsideScope")) || (data === "sourceReadFailed")) || (data === "sourceReleased")) || (data === "sourceUnavailable")) || (data === "stagingConflict")) || (data === "symlinkOutput")) || (data === "unexpectedGenerationResultEnvelope")) || (data === "unexpectedOutput")) || (data === "unexpectedQueryRunEnvelope")) || (data === "unexpectedSessionPublication")) || (data === "unknownSession")) || (data === "unspecified")) || (data === "unsupported")) || (data === "unsupportedOutputMember")) || (data === "unsupportedSource")) || (data === "workerRetentionLimit")) || (data === "workerSessionLimit")) || (data === "writeFailed")) || (data === "queryExecutionBudgetExceeded")) || (data === "queryResourcePolicyDraining")) || (data === "queryMemoryOvercommitted")) || (data === "otherFailure"))){
 validate562.errors = [wireIssue(instancePath,"enum",{allowedValues: schema206.enum})];
 return false;
 }

@@ -10,7 +10,7 @@
 //! Revision, and `support.rs` holds the Job-bound capture control, Open-budget
 //! validation, generation progress and the Preview window framing.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "generate")]
@@ -330,6 +330,12 @@ impl ParquetAdapter {
         request: ParquetOpenRequest,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
+        let source_scope = Arc::new(Mutex::new(
+            context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::OpenSource),
+        ));
+        let source_scope_observer = source_scope.clone();
+        let capture_scope = Arc::new(Mutex::new(None));
+        let capture_scope_observer = capture_scope.clone();
         let source_started = Instant::now();
         let source = job
             .source
@@ -350,6 +356,29 @@ impl ParquetAdapter {
         context.report_progress("capture", 0, None);
         let timing_context = context.clone();
         let observe_open = move |stage, elapsed| {
+            if stage == ParquetOpenTimingStage::CaptureBegin {
+                let scope = timing_context
+                    .diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::OpenCapture);
+                if let Ok(mut slot) = capture_scope_observer.lock() {
+                    *slot = scope;
+                }
+                return;
+            }
+            if stage == ParquetOpenTimingStage::Source {
+                let scope = source_scope_observer.lock().ok().and_then(|mut s| s.take());
+                if let Some(scope) = scope {
+                    scope.finish(false);
+                }
+            }
+            if stage == ParquetOpenTimingStage::Capture {
+                let scope = capture_scope_observer
+                    .lock()
+                    .ok()
+                    .and_then(|mut s| s.take());
+                if let Some(scope) = scope {
+                    scope.finish(false);
+                }
+            }
             // The leaf signals only after its existing initial fstat/revision
             // witness. Include adapter descriptor attachment up to that point.
             let elapsed = match stage {
@@ -362,6 +391,7 @@ impl ParquetAdapter {
                     ParquetOpenTimingStage::Read => WorkerTimingStage::OpenRead,
                     ParquetOpenTimingStage::Decode => WorkerTimingStage::OpenDecode,
                     ParquetOpenTimingStage::Capture => WorkerTimingStage::OpenCapture,
+                    ParquetOpenTimingStage::CaptureBegin => return,
                 },
                 elapsed,
             );
@@ -395,6 +425,10 @@ impl ParquetAdapter {
                 Arc::clone(&read_budget),
             );
             context.report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
+            let scope = source_scope.lock().ok().and_then(|mut s| s.take());
+            if let Some(scope) = scope {
+                scope.finish(false);
+            }
             let captured = runtime.block_on(inspect_parquet_file_from_random_access_with_timing(
                 reader.as_ref(),
                 provenance,
@@ -449,6 +483,8 @@ impl ParquetAdapter {
             (subject, overview, SessionSource::Local)
         };
         context.check_cancelled()?;
+        let document_scope =
+            context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::OpenDocument);
         let document_started = Instant::now();
         overview.session_id = session_id.clone();
         let overview_bytes = serde_json::to_vec(&overview)
@@ -478,6 +514,9 @@ impl ParquetAdapter {
             ),
         )?;
         context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
+        if let Some(scope) = document_scope {
+            scope.finish(false);
+        }
         let query_revision = query_revision(&overview.source_revision);
         let session = ParquetSession {
             source_reference: source.source_reference().to_owned(),

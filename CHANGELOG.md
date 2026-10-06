@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an opt-in independent Worker diagnostic FD, real startup/Job scopes and
+  cutoff partial evidence. Queue reason sets, Query/cohort reservation peaks and
+  exact executed-plan spill metrics enter bounded local captures; spill rows stay
+  bucketed. Receiver Off/retirement isolates diagnostics from Jobs and authority.
+  Native GUI acceptance and phase5 baselines remain pending.
+
 - Activate cold/reconnecting Editor diagnostics from the authenticated owner's
   cached capture state before the first projection, preserving real initial
   receive/commit observations without waiting or changing the Tab acknowledgement.

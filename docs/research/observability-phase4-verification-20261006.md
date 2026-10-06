@@ -1,0 +1,127 @@
+# Phase4 verification (2026-10-06)
+
+This record covers `claude/observability-p4-streaming`, stacked on phase3b
+`ab8d25d1` / [#602](https://github.com/prisena/prisena/pull/602).
+[ADR-0171](../decisions/0171-isolate-bounded-worker-diagnostic-streams.md) and the
+[stage contract](observability-phase4-contract-20261006.md) own the implemented
+scope. Phase5 baselines and native GUI/export acceptance remain outstanding.
+
+## Previous review blockers
+
+Phase2's five Lead findings were repaired on #601 in `dee21aed` / `2dc90ad9`,
+then integrated into #602 in `7370576b` / `ab8d25d1`: target-specific native
+state/flush delivery; relative rebasing of every unaligned clock in both freeze
+modes; one-time accounting of Host-rejected records; bounded all-realm Watching
+snapshot flush/drain; and checked concurrent clock-probe arithmetic. Their
+focused evidence remains in the phase2 and phase3b verification records. Phase4
+preserves those reviewed repairs and the original commits.
+
+Two independent read-only reviews covered Standards and Spec. Implemented fixes
+include fresh runtime gates and scope epochs; canonical Host epoch publication;
+real partial ends for canceled queued Jobs; failed/canceled spill unavailable
+markers; bounded exact-Arc metric traversal and panic isolation; and truthful
+cutoff evidence. A missing End keeps its real Begin with `missingEnd` and no
+inferred duration. A genuine observed completion beyond a Watching cutoff proves
+only the clipped lower bound. Reported loss is repairable by a genuine End;
+trusted endpoint retirement is permanent and retains a recent closure of a long
+scope in Watching. Actual socket-overflow and recorder regressions distinguish
+those two cases. No unresolved review blocker remains in those spot checks;
+Lead independent review is still required.
+
+## Automated gates
+
+All Rust commands use the pinned toolchain and locked dependencies. Local cache
+profiles set `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0` and
+`CARGO_INCREMENTAL=0`; these are build-resource settings, not product gates.
+
+| Gate | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `git diff --check` | passed |
+| `cargo test --workspace --locked -j1` | 737 passed, 0 failed; 12 opt-in tests ignored in this command |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | passed |
+| `bun test ./tests` | 1,550 passed, 0 failed; 30,188 expectations across 143 files |
+| `bun run wire:write`, `bun run wire:check` | 83 Rust schemas and generated TS types/validators agree |
+| `bun run build` | passed; default renderer and no-recordings distribution gate |
+| `bun run build:profiling` | passed; explicitly separate React profiling renderer |
+| `bun run frontend-selection:check` | six selections passed, including normal/profiling default builds |
+| `bun run plugin-imports:check` | passed as part of both frontend builds |
+| `bun run format-plugins:check`, `bun run marks:check` | passed |
+| `bun run format-host:check` | passed; new transport leaf remains engine-free |
+| `bun run default-worker:check` | passed, including all feature selections and plugin unit/Clippy checks |
+| `PRISENA_TRACE_PLUGIN_PERF=1 cargo test -p prisena --locked plugin_performance::tests` | 9 opt-in native V1 unit tests passed |
+
+Boundary tests cover 2048/2049 bytes, closed wire/parser budgets, truncation,
+actual Darwin ancillary truncation and release of all 32 queued descriptor
+references, malformed rights, full socket, sequence replay, stale generation,
+packet flood, lease expiry, unique concurrent scope IDs, sent clock-proof tickets,
+Off receiver/read/clock counters and park acknowledgement. Eleven transport unit
+tests pass under the ordinary parallel harness. A real receiver queue-overflow
+Host unit preserves later accepted Job Ends without treating overflow as closure.
+Recorder tests cover observed/missing/unaligned begins and ends, retirement,
+Watching retention/cutoffs, source quotas, arena/export limits, and full JSON and
+summary sentinel scans. Authoritative reservation tests cover successful/denied
+grow, shrink, close, reset and stale generation. Spill tests cover shared physical
+Arc dedup, typed metrics, checked arithmetic, 4,096-node/65,536-metric limits,
+malformed metric panic isolation and Off collection gates.
+
+Initial Rust attempts exhausted local disk space and left incomplete cached
+executables. Only reproducible obsolete observability build executables were
+removed; source worktrees, user changes and dependency pins were preserved.
+After clearing incomplete example artifacts, the final workspace test rerun passed
+without a disk-space failure. Compiler linker-size notices are distinct from the
+clean warnings-denied Clippy gate.
+
+## Actual confined subprocess gates
+
+Phase4a was run before the deeper instrumentation: the genuine
+`spawned_worker_diagnostics_are_confined_and_optional` test passed through formal
+`HostedPlugin::spawn`, supervisor/posix_spawn and Seatbelt. Ready comes from the
+receiver created only after confinement. A real four-timestamp native exchange
+proved shared monotonic time. Host Off parks its receive FD and leaves read/clock
+counters unchanged while Query continues on the same PID/epoch. Shutdown reaps it.
+The test never confines its parent process.
+
+The final selected binary was rebuilt with:
+
+```bash
+cargo build -p prisena-default-worker --locked --no-default-features \
+  --features plugin-parquet,query,generate --bin prisena-default-worker
+PRISENA_SMOKE_WORKER="$PWD/target/debug/prisena-default-worker" \
+PRISENA_RESOURCE_PRESSURE_FIXTURE=/tmp/prisena-p4-reservation-pressure.parquet \
+cargo test -p prisena-default-worker --locked --no-default-features \
+  --features plugin-parquet,query,generate --lib spawned_worker_ \
+  -- --ignored --nocapture --test-threads=1
+```
+
+All six genuine spawned tests passed (16.09 seconds): optional diagnostics under
+Seatbelt, real capture/resources/spill, fixed terminal Open/Query timings,
+Document/Preview/Query and clean stop, Generate output authority, and business
+Worker loss/retry fencing. The last test intentionally verifies business lane
+loss; diagnostic errors do not invoke that fencing path.
+
+The new capture test crowds the parent with 220 descriptors before formal spawn,
+proving fixed inherited targets cannot alias source descriptors. Its disposable
+2,097,152-row id/payload Parquet fixture uses the existing resource-probe Sort SQL,
+one executor partition and a 256 MiB cohort budget. The real capture contained 24
+records, observed bootstrap/Query starts, dense accepted owner/Job/attempt IDs,
+Query and Worker cohort reservation peaks, and exact executed-plan spill metrics:
+3 spills / 294,181,416 bytes; spilled rows appeared only as cardinality buckets.
+Full JSON and copied summary exclude source path, SQL, label, raw Job ID and
+calendar-time sentinels. The test then retires only the diagnostic endpoint,
+executes another Query on the same PID and proves shutdown reaps the Worker.
+No new integration target or public network is used.
+
+## Presentation and remaining acceptance
+
+Browser-only fixture: 10 checks passed in each of light, dark and system themes
+at the configured minimum 1080 × 700 and additionally at 960 × 640. The modal retained paging, partial/resource columns, keyboard/focus,
+no horizontal dialog overflow, bounded copy, Frozen+Watching coexistence and
+canceled-save/discard behavior. Screenshots were inspected for light and dark.
+This is illustrative presentation evidence, not native acceptance.
+
+Native GUI, actual NSSavePanel save/cancel/0600/temporary-file cleanup, multiple
+Workspace+Editor target routing in the app and the full local acceptance workflow
+remain pending. Lead already established the locked GUI session; no repeated lock
+polling was performed. Phase5 Off/On cold/warm baselines and release/native closeout
+are separate unfinished work. Existing fixed terminal timing remains always on;
+this phase does not claim total Off zero overhead or physical memory/RSS evidence.

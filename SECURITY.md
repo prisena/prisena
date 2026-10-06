@@ -732,3 +732,15 @@ core/memory counts; exact chip model, AC/battery source, physical WebContent mem
 occlusion are unavailable. No OS sampling per record, free system description, machine
 name or actual PID is added. Profiling is an explicit renderer flavor, not a new permission.
 See the [phase 3b contract](docs/research/observability-phase3b-contract-20261006.md).
+
+### Optional Worker diagnostic isolation
+
+[ADR-0171](docs/decisions/0171-isolate-bounded-worker-diagnostic-streams.md) adds
+separate optional FD202 without broadening Seatbelt, file authority or Tauri
+permissions. Closed fixed packets have2048-byte actual ingress and parser bounds.
+Ancillary data, including SCM_RIGHTS/CTRUNC, malformed shapes, replay and floods
+retire that socket only; no Job fence, abort, shutdown or kill follows. Darwin
+preflights rights without installing them and drops the socket to release queued
+references. Native startup proofs and generation-ticket clocks are private; only
+relative time/dense IDs reach export. Default Off parks Host reads; Worker receives
+Begin/Stop, with610-second lease fallback. No upload or persistence is introduced.

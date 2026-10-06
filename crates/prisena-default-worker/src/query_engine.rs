@@ -49,7 +49,7 @@ use prisena_plugin_sdk::plugin_support::{decode, query_profile_identity, query_r
 use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
 use prisena_query::{
     ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput, ExecutionTimingObserver,
-    ExecutionTimingStage, execute_datafusion_run_with_limits_and_cooperation_observed,
+    ExecutionTimingStage,
 };
 
 #[cfg(all(test, feature = "plugin-parquet", feature = "query"))]
@@ -258,6 +258,8 @@ pub(crate) fn execute_query_job(
     let output = output?;
     context.check_cancelled()?;
     context.report_progress("validate", 1, Some(2));
+    let encoding_scope =
+        context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::QueryEncode);
     let encoding_started = Instant::now();
     let frame = encode_query_frame(
         output,
@@ -271,6 +273,9 @@ pub(crate) fn execute_query_job(
         },
     );
     context.report_timing(WorkerTimingStage::QueryEncode, encoding_started.elapsed());
+    if let Some(scope) = encoding_scope {
+        scope.finish(frame.is_err());
+    }
     let frame = frame?;
     let query_run = run_envelope(&job, query, target_kind, &facts, &frame);
     context.report_progress("complete", 2, Some(2));
@@ -397,6 +402,9 @@ async fn execute_query_with_resources_async(
         .with_allow_ddl(false)
         .with_allow_dml(false)
         .with_allow_statements(false);
+    let sql_scope = timing.and_then(|t| {
+        t.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::QueryPlan)
+    });
     let sql_started = timing.map(|_| Instant::now());
     let planned = context.sql_with_options(sql, options).await;
     let sql_elapsed = sql_started.map(|started| started.elapsed());
@@ -406,6 +414,9 @@ async fn execute_query_with_resources_async(
         }
         QueryFailure::Planning(public_planning_diagnostic(&error))
     })?;
+    if let Some(scope) = sql_scope {
+        scope.finish(false);
+    }
     let tables = tables_read(&context, dataframe.logical_plan(), &registered);
     let observed_engine_options = observe_engine_options(&context);
     let cooperation = if settings.enforce_batch_size_in_joins {
@@ -429,13 +440,66 @@ async fn execute_query_with_resources_async(
         }
     };
     let observer: Option<&ExecutionTimingObserver<'_>> = timing.map(|_| &observer as _);
-    let execution = execute_datafusion_run_with_limits_and_cooperation_observed(
+    let boundary_scopes = std::sync::Mutex::new(std::array::from_fn::<_, 3, _>(|_| {
+        None::<prisena_worker_diagnostics::Scope>
+    }));
+    let boundary = |event: prisena_query::ExecutionBoundary| {
+        use prisena_query::{ExecutionBoundary as B, ExecutionTimingStage as T};
+        if matches!(event, B::Enabled) {
+            return timing.is_some_and(|t| t.diagnostics_enabled());
+        }
+        let (stage, complete) = match event {
+            B::Enabled => unreachable!("handled gate"),
+            B::Begin(s) => (s, None),
+            B::End(s, c) => (s, Some(c)),
+        };
+        let (index, stage) = match stage {
+            T::Planning => (0, prisena_format_worker_runtime::DiagnosticStage::QueryPlan),
+            T::Execution => (
+                1,
+                prisena_format_worker_runtime::DiagnosticStage::QueryExecute,
+            ),
+            T::Metrics => (
+                2,
+                prisena_format_worker_runtime::DiagnosticStage::QueryMetrics,
+            ),
+        };
+        let Some(timing) = timing else { return false };
+        if let Some(complete) = complete {
+            let scope = boundary_scopes
+                .lock()
+                .ok()
+                .and_then(|mut s| s[index].take());
+            if let Some(scope) = scope {
+                let current = scope.is_current();
+                scope.finish(!complete);
+                if !current && timing.diagnostics_enabled() {
+                    timing.diagnostic_missing_begin(stage);
+                }
+            } else if timing.diagnostics_enabled() {
+                timing.diagnostic_missing_begin(stage);
+            }
+        } else {
+            if !timing.diagnostics_enabled() {
+                return false;
+            }
+            let scope = timing.diagnostic_scope(stage);
+            if let Ok(mut s) = boundary_scopes.lock() {
+                s[index] = scope;
+            }
+        }
+        true
+    };
+    let boundaries: Option<&prisena_query::ExecutionBoundaryObserver> =
+        timing.map(|_| &boundary as _);
+    let execution = prisena_query::execute_datafusion_run_with_diagnostics(
         &context,
         dataframe,
         run_id,
         retention,
         cooperation,
         observer,
+        boundaries,
     )
     .await
     .map_err(|error| {
@@ -445,6 +509,20 @@ async fn execute_query_with_resources_async(
             QueryFailure::Execution(error.to_string())
         }
     })?;
+    if let (Some(timing), Some(spill)) = (timing, execution.spill) {
+        timing.diagnostic_summary(
+            prisena_format_worker_runtime::DiagnosticStage::Spill,
+            spill.count,
+            spill.bytes,
+            !spill.complete,
+        );
+        timing.diagnostic_summary(
+            prisena_format_worker_runtime::DiagnosticStage::SpillRows,
+            spill.rows,
+            0,
+            !spill.complete,
+        );
+    }
     Ok(DataFusionQueryOutput {
         execution,
         observed_engine_options,

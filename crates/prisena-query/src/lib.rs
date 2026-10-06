@@ -61,6 +61,7 @@ const MAX_RESULT_BYTES: u64 = prisena_model::query_result::MAX_RESULT_PAYLOAD_BY
 /// One terminal execution: plan evidence, totals over every produced row and
 /// batch, and the bounded retained rows.
 pub struct ExecutionRunOutput {
+    pub spill: Option<SpillObservation>,
     pub plan_evidence: PlanEvidence,
     pub columns: Vec<ResultColumn>,
     pub total_rows: u64,
@@ -102,6 +103,106 @@ pub enum ExecutionTimingStage {
     /// Exact executed-plan terminal metrics and evidence collection,
     /// including bounded plan formatting and operator projection.
     Metrics,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SpillObservation {
+    pub count: u64,
+    pub bytes: u64,
+    pub rows: u64,
+    pub complete: bool,
+}
+#[derive(Clone, Copy, Debug)]
+pub enum ExecutionBoundary {
+    Enabled,
+    Begin(ExecutionTimingStage),
+    End(ExecutionTimingStage, bool),
+}
+/// Only Enabled reads the boolean result; Begin/End return values are ignored.
+/// Each invocation is panic-isolated and never changes Query output.
+pub type ExecutionBoundaryObserver<'a> = dyn Fn(ExecutionBoundary) -> bool + Send + Sync + 'a;
+struct BoundaryScope<'a> {
+    observer: Option<&'a ExecutionBoundaryObserver<'a>>,
+    stage: ExecutionTimingStage,
+    complete: bool,
+}
+impl<'a> BoundaryScope<'a> {
+    fn new(
+        observer: Option<&'a ExecutionBoundaryObserver<'a>>,
+        stage: ExecutionTimingStage,
+    ) -> Self {
+        if let Some(o) = observer {
+            let _ = catch_unwind(AssertUnwindSafe(|| o(ExecutionBoundary::Begin(stage))));
+        }
+        Self {
+            observer,
+            stage,
+            complete: false,
+        }
+    }
+    fn finish(mut self, complete: bool) {
+        self.complete = complete;
+    }
+}
+impl Drop for BoundaryScope<'_> {
+    fn drop(&mut self) {
+        if let Some(o) = self.observer {
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                o(ExecutionBoundary::End(self.stage, self.complete))
+            }));
+        }
+    }
+}
+/// The exact executed physical Arc only. Shared nodes are counted once;
+/// bounded traversal or arithmetic overflow marks incomplete, never exact.
+fn spill_observation(physical: &Arc<dyn ExecutionPlan>) -> SpillObservation {
+    catch_unwind(AssertUnwindSafe(|| collect_spill_observation(physical))).unwrap_or_default()
+}
+fn collect_spill_observation(physical: &Arc<dyn ExecutionPlan>) -> SpillObservation {
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![physical.clone()];
+    let mut output = SpillObservation {
+        complete: true,
+        ..Default::default()
+    };
+    let mut metrics_seen = 0usize;
+    while let Some(plan) = stack.pop() {
+        if !seen.insert(Arc::as_ptr(&plan) as *const () as usize) {
+            continue;
+        }
+        if seen.len() > 4096 {
+            output.complete = false;
+            break;
+        }
+        if let Some(metrics) = plan.metrics() {
+            for metric in metrics.iter() {
+                metrics_seen += 1;
+                if metrics_seen > 65_536 {
+                    output.complete = false;
+                    return output;
+                }
+                let (slot, n) = match metric.value() {
+                    MetricValue::SpillCount(n) => (&mut output.count, n.value() as u64),
+                    MetricValue::SpilledBytes(n) => (&mut output.bytes, n.value() as u64),
+                    MetricValue::SpilledRows(n) => (&mut output.rows, n.value() as u64),
+                    _ => continue,
+                };
+                if let Some(total) = slot.checked_add(n) {
+                    *slot = total
+                } else {
+                    output.complete = false;
+                    return output;
+                }
+            }
+        }
+        let children = plan.children();
+        if stack.len() + children.len() > 4096 {
+            output.complete = false;
+            break;
+        }
+        stack.extend(children.into_iter().cloned());
+    }
+    output
 }
 
 /// An optional observer runs only at stage boundaries, never for each row or
@@ -299,6 +400,27 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation_observed(
     cooperation: ExecutionCooperation,
     observer: Option<&ExecutionTimingObserver<'_>>,
 ) -> Result<ExecutionRunOutput, ExecutionRunError> {
+    execute_datafusion_run_with_diagnostics(
+        context,
+        dataframe,
+        run_id,
+        retention,
+        cooperation,
+        observer,
+        None,
+    )
+    .await
+}
+
+pub async fn execute_datafusion_run_with_diagnostics(
+    context: &SessionContext,
+    dataframe: DataFrame,
+    run_id: &str,
+    retention: ExecutionRetentionLimits,
+    cooperation: ExecutionCooperation,
+    observer: Option<&ExecutionTimingObserver<'_>>,
+    boundaries: Option<&ExecutionBoundaryObserver<'_>>,
+) -> Result<ExecutionRunOutput, ExecutionRunError> {
     let retention = retention.bounded();
     let limits = PlanEvidenceLimits::PRODUCTION;
     let unoptimized = dataframe.logical_plan().clone();
@@ -309,12 +431,14 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation_observed(
 
     // This is the sole physical-plan construction. The same Arc is
     // displayed, drained, and inspected for terminal metrics.
+    let planning_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Planning);
     let planning_started = observer.map(|_| Instant::now());
     let planned = dataframe
         .create_physical_plan()
         .await
         .map_err(|error| ExecutionRunError::datafusion(error, "Physical planning failed"));
     observe_timing(observer, ExecutionTimingStage::Planning, planning_started);
+    planning_scope.finish(planned.is_ok());
     let physical = planned?;
     let physical = if cooperation == ExecutionCooperation::CrossJoins {
         physical
@@ -393,6 +517,7 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation_observed(
     let mut total_batches = 0_usize;
     let mut batches = Vec::new();
 
+    let execution_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Execution);
     let execution_started = observer.map(|_| Instant::now());
     let mut stream = match execute_stream(Arc::clone(&physical), context.task_ctx()) {
         Ok(stream) => stream,
@@ -423,10 +548,12 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation_observed(
     }
     .await;
     observe_timing(observer, ExecutionTimingStage::Execution, execution_started);
+    execution_scope.finish(drained.is_ok());
     drained?;
 
     // Only now are the metrics terminal. `physical` is the exact Arc passed to
     // `execute_stream`, rather than a separately rebuilt equivalent plan.
+    let metrics_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Metrics);
     let metrics_started = observer.map(|_| Instant::now());
     let executed_artifact = physical_artifact(
         run_id,
@@ -440,7 +567,13 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation_observed(
         true,
         limits,
     );
+    let spill = boundaries
+        .filter(|o| {
+            catch_unwind(AssertUnwindSafe(|| o(ExecutionBoundary::Enabled))).unwrap_or(false)
+        })
+        .map(|_| spill_observation(&physical));
     observe_timing(observer, ExecutionTimingStage::Metrics, metrics_started);
+    metrics_scope.finish(true);
 
     let artifacts = vec![
         unoptimized_artifact,
@@ -461,6 +594,7 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation_observed(
     };
 
     Ok(ExecutionRunOutput {
+        spill,
         plan_evidence: PlanEvidence {
             schema_version: 1,
             producer: PlanProducer {
@@ -1562,5 +1696,135 @@ mod tests {
         assert!(projection.warnings.iter().any(|warning| {
             warning.contains("embedded expression subquery") && warning.contains("omitted")
         }));
+    }
+    #[tokio::test]
+    async fn diagnostic_gate_and_panicking_observer_leave_query_results_unchanged() {
+        for enabled in [false, true] {
+            let context = SessionContext::new();
+            let dataframe = context.sql("SELECT 1 AS n").await.unwrap();
+            let boundaries = |event| {
+                if matches!(event, ExecutionBoundary::Enabled) {
+                    return enabled;
+                }
+                panic!("diagnostic observer sentinel");
+            };
+            let output = execute_datafusion_run_with_diagnostics(
+                &context,
+                dataframe,
+                "diagnostic-run",
+                ExecutionRetentionLimits::managed_defaults(2),
+                ExecutionCooperation::EngineDefault,
+                None,
+                Some(&boundaries),
+            )
+            .await
+            .unwrap();
+            assert_eq!(output.total_rows, 1);
+            assert_eq!(output.spill.is_some(), enabled);
+        }
+    }
+    #[derive(Debug)]
+    struct SpillPlan {
+        base: Arc<dyn ExecutionPlan>,
+        children: Vec<Arc<dyn ExecutionPlan>>,
+        metrics: datafusion::physical_plan::metrics::MetricsSet,
+        panic: bool,
+    }
+    impl datafusion::physical_plan::DisplayAs for SpillPlan {
+        fn fmt_as(
+            &self,
+            _: datafusion::physical_plan::DisplayFormatType,
+            f: &mut std::fmt::Formatter<'_>,
+        ) -> std::fmt::Result {
+            write!(f, "SpillPlan")
+        }
+    }
+    impl ExecutionPlan for SpillPlan {
+        fn name(&self) -> &str {
+            "SpillPlan"
+        }
+        fn properties(&self) -> &Arc<datafusion::physical_plan::PlanProperties> {
+            self.base.properties()
+        }
+        fn children(&self) -> Vec<&Arc<dyn ExecutionPlan>> {
+            self.children.iter().collect()
+        }
+        fn with_new_children(
+            self: Arc<Self>,
+            _: Vec<Arc<dyn ExecutionPlan>>,
+        ) -> datafusion::common::Result<Arc<dyn ExecutionPlan>> {
+            Ok(self)
+        }
+        fn execute(
+            &self,
+            p: usize,
+            c: Arc<datafusion::execution::TaskContext>,
+        ) -> datafusion::common::Result<datafusion::physical_plan::SendableRecordBatchStream>
+        {
+            self.base.execute(p, c)
+        }
+        fn apply_expressions(
+            &self,
+            _: &mut dyn FnMut(
+                &Arc<dyn datafusion::physical_expr::PhysicalExpr>,
+            ) -> datafusion::common::Result<TreeNodeRecursion>,
+        ) -> datafusion::common::Result<TreeNodeRecursion> {
+            Ok(TreeNodeRecursion::Continue)
+        }
+        fn metrics(&self) -> Option<datafusion::physical_plan::metrics::MetricsSet> {
+            assert!(!self.panic, "metrics sentinel");
+            Some(self.metrics.clone())
+        }
+    }
+    fn spill_plan(
+        children: Vec<Arc<dyn ExecutionPlan>>,
+        n: usize,
+        repeated: usize,
+        panic: bool,
+    ) -> Arc<dyn ExecutionPlan> {
+        use datafusion::physical_plan::metrics::{Count, Metric, MetricsSet};
+        let count = Count::new();
+        count.add(n);
+        let mut metrics = MetricsSet::new();
+        for _ in 0..repeated {
+            metrics.push(Arc::new(Metric::new(
+                MetricValue::SpillCount(count.clone()),
+                None,
+            )));
+        }
+        let bytes = Count::new();
+        bytes.add(43);
+        metrics.push(Arc::new(Metric::new(
+            MetricValue::SpilledBytes(bytes),
+            None,
+        )));
+        let rows = Count::new();
+        rows.add(17);
+        metrics.push(Arc::new(Metric::new(MetricValue::SpilledRows(rows), None)));
+        Arc::new(SpillPlan {
+            base: Arc::new(datafusion::physical_plan::empty::EmptyExec::new(Arc::new(
+                datafusion::arrow::datatypes::Schema::empty(),
+            ))),
+            children,
+            metrics,
+            panic,
+        })
+    }
+    #[test]
+    fn exact_arc_spill_deduplicates_shared_nodes_and_bounds_traversal_arithmetic_and_panics() {
+        let shared = spill_plan(vec![], 3, 1, false);
+        let root = spill_plan(vec![shared.clone(), shared], 0, 0, false);
+        let s = spill_observation(&root);
+        assert!(s.complete);
+        assert_eq!((s.count, s.bytes, s.rows), (3, 86, 34));
+        let a = spill_plan(vec![], usize::MAX, 1, false);
+        let b = spill_plan(vec![], 1, 1, false);
+        assert!(!spill_observation(&spill_plan(vec![a, b], 0, 0, false)).complete);
+        let wide = (0..4097).map(|_| spill_plan(vec![], 0, 0, false)).collect();
+        assert!(!spill_observation(&spill_plan(wide, 0, 0, false)).complete);
+        assert!(!spill_observation(&spill_plan(vec![], 1, 65537, false)).complete);
+        let panic = spill_observation(&spill_plan(vec![], 0, 0, true));
+        assert!(!panic.complete);
+        assert_eq!(panic.count, 0);
     }
 }

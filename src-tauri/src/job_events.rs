@@ -665,7 +665,11 @@ fn read(batch: WatchBatch, worker: &WorkerPresentationBinding) -> Vec<(u64, Read
 }
 
 fn observe_worker_diagnostics(workbench: &Workbench, job_id: &str, snapshot: &JobSnapshot) {
-    if !crate::plugin_performance::collecting() || snapshot.worker_timing.is_none() {
+    if !crate::plugin_performance::collecting() {
+        return;
+    }
+    workbench.bind_job_diagnostics(job_id);
+    if snapshot.worker_timing.is_none() {
         return;
     }
     let binding = workbench.job_worker(job_id);
