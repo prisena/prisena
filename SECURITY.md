@@ -717,8 +717,10 @@ Only NSSavePanel selects the destination; no WebView path is accepted. The nativ
 saver uses an exclusive no-follow 0600 candidate in the retained selected directory,
 syncs and atomically renames it, cleaning candidates on failure. Cancel preserves
 Frozen; ownership/token are rechecked after the panel. No new Tauri permission or
-network authority is added. Native GUI/panel acceptance remains pending and is a
-separate release gate; browser/serialization checks cannot sign it off.
+network authority is added. Native GUI/panel acceptance passed on 2026-10-07, including
+0600 mode, failure cleanup and full-byte sentinel scans of real exports
+([record](docs/research/observability-native-acceptance-20261007.md)); browser and
+serialization checks cannot sign it off.
 
 Phase 3b collects only closed interaction categories/actions/regions/phases and bounded
 numbers. It never reads event targets, selectors, keys, button text or input values into
@@ -744,20 +746,20 @@ a Worker or change a Job result.
 
 [ADR-0171](docs/decisions/0171-isolate-bounded-worker-diagnostic-streams.md) adds
 separate optional FD202 without broadening Seatbelt, file authority or Tauri
-permissions. Closed fixed packets have2048-byte actual ingress and parser bounds.
+permissions. Closed fixed packets have 2048-byte actual ingress and parser bounds.
 Ancillary data, including SCM_RIGHTS/CTRUNC, malformed shapes, replay and floods
 retire that socket only; no Job fence, abort, shutdown or kill follows. Darwin
 preflights rights without installing them and drops the socket to release queued
 references. Native startup proofs and generation-ticket clocks are private; only
 relative time/dense IDs reach export. Default Off parks Host reads; Worker receives
-Begin/Stop, with610-second lease fallback. No upload or persistence is introduced.
+Begin/Stop, with 610-second lease fallback. No upload or persistence is introduced.
 
 
 Worker diagnostic authority handoffs never wait for the registry on a business
 path. Accepted Ready canonicalization is endpoint-owned and subject to the same
 attempt/stale guard as business publication; a retired cell cannot rewrite a
 replacement. Queued Jobs retain the accepted endpoint and capture generation.
-Pending/registered bindings together cap32, with per-endpoint1,024 queued and
+Pending/registered bindings together cap 32, with per-endpoint 1,024 queued and
 1,024 installed mappings. Failed authority handoff closes diagnostics only and
 never invents record loss. Record loss is an incarnation-tagged saturating atomic
 count; overflow/association expiry preserve trusted capture coverage independently

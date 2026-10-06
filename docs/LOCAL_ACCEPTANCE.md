@@ -116,8 +116,10 @@ comparison use the off state.
    save one JSON via NSSavePanel, inspect private 0600 mode, scan all bytes for planted
    path/SQL/value/error/ID/PID/label/date sentinels. Check failures leave no temporary
    files and preserve Frozen. Check keyboard/Escape, light/dark/system and minimum
-   1080×700 layout. This step remains **pending** while the desktop is locked; real
-   spawned Worker tests and Browser Mock cannot satisfy it.
+   1080×700 layout. Passed on 2026-10-07 for the normal and explicit profiling
+   builds and the development line; see the
+   [native record](research/observability-native-acceptance-20261007.md). Real
+   spawned Worker tests and Browser Mock cannot satisfy this step.
 
 Select additional cases by the changed ownership/behavior from what the plugin
 guide lists as [not verified automatically](PLUGINS.md#checks) — Worker
@@ -326,6 +328,15 @@ baseline and implementation at a controlled IPC seam, but the native warning
 IDs remain unattributed. The report preserves that limit and the optional
 Restore1 repeat-page gap; no warning suppression or production fix was made.
 
+The [2026-10-07 observability native record](research/observability-native-acceptance-20261007.md)
+passes step 9 on isolated `tauri build --debug` bundles at `ae1ad524` and `847ea2e3`,
+plus the development line under `bun run dev`. It covers the 60-second, Jobs-settled,
+600-second and manual cutoffs, Watching snapshots, expiry, NSSavePanel cancel, save
+and failure, 0600 sentinel-clean exports, owner and Editor routing, Generate, keyboard,
+appearance, the minimum Window and the React profiling build. It found and fixed a WebKit
+state-update defect (#606) and nullable export fields (#607). The WebView console was not
+inspected.
+
 Add each new result to a dated report under `docs/research/` with a short
 line here when it changes the acceptance boundary. Preserve raw sanitized
 receipts/measurements and disclose failures or blocked cases. A doc-only
@@ -350,9 +361,10 @@ clock read or record; it is not a WebKit run. Fixed terminal timing, paired empt
 controls, timer-call floor and stderr I/O perturbation are recorded separately.
 
 These probes do not close native Status Bar, Help menu, multi-window, Editor,
-NSSavePanel/cancel/failure or normal/profiling GUI checks. Those remain pending
-while the desktop is locked. Browser Mock and confined subprocess evidence must
-never be relabeled as native GUI acceptance.
+NSSavePanel/cancel/failure or normal/profiling GUI checks. The
+[2026-10-07 native record](research/observability-native-acceptance-20261007.md)
+closes them separately. Browser Mock and confined subprocess evidence must never be
+relabeled as native GUI acceptance.
 
 The [phase5 verification record](research/observability-phase5-verification-20261006.md)
 binds the completed non-GUI experiments to clean source, actual compiler inputs
