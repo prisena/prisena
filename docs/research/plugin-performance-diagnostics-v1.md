@@ -11,6 +11,8 @@ what the baseline proves; it is not a release performance SLA. Track the task in
 
 > Worker phase timing addition (2026-10-06): optional fixed terminal fields now emit `workerOpenSource`, `workerOpenRead`, `workerOpenDecode`, `workerOpenCapture`, `workerOpenDocument`, `workerQueryQueueWait`, `workerQueryPlan`, `workerQueryExecute`, `workerQueryEncode` and `workerQueryMetrics`, once per present stage per Job. Their local monotonic, coarse wall-time semantics and unavailable-field rules are defined in [Jobs and events](../PLUGINS.md#jobs-and-events). Existing `workerExecute`/`workerFinalize`, opt-in emission and the historical baseline below are unchanged; these are not engine CPU measurements or a new performance baseline.
 
+> WebView decode/grid addition (2026-10-06): V1 adds `envelopeParse`, `envelopeValidate`, `pluginValidate`, `pluginModel`, `tabularDecode`, `gridFirstVisible`, `scrollGesture` and `scrollGestureFrameGapMax`. Decode subdivisions preserve `pluginDecode` as the total and the existing refusal order; a grid observation requires a real visible-row DOM commit, and scroll gestures emit bounded aggregates without offsets or content. Scope, byte/batch counts, expiry and unavailable-frame semantics are defined in [Shutdown and diagnostics](../PLUGINS.md#shutdown-and-diagnostics). The historical baseline below remains unchanged; these additions have no new native GUI acceptance or release performance baseline.
+
 ## Record contract
 
 `src/api/pluginPerformance.ts` retains at most 2,048 records in one realm.

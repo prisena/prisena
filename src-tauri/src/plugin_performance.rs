@@ -382,6 +382,14 @@ mod tests {
         });
         assert!(parse_snapshot(&baseline.to_string()).is_ok());
         for stage in [
+            "envelopeParse",
+            "envelopeValidate",
+            "pluginValidate",
+            "pluginModel",
+            "tabularDecode",
+            "gridFirstVisible",
+            "scrollGesture",
+            "scrollGestureFrameGapMax",
             "statePublish",
             "renderCommit",
             "firstFrameOpportunity",

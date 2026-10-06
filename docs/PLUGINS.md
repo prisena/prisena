@@ -1448,6 +1448,46 @@ The Worker carries fixed terminal timing observations as before; the
 environment flag controls opt-in Host stderr emission, which remains bounded
 and admits no source paths, SQL, data values or raw errors.
 
+The WebView keeps `pluginDecode` as the producing decoder's total span.
+Its opt-in subdivisions preserve the existing validation/refusal order:
+
+| Performance stage | Observation |
+| --- | --- |
+| `envelopeParse` | Outer framed-response UTF-8/JSON parse after `resultBridge`, before payload claiming; `bytes` is the envelope byte length |
+| `envelopeValidate` | Generated `FormatJobResultEnvelope` validator, before payload claiming; not the subsequent envelope/payload coherence checks |
+| `pluginValidate` | Generated Open document or Query/Preview header validator inside `pluginDecode` |
+| `pluginModel` | Post-validator model construction, request/evidence consistency checks and freezing; disjoint scopes are summed into one record, excluding separately timed Arrow work |
+| `tabularDecode` | `tableFromIPC` and Arrow/header row, coverage and schema agreement checks; `bytes` is the complete private tabular frame, `calls` is its actual Arrow batch count |
+| `gridFirstVisible` | Job start to a layout-effect commit with at least one delivered row intersecting a nonempty grid viewport; DOM evidence, not paint time |
+| `scrollGesture` | First processed scroll event through 150 ms quiet, capped at 5 s; `calls` counts viewport updates and `safeCode` is the closed kind `runResult`, `preview` or `document` |
+| `scrollGestureFrameGapMax` | Maximum local rAF gap during that gesture, with callback count in `calls`; hidden/unavailable/no-frame samples are failed observations, not zero-latency successes |
+
+The binary header's UTF-8/JSON parse is `jsonDecode`. Model and Arrow scopes
+may be disjoint so that the original refusal order remains intact; their
+subtotals are not a new total or an engine CPU measurement. Each reached
+decode subdivision records once for that claim, including a failed validator
+or model check, without changing the result or its acknowledgement rules.
+Missing diagnostic context takes no diagnostic clock readings or schedules.
+
+Grid probes reuse the bounded render-probe lifecycle (eight pending surfaces,
+10 s expiry). `renderCommit` still describes the result Summary; a Query that
+stays on Summary, empty rows, a hidden grid or an unobserved realm never claims
+`gridFirstVisible`. Detached Editor Window commits currently do not hand off
+owner-realm grid probes; those expire as unobserved. Diagnostic visibility
+inspection reads at most 64 clipping ancestors and 64 candidate rows in the
+calculated visible band, retaining no geometry; deeper trees stay unobserved.
+Each child layout commit rechecks the live probe before reading visibility
+geometry, including child-only scrolls after completion or ten-second expiry.
+Scroll sampling is local to the mounted UI realm, with at most four active
+gestures and 4,096 rAF
+callbacks per gesture. Unmount cancels a partial gesture.
+Each mounted grid reuses its diagnostic context within one enabled period;
+off/on transitions isolate subsequent gestures. The development Status Bar
+alone does not enable this opt-in scroll sampler.
+No record includes scroll offsets or cell content. Existing V1 validation, ring capacity and
+native flush behavior remain unchanged; no command, permission, setting,
+persistence or network upload is added.
+
 A development frontend (Vite's dev server: `bun run dev`, `bun run
 dev:browser`) also shows one Status Bar line in each Workbench Window
 (`src/diagnostics/`), which `PRISENA_DEV_STATUS=0` and every build remove

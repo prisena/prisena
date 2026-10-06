@@ -5,7 +5,11 @@ import {
   observePluginPerformance,
   type PluginPerformanceContext,
 } from "../src/api/pluginPerformance";
-import { PluginRenderPerformance } from "../src/api/pluginRenderPerformance";
+import {
+  armPluginGridPerformance,
+  pluginGridRenderKey,
+  PluginRenderPerformance,
+} from "../src/api/pluginRenderPerformance";
 import { queryPerformanceContext } from "./pluginFixtures";
 
 function fixture(visible = true) {
@@ -47,7 +51,7 @@ function fixture(visible = true) {
   };
   return { probe, log, context, frames, timers, nextFrame, nextTimeout,
     stages: () => log.snapshot().records.map(record => record.stage),
-    get flushes() { return flushes; } };
+    get flushes() { return flushes; }, get clockReads() { return clock; } };
 }
 
 test("published Run commit and first frame opportunity are correlated without double-counting StrictMode", () => {
@@ -97,6 +101,35 @@ test("disabled context and unsafe Job identities never allocate a render probe",
   expect(f.timers.size).toBe(0);
   expect(f.frames.size).toBe(0);
   expect(f.log.snapshot().records).toEqual([]);
+});
+
+test("grid clock failures cannot escape replacement, capacity, commit or expiry", () => {
+  const f = fixture();
+  const broken: PluginPerformanceContext = {
+    ...f.context, now() { throw new Error("broken diagnostic clock"); },
+  };
+  const arm = (key: string) => f.probe.arm(broken, { key, jobId: key, kind: "grid" }, 0);
+  arm("job-grid");
+  expect(() => arm("job-grid")).not.toThrow();
+  expect(f.timers.size).toBe(1);
+  expect(() => f.probe.committed("job-grid", "grid")).not.toThrow();
+  expect(f.probe.hasPendingGrid("job-grid")).toBe(false);
+  expect(f.timers.size).toBe(0);
+  expect(f.frames.size).toBe(0);
+  arm("job-expired");
+  expect(() => f.nextTimeout()).not.toThrow();
+  expect(f.probe.hasPendingGrid("job-expired")).toBe(false);
+  expect(f.timers.size).toBe(0);
+  for (let index = 0; index < 9; index += 1) {
+    expect(() => arm(`job-grid-${index}`)).not.toThrow();
+  }
+  expect(f.probe.hasPendingGrid("job-grid-0")).toBe(false);
+  expect(f.timers.size).toBe(8);
+  for (let index = 1; index < 9; index += 1) {
+    expect(() => f.probe.expire(`job-grid-${index}`, "closed", "canceled", "grid")).not.toThrow();
+  }
+  expect(f.timers.size).toBe(0);
+  expect(f.log.snapshot().records).toHaveLength(0);
 });
 
 test("capacity and hidden pages expire without publishing invented paint evidence", () => {
@@ -197,4 +230,80 @@ test("old owner cleanup cannot publish into a fresh Worker epoch probe", () => {
   expect(fresh.map(record => record.stage)).toEqual(["renderCommit", "firstFrameOpportunity"]);
   expect(fresh.every(record => record.epochReference === "plugin-parquet:epoch-2")).toBe(true);
   expect(f.frames.size).toBe(0);
+});
+
+test("a real grid viewport commits once from its Job start without claiming a paint opportunity", () => {
+  const f = fixture();
+  f.probe.arm(f.context, { key: "job-grid", jobId: "job-grid", kind: "grid" }, 0);
+  expect(f.probe.hasPendingGrid("job-grid")).toBe(true);
+  const cleanup = f.probe.committed("job-grid", "grid");
+  cleanup?.();
+  f.probe.committed("job-grid", "grid");
+  expect(f.log.snapshot().records).toEqual([
+    expect.objectContaining({ stage: "gridFirstVisible", durationMs: 1, jobId: "job-grid" }),
+  ]);
+  expect(f.frames.size).toBe(0);
+  expect(f.timers.size).toBe(0);
+  expect(f.flushes).toBe(1);
+  expect(f.probe.hasPendingGrid("job-grid")).toBe(false);
+});
+
+test("Summary and Rows commit independently for the same Query Job", () => {
+  const f = fixture();
+  f.probe.arm(f.context, { key: "job-query", jobId: "job-query" }, 0);
+  f.probe.arm(f.context, { key: "job-query", jobId: "job-query", kind: "grid" }, 0);
+  const summaryCleanup = f.probe.committed("job-query");
+  expect(f.stages()).toEqual(["renderCommit"]);
+  expect(f.timers.size).toBe(2);
+  f.probe.committed("job-query", "grid");
+  expect(f.stages()).toEqual(["renderCommit", "gridFirstVisible"]);
+  f.nextFrame();
+  f.nextFrame();
+  summaryCleanup?.();
+  expect(f.stages()).toEqual(["renderCommit", "gridFirstVisible", "firstFrameOpportunity"]);
+  expect(f.flushes).toBe(2);
+});
+
+test("a Query left in Summary and an empty grid expire without claiming visible rows", () => {
+  const f = fixture();
+  // Neither route calls committed(kind=grid): only a real nonempty viewport can.
+  for (const key of ["job-summary", "job-empty"]) {
+    f.probe.arm(f.context, { key, jobId: key, kind: "grid" }, 0);
+    f.nextTimeout();
+    f.probe.committed(key, "grid");
+  }
+  expect(f.stages()).toEqual(["renderProbeExpired", "renderProbeExpired"]);
+  expect(f.log.snapshot().records.every((record) => record.safeCode === "notObserved"
+    && record.outcome === "failed")).toBe(true);
+  expect(f.frames.size).toBe(0);
+  expect(f.timers.size).toBe(0);
+});
+
+test("grid expiry cannot consume a pending Summary and hidden grids never claim visibility", () => {
+  const f = fixture(false);
+  f.probe.arm(f.context, { key: "job-grid", jobId: "job-grid" }, 0);
+  f.probe.arm(f.context, { key: "job-grid", jobId: "job-grid", kind: "grid" }, 0);
+  f.probe.committed("job-grid", "grid");
+  expect(f.log.snapshot().records.at(-1)).toMatchObject({
+    stage: "renderProbeExpired", safeCode: "notVisible", outcome: "failed",
+  });
+  expect(f.timers.size).toBe(1);
+  f.probe.committed("job-grid");
+  expect(f.stages()).toEqual(["renderProbeExpired", "renderCommit"]);
+  f.probe.expire("job-grid", "routeChanged", "canceled");
+  expect(f.timers.size).toBe(0);
+  expect(f.frames.size).toBe(0);
+});
+
+test("disabled grid diagnostics do not create weak correlations, take clocks or schedule work", () => {
+  const f = fixture();
+  const table = {};
+  armPluginGridPerformance(undefined, { key: "job-disabled", jobId: "job-disabled" }, 0, table);
+  f.probe.arm(undefined, { key: "job-disabled", kind: "grid" }, 0);
+  f.probe.committed("job-disabled", "grid");
+  expect(f.probe.hasPendingGrid("job-disabled")).toBe(false);
+  expect(pluginGridRenderKey(table)).toBeUndefined();
+  expect(f.clockReads).toBe(0);
+  expect(f.frames.size).toBe(0);
+  expect(f.timers.size).toBe(0);
 });

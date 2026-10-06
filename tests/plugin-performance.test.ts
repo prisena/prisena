@@ -114,7 +114,7 @@ describe("opt-in plugin performance evidence", () => {
     const records = log.snapshot().records;
     expect(records.map(item => item.stage)).toEqual([
       "dispatch", "firstJobReading", "jobEvents", "terminalObserved",
-      "resultBridge", "jsonDecode", "pluginDecode", "ack",
+      "resultBridge", "envelopeParse", "envelopeValidate", "jsonDecode", "pluginDecode", "ack",
     ]);
     // The event count, not a poll count, is what the Job's reads cost.
     expect(records.find(item => item.stage === "jobEvents")).toMatchObject({ jobId: "job-1", calls: 3 });
@@ -142,6 +142,37 @@ describe("opt-in plugin performance evidence", () => {
     }, transport, context(log))).rejects.toThrow("decoder rejected");
     expect(commands).toEqual(["fetch_format_job_result", "discard_format_job_result"]);
     expect(log.snapshot().records.find(item => item.stage === "pluginDecode")?.outcome).toBe("failed");
+    expect(JSON.stringify(log.snapshot())).not.toContain("secret.parquet");
+  });
+
+  test.each(["parse", "validate"] as const)("a refused envelope records its %s boundary before claiming", async (boundary) => {
+    const log = new PluginPerformanceLog();
+    log.setEnabled(true);
+    const commands: string[] = [];
+    let decoded = false;
+    const envelope = boundary === "parse" ? "{private_secret" : JSON.stringify({
+      workerJobId: "worker-job-1", payloadKind: "json", payloadBytes: 2,
+      publishesSession: false, private_secret: "/private/secret.parquet",
+    });
+    const encoded = new TextEncoder().encode(envelope);
+    const frame = new Uint8Array(4 + encoded.byteLength + 2);
+    new DataView(frame.buffer).setUint32(0, encoded.byteLength, false);
+    frame.set(encoded, 4);
+    frame.set(new TextEncoder().encode("{}"), 4 + encoded.byteLength);
+    const transport: FormatOperationTransport = async <T,>(command: string): Promise<T> => {
+      commands.push(command);
+      if (command === "fetch_format_job_result") return frame as T;
+      throw new Error(`Unexpected command ${command}`);
+    };
+    await expect(claimFormatJobResult("job-1", () => { decoded = true; },
+      transport, context(log))).rejects.toThrow("Job result");
+    expect(decoded).toBe(false);
+    expect(commands).toEqual(["fetch_format_job_result"]);
+    expect(log.snapshot().records.map(record => record.stage)).toEqual(boundary === "parse"
+      ? ["resultBridge", "envelopeParse"]
+      : ["resultBridge", "envelopeParse", "envelopeValidate"]);
+    expect(log.snapshot().records.at(-1)?.outcome).toBe("failed");
+    expect(JSON.stringify(log.snapshot())).not.toContain("private_secret");
     expect(JSON.stringify(log.snapshot())).not.toContain("secret.parquet");
   });
 

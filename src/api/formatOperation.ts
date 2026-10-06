@@ -32,11 +32,13 @@ import {
 } from "../generated/wire/validators";
 import { utf8ByteLength, validateWire, WireValidationError, type WireValidator } from "./wire";
 import {
+  measurePluginPerformance,
   observePluginPerformance,
   pluginPerformanceNow,
   recordPluginPerformanceDuration,
   safePluginPerformanceCode,
   type PluginPerformanceContext,
+  type PluginPayloadPerformance,
 } from "./pluginPerformance";
 import { beginNativePluginFramePerformance } from "./pluginFramePerformance";
 
@@ -390,7 +392,11 @@ function binaryBytes(value: unknown, subject: string): Uint8Array {
  * envelope][payload bytes]`, which Tauri delivers as an `ArrayBuffer`. The
  * payload is a view of the same bytes; nothing is copied or re-encoded.
  */
-export function splitFramedResponse(value: unknown, subject: string): FramedResponse {
+export function splitFramedResponse(
+  value: unknown,
+  subject: string,
+  performance?: PluginPayloadPerformance,
+): FramedResponse {
   const bytes = binaryBytes(value, subject);
   if (bytes.byteLength < 4) throw new WireValidationError(subject, "has no envelope length");
   const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, false);
@@ -399,7 +405,9 @@ export function splitFramedResponse(value: unknown, subject: string): FramedResp
   }
   let envelope: unknown;
   try {
-    envelope = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(4, 4 + length)));
+    envelope = measurePluginPerformance(performance, "envelopeParse",
+      () => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(4, 4 + length))),
+      { bytes: length });
   } catch {
     throw new WireValidationError(subject, "envelope is not UTF-8 JSON");
   }
@@ -416,8 +424,9 @@ function framed<Envelope extends { readonly payloadKind: FormatPayloadKind; read
   validator: WireValidator<Envelope>,
   subject: string,
   kind: FormatPayloadKind,
+  performance?: PluginPayloadPerformance,
 ): { envelope: Envelope; payload: Uint8Array } {
-  const { envelope, payload } = splitFramedResponse(value, subject);
+  const { envelope, payload } = splitFramedResponse(value, subject, performance);
   const checked = validateWire(envelope, validator, subject, {
     check: (candidate) => {
       if (candidate.payloadKind !== kind) {
@@ -427,7 +436,7 @@ function framed<Envelope extends { readonly payloadKind: FormatPayloadKind; read
         throw new WireValidationError(subject, "payload length disagrees with its envelope");
       }
     },
-  });
+  }, performance && { ...performance, stage: "envelopeValidate" });
   return { envelope: checked, payload };
 }
 
@@ -458,7 +467,8 @@ async function fetchFramedResult(
     throw error;
   }
   observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt, { jobId, calls: 1 });
-  return framed(raw, validateFormatJobResultEnvelope, "Job result", payloadKind);
+  return framed(raw, validateFormatJobResultEnvelope, "Job result", payloadKind,
+    performanceContext && { context: performanceContext, jobId });
 }
 
 function resultFields(envelope: FormatJobResultEnvelope) {

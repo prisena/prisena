@@ -54,6 +54,7 @@ export function DocumentRowsGrid({
   showAnnotations = true,
   windowControls,
   openLink,
+  performanceKind = "document",
 }: {
   window: DocumentRowsWindow;
   ariaLabel: string;
@@ -62,6 +63,7 @@ export function DocumentRowsGrid({
   windowControls?: ReactNode;
   /** Opens the page an annotation value names, such as a row's Row Group. */
   openLink?: DocumentLinkOpener;
+  performanceKind?: "preview" | "document";
 }) {
   const { t, formats } = useI18n();
   const leadingColumns = useMemo((): VirtualColumn<number>[] => (
@@ -126,6 +128,7 @@ export function DocumentRowsGrid({
       height={height}
       emptyLabel={t("document.rowsEmpty")}
       windowControls={windowControls}
+      performanceKind={performanceKind}
     />
   );
 }

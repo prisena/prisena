@@ -179,6 +179,7 @@ function PreviewWindow({ session, context, slot }: {
               {waiting}
               <DocumentRowsGrid
                 window={data}
+                performanceKind="preview"
                 openLink={(target, label) => session.actions.openDocumentLink(context.pageId, target, label)}
                 ariaLabel={slot.title}
                 height="fill"

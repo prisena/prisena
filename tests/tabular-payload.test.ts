@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { tableFromArrays, type Table } from "apache-arrow";
+import { describe, expect, spyOn, test } from "bun:test";
+import { tableFromArrays, tableToIPC, type Table } from "apache-arrow";
 import {
   MAX_TABULAR_HEADER_BYTES,
   QUERY_RUN_RESULT_SCHEMA,
@@ -10,6 +10,8 @@ import {
 } from "../src/api/tabularPayload";
 import { documentRowsFrame, recordedQueryBytes, tabularFrame } from "./tabularFixtures";
 import { PARQUET_PAGES, parquetDocument } from "./documentFixtures";
+import { PluginPerformanceLog, type PluginPayloadPerformance } from "../src/api/pluginPerformance";
+import { WireValidationError } from "../src/api/wire";
 
 const ids = () => tableFromArrays({ id: Int32Array.from([1, 2]) });
 
@@ -170,5 +172,151 @@ describe("Inspection Document rows payloads", () => {
     expect(decode({ table: wide }).columns).toHaveLength(2);
     expect(() => decodeDocumentRowsPayload(tabularFrame({ schemaVersion: "prisena-preview-rows-v2" }, ids()),
       { offset: 0, limit: 2 })).toThrow();
+  });
+});
+
+describe("opt-in tabular decode timings", () => {
+  function timings() {
+    const log = new PluginPerformanceLog();
+    log.setEnabled(true);
+    let clocks = 0;
+    const performance: PluginPayloadPerformance = {
+      context: { log, operation: "query", attemptId: "query-attempt-1", now: () => ++clocks },
+      jobId: "job-query-1",
+    };
+    return { log, performance, clocks: () => clocks };
+  }
+
+  test("a Query reports each phase once and sums only Arrow decode and Arrow/header checks", () => {
+    const { log, performance, clocks } = timings();
+    const payload = recordedQueryBytes();
+    const observed = decodeQueryRunPayload(payload, null, "native", performance);
+    const plain = decodeQueryRunPayload(payload, null);
+    expect(observed.header).toEqual(plain.header);
+    expect(tableToIPC(observed.table, "stream")).toEqual(tableToIPC(plain.table, "stream"));
+    expect(Object.isFrozen(observed)).toBe(true);
+    expect(Object.isFrozen(observed.header)).toBe(true);
+    const records = log.snapshot().records;
+    expect(records.map(record => record.stage).sort())
+      .toEqual(["jsonDecode", "pluginModel", "pluginValidate", "tabularDecode"]);
+    for (const record of records) {
+      expect(record.jobId).toBe("job-query-1");
+      expect(record.attemptId).toBe("query-attempt-1");
+      expect(record.outcome ?? "observed").toBe("observed");
+    }
+    expect(records.find(record => record.stage === "pluginValidate")?.durationMs).toBe(1);
+    expect(records.find(record => record.stage === "pluginModel")?.durationMs).toBe(1);
+    expect(records.find(record => record.stage === "tabularDecode"))
+      .toMatchObject({ durationMs: 2, bytes: payload.byteLength, calls: observed.table.batches.length });
+    expect(clocks()).toBe(10);
+    const serialized = JSON.stringify(records);
+    expect(serialized).not.toContain(observed.header.sql);
+    expect(serialized).not.toContain(observed.header.targetRevision);
+  });
+
+  test("a rows window sums separate request and model scopes without duplicate records", () => {
+    const { log, performance, clocks } = timings();
+    const payload = documentRowsFrame({ offset: 0, limit: 2, total: 2, table: ids() });
+    const observed = decodeDocumentRowsPayload(payload, { offset: 0, limit: 2 }, "native", performance);
+    const plain = decodeDocumentRowsPayload(payload, { offset: 0, limit: 2 });
+    expect(observed.columns).toEqual(plain.columns);
+    expect(observed.table.toArray()).toEqual(plain.table.toArray());
+    const records = log.snapshot().records;
+    expect(records.map(record => record.stage).sort())
+      .toEqual(["jsonDecode", "pluginModel", "pluginValidate", "tabularDecode"]);
+    expect(records.find(record => record.stage === "pluginModel")?.durationMs).toBe(2);
+    expect(records.find(record => record.stage === "tabularDecode"))
+      .toMatchObject({ durationMs: 2, bytes: payload.byteLength, calls: observed.table.batches.length });
+    expect(clocks()).toBe(12);
+  });
+
+  test("a generated schema refusal remains a WireValidationError and does not start model construction", () => {
+    const { log, performance } = timings();
+    const payload = tabularFrame(queryHeader({ extra: true }), ids());
+    expect(() => decodeQueryRunPayload(payload, null, "native", performance)).toThrow(WireValidationError);
+    const records = log.snapshot().records;
+    expect(records.map(record => record.stage).sort()).toEqual(["jsonDecode", "pluginValidate", "tabularDecode"]);
+    expect(records.find(record => record.stage === "pluginValidate")?.outcome).toBe("failed");
+    expect(records.find(record => record.stage === "tabularDecode"))
+      .toMatchObject({ durationMs: 1, outcome: "observed", bytes: payload.byteLength, calls: 1 });
+  });
+
+  test("a mismatch with Arrow is attributed to tabularDecode, preserving refusal order", () => {
+    const { log, performance } = timings();
+    const payload = tabularFrame(queryHeader({
+      columns: [{ name: "other", type: "Int32", typeFamily: "number" }],
+      tables: ["repeated", "repeated"],
+    }), ids());
+    expect(() => decodeQueryRunPayload(payload, null, "native", performance)).toThrow("columns disagree with the Arrow schema");
+    const records = log.snapshot().records;
+    expect(records.map(record => record.stage).sort()).toEqual(["jsonDecode", "pluginValidate", "tabularDecode"]);
+    expect(records.find(record => record.stage === "pluginValidate")?.outcome ?? "observed").toBe("observed");
+    expect(records.find(record => record.stage === "tabularDecode"))
+      .toMatchObject({ durationMs: 2, outcome: "failed", calls: 1 });
+  });
+
+  test("request and annotation refusals are model failures, with no payload or raw error in records", () => {
+    for (const mismatch of ["request", "annotation"] as const) {
+      const { log, performance } = timings();
+      const payload = documentRowsFrame({ offset: 0, limit: 2, total: 2, table: ids(),
+        ...(mismatch === "annotation" ? { annotations: [{ id: "rowGroup", label: "secret-label", values: [0] }] } : {}) });
+      expect(() => decodeDocumentRowsPayload(payload,
+        { offset: mismatch === "request" ? 1 : 0, limit: 2 }, "native", performance))
+        .toThrow(mismatch === "request" ? "does not match its rows window" : "annotation does not match its rows");
+      const records = log.snapshot().records;
+      expect(records.find(record => record.stage === "pluginModel")?.outcome).toBe("failed");
+      expect(records.find(record => record.stage === "tabularDecode")?.outcome).toBe("observed");
+      expect(records.filter(record => record.stage === "pluginModel")).toHaveLength(1);
+      expect(JSON.stringify(records)).not.toContain("secret-label");
+      expect(JSON.stringify(records)).not.toContain("does not match its rows window");
+    }
+  });
+
+  test("the frame decoder records only reached phases when UTF-8 JSON or Arrow decoding fails", () => {
+    const payload = tabularFrame({ schemaVersion: "x" }, ids());
+    const invalidJson = payload.slice();
+    invalidJson[4] = 0xff;
+    const jsonTimings = timings();
+    expect(() => decodeTabularFrame(invalidJson, undefined, jsonTimings.performance)).toThrow("header is not UTF-8 JSON");
+    expect(jsonTimings.log.snapshot().records).toHaveLength(1);
+    expect(jsonTimings.log.snapshot().records[0]).toMatchObject({ stage: "jsonDecode", outcome: "failed" });
+
+    const headerLength = new DataView(payload.buffer).getUint32(0, false);
+    const invalidArrow = payload.slice(0, 4 + headerLength + 16);
+    new DataView(invalidArrow.buffer).setUint32(4 + headerLength + 4, 0x7fffffff, true);
+    const arrowTimings = timings();
+    expect(() => decodeTabularFrame(invalidArrow, undefined, arrowTimings.performance)).toThrow("body is not an Arrow IPC stream");
+    expect(arrowTimings.log.snapshot().records.map(record => record.stage)).toEqual(["jsonDecode", "tabularDecode"]);
+    expect(arrowTimings.log.snapshot().records[1])
+      .toMatchObject({ stage: "tabularDecode", outcome: "failed", bytes: invalidArrow.byteLength });
+    expect(arrowTimings.log.snapshot().records[1]?.calls).toBeUndefined();
+  });
+
+  test("without a diagnostics context all tabular entry points read no clock", () => {
+    const queryPayload = recordedQueryBytes();
+    const rowsPayload = documentRowsFrame({ offset: 0, limit: 2, total: 2, table: ids() });
+    const clock = spyOn(globalThis.performance, "now").mockImplementation(() => { throw new Error("unexpected clock read"); });
+    try {
+      expect(decodeTabularFrame(queryPayload).table.numRows).toBeGreaterThan(0);
+      expect(decodeQueryRunPayload(queryPayload, null).table.numRows).toBeGreaterThan(0);
+      expect(decodeDocumentRowsPayload(rowsPayload, { offset: 0, limit: 2 }).table.numRows).toBe(2);
+      expect(clock).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("a diagnostics sink or clock failure cannot change a decoded result", () => {
+    const payload = recordedQueryBytes();
+    let clocks = 0;
+    const brokenSink: PluginPayloadPerformance = {
+      context: { operation: "query", log: { record: () => { throw new Error("unavailable"); } }, now: () => ++clocks },
+    };
+    const observed = decodeQueryRunPayload(payload, null, "native", brokenSink);
+    expect(observed.header).toEqual(decodeQueryRunPayload(payload, null).header);
+    const brokenClock: PluginPayloadPerformance = {
+      context: { operation: "query", log: { record: () => true }, now: () => { throw new Error("unavailable"); } },
+    };
+    expect(decodeQueryRunPayload(payload, null, "native", brokenClock).header).toEqual(observed.header);
   });
 });

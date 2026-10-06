@@ -18,6 +18,13 @@ import type {
 import { presentPlanEvidence } from "./planEvidence";
 import { checkDocumentPageDescriptor, DOCUMENT_BOUNDS } from "../formats/frontend/documentModel";
 import { freezeWire, utf8ByteLength, validateWire } from "./wire";
+import {
+  measurePluginPerformance,
+  pluginPerformanceNow,
+  recordPluginPerformanceDuration,
+  withPluginPayloadPerformance,
+  type PluginPayloadPerformance,
+} from "./pluginPerformance";
 
 /**
  * The one decoder of binary tabular results (ADR-0155, P4).
@@ -65,12 +72,79 @@ function bytesOf(payload: ArrayBuffer | Uint8Array): Uint8Array {
   return fail("payload is not binary");
 }
 
+/** One record for phases whose existing refusal order makes them disjoint. */
+class TabularDecodeTiming {
+  #durationMs = 0;
+  #measured = false;
+  #failed = false;
+  #available = true;
+  bytes?: number;
+  calls?: number;
+
+  constructor(readonly performance: PluginPayloadPerformance) {}
+
+  #now(): number | undefined {
+    try {
+      const now = pluginPerformanceNow(this.performance.context);
+      return Number.isFinite(now) ? now : undefined;
+    } catch {
+      // A failing diagnostics clock must not refuse a valid result.
+      return undefined;
+    }
+  }
+
+  measure<T>(work: () => T): T {
+    const start = this.#now();
+    this.#measured = true;
+    try {
+      return work();
+    } catch (error) {
+      this.#failed = true;
+      throw error;
+    } finally {
+      const end = this.#now();
+      if (start === undefined || end === undefined || end < start) this.#available = false;
+      else this.#durationMs += end - start;
+    }
+  }
+
+  finish(): void {
+    if (!this.#measured || !this.#available) return;
+    recordPluginPerformanceDuration(this.performance.context, "tabularDecode", this.#durationMs, {
+      jobId: this.performance.jobId,
+      ...(this.bytes === undefined ? {} : { bytes: this.bytes }),
+      ...(this.calls === undefined ? {} : { calls: this.calls }),
+      outcome: this.#failed ? "failed" : "observed",
+    });
+  }
+}
+
+function measurePhase<T>(timing: TabularDecodeTiming | undefined, work: () => T): T {
+  return timing ? timing.measure(work) : work();
+}
+
 /** Split and decode one frame without interpreting its header. */
 export function decodeTabularFrame(
   payload: ArrayBuffer | Uint8Array,
   maximumBytes = MAX_TABULAR_PAYLOAD_BYTES,
+  performance?: PluginPayloadPerformance,
+): TabularResult<unknown> {
+  const tabularTiming = performance && new TabularDecodeTiming(performance);
+  try {
+    return decodeTabularFrameWithTiming(payload, maximumBytes, performance, tabularTiming);
+  } finally {
+    tabularTiming?.finish();
+  }
+}
+
+function decodeTabularFrameWithTiming(
+  payload: ArrayBuffer | Uint8Array,
+  maximumBytes: number,
+  performance: PluginPayloadPerformance | undefined,
+  tabularTiming: TabularDecodeTiming | undefined,
 ): TabularResult<unknown> {
   const bytes = bytesOf(payload);
+  if (tabularTiming) tabularTiming.bytes = bytes.byteLength;
   if (bytes.byteLength > maximumBytes) fail("exceeds its payload bound");
   if (bytes.byteLength < 4) fail("has no header length");
   const headerLength = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, false);
@@ -79,7 +153,8 @@ export function decodeTabularFrame(
   }
   let header: unknown;
   try {
-    header = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(4, 4 + headerLength)));
+    header = measurePluginPerformance(performance, "jsonDecode", () =>
+      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(4, 4 + headerLength))));
   } catch {
     fail("header is not UTF-8 JSON");
   }
@@ -92,10 +167,11 @@ export function decodeTabularFrame(
   }
   let table: Table;
   try {
-    table = tableFromIPC(body);
+    table = measurePhase(tabularTiming, () => tableFromIPC(body));
   } catch {
     fail("body is not an Arrow IPC stream");
   }
+  if (tabularTiming) tabularTiming.calls = table.batches.length;
   return Object.freeze({ header, table, payloadBytes: bytes.byteLength });
 }
 
@@ -146,35 +222,52 @@ export function decodeQueryRunPayload(
   payload: ArrayBuffer | Uint8Array,
   expected: QueryRunExpectation | null,
   origin: PlanEvidence["origin"] = "native",
+  performance?: PluginPayloadPerformance,
 ): TabularResult<QueryRunHeader> {
-  const frame = decodeTabularFrame(payload);
-  const raw: QueryRunResultHeaderV2 = validateWire(frame.header, validateQueryRunResultHeaderV2, "Tabular result Query header", {
-    check: (header) => {
-      checkColumns(header.columns, frame.table);
-      checkQueryCoverage(header.coverage, frame.table);
-      if (header.batches.length !== header.coverage.retainedBatchSummaries) {
+  return withPluginPayloadPerformance(performance, (sample) => decodeQueryRunWithTiming(payload, expected, origin, sample));
+}
+
+function decodeQueryRunWithTiming(
+  payload: ArrayBuffer | Uint8Array,
+  expected: QueryRunExpectation | null,
+  origin: PlanEvidence["origin"],
+  performance: PluginPayloadPerformance | undefined,
+): TabularResult<QueryRunHeader> {
+  const tabularTiming = performance && new TabularDecodeTiming(performance);
+  try {
+    const frame = decodeTabularFrameWithTiming(payload, MAX_TABULAR_PAYLOAD_BYTES, performance, tabularTiming);
+    const raw: QueryRunResultHeaderV2 = validateWire(frame.header, validateQueryRunResultHeaderV2,
+      "Tabular result Query header", {}, performance && { ...performance, stage: "pluginValidate" });
+    measurePhase(tabularTiming, () => {
+      checkColumns(raw.columns, frame.table);
+      checkQueryCoverage(raw.coverage, frame.table);
+    });
+    return measurePluginPerformance(performance, "pluginModel", () => {
+      if (raw.batches.length !== raw.coverage.retainedBatchSummaries) {
         fail("batch summaries disagree with their coverage");
       }
-      if (new Set(header.tables).size !== header.tables.length) fail("names a table twice");
-      if (expected && (header.runId !== expected.runId || header.sql !== expected.sql
-        || header.targetRevision !== expected.targetRevision)) {
+      if (new Set(raw.tables).size !== raw.tables.length) fail("names a table twice");
+      if (expected && (raw.runId !== expected.runId || raw.sql !== expected.sql
+        || raw.targetRevision !== expected.targetRevision)) {
         fail("disagrees with its accepted Run binding");
       }
-    },
-  });
-  const header: QueryRunHeader = freezeWire({
-    runId: raw.runId,
-    sql: raw.sql,
-    targetRevision: raw.targetRevision,
-    tables: raw.tables,
-    engineVersion: raw.engineVersion,
-    planEvidence: presentPlanEvidence(raw.planEvidence, origin),
-    columns: raw.columns,
-    batches: raw.batches,
-    observedEngineOptions: raw.observedEngineOptions,
-    coverage: raw.coverage,
-  });
-  return Object.freeze({ header, table: frame.table, payloadBytes: frame.payloadBytes });
+      const header: QueryRunHeader = freezeWire({
+        runId: raw.runId,
+        sql: raw.sql,
+        targetRevision: raw.targetRevision,
+        tables: raw.tables,
+        engineVersion: raw.engineVersion,
+        planEvidence: presentPlanEvidence(raw.planEvidence, origin),
+        columns: raw.columns,
+        batches: raw.batches,
+        observedEngineOptions: raw.observedEngineOptions,
+        coverage: raw.coverage,
+      });
+      return Object.freeze({ header, table: frame.table, payloadBytes: frame.payloadBytes });
+    });
+  } finally {
+    tabularTiming?.finish();
+  }
 }
 
 /** The Workbench's own facts of one delivered Run. */
@@ -234,26 +327,45 @@ export function decodeDocumentRowsPayload(
   payload: ArrayBuffer | Uint8Array,
   expected: DocumentRowsExpectation,
   origin: "native" | "browserMock" = "native",
+  performance?: PluginPayloadPerformance,
 ): DocumentRowsWindow {
-  const frame = decodeTabularFrame(payload);
-  const table = frame.table;
-  const raw: DocumentRowsHeaderV1 = validateWire(frame.header, validateDocumentRowsHeaderV1, "Tabular result rows header", {
-    check: (header) => {
-      const clampedOffset = header.total === null ? expected.offset : Math.min(expected.offset, header.total);
-      if (header.limit !== expected.limit || header.offset !== clampedOffset
-        || header.retainedRows !== table.numRows || header.retainedRows > header.limit
-        || (header.total !== null && header.offset + header.retainedRows > header.total)) {
+  return withPluginPayloadPerformance(performance, (sample) => decodeDocumentRowsWithTiming(payload, expected, origin, sample));
+}
+
+function decodeDocumentRowsWithTiming(
+  payload: ArrayBuffer | Uint8Array,
+  expected: DocumentRowsExpectation,
+  origin: "native" | "browserMock",
+  performance: PluginPayloadPerformance | undefined,
+): DocumentRowsWindow {
+  const tabularTiming = performance && new TabularDecodeTiming(performance);
+  try {
+    const frame = decodeTabularFrameWithTiming(payload, MAX_TABULAR_PAYLOAD_BYTES, performance, tabularTiming);
+    const table = frame.table;
+    const raw: DocumentRowsHeaderV1 = validateWire(frame.header, validateDocumentRowsHeaderV1,
+      "Tabular result rows header", {}, performance && { ...performance, stage: "pluginValidate" });
+    measurePluginPerformance(performance, "pluginModel", () => {
+      const clampedOffset = raw.total === null ? expected.offset : Math.min(expected.offset, raw.total);
+      if (raw.limit !== expected.limit || raw.offset !== clampedOffset) {
         fail("does not match its rows window");
       }
-      checkColumns(header.columns, table);
-      if (header.capturedColumns !== header.columns.length || header.capturedColumns > header.totalColumns) {
+    });
+    measurePhase(tabularTiming, () => {
+      if (raw.retainedRows !== table.numRows || raw.retainedRows > raw.limit
+        || (raw.total !== null && raw.offset + raw.retainedRows > raw.total)) {
+        fail("does not match its rows window");
+      }
+      checkColumns(raw.columns, table);
+    });
+    return measurePluginPerformance(performance, "pluginModel", () => {
+      if (raw.capturedColumns !== raw.columns.length || raw.capturedColumns > raw.totalColumns) {
         fail("returned inconsistent column counts");
       }
       const ids = new Set<string>();
-      for (const annotation of header.annotations) {
+      for (const annotation of raw.annotations) {
         if (ids.has(annotation.id)) fail("repeats or misnames an annotation");
         ids.add(annotation.id);
-        if (annotation.values.length !== header.retainedRows) fail("annotation does not match its rows");
+        if (annotation.values.length !== raw.retainedRows) fail("annotation does not match its rows");
         // The pages an annotation's values open: one per value, each held
         // to the document's descriptor rules.
         const targeted = new Set<number>();
@@ -264,30 +376,32 @@ export function decodeDocumentRowsPayload(
         }
       }
       // A scope that cannot be read as rows retains none.
-      if (header.unavailable !== undefined && header.retainedRows !== 0) fail("states an unavailable scope beside rows");
+      if (raw.unavailable !== undefined && raw.retainedRows !== 0) fail("states an unavailable scope beside rows");
       // A scope segment is a label, bounded in UTF-8 bytes as the Worker counts them.
-      for (const segment of header.scope) {
+      for (const segment of raw.scope) {
         if (utf8ByteLength(segment.label) > DOCUMENT_BOUNDS.labelBytes) fail("names a scope segment beyond its bound");
       }
-    },
-  });
-  // The header's evidence is frozen; the Arrow table is immutable by use.
-  return Object.freeze({
-    evidenceOrigin: origin,
-    offset: raw.offset,
-    limit: raw.limit,
-    total: raw.total,
-    columns: freezeWire(raw.columns),
-    table,
-    capturedColumns: raw.capturedColumns,
-    totalColumns: raw.totalColumns,
-    byteLimited: raw.byteLimited,
-    cellCharacterLimit: raw.cellCharacterLimit,
-    truncatedCells: raw.truncatedCells,
-    annotations: freezeWire(raw.annotations),
-    scope: freezeWire(raw.scope),
-    ...(raw.unavailable === undefined ? {} : { unavailable: freezeWire(raw.unavailable) }),
-    notes: freezeWire(raw.notes),
-    warnings: freezeWire(raw.warnings),
-  });
+      // The header's evidence is frozen; the Arrow table is immutable by use.
+      return Object.freeze({
+        evidenceOrigin: origin,
+        offset: raw.offset,
+        limit: raw.limit,
+        total: raw.total,
+        columns: freezeWire(raw.columns),
+        table,
+        capturedColumns: raw.capturedColumns,
+        totalColumns: raw.totalColumns,
+        byteLimited: raw.byteLimited,
+        cellCharacterLimit: raw.cellCharacterLimit,
+        truncatedCells: raw.truncatedCells,
+        annotations: freezeWire(raw.annotations),
+        scope: freezeWire(raw.scope),
+        ...(raw.unavailable === undefined ? {} : { unavailable: freezeWire(raw.unavailable) }),
+        notes: freezeWire(raw.notes),
+        warnings: freezeWire(raw.warnings),
+      });
+    });
+  } finally {
+    tabularTiming?.finish();
+  }
 }

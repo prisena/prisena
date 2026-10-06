@@ -6,6 +6,7 @@ import { arrowColumnReaders, type ArrowColumnReader } from "./arrowCells";
 import { TABLE_HEIGHT } from "./tableGeometry";
 import { VirtualTable, type ViewportHeight, type VirtualColumn } from "./VirtualTable";
 import { DocumentValueView } from "../document/documentValues";
+import { pluginGridRenderKey, pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 
 /** The display bound of one cell when the payload states none. */
 export const DEFAULT_CELL_CHARACTER_LIMIT = 4_096;
@@ -29,6 +30,9 @@ export interface ArrowGridProps {
   rowKey?(row: number): string | number;
   emptyLabel?: string;
   windowControls?: ReactNode;
+  /** Diagnostic correlation only; neither value changes the delivered rows. */
+  gridRenderKey?: string;
+  performanceKind?: "runResult" | "preview" | "document";
 }
 
 /**
@@ -50,6 +54,8 @@ export function ArrowGrid({
   rowKey,
   emptyLabel,
   windowControls,
+  gridRenderKey,
+  performanceKind = "runResult",
 }: ArrowGridProps) {
   const { formats } = useI18n();
   const [selected, setSelected] = useState<number | null>(null);
@@ -82,6 +88,11 @@ export function ArrowGrid({
     () => [...leadingColumns, ...dataColumns],
     [dataColumns, leadingColumns],
   );
+  const candidateRenderKey = gridRenderKey ?? pluginGridRenderKey(table);
+  const visibleRowsProbe = useMemo(() => candidateRenderKey === undefined ? undefined : {
+    pending: () => pluginRenderPerformance.hasPendingGrid(candidateRenderKey),
+    committed: () => pluginRenderPerformance.committed(candidateRenderKey, "grid"),
+  }, [candidateRenderKey]);
   return (
     <VirtualTable<number>
       ariaLabel={ariaLabel}
@@ -95,6 +106,8 @@ export function ArrowGrid({
       onSelect={(row) => setSelected(row)}
       emptyLabel={emptyLabel}
       windowControls={windowControls}
+      performanceKind={performanceKind}
+      visibleRowsProbe={visibleRowsProbe}
     />
   );
 }

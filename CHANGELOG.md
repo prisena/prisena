@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Opt-in V1 WebView diagnostics split framed-envelope parsing/validation,
+  plugin validation/model construction and Arrow decoding while preserving
+  the total decode span. Result and Preview grids record their first visible
+  row commit and bounded scroll-gesture/frame-gap aggregates, without offsets,
+  content or new commands ([semantics](docs/PLUGINS.md#shutdown-and-diagnostics)).
+
 - A development frontend (`bun run dev`, `bun run dev:browser`) shows one
   performance line in each Workbench Window's Status Bar: the last Open,
   Preview or Query attempt's measured stages (WebView dispatch to terminal,

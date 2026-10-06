@@ -10,6 +10,7 @@
  * correlation), and only then used. Nothing here performs I/O.
  */
 import type { WireValidationIssue, WireValidator } from "../generated/wire/validators";
+import { measurePluginPerformance, type PluginPayloadPerformance } from "./pluginPerformance";
 
 export type { WireValidationIssue, WireValidator } from "../generated/wire/validators";
 
@@ -68,6 +69,11 @@ export interface WireBounds<T> {
   readonly check?: (value: T) => void;
 }
 
+/** The generated-validator call alone; bounds and model work remain separate. */
+export interface WireValidationPerformance extends PluginPayloadPerformance {
+  readonly stage: "envelopeValidate" | "pluginValidate";
+}
+
 /**
  * Prove `value` is a `T`: its generated validator, then `bounds.check`.
  * Returns the same value, typed; a refusal throws `WireValidationError`.
@@ -77,19 +83,27 @@ export function validateWire<T>(
   validator: WireValidator<T>,
   subject: string,
   bounds: WireBounds<T> = {},
+  performance?: WireValidationPerformance,
 ): T {
-  if (!validator(value)) {
-    const issue = validator.errors?.[0] ?? null;
+  let issue: WireValidationIssue | null = null;
+  const accepted = measurePluginPerformance(performance, performance?.stage ?? "pluginValidate", () => {
+    const valid = validator(value);
+    // Preserve the refusal before a diagnostic sink can reenter this validator.
+    if (!valid) issue = validator.errors?.[0] ?? null;
+    return valid;
+  }, (valid) => valid ? {} : { outcome: "failed" });
+  if (!accepted) {
     throw new WireValidationError(subject, describeWireIssue(issue), issue);
   }
+  const checked = value as T;
   if (bounds.maxBytes !== undefined) {
     const encoded = JSON.stringify(value);
     if (encoded === undefined || utf8ByteLength(encoded) > bounds.maxBytes) {
       throw new WireValidationError(subject, "exceeds its encoded byte bound");
     }
   }
-  bounds.check?.(value);
-  return value;
+  bounds.check?.(checked);
+  return checked;
 }
 
 /**

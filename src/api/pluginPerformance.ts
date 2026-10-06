@@ -50,7 +50,9 @@ const operations: ReadonlySet<string> = new Set(everyMember<PluginPerformanceOpe
 ]));
 const stages: ReadonlySet<string> = new Set(everyMember<PluginPerformanceStage>()([
   "dispatch", "jobEvents", "firstJobReading", "terminalObserved",
-  "resultBridge", "jsonDecode", "pluginDecode", "ack", "cancel",
+  "resultBridge", "envelopeParse", "envelopeValidate", "jsonDecode", "pluginDecode",
+  "pluginValidate", "pluginModel", "tabularDecode", "gridFirstVisible",
+  "scrollGesture", "scrollGestureFrameGapMax", "ack", "cancel",
   "cancelControl", "cancelDrain",
   "statePublish", "renderCommit", "firstFrameOpportunity", "renderProbeExpired",
   "feedbackCommit", "firstFeedbackFrame",
@@ -107,6 +109,7 @@ function validRecord(value: unknown): value is PluginPerformanceRecord {
 export class PluginPerformanceLog {
   readonly #capacity: number;
   #enabled = false;
+  #enabledEpoch = 0;
   #records: PluginPerformanceRecord[] = [];
   #dropped = 0;
 
@@ -119,8 +122,11 @@ export class PluginPerformanceLog {
   }
 
   get enabled(): boolean { return this.#enabled; }
+  /** Changes on each real off/on transition, including ones between scroll events. */
+  get enabledEpoch(): number { return this.#enabledEpoch; }
 
   setEnabled(enabled: boolean): void {
+    if (enabled !== this.#enabled) this.#enabledEpoch += 1;
     this.#enabled = enabled;
     if (!enabled) this.clear();
   }
@@ -177,6 +183,101 @@ export interface PluginPerformanceContext {
   readonly workerTiming?: (timing: FormatJobWorkerTiming) => void;
   /** False when only development diagnostics observe: the opt-in Job frame sampler stays off. */
   readonly sampleJobFrames?: boolean;
+}
+
+/** A payload decoder's diagnostic correlation, separate from its evidence. */
+export interface PluginPayloadPerformance {
+  readonly context: PluginPerformanceContext;
+  readonly jobId?: string;
+  /** One decoder may build its model in several non-overlapping scopes. */
+  readonly model?: PluginModelPerformance;
+}
+
+interface PluginModelPerformance {
+  measure<T>(work: () => T): T;
+}
+
+export interface PluginPerformanceValues {
+  readonly jobId?: string;
+  readonly bytes?: number;
+  readonly calls?: number;
+  readonly outcome?: PluginPerformanceOutcome;
+  readonly safeCode?: string;
+}
+
+/** Observe one synchronous boundary without changing its value or refusal. */
+export function measurePluginPerformance<T>(
+  sample: PluginPayloadPerformance | undefined,
+  stage: PluginPerformanceStage,
+  work: () => T,
+  values: PluginPerformanceValues | ((value: T) => PluginPerformanceValues) = {},
+): T {
+  if (!sample) return work();
+  if (stage === "pluginModel" && sample.model) return sample.model.measure(work);
+  let startedAt: number | undefined;
+  try { startedAt = pluginPerformanceNow(sample.context); } catch { /* diagnostics only */ }
+  let failed = true;
+  let result: T | undefined;
+  try {
+    result = work();
+    failed = false;
+    return result;
+  } finally {
+    if (startedAt !== undefined) {
+      try {
+        const observed = typeof values === "function"
+          ? failed ? {} : values(result as T)
+          : values;
+        observePluginPerformance(sample.context, stage, startedAt, {
+          ...observed,
+          ...(sample.jobId === undefined ? {} : { jobId: sample.jobId }),
+          ...(failed ? { outcome: "failed" } : {}),
+        });
+      } catch {
+        // A clock, observer or diagnostic scheduler cannot refuse a payload.
+      }
+    }
+  }
+}
+
+/** Sum actual model scopes and emit once, including native Run decoration. */
+export function withPluginPayloadPerformance<T>(
+  sample: PluginPayloadPerformance | undefined,
+  work: (sample: PluginPayloadPerformance | undefined) => T,
+): T {
+  if (!sample || sample.model) return work(sample);
+  let observed = false;
+  let failed = false;
+  let invalidClock = false;
+  let durationMs = 0;
+  const scoped: PluginPayloadPerformance = {
+    ...sample,
+    model: {
+      measure: <Value>(build: () => Value): Value => {
+        observed = true;
+        let startedAt: number | undefined;
+        try { startedAt = pluginPerformanceNow(sample.context); } catch { invalidClock = true; }
+        try { return build(); } catch (error) { failed = true; throw error; } finally {
+          if (startedAt !== undefined) {
+            try {
+              const elapsed = pluginPerformanceNow(sample.context) - startedAt;
+              if (Number.isFinite(elapsed) && elapsed >= 0) durationMs += elapsed;
+              else invalidClock = true;
+            } catch { invalidClock = true; }
+          }
+        }
+      },
+    },
+  };
+  try { return work(scoped); } finally {
+    if (observed) {
+      recordPluginPerformanceDuration(sample.context, "pluginModel", invalidClock ? 0 : durationMs, {
+        ...(sample.jobId === undefined ? {} : { jobId: sample.jobId }),
+        outcome: failed || invalidClock ? "failed" : "observed",
+        ...(invalidClock ? { safeCode: "invalidClock" } : {}),
+      });
+    }
+  }
 }
 
 /** The default is off. P02's native opt-in/collection is a separate slice. */
@@ -288,5 +389,28 @@ export function recordPluginPerformanceDuration(
     });
   } catch {
     // Diagnostics cannot change a Job's result or publication disposition.
+  }
+}
+
+/** One mounted consumer shares its context throughout an enabled period. */
+export class PluginPerformanceContextCache {
+  #context: PluginPerformanceContext | undefined;
+  #operation: PluginPerformanceOperation | undefined;
+  #epoch: number | undefined;
+
+  constructor(
+    private readonly resolve: (operation: PluginPerformanceOperation) => PluginPerformanceContext | undefined
+      = enabledPluginPerformanceContext,
+    private readonly epoch: () => number = () => pluginPerformanceLog.enabledEpoch,
+  ) {}
+
+  get(operation: PluginPerformanceOperation): PluginPerformanceContext | undefined {
+    const epoch = this.epoch();
+    if (epoch !== this.#epoch || operation !== this.#operation) {
+      this.#epoch = epoch;
+      this.#operation = operation;
+      this.#context = this.resolve(operation);
+    }
+    return this.#context;
   }
 }

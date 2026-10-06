@@ -47,6 +47,8 @@ export function RunResultToolView() {
                 key={`${context.tabId}:${run.runId}`}
                 ariaLabel={t("results.ariaLabel")}
                 table={run.table}
+                gridRenderKey={run.runId}
+                performanceKind="runResult"
                 columns={run.columns}
                 cellCharacterLimit={run.coverage.cellCharacterLimit}
                 height="fill"
