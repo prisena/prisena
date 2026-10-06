@@ -24,11 +24,17 @@ pub struct QueryMemoryUsage {
     pub overcommitted: bool,
     pub fault: bool,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct QueryMemoryPeaks {
+    pub query: u64,
+    pub cohort: u64,
+}
 
 #[derive(Default)]
 struct Account {
     consumers: BTreeMap<u64, u64>,
     reserved: u64,
+    peak: u64,
 }
 
 #[derive(Default)]
@@ -204,6 +210,7 @@ impl QueryMemoryAccount {
             }
             *current = consumer_total;
             account.reserved = query;
+            account.peak = account.peak.max(query);
             state.reserved = total;
             state.peak = state.peak.max(total);
             Ok(())
@@ -256,16 +263,32 @@ impl QueryMemoryAccount {
         })
     }
 
-    /// Retire once, after cleanup/finalization. Terminal pure results retain no
-    /// account. A stale engine handle cannot recreate a retired registration.
+    /// Peak in the same authoritative successful-grow transaction, not RSS.
+    pub fn peak(&self) -> Option<u64> {
+        let state = self.ledger.ledger.lock().ok()?;
+        (!state.fault)
+            .then(|| state.accounts.get(&self.job).map(|a| a.peak))
+            .flatten()
+    }
+
+    /// Retire once after cleanup; stale handles cannot recreate registration.
     pub fn close(&self) -> Result<(), QueryMemoryError> {
+        self.close_with_peaks().map(|_| ())
+    }
+    /// Snapshot the authoritative peaks in the already-required close
+    /// transaction, without another diagnostic lock or account scan.
+    pub fn close_with_peaks(&self) -> Result<QueryMemoryPeaks, QueryMemoryError> {
         self.update(|state, job| {
             let account = state.accounts.get(job).ok_or(QueryMemoryError::Invariant)?;
             if account.reserved != 0 || !account.consumers.is_empty() {
                 return Err(QueryMemoryError::Invariant);
             }
+            let peaks = QueryMemoryPeaks {
+                query: account.peak,
+                cohort: state.peak,
+            };
             state.accounts.remove(job);
-            Ok(())
+            Ok(peaks)
         })
     }
 }
@@ -273,6 +296,40 @@ impl QueryMemoryAccount {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn close_snapshots_query_and_cohort_peaks_from_the_authoritative_transaction() {
+        let ledger = Arc::new(QueryMemoryLedger::default());
+        ledger.activate(Some(230)).unwrap();
+        let a = ledger.open("a").unwrap();
+        let b = ledger.open("b").unwrap();
+        a.register(1).unwrap();
+        b.register(2).unwrap();
+        a.grow(1, 150, true).unwrap();
+        b.grow(2, 80, true).unwrap();
+        assert_eq!(a.grow(1, 1, true), Err(QueryMemoryError::Capacity));
+        a.shrink(1, 150).unwrap();
+        a.unregister(1).unwrap();
+        assert_eq!(
+            a.close_with_peaks().unwrap(),
+            QueryMemoryPeaks {
+                query: 150,
+                cohort: 230
+            }
+        );
+        assert_eq!(a.peak(), None);
+        b.shrink(2, 80).unwrap();
+        b.unregister(2).unwrap();
+        assert_eq!(
+            b.close_with_peaks().unwrap(),
+            QueryMemoryPeaks {
+                query: 80,
+                cohort: 230
+            }
+        );
+        assert_eq!(ledger.usage().accounts, 0);
+        assert_eq!(ledger.usage().reserved, 0);
+        assert_eq!(a.close_with_peaks(), Err(QueryMemoryError::Invariant));
+    }
 
     #[test]
     fn competing_queries_share_one_capacity_and_failed_growth_changes_no_counts() {
@@ -328,14 +385,22 @@ mod tests {
         assert!(ledger.usage().overcommitted);
         assert_eq!(account.grow(7, 1, true), Err(QueryMemoryError::Capacity));
         assert_eq!(account.reserved(), 150);
+        assert_eq!(account.peak(), Some(150));
         account.shrink(7, 75).unwrap();
         assert!(!ledger.usage().overcommitted);
         account.grow(7, 25, true).unwrap();
         account.shrink(7, 100).unwrap();
+        assert_eq!(account.peak(), Some(150));
         account.unregister(7).unwrap();
         account.close().unwrap();
         assert_eq!(ledger.usage().reserved, 0);
         assert!(!ledger.usage().fault);
+        assert_eq!(account.peak(), None);
+        ledger.activate(Some(100)).unwrap();
+        assert_eq!(ledger.usage().peak, 0);
+        let fresh = ledger.open("new").unwrap();
+        assert_eq!(fresh.peak(), Some(0));
+        fresh.close().unwrap();
     }
 
     #[test]

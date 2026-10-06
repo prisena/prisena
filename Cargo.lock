@@ -4269,6 +4269,7 @@ dependencies = [
  "prisena-plugin-parquet",
  "prisena-plugin-sdk",
  "prisena-query",
+ "prisena-worker-diagnostics",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4300,6 +4301,7 @@ dependencies = [
  "libc",
  "prisena-format-plugin-contract",
  "prisena-format-worker-runtime",
+ "prisena-worker-diagnostics",
  "rustix",
  "serde",
  "serde_json",
@@ -4319,6 +4321,7 @@ dependencies = [
  "futures-util",
  "libc",
  "prisena-format-plugin-contract",
+ "prisena-worker-diagnostics",
  "rustix",
  "serde",
  "serde_json",
@@ -4466,6 +4469,14 @@ dependencies = [
  "prisena-plugin-parquet-wire",
  "schemars 0.8.22",
  "serde_json",
+]
+
+[[package]]
+name = "prisena-worker-diagnostics"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "prisena-format-plugin-contract",
 ]
 
 [[package]]

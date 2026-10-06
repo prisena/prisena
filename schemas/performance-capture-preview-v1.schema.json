@@ -115,6 +115,12 @@
           "maximum": 9007199254740991,
           "minimum": 0,
           "type": "integer"
+        },
+        "workerTailUnavailable": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -136,7 +142,8 @@
         "skippedEntries",
         "skippedEntriesSaturated",
         "summaryOmittedRows",
-        "unalignedWindow"
+        "unalignedWindow",
+        "workerTailUnavailable"
       ],
       "type": "object"
     },
@@ -149,6 +156,12 @@
         "logicalRetainedCountsNotPhysicalMemory",
         "realmLocalProjectionBoundaries",
         "observedRefreshIntervalNotAdvertisedRate",
+        "nativeSharedMonotonicClockRoundTrip",
+        "workerBeginsAndEndsOrPartial",
+        "queryAndCohortReservationPeakNotRss",
+        "exactExecutedArcSpillRowsBucketed",
+        "queueReasonsObservedSetNotAdditive",
+        "interleavedReadDecodeAndTwoCallPlanSummaries",
         "skippedEventTimingEntriesNotRecords"
       ],
       "type": "string"
@@ -177,6 +190,24 @@
           "minimum": 0,
           "type": "integer"
         },
+        "maxBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxCalls": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxCallsLog2": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
         "maxUs": {
           "format": "uint64",
           "maximum": 9007199254740991,
@@ -195,6 +226,12 @@
         "p95Us": {
           "format": "uint64",
           "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partial": {
+          "format": "uint32",
+          "maximum": 4294967295,
           "minimum": 0,
           "type": "integer"
         },
@@ -231,6 +268,7 @@
         "workerStarts",
         "cpuTime",
         "memoryPeaks",
+        "spillMetrics",
         "queueReasons",
         "inProgressWorkerStages",
         "eventTiming",
@@ -281,6 +319,16 @@
         "profilerEditorProjectionUpdate",
         "profilerEditorProjectionNestedUpdate",
         "partial",
+        "queueClassLimit",
+        "queueExecutionPermit",
+        "queueWeightedUnits",
+        "queueMemoryOvercommit",
+        "queueWindowRotation",
+        "queueProtectedHead",
+        "nativeClockProved",
+        "missingBegin",
+        "missingEnd",
+        "stillRunningAtCutoff",
         "logicalOwnership",
         "unknownPayloads",
         "encodedEquivalent",
@@ -533,6 +581,27 @@
         "workerQueryExecute",
         "workerQueryEncode",
         "workerQueryMetrics",
+        "nativePosixSpawn",
+        "nativeLaneConnect",
+        "workerSandboxInit",
+        "workerHello",
+        "workerLaneConnect",
+        "workerPhaseExecute",
+        "workerPhaseFinalize",
+        "workerPhaseOpenSource",
+        "workerPhaseOpenCapture",
+        "workerPhaseOpenDocument",
+        "workerPhaseQueryPlan",
+        "workerPhaseQueryExecute",
+        "workerPhaseQueryEncode",
+        "workerPhaseQueryMetrics",
+        "workerQueueInterval",
+        "workerQueueReasons",
+        "queryReservationPeak",
+        "workerCohortReservationPeak",
+        "querySpill",
+        "querySpilledRows",
+        "workerDiagnosticUnavailable",
         "truncated",
         "retainedSessions",
         "retainedLiveSessions",

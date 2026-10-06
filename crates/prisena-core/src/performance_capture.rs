@@ -58,6 +58,16 @@ pub enum PluginPerformanceCode {
     ProfilerEditorProjectionUpdate,
     ProfilerEditorProjectionNestedUpdate,
     Partial,
+    QueueClassLimit,
+    QueueExecutionPermit,
+    QueueWeightedUnits,
+    QueueMemoryOvercommit,
+    QueueWindowRotation,
+    QueueProtectedHead,
+    NativeClockProved,
+    MissingBegin,
+    MissingEnd,
+    StillRunningAtCutoff,
     LogicalOwnership,
     UnknownPayloads,
     EncodedEquivalent,
@@ -300,15 +310,37 @@ pub fn plugin_performance_stage_profile(stage: Stage) -> Option<PerformanceStage
         ControlReadTotal | ControlWrittenTotal | BulkReadTotal | BulkWrittenTotal => {
             (Sample, Bulk, Realm::NativeHost, None, None)
         }
-        NativeDispatch | NativeWatch | NativeFetch | NativeCancel | VaultWait => {
-            (Span, Essential, Realm::NativeHost, None, None)
-        }
+        NativeDispatch | NativeWatch | NativeFetch | NativeCancel | VaultWait
+        | NativePosixSpawn | NativeLaneConnect => (Span, Essential, Realm::NativeHost, None, None),
         WorkerExecute | WorkerFinalize | WorkerQueryQueueWait => {
             (Span, Essential, Realm::Worker, None, None)
         }
-        WorkerOpenSource | WorkerOpenRead | WorkerOpenDecode | WorkerOpenCapture
-        | WorkerOpenDocument | WorkerQueryPlan | WorkerQueryExecute | WorkerQueryEncode
-        | WorkerQueryMetrics => (Span, Essential, Realm::Worker, Some(WorkerExecute), None),
+        WorkerOpenRead | WorkerOpenDecode | WorkerQueryPlan => {
+            (Summary, Essential, Realm::Worker, Some(WorkerExecute), None)
+        }
+        WorkerQueueReasons | WorkerDiagnosticUnavailable => {
+            (Instant, Essential, Realm::Worker, None, None)
+        }
+        QueryReservationPeak | WorkerCohortReservationPeak | QuerySpill | QuerySpilledRows => {
+            (Sample, Essential, Realm::Worker, None, None)
+        }
+        WorkerSandboxInit
+        | WorkerHello
+        | WorkerLaneConnect
+        | WorkerPhaseExecute
+        | WorkerPhaseFinalize
+        | WorkerPhaseOpenSource
+        | WorkerPhaseOpenCapture
+        | WorkerPhaseOpenDocument
+        | WorkerPhaseQueryPlan
+        | WorkerPhaseQueryExecute
+        | WorkerPhaseQueryEncode
+        | WorkerPhaseQueryMetrics
+        | WorkerQueueInterval => (Span, Essential, Realm::Worker, None, None),
+        WorkerOpenSource | WorkerOpenCapture | WorkerOpenDocument | WorkerQueryExecute
+        | WorkerQueryEncode | WorkerQueryMetrics => {
+            (Span, Essential, Realm::Worker, Some(WorkerExecute), None)
+        }
         FirstJobReading
         | TerminalObserved
         | EnvelopeParse
@@ -336,7 +368,11 @@ pub fn plugin_performance_stage_profile(stage: Stage) -> Option<PerformanceStage
         parent,
         counterpart,
         bytes: PerformanceCountClass::Structural,
-        calls: PerformanceCountClass::Structural,
+        calls: if stage == QuerySpilledRows {
+            PerformanceCountClass::Cardinality
+        } else {
+            PerformanceCountClass::Structural
+        },
     })
 }
 
@@ -689,6 +725,7 @@ pub struct PerformanceCaptureRecordV1 {
 #[derive(Clone, Copy, Debug, Default, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PerformanceCoverageV1 {
+    pub worker_tail_unavailable: u64,
     pub skipped_entries: u64,
     pub skipped_entries_saturated: bool,
     pub report_omitted_rows: u32,
@@ -725,6 +762,16 @@ pub struct PerformanceReportRowV1 {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<PluginPerformanceCode>,
     pub count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partial: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_EXPORT_COUNT"))]
+    pub max_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = "MAX_EXPORT_COUNT"))]
+    pub max_calls: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_calls_log2: Option<u8>,
     pub failed: u32,
     pub canceled: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1001,6 +1048,12 @@ pub enum PerformanceMetricDefinitionV1 {
     LogicalRetainedCountsNotPhysicalMemory,
     RealmLocalProjectionBoundaries,
     ObservedRefreshIntervalNotAdvertisedRate,
+    NativeSharedMonotonicClockRoundTrip,
+    WorkerBeginsAndEndsOrPartial,
+    QueryAndCohortReservationPeakNotRss,
+    ExactExecutedArcSpillRowsBucketed,
+    QueueReasonsObservedSetNotAdditive,
+    InterleavedReadDecodeAndTwoCallPlanSummaries,
     SkippedEventTimingEntriesNotRecords,
 }
 /// Correlation only, passed alongside the retained Editor projection; never source authority.

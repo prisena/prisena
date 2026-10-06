@@ -264,3 +264,10 @@ empty rolling snapshot. Preview/report/summary remain 512 rows, 16 KiB and 120 l
 reserved missing/omitted notices. Ordinary builds retain unavailable React render,
 physical WebContent memory, occlusion and unsupported environment evidence. No command,
 permission, native authority or business Job result changes.
+
+## Phase4 extension (2026-10-06)
+
+The [phase4 contract](observability-phase4-contract-20261006.md) classifies every
+new native/Worker stage and updates read/decode plus aggregate planning as summaries.
+The same generated recorder/export commands carry resources and explicit partial
+coverage; independent private FD202 does not reuse the Job/descriptor protocol.

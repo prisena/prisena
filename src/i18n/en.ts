@@ -15,6 +15,7 @@ export const en = {
   "performance.collectorCoverage": "{entries} uninspected Event Timing entries · {report} omitted report rows · {summary} omitted summary rows",
   "performance.collectorCoverageLowerBound": "At least {entries} uninspected Event Timing entries (counter saturated) · {report} omitted report rows · {summary} omitted summary rows",
   "performance.stage": "Observed stage", "performance.samples": "Observed", "performance.failedSamples": "Failed", "performance.canceledSamples": "Canceled", "performance.median": "Median",
+  "performance.partialSamples": "Partial", "performance.maxBytes": "Maximum bytes", "performance.maxCount": "Maximum count", "performance.cardinalityBucket": "Log₂ bucket {bucket}",
   "performance.p95": "p95 (20+ samples)", "performance.max": "Maximum", "performance.unavailable": "Unavailable",
   "performance.previous": "Previous", "performance.next": "Next", "performance.page": "Page {page} of {pages}",
   "performance.export": "Export JSON…", "performance.copy": "Copy summary", "performance.discard": "Discard capture",

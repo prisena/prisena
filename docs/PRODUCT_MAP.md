@@ -262,4 +262,6 @@ heartbeat lower bounds, window events/refresh intervals, owner/Editor projection
 correlation, bounded environment and explicit missing-evidence semantics. Five fixed React
 regions provide real actual/base elapsed only in the explicit profiling build; normal
 production remains unavailable. See the [phase 3b contract](research/observability-phase3b-contract-20261006.md).
-Native GUI remains pending; phases 4/5 remain outstanding.
+Native GUI remains pending. Phase4 implements optional independent Worker streams,
+real scopes/partial, queue reasons and reservation/spill evidence under ADR-0171;
+phase5 baselines remain outstanding.

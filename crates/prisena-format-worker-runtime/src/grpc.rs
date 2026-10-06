@@ -71,6 +71,7 @@ pub struct GrpcWorkerRuntime {
     bulk: StdUnixStream,
     /// The descriptor lane (ADR-0165); without it a local Open is refused.
     descriptors: Option<StdUnixDatagram>,
+    diagnostics: Option<Arc<prisena_worker_diagnostics::Endpoint>>,
     config: GrpcWorkerRuntimeConfig,
     policy: JobRuntimePolicy,
     adapter: Arc<dyn FormatWorkerAdapter>,
@@ -217,6 +218,7 @@ impl GrpcWorkerRuntime {
             control,
             bulk,
             descriptors: None,
+            diagnostics: None,
             config,
             policy,
             adapter,
@@ -225,6 +227,14 @@ impl GrpcWorkerRuntime {
 
     /// Receive the descriptors of local grants on `lane`, the datagram
     /// socket whose other end the Host sends them on.
+    pub fn with_diagnostics(
+        mut self,
+        diagnostics: Option<Arc<prisena_worker_diagnostics::Endpoint>>,
+    ) -> Self {
+        self.diagnostics = diagnostics;
+        self
+    }
+
     pub fn with_descriptor_lane(mut self, lane: StdUnixDatagram) -> Self {
         self.descriptors = Some(lane);
         self
@@ -281,6 +291,9 @@ impl GrpcWorkerRuntime {
             },
         )
         .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
+        if let Some(endpoint) = &self.diagnostics {
+            jobs.set_diagnostic_sampler(endpoint.sampler());
+        }
         let shared = Arc::new(SharedState {
             expected: self.config,
             binding: tokio::sync::Mutex::new(BindingState::default()),

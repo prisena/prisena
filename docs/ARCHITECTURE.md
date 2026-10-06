@@ -753,3 +753,40 @@ manifest coverage. UI action attempt keys have private lazy random incarnations;
 Host dense ordinals keep independent realms/reloads separate while authenticated
 Editor projection keys retain their intentional shared correlation. Details are
 in the phase3b contract's accuracy follow-up.
+
+## Worker diagnostic stream ownership
+
+The engine-free `prisena-worker-diagnostics` leaf owns optional FD202 transport and
+receiver lifetimes; the pure plugin contract owns fixed private wire. Host
+`streaming_diagnostics` binds trusted socket provider/epoch to accepted owner/Job
+mappings, then the core recorder converts proved native clocks to relative time.
+[ADR-0171](decisions/0171-isolate-bounded-worker-diagnostic-streams.md) and the
+[stage contract](research/observability-phase4-contract-20261006.md) specify packet,
+rate, table and lifecycle bounds. Diagnostic failure closes that endpoint only.
+Stop acknowledges Host receiver parking and drains queued evidence; in-flight
+tails have explicit coverage. Worker-bearing snapshots retain the1-second bounded
+cleanup window. Compact private scope IDs preserve the8MiB conversion arena and
+16MiB export cap; generation changes isolate losses, proof tickets and associations.
+
+
+Worker diagnostic producer handoff is bounded and nonwaiting: launch retains only
+two genuine startup pairs, accepted Ready publishes an endpoint-owned canonical
+cell, and accepted Jobs enqueue generation-tagged trusted mappings. The registry
+consumer owns all receiver activation/probe/park work. Pending and registered
+bindings share32 admission permits; per endpoint the pending queue and installed
+mapping table each cap1,024 entries. A stale/retired cell cannot authorize a
+replacement endpoint. Off revision validation and park/drain/state update are one
+serialized transition; registrations racing Off stay parked. Producer loss uses
+a saturating incarnation-tagged atomic record counter with bounded CAS attempts;
+exhaustion closes diagnostics only. Endpoint loss is independent capture coverage,
+not attached to a possibly excluded owner's first record.
+
+Worker export uses a closed synthetic Worker process lane and dense owner/epoch
+axes, with at most64 nesting/crossing slots per axis and explicit projection
+omissions. Genuine spans/counters/instants project as X/C/i; unplaced summaries
+and terminal-only observations do not acquire invented starts. Native clock1
+retains maximum proven subprocess/anchor uncertainty through Recording and empty
+Watching freezes. Finalize covers preparation, state-lock wait, resource release
+and actual terminal commit; an invariant fault without commit remains incomplete.
+The authoritative close transaction supplies Query/cohort peak snapshots without
+additional diagnostic-only ledger reads.

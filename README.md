@@ -44,7 +44,9 @@ through the generic Inspection Document path with no frontend code of its own
 - **Preview local performance evidence.** The Performance control offers 60-second
   recording, optional Job-settlement extension and Watching snapshots of the last
   30 seconds. Preview timing statistics, copy a summary or save one local JSON;
-  capture is off by default and uploads nothing. Native GUI/export acceptance
+  capture is off by default and uploads nothing. Worker streams include real scopes,
+  observed queue reasons, Query/Worker reservation peaks and exact executed-plan spill;
+  missing ends remain partial. Native GUI/export acceptance
   remains pending; see [local acceptance](docs/LOCAL_ACCEPTANCE.md).
 - **Return to your investigation.** Back/Forward follows Tab and page visits
   across one Workspace's windows and restores the latest page scroll position.

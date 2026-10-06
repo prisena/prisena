@@ -210,8 +210,10 @@ successor notes above and the owning contract before applying an older clause.
 
 ## Record policy
 
-New records continue after **ADR-0170**; archived numbers remain reserved.
+New records continue after **ADR-0171**; archived numbers remain reserved.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes
 recorded in [CHANGELOG.md](CHANGELOG.md).
+
+- [ADR-0171: Isolate bounded Worker diagnostic streams](docs/decisions/0171-isolate-bounded-worker-diagnostic-streams.md).

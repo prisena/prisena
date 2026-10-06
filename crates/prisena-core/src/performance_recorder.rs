@@ -118,6 +118,8 @@ struct RealmState {
 }
 #[derive(Clone)]
 struct Stored {
+    stream_id: u32,
+    stream_open: bool,
     local_clock: bool,
     record: PerformanceCaptureRecordV1,
     at: u64,
@@ -150,11 +152,14 @@ struct Active {
     ids: Identities,
     host_rate: Bucket,
     worker_rate: Bucket,
+    worker_stream_seen: bool,
     coverage: PerformanceCoverageV1,
     end_reason: PerformanceCaptureEndReasonV1,
     jobs_started: u32,
     jobs: BTreeSet<String>,
     worker_seen: BTreeMap<(u32, u8), u64>,
+    worker_scopes: BTreeMap<(u16, u32, u64, u8), (u32, u64)>,
+    next_stream_id: u32,
     ticket: u32,
     clocks: Vec<PerformanceClockWindowV1>,
     retired_realms: BTreeSet<String>,
@@ -193,11 +198,14 @@ impl Active {
             ids,
             host_rate: Bucket::new(now, 1000.0, 200.0),
             worker_rate: Bucket::new(now, 1000.0, 200.0),
+            worker_stream_seen: false,
             coverage: PerformanceCoverageV1::default(),
             end_reason: PerformanceCaptureEndReasonV1::Deadline,
             jobs_started: 0,
             jobs: BTreeSet::new(),
             worker_seen: BTreeMap::new(),
+            worker_scopes: BTreeMap::new(),
+            next_stream_id: 0,
             ticket: 0,
             clocks: Vec::new(),
             retired_realms: BTreeSet::new(),
@@ -251,7 +259,10 @@ impl Active {
             .as_ref()
             .map_or(now, |snapshot| snapshot.cutoff.min(now));
         self.records.retain(|r| {
-            if r.at.saturating_add(WATCH_US) < now {
+            if r.at
+                .saturating_add(if r.stream_open { EXTEND_US } else { WATCH_US })
+                < now
+            {
                 self.occupied[r.source] -= 1;
                 if r.bulk {
                     self.bulk[r.source] -= 1;
@@ -263,6 +274,14 @@ impl Active {
         });
         self.worker_seen
             .retain(|_, at| at.saturating_add(WATCH_US) >= now);
+        let open: BTreeSet<_> = self
+            .records
+            .iter()
+            .filter(|r| r.stream_open)
+            .map(|r| r.stream_id)
+            .collect();
+        self.worker_scopes
+            .retain(|_, (id, at)| at.saturating_add(WATCH_US) >= now || open.contains(id));
         // Identity tables have fixed capacity even across unlimited churn. Full tables
         // yield ordinal zero until the next generation; this is explicit coverage.
     }
@@ -369,6 +388,8 @@ impl Active {
         }
         let local_clock = source < HOST && self.realms[source].alignment.is_none();
         self.records.push_back(Stored {
+            stream_id: 0,
+            stream_open: false,
             local_clock,
             record,
             source,
@@ -439,6 +460,36 @@ impl PerformanceRecorder {
     }
     pub fn collecting(&self) -> bool {
         self.state.lock().is_ok_and(|s| s.active.is_some())
+    }
+    pub fn active_identity(&self) -> Option<(String, u64)> {
+        self.state
+            .lock()
+            .ok()?
+            .active
+            .as_ref()
+            .map(|a| (a.owner.clone(), a.generation))
+    }
+    pub fn note_worker_tail_unavailable(&self) {
+        if let Ok(mut s) = self.state.lock()
+            && let Some(a) = &mut s.active
+        {
+            a.coverage.worker_tail_unavailable =
+                a.coverage.worker_tail_unavailable.saturating_add(1);
+        }
+    }
+    pub fn worker_gate_view(&self) -> (u64, Option<(String, u64)>) {
+        self.state
+            .lock()
+            .map(|s| {
+                (
+                    s.sequence,
+                    s.active
+                        .as_ref()
+                        .filter(|a| a.phase != PerformanceCapturePhaseV1::Stopping)
+                        .map(|a| (a.owner.clone(), a.generation)),
+                )
+            })
+            .unwrap_or((u64::MAX, None))
     }
     pub fn sequence(&self) -> u64 {
         self.state.lock().map_or(0, |s| s.sequence)
@@ -680,7 +731,7 @@ impl PerformanceRecorder {
         a.prune(now);
         if a.watch_snapshot.as_ref().is_some_and(|snapshot| {
             now >= snapshot.cutoff.saturating_add(STOP_US)
-                || snapshot.participants.values().all(|r| r.finalized)
+                || (!a.worker_stream_seen && snapshot.participants.values().all(|r| r.finalized))
         }) {
             let snapshot = a.watch_snapshot.take().expect("checked snapshot");
             let mut coverage = a.coverage;
@@ -693,7 +744,12 @@ impl PerformanceRecorder {
                 .records
                 .iter()
                 .filter(|r| {
-                    r.at >= snapshot.cutoff.saturating_sub(WATCH_US) && r.at <= snapshot.cutoff
+                    (r.at >= snapshot.cutoff.saturating_sub(WATCH_US) && r.at <= snapshot.cutoff)
+                        || (r.stream_id != 0
+                            && r.record.start_us.is_some_and(|start| {
+                                start as i128 + a.origin as i128 <= snapshot.cutoff as i128
+                            })
+                            && (r.stream_open || r.at >= snapshot.cutoff.saturating_sub(WATCH_US)))
                 })
                 .cloned()
                 .collect();
@@ -767,7 +823,9 @@ impl PerformanceRecorder {
                 && (a
                     .stop_started
                     .is_some_and(|started| now >= started.saturating_add(STOP_US))
-                    || (!a.realms.is_empty() && a.realms.iter().all(|r| r.finalized || r.closed)))
+                    || (!a.worker_stream_seen
+                        && !a.realms.is_empty()
+                        && a.realms.iter().all(|r| r.finalized || r.closed)))
         }) && let Some(mut a) = s.active.take()
         {
             a.coverage.missing_final += a
@@ -1259,6 +1317,327 @@ impl PerformanceRecorder {
         }
         receipt(PerformanceSegmentDispositionV1::Accepted, accepted)
     }
+    /// Streaming ingress has genuine native-clock starts and distinct scopes;
+    /// terminal-only Worker observations retain their unplaced semantics.
+    pub fn ingest_worker_stream(
+        &self,
+        input: prisena_format_plugin_host::WorkerDiagnosticObservation,
+        native_now_ns: u64,
+        anchor_recorder_us: u64,
+    ) {
+        use crate::host_api::{
+            PluginPerformanceOperation as O, PluginPerformanceOutcome as Outcome,
+            PluginPerformanceStage as S,
+        };
+        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Stage as D};
+        let now = self.now_us();
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        let frozen_len = state.frozen.as_ref().map_or(0, |f| f.records.len());
+        let Some(a) = state.active.as_mut() else {
+            return;
+        };
+        if a.generation != input.generation {
+            return;
+        }
+        if a.owner != input.owner {
+            a.coverage.other_owner_records += 1;
+            return;
+        }
+        a.worker_stream_seen = true;
+        a.coverage.local_overflow = a.coverage.local_overflow.saturating_add(input.dropped);
+        // Loss/retirement invalidates inference about open scopes in this epoch.
+        // Keep the genuine start, but never extend it to a later cutoff.
+        let marker = input.record.edge == Edge::Partial && input.record.tick == 0;
+        let closed = input.endpoint_closed;
+        if (input.dropped > 0 || closed)
+            && let Some(epoch) = a.ids.epochs.values.get(&input.epoch).copied()
+        {
+            for stored in a
+                .records
+                .iter_mut()
+                .filter(|s| s.stream_open && s.record.epoch as u32 == epoch && s.source == WORKER)
+            {
+                stored.stream_open = !closed;
+                stored.record.code = Some(PluginPerformanceCode::MissingEnd);
+                stored.record.lane_partial = Some(true);
+                if closed {
+                    stored.at = now;
+                }
+            }
+            if closed {
+                for ((e, _, _, _), (_, at)) in &mut a.worker_scopes {
+                    if *e as u32 == epoch {
+                        *at = now;
+                    }
+                }
+            }
+        }
+        if marker {
+            if closed {
+                a.coverage.closed_realms = a.coverage.closed_realms.saturating_add(1);
+            }
+            return;
+        }
+        if !(if input.native_startup.is_some() {
+            a.host_rate.take(now)
+        } else {
+            a.worker_rate.take(now)
+        }) {
+            a.coverage.rate_limited += 1;
+            return;
+        }
+        a.prune(now);
+        if input.clock_proved
+            && let Some(uncertainty) = input.clock_uncertainty_us
+        {
+            let uncertainty = uncertainty.min(u32::MAX as u64) as u32;
+            if let Some(clock) = a.clocks.iter_mut().find(|c| c.clock == 1) {
+                clock.uncertainty_us = Some(clock.uncertainty_us.unwrap_or(0).max(uncertainty));
+            } else {
+                a.clocks.push(PerformanceClockWindowV1 {
+                    clock: 1,
+                    window: 1,
+                    aligned: true,
+                    uncertainty_us: Some(uncertainty),
+                    environment: None,
+                });
+            }
+        }
+        let r = input.record;
+        let outcome = if r.flags & prisena_format_plugin_contract::worker_diagnostics::CANCELED != 0
+        {
+            Outcome::Canceled
+        } else if r.flags & prisena_format_plugin_contract::worker_diagnostics::FAILED != 0 {
+            Outcome::Failed
+        } else {
+            Outcome::Observed
+        };
+        let (stage, duration, bytes, calls, code) = match r.stage {
+            D::Sandbox => (S::WorkerSandboxInit, 0, None, None, None),
+            D::Hello => (S::WorkerHello, 0, None, None, None),
+            D::Lanes => (S::WorkerLaneConnect, 0, None, None, None),
+            D::Job => (S::WorkerPhaseExecute, 0, None, None, None),
+            D::Finalize => (S::WorkerPhaseFinalize, 0, None, None, None),
+            D::OpenSource => (S::WorkerPhaseOpenSource, 0, None, None, None),
+            D::OpenCapture => (S::WorkerPhaseOpenCapture, 0, None, None, None),
+            D::OpenDocument => (S::WorkerPhaseOpenDocument, 0, None, None, None),
+            D::OpenRead => (S::WorkerOpenRead, r.value, None, None, None),
+            D::OpenDecode => (S::WorkerOpenDecode, r.value, None, None, None),
+            D::QueryPlan => (S::WorkerPhaseQueryPlan, 0, None, None, None),
+            D::QueryExecute => (S::WorkerPhaseQueryExecute, 0, None, None, None),
+            D::QueryEncode => (S::WorkerPhaseQueryEncode, 0, None, None, None),
+            D::QueryMetrics => (S::WorkerPhaseQueryMetrics, 0, None, None, None),
+            D::Queue if r.edge != Edge::Summary => (S::WorkerQueueInterval, 0, None, None, None),
+            D::Queue => (
+                S::WorkerQueueReasons,
+                0,
+                None,
+                None,
+                Some(match r.value {
+                    1 => PluginPerformanceCode::QueueClassLimit,
+                    2 => PluginPerformanceCode::QueueExecutionPermit,
+                    3 => PluginPerformanceCode::QueueWeightedUnits,
+                    4 => PluginPerformanceCode::QueueMemoryOvercommit,
+                    5 => PluginPerformanceCode::QueueWindowRotation,
+                    6 => PluginPerformanceCode::QueueProtectedHead,
+                    _ => {
+                        a.coverage.invalid += 1;
+                        return;
+                    }
+                }),
+            ),
+            D::QueryReservation => (S::QueryReservationPeak, 0, Some(r.value), None, None),
+            D::CohortReservation => (S::WorkerCohortReservationPeak, 0, Some(r.value), None, None),
+            D::Spill if r.edge == Edge::Partial => (
+                S::QuerySpill,
+                0,
+                None,
+                None,
+                Some(PluginPerformanceCode::NotObserved),
+            ),
+            D::Spill => (S::QuerySpill, 0, Some(r.auxiliary), Some(r.value), None),
+            D::SpillRows => (S::QuerySpilledRows, 0, None, Some(r.value), None),
+        };
+        let stage = match input.native_startup {
+            Some(prisena_format_plugin_host::NativeStartupStage::PosixSpawn) => S::NativePosixSpawn,
+            Some(prisena_format_plugin_host::NativeStartupStage::LaneConnect) => {
+                S::NativeLaneConnect
+            }
+            None => stage,
+        };
+        let source = if input.native_startup.is_some() {
+            HOST
+        } else {
+            WORKER
+        };
+        if duration > 3_600_000_000
+            || bytes.is_some_and(|n| n > MAX_EXPORT_COUNT)
+            || calls.is_some_and(|n| n > MAX_EXPORT_COUNT)
+        {
+            a.coverage.invalid += 1;
+            return;
+        }
+        let offset = r.tick as i128 - native_now_ns as i128;
+        let placed =
+            input.clock_proved && r.tick > 0 && (-3_600_000_000_000..=1_000_000).contains(&offset);
+        let absolute = (anchor_recorder_us as i128 + offset / 1000)
+            .max(0)
+            .min(u64::MAX as i128) as u64;
+        let event_at = if placed { absolute } else { now };
+        if a.cutoff.is_some_and(|cut| event_at > cut) {
+            a.coverage.after_cutoff += 1;
+            return;
+        }
+        let start = placed.then_some(absolute as i64 - a.origin as i64);
+        let epoch = a.ids.epochs.get(Some(&input.epoch), &mut a.coverage) as u16;
+        let job = a.ids.jobs.get(input.job.as_deref(), &mut a.coverage);
+        if matches!(stage, S::WorkerOpenRead | S::WorkerOpenDecode) {
+            let key = (job, stage as u8);
+            if a.worker_seen.contains_key(&key) {
+                a.coverage.duplicate += 1;
+                return;
+            }
+            if a.worker_seen.len() < 8192 {
+                a.worker_seen.insert(key, now);
+            } else {
+                a.coverage.quota_exceeded += 1;
+                return;
+            }
+        }
+        if epoch == 0 || (input.job.is_some() && job == 0) {
+            return;
+        }
+        let key = (epoch, job, r.scope, stage as u8);
+        let stream_id = a.worker_scopes.get(&key).map_or(0, |(id, _)| *id);
+        if r.edge == Edge::End {
+            if let Some(stored) = a
+                .records
+                .iter_mut()
+                .find(|s| stream_id != 0 && s.stream_id == stream_id)
+            {
+                if !stored.stream_open {
+                    a.coverage.duplicate += 1;
+                    return;
+                }
+                if let (Some(begin), Some(end)) = (stored.record.start_us, start) {
+                    if end < begin {
+                        a.coverage.invalid += 1;
+                        return;
+                    }
+                    stored.record.outcome = Some(outcome);
+                    stored.record.dur_us = (end - begin) as u64;
+                    stored.record.code = Some(
+                        if r.flags & 1 != 0 || stored.record.lane_partial == Some(true) {
+                            PluginPerformanceCode::Partial
+                        } else {
+                            PluginPerformanceCode::Available
+                        },
+                    );
+                    stored.at = event_at;
+                    stored.stream_open = false;
+                    a.worker_scopes.insert(key, (stream_id, event_at));
+                } else {
+                    stored.record.outcome = Some(outcome);
+                    stored.record.code = Some(PluginPerformanceCode::MissingBegin);
+                    stored.stream_open = false;
+                    stored.at = event_at;
+                    stored.record.start_us = None;
+                    stored.record.placement = PerformancePlacementV1::Unplaced;
+                    stored.record.clock = 0;
+                    a.worker_scopes.insert(key, (stream_id, event_at));
+                }
+                return;
+            }
+            if a.worker_scopes.contains_key(&key) {
+                a.coverage.duplicate += 1;
+                return;
+            }
+        }
+        if r.edge == Edge::Begin && a.worker_scopes.contains_key(&key) {
+            a.coverage.duplicate += 1;
+            return;
+        }
+        if r.edge == Edge::Begin && a.worker_scopes.len() >= 10000 {
+            a.coverage.quota_exceeded += 1;
+            return;
+        }
+        let profile = plugin_performance_stage_profile(stage).expect("closed Worker stage");
+        let (calls, calls_log2) = performance_count(calls, profile.calls);
+        let operation = match input.operation {
+            Some(prisena_format_plugin_contract::OperationClassV1::Open) => O::Open,
+            Some(prisena_format_plugin_contract::OperationClassV1::EngineExecution) => O::Query,
+            Some(prisena_format_plugin_contract::OperationClassV1::Generation) => O::Generate,
+            _ => O::Job,
+        };
+        let mut record = PerformanceCaptureRecordV1 {
+            seq: 0,
+            realm: if source == HOST {
+                Realm::NativeHost
+            } else {
+                Realm::Worker
+            },
+            operation,
+            stage,
+            kind: profile.kind,
+            placement: if !placed {
+                PerformancePlacementV1::Unplaced
+            } else if start.is_some_and(|n| n < 0) {
+                PerformancePlacementV1::BeforeCapture
+            } else {
+                PerformancePlacementV1::Placed
+            },
+            start_us: start,
+            dur_us: duration,
+            clock: u16::from(placed),
+            window: a.ids.windows.get(Some(&input.owner), &mut a.coverage) as u16,
+            attempt: a.ids.attempts.get(input.job.as_deref(), &mut a.coverage),
+            job,
+            epoch,
+            provider: a.ids.providers.get(Some(&input.provider), &mut a.coverage) as u16,
+            outcome: Some(outcome),
+            code: code.or(Some(if r.edge == Edge::Begin || r.flags & 1 != 0 {
+                PluginPerformanceCode::Partial
+            } else if r.edge == Edge::End {
+                PluginPerformanceCode::MissingBegin
+            } else {
+                PluginPerformanceCode::Available
+            })),
+            bytes,
+            calls,
+            bytes_log2: None,
+            calls_log2,
+            lane_partial: (r.flags & 1 != 0).then_some(true),
+        };
+        if r.edge == Edge::End {
+            record.start_us = None;
+            record.placement = PerformancePlacementV1::Unplaced;
+            record.clock = 0;
+        }
+        let limit = if a.phase == PerformanceCapturePhaseV1::Watching {
+            20000
+        } else {
+            MAX_CAPTURE_RECORDS
+        };
+        if a.insert(
+            record,
+            source,
+            now,
+            event_at,
+            limit.min(MAX_CAPTURE_RECORDS.saturating_sub(frozen_len)),
+        ) && r.edge == Edge::Begin
+        {
+            a.next_stream_id = a.next_stream_id.saturating_add(1);
+            let id = a.next_stream_id;
+            a.worker_scopes.insert(key, (id, event_at));
+            if let Some(s) = a.records.back_mut() {
+                s.stream_id = id;
+                s.stream_open = true;
+            }
+        }
+    }
+
     pub fn ingest(
         &self,
         owner: &str,
@@ -1472,6 +1851,21 @@ fn freeze(
     for (i, stored) in observations.iter_mut().enumerate() {
         let r = &mut stored.record;
         r.seq = (i + 1) as u32;
+        if stored.stream_open {
+            r.code = Some(PluginPerformanceCode::MissingEnd);
+            r.lane_partial = Some(true);
+        } else if stored.stream_id != 0
+            && r.start_us.is_some_and(|start| {
+                start as i128 + r.dur_us as i128 > origin as i128 + facts.duration_us as i128
+            })
+        {
+            r.code = Some(PluginPerformanceCode::StillRunningAtCutoff);
+            if let Some(start) = r.start_us {
+                r.dur_us = (origin as i128 + facts.duration_us as i128 - start as i128)
+                    .max(0)
+                    .min(u64::MAX as i128) as u64;
+            }
+        }
         if let Some(start) = r.start_us {
             let anchor = if stored.local_clock {
                 unaligned_origins.get(&r.clock).copied().unwrap_or(0)
@@ -1501,10 +1895,14 @@ fn freeze(
         dense(&mut maps[5], clock.clock as u32);
     }
     for clock in &mut clocks {
-        clock.clock = maps[5]
-            .get(&(clock.clock as u32))
-            .copied()
-            .map_or(0, |n| n as u16 + 1);
+        // Clock one is the proved shared native clock, reserved independently
+        // from the WebView clock table. Its error bound survives empty snapshots.
+        if clock.clock != 1 {
+            clock.clock = maps[5]
+                .get(&(clock.clock as u32))
+                .copied()
+                .map_or(0, |n| n as u16 + 1);
+        }
         clock.window = maps[0].get(&(clock.window as u32)).copied().unwrap_or(0) as u16;
     }
     clocks.retain(|c| c.window != 0 && c.clock != 0);
@@ -3257,5 +3655,452 @@ mod tests {
                 * MAX_CAPTURE_RECORDS
                 <= 8 * 1024 * 1024
         );
+    }
+    fn stream(
+        generation: u64,
+        stage: prisena_format_plugin_contract::worker_diagnostics::Stage,
+        edge: prisena_format_plugin_contract::worker_diagnostics::Edge,
+        scope: u64,
+        at: u64,
+        proved: bool,
+    ) -> prisena_format_plugin_host::WorkerDiagnosticObservation {
+        prisena_format_plugin_host::WorkerDiagnosticObservation {
+            generation,
+            owner: "owner".into(),
+            provider: "provider.SENTINEL".into(),
+            epoch: "PID1791244800000.SENTINEL".into(),
+            job: Some("/secret/SELECT_value_raw_error_label.SENTINEL".into()),
+            operation: Some(prisena_format_plugin_contract::OperationClassV1::EngineExecution),
+            clock_proved: proved,
+            clock_uncertainty_us: proved.then_some(100),
+            dropped: 0,
+            endpoint_closed: false,
+            native_startup: None,
+            record: prisena_format_plugin_contract::worker_diagnostics::Record {
+                job: 7,
+                scope,
+                tick: 1791244800000000000 + at * 1000,
+                value: 0,
+                auxiliary: 0,
+                stage,
+                edge,
+                flags: 0,
+            },
+        }
+    }
+    fn feed_stream(
+        r: &PerformanceRecorder,
+        c: &FakeClock,
+        input: prisena_format_plugin_host::WorkerDiagnosticObservation,
+    ) {
+        r.ingest_worker_stream(input, 1791244800000000000 + c.now_us() * 1000, c.now_us());
+    }
+    fn frozen_stream(r: &PerformanceRecorder) -> FrozenPerformanceCapture {
+        let token = r.view("owner", false).capture_token.unwrap();
+        r.frozen("owner", &token).unwrap()
+    }
+    #[test]
+    fn worker_real_scopes_join_and_missing_or_unaligned_starts_remain_partial() {
+        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Stage as D};
+        let (c, r) = setup(false, false);
+        c.set(1000);
+        feed_stream(&r, &c, stream(1, D::Job, Edge::Begin, 1, 1000, true));
+        c.set(5000);
+        feed_stream(&r, &c, stream(1, D::Job, Edge::End, 1, 5000, true));
+        feed_stream(&r, &c, stream(1, D::QueryPlan, Edge::End, 2, 5000, true));
+        feed_stream(
+            &r,
+            &c,
+            stream(1, D::QueryExecute, Edge::Begin, 3, 5000, false),
+        );
+        c.set(6000);
+        feed_stream(
+            &r,
+            &c,
+            stream(1, D::QueryExecute, Edge::End, 3, 6000, false),
+        );
+        feed_stream(&r, &c, stream(0, D::Job, Edge::Begin, 4, 6000, true));
+        let mut wrong = stream(1, D::Job, Edge::Begin, 5, 6000, true);
+        wrong.owner = "other".into();
+        feed_stream(&r, &c, wrong);
+        c.set(60_000_000);
+        r.tick();
+        c.set(61_000_000);
+        r.tick();
+        let f = frozen_stream(&r);
+        assert_eq!(f.records.len(), 3);
+        assert_eq!(
+            f.clocks
+                .iter()
+                .find(|c| c.clock == 1)
+                .unwrap()
+                .uncertainty_us,
+            Some(100)
+        );
+        let complete = &f.records[0];
+        assert_eq!(complete.dur_us, 4000);
+        assert_eq!(complete.code, Some(PluginPerformanceCode::Available));
+        assert_ne!(complete.attempt, 0);
+        assert_ne!(complete.job, 0);
+        for missing in &f.records[1..] {
+            assert_eq!(missing.start_us, None);
+            assert_eq!(missing.placement, PerformancePlacementV1::Unplaced);
+            assert_eq!(missing.code, Some(PluginPerformanceCode::MissingBegin));
+        }
+        let bytes = crate::performance_capture_file::encode(
+            &f.records,
+            &f.preview,
+            f.environment,
+            f.clocks,
+            f.facts,
+        )
+        .unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let scopes: Vec<_> = json["traceEvents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["pid"] == 4 && e["ph"] == "X")
+            .collect();
+        assert_eq!(
+            scopes.len(),
+            1,
+            "terminal-only and unproved records have no fake trace span"
+        );
+        assert_eq!(scopes[0]["dur"], 4000);
+        assert_eq!(json["prisena"]["manifest"]["clocks"][0]["clock"], 1);
+        assert_eq!(
+            json["prisena"]["manifest"]["clocks"][0]["uncertaintyUs"],
+            100
+        );
+        for sentinel in [
+            "1791244800000",
+            "SENTINEL",
+            "/secret",
+            "SELECT_value",
+            "raw_error",
+            "PID",
+        ] {
+            assert!(!text.contains(sentinel));
+            assert!(!f.preview.summary.contains(sentinel));
+        }
+    }
+    #[test]
+    fn worker_export_separates_epochs_and_preserves_resource_counters_and_terminal_outcome() {
+        use prisena_format_plugin_contract::worker_diagnostics::{CANCELED, Edge, Stage as D};
+        let (c, r) = setup(false, false);
+        c.set(1000);
+        feed_stream(&r, &c, stream(1, D::Finalize, Edge::Begin, 1, 1000, true));
+        c.set(2000);
+        let mut end = stream(1, D::Finalize, Edge::End, 1, 2000, true);
+        end.record.flags = 1 | CANCELED;
+        end.clock_uncertainty_us = Some(250);
+        feed_stream(&r, &c, end);
+        let mut counter = stream(1, D::QueryReservation, Edge::Summary, 0, 2000, true);
+        counter.epoch = "second-private-epoch".into();
+        counter.record.value = 123456;
+        feed_stream(&r, &c, counter);
+        // Invalid owner/generation/unproved uncertainty cannot widen a trusted clock.
+        for (generation, owner, proved) in
+            [(0, "owner", true), (1, "other", true), (1, "owner", false)]
+        {
+            let mut wrong = stream(generation, D::SpillRows, Edge::Summary, 0, 2000, proved);
+            wrong.owner = owner.into();
+            wrong.clock_uncertainty_us = Some(999999);
+            feed_stream(&r, &c, wrong);
+        }
+        c.set(60_000_000);
+        r.tick();
+        c.set(61_000_000);
+        r.tick();
+        let f = frozen_stream(&r);
+        assert_eq!(
+            f.records[0].outcome,
+            Some(crate::host_api::PluginPerformanceOutcome::Canceled)
+        );
+        assert_eq!(
+            f.clocks
+                .iter()
+                .find(|c| c.clock == 1)
+                .unwrap()
+                .uncertainty_us,
+            Some(250)
+        );
+        let json: serde_json::Value = serde_json::from_slice(
+            &crate::performance_capture_file::encode(
+                &f.records,
+                &f.preview,
+                f.environment,
+                f.clocks,
+                f.facts,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let events = json["traceEvents"].as_array().unwrap();
+        let scope = events
+            .iter()
+            .find(|e| e["pid"] == 4 && e["ph"] == "X")
+            .unwrap();
+        let resource = events
+            .iter()
+            .find(|e| e["pid"] == 4 && e["ph"] == "C")
+            .unwrap();
+        assert_ne!(scope["tid"], resource["tid"]);
+        assert_eq!(resource["args"]["bytes"], 123456);
+        assert!(events.iter().any(|e| e["pid"] == 4 && e["ph"] == "M"));
+        let canceled = json["prisena"]["report"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["canceled"] == 1)
+            .unwrap();
+        assert_eq!(canceled["partial"], 1);
+        assert_eq!(canceled["medianUs"], serde_json::Value::Null);
+        assert_eq!(canceled["p95Us"], serde_json::Value::Null);
+    }
+    #[test]
+    fn invalid_flagged_end_cannot_change_the_observed_begin_outcome() {
+        use prisena_format_plugin_contract::worker_diagnostics::{CANCELED, Edge, Stage as D};
+        let (c, r) = setup(false, false);
+        c.set(1000);
+        feed_stream(&r, &c, stream(1, D::Finalize, Edge::Begin, 1, 1000, true));
+        let mut end = stream(1, D::Finalize, Edge::End, 1, 500, true);
+        end.record.flags = 1 | CANCELED;
+        feed_stream(&r, &c, end);
+        c.set(60_000_000);
+        r.tick();
+        c.set(61_000_000);
+        r.tick();
+        let f = frozen_stream(&r);
+        assert_eq!(f.preview.coverage.invalid, 1);
+        assert_eq!(
+            f.records[0].outcome,
+            Some(crate::host_api::PluginPerformanceOutcome::Observed)
+        );
+        assert_eq!(f.records[0].code, Some(PluginPerformanceCode::MissingEnd));
+    }
+    #[test]
+    fn a_genuine_end_repairs_provisional_missing_end_after_reported_loss() {
+        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Stage as D};
+        for loss_kind in 0..3 {
+            let (c, r) = setup(false, false);
+            c.set(1000);
+            feed_stream(&r, &c, stream(1, D::Job, Edge::Begin, 1, 1000, true));
+            c.set(2000);
+            if loss_kind != 0 {
+                let mut lost = stream(1, D::SpillRows, Edge::Summary, 0, 2000, true);
+                lost.dropped = 1;
+                if loss_kind == 2 {
+                    lost.record.edge = Edge::Partial;
+                    lost.record.tick = 0;
+                }
+                feed_stream(&r, &c, lost);
+            }
+            c.set(5000);
+            let mut end = stream(1, D::Job, Edge::End, 1, 5000, true);
+            end.dropped = u64::from(loss_kind == 0);
+            feed_stream(&r, &c, end);
+            c.set(60_000_000);
+            r.tick();
+            c.set(61_000_000);
+            r.tick();
+            let f = frozen_stream(&r);
+            assert_eq!(f.records[0].start_us, Some(1000));
+            assert_eq!(f.records[0].dur_us, 4000);
+            assert_eq!(f.records[0].code, Some(PluginPerformanceCode::Partial));
+            assert_eq!(f.preview.coverage.duplicate, 0);
+            assert_eq!(f.preview.coverage.local_overflow, 1);
+            assert_eq!(f.preview.coverage.closed_realms, 0);
+        }
+    }
+    #[test]
+    fn absent_ends_and_retired_or_lossy_endpoints_never_invent_running_duration() {
+        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Stage as D};
+        for failure in [0, 1, 2] {
+            let (c, r) = setup(false, false);
+            c.set(1000);
+            feed_stream(&r, &c, stream(1, D::Job, Edge::Begin, 1, 1000, true));
+            c.set(5000);
+            if failure != 0 {
+                let mut lost = stream(1, D::Lanes, Edge::Partial, 0, 5000, false);
+                if failure == 1 {
+                    lost.record.tick = 0;
+                    lost.endpoint_closed = true;
+                } else {
+                    lost.record.edge = Edge::Summary;
+                    lost.dropped = 1;
+                }
+                feed_stream(&r, &c, lost);
+            }
+            c.set(60_000_000);
+            r.tick();
+            c.set(61_000_000);
+            r.tick();
+            let f = frozen_stream(&r);
+            let scope = &f.records[0];
+            assert_eq!(scope.start_us, Some(1000));
+            assert_eq!(scope.dur_us, 0, "absence is not elapsed-time evidence");
+            assert_eq!(scope.code, Some(PluginPerformanceCode::MissingEnd));
+            assert_eq!(scope.lane_partial, Some(true));
+            assert!(
+                !f.records
+                    .iter()
+                    .any(|r| r.code == Some(PluginPerformanceCode::StillRunningAtCutoff))
+            );
+        }
+    }
+    #[test]
+    fn watching_keeps_recent_retirement_of_a_long_scope_without_inventing_its_end() {
+        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Stage as D};
+        let (c, r) = setup(true, false);
+        c.set(1000);
+        feed_stream(
+            &r,
+            &c,
+            stream(1, D::QueryExecute, Edge::Begin, 1, 1000, true),
+        );
+        c.set(35_000_000);
+        let mut closed = stream(1, D::Lanes, Edge::Partial, 0, 0, false);
+        closed.record.tick = 0;
+        closed.endpoint_closed = true;
+        feed_stream(&r, &c, closed);
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+        )
+        .unwrap();
+        c.set(36_000_000);
+        r.tick();
+        let f = frozen_stream(&r);
+        assert_eq!(f.records.len(), 1);
+        assert!(f.records[0].start_us.unwrap() < 0);
+        assert_eq!(f.records[0].dur_us, 0);
+        assert_eq!(f.records[0].code, Some(PluginPerformanceCode::MissingEnd));
+        assert_eq!(f.preview.coverage.closed_realms, 1);
+    }
+    #[test]
+    fn empty_watching_snapshot_keeps_native_proof_and_error_after_history_expires() {
+        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Stage as D};
+        let (c, r) = setup(true, false);
+        c.set(1000);
+        let mut counter = stream(1, D::QueryReservation, Edge::Summary, 0, 1000, true);
+        counter.record.value = 1024;
+        counter.clock_uncertainty_us = Some(321);
+        feed_stream(&r, &c, counter);
+        c.set(40_000_000);
+        r.tick();
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+        )
+        .unwrap();
+        c.set(41_000_000);
+        r.tick();
+        let f = frozen_stream(&r);
+        assert!(f.records.is_empty());
+        let json: serde_json::Value = serde_json::from_slice(
+            &crate::performance_capture_file::encode(
+                &f.records,
+                &f.preview,
+                f.environment,
+                f.clocks,
+                f.facts,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(json["prisena"]["manifest"]["clocks"][0]["clock"], 1);
+        assert_eq!(json["prisena"]["manifest"]["clocks"][0]["window"], 1);
+        assert_eq!(
+            json["prisena"]["manifest"]["clocks"][0]["uncertaintyUs"],
+            321
+        );
+    }
+    #[test]
+    fn watching_retains_real_old_begin_and_clips_completion_to_snapshot_cutoff() {
+        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Stage as D};
+        let (c, r) = setup(true, false);
+        c.set(1000);
+        feed_stream(
+            &r,
+            &c,
+            stream(1, D::QueryExecute, Edge::Begin, 1, 1000, true),
+        );
+        c.set(35_000_000);
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+        )
+        .unwrap();
+        assert!(r.view("owner", false).capture_token.is_none());
+        c.set(36_000_000);
+        feed_stream(
+            &r,
+            &c,
+            stream(1, D::QueryExecute, Edge::End, 1, 36_000_000, true),
+        );
+        r.tick();
+        let f = frozen_stream(&r);
+        assert_eq!(f.records.len(), 1);
+        assert_eq!(
+            f.records[0].code,
+            Some(PluginPerformanceCode::StillRunningAtCutoff)
+        );
+        assert_eq!(f.records[0].dur_us, 34_999_000);
+        assert!(f.records[0].start_us.unwrap() < 0);
+        assert_eq!(
+            r.view("owner", false).phase,
+            PerformanceCapturePhaseV1::Watching
+        );
+        c.set(700_000_000);
+        r.tick();
+        assert_eq!(
+            r.state
+                .lock()
+                .unwrap()
+                .active
+                .as_ref()
+                .unwrap()
+                .worker_scopes
+                .len(),
+            0
+        );
+    }
+    #[test]
+    fn streaming_and_terminal_read_summaries_are_one_observation_in_either_arrival_order() {
+        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Stage as D};
+        for first in [true, false] {
+            let (c, r) = setup(false, false);
+            c.set(1000);
+            let mut terminal = native(Stage::WorkerOpenRead);
+            terminal.realm = Realm::Worker;
+            terminal.job_id = Some("/secret/SELECT_value_raw_error_label.SENTINEL".into());
+            terminal.epoch_reference = Some("PID1791244800000.SENTINEL".into());
+            let terminal_ingress = || r.ingest("owner", &terminal, None, false);
+            if first {
+                terminal_ingress();
+            }
+            let mut summary = stream(1, D::OpenRead, Edge::Summary, 0, 1000, true);
+            summary.record.value = 1000;
+            feed_stream(&r, &c, summary);
+            if !first {
+                terminal_ingress();
+            }
+            c.set(60_000_000);
+            r.tick();
+            c.set(61_000_000);
+            r.tick();
+            let f = frozen_stream(&r);
+            assert_eq!(f.records.len(), 1);
+            assert_eq!(f.preview.report[0].count, 1);
+        }
     }
 }

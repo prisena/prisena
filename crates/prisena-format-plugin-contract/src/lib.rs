@@ -12,6 +12,7 @@ pub mod grpc;
 mod job_policy;
 mod operation;
 mod query;
+pub mod worker_diagnostics;
 
 pub use failure::*;
 pub use generation::*;

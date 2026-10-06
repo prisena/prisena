@@ -1165,8 +1165,10 @@ monotonic clock, in saturating `uint64` microseconds. They include waiting
 within the measured call; they are not engine CPU time, distributed timestamps
 or a partition of the entire Job. An unentered or unavailable phase stays
 absent; an observed duration below one microsecond may be zero. The first
-adapter report for each closed phase wins. Reporting allocates nothing and
-takes no lock; diagnostics failure does not change the Job's result.
+adapter report for each closed phase wins. The fixed terminal accumulator allocates
+nothing and takes no lock. Enabled streaming additionally enqueues each record,
+without a lock, for the Worker's diagnostic thread, the only sender; diagnostics
+never change the Job result.
 
 | Optional field | Measured portion |
 | --- | --- |
@@ -1817,7 +1819,7 @@ The [capture contract](research/observability-phase2-contract-20261006.md) owns 
 exhaustive stage classification, closed code enum, runtime gates, owner/generation/realm
 validation, limits, clocks, preview and native export. New adapter stages must be
 classified there without changing results. Worker terminal durations do not establish
-a start and remain unplaced; the independent Worker diagnostic FD is deferred.
+a start and remain unplaced; the independent optional Worker diagnostic FD is specified below.
 Lane counters enabled after a connection opens are marked partial, with bytes omitted
 from the canonical sample. A malformed capture segment closes diagnostics only;
 ADR-0164 business-protocol fencing remains separate.
@@ -1851,3 +1853,50 @@ counts, and final manifest coverage includes report/summary omitted group counts
 Private UI action incarnations are de-identified by the Host; shared Editor
 projection attempts keep their intentional correlation. Limits and units are
 owned by the [phase3b contract](research/observability-phase3b-contract-20261006.md).
+
+### Optional Worker performance streams
+
+[ADR-0171](decisions/0171-isolate-bounded-worker-diagnostic-streams.md) and the
+[phase4 stage contract](research/observability-phase4-contract-20261006.md) own the
+independent optional FD202, closed2048-byte packets, source rates and trusted
+Host Job mapping. Its dedicated receiver parks on Off; diagnostics never fence
+a Worker or change a terminal result. Real scopes/partial and queue reason sets
+complement unplaced fixed terminal timing. Query/account and Worker/cohort
+reservation peaks share the authoritative ledger; typed spill metrics use the
+exact executed Arc, with rows bucketed. No descriptor authority or permission changes.
+
+The fixed terminal timing accumulator remains allocation/lock free. Enabled
+streaming enqueues records into one bounded lock-free queue and never touches the
+socket on a business thread. The dedicated diagnostic thread alone sends, at most
+8 packets per 10 ms turn, and keeps a batch a full peer buffer or the packet budget
+refuses for its next turn; only a full queue or an invalid record is counted as
+loss. Off adds no diagnostic clock reads.
+
+
+The revision check, acknowledged receiver park, tail drain and gate change are
+one protected Host transition. A stale Off refresh cannot stop a newer generation.
+Launch/Ready/accepted-Job paths offer bounded trusted metadata; they never enter
+the diagnostic registry or wait for endpoint acknowledgement. Each exact endpoint
+owns a single accepted-Ready canonical cell and a generation-tagged mapping queue.
+At most32 bindings exist across pending/registered endpoints; each endpoint has
+at most1,024 queued mapping entries and1,024 installed mappings (2,048 total).
+Contended/full authority handoff marks only diagnostics unavailable; it is not
+counted as a fabricated dropped record. Received packet/source loss is capture-
+endpoint coverage independent of the packet's first owner, counted once in record
+units, including association expiry and receiver/pending overflow. A batch can mix
+Jobs: records of a Job not yet associated wait in order for at most one second while
+the rest proceed, and only they count as lost after it.
+
+Query/cohort peak snapshots come from the already-required account close
+transaction, without a separate diagnostic ledger lock or scan. Finalization
+ends after the actual terminal commit and state-lock wait; preparation success
+cannot override late cancellation, source/envelope rejection or accounting failure.
+Failed/canceled counts remain visible for partial records while duration
+quantiles exclude them. Worker trace lanes use synthetic IDs and dense owner/epoch
+axes; terminal-only or unproved starts remain unplaced. The reserved shared native
+clock and conservative proof/anchor error remain in every frozen mode.
+
+The bounded streaming consumer resolves each batch's Ready/Clock controls before
+consuming record packets. A Clock reply between a deferred Begin and its End
+cannot invert their order; both keep their genuine timestamps. Failed proof still
+closes only diagnostics, and expiry without proof remains explicitly unplaced.

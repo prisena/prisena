@@ -333,3 +333,19 @@ never mix profiling with normal acceptance or performance baselines. The bundle-
 gate audits six selections and their actual production renderer. See the
 [phase 3b contract](research/observability-phase3b-contract-20261006.md).
 Native GUI acceptance remains pending for both flavors.
+
+## Worker diagnostic verification
+
+The optional FD202 and real confined native clock proof are covered by ignored
+unit tests on the normal Worker binary (no integration target):
+
+```bash
+cargo test -p prisena-default-worker --locked --lib spawned_worker_diagnostics_are_confined_and_optional -- --ignored --nocapture
+PRISENA_RESOURCE_PRESSURE_FIXTURE=/absolute/disposable/reservation-pressure.parquet cargo test -p prisena-default-worker --locked --lib spawned_worker_capture_maps_streams_resources_and_spill -- --ignored --nocapture
+```
+
+Build the selected Worker first, or set `PRISENA_SMOKE_WORKER` to that exact binary.
+The second test uses the real resource-probe Sort workload and a disposable id/payload
+pressure fixture; never overwrite canonical data. These tests prove Seatbelt/FD,
+Host mapping, exact Arc spill and cleanup, not Tauri GUI/NSSavePanel acceptance.
+Normal and explicit React profiling frontend builds remain separate baselines.

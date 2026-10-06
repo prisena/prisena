@@ -146,6 +146,11 @@ pub fn preview_with_clocks(
         durations: Vec<u64>,
         failed: u32,
         canceled: u32,
+        count: u32,
+        partial: u32,
+        max_bytes: Option<u64>,
+        max_calls: Option<u64>,
+        max_calls_log2: Option<u8>,
     }
     let vault_jobs: std::collections::BTreeSet<_> = records
         .iter()
@@ -157,7 +162,17 @@ pub fn preview_with_clocks(
         Group,
     > = BTreeMap::new();
     for r in records {
-        if !matches!(r.kind, PerformanceKind::Span | PerformanceKind::Summary) {
+        if !matches!(r.kind, PerformanceKind::Span | PerformanceKind::Summary)
+            && !matches!(
+                r.stage,
+                Stage::QueryReservationPeak
+                    | Stage::WorkerCohortReservationPeak
+                    | Stage::QuerySpill
+                    | Stage::QuerySpilledRows
+                    | Stage::WorkerQueueReasons
+                    | Stage::WorkerDiagnosticUnavailable
+            )
+        {
             continue;
         }
         let key = (
@@ -174,15 +189,42 @@ pub fn preview_with_clocks(
             },
         );
         let group = groups.entry(key).or_default();
+        if !matches!(r.outcome, Some(Outcome::Failed | Outcome::Canceled)) {
+            group.count += 1;
+        }
+        group.max_bytes = group.max_bytes.max(r.bytes);
+        group.max_calls = group.max_calls.max(r.calls);
+        group.max_calls_log2 = group.max_calls_log2.max(r.calls_log2);
         match r.outcome {
             Some(Outcome::Failed) => group.failed += 1,
             Some(Outcome::Canceled) => group.canceled += 1,
-            _ => group.durations.push(r.dur_us),
+            _ => {}
+        }
+        if matches!(
+            r.code,
+            Some(
+                PluginPerformanceCode::NotObserved
+                    | PluginPerformanceCode::Partial
+                    | PluginPerformanceCode::StillRunningAtCutoff
+                    | PluginPerformanceCode::MissingBegin
+                    | PluginPerformanceCode::MissingEnd
+            )
+        ) || r.lane_partial == Some(true)
+        {
+            group.partial += 1;
+            continue;
+        }
+        match r.outcome {
+            Some(Outcome::Failed | Outcome::Canceled) => {}
+            _ if matches!(r.kind, PerformanceKind::Span | PerformanceKind::Summary) => {
+                group.durations.push(r.dur_us)
+            }
+            _ => {}
         }
     }
     let mut report = Vec::new();
     let mut summary = String::from(
-        "Prisena local performance capture\nDurations are observed boundaries, not CPU time. Worker terminal timings have no observed start.\nEvent Timing: threshold16ms, duration quantum8ms; timestamp-to-registered-handler input delay is a separate distribution, neither is INP.\nMain-thread delay: lower-bound samples from100ms heartbeat, not LongTask counts; ambiguous suspension gaps excluded.\nReact actual/base: render elapsed/estimate, not CPU or commit duration; normal builds unavailable.\nRetained counts: logical ownership proxies, not physical WebContent memory. Editor projection spans are realm-local; cross-realm clocks require authenticated four-timestamp alignment with reported uncertainty.\nRefresh interval: observed visible/focused rAF opportunities, not advertised screen rate.\n",
+        "Prisena local performance capture\nDurations are observed boundaries, not CPU time. Worker terminal timings have no observed start.\nEvent Timing: threshold16ms, duration quantum8ms; timestamp-to-registered-handler input delay is a separate distribution, neither is INP.\nMain-thread delay: lower-bound samples from100ms heartbeat, not LongTask counts; ambiguous suspension gaps excluded.\nReact actual/base: render elapsed/estimate, not CPU or commit duration; normal builds unavailable.\nRetained counts: logical ownership proxies, not physical WebContent memory. Editor projection spans are realm-local; cross-realm clocks require authenticated four-timestamp alignment with reported uncertainty.\nRefresh interval: observed visible/focused rAF opportunities, not advertised screen rate.\nWorker streams: genuine begin/end or partial lower bounds; missing begins remain unplaced. Native shared monotonic clock requires a subprocess round-trip proof.\nQueue reasons: observed set at scheduler decisions, not additive times. Query/cohort reservation peaks are ledger bytes, not RSS; exact executed Arc spill bytes/counts, row cardinality buckets. Open read/decode and aggregate two-call Query planning are summaries.\n",
     );
     let summary_group_limit = 120_usize.saturating_sub(summary.lines().count() + 4);
     let mut summary_groups = 0;
@@ -212,7 +254,11 @@ pub fn preview_with_clocks(
                 PerformanceReportVariantV1::Ordinary
             },
             code,
-            count: n as u32,
+            count: group.count,
+            partial: (group.partial > 0).then_some(group.partial),
+            max_bytes: group.max_bytes,
+            max_calls: group.max_calls,
+            max_calls_log2: group.max_calls_log2,
             failed: group.failed,
             canceled: group.canceled,
             median_us: median,
@@ -223,13 +269,31 @@ pub fn preview_with_clocks(
             let line = format!(
                 "{realm:?}/{operation:?}/{stage:?}{}{code:?}: n={}, medianUs={}, p95Us={}, maxUs={}, failed={}, canceled={}\n",
                 if vault { " withVaultWait" } else { "" },
-                n,
+                group.count,
                 median.map_or("unavailable".into(), |n| n.to_string()),
                 p95.map_or("unavailable".into(), |n| n.to_string()),
                 max.map_or("unavailable".into(), |n| n.to_string()),
                 group.failed,
                 group.canceled
             );
+            let line = if matches!(
+                stage,
+                Stage::QueryReservationPeak
+                    | Stage::WorkerCohortReservationPeak
+                    | Stage::QuerySpill
+                    | Stage::QuerySpilledRows
+            ) {
+                format!(
+                    "{realm:?}/{operation:?}/{stage:?}: n={}, maxBytes={:?}, maxCalls={:?}, cardinalityLog2={:?}, partial={}\n",
+                    group.count,
+                    group.max_bytes,
+                    group.max_calls,
+                    group.max_calls_log2,
+                    group.partial
+                )
+            } else {
+                line
+            };
             if summary.len() + line.len() <= 16384 - 1024 {
                 summary.push_str(&line);
                 summary_groups += 1
@@ -283,6 +347,7 @@ fn project(
     let mut events = Vec::new();
     type AxisLanes = BTreeMap<(u8, u16), Vec<Vec<(i64, i64)>>>;
     let mut lanes: AxisLanes = BTreeMap::new();
+    let mut worker_axes: BTreeMap<(u16, u16), u16> = BTreeMap::new();
     let mut ordered: Vec<_> = records.iter().collect();
     ordered.sort_by_key(|r| (r.start_us.unwrap_or(i64::MAX), std::cmp::Reverse(r.dur_us)));
     for r in ordered {
@@ -298,7 +363,7 @@ fn project(
             (Realm::NativeHost, _) => 1,
             (Realm::Webview, PerformancePlacementV1::Unaligned) => 3,
             (Realm::Webview, _) => 2,
-            _ => continue,
+            (Realm::Worker, _) => 4,
         };
         let (ph, dur, scope) = match r.kind {
             PerformanceKind::Summary => continue,
@@ -318,7 +383,14 @@ fn project(
                 Some(PerformanceTraceScopeV1::Thread),
             ),
         };
-        let axis = if pid == 3 { r.clock } else { r.window };
+        let axis = if pid == 4 {
+            let next = worker_axes.len() as u16 + 1;
+            *worker_axes.entry((r.window, r.epoch)).or_insert(next)
+        } else if pid == 3 {
+            r.clock
+        } else {
+            r.window
+        };
         let end = start.saturating_add(r.dur_us as i64);
         let slots = lanes.entry((pid, axis)).or_default();
         let lane = if r.kind == PerformanceKind::Span {
@@ -512,6 +584,7 @@ pub enum PerformanceUnavailableV1 {
     WorkerStarts,
     CpuTime,
     MemoryPeaks,
+    SpillMetrics,
     QueueReasons,
     InProgressWorkerStages,
     EventTiming,
@@ -549,12 +622,14 @@ pub enum PerformanceTraceLaneNameV1 {
     NativeHost,
     AlignedWebview,
     UnalignedWebview,
+    Worker,
 }
 fn metadata() -> Vec<PerformanceTraceEventV1> {
     [
         (1, PerformanceTraceLaneNameV1::NativeHost),
         (2, PerformanceTraceLaneNameV1::AlignedWebview),
         (3, PerformanceTraceLaneNameV1::UnalignedWebview),
+        (4, PerformanceTraceLaneNameV1::Worker),
     ]
     .into_iter()
     .map(|(pid, name)| PerformanceTraceEventV1 {
@@ -587,7 +662,8 @@ fn metadata() -> Vec<PerformanceTraceEventV1> {
 fn distinguishes_codes(stage: Stage) -> bool {
     matches!(
         stage,
-        Stage::EventTimingDuration
+        Stage::WorkerQueueReasons
+            | Stage::EventTimingDuration
             | Stage::EventTimingInputDelay
             | Stage::InputHandlerDelay
             | Stage::ActionHandler
@@ -605,6 +681,12 @@ fn definitions() -> Vec<PerformanceMetricDefinitionV1> {
         LogicalRetainedCountsNotPhysicalMemory,
         RealmLocalProjectionBoundaries,
         ObservedRefreshIntervalNotAdvertisedRate,
+        NativeSharedMonotonicClockRoundTrip,
+        WorkerBeginsAndEndsOrPartial,
+        QueryAndCohortReservationPeakNotRss,
+        ExactExecutedArcSpillRowsBucketed,
+        QueueReasonsObservedSetNotAdditive,
+        InterleavedReadDecodeAndTwoCallPlanSummaries,
         SkippedEventTimingEntriesNotRecords,
     ]
 }
@@ -628,16 +710,44 @@ fn unavailable(
 ) -> Vec<PerformanceUnavailableV1> {
     use PerformanceUnavailableV1::*;
     let mut missing = vec![
-        WorkerStarts,
         CpuTime,
-        MemoryPeaks,
-        QueueReasons,
-        InProgressWorkerStages,
         PhysicalWebContentMemory,
         WindowOcclusion,
         ChipModel,
         PowerSource,
     ];
+    if !records.iter().any(|r| {
+        matches!(
+            r.stage,
+            Stage::WorkerSandboxInit | Stage::WorkerPhaseExecute
+        ) && matches!(
+            r.placement,
+            PerformancePlacementV1::Placed | PerformancePlacementV1::BeforeCapture
+        )
+    }) {
+        missing.push(WorkerStarts);
+    }
+    if !records
+        .iter()
+        .any(|r| r.stage == Stage::QueryReservationPeak)
+    {
+        missing.push(MemoryPeaks);
+    }
+    if !records
+        .iter()
+        .any(|r| r.stage == Stage::QuerySpill && r.calls.is_some() && r.bytes.is_some())
+    {
+        missing.push(SpillMetrics);
+    }
+    if !records.iter().any(|r| r.stage == Stage::WorkerQueueReasons) {
+        missing.push(QueueReasons);
+    }
+    if !records
+        .iter()
+        .any(|r| r.code == Some(PluginPerformanceCode::StillRunningAtCutoff))
+    {
+        missing.push(InProgressWorkerStages);
+    }
     if !clocks.iter().any(|c| {
         c.environment
             .is_some_and(|e| e.event_timing == PerformanceFeatureAvailabilityV1::Available)
@@ -763,11 +873,37 @@ mod tests {
         let events = project(&records, &mut coverage);
         assert_eq!(events[0].tid, events[1].tid);
         assert_ne!(events[0].tid, events[2].tid);
-        let crossing: Vec<_> = (0..65)
-            .map(|i| record(i + 1, Stage::Dispatch, i as i64, 100))
-            .collect();
-        assert_eq!(project(&crossing, &mut coverage).len(), 64);
-        assert_eq!(coverage.projection_omitted, 1);
+        for realm in [Realm::Webview, Realm::Worker] {
+            let crossing: Vec<_> = (0..65)
+                .map(|i| {
+                    let mut r = record(i + 1, Stage::Dispatch, i as i64, 100);
+                    r.realm = realm;
+                    if realm == Realm::Worker {
+                        r.stage = Stage::WorkerPhaseQueryExecute;
+                        r.epoch = 1;
+                    }
+                    r
+                })
+                .collect();
+            let preview = preview(&crossing, PerformanceCoverageV1::default());
+            let json: serde_json::Value = serde_json::from_slice(
+                &encode(&crossing, &preview, None, vec![], facts()).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                json["traceEvents"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|e| e["ph"] == "X")
+                    .count(),
+                64
+            );
+            assert_eq!(
+                json["prisena"]["manifest"]["coverage"]["projectionOmitted"],
+                1
+            );
+        }
     }
     #[test]
     fn worker_unplaced_summary_and_before_capture_never_become_x() {
@@ -944,7 +1080,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            8
+            14
         );
         assert!(
             body["prisena"]["manifest"]["unavailable"]
@@ -953,6 +1089,179 @@ mod tests {
                 .iter()
                 .any(|v| v == "physicalWebContentMemory")
         );
+    }
+    #[test]
+    fn merged_report_omissions_include_resource_partial_and_queue_groups_without_fake_durations() {
+        let mut records = Vec::new();
+        for stage in [
+            Stage::EventTimingDuration,
+            Stage::EventTimingInputDelay,
+            Stage::InputHandlerDelay,
+            Stage::ActionHandler,
+            Stage::ReactRenderActual,
+            Stage::ReactRenderBase,
+        ] {
+            for operation in [
+                Operation::Job,
+                Operation::Open,
+                Operation::Query,
+                Operation::Generate,
+                Operation::DataPreview,
+                Operation::MetadataPreview,
+            ] {
+                for code in [
+                    PluginPerformanceCode::ProfilerWorkbenchMount,
+                    PluginPerformanceCode::ProfilerWorkbenchUpdate,
+                    PluginPerformanceCode::ProfilerWorkbenchNestedUpdate,
+                    PluginPerformanceCode::ProfilerDocumentMount,
+                    PluginPerformanceCode::ProfilerDocumentUpdate,
+                    PluginPerformanceCode::ProfilerDocumentNestedUpdate,
+                    PluginPerformanceCode::ProfilerResultGridMount,
+                    PluginPerformanceCode::ProfilerResultGridUpdate,
+                    PluginPerformanceCode::ProfilerResultGridNestedUpdate,
+                    PluginPerformanceCode::ProfilerToolsMount,
+                    PluginPerformanceCode::ProfilerToolsUpdate,
+                    PluginPerformanceCode::ProfilerToolsNestedUpdate,
+                    PluginPerformanceCode::ProfilerEditorProjectionMount,
+                    PluginPerformanceCode::ProfilerEditorProjectionUpdate,
+                    PluginPerformanceCode::ProfilerEditorProjectionNestedUpdate,
+                ] {
+                    let mut r = record(records.len() as u32 + 1, stage, 0, 24_000);
+                    r.operation = operation;
+                    r.code = Some(code);
+                    r.kind = plugin_performance_stage_profile(stage).unwrap().kind;
+                    records.push(r);
+                }
+            }
+        }
+        records.truncate(490);
+        for operation in [
+            Operation::Job,
+            Operation::Open,
+            Operation::Query,
+            Operation::Generate,
+            Operation::DataPreview,
+            Operation::MetadataPreview,
+        ] {
+            for stage in [
+                Stage::QueryReservationPeak,
+                Stage::WorkerCohortReservationPeak,
+                Stage::QuerySpill,
+                Stage::QuerySpilledRows,
+            ] {
+                let mut r = record(records.len() as u32 + 1, stage, 0, 0);
+                r.realm = Realm::Worker;
+                r.clock = 1;
+                r.operation = operation;
+                r.kind = PerformanceKind::Sample;
+                if stage == Stage::QuerySpilledRows {
+                    r.calls_log2 = Some(12);
+                } else {
+                    r.bytes = Some(2048);
+                    r.calls = Some(3);
+                }
+                if stage == Stage::WorkerCohortReservationPeak {
+                    r.code = Some(PluginPerformanceCode::Partial);
+                    r.lane_partial = Some(true);
+                }
+                records.push(r);
+            }
+        }
+        for code in [
+            PluginPerformanceCode::QueueClassLimit,
+            PluginPerformanceCode::QueueExecutionPermit,
+            PluginPerformanceCode::QueueWeightedUnits,
+            PluginPerformanceCode::QueueMemoryOvercommit,
+            PluginPerformanceCode::QueueWindowRotation,
+            PluginPerformanceCode::QueueProtectedHead,
+        ] {
+            let mut r = record(records.len() as u32 + 1, Stage::WorkerQueueReasons, 0, 0);
+            r.realm = Realm::Worker;
+            r.clock = 1;
+            r.operation = Operation::Job;
+            r.kind = PerformanceKind::Instant;
+            r.code = Some(code);
+            records.push(r);
+        }
+        let mut unavailable = record(
+            records.len() as u32 + 1,
+            Stage::WorkerDiagnosticUnavailable,
+            0,
+            0,
+        );
+        unavailable.realm = Realm::Worker;
+        unavailable.clock = 1;
+        unavailable.operation = Operation::Job;
+        unavailable.kind = PerformanceKind::Instant;
+        unavailable.code = Some(PluginPerformanceCode::NotObserved);
+        records.push(unavailable);
+        let mut peak = records
+            .iter()
+            .find(|r| r.operation == Operation::Job && r.stage == Stage::QueryReservationPeak)
+            .unwrap()
+            .clone();
+        peak.seq = records.len() as u32 + 1;
+        peak.bytes = Some(4096);
+        records.push(peak);
+        let p = preview(
+            &records,
+            PerformanceCoverageV1 {
+                worker_tail_unavailable: 7,
+                skipped_entries: 36,
+                ..Default::default()
+            },
+        );
+        assert_eq!(p.report.len(), 512);
+        assert_eq!(p.coverage.report_omitted_rows, 9);
+        let summary_groups = p
+            .summary
+            .lines()
+            .filter(|l| {
+                ["Webview/", "NativeHost/", "Worker/"]
+                    .iter()
+                    .any(|prefix| l.starts_with(prefix))
+            })
+            .count();
+        assert_eq!(
+            p.coverage.summary_omitted_rows as usize,
+            521 - summary_groups
+        );
+        let bytes = encode(&records, &p, None, Vec::new(), facts()).unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let coverage = &body["prisena"]["manifest"]["coverage"];
+        assert_eq!(coverage["reportOmittedRows"], 9);
+        assert_eq!(
+            coverage["summaryOmittedRows"],
+            p.coverage.summary_omitted_rows
+        );
+        assert_eq!(coverage["workerTailUnavailable"], 7);
+        assert_eq!(coverage["skippedEntries"], 36);
+        let rows = body["prisena"]["report"].as_array().unwrap();
+        let peak = rows
+            .iter()
+            .find(|r| r["operation"] == "job" && r["stage"] == "queryReservationPeak")
+            .unwrap();
+        assert_eq!(peak["count"], 2);
+        assert_eq!(peak["maxBytes"], 4096);
+        let partial = rows
+            .iter()
+            .find(|r| r["operation"] == "job" && r["stage"] == "workerCohortReservationPeak")
+            .unwrap();
+        assert_eq!(partial["partial"], 1);
+        assert_eq!(partial["maxBytes"], 2048);
+        let queue = rows
+            .iter()
+            .filter(|r| r["stage"] == "workerQueueReasons")
+            .collect::<Vec<_>>();
+        assert_eq!(queue.len(), 6);
+        for r in rows.iter().filter(|r| r["realm"] == "worker") {
+            assert!(r.get("medianUs").is_none());
+            assert!(r.get("p95Us").is_none());
+            assert!(r.get("maxUs").is_none());
+        }
+        assert!(p.summary.lines().count() <= 120 && p.summary.len() <= 16384);
+        assert!(serde_json::to_vec(&p).unwrap().len() <= 256 * 1024);
+        assert!(bytes.len() <= 16 * 1024 * 1024);
     }
     #[test]
     fn summary_only_truncation_and_empty_previews_have_distinct_exact_group_counts() {

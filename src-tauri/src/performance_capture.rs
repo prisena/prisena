@@ -125,6 +125,10 @@ fn control_without_start<R: Runtime>(
         .lock()
         .map_err(|_| "performanceCaptureUnavailable")?;
     if matches!(request, PerformanceCaptureControlRequestV1::Stop) {
+        if recorder().worker_gate_view().1.is_some() {
+            drain_worker_stream();
+            recorder().note_worker_tail_unavailable();
+        }
         pending.retire(owner);
     }
     let directory = app.state::<crate::editor_windows::EditorWindowDirectory>();
@@ -160,12 +164,53 @@ pub(crate) fn recorder() -> &'static Arc<PerformanceRecorder> {
 fn wake() -> &'static Arc<tokio::sync::Notify> {
     WAKE.get_or_init(|| Arc::new(tokio::sync::Notify::new()))
 }
+fn drain_worker_stream() {
+    ingest_worker_inputs(prisena_format_plugin_host::drain_worker_diagnostics());
+}
+fn ingest_worker_inputs(inputs: Vec<prisena_format_plugin_host::WorkerDiagnosticObservation>) {
+    if inputs.is_empty() {
+        return;
+    }
+    let before = prisena_format_plugin_host::diagnostic_monotonic_ns();
+    let recorder_us = recorder().now_us();
+    let after = prisena_format_plugin_host::diagnostic_monotonic_ns();
+    ingest_worker_inputs_at(recorder(), inputs, before, recorder_us, after);
+}
+fn ingest_worker_inputs_at(
+    recorder: &PerformanceRecorder,
+    inputs: Vec<prisena_format_plugin_host::WorkerDiagnosticObservation>,
+    before: u64,
+    recorder_us: u64,
+    after: u64,
+) {
+    let anchor = before.saturating_add(after.saturating_sub(before) / 2);
+    for mut input in inputs {
+        if before == 0 || after < before {
+            input.clock_proved = false;
+        }
+        if let Some(u) = &mut input.clock_uncertainty_us {
+            *u = u.saturating_add(after.saturating_sub(before).div_ceil(1000));
+        }
+        recorder.ingest_worker_stream(input, anchor, recorder_us);
+    }
+}
+fn refresh_worker_gate() {
+    let (revision, active) = recorder().worker_gate_view();
+    let (owner, generation) = active.map_or((None, 0), |(owner, g)| (Some(owner), g));
+    let tail = prisena_format_plugin_host::set_worker_diagnostic_capture(
+        owner.as_deref(),
+        generation,
+        revision,
+    );
+    ingest_worker_inputs(tail);
+}
 pub(crate) fn refresh_gates() {
     let collecting = recorder().collecting();
     crate::plugin_performance::set_collecting(collecting);
     prisena_format_plugin_host::set_wire_counting(
         collecting || crate::plugin_performance::stderr_enabled(),
     );
+    refresh_worker_gate();
     wake().notify_one();
 }
 fn publish<R: Runtime>(app: &AppHandle<R>) {
@@ -222,8 +267,15 @@ pub(crate) fn install<R: Runtime>(app: AppHandle<R>) {
             } else {
                 tokio::select! {_=wake().notified()=>{},_=tokio::time::sleep(Duration::from_millis(100))=>{}}
             }
+            if recorder().collecting() {
+                drain_worker_stream();
+            }
             if recorder().has_deadlines() {
-                recorder().tick()
+                let before = recorder().worker_gate_view().1;
+                recorder().tick();
+                if before.is_some() && recorder().worker_gate_view().1.is_none() {
+                    recorder().note_worker_tail_unavailable();
+                }
             }
             let next = recorder().sequence();
             if next != sequence {
@@ -233,6 +285,7 @@ pub(crate) fn install<R: Runtime>(app: AppHandle<R>) {
                 prisena_format_plugin_host::set_wire_counting(
                     collecting || crate::plugin_performance::stderr_enabled(),
                 );
+                refresh_worker_gate();
                 publish(&app)
             }
             if let Some((owner, request)) = recorder().take_flush() {
@@ -667,6 +720,97 @@ pub(crate) fn dispatch_menu<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn normal_and_stop_tail_use_the_same_bracketed_anchor_with_explicit_gap_error() {
+        use prisena_format_plugin_host::contract::worker_diagnostics::{Edge, Record, Stage};
+        use std::sync::atomic::AtomicU64;
+        struct Clock(AtomicU64);
+        impl prisena_core::performance_recorder::PerformanceClock for Clock {
+            fn now_us(&self) -> u64 {
+                self.0.load(Ordering::SeqCst)
+            }
+        }
+        for invalid_bracket in [false, true] {
+            let clock = Arc::new(Clock(AtomicU64::new(0)));
+            let recorder = PerformanceRecorder::new(clock.clone());
+            recorder
+                .control(
+                    "owner",
+                    PerformanceCaptureControlRequestV1::Record {
+                        extend_until_jobs_settle: false,
+                    },
+                )
+                .unwrap();
+            clock.0.store(1000, Ordering::SeqCst);
+            let inputs = [(Edge::Begin, 1_500_000), (Edge::End, 2_500_000)]
+                .into_iter()
+                .map(
+                    |(edge, tick)| prisena_format_plugin_host::WorkerDiagnosticObservation {
+                        generation: 1,
+                        owner: "owner".into(),
+                        provider: "provider".into(),
+                        epoch: "epoch".into(),
+                        job: Some("host-job".into()),
+                        operation: Some(
+                            prisena_format_plugin_host::contract::OperationClassV1::EngineExecution,
+                        ),
+                        record: Record {
+                            job: 1,
+                            scope: 1,
+                            tick,
+                            value: 0,
+                            auxiliary: 0,
+                            stage: Stage::Finalize,
+                            edge,
+                            flags: 0,
+                        },
+                        clock_proved: true,
+                        clock_uncertainty_us: Some(100),
+                        dropped: 0,
+                        endpoint_closed: false,
+                        native_startup: None,
+                    },
+                )
+                .collect();
+            // The same helper feeds ordinary drain and acknowledged Stop tail.
+            ingest_worker_inputs_at(
+                &recorder,
+                inputs,
+                1_000_000,
+                1000,
+                if invalid_bracket { 500_000 } else { 3_000_000 },
+            );
+            clock.0.store(60_000_000, Ordering::SeqCst);
+            recorder.tick();
+            clock.0.store(61_000_000, Ordering::SeqCst);
+            recorder.tick();
+            let token = recorder.view("owner", false).capture_token.unwrap();
+            let frozen = recorder.frozen("owner", &token).unwrap();
+            if invalid_bracket {
+                assert_eq!(frozen.records[0].start_us, None);
+                assert!(frozen.clocks.is_empty());
+            } else {
+                assert_eq!(frozen.records[0].start_us, Some(500));
+                assert_eq!(frozen.records[0].dur_us, 1000);
+                assert_eq!(frozen.clocks[0].uncertainty_us, Some(2100));
+                let json: serde_json::Value = serde_json::from_slice(
+                    &prisena_core::performance_capture_file::encode(
+                        &frozen.records,
+                        &frozen.preview,
+                        frozen.environment,
+                        frozen.clocks,
+                        frozen.facts,
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+                assert_eq!(
+                    json["prisena"]["manifest"]["clocks"][0]["uncertaintyUs"],
+                    2100
+                );
+            }
+        }
+    }
     #[test]
     fn actual_native_emit_routes_state_and_flush_to_two_workspaces_and_owned_editor() {
         use std::sync::atomic::AtomicU64;

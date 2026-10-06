@@ -876,6 +876,9 @@ fn complete_launch(
                         entry.entry_reference,
                         started.process_epoch()
                     ));
+                    if let Some(epoch) = &entry.epoch_reference {
+                        started.canonicalize_diagnostic_epoch(epoch);
+                    }
                     entry.started = Some(started);
                     entry.status = WorkerAvailabilityStatusV1::Ready;
                     entry.recovery = WorkerRecoveryStateV1::None;
@@ -1183,6 +1186,38 @@ mod tests {
         let selection = supervisor.resolve_function_for_provider(PARQUET, "parquet.query")?;
         let request = supervisor.begin_validated_operation_request(&selection, "window-1")?;
         supervisor.wait_for_request(&request)
+    }
+    #[test]
+    #[ignore = "real described/supervised Worker; requires PRISENA_SMOKE_WORKER"]
+    fn spawned_worker_ready_and_directory_do_not_wait_for_diagnostic_registry() {
+        let binary = std::path::PathBuf::from(std::env::var_os("PRISENA_SMOKE_WORKER").unwrap());
+        let supervisor = Arc::new(FormatCapabilitySupervisor::new(describe_worker_binary(
+            &binary,
+            &platform(),
+        )));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut completed = None;
+        let mut thread = None;
+        crate::streaming_diagnostics::while_registry_locked(|| {
+            let other = supervisor.clone();
+            thread = Some(std::thread::spawn(move || {
+                sender.send(request_open(&other)).unwrap();
+            }));
+            completed = receiver.recv_timeout(Duration::from_secs(10)).ok();
+            if completed.is_some() {
+                assert_eq!(
+                    supervisor.read_directory().unwrap().workers[0].status,
+                    WorkerAvailabilityStatusV1::Ready
+                );
+            }
+        });
+        thread.unwrap().join().unwrap();
+        assert!(
+            completed.is_some(),
+            "real Worker Ready must finish before diagnostic locks are released"
+        );
+        drop(completed.unwrap().unwrap());
+        supervisor.shutdown();
     }
 
     #[test]

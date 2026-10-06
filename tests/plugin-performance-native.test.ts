@@ -224,7 +224,7 @@ test("a full coded preview crosses 128 KiB safely and retains all report and sum
   ];
   const preview: PerformanceCapturePreviewV1 = {
     recordCount: 11264, unplacedCount: 0, unalignedCount: 0, beforeCaptureCount: 0,
-    coverage: { skippedEntries: 0, skippedEntriesSaturated: false, reportOmittedRows: 0, summaryOmittedRows: 0, afterCutoff: 0, closedRealms: 0, duplicate: 0, exportOmitted: 0, identityOverflow: 0,
+    coverage: { workerTailUnavailable: 0, skippedEntries: 0, skippedEntriesSaturated: false, reportOmittedRows: 0, summaryOmittedRows: 0, afterCutoff: 0, closedRealms: 0, duplicate: 0, exportOmitted: 0, identityOverflow: 0,
       invalid: 0, localOverflow: 0, missingFinal: 0, missingSegments: 0, otherOwnerRecords: 0,
       outsideWindow: 0, projectionOmitted: 0, quotaExceeded: 0, rateLimited: 0, unalignedWindow: 0 },
     summary: "x".repeat(16384), definitions: ["reactActualAndBaseRenderElapsed"],

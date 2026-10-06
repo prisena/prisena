@@ -2658,7 +2658,18 @@ impl Workbench {
                 },
             ));
         }
-        Self::record_submission(&mut state, &record, channel_job)
+        let worker_id = channel_job.job().job_id.clone();
+        let result = Self::record_submission(&mut state, &record, channel_job);
+        drop(state);
+        if let (Ok(host_id), Some(worker_id)) = (&result, worker_id) {
+            record.route.connection.bind_diagnostic_job(
+                &worker_id,
+                &self.window_id,
+                host_id,
+                record.route.declaration.class,
+            );
+        }
+        result
     }
 
     /// A Generation request that will not run no longer holds its Window's
@@ -4285,6 +4296,18 @@ impl Workbench {
 
     pub fn fence(&self) {
         self.closed.store(true, Ordering::Release);
+    }
+
+    pub fn bind_job_diagnostics(&self, job_id: &str) {
+        let Ok(state) = self.state.lock() else { return };
+        let Some(job) = state.jobs.get(job_id) else {
+            return;
+        };
+        let connection = job.route.connection.clone();
+        let worker_id = job.worker_job_id.clone();
+        let class = job.route.declaration.class;
+        drop(state);
+        connection.bind_diagnostic_job(&worker_id, &self.window_id, job_id, class);
     }
 
     fn record_submission(
