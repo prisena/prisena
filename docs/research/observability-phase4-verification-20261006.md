@@ -262,3 +262,14 @@ passed; screenshots and logs retain the private repair prefix in `/tmp`.
 This is presentation/subprocess evidence, not native GUI acceptance.
 Lead independent re-review, native GUI/NSSavePanel and phase5 remain pending;
 overall closeout is not claimed complete.
+
+### Phase5 cold-probe ordering follow-up
+
+The real process-cold Open preflight exposed a proof-arrival ordering defect:
+earlier Begin packets deferred for clock proof could be overtaken by End packets
+later in the same batch. The controlled unit
+`clock_reply_between_scope_edges_does_not_reorder_deferred_records` first failed
+with `[End, Begin]`; the consumer now resolves Ready/Clock controls before the
+bounded record pass. Original timestamps and all loss/closure facts are retained.
+The fixed phase5 stack reruns the real cold probes and complete gates; those
+results do not constitute native GUI/NSSavePanel acceptance.

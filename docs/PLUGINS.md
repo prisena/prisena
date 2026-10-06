@@ -1906,3 +1906,7 @@ none are CPU measurements. Capture loss counters preserve their own units, inclu
 observer entries, missing segments, closed realms and omitted report rows. Analysis
 uses canonical records and can recover report/projection omissions, but never missing
 observations or unplaced starts. Native probe results do not replace GUI acceptance.
+The bounded streaming consumer resolves each batch's Ready/Clock controls before
+consuming record packets. A Clock reply between a deferred Begin and its End
+cannot invert their order; both keep their genuine timestamps. Failed proof still
+closes only diagnostics, and expiry without proof remains explicitly unplaced.

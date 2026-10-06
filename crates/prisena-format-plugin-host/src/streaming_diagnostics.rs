@@ -531,6 +531,9 @@ pub fn drain_worker_diagnostics() -> Vec<WorkerDiagnosticObservation> {
             let dropped = std::mem::take(&mut e.overflow);
             out.push(coverage_marker(&owner, generation, e, false, dropped));
         }
+        // Resolve ready/clock controls before consuming any record packet.
+        // Otherwise an early Begin deferred for proof could be overtaken by
+        // an End after the Clock packet in this same bounded batch.
         let n = e.pending.len();
         for _ in 0..n {
             let Some((at, p, received)) = e.pending.pop_front() else {
@@ -553,6 +556,13 @@ pub fn drain_worker_diagnostics() -> Vec<WorkerDiagnosticObservation> {
                 }
                 continue;
             }
+            e.pending.push_back((at, p, received));
+        }
+        let n = e.pending.len();
+        for _ in 0..n {
+            let Some((at, p, received)) = e.pending.pop_front() else {
+                break;
+            };
             if p.kind != Kind::Records {
                 continue;
             }
@@ -848,6 +858,111 @@ mod tests {
         host.retire();
         let retired = drain_worker_diagnostics();
         assert!(retired.iter().any(|o| o.endpoint_closed));
+    }
+    #[test]
+    fn clock_reply_between_scope_edges_does_not_reorder_deferred_records() {
+        let _serial = SERIAL.lock().unwrap();
+        let (a, b) = prisena_worker_diagnostics::pair().unwrap();
+        let endpoint = Endpoint::host(a).unwrap();
+        let binding = register(&endpoint, "provider-order", "process-order", 0, vec![]).unwrap();
+        binding.canonicalize("entry-order:process-order");
+        let revision = registry().lock().unwrap().revision + 1;
+        set_worker_diagnostic_capture(Some("owner-order"), 119, revision);
+        bind(
+            &binding,
+            "job-1",
+            "owner-order",
+            "accepted-order",
+            OperationClassV1::Open,
+        );
+        drain_worker_diagnostics();
+        let mut bytes = [0; MAX_PACKET];
+        let mut probe = None;
+        until(|| {
+            if let Ok(n) = b.recv(&mut bytes) {
+                let p = Packet::decode(&bytes[..n]).unwrap();
+                if p.kind == Kind::Probe {
+                    probe = p.records.first().copied();
+                }
+            }
+            probe.is_some()
+        });
+        let ticket = probe.unwrap().tick;
+        let now = monotonic_ns();
+        let record = |edge| Record {
+            job: 1,
+            scope: 7,
+            tick: now,
+            value: 0,
+            auxiliary: 0,
+            stage: Stage::Job,
+            edge,
+            flags: 0,
+        };
+        let packet = |kind, sequence, records| Packet {
+            kind,
+            generation: 119,
+            sequence,
+            dropped: 0,
+            lease_ms: 0,
+            records,
+        };
+        {
+            let mut r = registry().lock().unwrap();
+            let e = r
+                .entries
+                .iter_mut()
+                .find(|e| e.process == "process-order")
+                .unwrap();
+            assert!(!e.proved);
+            e.pending.push_back((
+                Instant::now(),
+                packet(Kind::Records, 1, vec![record(Edge::Begin)]),
+                now,
+            ));
+            e.pending.push_back((
+                Instant::now(),
+                packet(
+                    Kind::Clock,
+                    2,
+                    vec![Record {
+                        job: 0,
+                        scope: 0,
+                        tick: ticket,
+                        value: now,
+                        auxiliary: now,
+                        stage: Stage::Lanes,
+                        edge: Edge::Summary,
+                        flags: 0,
+                    }],
+                ),
+                now,
+            ));
+            e.pending.push_back((
+                Instant::now(),
+                packet(Kind::Records, 3, vec![record(Edge::End)]),
+                now,
+            ));
+        }
+        let mut out = drain_worker_diagnostics();
+        out.extend(drain_worker_diagnostics());
+        let edges: Vec<_> = out
+            .iter()
+            .filter(|o| o.job.as_deref() == Some("accepted-order"))
+            .map(|o| o.record.edge)
+            .collect();
+        assert_eq!(
+            edges,
+            [Edge::Begin, Edge::End],
+            "clock proof cannot let a later End overtake an earlier Begin"
+        );
+        assert!(
+            out.iter()
+                .filter(|o| o.job.is_some())
+                .all(|o| o.clock_proved)
+        );
+        assert!(endpoint.counters().open);
+        set_worker_diagnostic_capture(None, 0, revision + 1);
     }
     #[test]
     fn stale_off_cannot_park_a_new_generation_and_current_off_is_acknowledged() {
