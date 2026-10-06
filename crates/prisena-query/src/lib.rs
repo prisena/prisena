@@ -11,7 +11,9 @@
 mod retention;
 
 use std::collections::BTreeSet;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use datafusion::arrow::array::Array;
 use datafusion::arrow::datatypes::SchemaRef;
@@ -86,6 +88,35 @@ pub struct ExecutionRetentionLimits {
 pub enum ExecutionCooperation {
     EngineDefault,
     CrossJoins,
+}
+
+/// Closed, shell-free observations of the execution kernel. These durations
+/// carry no plan, SQL, values or error text and do not change execution.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExecutionTimingStage {
+    /// The sole `create_physical_plan` call, excluding retained logical
+    /// snapshots and the cooperative execution wrapper.
+    Planning,
+    /// Stream startup and complete drainage, including bounded retention.
+    Execution,
+    /// Exact executed-plan terminal metrics and evidence collection,
+    /// including bounded plan formatting and operator projection.
+    Metrics,
+}
+
+/// An optional observer runs only at stage boundaries, never for each row or
+/// batch. A diagnostic panic is isolated from the query's result.
+pub type ExecutionTimingObserver<'a> = dyn Fn(ExecutionTimingStage, Duration) + Send + Sync + 'a;
+
+fn observe_timing(
+    observer: Option<&ExecutionTimingObserver<'_>>,
+    stage: ExecutionTimingStage,
+    started: Option<Instant>,
+) {
+    if let (Some(observer), Some(started)) = (observer, started) {
+        let elapsed = started.elapsed();
+        let _ = catch_unwind(AssertUnwindSafe(|| observer(stage, elapsed)));
+    }
 }
 
 impl ExecutionRetentionLimits {
@@ -245,6 +276,29 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation_typed(
     retention: ExecutionRetentionLimits,
     cooperation: ExecutionCooperation,
 ) -> Result<ExecutionRunOutput, ExecutionRunError> {
+    execute_datafusion_run_with_limits_and_cooperation_observed(
+        context,
+        dataframe,
+        run_id,
+        retention,
+        cooperation,
+        None,
+    )
+    .await
+}
+
+/// The typed executor with optional boundary timing. A failed stage reports
+/// only its observed duration; later stages are absent. Dropped futures do
+/// not invent a completed stage. With no observer, no diagnostic clock reads
+/// or callback allocations are performed.
+pub async fn execute_datafusion_run_with_limits_and_cooperation_observed(
+    context: &SessionContext,
+    dataframe: DataFrame,
+    run_id: &str,
+    retention: ExecutionRetentionLimits,
+    cooperation: ExecutionCooperation,
+    observer: Option<&ExecutionTimingObserver<'_>>,
+) -> Result<ExecutionRunOutput, ExecutionRunError> {
     let retention = retention.bounded();
     let limits = PlanEvidenceLimits::PRODUCTION;
     let unoptimized = dataframe.logical_plan().clone();
@@ -253,12 +307,15 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation_typed(
         .into_optimized_plan()
         .map_err(|error| ExecutionRunError::datafusion(error, "Logical optimization failed"))?;
 
-    // This is the sole physical-plan construction. The same Arc is displayed,
-    // executed, fully drained, and finally inspected for terminal metrics.
-    let physical = dataframe
+    // This is the sole physical-plan construction. The same Arc is
+    // displayed, drained, and inspected for terminal metrics.
+    let planning_started = observer.map(|_| Instant::now());
+    let planned = dataframe
         .create_physical_plan()
         .await
-        .map_err(|error| ExecutionRunError::datafusion(error, "Physical planning failed"))?;
+        .map_err(|error| ExecutionRunError::datafusion(error, "Physical planning failed"));
+    observe_timing(observer, ExecutionTimingStage::Planning, planning_started);
+    let physical = planned?;
     let physical = if cooperation == ExecutionCooperation::CrossJoins {
         physical
             .transform_up(|plan| {
@@ -336,26 +393,41 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation_typed(
     let mut total_batches = 0_usize;
     let mut batches = Vec::new();
 
-    let mut stream = execute_stream(Arc::clone(&physical), context.task_ctx())
-        .map_err(|error| ExecutionRunError::datafusion(error, "Query execution could not start"))?;
-
-    // Every batch is drained so totals and terminal metrics describe the
-    // complete execution; retention stops at its first reached bound.
-    while let Some(batch) = stream.next().await {
-        let batch = batch
-            .map_err(|error| ExecutionRunError::datafusion(error, "Query execution failed"))?;
-        let sequence = total_batches;
-        total_rows = total_rows.saturating_add(batch.num_rows() as u64);
-        total_batches += 1;
-
-        if batches.len() < retention.batch_summaries {
-            batches.push(batch_summary(run_id, sequence, &batch));
+    let execution_started = observer.map(|_| Instant::now());
+    let mut stream = match execute_stream(Arc::clone(&physical), context.task_ctx()) {
+        Ok(stream) => stream,
+        Err(error) => {
+            observe_timing(observer, ExecutionTimingStage::Execution, execution_started);
+            return Err(ExecutionRunError::datafusion(
+                error,
+                "Query execution could not start",
+            ));
         }
-        retainer.offer(&batch)?;
+    };
+    let drained = async {
+        // Every batch is drained so totals and terminal metrics describe the
+        // complete execution; retention stops at its first reached bound.
+        while let Some(batch) = stream.next().await {
+            let batch = batch
+                .map_err(|error| ExecutionRunError::datafusion(error, "Query execution failed"))?;
+            let sequence = total_batches;
+            total_rows = total_rows.saturating_add(batch.num_rows() as u64);
+            total_batches += 1;
+
+            if batches.len() < retention.batch_summaries {
+                batches.push(batch_summary(run_id, sequence, &batch));
+            }
+            retainer.offer(&batch)?;
+        }
+        Ok::<_, ExecutionRunError>(())
     }
+    .await;
+    observe_timing(observer, ExecutionTimingStage::Execution, execution_started);
+    drained?;
 
     // Only now are the metrics terminal. `physical` is the exact Arc passed to
     // `execute_stream`, rather than a separately rebuilt equivalent plan.
+    let metrics_started = observer.map(|_| Instant::now());
     let executed_artifact = physical_artifact(
         run_id,
         PlanPhase {
@@ -368,6 +440,7 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation_typed(
         true,
         limits,
     );
+    observe_timing(observer, ExecutionTimingStage::Metrics, metrics_started);
 
     let artifacts = vec![
         unoptimized_artifact,
@@ -1265,6 +1338,102 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(output_rows.contains(&"3"));
         assert!(executed.raw.text.contains("output_rows"));
+    }
+
+    #[tokio::test]
+    async fn boundary_timing_preserves_drained_rows_and_exact_plan_metrics() {
+        let context = SessionContext::new();
+        let dataframe = context
+            .sql("SELECT * FROM (VALUES (1), (2), (3)) AS t(value)")
+            .await
+            .unwrap();
+        let observed = std::sync::Mutex::new(Vec::new());
+        let observer = |stage, elapsed| observed.lock().unwrap().push((stage, elapsed));
+        let output = execute_datafusion_run_with_limits_and_cooperation_observed(
+            &context,
+            dataframe,
+            "run-timing",
+            ExecutionRetentionLimits::managed_defaults(2),
+            ExecutionCooperation::EngineDefault,
+            Some(&observer),
+        )
+        .await
+        .unwrap();
+        assert_eq!(output.total_rows, 3);
+        assert_eq!(output.retained.rows, 2);
+        assert!(
+            output.plan_evidence.artifacts[2].projections[0]
+                .nodes
+                .iter()
+                .all(|node| node.metrics.is_empty())
+        );
+        let executed = &output.plan_evidence.artifacts[3];
+        assert_eq!(
+            executed.execution_binding,
+            ExecutionBinding::SameExecutionInstance
+        );
+        assert!(executed.projections[0].nodes.iter().any(|node| {
+            node.metrics
+                .iter()
+                .any(|metric| metric.name == "output_rows" && metric.value == "3")
+        }));
+        let observed = observed.into_inner().unwrap();
+        assert_eq!(
+            observed.iter().map(|(stage, _)| *stage).collect::<Vec<_>>(),
+            [
+                ExecutionTimingStage::Planning,
+                ExecutionTimingStage::Execution,
+                ExecutionTimingStage::Metrics,
+            ]
+        );
+        assert!(observed.iter().all(|(_, elapsed)| !elapsed.is_zero()));
+    }
+
+    #[tokio::test]
+    async fn failed_execution_reports_only_observed_stages() {
+        let context = SessionContext::new();
+        let dataframe = context
+            .sql("SELECT 1 / value FROM (VALUES (0)) AS t(value)")
+            .await
+            .unwrap();
+        let observed = std::sync::Mutex::new(Vec::new());
+        let observer = |stage, _| observed.lock().unwrap().push(stage);
+        let result = execute_datafusion_run_with_limits_and_cooperation_observed(
+            &context,
+            dataframe,
+            "run-timing-failure",
+            ExecutionRetentionLimits::managed_defaults(2),
+            ExecutionCooperation::EngineDefault,
+            Some(&observer),
+        )
+        .await;
+        assert!(result.is_err(), "division by zero must fail execution");
+        assert_eq!(
+            observed.into_inner().unwrap(),
+            [
+                ExecutionTimingStage::Planning,
+                ExecutionTimingStage::Execution
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_panicking_timing_observer_does_not_change_execution() {
+        let context = SessionContext::new();
+        let dataframe = context.sql("SELECT 1 AS value").await.unwrap();
+        let observer = |_, _| panic!("a diagnostic collector failed");
+        let output = execute_datafusion_run_with_limits_and_cooperation_observed(
+            &context,
+            dataframe,
+            "run-timing-panic",
+            ExecutionRetentionLimits::managed_defaults(2),
+            ExecutionCooperation::EngineDefault,
+            Some(&observer),
+        )
+        .await
+        .expect("diagnostics must not turn a successful query into a failure");
+        assert_eq!(output.total_rows, 1);
+        assert_eq!(output.retained.rows, 1);
     }
 
     #[tokio::test]

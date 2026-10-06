@@ -12,6 +12,7 @@ mod query_policy;
 mod query_resources;
 mod sandbox;
 mod source;
+mod timing;
 
 pub use query_resources::{
     QueryMemoryAccount, QueryMemoryError, QueryMemoryLedger, QueryMemoryUsage,
@@ -34,3 +35,4 @@ pub use source::{
     AdapterLocalSourceForm, AdapterRemoteSelectionKind, AdapterSourceAccessError,
     AdapterSourceAuthority, LocalSourceFile,
 };
+pub use timing::WorkerTimingStage;

@@ -9,6 +9,8 @@ what the baseline proves; it is not a release performance SLA. Track the task in
 
 > Stage names since ADR-0155 phase P7 (2026-09-28): the per-poll `jobRead` and `nativePoll` below are now `jobEvents` (one record per Job: its Channel event count and WebView handling time) and `nativeWatch` (one record per Job: dispatch to terminal reading and the batched readings that covered it); the rest of this record is unchanged.
 
+> Worker phase timing addition (2026-10-06): optional fixed terminal fields now emit `workerOpenSource`, `workerOpenRead`, `workerOpenDecode`, `workerOpenCapture`, `workerOpenDocument`, `workerQueryQueueWait`, `workerQueryPlan`, `workerQueryExecute`, `workerQueryEncode` and `workerQueryMetrics`, once per present stage per Job. Their local monotonic, coarse wall-time semantics and unavailable-field rules are defined in [Jobs and events](../PLUGINS.md#jobs-and-events). Existing `workerExecute`/`workerFinalize`, opt-in emission and the historical baseline below are unchanged; these are not engine CPU measurements or a new performance baseline.
+
 ## Record contract
 
 `src/api/pluginPerformance.ts` retains at most 2,048 records in one realm.

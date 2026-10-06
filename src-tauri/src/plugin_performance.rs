@@ -164,18 +164,39 @@ pub(crate) fn observe_worker_timing(
         return;
     };
     let seen = REPORTED_WORKER_STAGES.get_or_init(|| Mutex::new(BTreeSet::new()));
-    for (stage, micros) in [
-        (Stage::WorkerExecute, timing.execution_micros),
-        (Stage::WorkerFinalize, timing.finalization_micros),
-    ] {
-        let Some(micros) = micros else { continue };
-        let key = format!("{host_job_id}:{stage:?}");
+    for record in worker_timing_records(timing, host_job_id) {
+        let key = format!("{host_job_id}:{:?}", record.stage);
         let Ok(mut records) = seen.lock() else { return };
         if records.len() >= MAX_RECORDS * 2 || !records.insert(key) {
             continue;
         }
         drop(records);
-        emit(&PluginPerformanceRecord {
+        emit(&record);
+    }
+}
+
+fn worker_timing_records<'a>(
+    timing: &'a prisena_format_plugin_host::contract::grpc_wire::WorkerJobTiming,
+    host_job_id: &'a str,
+) -> impl Iterator<Item = PluginPerformanceRecord> + 'a {
+    [
+        (Stage::WorkerExecute, timing.execution_micros),
+        (Stage::WorkerFinalize, timing.finalization_micros),
+        (Stage::WorkerOpenSource, timing.open_source_micros),
+        (Stage::WorkerOpenRead, timing.open_read_micros),
+        (Stage::WorkerOpenDecode, timing.open_decode_micros),
+        (Stage::WorkerOpenCapture, timing.open_capture_micros),
+        (Stage::WorkerOpenDocument, timing.open_document_micros),
+        (Stage::WorkerQueryQueueWait, timing.query_queue_wait_micros),
+        (Stage::WorkerQueryPlan, timing.query_plan_micros),
+        (Stage::WorkerQueryExecute, timing.query_execute_micros),
+        (Stage::WorkerQueryEncode, timing.query_encode_micros),
+        (Stage::WorkerQueryMetrics, timing.query_metrics_micros),
+    ]
+    .into_iter()
+    .filter_map(move |(stage, micros)| {
+        let micros = micros?;
+        Some(PluginPerformanceRecord {
             schema_version: SCHEMA.into(),
             realm: Realm::Worker,
             operation: Operation::Job,
@@ -193,8 +214,8 @@ pub(crate) fn observe_worker_timing(
             calls: Some(1),
             outcome: Some(Outcome::Observed),
             safe_code: None,
-        });
-    }
+        })
+    })
 }
 
 /// Four cumulative socket counters for one plugin process, sampled when a
@@ -438,6 +459,96 @@ mod tests {
     }
 
     #[test]
+    fn worker_substage_records_keep_their_mapping_and_finalization_bytes() {
+        let timing = prisena_format_plugin_host::contract::grpc_wire::WorkerJobTiming {
+            execution_micros: Some(2_500),
+            finalization_micros: Some(200),
+            private_result_bytes: Some(64),
+            open_source_micros: Some(1_000),
+            open_read_micros: Some(2_000),
+            open_decode_micros: Some(3_000),
+            open_capture_micros: Some(4_000),
+            open_document_micros: Some(5_000),
+            query_queue_wait_micros: Some(6_000),
+            query_plan_micros: Some(7_000),
+            query_execute_micros: Some(8_000),
+            query_encode_micros: Some(9_000),
+            query_metrics_micros: Some(10_000),
+        };
+        let records = worker_timing_records(&timing, "job-substages").collect::<Vec<_>>();
+        assert_eq!(
+            records
+                .iter()
+                .map(|record| (record.stage, record.duration_ms))
+                .collect::<Vec<_>>(),
+            vec![
+                (Stage::WorkerExecute, 2.5),
+                (Stage::WorkerFinalize, 0.2),
+                (Stage::WorkerOpenSource, 1.0),
+                (Stage::WorkerOpenRead, 2.0),
+                (Stage::WorkerOpenDecode, 3.0),
+                (Stage::WorkerOpenCapture, 4.0),
+                (Stage::WorkerOpenDocument, 5.0),
+                (Stage::WorkerQueryQueueWait, 6.0),
+                (Stage::WorkerQueryPlan, 7.0),
+                (Stage::WorkerQueryExecute, 8.0),
+                (Stage::WorkerQueryEncode, 9.0),
+                (Stage::WorkerQueryMetrics, 10.0),
+            ]
+        );
+        for record in records {
+            assert!(valid(&record, Realm::Worker));
+            assert_eq!(record.operation, Operation::Job);
+            assert_eq!(record.job_id.as_deref(), Some("job-substages"));
+            assert_eq!(record.calls, Some(1));
+            assert_eq!(record.outcome, Some(Outcome::Observed));
+            assert_eq!(
+                record.bytes,
+                (record.stage == Stage::WorkerFinalize).then_some(64)
+            );
+        }
+    }
+
+    #[test]
+    fn worker_substage_records_omit_absent_fields_and_keep_measured_zero() {
+        let mut timing =
+            prisena_format_plugin_host::contract::grpc_wire::WorkerJobTiming::default();
+        assert_eq!(worker_timing_records(&timing, "job-absent").count(), 0);
+        timing.open_read_micros = Some(0);
+        timing.query_metrics_micros = Some(0);
+        timing.private_result_bytes = Some(64);
+        let records = worker_timing_records(&timing, "job-zero").collect::<Vec<_>>();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].stage, Stage::WorkerOpenRead);
+        assert_eq!(records[1].stage, Stage::WorkerQueryMetrics);
+        for record in records {
+            assert_eq!(record.duration_ms, 0.0);
+            assert_eq!(record.bytes, None);
+            assert!(valid(&record, Realm::Worker));
+        }
+    }
+
+    #[test]
+    fn worker_substage_durations_preserve_existing_rejection_bounds() {
+        let maximum_micros = (MAX_DURATION_MS * 1000.0) as u64;
+        let timing = prisena_format_plugin_host::contract::grpc_wire::WorkerJobTiming {
+            open_source_micros: Some(maximum_micros),
+            open_read_micros: Some(maximum_micros + 1),
+            query_execute_micros: Some(u64::MAX),
+            ..Default::default()
+        };
+        let records = worker_timing_records(&timing, "job-bounded").collect::<Vec<_>>();
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[0].duration_ms, MAX_DURATION_MS);
+        assert!(valid(&records[0], Realm::Worker));
+        for record in &records[1..] {
+            assert!(record.duration_ms.is_finite());
+            assert!(record.duration_ms > MAX_DURATION_MS);
+            assert!(!valid(record, Realm::Worker));
+        }
+    }
+
+    #[test]
     fn one_terminal_worker_timing_is_reported_once_per_stage() {
         if !enabled() {
             return;
@@ -448,6 +559,16 @@ mod tests {
                     execution_micros: Some(2_500),
                     finalization_micros: Some(200),
                     private_result_bytes: Some(64),
+                    open_source_micros: Some(1_000),
+                    open_read_micros: Some(2_000),
+                    open_decode_micros: Some(3_000),
+                    open_capture_micros: Some(4_000),
+                    open_document_micros: Some(5_000),
+                    query_queue_wait_micros: Some(6_000),
+                    query_plan_micros: Some(7_000),
+                    query_execute_micros: Some(8_000),
+                    query_encode_micros: Some(9_000),
+                    query_metrics_micros: Some(0),
                 },
             ),
             ..Default::default()
@@ -456,6 +577,31 @@ mod tests {
         observe_worker_timing(&snapshot, "job-timing-test-1");
         observe_worker_timing(&snapshot, "job-timing-test-1");
         observe_worker_timing(&snapshot, "/private/secret.parquet");
+        assert_eq!(EMITTED.load(Ordering::Relaxed), before + 12);
+    }
+
+    #[test]
+    fn absent_worker_timing_does_not_consume_a_later_stage_observation() {
+        if !enabled() {
+            return;
+        }
+        let mut snapshot = prisena_format_plugin_host::contract::grpc_wire::JobSnapshot::default();
+        let before = EMITTED.load(Ordering::Relaxed);
+        observe_worker_timing(&snapshot, "job-later-stage");
+        snapshot.worker_timing = Some(Default::default());
+        observe_worker_timing(&snapshot, "job-later-stage");
+        assert_eq!(EMITTED.load(Ordering::Relaxed), before);
+        snapshot.worker_timing.as_mut().unwrap().open_read_micros = Some(0);
+        observe_worker_timing(&snapshot, "job-later-stage");
+        observe_worker_timing(&snapshot, "job-later-stage");
+        assert_eq!(EMITTED.load(Ordering::Relaxed), before + 1);
+        snapshot
+            .worker_timing
+            .as_mut()
+            .unwrap()
+            .query_execute_micros = Some(500);
+        observe_worker_timing(&snapshot, "job-later-stage");
+        observe_worker_timing(&snapshot, "job-later-stage");
         assert_eq!(EMITTED.load(Ordering::Relaxed), before + 2);
     }
 

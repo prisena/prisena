@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Worker terminal diagnostics add fixed optional Open and Query phase durations,
+  including runtime Query queue wait. Coarse local monotonic observations keep
+  missing phases unavailable, ignore duplicate reports and saturate microseconds;
+  the existing opt-in bounded Host diagnostic stream emits each present stage
+  once, without source paths, SQL, values or raw errors. Job results, cancellation
+  and authority are unchanged ([semantics](docs/PLUGINS.md#jobs-and-events)).
+
 - Optional per-plugin Worker Query memory reservation capacity and execution
   units preserve each Query's own memory/spill limit and frozen executor weight.
   Both default to unlimited. Resource changes ACK target immediately and drain

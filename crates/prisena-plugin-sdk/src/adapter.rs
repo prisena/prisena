@@ -24,6 +24,11 @@ use prisena_format_worker_runtime::{
 
 use crate::catalog::AdapterContribution;
 
+/// Coarse, data-free phases reported with `JobExecutionContext::report_timing`.
+/// The runtime owns the context and terminal merge; the SDK exposes its closed
+/// adapter vocabulary without letting plugins report scheduler queue wait.
+pub use prisena_format_worker_runtime::WorkerTimingStage;
+
 /// What the runtime hands an adapter to bind one Query to its Session: the
 /// Job's owner Window, its delegated source authority and fresh credential,
 /// and the Job context that gates every source read.

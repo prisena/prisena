@@ -54,6 +54,8 @@ const stages: ReadonlySet<string> = new Set(everyMember<PluginPerformanceStage>(
   "frameApiSupport", "frameGapMax",
   "nativeDispatch", "nativeWatch", "nativeFetch", "nativeCancel", "truncated",
   "workerExecute", "workerFinalize",
+  "workerOpenSource", "workerOpenRead", "workerOpenDecode", "workerOpenCapture", "workerOpenDocument",
+  "workerQueryQueueWait", "workerQueryPlan", "workerQueryExecute", "workerQueryEncode", "workerQueryMetrics",
   "retainedSessions", "retainedLiveSessions", "retainedFileTabs", "retainedRunTabs", "retainedLatestReferences", "retainedLogicalRuns", "retainedRunObjects", "retainedPayloadObjects", "retainedEncodedBytes", "retainedUnknownBytes", "retainedLiveLeases",
   "controlReadTotal", "controlWrittenTotal", "bulkReadTotal", "bulkWrittenTotal",
 ]));

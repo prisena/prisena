@@ -241,6 +241,109 @@ fn first_count(frame: &[u8]) -> i64 {
 
 #[test]
 #[ignore = "spawns the built Worker binary; run `bun run worker:build` first"]
+fn spawned_worker_reports_real_open_and_query_phase_timings() {
+    let _serial = one_spawned_worker_at_a_time();
+    let hosted = HostedPlugin::spawn("parquet");
+    let open_operation = &hosted.spawned().open_operation;
+    hosted
+        .workbench
+        .accept_local_source(
+            open_operation,
+            "open-phase-timing",
+            LocalSourceSelection::StandaloneFile(&demo_fixture()),
+        )
+        .unwrap();
+    let open_job = hosted
+        .workbench
+        .submit_job(
+            open_operation,
+            &FormatJobTarget::Opening {
+                open_request_id: "open-phase-timing".into(),
+            },
+            PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    let opened = hosted.wait_terminal(&open_job);
+    assert_eq!(state(&opened), JobState::Succeeded, "{opened:?}");
+    let timing = opened.worker_timing.as_ref().expect("real Open timing");
+    for (name, micros) in [
+        ("open_source", timing.open_source_micros),
+        ("open_read", timing.open_read_micros),
+        ("open_decode", timing.open_decode_micros),
+        ("open_capture", timing.open_capture_micros),
+        ("open_document", timing.open_document_micros),
+    ] {
+        assert!(
+            micros.is_some_and(|micros| micros > 0),
+            "{name}: {timing:?}"
+        );
+    }
+    assert_eq!(timing.query_queue_wait_micros, None);
+    assert_eq!(timing.query_plan_micros, None);
+    assert_eq!(timing.query_execute_micros, None);
+    assert_eq!(timing.query_encode_micros, None);
+    assert_eq!(timing.query_metrics_micros, None);
+    let result = hosted.workbench.fetch_result(&open_job).unwrap().unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
+    assert_eq!(document["schemaVersion"], "prisena-open-document-v1");
+    let session = hosted
+        .workbench
+        .accept_decoded_result(&open_job, opened.result.unwrap())
+        .unwrap()
+        .attachment
+        .unwrap()
+        .session_handle;
+
+    let query_job = hosted.submit_query(&session, "SELECT COUNT(*) AS row_count FROM data");
+    let queried = hosted.wait_terminal(&query_job);
+    assert_eq!(state(&queried), JobState::Succeeded, "{queried:?}");
+    let timing = queried.worker_timing.as_ref().expect("real Query timing");
+    for (name, micros) in [
+        ("query_queue_wait", timing.query_queue_wait_micros),
+        ("query_plan", timing.query_plan_micros),
+        ("query_execute", timing.query_execute_micros),
+        ("query_encode", timing.query_encode_micros),
+        ("query_metrics", timing.query_metrics_micros),
+    ] {
+        assert!(
+            micros.is_some_and(|micros| micros > 0),
+            "{name}: {timing:?}"
+        );
+    }
+    assert_eq!(timing.open_source_micros, None);
+    assert_eq!(timing.open_read_micros, None);
+    assert_eq!(timing.open_decode_micros, None);
+    assert_eq!(timing.open_capture_micros, None);
+    assert_eq!(timing.open_document_micros, None);
+    let result = hosted.workbench.fetch_result(&query_job).unwrap().unwrap();
+    assert_eq!(first_count(&result.private_result), 6_000);
+    assert!(result.query_run.is_some());
+    hosted
+        .workbench
+        .accept_decoded_result(&query_job, queried.result.unwrap())
+        .unwrap();
+
+    // A read-only planning refusal never entered execution, encoding or
+    // terminal metric collection. Missing observations must remain absent.
+    let refused_job = hosted.submit_query(&session, "CREATE TABLE refused AS SELECT 1");
+    let refused = hosted.wait_terminal(&refused_job);
+    assert_eq!(state(&refused), JobState::Failed, "{refused:?}");
+    assert_eq!(
+        failure_code(&refused).as_deref(),
+        Some("queryPlanningFailed")
+    );
+    let timing = refused.worker_timing.as_ref().expect("real refusal timing");
+    assert!(timing.query_queue_wait_micros.is_some());
+    assert!(timing.query_plan_micros.is_some());
+    assert_eq!(timing.query_execute_micros, None);
+    assert_eq!(timing.query_encode_micros, None);
+    assert_eq!(timing.query_metrics_micros, None);
+    assert!(refused.result.is_none());
+}
+
+#[test]
+#[ignore = "spawns the built Worker binary; run `bun run worker:build` first"]
 fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
     let _serial = one_spawned_worker_at_a_time();
     let hosted = HostedPlugin::spawn("parquet");
