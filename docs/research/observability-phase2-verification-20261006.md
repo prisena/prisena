@@ -1,8 +1,9 @@
 # Phase 2 implementation verification, 2026-10-06
 
 This is implementation and automated/browser evidence for `claude/observability-p2-runtime`,
-stacked on #600 (`6a81fb20`) and #599 (`0caf0864`). The implementation commit and draft PR
-are backfilled after publication. It is **not native GUI acceptance**.
+stacked on #600 (`6a81fb20`) and #599 (`0caf0864`). Implementation commit: `7d26b550481ba23f3c592066839a922931b4c842`;
+[draft PR #601](https://github.com/prisena/prisena/pull/601). Subsequent ledger-only
+backfill does not change the tested production code. It is **not native GUI acceptance**.
 
 ## Implemented scope
 
@@ -46,6 +47,7 @@ debug-cache growth; these flags do not change diagnostic authority or runtime ga
 | `bun run default-worker:check` | Feature selections, native plugin fixtures, unit tests, Clippy and graph checks passed |
 | Opt-in native V1 unit suite | `PRISENA_TRACE_PLUGIN_PERF=1 cargo test -p prisena --locked plugin_performance::tests`: nine passed, with actual emission/dedup assertions |
 | Real spawned Worker unit probes | Four passed: real Open/Query timings, Document/Preview/Query, Generate and Worker loss/retry; timing probe also ingests real terminal evidence into the recorder and validates the exported JSON |
+| Two-axis review | Standards: no remaining blockers; Spec: no remaining blockers; focused privacy/count review also clean |
 | `git diff --check` | Passed |
 
 The reproducible spawned command, after building the same Worker selection, is:

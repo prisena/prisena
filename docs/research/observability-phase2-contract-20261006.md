@@ -1,7 +1,8 @@
 # Performance capture contract, 2026-10-06
 
-Status: implemented on `claude/observability-p2-runtime`, stacked on #600/#599;
-automated and presentation evidence is recorded in the phase ledger. Native
+Status: implemented on `claude/observability-p2-runtime`, [draft #601](https://github.com/prisena/prisena/pull/601),
+stacked on #600/#599; [automated and presentation evidence](observability-phase2-verification-20261006.md)
+is recorded against implementation commit `7d26b550`. Native
 WKWebView/menu/save-panel acceptance remains pending while the desktop is locked.
 This replaces the two unresolved product variants in the initial draft with the
 owner's **R1+W / structuralExact** choices. ADR-0170 lands in this first implementation PR.
