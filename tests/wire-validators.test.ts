@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
+import { validateWire, WireValidationError } from "../src/api/wire";
 import {
   validateBrowserMockDocumentIndexV1,
   validateDocumentOutlineResultV1,
@@ -157,6 +158,34 @@ describe("a payload one field or one item away from its Rust type is refused", (
 });
 
 describe("the generated validators", () => {
+  test("an observer reentering a validator cannot replace the original refusal", () => {
+    const malformed = { ...parquetOpen(), extra: 1 };
+    expect(validateOpenDocumentResultV1(malformed)).toBe(false);
+    const originalIssue = structuredClone(validateOpenDocumentResultV1.errors?.[0] ?? null);
+    let observed = 0;
+    let tick = 0;
+    try {
+      validateWire(malformed, validateOpenDocumentResultV1, "Open", {}, {
+        stage: "pluginValidate",
+        context: {
+          operation: "open", now: () => ++tick,
+          log: {
+            record() {
+              observed += 1;
+              expect(validateOpenDocumentResultV1(parquetOpen())).toBe(true);
+              return true;
+            },
+          },
+        },
+      });
+      throw new Error("Expected the original malformed payload to be refused");
+    } catch (error) {
+      expect(error).toBeInstanceOf(WireValidationError);
+      expect((error as WireValidationError).issue).toEqual(originalIssue);
+    }
+    expect(observed).toBe(1);
+  });
+
   test("cover every output root and compile nothing at runtime", () => {
     const outputs = readdirSync(SCHEMAS).filter((name) => name.endsWith(".schema.json"))
       .map((name) => json(new URL(name, SCHEMAS)))

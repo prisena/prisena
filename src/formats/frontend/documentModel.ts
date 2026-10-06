@@ -1,4 +1,5 @@
 import { freezeWire, utf8ByteLength, validateWire } from "../../api/wire";
+import { measurePluginPerformance, type PluginPayloadPerformance } from "../../api/pluginPerformance";
 import {
   validateDocumentOutlineResultV1,
   validateDocumentPageResultV1,
@@ -564,38 +565,45 @@ export interface OpenDocumentIdentity {
  * Decode one Open result (`prisena-open-document-v1`) into the Session's
  * overview: the published identity plus the validated document.
  */
-export function decodeOpenDocument(value: unknown, identity: OpenDocumentIdentity): DocumentOverview {
-  const result: OpenDocumentResultV1 = validateWire(value, validateOpenDocumentResultV1, "Inspection Document Open result");
-  const overview = result.overview;
-  for (const key of ["sessionId", "sourceName", "sourcePath", "sourceRevision", "modifiedAt"] as const) {
-    bytes(overview[key], DOCUMENT_BOUNDS.textBytes, `Open ${key}`);
-  }
-  for (const warning of overview.warnings) bytes(warning, DOCUMENT_BOUNDS.textBytes, "Open warning");
-  const queryColumns = new Set<string>();
-  for (const name of overview.queryColumns ?? []) {
-    bytes(name, DOCUMENT_BOUNDS.labelBytes, "Open query column");
-    if (queryColumns.has(name)) fail(`Open result repeats the query column ${name}`);
-    queryColumns.add(name);
-  }
-  // Each table beside `data` has a name of its own and lists a column once.
-  const queryTables = new Set<string>(["data"]);
-  for (const table of overview.queryTables ?? []) {
-    if (queryTables.has(table.name)) fail(`Open result names the query table ${table.name} twice`);
-    queryTables.add(table.name);
-    const columns = new Set<string>();
-    for (const name of table.columns) {
-      bytes(name, DOCUMENT_BOUNDS.labelBytes, "Open query table column");
-      if (columns.has(name)) fail(`Open result repeats the column ${name} of the query table ${table.name}`);
-      columns.add(name);
+export function decodeOpenDocument(
+  value: unknown,
+  identity: OpenDocumentIdentity,
+  performance?: PluginPayloadPerformance,
+): DocumentOverview {
+  const result: OpenDocumentResultV1 = validateWire(value, validateOpenDocumentResultV1,
+    "Inspection Document Open result", {}, performance && { ...performance, stage: "pluginValidate" });
+  return measurePluginPerformance(performance, "pluginModel", () => {
+    const overview = result.overview;
+    for (const key of ["sessionId", "sourceName", "sourcePath", "sourceRevision", "modifiedAt"] as const) {
+      bytes(overview[key], DOCUMENT_BOUNDS.textBytes, `Open ${key}`);
     }
-  }
-  checkDocument(result.document);
-  return freezeWire({
-    targetKind: identity.targetKind,
-    ...overview,
-    document: result.document,
-    ...(identity.sourceAccess ? { sourceAccess: identity.sourceAccess } : {}),
-    ...(identity.worker ? { worker: identity.worker } : {}),
+    for (const warning of overview.warnings) bytes(warning, DOCUMENT_BOUNDS.textBytes, "Open warning");
+    const queryColumns = new Set<string>();
+    for (const name of overview.queryColumns ?? []) {
+      bytes(name, DOCUMENT_BOUNDS.labelBytes, "Open query column");
+      if (queryColumns.has(name)) fail(`Open result repeats the query column ${name}`);
+      queryColumns.add(name);
+    }
+    // Each table beside `data` has a name of its own and lists a column once.
+    const queryTables = new Set<string>(["data"]);
+    for (const table of overview.queryTables ?? []) {
+      if (queryTables.has(table.name)) fail(`Open result names the query table ${table.name} twice`);
+      queryTables.add(table.name);
+      const columns = new Set<string>();
+      for (const name of table.columns) {
+        bytes(name, DOCUMENT_BOUNDS.labelBytes, "Open query table column");
+        if (columns.has(name)) fail(`Open result repeats the column ${name} of the query table ${table.name}`);
+        columns.add(name);
+      }
+    }
+    checkDocument(result.document);
+    return freezeWire({
+      targetKind: identity.targetKind,
+      ...overview,
+      document: result.document,
+      ...(identity.sourceAccess ? { sourceAccess: identity.sourceAccess } : {}),
+      ...(identity.worker ? { worker: identity.worker } : {}),
+    });
   });
 }
 

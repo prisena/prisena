@@ -1,6 +1,5 @@
 import {
   observePluginPerformance,
-  pluginPerformanceNow,
   safePluginPerformanceId,
   type PluginPerformanceContext,
   type PluginPerformanceOutcome,
@@ -20,14 +19,14 @@ export interface RenderCorrelation {
   /** Diagnostic lookup only; never serialized as a Job or source authority. */
   readonly key: string;
   readonly jobId?: string;
-  /** Pending feedback and settled content use distinct fixed stage pairs. */
-  readonly kind?: "feedback" | "cancelFeedback" | "result";
+  /** Feedback/content use fixed stage pairs; a grid records its DOM commit only. */
+  readonly kind?: "feedback" | "cancelFeedback" | "result" | "grid";
 }
 
 interface PendingSurface {
   readonly context: PluginPerformanceContext;
   readonly jobId?: string;
-  readonly commitStage: "feedbackCommit" | "cancelFeedbackCommit" | "renderCommit";
+  readonly commitStage: "feedbackCommit" | "cancelFeedbackCommit" | "renderCommit" | "gridFirstVisible";
   readonly frameStage: "firstFeedbackFrame" | "firstCancelFeedbackFrame" | "firstFrameOpportunity";
   readonly startedAt: number;
   readonly timer: number;
@@ -49,23 +48,29 @@ export class PluginRenderPerformance {
     this.#ports = ports;
   }
 
+  hasPendingGrid(key: string): boolean {
+    return this.#pending.has(this.pendingKey(key, "grid"));
+  }
+
   arm(context: PluginPerformanceContext | undefined, correlation: RenderCorrelation, startedAt: number): void {
     const { key, jobId } = correlation;
     if (!context || !safePluginPerformanceId(key)
       || (jobId !== undefined && !safePluginPerformanceId(jobId))) return;
-    this.expire(key, "replaced", "canceled");
+    const pendingKey = this.pendingKey(key, correlation.kind);
+    this.expirePending(pendingKey, "replaced", "canceled");
     if (this.#pending.size === MAX_PENDING_SURFACES) {
       const oldest = this.#pending.keys().next().value;
-      if (oldest) this.expire(oldest, "capacity", "failed");
+      if (oldest) this.expirePending(oldest, "capacity", "failed");
     }
     try {
       const timer = this.#ports.setTimer(
-        () => this.expire(key, "notObserved", "failed"), RENDER_TIMEOUT_MS,
+        () => this.expirePending(pendingKey, "notObserved", "failed"), RENDER_TIMEOUT_MS,
       );
-      this.#pending.set(key, {
+      this.#pending.set(pendingKey, {
         context, jobId, startedAt, timer, mounts: 0, committed: false,
         commitStage: correlation.kind === "feedback" ? "feedbackCommit"
-          : correlation.kind === "cancelFeedback" ? "cancelFeedbackCommit" : "renderCommit",
+          : correlation.kind === "cancelFeedback" ? "cancelFeedbackCommit"
+            : correlation.kind === "grid" ? "gridFirstVisible" : "renderCommit",
         frameStage: correlation.kind === "feedback" ? "firstFeedbackFrame"
           : correlation.kind === "cancelFeedback" ? "firstCancelFeedbackFrame" : "firstFrameOpportunity",
       });
@@ -74,10 +79,30 @@ export class PluginRenderPerformance {
     }
   }
 
-  /** Called from the actual File or Run content after React commits it. */
-  committed(key: string): (() => void) | undefined {
-    const pending = this.#pending.get(key);
+  /** Called from the actual File, Run or visible nonempty grid after React commits it. */
+  committed(key: string, kind?: RenderCorrelation["kind"]): (() => void) | undefined {
+    const pendingKey = this.pendingKey(key, kind);
+    const pending = this.#pending.get(pendingKey);
     if (!pending) return undefined;
+    if (pending.commitStage === "gridFirstVisible") {
+      // The grid calls only after a real, nonempty viewport commits. This is
+      // DOM evidence, so it does not claim the result surface's frame stages.
+      try {
+        if (!this.#ports.visible()) {
+          this.expirePending(pendingKey, "notVisible", "failed");
+          return undefined;
+        }
+      } catch {
+        this.expirePending(pendingKey, "notVisible", "failed");
+        return undefined;
+      }
+      try {
+        observePluginPerformance(pending.context, "gridFirstVisible", pending.startedAt,
+          pending.jobId ? { jobId: pending.jobId } : {});
+      } catch { /* a diagnostic clock cannot refuse a committed grid */ }
+      finally { this.finish(pendingKey, pending); }
+      return undefined;
+    }
     pending.mounts += 1;
     if (!pending.committed) {
       pending.committed = true;
@@ -86,27 +111,27 @@ export class PluginRenderPerformance {
       try {
         pending.firstFrame = this.#ports.requestFrame(() => {
           pending.firstFrame = undefined;
-          if (this.#pending.get(key) !== pending) return;
+          if (this.#pending.get(pendingKey) !== pending) return;
           try {
             pending.secondFrame = this.#ports.requestFrame(() => {
               pending.secondFrame = undefined;
-              if (this.#pending.get(key) !== pending) return;
+              if (this.#pending.get(pendingKey) !== pending) return;
               if (pending.mounts === 0) {
-                this.expire(key, "routeChanged", "canceled");
+                this.expirePending(pendingKey, "routeChanged", "canceled");
               } else if (!this.#ports.visible()) {
-                this.expire(key, "notVisible", "failed");
+                this.expirePending(pendingKey, "notVisible", "failed");
               } else {
                 observePluginPerformance(pending.context, pending.frameStage, pending.startedAt,
                   pending.jobId ? { jobId: pending.jobId } : {});
-                this.finish(key, pending);
+                this.finish(pendingKey, pending);
               }
             });
           } catch {
-            this.expire(key, "frameUnavailable", "failed");
+            this.expirePending(pendingKey, "frameUnavailable", "failed");
           }
         });
       } catch {
-        this.expire(key, "frameUnavailable", "failed");
+        this.expirePending(pendingKey, "frameUnavailable", "failed");
       }
     }
     // React StrictMode may immediately run a setup/cleanup/setup pair. The
@@ -114,12 +139,25 @@ export class PluginRenderPerformance {
     return () => { pending.mounts = Math.max(0, pending.mounts - 1); };
   }
 
-  expire(key: string, safeCode: string, outcome: PluginPerformanceOutcome): void {
+  expire(key: string, safeCode: string, outcome: PluginPerformanceOutcome,
+    kind?: RenderCorrelation["kind"]): void {
+    this.expirePending(this.pendingKey(key, kind), safeCode, outcome);
+  }
+
+  private pendingKey(key: string, kind?: RenderCorrelation["kind"]): string {
+    // NUL is outside the safe identity vocabulary. A prefixed Job identity
+    // cannot alias a different surface, and Summary never consumes grid timing.
+    return `${kind === "grid" ? "grid" : "surface"}\0${key}`;
+  }
+
+  private expirePending(key: string, safeCode: string, outcome: PluginPerformanceOutcome): void {
     const pending = this.#pending.get(key);
     if (!pending) return;
-    observePluginPerformance(pending.context, "renderProbeExpired", pending.startedAt,
-      { ...(pending.jobId ? { jobId: pending.jobId } : {}), safeCode, outcome });
-    this.finish(key, pending);
+    try {
+      observePluginPerformance(pending.context, "renderProbeExpired", pending.startedAt,
+        { ...(pending.jobId ? { jobId: pending.jobId } : {}), safeCode, outcome });
+    } catch { /* diagnostic expiry cannot refuse a publication or retain a slot */ }
+    finally { this.finish(key, pending); }
   }
 
   private finish(key: string, pending: PendingSurface): void {
@@ -144,3 +182,22 @@ export const pluginRenderPerformance = new PluginRenderPerformance({
   visible: () => document.visibilityState === "visible",
   flush: () => { void flushNativePluginPerformance(); },
 });
+
+/** Weak keys never retain a Run or a rows payload solely for diagnostics. */
+const gridRenderKeys = new WeakMap<object, string>();
+
+export function armPluginGridPerformance(
+  context: PluginPerformanceContext | undefined,
+  correlation: Omit<RenderCorrelation, "kind">,
+  startedAt: number,
+  table: object,
+): void {
+  if (!context || !safePluginPerformanceId(correlation.key)
+    || (correlation.jobId !== undefined && !safePluginPerformanceId(correlation.jobId))) return;
+  gridRenderKeys.set(table, correlation.key);
+  pluginRenderPerformance.arm(context, { ...correlation, kind: "grid" }, startedAt);
+}
+
+export function pluginGridRenderKey(table: object): string | undefined {
+  return gridRenderKeys.get(table);
+}

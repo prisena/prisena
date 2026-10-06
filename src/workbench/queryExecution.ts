@@ -15,7 +15,7 @@ import {
   observePluginPerformance,
   pluginPerformanceNow,
 } from "../api/pluginPerformance";
-import { pluginRenderPerformance } from "../api/pluginRenderPerformance";
+import { armPluginGridPerformance, pluginRenderPerformance } from "../api/pluginRenderPerformance";
 
 export const SELECT_ALL_SQL = "SELECT * FROM data";
 export type QueryExecutionOutcome = "succeeded" | "failed" | "canceled" | "busy" | "unavailable" | "closed";
@@ -73,11 +73,14 @@ export async function executeSessionQuery(
     const publishStartedAt = pluginPerformanceNow(performanceContext);
     pluginRenderPerformance.arm(performanceContext,
       { key: query.runId, jobId: query.runId }, queryStartedAt);
+    armPluginGridPerformance(performanceContext,
+      { key: query.runId, jobId: query.runId }, queryStartedAt, query.table);
     const published = dispatch({ type: "run/succeeded", sessionId, tabId, attemptId, query });
     observePluginPerformance(performanceContext, "statePublish", publishStartedAt,
       { jobId: query.runId, outcome: published ? "observed" : "failed" });
     if (!published) {
       pluginRenderPerformance.expire(query.runId, "publicationRejected", "failed");
+      pluginRenderPerformance.expire(query.runId, "publicationRejected", "failed", "grid");
       // A stale attempt is already settled and refuses this too; an exact
       // attempt whose Run was not admitted must not keep its Tab running.
       dispatch({ type: "run/failed", sessionId, tabId, attemptId,

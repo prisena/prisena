@@ -29,6 +29,9 @@ import {
 import { cx } from "../../shared/classNames";
 import type { LevelTone } from "../primitives/levelTone";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { hasVisibleGridRow } from "./gridVisibility";
+import { enabledPluginPerformanceContext } from "../../api/pluginPerformance";
+import { scrollGesturePerformance, type ScrollGridKind } from "./scrollGesturePerformance";
 
 export type { VirtualSortValue } from "./virtualTableModel";
 
@@ -120,6 +123,10 @@ interface VirtualTableProps<T> {
   /** Restores a remembered position; live virtualization still follows the viewport locally. */
   scrollTop?: number;
   onScrollTopChange?(scrollTop: number): void;
+  /** Diagnostic-only callback after a real row intersects the committed viewport. */
+  onVisibleRowsCommit?(): void;
+  /** Closed, data-free category; no row, offset or source identity is recorded. */
+  performanceKind?: ScrollGridKind;
 }
 
 export function VirtualTable<T>({
@@ -139,6 +146,8 @@ export function VirtualTable<T>({
   ariaLabel,
   scrollTop: restoredScrollTop,
   onScrollTopChange,
+  onVisibleRowsCommit,
+  performanceKind = "document",
 }: VirtualTableProps<T>) {
   const { t } = useI18n();
   const [internalScrollTop, setInternalScrollTop] = useState(
@@ -152,6 +161,7 @@ export function VirtualTable<T>({
   const tableId = useId().replaceAll(":", "");
   const tableRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const scrollPerformanceKey = useRef<object>({});
   const headerRef = useRef<HTMLDivElement>(null);
   // Set while a pointer is pressed inside the table, so the focus that press
   // brings does not scroll the active row back into view under the pointer.
@@ -268,6 +278,24 @@ export function VirtualTable<T>({
     () => orderedRows.slice(start, end),
     [orderedRows, start, end],
   );
+  useLayoutEffect(() => {
+    if (!onVisibleRowsCommit || columns.length === 0 || visible.length === 0) return;
+    try {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      const headerHeight = headerRef.current?.offsetHeight ?? 0;
+      const bodyHeight = viewport.clientHeight - headerHeight;
+      const firstVisible = Math.max(start, Math.floor(viewport.scrollTop / rowHeight));
+      const afterVisible = Math.min(end, Math.ceil((viewport.scrollTop + bodyHeight) / rowHeight));
+      if (hasVisibleGridRow(viewport, headerHeight, firstVisible, afterVisible, tableId)) {
+        onVisibleRowsCommit();
+      }
+    } catch { /* diagnostics only: DOM inspection cannot fail a render */ }
+  });
+  useEffect(() => {
+    const key = scrollPerformanceKey.current;
+    return () => scrollGesturePerformance.dispose(key);
+  }, []);
   const widths = useMemo(
     () => resolveColumnWidths(columnWidthInputs(columns, manualWidths), availableWidth),
     [availableWidth, columns, manualWidths],
@@ -458,6 +486,10 @@ export function VirtualTable<T>({
           const next = event.currentTarget.scrollTop;
           setInternalScrollTop(next);
           onScrollTopChange?.(next);
+          scrollGesturePerformance.processedScroll(scrollPerformanceKey.current,
+            enabledPluginPerformanceContext(performanceKind === "runResult" ? "query"
+              : performanceKind === "preview" ? "dataPreview" : "metadataPreview"),
+            performanceKind);
         }}
       >
         <div

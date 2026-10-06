@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Opt-in V1 WebView diagnostics split framed-envelope parsing/validation,
+  plugin validation/model construction and Arrow decoding while preserving
+  the total decode span. Result and Preview grids record their first visible
+  row commit and bounded scroll-gesture/frame-gap aggregates, without offsets,
+  content or new commands ([semantics](docs/PLUGINS.md#shutdown-and-diagnostics)).
+
 - Worker terminal diagnostics add fixed optional Open and Query phase durations,
   including runtime Query queue wait. Coarse local monotonic observations keep
   missing phases unavailable, ignore duplicate reports and saturate microseconds;

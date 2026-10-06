@@ -92,12 +92,16 @@ import {
 import { QueryCanceledError, queryJobReading, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
 import {
   enabledPluginPerformanceContext,
+  measurePluginPerformance,
   observePluginPerformance,
   pluginPerformanceNow,
   safePluginPerformanceId,
+  withPluginPayloadPerformance,
+  type PluginPayloadPerformance,
   type PluginPerformanceContext,
 } from "./pluginPerformance";
 import { flushNativePluginPerformance } from "./pluginPerformanceNative";
+import { armPluginGridPerformance } from "./pluginRenderPerformance";
 import { requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
 import { runTargetBindingForOverview } from "./runTargetBinding";
@@ -459,7 +463,10 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       );
       const claimed = await claimFormatJobResult(
         outcome.jobId,
-        (payload) => decodeOpenResult(targetKind, payload, origin),
+        (payload) => withPluginPayloadPerformance(
+          performanceContext && { context: performanceContext, jobId: outcome.jobId },
+          (performance) => decodeOpenResult(targetKind, payload, origin, performance),
+        ),
         transport,
         performanceContext,
       );
@@ -1102,14 +1109,26 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       // data-free, under the same operation the performance gates name.
       const performanceContext = enabledPluginPerformanceContext("dataPreview", owner.worker.workerGroupId,
         `preview-read-${++rowsPerformanceSequence}`, owner.worker.epochReference);
+      let startedAt: number | undefined;
+      if (performanceContext) {
+        try { startedAt = pluginPerformanceNow(performanceContext); } catch { /* diagnostics only */ }
+      }
       try {
         const outcome = await runFormatJob(
           (events) => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle },
             { request: operation.request, offset, limit } satisfies DocumentRowsRequestV1, events, transport),
           { channel, performance: performanceContext },
         );
-        return (await claimFormatJobBinaryResult(outcome.jobId,
-          (bytes) => decodeDocumentRowsPayload(bytes, { offset, limit }), transport, performanceContext)).value;
+        const claimed = await claimFormatJobBinaryResult(outcome.jobId,
+          (bytes) => withPluginPayloadPerformance(
+            performanceContext && { context: performanceContext, jobId: outcome.jobId },
+            (performance) => decodeDocumentRowsPayload(bytes, { offset, limit }, "native", performance),
+          ), transport, performanceContext);
+        if (startedAt !== undefined) {
+          armPluginGridPerformance(performanceContext, { key: outcome.jobId, jobId: outcome.jobId },
+            startedAt, claimed.value.table);
+        }
+        return claimed.value;
       } finally {
         if (performanceContext) void flushNativePluginPerformance(transport);
       }
@@ -1171,26 +1190,32 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         const durationMs = Math.max(0, Math.round(now() - startedAt));
         const declaresQuery = producerModule(owner).descriptor.capabilities.includes("query");
         const claimed = await claimFormatJobBinaryResult(outcome.jobId, (payload, result) => {
-          if (result.queryRun === undefined || result.queryRun.runId !== result.workerJobId) {
+          const queryRun = result.queryRun;
+          if (queryRun === undefined || queryRun.runId !== result.workerJobId) {
             throw new Error("Query Run envelope does not name this Job");
           }
           if (!declaresQuery) throw new Error("This plugin does not provide Query results");
           // The Worker restates the accepted statement and Session Revision; a
           // result computed for another Job, statement or Revision is refused.
-          const decoded = decodeQueryRunPayload(payload, {
-            runId: result.workerJobId,
-            sql,
-            targetRevision: targetBinding.sourceRevision,
-          });
-          return queryRunFromPayload(decoded, {
-            runId: outcome.jobId,
-            durationMs,
-            sql,
-            targetBinding,
-            providerId: owner.worker.workerGroupId,
-            settings: result.queryRun.settings,
-            resources: result.queryRun.resources,
-          }, result.encodedPayloadBytes);
+          return withPluginPayloadPerformance(
+            performanceContext && { context: performanceContext, jobId: outcome.jobId },
+            (performance) => {
+              const decoded = decodeQueryRunPayload(payload, {
+                runId: result.workerJobId,
+                sql,
+                targetRevision: targetBinding.sourceRevision,
+              }, "native", performance);
+              return measurePluginPerformance(performance, "pluginModel", () => queryRunFromPayload(decoded, {
+                runId: outcome.jobId,
+                durationMs,
+                sql,
+                targetBinding,
+                providerId: owner.worker.workerGroupId,
+                settings: queryRun.settings,
+                resources: queryRun.resources,
+              }, result.encodedPayloadBytes));
+            },
+          );
         }, transport, performanceContext);
         settlement = "completed";
         return claimed.value;
@@ -1257,12 +1282,15 @@ function decodeOpenResult(
   targetKind: TargetKind,
   payload: unknown,
   origin: SourceOrigin,
+  performance?: PluginPayloadPerformance,
 ): DocumentOverview {
-  const overview = decodeOpenDocument(payload, { targetKind });
-  const sourceAccess: SourceAccess = origin.kind === "local"
-    ? { kind: "local" }
-    : remoteSourceAccess(origin.facts, overview.sourceRevision);
-  return Object.freeze({ ...overview, sourceAccess });
+  const overview = decodeOpenDocument(payload, { targetKind }, performance);
+  return measurePluginPerformance(performance, "pluginModel", () => {
+    const sourceAccess: SourceAccess = origin.kind === "local"
+      ? { kind: "local" }
+      : remoteSourceAccess(origin.facts, overview.sourceRevision);
+    return Object.freeze({ ...overview, sourceAccess });
+  });
 }
 
 /**

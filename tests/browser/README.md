@@ -59,3 +59,22 @@ release or cancellation outside the table (including stopped bubbling) and
 after window blur. It also checks that pointer focus on a scrolled table does
 not move the pressed row and that the following click selects that row.
 This is a real client DOM regression, not native WKWebView acceptance.
+
+## Grid performance diagnostics
+
+Open `/tests/browser/grid-performance.html` on the local development server.
+The report must have `data-result="passed"` and 13 `PASS` lines. It mounts
+the production ArrowGrid/VirtualTable in React StrictMode and checks one
+`gridFirstVisible` only when a real data row intersects the viewport. Hidden
+rows, an empty table, a collapsed clipping ancestor and visible overscan rows
+cannot claim a viewport commit; revealing actual viewport rows completes the
+pending probe. Processed scroll updates produce one `scrollGesture` and one
+`scrollGestureFrameGapMax` after quiet, using the real rAF sampler. With
+diagnostics off, diagnostic call stacks make no clock, timer or rAF calls.
+
+This uses illustrative Arrow data in a browser client realm. It does not prove
+native Open/Query transport, WKWebView scheduling, native stderr collection or
+Editor Window handoff. An Editor Window's separate client realm does not share
+the owner's weak table correlations or pending grid probes; a grid commit
+there leaves the owner probe unobserved until it expires. Summary-only expiry
+is covered by the pure probe tests rather than this DOM fixture.
