@@ -87,3 +87,12 @@
   14项定义与Worker metadata保留，阶段4混合导出回归及两轴复核clean。light/dark/system
   的1080×700/960×640含system-dark共70项通过，10列资源与新覆盖文案无横向溢出。
   Lead独立复核、原生GUI/NSSavePanel以及phase5仍pending，不宣称全部完成。
+
+- Lead 对 #603 的七项有效复核缺口已在独立修正 `685d00d6` 闭合，测试跟进
+  `717be921` / `215cac47` 保留可审历史。默认 Off 跨代原子 park、真正 Worker X/C、
+  native clock/error、独立 capture loss、无等待 loss/Ready handoff、真实 terminal Finalize
+  与 close 事务 peak 已有语义回归。私有一致 target：Rust759 / Bun1559 / V1九项 /
+  Seatbelt 六项及新增 Ready/目录锁隔离一项通过；fmt/clippy、83份wire、六种前端选择、
+  Host/完整Worker/import/registration/marks通过。70项浏览器主题/最小窗口检查通过。
+  早期共享 target 证据不能绑定固定 SHA；本次记录真实输入与二进制 hash，见阶段4验证。
+  Lead 再复核、phase5与原生GUI仍 pending，不宣称整体完成。

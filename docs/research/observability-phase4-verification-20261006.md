@@ -236,6 +236,29 @@ workspace dependency inputs pointing at a different tree. This repair uses the
 real private `observability-p4-streaming/target` directory, with one source tree,
 features/profile and actual compiler inputs/binary hashes recorded. Only stale
 workspace-package artifacts in the legacy task cache were cleaned (23.7GiB);
-source, fixtures and prior evidence were preserved. Final gate results follow
-once this repair source is fixed. Native GUI/NSSavePanel remain pending; phase5
-and overall closeout are not claimed complete.
+source, fixtures and prior evidence were preserved.
+
+Fixed production repair: `685d00d6e33a154f6a3e7e3772119cec35cdbe72`;
+test-import and guard-scope follow-ups: `717be921` / `215cac47`.
+The final source `215cac47` passes rustfmt, warnings-denied workspace Clippy,
+83 generated schemas/wire, registration/import/marks, six frontend selections
+(including explicit profiling), engine-free Host and complete Worker feature
+gates. Workspace unit run:759 passed/13 ignored; the subsequent test-only guard
+scope correction also passes its real late-cancel regression. Bun:1559 passed,
+30227 assertions; normal build has no Browser Mock assets. Opt-in native V1:9.
+Formal Worker/Seatbelt tests:6 passed in15.51s, including actual Sort spill,
+final-JSON Worker X/C and preserved maximum native proof/anchor uncertainty.
+The additional described/supervised Ready/directory isolation test passes while
+both diagnostic registry/transition locks are held. All new boundary/loss/partial
+regressions are included; local Standards/Spec review has no remaining finding.
+
+The product Worker was built from this private source with
+`--no-default-features --features plugin-parquet,query,generate`, dev/test debug0,
+incremental disabled; actual workspace `.d` inputs identify this tree and none
+of the other observability trees. SHA-256:
+`04268b66eb2e34f1ec1378b73c295594238a4bf502c72bf2652c3cfe8f155951`.
+Browser Mock light/dark/system at1080×700/960×640 plus system-dark:70 checks
+passed; screenshots and logs retain the private repair prefix in `/tmp`.
+This is presentation/subprocess evidence, not native GUI acceptance.
+Lead independent re-review, native GUI/NSSavePanel and phase5 remain pending;
+overall closeout is not claimed complete.
