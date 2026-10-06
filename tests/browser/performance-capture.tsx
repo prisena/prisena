@@ -16,7 +16,7 @@ const report=document.querySelector<HTMLPreElement>("#report")!;
 const token="a".repeat(32);
 let seq=1,generation=0,ticket=0;
 let state:PerformanceCaptureStateView={stateSequence:seq,captureGeneration:0,phase:"off",stderrMode:false,recordedHere:false,extendUntilJobsSettle:false,recordingAvailable:true,watchingAvailable:true,frozenRecords:0};
-const coverage={rateLimited:3,quotaExceeded:4,invalid:0,duplicate:0,localOverflow:2,afterCutoff:1,otherOwnerRecords:0,identityOverflow:0,missingSegments:1,closedRealms:0,missingFinal:0,projectionOmitted:0,exportOmitted:0,outsideWindow:0,unalignedWindow:0};
+const coverage={skippedEntries:36,skippedEntriesSaturated:false,reportOmittedRows:28,summaryOmittedRows:60,rateLimited:3,quotaExceeded:4,invalid:0,duplicate:0,localOverflow:2,afterCutoff:1,otherOwnerRecords:0,identityOverflow:0,missingSegments:1,closedRealms:0,missingFinal:0,projectionOmitted:0,exportOmitted:0,outsideWindow:0,unalignedWindow:0};
 const preview:PerformanceCapturePreviewV1={recordCount:55,unplacedCount:12,unalignedCount:1,beforeCaptureCount:2,coverage,unavailable:["physicalWebContentMemory","windowOcclusion","reactRenderDuration"],summary:"Prisena local performance capture\nIllustrative browser fixture only.\n",report:Array.from({length:55},(_,i)=>({realm:"webview",operation:"query",stage:i%2?"reactRenderActual":"inputHandlerDelay",code:i%2?"profilerEditorProjectionNestedUpdate":"actionDocument",variant:"ordinary",count:7,failed:1,canceled:0,medianUs:3000+i,maxUs:15000+i}))};
 let exported=0;let copied="";
 Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async(text:string)=>{copied=text;}}});

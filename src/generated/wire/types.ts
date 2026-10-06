@@ -883,7 +883,7 @@ export type PerformanceFileSchemaV1 = "prisena-performance-capture-v1";
 export type PerformanceFrontendBuildV1 = ("normal" | "profiling" | "mixed" | "unavailable");
 export type PerformanceKind = ("span" | "summary" | "sample" | "instant");
 export type PerformanceLowPowerModeV1 = ("enabled" | "disabled" | "unavailable");
-export type PerformanceMetricDefinitionV1 = ("eventTimingThreshold16MsQuantum8Ms" | "inputTimeStampToRegisteredHandler" | "mainThreadDelayLowerBound100MsHeartbeat" | "reactActualAndBaseRenderElapsed" | "logicalRetainedCountsNotPhysicalMemory" | "realmLocalProjectionBoundaries" | "observedRefreshIntervalNotAdvertisedRate");
+export type PerformanceMetricDefinitionV1 = ("eventTimingThreshold16MsQuantum8Ms" | "inputTimeStampToRegisteredHandler" | "mainThreadDelayLowerBound100MsHeartbeat" | "reactActualAndBaseRenderElapsed" | "logicalRetainedCountsNotPhysicalMemory" | "realmLocalProjectionBoundaries" | "observedRefreshIntervalNotAdvertisedRate" | "skippedEventTimingEntriesNotRecords");
 export type PerformancePlacementV1 = ("placed" | "unplaced" | "beforeCapture" | "unaligned");
 export type PerformancePlatformV1 = "macos";
 export type PerformancePowerSourceV1 = ("ac" | "battery" | "unavailable");
@@ -2676,6 +2676,9 @@ export interface PerformanceAppVersionV1 {
 export interface PerformanceCaptureBodyV1 {
     readonly manifest: PerformanceCaptureManifestV1;
     readonly records: readonly PerformanceCaptureRecordV1[];
+    /**
+     * @maxItems 512
+     */
     readonly report: readonly PerformanceReportRowV1[];
 }
 export interface PerformanceCaptureEnvironmentV1 {
@@ -2827,6 +2830,10 @@ export interface PerformanceCoverageV1 {
     readonly projectionOmitted: number;
     readonly quotaExceeded: number;
     readonly rateLimited: number;
+    readonly reportOmittedRows: number;
+    readonly skippedEntries: number;
+    readonly skippedEntriesSaturated: boolean;
+    readonly summaryOmittedRows: number;
     readonly unalignedWindow: number;
 }
 export interface PerformanceDeclaredPluginV1 {
@@ -2915,6 +2922,11 @@ export interface PerformanceSegmentRequestV1 {
     readonly records: readonly PerformanceSegmentRecordV1[];
     readonly schemaVersion: PerformanceSegmentSchemaV1;
     readonly sequence: number;
+    /**
+     * Cumulative uninspected observer entries in this authenticated realm/generation.
+     */
+    readonly skippedEntries: number;
+    readonly skippedEntriesSaturated: boolean;
     readonly snapshotSequence?: number;
 }
 export interface PerformanceSettingsV1 {

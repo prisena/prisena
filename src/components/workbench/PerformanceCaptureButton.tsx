@@ -65,6 +65,7 @@ export function PerformanceCaptureButton({ client = performanceCaptureClient }: 
           <p>{t("performance.semantics")}</p>
           {preview.unavailable && <p>{t("performance.unavailableMeasurements", { measurements: preview.unavailable.join(", ") })}</p>}
           <p>{t("performance.coverage", { dropped: formats.number(preview.coverage.quotaExceeded + preview.coverage.rateLimited + preview.coverage.invalid + preview.coverage.afterCutoff + preview.coverage.localOverflow + preview.coverage.otherOwnerRecords + preview.coverage.outsideWindow), missing: formats.number(preview.coverage.missingSegments + preview.coverage.missingFinal), identities: formats.number(preview.coverage.identityOverflow) })}</p>
+          <p>{t(preview.coverage.skippedEntriesSaturated ? "performance.collectorCoverageLowerBound" : "performance.collectorCoverage", { entries: formats.number(preview.coverage.skippedEntries), report: formats.number(preview.coverage.reportOmittedRows), summary: formats.number(preview.coverage.summaryOmittedRows) })}</p>
           <div className="performance-capture__report"><table><thead><tr>
             <th>{t("performance.stage")}</th><th>{t("performance.samples")}</th><th>{t("performance.failedSamples")}</th><th>{t("performance.canceledSamples")}</th><th>{t("performance.median")}</th><th>{t("performance.p95")}</th><th>{t("performance.max")}</th>
           </tr></thead><tbody>{preview.report.slice(page * 40, (page + 1) * 40).map((row, index) => <tr key={`${page}-${index}`}>

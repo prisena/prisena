@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import type { PerformanceCapturePreviewV1, PerformanceCaptureStateView, PerformanceSegmentRequestV1, PluginPerformanceCode } from "../src/generated/wire/types";
 import { PerformanceCaptureClient, type PerformanceCapturePorts } from "../src/api/performanceCapture";
-import { PLUGIN_PERFORMANCE_SCHEMA, pluginPerformanceLog, enabledPluginPerformanceContext } from "../src/api/pluginPerformance";
+import { PLUGIN_PERFORMANCE_SCHEMA, pluginPerformanceLog, enabledPluginPerformanceContext, developmentPluginPerformanceContext } from "../src/api/pluginPerformance";
+import { WebviewPerformance, type WebviewPerformancePorts } from "../src/performance/webviewPerformance";
 
 const state = (patch: Partial<PerformanceCaptureStateView> = {}): PerformanceCaptureStateView => ({
   stateSequence: 1, captureGeneration: 0, phase: "off", stderrMode: false, recordedHere: false,
@@ -54,6 +55,56 @@ function fixture(initial = state()) {
 }
 const record = (wide = false) => pluginPerformanceLog.record({ schemaVersion: PLUGIN_PERFORMANCE_SCHEMA, realm: "webview", operation: "query", stage: "jsonDecode", durationMs: 2,
   ...(wide ? { providerId: `p${"a".repeat(95)}`, epochReference: `e${"a".repeat(95)}`, attemptId: `a${"a".repeat(95)}`, jobId: `j${"a".repeat(95)}` } : { jobId: "job-1", bytes: 16 }) });
+
+for (const dev of [false, true]) test(`actual ${dev ? "DEV" : "ordinary"} context forwards Event Timing losses and rejects stale Off/On callbacks`, async () => {
+  const f = fixture(state({phase:"recording", captureGeneration:1, recordedHere:true}));
+  let at = 0, receive: ((entries: readonly PerformanceEntry[]) => void) | undefined;
+  const ports: WebviewPerformancePorts = {
+    available: () => true, now: () => at, visible: () => true, focused: () => true,
+    timer: () => 1, cancelTimer() {}, frame: () => 2, cancelFrame() {}, listen: () => () => {},
+    observeEvents(callback) { receive = callback; return () => { receive = undefined; }; },
+  };
+  const runtime = new WebviewPerformance(ports);
+  const context = () => dev
+    ? developmentPluginPerformanceContext(pluginPerformanceLog, {observe() {}, workerTiming() {}}, "job")
+    : enabledPluginPerformanceContext("job")!;
+  try {
+    await f.client.start(); at = performance.now() + 1;
+    const old = context(); runtime.update(old);
+    const entries: PerformanceEntry[] = Array.from({length:100}, () => ({
+      name:"click", entryType:"event", startTime:at+1, processingStart:at+2, duration:24, toJSON: () => ({}),
+    }));
+    at += 100; const oldCallback = receive!; oldCallback(entries);
+    await f.client.flush();
+    expect(f.segments().at(-1)).toMatchObject({dropped:96, skippedEntries:36});
+    expect(f.segments().at(-1)?.records.filter(r => r.stage === "eventTimingDuration" || r.stage === "eventTimingInputDelay")).toHaveLength(32);
+    f.client.apply(state({stateSequence:2})); expect(receive).toBeUndefined();
+    f.client.apply(state({stateSequence:3, phase:"recording", captureGeneration:2, recordedHere:true}));
+    runtime.update(context());
+    old.log.dropRecords?.(99); old.log.skipEntries?.(99); oldCallback(entries);
+    expect(pluginPerformanceLog.snapshot().dropped).toBe(0); expect(pluginPerformanceLog.skippedEntries).toBe(0);
+    const current = context(); current.log.dropRecords?.(2); current.log.skipEntries?.(3);
+    await f.client.flush(); expect(f.segments().at(-1)).toMatchObject({captureGeneration:2, dropped:2, skippedEntries:3});
+  } finally {runtime.stop(); f.client.dispose();}
+});
+
+test("loss-only skipped entries send cumulative totals across failed receipts without mixing record units", async () => {
+  const f=fixture(state({phase:"recording",captureGeneration:1,recordedHere:true}));
+  try {
+    await f.client.start();pluginPerformanceLog.skipEntries(36);f.fail();await f.client.flush();
+    f.recover();f.advance(1000);await f.client.flush();
+    expect(f.segments().map(s=>[s.records.length,s.dropped,s.skippedEntries])).toEqual([[0,0,36],[0,0,36]]);
+    pluginPerformanceLog.skipEntries(7);f.advance(1000);await f.client.flush();expect(f.segments().at(-1)?.skippedEntries).toBe(43);
+    f.client.apply(state({stateSequence:2,phase:"recording",captureGeneration:2,recordedHere:true}));
+    pluginPerformanceLog.skipEntries(2);await f.client.flush();expect(f.segments().at(-1)?.skippedEntries).toBe(2);
+  } finally {f.client.dispose();}
+});
+test("entry counter saturation is explicit and an empty record segment remains schema bounded", async () => {
+  const f=fixture(state({phase:"recording",captureGeneration:1,recordedHere:true}));
+  try {await f.client.start();pluginPerformanceLog.skipEntries(Number.MAX_SAFE_INTEGER);pluginPerformanceLog.skipEntries(1);await f.client.flush();
+    expect(f.segments().at(-1)).toMatchObject({skippedEntries:Number.MAX_SAFE_INTEGER,skippedEntriesSaturated:true,records:[],dropped:0});
+  } finally {f.client.dispose();}
+});
 
 test("Off has no clock, timer, probe or segment work; other owners remain disabled", async () => {
   const f = fixture(); await f.client.start(); await f.client.flush();
@@ -173,7 +224,7 @@ test("a full coded preview crosses 128 KiB safely and retains all report and sum
   ];
   const preview: PerformanceCapturePreviewV1 = {
     recordCount: 11264, unplacedCount: 0, unalignedCount: 0, beforeCaptureCount: 0,
-    coverage: { afterCutoff: 0, closedRealms: 0, duplicate: 0, exportOmitted: 0, identityOverflow: 0,
+    coverage: { skippedEntries: 0, skippedEntriesSaturated: false, reportOmittedRows: 0, summaryOmittedRows: 0, afterCutoff: 0, closedRealms: 0, duplicate: 0, exportOmitted: 0, identityOverflow: 0,
       invalid: 0, localOverflow: 0, missingFinal: 0, missingSegments: 0, otherOwnerRecords: 0,
       outsideWindow: 0, projectionOmitted: 0, quotaExceeded: 0, rateLimited: 0, unalignedWindow: 0 },
     summary: "x".repeat(16384), definitions: ["reactActualAndBaseRenderElapsed"],

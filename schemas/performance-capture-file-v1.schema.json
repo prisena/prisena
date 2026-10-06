@@ -71,6 +71,7 @@
           "items": {
             "$ref": "#/definitions/PerformanceReportRowV1"
           },
+          "maxItems": 512,
           "type": "array"
         }
       },
@@ -543,6 +544,27 @@
           "minimum": 0,
           "type": "integer"
         },
+        "reportOmittedRows": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skippedEntries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skippedEntriesSaturated": {
+          "type": "boolean"
+        },
+        "summaryOmittedRows": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
         "unalignedWindow": {
           "format": "uint64",
           "maximum": 9007199254740991,
@@ -565,6 +587,10 @@
         "projectionOmitted",
         "quotaExceeded",
         "rateLimited",
+        "reportOmittedRows",
+        "skippedEntries",
+        "skippedEntriesSaturated",
+        "summaryOmittedRows",
         "unalignedWindow"
       ],
       "type": "object"
@@ -707,7 +733,8 @@
         "reactActualAndBaseRenderElapsed",
         "logicalRetainedCountsNotPhysicalMemory",
         "realmLocalProjectionBoundaries",
-        "observedRefreshIntervalNotAdvertisedRate"
+        "observedRefreshIntervalNotAdvertisedRate",
+        "skippedEventTimingEntriesNotRecords"
       ],
       "type": "string"
     },

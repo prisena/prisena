@@ -113,6 +113,7 @@ pub enum PerformanceTraceScopeV1 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PerformanceCaptureBodyV1 {
     pub manifest: PerformanceCaptureManifestV1,
+    #[schemars(length(max = 512))]
     pub report: Vec<PerformanceReportRowV1>,
     pub records: Vec<PerformanceCaptureRecordV1>,
 }
@@ -137,7 +138,7 @@ pub fn preview(
 }
 pub fn preview_with_clocks(
     records: &[PerformanceCaptureRecordV1],
-    coverage: PerformanceCoverageV1,
+    mut coverage: PerformanceCoverageV1,
     clocks: &[PerformanceClockWindowV1],
 ) -> PerformanceCapturePreviewV1 {
     #[derive(Default)]
@@ -183,7 +184,7 @@ pub fn preview_with_clocks(
     let mut summary = String::from(
         "Prisena local performance capture\nDurations are observed boundaries, not CPU time. Worker terminal timings have no observed start.\nEvent Timing: threshold16ms, duration quantum8ms; timestamp-to-registered-handler input delay is a separate distribution, neither is INP.\nMain-thread delay: lower-bound samples from100ms heartbeat, not LongTask counts; ambiguous suspension gaps excluded.\nReact actual/base: render elapsed/estimate, not CPU or commit duration; normal builds unavailable.\nRetained counts: logical ownership proxies, not physical WebContent memory. Editor projection spans are realm-local; cross-realm clocks require authenticated four-timestamp alignment with reported uncertainty.\nRefresh interval: observed visible/focused rAF opportunities, not advertised screen rate.\n",
     );
-    let summary_group_limit = 120_usize.saturating_sub(summary.lines().count() + 2);
+    let summary_group_limit = 120_usize.saturating_sub(summary.lines().count() + 4);
     let mut summary_groups = 0;
     for ((realm, operation, stage, vault, code), mut group) in groups {
         group.durations.sort_unstable();
@@ -237,9 +238,18 @@ pub fn preview_with_clocks(
         report.push(row);
     }
     let omitted = report.len().saturating_sub(512);
+    coverage.report_omitted_rows = omitted as u32;
+    coverage.summary_omitted_rows = report.len().saturating_sub(summary_groups) as u32;
     report.truncate(512);
     let notice = format!(
-        "Report omitted rows: {omitted}; summary lists {summary_groups} groups, full bounded report accompanies export.\nUnavailable: {:?}\n",
+        "Skipped uninspected Event Timing entries: {}{} (entries, not records).\nReport omitted rows: {omitted}; summary omitted rows: {}; summary lists {summary_groups} groups; export report is capped at512 rows.\nUnavailable: {:?}\n",
+        coverage.skipped_entries,
+        if coverage.skipped_entries_saturated {
+            " (lower bound: counter saturated)"
+        } else {
+            ""
+        },
+        coverage.summary_omitted_rows,
         unavailable(records, clocks)
     );
     if summary.len() + notice.len() <= 16384 {
@@ -595,6 +605,7 @@ fn definitions() -> Vec<PerformanceMetricDefinitionV1> {
         LogicalRetainedCountsNotPhysicalMemory,
         RealmLocalProjectionBoundaries,
         ObservedRefreshIntervalNotAdvertisedRate,
+        SkippedEventTimingEntriesNotRecords,
     ]
 }
 fn frontend_build(clocks: &[PerformanceClockWindowV1]) -> PerformanceFrontendBuildV1 {
@@ -913,12 +924,27 @@ mod tests {
         );
         let bytes = encode(&records, &p, None, Vec::new(), facts()).unwrap();
         let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["prisena"]["report"].as_array().unwrap().len(), 512);
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["reportOmittedRows"],
+            208
+        );
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["summaryOmittedRows"]
+                .as_u64()
+                .unwrap(),
+            720 - p
+                .summary
+                .lines()
+                .filter(|l| l.starts_with("Webview/") || l.starts_with("NativeHost/"))
+                .count() as u64
+        );
         assert_eq!(
             body["prisena"]["manifest"]["definitions"]
                 .as_array()
                 .unwrap()
                 .len(),
-            7
+            8
         );
         assert!(
             body["prisena"]["manifest"]["unavailable"]
@@ -926,6 +952,65 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|v| v == "physicalWebContentMemory")
+        );
+    }
+    #[test]
+    fn summary_only_truncation_and_empty_previews_have_distinct_exact_group_counts() {
+        let empty = preview(&[], PerformanceCoverageV1::default());
+        assert_eq!(empty.coverage.report_omitted_rows, 0);
+        assert_eq!(empty.coverage.summary_omitted_rows, 0);
+        let mut records = Vec::new();
+        for stage in [
+            Stage::EventTimingDuration,
+            Stage::EventTimingInputDelay,
+            Stage::InputHandlerDelay,
+            Stage::ActionHandler,
+            Stage::ReactRenderActual,
+            Stage::ReactRenderBase,
+        ] {
+            for operation in [
+                Operation::Job,
+                Operation::Open,
+                Operation::Query,
+                Operation::Generate,
+                Operation::DataPreview,
+                Operation::MetadataPreview,
+            ] {
+                for code in [
+                    PluginPerformanceCode::KeyboardInput,
+                    PluginPerformanceCode::PointerInput,
+                    PluginPerformanceCode::OtherInput,
+                    PluginPerformanceCode::ActionTab,
+                ] {
+                    let mut r = record(records.len() as u32 + 1, stage, 1, 1);
+                    r.operation = operation;
+                    r.code = Some(code);
+                    r.kind = plugin_performance_stage_profile(stage).unwrap().kind;
+                    records.push(r);
+                }
+            }
+        }
+        let p = preview(&records, PerformanceCoverageV1::default());
+        assert_eq!(p.report.len(), 144);
+        assert_eq!(p.coverage.report_omitted_rows, 0);
+        assert!(p.coverage.summary_omitted_rows > 0);
+        assert_eq!(
+            p.coverage.summary_omitted_rows as usize,
+            144 - p
+                .summary
+                .lines()
+                .filter(|l| l.starts_with("Webview/"))
+                .count()
+        );
+        let body: serde_json::Value =
+            serde_json::from_slice(&encode(&records, &p, None, vec![], facts()).unwrap()).unwrap();
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["reportOmittedRows"],
+            0
+        );
+        assert_eq!(
+            body["prisena"]["manifest"]["coverage"]["summaryOmittedRows"],
+            p.coverage.summary_omitted_rows
         );
     }
     #[test]

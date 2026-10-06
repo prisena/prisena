@@ -12,6 +12,8 @@ export const en = {
   "performance.preview": "Capture preview", "performance.noCapture": "No saved capture yet.", "performance.loading": "Loading preview…",
   "performance.counts": "{records} records · {unplaced} without an observed start · {unaligned} on separate clocks · {before} began before capture",
   "performance.coverage": "{dropped} rejected records · {missing} missing segments or final flushes · {identities} identity overflows",
+  "performance.collectorCoverage": "{entries} uninspected Event Timing entries · {report} omitted report rows · {summary} omitted summary rows",
+  "performance.collectorCoverageLowerBound": "At least {entries} uninspected Event Timing entries (counter saturated) · {report} omitted report rows · {summary} omitted summary rows",
   "performance.stage": "Observed stage", "performance.samples": "Observed", "performance.failedSamples": "Failed", "performance.canceledSamples": "Canceled", "performance.median": "Median",
   "performance.p95": "p95 (20+ samples)", "performance.max": "Maximum", "performance.unavailable": "Unavailable",
   "performance.previous": "Previous", "performance.next": "Next", "performance.page": "Page {page} of {pages}",

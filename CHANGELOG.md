@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Performance capture accuracy: independent WebViews and reloads now retain
+  distinct UI action identities; uninspected Event Timing entries are counted
+  separately from dropped records; report and summary group omissions are retained
+  in exported coverage. Native GUI acceptance remains pending.
+
 - Activate cold/reconnecting Editor diagnostics from the authenticated owner's
   cached capture state before the first projection, preserving real initial
   receive/commit observations without waiting or changing the Tab acknowledgement.
