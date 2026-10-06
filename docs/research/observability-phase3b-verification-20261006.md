@@ -2,8 +2,10 @@
 
 Implemented on `claude/observability-p3b-webview`, stacked on phase 2 draft
 [#601](https://github.com/prisena/prisena/pull/601), including its `777138b2`
-immediate-Off correction and `3fe73598` verification backfill. The code commit and
-draft PR are filled below after publication. This is **not native GUI acceptance**.
+immediate-Off correction and `3fe73598` verification backfill. Implementation commit:
+`6867fa0216637f4ddb7cc2dfc395dbdbc9c0bb96`;
+[draft PR #602](https://github.com/prisena/prisena/pull/602). Subsequent ledger-only
+backfill changes no tested production code. This is **not native GUI acceptance**.
 
 ## Implemented scope
 
