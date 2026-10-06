@@ -822,6 +822,7 @@ pub struct PerformanceCaptureFlushV1 {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PerformanceSettingsV1 {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub query_memory_limit_mib: Option<u64>,
     pub query_disk_spill: bool,
     pub query_target_partitions: u32,
@@ -834,7 +835,9 @@ pub struct PerformanceSettingsV1 {
     pub evidence_window_rows: u32,
     pub open_concurrency: u64,
     pub query_concurrency: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub query_memory_mib: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub query_execution_units: Option<u64>,
     pub generate_concurrency: u64,
     pub live_read_concurrency: u64,
@@ -845,7 +848,9 @@ pub struct PerformanceSettingsV1 {
     pub transfer_timeout_seconds: u64,
     pub credential_wait_seconds: u64,
     pub cancel_drain_seconds: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub query_execution_seconds: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub generate_execution_seconds: Option<u64>,
     pub result_rows: u64,
     pub result_batch_summaries: u64,
@@ -994,10 +999,13 @@ mod tests {
 pub struct PerformanceDeviceV1 {
     pub chip_family: PerformanceChipFamilyV1,
     pub cpu_architecture: PerformanceCpuArchitectureV1,
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 1024))]
     pub processor_count: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 1024))]
     pub active_processor_count: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = "MAX_EXPORT_COUNT"))]
     pub physical_memory_bytes: Option<u64>,
     pub thermal_state: PerformanceThermalStateV1,
@@ -1077,6 +1085,7 @@ pub struct PerformanceWebviewEnvironmentV1 {
     pub build: PerformanceFrontendBuildV1,
     pub event_timing: PerformanceFeatureAvailabilityV1,
     pub occlusion: PerformanceFeatureAvailabilityV1,
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1000, max = 1000000))]
     pub refresh_interval_us: Option<u32>,
 }

@@ -13,6 +13,12 @@ interfaces are still experimental.
   and turning collection Off no longer depends on cancelling timers. Found during
   native GUI acceptance; Bun's receiver-tolerant timers had hidden it.
 
+- Exported captures omit absent optional values instead of writing `null`:
+  unlimited Query/Generate settings, unknown device counts and an unmeasured
+  WebView refresh interval. The capture schema allows them only as absent, so a
+  native export from a session with unlimited settings or a hidden warm Editor
+  Window failed `scripts/perf/analyze.ts` validation.
+
 - Copied capture summaries use the same wire names as the preview table, such as
   `webview/query/eventTimingDuration · pointerInput`, write `unavailable` for
   missing values and list unavailable measurements by name, instead of Rust debug
