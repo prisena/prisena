@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { compilerFacts, rejectCompilerOverrides } from "../scripts/perf/build-proof";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { compilerFacts, rejectCompilerOverrides, parseBuildJSON, auditDependency } from "../scripts/perf/build-proof";
 import { compare, decode, MAX_INPUT_BYTES, statistics, summarize } from "../scripts/perf/analyze";
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -47,6 +50,31 @@ describe("bounded Rust-validated local performance analysis", () => {
     expect(() => rejectCompilerOverrides({ RUSTC_WRAPPER: "" })).not.toThrow();
     expect(compilerFacts("rustc -C opt-level=3 --cfg 'feature=\"query\"'").features).toEqual(["query"]);
     for (const extra of ["-Copt-level=0", "-C debuginfo=2", "-Cincremental=cache", "--codegen=debuginfo=full", "-C 'opt-level=0'"]) expect(() => compilerFacts(`rustc -C opt-level=3 ${extra}`)).toThrow();
+  });
+  test("build parse errors are closed and source prerequisites cannot be replaced by output paths", () => {
+    const sentinel = "privateSentinelCredential";
+    try { parseBuildJSON(`{"secret":${sentinel}}`); throw new Error("expected failure"); }
+    catch (e) { expect(String(e)).not.toContain(sentinel); }
+    const directory = mkdtempSync(join(tmpdir(), "prisena-dep-evidence-"));
+    try {
+      const root = join(directory, "owned"); mkdirSync(root); mkdirSync(join(root, "target"));
+      const source = join(root, "input.rs"); writeFileSync(source, "");
+      const foreign = join(directory, "main-tree.rs"); writeFileSync(foreign, "");
+      expect(auditDependency(`${root}/target/output: input.rs\ninput.rs:\n`,root)).toBe(true);
+      expect(auditDependency(`${root}/target/output:\n# env-dep:CARGO_MANIFEST_DIR=${root}\n`,root)).toBe(false);
+      expect(() => auditDependency(`${root}/target/output: ${foreign}\n`,root)).toThrow("foreign source");
+      const spaced = join(root, "input space.rs"); writeFileSync(spaced, "");
+      expect(auditDependency(`${root}/target/output: input\\ space.rs\n`,root)).toBe(true);
+    } finally { rmSync(directory, { recursive:true }); }
+  });
+  test("clock uncertainty retains its generated u32 bound and rejects numeric calendar sentinels", () => {
+    const file = baseline();
+    Object.assign(file.series[0], { captureCoverage: { counters:[], partialRecords:0, unplacedRecords:0, unalignedRecords:0, maxClockUncertaintyUs: 4294967295 } });
+    expect(() => decode(bytes(file))).not.toThrow();
+    for (const maxClockUncertaintyUs of [4294967296,1791244800000]) {
+      Object.assign((file.series[0] as unknown as { captureCoverage:object }).captureCoverage, { maxClockUncertaintyUs });
+      expect(() => decode(bytes(file))).toThrow();
+    }
   });
   test("nearest rank, even median and unavailable small-sample p95", () => {
     expect(statistics([1, 3]).median).toBe(2);

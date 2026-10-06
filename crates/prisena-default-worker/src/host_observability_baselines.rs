@@ -335,7 +335,7 @@ fn finish(
             .iter()
             .filter_map(|c| c.uncertainty_us)
             .max()
-            .unwrap_or(0) as u64,
+            .unwrap_or(0),
     };
     if let Some(directory) = std::env::var_os("PRISENA_BASELINE_CAPTURE_DIRECTORY") {
         use std::io::Write;

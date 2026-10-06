@@ -182,7 +182,7 @@ pub struct PerformanceBaselineCaptureCoverageV1 {
     pub partial_records: u32,
     pub unplaced_records: u32,
     pub unaligned_records: u32,
-    pub max_clock_uncertainty_us: u64,
+    pub max_clock_uncertainty_us: u32,
 }
 vocabulary!(PerformanceBaselineCoverageKindV1 {
     RateLimited,

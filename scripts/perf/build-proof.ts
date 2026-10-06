@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createReadStream, readFileSync, readdirSync, statSync, realpathSync, mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
+import { homedir } from "node:os";
 import { validatePerformanceBuildProofV1 } from "../../src/generated/wire/validators";
 import type { PerformanceBuildArtifactRoleV1, PerformanceBuildProofV1 } from "../../src/generated/wire/types";
 import { runCommand } from "./process";
@@ -10,14 +11,43 @@ export async function hashArtifact(path: string): Promise<string> {
   const h = createHash("sha256"); for await (const c of createReadStream(path)) { n += c.length; if (n > expected || n > 2 * 1024 ** 3) throw new Error("Artifact grew during hashing."); h.update(c); }
   if (n !== expected) throw new Error("Artifact changed during hashing."); return h.digest("hex");
 }
+export function parseBuildJSON(raw: string): unknown {
+  try { return JSON.parse(raw) as unknown; } catch { throw new Error("Build output is not valid JSON."); }
+}
+/** Make prerequisites, never output targets/comments, establish source ownership. */
+export function auditDependency(content: string, root: string): boolean {
+  const ownedRoot = realpathSync(root);
+  const canonicalExisting = (path: string) => { try { return realpathSync(path); } catch { return path; } };
+  const caches = [resolve(process.env.CARGO_HOME || resolve(homedir(), ".cargo"), "registry/src"),
+    resolve(process.env.CARGO_HOME || resolve(homedir(), ".cargo"), "git/checkouts"),
+    resolve(process.env.RUSTUP_HOME || resolve(homedir(), ".rustup"), "toolchains")].map(canonicalExisting);
+  const beneath = (directory: string, path: string) => path === directory || path.startsWith(directory + sep);
+  let owned = false;
+  for (const line of content.replace(/\\\n/g, " ").split("\n")) {
+    if (!line || line.startsWith("#")) continue;
+    const colon = line.search(/(?<!\\):/);
+    if (colon < 0) throw new Error("Malformed dependency evidence.");
+    const rhs = line.slice(colon + 1);
+    const words = rhs.match(/(?:\\.|[^\s])+/g) ?? [];
+    for (const word of words) {
+      const prerequisite = word.replace(/\\(.)/g, "$1");
+      let path = resolve(root, prerequisite);
+      try { path = realpathSync(path); } catch { throw new Error("Missing prerequisite source evidence."); }
+      if (beneath(ownedRoot, path)) {
+        if (!beneath(canonicalExisting(resolve(ownedRoot, "target")), path)) owned = true;
+      } else if (!caches.some(cache => beneath(cache, path))) {
+        throw new Error("Dependency prerequisites include foreign source inputs.");
+      }
+    }
+  }
+  return owned;
+}
 export function workspaceInputs(root: string) {
   const directory = resolve(root, "target/release/deps"); const h = createHash("sha256"); let count = 0;
   for (const file of readdirSync(directory).filter(x => x.endsWith(".d")).sort()) {
     const path = resolve(directory, file); if (statSync(path).size > 4 * 1024 * 1024) throw new Error("Dependency evidence exceeds its byte bound.");
     const content = readFileSync(path, "utf8");
-    const roots = [...content.matchAll(/\/[^\s]*\.claude\/worktrees\/[^\s:]+/g)];
-    if (roots.some(x => !x[0].startsWith(`${root}/`))) throw new Error("Dependency inputs include another worktree.");
-    if (content.includes(`${root}/`)) { if (++count > 10000) throw new Error("Too many workspace dependency files."); h.update(file); h.update(content); }
+    if (auditDependency(content, root)) { if (++count > 10000) throw new Error("Too many workspace dependency files."); h.update(file); h.update(content); }
   }
   if (count === 0) throw new Error("No workspace compiler inputs were found.");
   return { count, sha256: h.digest("hex") };
@@ -87,7 +117,7 @@ export async function buildProof() {
     let executable: string | undefined;
     for (const line of result.out.split("\n")) {
       if (!line.startsWith("{")) continue;
-      const value: unknown = JSON.parse(line);
+      const value = parseBuildJSON(line);
       if (value && typeof value === "object" && "reason" in value && value.reason === "compiler-artifact" && "target" in value && value.target && typeof value.target === "object" && "name" in value.target && value.target.name === crate && "executable" in value && typeof value.executable === "string") executable = value.executable;
       if (role === "worker" && value && typeof value === "object" && "executable" in value && typeof value.executable === "string" && value.executable.endsWith("/prisena-default-worker")) executable = value.executable;
     }

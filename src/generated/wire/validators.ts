@@ -24005,7 +24005,7 @@ return errors === 0;
 }
 
 const schema186 = {"additionalProperties":false,"properties":{"captureCoverage":{"anyOf":[{"$ref":"#/definitions/PerformanceBaselineCaptureCoverageV1"},{"type":"null"}]},"clockResolutionNs":{"maximum":1000000000,"minimum":1,"type":["integer","null"]},"metric":{"$ref":"#/definitions/PerformanceBaselineMetricV1"},"mode":{"$ref":"#/definitions/PerformanceBaselineModeV1"},"producer":{"$ref":"#/definitions/PerformanceBaselineProducerV1"},"samples":{"items":{"$ref":"#/definitions/PerformanceBaselineSampleV1"},"maxItems":30,"minItems":1,"type":"array"},"timerPairMinNs":{"maximum":1000000000,"minimum":1,"type":"integer"}},"required":["captureCoverage","clockResolutionNs","metric","mode","producer","samples","timerPairMinNs"],"type":"object"};
-const schema187 = {"additionalProperties":false,"properties":{"counters":{"items":{"$ref":"#/definitions/PerformanceBaselineCoverageCountV1"},"maxItems":24,"type":"array"},"maxClockUncertaintyUs":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"partialRecords":{"maximum":4294967295,"minimum":0,"type":"integer"},"unalignedRecords":{"maximum":4294967295,"minimum":0,"type":"integer"},"unplacedRecords":{"maximum":4294967295,"minimum":0,"type":"integer"}},"required":["counters","maxClockUncertaintyUs","partialRecords","unalignedRecords","unplacedRecords"],"type":"object"};
+const schema187 = {"additionalProperties":false,"properties":{"counters":{"items":{"$ref":"#/definitions/PerformanceBaselineCoverageCountV1"},"maxItems":24,"type":"array"},"maxClockUncertaintyUs":{"maximum":4294967295,"minimum":0,"type":"integer"},"partialRecords":{"maximum":4294967295,"minimum":0,"type":"integer"},"unalignedRecords":{"maximum":4294967295,"minimum":0,"type":"integer"},"unplacedRecords":{"maximum":4294967295,"minimum":0,"type":"integer"}},"required":["counters","maxClockUncertaintyUs","partialRecords","unalignedRecords","unplacedRecords"],"type":"object"};
 const schema188 = {"additionalProperties":false,"properties":{"count":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"kind":{"$ref":"#/definitions/PerformanceBaselineCoverageKindV1"}},"required":["count","kind"],"type":"object"};
 const schema189 = {"enum":["rateLimited","quotaExceeded","invalid","duplicate","localOverflow","afterCutoff","identityOverflow","missingSegments","closedRealms","missingFinal","workerTailUnavailable","exportOmitted","reportOmittedRows","summaryOmittedRows","projectionOmitted","skippedEntries","skippedEntriesSaturated","otherOwnerRecords","outsideWindow","unalignedWindow"],"type":"string"};
 
@@ -24162,8 +24162,8 @@ return false;
 }
 if(errors === _errs5){
 if((typeof data2 == "number") && (isFinite(data2))){
-if(data2 > 9007199254740991 || isNaN(data2)){
-validate448.errors = [wireIssue(instancePath+"/maxClockUncertaintyUs","maximum",{comparison: "<=", limit: 9007199254740991})];
+if(data2 > 4294967295 || isNaN(data2)){
+validate448.errors = [wireIssue(instancePath+"/maxClockUncertaintyUs","maximum",{comparison: "<=", limit: 4294967295})];
 return false;
 }
 else {

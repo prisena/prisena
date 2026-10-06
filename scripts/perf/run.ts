@@ -4,7 +4,7 @@ import { cpus, loadavg, totalmem } from "node:os";
 import { resolve, relative, dirname } from "node:path";
 import { decode, readBounded, summarize } from "./analyze";
 import { validateWorkerDescriptionV1, validatePerformanceBuildProofV1 } from "../../src/generated/wire/validators";
-import { workspaceInputs } from "./build-proof";
+import { workspaceInputs, auditDependency } from "./build-proof";
 import { runCommand } from "./process";
 import type { PerformanceComparisonContextV1, PerformanceBuildArtifactRoleV1 } from "../../src/generated/wire/types";
 
@@ -55,10 +55,7 @@ function auditInputs(root: string, worker: string, harness: string, javascript: 
     if (!dependency) throw new Error("Missing artifact dependency evidence.");
     if (statSync(dependency).size > 4 * 1024 * 1024) throw new Error("Artifact input evidence exceeds its byte bound.");
     const text = readFileSync(dependency, "utf8");
-    if (text.length > 4 * 1024 * 1024 || !text.includes(`${root}/`)) throw new Error("Artifact source evidence does not identify this worktree.");
-    for (const match of text.matchAll(/\/[^\s]*\.claude\/worktrees\/[^\s:]+/g)) {
-      if (!match[0].startsWith(`${root}/`)) throw new Error("Artifact includes another worktree's source inputs.");
-    }
+    if (!auditDependency(text, root)) throw new Error("Artifact lacks owned prerequisite source evidence.");
   }
 }
 
