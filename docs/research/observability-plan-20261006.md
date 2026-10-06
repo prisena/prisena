@@ -73,3 +73,15 @@
   普通/profiling构建、六种选择、Host/完整Worker门禁与两轴复核通过。浏览器 light/dark/system
   的1080×700与960×640十项、normal WebView十三项通过，均不是原生GUI验收。
   #603同步该修复后独立再验证；phase5及原生收口仍待完成。
+
+- #602三项准确性修复生产 `2c3e95ca` 已在 #603 的独立整合 `e094d980` 保留，
+  docs-only `8edaf250` 纳入固定证据。14项manifest定义、Worker尾部覆盖、partial/resource/queue
+  groups全部保留。新增521组混合最终JSON回归证明512行/9遗漏、资源max与partial保持、
+  未伪造资源时长；48项聚焦Rust测试通过。整合门禁单独回填，phase5/原生GUI仍pending。
+
+- #603 整合代码 `e094d980` 全部再验证通过：Rust743 / Bun1559 / opt-in native V1 9 /
+  真实 spawned6（16.10秒，Sort spill_count3 / bytes294181416）。fmt/clippy、83份wire、
+  普通及profiling构建、六种选择、registration/import/marks、Host/完整Worker门禁均通过；
+  14项定义与Worker metadata保留，阶段4混合导出回归及两轴复核clean。light/dark/system
+  的1080×700/960×640含system-dark共70项通过，10列资源与新覆盖文案无横向溢出。
+  Lead独立复核、原生GUI/NSSavePanel以及phase5仍pending，不宣称全部完成。

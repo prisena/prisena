@@ -127,3 +127,66 @@ remain pending. Lead already established the locked GUI session; no repeated loc
 polling was performed. Phase5 Off/On cold/warm baselines and release/native closeout
 are separate unfinished work. Existing fixed terminal timing remains always on;
 this phase does not claim total Off zero overhead or physical memory/RSS evidence.
+
+
+## Phase3b accuracy integration
+
+Independent #602 repair production commit
+`2c3e95ca9b9d714dbd60eb26932fb34e4d448c05` is integrated into phase4 as
+`e094d980de3336b63c1a2576bf59e4c9b8415cb1`; its docs-only evidence commit is
+preserved separately in `8edaf25080f3dc6318a4bec8be7c672f6694bd26`.
+The three Lead findings and their red-to-green evidence remain in the
+[phase3b verification record](observability-phase3b-verification-20261006.md#accuracy-review-repairs).
+
+The merge keeps Worker-tail coverage, trusted identities, streaming lifecycle and
+cutoff drain, resource-only and partial groups, exact/bucketed resource maxima,
+queue reason sets and both Worker summary explanations. Four new coverage fields
+coexist with Worker metadata; all **14 metric definitions** and the complete
+phase4 schema supersets are regenerated from Rust, not copied from phase3b.
+
+An additional semantic export regression combines 490 duration groups,24 resource
+groups,six queue groups and one unavailable group. All **521 groups** contribute
+to omission accounting: final JSON retains512 report rows and **nine omissions**,
+separate summary omissions, Worker-tail coverage7 and skipped-entry coverage36.
+Retained resources preserve peak4096/count2, partial2048 and six queue rows;
+resource/queue/unavailable rows have no fabricated duration quantiles. Existing
+512-row/120-line/16-KiB/256-KiB/16-MiB limits pass. All48 focused Rust performance
+tests pass against the combined production SHA.
+
+Follow-up Standards and Spec read-only reviews find no handwritten merge blocker.
+Their initial generated-output caveat is resolved by the Rust wire regeneration;
+combined full gates and browser evidence are backfilled below. Native GUI and
+phase5 remain pending; previous acceptance does not substitute for these gates.
+
+
+The combined stack passes **743 locked Rust workspace tests** (zero failures,
+12 opt-in ignored) and **1,559 Bun tests** (zero failures,30,227 assertions across
+143 files). Normal/profiling builds, six bundle selections, registration/import
+and mark gates pass. All **six genuine spawned Worker tests** pass against the
+fresh selected binary in16.10 seconds; the confined capture still contains24
+records and exact executed Sort spill_count3/spill_bytes294181416, with spilled
+rows bucketed. The default-Off/no-FD/runtime-On/same-process Query/diagnostic
+retirement/shutdown checks use actual Seatbelt/supervision, not Browser Mock.
+The opt-in native V1 suite passes nine tests.
+
+The merged browser fixture passes ten checks per theme in light/dark/system at
+1080×700 and960×640, plus system-dark (70 checks). New loss text and all ten
+report columns fit without horizontal overflow; resource partial2/maximum121KiB/
+count3 remain visible, and scroll reaches export/copy/discard. Evidence is under
+`/tmp/prisena-p4-accuracy-visual.log` and corresponding screenshots. Temporary Vite
+was stopped. This remains presentation evidence, not native GUI acceptance.
+
+Combined gate logs use `/tmp/prisena-p4-accuracy-*.log`; source timestamp refresh
+before regeneration prevented incompatible shared-worktree artifact reuse. No
+production change follows the combined tested SHA; subsequent evidence backfill
+only updates these records and PR descriptions. Native GUI, NSSavePanel and
+phase5 remain outstanding, with no repeated lock polling or claim of overall
+completion.
+
+
+The final warnings-denied workspace/all-target Clippy, rustfmt,83-schema wire
+check, engine-free Host and **complete Worker feature/unit/Clippy/selection gate**
+also pass. A structural comparison of all83 generated roots against the original
+phase4 schemas confirms their enum/property/required supersets are retained.
+No unresolved local Standards/Spec finding remains; Lead independent review is
+still required. Production remains bound to `e094d980`; only documentation follows.
