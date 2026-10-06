@@ -13,6 +13,16 @@ interfaces are still experimental.
   counts only a never-associated Job's records as lost. Phase5's warm Recording
   baselines had lost 2 and 4 records this way.
 
+- Add bounded Rust-validated local capture summary/compare tools and explicit
+  release baseline probes with source/binary/fixture provenance, balanced warm
+  Query and process-cold Open samples, paired Off controls and separate V1 sink
+  evidence. Keep normal/profiling and GUI/subprocess evidence distinct; native
+  GUI acceptance remains pending. V1 stderr BrokenPipe cannot change Job results.
+  Preserve actual 24-sample Off/On warm and process-cold experiments. The first
+  measurement's two lossy warm Recording runs are kept; after the Worker send-path
+  fix every re-measured Recording and Watching run has complete coverage and a
+  qualified comparison, with native clock uncertainty retained.
+
 - Repair Worker capture lifecycle and accuracy: stale Off cannot stop a newer
   recording; genuine Worker spans and resource counters appear in exported
   timelines with their native clock error. Source loss remains visible across
@@ -29,7 +39,8 @@ interfaces are still experimental.
   cutoff partial evidence. Queue reason sets, Query/cohort reservation peaks and
   exact executed-plan spill metrics enter bounded local captures; spill rows stay
   bucketed. Receiver Off/retirement isolates diagnostics from Jobs and authority.
-  Native GUI acceptance and phase5 baselines remain pending.
+  Native GUI acceptance remains pending; actual phase5 evidence is recorded
+  separately with source/artifact/fixture provenance and comparison limits.
 
 - Activate cold/reconnecting Editor diagnostics from the authenticated owner's
   cached capture state before the first projection, preserving real initial

@@ -18,6 +18,7 @@ pub struct PerformanceCaptureManifestV1 {
     pub frontend_build: PerformanceFrontendBuildV1,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub environment: Option<PerformanceCaptureEnvironmentV1>,
+    #[schemars(length(max = 129))]
     pub clocks: Vec<PerformanceClockWindowV1>,
     pub os_version_available: bool,
     pub build_id: String,
@@ -32,6 +33,12 @@ pub struct PerformanceCaptureManifestV1 {
     pub record_capacity: u32,
     pub export_byte_capacity: u32,
     pub coverage: PerformanceCoverageV1,
+    /// Native exports have no artifact/fixture proof. Local benchmark tooling
+    /// may attach a validated context after measuring the exact artifacts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comparison_context: Option<
+        prisena_format_plugin_contract::performance_baseline::PerformanceComparisonContextV1,
+    >,
 }
 #[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
 pub enum PerformanceFileSchemaV1 {
@@ -84,8 +91,10 @@ pub struct PerformanceTraceArgsV1 {
     #[schemars(range(max = "MAX_EXPORT_COUNT"))]
     pub calls: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 64))]
     pub bytes_log2: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 64))]
     pub calls_log2: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<PluginPerformanceCode>,
@@ -488,6 +497,7 @@ pub fn encode(
         record_capacity: 40000,
         export_byte_capacity: MAX_EXPORT_BYTES as u32,
         coverage,
+        comparison_context: None,
     };
     let mut file = PerformanceCaptureFileV1 {
         display_time_unit: PerformanceDisplayTimeUnitV1::Milliseconds,

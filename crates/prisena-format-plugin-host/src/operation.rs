@@ -2040,6 +2040,111 @@ fn streams_are_distinct(left: &StdUnixStream, right: &StdUnixStream) -> io::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "local release actual CountedIo Off per-poll wrapper microbenchmark"]
+    fn observability_lane_off_microbaseline() {
+        use prisena_format_plugin_contract::performance_baseline::*;
+        use prisena_format_plugin_contract::performance_micro_series as bench;
+        struct ReadyIo {
+            pending: bool,
+        }
+        impl AsyncRead for ReadyIo {
+            fn poll_read(
+                self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+                b: &mut ReadBuf<'_>,
+            ) -> Poll<io::Result<()>> {
+                if self.pending {
+                    Poll::Pending
+                } else {
+                    b.put_slice(&[0]);
+                    Poll::Ready(Ok(()))
+                }
+            }
+        }
+        impl AsyncWrite for ReadyIo {
+            fn poll_write(
+                self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+                b: &[u8],
+            ) -> Poll<io::Result<usize>> {
+                Poll::Ready(Ok(b.len()))
+            }
+            fn poll_write_vectored(
+                self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+                b: &[IoSlice<'_>],
+            ) -> Poll<io::Result<usize>> {
+                Poll::Ready(Ok(b.iter().map(|x| x.len()).sum()))
+            }
+            fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+                Poll::Ready(Ok(()))
+            }
+            fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+                Poll::Ready(Ok(()))
+            }
+        }
+        set_wire_counting(false);
+        let counts = Arc::new(ConnectorCounts::default());
+        let mut counted = CountedIo {
+            stream: ReadyIo { pending: false },
+            counts: counts.clone(),
+        };
+        let mut plain = ReadyIo { pending: false };
+        let mut series = vec![];
+        for pending in [false, true] {
+            counted.stream.pending = pending;
+            plain.pending = pending;
+            let mut left = [0];
+            let mut right = [0];
+            series.push(bench!(
+                PerformanceBaselineProducerV1::HostLane,
+                if pending {
+                    PerformanceBaselineMetricV1::LanePendingRead
+                } else {
+                    PerformanceBaselineMetricV1::LaneReadyRead
+                },
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || Pin::new(&mut counted).poll_read(
+                    &mut Context::from_waker(std::task::Waker::noop()),
+                    &mut ReadBuf::new(&mut left)
+                ),
+                || Pin::new(&mut plain).poll_read(
+                    &mut Context::from_waker(std::task::Waker::noop()),
+                    &mut ReadBuf::new(&mut right)
+                )
+            ));
+        }
+        let bytes = [0];
+        let slices = [IoSlice::new(&bytes)];
+        series.push(bench!(
+            PerformanceBaselineProducerV1::HostLane,
+            PerformanceBaselineMetricV1::LaneReadyWrite,
+            PerformanceBaselineModeV1::Off,
+            100_000,
+            || Pin::new(&mut counted)
+                .poll_write(&mut Context::from_waker(std::task::Waker::noop()), &bytes),
+            || Pin::new(&mut plain)
+                .poll_write(&mut Context::from_waker(std::task::Waker::noop()), &bytes)
+        ));
+        series.push(bench!(
+            PerformanceBaselineProducerV1::HostLane,
+            PerformanceBaselineMetricV1::LaneVectoredWrite,
+            PerformanceBaselineModeV1::Off,
+            100_000,
+            || Pin::new(&mut counted)
+                .poll_write_vectored(&mut Context::from_waker(std::task::Waker::noop()), &slices),
+            || Pin::new(&mut plain)
+                .poll_write_vectored(&mut Context::from_waker(std::task::Waker::noop()), &slices)
+        ));
+        assert_eq!(counts.read_bytes.load(Ordering::Relaxed), 0);
+        assert_eq!(counts.written_bytes.load(Ordering::Relaxed), 0);
+        println!(
+            "prisena-performance-baseline {}",
+            baseline_line(series).unwrap()
+        );
+    }
     use prisena_format_plugin_contract::grpc_wire::{
         JobAck, JobEvent, JobRequest, LaneHelloReply, LaneWatchEvent, ProjectionChunk,
         RejectedJobRequest, ShutdownReply, TransferReceipt,

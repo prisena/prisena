@@ -141,7 +141,13 @@ pub fn roots() -> Vec<Root> {
         Root::output::<PerformanceExportOutcomeV1>(),
         Root::output::<PerformanceCaptureRecordV1>(),
         Root::output::<prisena_core::performance_capture_file::PerformanceCaptureFileV1>(),
+        Root::output::<
+            prisena_format_plugin_contract::performance_baseline::PerformanceBaselineFileV1,
+        >(),
+        Root::output::<prisena_format_plugin_contract::performance_baseline::PerformanceBuildProofV1>(
+        ),
         Root::input::<PluginPerformanceSnapshot>(),
+        Root::output::<prisena_format_plugin_contract::WorkerDescriptionV1>(),
         // The browser development realm's recording index; never in production.
         Root::output::<BrowserMockDocumentIndexV1>(),
     ]

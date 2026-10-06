@@ -11,6 +11,7 @@ mod generation;
 pub mod grpc;
 mod job_policy;
 mod operation;
+pub mod performance_baseline;
 mod query;
 pub mod worker_diagnostics;
 

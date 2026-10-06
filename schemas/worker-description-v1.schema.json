@@ -1,0 +1,556 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "InspectionTargetShapeV1": {
+      "description": "Whether a plugin's Inspection target, and its generated output, is one file or one directory tree (`targetShape` in its manifest).",
+      "enum": [
+        "file",
+        "directory"
+      ],
+      "type": "string"
+    },
+    "OperationAuthorityKindV1": {
+      "enum": [
+        "localFileRead",
+        "localDirectoryRead",
+        "remoteRead",
+        "outputTransaction"
+      ],
+      "type": "string"
+    },
+    "OperationCatalogV1": {
+      "additionalProperties": false,
+      "properties": {
+        "inspectionTargetKinds": {
+          "description": "Target kinds for which this Worker is the unique Inspection owner. A future Query-only Worker may leave this list empty.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "operationContract": {
+          "$ref": "#/definitions/OperationContractIdentity"
+        },
+        "operations": {
+          "items": {
+            "$ref": "#/definitions/OperationDeclarationV1"
+          },
+          "type": "array"
+        },
+        "schemaVersion": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "inspectionTargetKinds",
+        "operationContract",
+        "operations",
+        "schemaVersion"
+      ],
+      "type": "object"
+    },
+    "OperationClassV1": {
+      "enum": [
+        "open",
+        "retainedProjection",
+        "liveRead",
+        "engineExecution",
+        "generation",
+        "control"
+      ],
+      "type": "string"
+    },
+    "OperationContractIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "operationContractDigestSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "operationContractVersion": {
+          "maxLength": 96,
+          "minLength": 1,
+          "type": "string"
+        },
+        "protobufDescriptorSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "semanticRevisionsSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationContractDigestSha256",
+        "operationContractVersion",
+        "protobufDescriptorSha256",
+        "semanticRevisionsSha256"
+      ],
+      "type": "object"
+    },
+    "OperationDeclarationV1": {
+      "additionalProperties": false,
+      "properties": {
+        "cancellable": {
+          "type": "boolean"
+        },
+        "class": {
+          "$ref": "#/definitions/OperationClassV1"
+        },
+        "functionId": {
+          "type": "string"
+        },
+        "maxRequestBytes": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxResponseBytes": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openedTargetKind": {
+          "description": "The target kind minted by an Open operation. Other operation classes leave this absent and use an EngineExecution's accepted target kinds.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "operationKey": {
+          "type": "string"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/QueryImplementationDeclarationV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present exactly for an engine-backed Query implementation."
+        },
+        "requiredAuthority": {
+          "items": {
+            "$ref": "#/definitions/OperationAuthorityKindV1"
+          },
+          "type": "array"
+        },
+        "requiresExecutionPermit": {
+          "description": "Engine-backed logical projections share the process execution permit without becoming Query Runs. Engine executions always set this flag; ordinary retained and physical live projections leave it false.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cancellable",
+        "class",
+        "functionId",
+        "maxRequestBytes",
+        "maxResponseBytes",
+        "openedTargetKind",
+        "operationKey",
+        "query",
+        "requiredAuthority",
+        "requiresExecutionPermit"
+      ],
+      "type": "object"
+    },
+    "PluginRecognitionV1": {
+      "additionalProperties": false,
+      "description": "Offline file recognition a plugin manifest declares: a candidate file matches when its name ends with one extension (ASCII case-insensitive) and every declared magic matches its first or last bytes. With `magic_extensionless`, a local file whose name has no `.` (such as Hive's `000000_0`) matches on its declared magic alone.",
+      "properties": {
+        "extensions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "magicEndHex": {
+          "type": "string"
+        },
+        "magicExtensionless": {
+          "description": "Requires a start or end magic. Object-store discovery reads no bytes, so it never applies to a remote listing.",
+          "type": "boolean"
+        },
+        "magicStartHex": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "extensions"
+      ],
+      "type": "object"
+    },
+    "QueryEvidenceBindingV1": {
+      "enum": [
+        "sameExecution",
+        "planOnly"
+      ],
+      "type": "string"
+    },
+    "QueryEvidenceDeclarationV1": {
+      "additionalProperties": false,
+      "properties": {
+        "executionBinding": {
+          "$ref": "#/definitions/QueryEvidenceBindingV1"
+        },
+        "kind": {
+          "$ref": "#/definitions/QueryEvidenceKindV1"
+        },
+        "profile": {
+          "$ref": "#/definitions/QueryProfileIdentityV1"
+        },
+        "required": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "executionBinding",
+        "kind",
+        "profile",
+        "required"
+      ],
+      "type": "object"
+    },
+    "QueryEvidenceKindV1": {
+      "enum": [
+        "raw",
+        "map",
+        "profile",
+        "metrics",
+        "planOnly"
+      ],
+      "type": "string"
+    },
+    "QueryExecutionLocusV1": {
+      "enum": [
+        "workerProcess",
+        "computeEndpoint"
+      ],
+      "type": "string"
+    },
+    "QueryImplementationDeclarationV1": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptedTargetKinds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "defaultForOwnedSession": {
+          "type": "boolean"
+        },
+        "editorProfile": {
+          "$ref": "#/definitions/QueryProfileIdentityV1"
+        },
+        "engineDisplayName": {
+          "type": "string"
+        },
+        "engineId": {
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/definitions/QueryEvidenceDeclarationV1"
+          },
+          "type": "array"
+        },
+        "executionLocus": {
+          "$ref": "#/definitions/QueryExecutionLocusV1"
+        },
+        "settings": {
+          "items": {
+            "$ref": "#/definitions/QuerySettingDescriptorV1"
+          },
+          "type": "array"
+        },
+        "settingsSchema": {
+          "$ref": "#/definitions/QueryProfileIdentityV1"
+        },
+        "sourceBindingKinds": {
+          "items": {
+            "$ref": "#/definitions/QuerySourceBindingKindV1"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "acceptedTargetKinds",
+        "defaultForOwnedSession",
+        "editorProfile",
+        "engineDisplayName",
+        "engineId",
+        "evidence",
+        "executionLocus",
+        "settings",
+        "settingsSchema",
+        "sourceBindingKinds"
+      ],
+      "type": "object"
+    },
+    "QueryProfileIdentityV1": {
+      "additionalProperties": false,
+      "properties": {
+        "profileId": {
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profileId",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "QuerySettingDescriptorV1": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "type": "boolean"
+            },
+            "displayName": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "valueKind": {
+              "enum": [
+                "boolean"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "default",
+            "displayName",
+            "key",
+            "valueKind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "format": "int64",
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "displayName": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "maximum": {
+              "format": "int64",
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "minimum": {
+              "format": "int64",
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "valueKind": {
+              "enum": [
+                "integer"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "default",
+            "displayName",
+            "key",
+            "maximum",
+            "minimum",
+            "valueKind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "format": "int64",
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "displayName": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "maximum": {
+              "format": "int64",
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "minimum": {
+              "format": "int64",
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "valueKind": {
+              "enum": [
+                "nullableInteger"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "default",
+            "displayName",
+            "key",
+            "maximum",
+            "minimum",
+            "valueKind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "choices": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "default": {
+              "type": "string"
+            },
+            "displayName": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "valueKind": {
+              "enum": [
+                "choice"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "choices",
+            "default",
+            "displayName",
+            "key",
+            "valueKind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QuerySourceBindingKindV1": {
+      "enum": [
+        "ownedSessionRevision",
+        "namedSource"
+      ],
+      "type": "string"
+    },
+    "WorkerPluginDescriptionV1": {
+      "additionalProperties": false,
+      "description": "One compiled plugin: the facts of its `plugins/formats/<id>/plugin.json` plus the operation catalog its adapter contributes.",
+      "properties": {
+        "formatId": {
+          "type": "string"
+        },
+        "functions": {
+          "description": "Sorted, unique public Functions this plugin provides in this binary.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "The plugin identity selected per process with `--plugin <id>`.",
+          "type": "string"
+        },
+        "openOrder": {
+          "description": "The declaration's `open.order`. Among a format's described plugins the lowest is the format's registered whole-plugin default. Absent (0) only in a description from another build, which is refused by its identity.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "operationCatalog": {
+          "$ref": "#/definitions/OperationCatalogV1"
+        },
+        "providerId": {
+          "description": "The Worker group routing identity of this plugin's processes, [`plugin_provider_id`] of `id`.",
+          "type": "string"
+        },
+        "recognition": {
+          "$ref": "#/definitions/PluginRecognitionV1"
+        },
+        "targetKind": {
+          "type": "string"
+        },
+        "targetShape": {
+          "$ref": "#/definitions/InspectionTargetShapeV1"
+        }
+      },
+      "required": [
+        "formatId",
+        "functions",
+        "id",
+        "openOrder",
+        "operationCatalog",
+        "providerId",
+        "recognition",
+        "targetKind",
+        "targetShape"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "What `prisena-default-worker --describe` prints: every plugin compiled into this Worker binary. The Host runs it once at application start, requires its own [`BUILD_ID`] and [`WORKER_PROTOCOL_VERSION`], and creates one lazy availability entry per described plugin (ADR-0155).",
+  "properties": {
+    "buildId": {
+      "type": "string"
+    },
+    "plugins": {
+      "items": {
+        "$ref": "#/definitions/WorkerPluginDescriptionV1"
+      },
+      "type": "array"
+    },
+    "protocolVersion": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "buildId",
+    "plugins",
+    "protocolVersion"
+  ],
+  "title": "WorkerDescriptionV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

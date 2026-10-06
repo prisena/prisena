@@ -764,3 +764,17 @@ count; overflow/association expiry preserve trusted capture coverage independent
 of the packet's first owner. Revision validation, receiver park/drain and Off
 transition share protection. These repairs add no Tauri/Seatbelt/file authority,
 raw identifiers, calendar time, value text or upload behavior.
+
+Offline performance analysis uses Rust-generated closed schemas, bounded reads and
+no untrusted value echo. Optional comparison provenance contains hashes, closed
+runtime/profile/features and numeric hardware/load facts, never source paths,
+SQL, raw Job/epoch/PID/window labels or calendar timestamps. Local probes retain
+private identities only for assertions and strip them before output. V1 stderr
+write failure is best-effort diagnostics and cannot alter a Job. No upload, new
+Tauri authority or runtime auto-enabling accompanies the analysis tools.
+Preserved [phase5 evidence](docs/research/observability-phase5-verification-20261006.md)
+is scanned across its complete serialized bytes and contains only closed types,
+relative measurements, dense identities, artifact hashes and bounded numeric
+environment facts. Private compiler paths, source fixture/SQL and real process
+identities remain outside exported evidence. Lossy runs stay explicit and cannot
+qualify as A/B; this does not change business behavior or native GUI acceptance.

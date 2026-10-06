@@ -1896,7 +1896,30 @@ quantiles exclude them. Worker trace lanes use synthetic IDs and dense owner/epo
 axes; terminal-only or unproved starts remain unplaced. The reserved shared native
 clock and conservative proof/anchor error remain in every frozen mode.
 
+### Capture analysis and V1 compatibility
+
+The local `scripts/perf/` tools consume the same typed canonical observations and
+generated contracts; they do not acquire a second copy of Job metrics. V1 stderr
+remains opt-in and data-free. Its sink now treats serialization/write failures as
+diagnostic failures, including BrokenPipe, without changing Job outcomes. Ordinary
+runs still print no performance records. Fixed terminal timing remains always-on.
+
+Baseline files keep producer, elapsed metric, mode, paired loop control, sample
+outcome and capture coverage explicit. Worker resource bytes/structural counts are
+exact and data cardinality remains bucketed. Summary elapsed, true spans, input
+fallback, Event Timing and React render measurements remain separate distributions;
+none are CPU measurements. Capture loss counters preserve their own units, including
+observer entries, missing segments, closed realms and omitted report rows. Analysis
+uses canonical records and can recover report/projection omissions, but never missing
+observations or unplaced starts. Native probe results do not replace GUI acceptance.
 The bounded streaming consumer resolves each batch's Ready/Clock controls before
 consuming record packets. A Clock reply between a deferred Begin and its End
 cannot invert their order; both keep their genuine timestamps. Failed proof still
 closes only diagnostics, and expiry without proof remains explicitly unplaced.
+
+The [phase5 actual evidence](research/observability-phase5-verification-20261006.md)
+keeps all accepted timings and every coverage counter. A lossy capture prevents
+the baseline contrast even when business Jobs succeed; both warm Recording
+attempts are retained with that result. Warm Watching and process-cold Open have
+qualified coverage in the recorded runs. Interleaved Open read/decode summaries
+remain canonical/report observations without fabricated continuous trace spans.

@@ -264,4 +264,15 @@ regions provide real actual/base elapsed only in the explicit profiling build; n
 production remains unavailable. See the [phase 3b contract](research/observability-phase3b-contract-20261006.md).
 Native GUI remains pending. Phase4 implements optional independent Worker streams,
 real scopes/partial, queue reasons and reservation/spill evidence under ADR-0171;
-phase5 baselines remain outstanding.
+phase5 analysis and actual non-GUI baselines are implemented.
+
+Local capture analysis also has bounded typed summary/compare tools and explicit
+Off, warm Query and process-cold Open probes. Their recorded evidence is non-GUI
+and bound to source, features, profile, fixture and binary hashes. It provides no
+performance SLA or OS cache-cold claim. Native WKWebView/menu/NSSavePanel acceptance
+remains pending until exercised on an unlocked desktop.
+The [phase5 evidence](research/observability-phase5-verification-20261006.md),
+re-measured after the Lead review fixed a Worker send-path loss, has complete
+capture coverage and qualified warm and process-cold Recording/Watching comparisons;
+block-to-block variance exceeds any capture effect they could resolve. Native GUI
+acceptance still prevents overall closeout.

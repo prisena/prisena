@@ -274,6 +274,17 @@ bounded record pass. Original timestamps and all loss/closure facts are retained
 The fixed phase5 stack reruns the real cold probes and complete gates; those
 results do not constitute native GUI/NSSavePanel acceptance.
 
+The ordering repair is independently pushed on #603 as `8acd716a`. Its private
+phase4 Host unit run has58 passed/3 ignored, with rustfmt and warnings-denied
+Clippy passing. The [final phase5 validation](observability-phase5-verification-20261006.md)
+includes the merged repair,762 workspace units and the same hash-bound release
+Worker/harness for six formal spawned checks plus Ready/directory contention.
+Both final cold conditions have no partial/unplaced/unaligned records or loss;
+this provides actual subprocess closure of the ordering preflight finding.
+The preceding sections preserve their historical SHA/gate counts; current
+phase5 implementation/evidence is completed, while Lead review and native GUI
+acceptance remain pending.
+
 ### Phase5 warm-Recording loss follow-up (Lead review, 2026-10-06)
 
 Phase5's two warm Recording baselines lost 2 and 4 records (`localOverflow`).

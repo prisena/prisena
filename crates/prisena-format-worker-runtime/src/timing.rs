@@ -100,6 +100,59 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "local release always-on terminal timing costs, separate from Off gate"]
+    fn observability_fixed_timing_microbaseline() {
+        use prisena_format_plugin_contract::performance_baseline::*;
+        use prisena_format_plugin_contract::performance_micro_series as bench;
+        let timing = WorkerStageTiming::default();
+        timing.report(WorkerTimingStage::OpenRead, Duration::ZERO);
+        let series = vec![
+            bench!(
+                PerformanceBaselineProducerV1::WorkerTiming,
+                PerformanceBaselineMetricV1::WorkerTimingFirst,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || {
+                    let t = WorkerStageTiming::default();
+                    t.report(WorkerTimingStage::OpenRead, Duration::ZERO);
+                    std::hint::black_box(t);
+                },
+                || {
+                    std::hint::black_box(WorkerStageTiming::default());
+                }
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::WorkerTiming,
+                PerformanceBaselineMetricV1::WorkerTimingDuplicate,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || timing.report(WorkerTimingStage::OpenRead, Duration::ZERO),
+                || ()
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::WorkerTiming,
+                PerformanceBaselineMetricV1::WorkerTimingSnapshot,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || timing.snapshot(),
+                || ()
+            ),
+            bench!(
+                PerformanceBaselineProducerV1::WorkerTiming,
+                PerformanceBaselineMetricV1::InstantNowElapsed,
+                PerformanceBaselineModeV1::Off,
+                100_000,
+                || std::time::Instant::now().elapsed(),
+                || Duration::ZERO
+            ),
+        ];
+        println!(
+            "prisena-performance-baseline {}",
+            baseline_line(series).unwrap()
+        );
+    }
+
+    #[test]
     fn absent_stages_stay_absent_and_observed_zero_is_not_absence() {
         let timing = WorkerStageTiming::default();
         assert_eq!(timing.snapshot(), WorkerJobTiming::default());

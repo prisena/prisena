@@ -1,0 +1,510 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "PerformanceBaselineArchitectureV1": {
+      "enum": [
+        "arm64",
+        "x86_64"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineBlockV1": {
+      "enum": [
+        "a1",
+        "b1",
+        "b2",
+        "a2"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineCaptureCoverageV1": {
+      "additionalProperties": false,
+      "properties": {
+        "counters": {
+          "description": "Counters retain their own units; records, segments, entries and report rows cannot be added into one invented loss count.",
+          "items": {
+            "$ref": "#/definitions/PerformanceBaselineCoverageCountV1"
+          },
+          "maxItems": 24,
+          "type": "array"
+        },
+        "maxClockUncertaintyUs": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partialRecords": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unalignedRecords": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unplacedRecords": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "counters",
+        "maxClockUncertaintyUs",
+        "partialRecords",
+        "unalignedRecords",
+        "unplacedRecords"
+      ],
+      "type": "object"
+    },
+    "PerformanceBaselineCoverageCountV1": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/definitions/PerformanceBaselineCoverageKindV1"
+        }
+      },
+      "required": [
+        "count",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "PerformanceBaselineCoverageKindV1": {
+      "enum": [
+        "rateLimited",
+        "quotaExceeded",
+        "invalid",
+        "duplicate",
+        "localOverflow",
+        "afterCutoff",
+        "identityOverflow",
+        "missingSegments",
+        "closedRealms",
+        "missingFinal",
+        "workerTailUnavailable",
+        "exportOmitted",
+        "reportOmittedRows",
+        "summaryOmittedRows",
+        "projectionOmitted",
+        "skippedEntries",
+        "skippedEntriesSaturated",
+        "otherOwnerRecords",
+        "outsideWindow",
+        "unalignedWindow"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineFeatureV1": {
+      "enum": [
+        "parquet",
+        "query",
+        "generate",
+        "csv"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineFrontendV1": {
+      "enum": [
+        "normal",
+        "profiling",
+        "development",
+        "nativeOnly"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineLoadV1": {
+      "enum": [
+        "observedIdle",
+        "observedBusy",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineMetricV1": {
+      "enum": [
+        "hostCollecting",
+        "hostStarted",
+        "hostObserve",
+        "hostWorkerTiming",
+        "hostWireCounts",
+        "v1StderrSink",
+        "laneReadyRead",
+        "lanePendingRead",
+        "laneReadyWrite",
+        "laneVectoredWrite",
+        "workerGeneration",
+        "workerScope",
+        "workerDeferredBegin",
+        "workerRecord",
+        "workerDeferRecord",
+        "workerEndWithoutBegin",
+        "workerStaleScopeDrop",
+        "workerExecutionGate",
+        "workerExecutionSummary",
+        "workerReportTimingDuplicate",
+        "workerTimingFirst",
+        "workerTimingDuplicate",
+        "workerTimingSnapshot",
+        "instantNowElapsed",
+        "webviewContext",
+        "webviewCachedContext",
+        "webviewMeasure",
+        "webviewRecord",
+        "warmQueryTerminal",
+        "warmQueryResult",
+        "coldSpawnReady",
+        "coldOpenTerminal",
+        "coldOpenClaim",
+        "coldOpenTotal"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineModeV1": {
+      "enum": [
+        "off",
+        "recording",
+        "watching",
+        "stderrOnly"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineOutcomeV1": {
+      "enum": [
+        "succeeded",
+        "failed",
+        "canceled"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineProducerV1": {
+      "enum": [
+        "nativeHost",
+        "hostLane",
+        "worker",
+        "workerTiming",
+        "webview",
+        "spawnedHost"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineProfileV1": {
+      "enum": [
+        "release",
+        "testRelease",
+        "testDev",
+        "productionJavascript"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineRuntimeV1": {
+      "enum": [
+        "confinedWorkerProbe",
+        "inProcessRustProbe",
+        "bunProductionModules"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineSampleV1": {
+      "additionalProperties": false,
+      "properties": {
+        "baselineNs": {
+          "format": "uint64",
+          "maximum": 9000000000000,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "block": {
+          "$ref": "#/definitions/PerformanceBaselineBlockV1"
+        },
+        "droppedRecords": {
+          "format": "uint64",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "elapsedNs": {
+          "format": "uint64",
+          "maximum": 9000000000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "iterations": {
+          "format": "uint64",
+          "maximum": 1000000000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "outcome": {
+          "$ref": "#/definitions/PerformanceBaselineOutcomeV1"
+        },
+        "partial": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "baselineNs",
+        "block",
+        "droppedRecords",
+        "elapsedNs",
+        "iterations",
+        "outcome",
+        "partial"
+      ],
+      "type": "object"
+    },
+    "PerformanceBaselineSchemaV1": {
+      "enum": [
+        "prisena-performance-baseline-v1"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineSeriesV1": {
+      "additionalProperties": false,
+      "properties": {
+        "captureCoverage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PerformanceBaselineCaptureCoverageV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "clockResolutionNs": {
+          "description": "Nominal clock quantum is unavailable unless independently established.",
+          "format": "uint64",
+          "maximum": 1000000000,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "metric": {
+          "$ref": "#/definitions/PerformanceBaselineMetricV1"
+        },
+        "mode": {
+          "$ref": "#/definitions/PerformanceBaselineModeV1"
+        },
+        "producer": {
+          "$ref": "#/definitions/PerformanceBaselineProducerV1"
+        },
+        "samples": {
+          "items": {
+            "$ref": "#/definitions/PerformanceBaselineSampleV1"
+          },
+          "maxItems": 30,
+          "minItems": 1,
+          "type": "array"
+        },
+        "timerPairMinNs": {
+          "format": "uint64",
+          "maximum": 1000000000,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "captureCoverage",
+        "clockResolutionNs",
+        "metric",
+        "mode",
+        "producer",
+        "samples",
+        "timerPairMinNs"
+      ],
+      "type": "object"
+    },
+    "PerformanceBaselineStderrV1": {
+      "enum": [
+        "disabled",
+        "enabled"
+      ],
+      "type": "string"
+    },
+    "PerformanceBaselineWorkloadV1": {
+      "enum": [
+        "offGates",
+        "warmQuery",
+        "coldWorkerOpen"
+      ],
+      "type": "string"
+    },
+    "PerformanceComparisonContextV1": {
+      "additionalProperties": false,
+      "properties": {
+        "architecture": {
+          "$ref": "#/definitions/PerformanceBaselineArchitectureV1"
+        },
+        "backgroundLoad": {
+          "$ref": "#/definitions/PerformanceBaselineLoadV1"
+        },
+        "buildId": {
+          "pattern": "^[0-9a-f]{16}$",
+          "type": "string"
+        },
+        "configurationSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "features": {
+          "items": {
+            "$ref": "#/definitions/PerformanceBaselineFeatureV1"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "fixtureBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fixtureSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "frontend": {
+          "$ref": "#/definitions/PerformanceBaselineFrontendV1"
+        },
+        "frontendSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "harnessSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "loadAverage1m": {
+          "format": "double",
+          "maximum": 4096.0,
+          "minimum": 0.0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "logicalCores": {
+          "format": "uint16",
+          "maximum": 4096,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "physicalMemoryBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "profile": {
+          "$ref": "#/definitions/PerformanceBaselineProfileV1"
+        },
+        "runtime": {
+          "$ref": "#/definitions/PerformanceBaselineRuntimeV1"
+        },
+        "runtimeVersion": {
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "type": "string"
+        },
+        "rustVersion": {
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "type": "string"
+        },
+        "sourceDirty": {
+          "type": "boolean"
+        },
+        "sourceSha": {
+          "pattern": "^[0-9a-f]{40}$",
+          "type": "string"
+        },
+        "stderr": {
+          "$ref": "#/definitions/PerformanceBaselineStderrV1"
+        },
+        "workerSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "workload": {
+          "$ref": "#/definitions/PerformanceBaselineWorkloadV1"
+        }
+      },
+      "required": [
+        "architecture",
+        "backgroundLoad",
+        "buildId",
+        "configurationSha256",
+        "features",
+        "fixtureBytes",
+        "fixtureSha256",
+        "frontend",
+        "frontendSha256",
+        "harnessSha256",
+        "loadAverage1m",
+        "logicalCores",
+        "physicalMemoryBytes",
+        "profile",
+        "runtime",
+        "runtimeVersion",
+        "rustVersion",
+        "sourceDirty",
+        "sourceSha",
+        "stderr",
+        "workerSha256",
+        "workload"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "comparisonContext": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/PerformanceComparisonContextV1"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "schemaVersion": {
+      "$ref": "#/definitions/PerformanceBaselineSchemaV1"
+    },
+    "series": {
+      "items": {
+        "$ref": "#/definitions/PerformanceBaselineSeriesV1"
+      },
+      "maxItems": 64,
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "comparisonContext",
+    "schemaVersion",
+    "series"
+  ],
+  "title": "PerformanceBaselineFileV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

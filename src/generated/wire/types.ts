@@ -853,9 +853,26 @@ export type NewPluginOperationKind = ("open" | "generate");
  * via the `definition` "OpenRootDisposition".
  */
 export type OpenRootDisposition = ("focusOrOpen" | "newWindow");
+export type OperationAuthorityKindV1 = ("localFileRead" | "localDirectoryRead" | "remoteRead" | "outputTransaction");
 export type OperationClassV1 = ("open" | "retainedProjection" | "liveRead" | "engineExecution" | "generation" | "control");
 export type OperationFailureStage = ("planning" | "execution" | "projection");
 export type PerformanceArchitectureV1 = ("arm64" | "x86_64" | "unknown");
+export type PerformanceBaselineArchitectureV1 = ("arm64" | "x86_64");
+export type PerformanceBaselineBlockV1 = ("a1" | "b1" | "b2" | "a2");
+export type PerformanceBaselineCoverageKindV1 = ("rateLimited" | "quotaExceeded" | "invalid" | "duplicate" | "localOverflow" | "afterCutoff" | "identityOverflow" | "missingSegments" | "closedRealms" | "missingFinal" | "workerTailUnavailable" | "exportOmitted" | "reportOmittedRows" | "summaryOmittedRows" | "projectionOmitted" | "skippedEntries" | "skippedEntriesSaturated" | "otherOwnerRecords" | "outsideWindow" | "unalignedWindow");
+export type PerformanceBaselineFeatureV1 = ("parquet" | "query" | "generate" | "csv");
+export type PerformanceBaselineFrontendV1 = ("normal" | "profiling" | "development" | "nativeOnly");
+export type PerformanceBaselineLoadV1 = ("observedIdle" | "observedBusy" | "unavailable");
+export type PerformanceBaselineMetricV1 = ("hostCollecting" | "hostStarted" | "hostObserve" | "hostWorkerTiming" | "hostWireCounts" | "v1StderrSink" | "laneReadyRead" | "lanePendingRead" | "laneReadyWrite" | "laneVectoredWrite" | "workerGeneration" | "workerScope" | "workerDeferredBegin" | "workerRecord" | "workerDeferRecord" | "workerEndWithoutBegin" | "workerStaleScopeDrop" | "workerExecutionGate" | "workerExecutionSummary" | "workerReportTimingDuplicate" | "workerTimingFirst" | "workerTimingDuplicate" | "workerTimingSnapshot" | "instantNowElapsed" | "webviewContext" | "webviewCachedContext" | "webviewMeasure" | "webviewRecord" | "warmQueryTerminal" | "warmQueryResult" | "coldSpawnReady" | "coldOpenTerminal" | "coldOpenClaim" | "coldOpenTotal");
+export type PerformanceBaselineModeV1 = ("off" | "recording" | "watching" | "stderrOnly");
+export type PerformanceBaselineOutcomeV1 = ("succeeded" | "failed" | "canceled");
+export type PerformanceBaselineProducerV1 = ("nativeHost" | "hostLane" | "worker" | "workerTiming" | "webview" | "spawnedHost");
+export type PerformanceBaselineProfileV1 = ("release" | "testRelease" | "testDev" | "productionJavascript");
+export type PerformanceBaselineRuntimeV1 = ("confinedWorkerProbe" | "inProcessRustProbe" | "bunProductionModules");
+export type PerformanceBaselineSchemaV1 = "prisena-performance-baseline-v1";
+export type PerformanceBaselineStderrV1 = ("disabled" | "enabled");
+export type PerformanceBaselineWorkloadV1 = ("offGates" | "warmQuery" | "coldWorkerOpen");
+export type PerformanceBuildArtifactRoleV1 = ("worker" | "hostHarness" | "laneHarness" | "runtimeHarness" | "diagnosticsHarness" | "spawnedHarness" | "productionJavascript");
 export type PerformanceBuildProfileV1 = ("debug" | "release" | "custom");
 export type PerformanceCaptureControlRequestV1 = ({
     readonly action: "record";
@@ -1114,6 +1131,32 @@ export type QueryEvidenceAvailabilityV1 = ("available" | "unavailable" | "notRet
 export type QueryEvidenceBindingV1 = ("sameExecution" | "planOnly");
 export type QueryEvidenceKindV1 = ("raw" | "map" | "profile" | "metrics" | "planOnly");
 export type QueryExecutionLocusV1 = ("workerProcess" | "computeEndpoint");
+export type QuerySettingDescriptorV1 = ({
+    readonly default: boolean;
+    readonly displayName: string;
+    readonly key: string;
+    readonly valueKind: "boolean";
+} | {
+    readonly default: number;
+    readonly displayName: string;
+    readonly key: string;
+    readonly maximum: number;
+    readonly minimum: number;
+    readonly valueKind: "integer";
+} | {
+    readonly default: (number | null);
+    readonly displayName: string;
+    readonly key: string;
+    readonly maximum: number;
+    readonly minimum: number;
+    readonly valueKind: "nullableInteger";
+} | {
+    readonly choices: readonly string[];
+    readonly default: string;
+    readonly displayName: string;
+    readonly key: string;
+    readonly valueKind: "choice";
+});
 export type QuerySettingValueV1 = ({
     readonly key: string;
     readonly value: boolean;
@@ -1131,6 +1174,7 @@ export type QuerySettingValueV1 = ({
     readonly value: string;
     readonly valueKind: "choice";
 });
+export type QuerySourceBindingKindV1 = ("ownedSessionRevision" | "namedSource");
 /**
  * The format's own words, as keys the frontend catalog renders.
  *
@@ -1352,6 +1396,8 @@ export interface WireRoots {
     readonly NewPluginOperationSelection: NewPluginOperationSelection;
     readonly OpenDocumentResultV1: OpenDocumentResultV1;
     readonly OpenRootDisposition: OpenRootDisposition;
+    readonly PerformanceBaselineFileV1: PerformanceBaselineFileV1;
+    readonly PerformanceBuildProofV1: PerformanceBuildProofV1;
     readonly PerformanceCaptureControlRequestV1: PerformanceCaptureControlRequestV1;
     readonly PerformanceCaptureFileV1: PerformanceCaptureFileV1;
     readonly PerformanceCaptureFlushV1: PerformanceCaptureFlushV1;
@@ -1386,6 +1432,7 @@ export interface WireRoots {
     readonly SelectedHostError: SelectedHostError;
     readonly SessionPresentationResponse: SessionPresentationResponse;
     readonly SessionSourceReopenRequest: SessionSourceReopenRequest;
+    readonly WorkerDescriptionV1: WorkerDescriptionV1;
     readonly WorkspaceEntryPage: WorkspaceEntryPage;
     readonly WorkspaceEntryRecognitionBatch: WorkspaceEntryRecognitionBatch;
     readonly WorkspaceRootSummary: WorkspaceRootSummary;
@@ -2649,11 +2696,41 @@ export interface OpenDocumentResultV1 {
      */
     readonly schemaVersion: "prisena-open-document-v1";
 }
+export interface OperationCatalogV1 {
+    /**
+     * Target kinds for which this Worker is the unique Inspection owner. A future Query-only Worker may leave this list empty.
+     */
+    readonly inspectionTargetKinds: readonly string[];
+    readonly operationContract: OperationContractIdentity;
+    readonly operations: readonly OperationDeclarationV1[];
+    readonly schemaVersion: string;
+}
 export interface OperationContractIdentity {
     readonly operationContractDigestSha256: string;
     readonly operationContractVersion: string;
     readonly protobufDescriptorSha256: string;
     readonly semanticRevisionsSha256: string;
+}
+export interface OperationDeclarationV1 {
+    readonly cancellable: boolean;
+    readonly class: OperationClassV1;
+    readonly functionId: string;
+    readonly maxRequestBytes: number;
+    readonly maxResponseBytes: number;
+    /**
+     * The target kind minted by an Open operation. Other operation classes leave this absent and use an EngineExecution's accepted target kinds.
+     */
+    readonly openedTargetKind: (string | null);
+    readonly operationKey: string;
+    /**
+     * Present exactly for an engine-backed Query implementation.
+     */
+    readonly query: (QueryImplementationDeclarationV1 | null);
+    readonly requiredAuthority: readonly OperationAuthorityKindV1[];
+    /**
+     * Engine-backed logical projections share the process execution permit without becoming Query Runs. Engine executions always set this flag; ordinary retained and physical live projections leave it false.
+     */
+    readonly requiresExecutionPermit: boolean;
 }
 export interface OperationDiagnosticV1 {
     readonly message: string;
@@ -2672,6 +2749,95 @@ export interface PerformanceAppVersionV1 {
     readonly minor: number;
     readonly patch: number;
     readonly prerelease: boolean;
+}
+export interface PerformanceBaselineCaptureCoverageV1 {
+    /**
+     * Counters retain their own units; records, segments, entries and report rows cannot be added into one invented loss count.
+     *
+     * @maxItems 24
+     */
+    readonly counters: readonly PerformanceBaselineCoverageCountV1[];
+    readonly maxClockUncertaintyUs: number;
+    readonly partialRecords: number;
+    readonly unalignedRecords: number;
+    readonly unplacedRecords: number;
+}
+export interface PerformanceBaselineCoverageCountV1 {
+    readonly count: number;
+    readonly kind: PerformanceBaselineCoverageKindV1;
+}
+export interface PerformanceBaselineFileV1 {
+    readonly comparisonContext: (PerformanceComparisonContextV1 | null);
+    readonly schemaVersion: PerformanceBaselineSchemaV1;
+    /**
+     * @minItems 1
+     * @maxItems 64
+     */
+    readonly series: [
+        PerformanceBaselineSeriesV1,
+        ...readonly (PerformanceBaselineSeriesV1)[]
+    ];
+}
+export interface PerformanceBaselineSampleV1 {
+    readonly baselineNs: (number | null);
+    readonly block: PerformanceBaselineBlockV1;
+    readonly droppedRecords: number;
+    readonly elapsedNs: number;
+    readonly iterations: number;
+    readonly outcome: PerformanceBaselineOutcomeV1;
+    readonly partial: boolean;
+}
+export interface PerformanceBaselineSeriesV1 {
+    readonly captureCoverage: (PerformanceBaselineCaptureCoverageV1 | null);
+    /**
+     * Nominal clock quantum is unavailable unless independently established.
+     */
+    readonly clockResolutionNs: (number | null);
+    readonly metric: PerformanceBaselineMetricV1;
+    readonly mode: PerformanceBaselineModeV1;
+    readonly producer: PerformanceBaselineProducerV1;
+    /**
+     * @minItems 1
+     * @maxItems 30
+     */
+    readonly samples: [
+        PerformanceBaselineSampleV1,
+        ...readonly (PerformanceBaselineSampleV1)[]
+    ];
+    readonly timerPairMinNs: number;
+}
+export interface PerformanceBuildArtifactV1 {
+    readonly compilerInvocationSha256: string;
+    readonly debugInfo: boolean;
+    readonly incremental: boolean;
+    readonly optimized: boolean;
+    readonly role: PerformanceBuildArtifactRoleV1;
+    readonly selectedProductFeatures: boolean;
+    readonly sha256: string;
+}
+/**
+ * Local build evidence emitted only after inspecting actual verbose rustc calls.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "PerformanceBuildProofV1".
+ */
+export interface PerformanceBuildProofV1 {
+    /**
+     * @minItems 1
+     * @maxItems 8
+     */
+    readonly artifacts: [
+        PerformanceBuildArtifactV1,
+        ...readonly (PerformanceBuildArtifactV1)[]
+    ];
+    readonly compilerSha256: string;
+    readonly fixtureBytes: number;
+    readonly fixtureSha256: string;
+    readonly rustVersion: string;
+    readonly schemaVersion: string;
+    readonly sourceSha: string;
+    readonly workspaceDependencyFiles: number;
+    readonly workspaceInputsSha256: string;
 }
 export interface PerformanceCaptureBodyV1 {
     readonly manifest: PerformanceCaptureManifestV1;
@@ -2715,7 +2881,14 @@ export interface PerformanceCaptureManifestV1 {
     readonly architecture: PerformanceArchitectureV1;
     readonly buildId: string;
     readonly capture: PerformanceCaptureFactsV1;
+    /**
+     * @maxItems 129
+     */
     readonly clocks: readonly PerformanceClockWindowV1[];
+    /**
+     * Native exports have no artifact/fixture proof. Local benchmark tooling may attach a validated context after measuring the exact artifacts.
+     */
+    readonly comparisonContext?: PerformanceComparisonContextV1;
     readonly coverage: PerformanceCoverageV1;
     readonly definitions: readonly PerformanceMetricDefinitionV1[];
     readonly environment?: PerformanceCaptureEnvironmentV1;
@@ -2814,6 +2987,37 @@ export interface PerformanceClockWindowV1 {
     readonly environment?: PerformanceWebviewEnvironmentV1;
     readonly uncertaintyUs?: number;
     readonly window: number;
+}
+export interface PerformanceComparisonContextV1 {
+    readonly architecture: PerformanceBaselineArchitectureV1;
+    readonly backgroundLoad: PerformanceBaselineLoadV1;
+    readonly buildId: string;
+    readonly configurationSha256: string;
+    /**
+     * @minItems 1
+     * @maxItems 8
+     */
+    readonly features: [
+        PerformanceBaselineFeatureV1,
+        ...readonly (PerformanceBaselineFeatureV1)[]
+    ];
+    readonly fixtureBytes: number;
+    readonly fixtureSha256: string;
+    readonly frontend: PerformanceBaselineFrontendV1;
+    readonly frontendSha256: (string | null);
+    readonly harnessSha256: string;
+    readonly loadAverage1m: (number | null);
+    readonly logicalCores: number;
+    readonly physicalMemoryBytes: number;
+    readonly profile: PerformanceBaselineProfileV1;
+    readonly runtime: PerformanceBaselineRuntimeV1;
+    readonly runtimeVersion: string;
+    readonly rustVersion: string;
+    readonly sourceDirty: boolean;
+    readonly sourceSha: string;
+    readonly stderr: PerformanceBaselineStderrV1;
+    readonly workerSha256: string;
+    readonly workload: PerformanceBaselineWorkloadV1;
 }
 export interface PerformanceCoverageV1 {
     readonly afterCutoff: number;
@@ -3156,6 +3360,21 @@ export interface PluginPerformanceSnapshot {
     readonly records: readonly PluginPerformanceRecord[];
     readonly schemaVersion: "prisena-plugin-performance-v1";
 }
+/**
+ * Offline file recognition a plugin manifest declares: a candidate file matches when its name ends with one extension (ASCII case-insensitive) and every declared magic matches its first or last bytes. With `magic_extensionless`, a local file whose name has no `.` (such as Hive's `000000_0`) matches on its declared magic alone.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "PluginRecognitionV1".
+ */
+export interface PluginRecognitionV1 {
+    readonly extensions: readonly string[];
+    readonly magicEndHex?: string;
+    /**
+     * Requires a start or end magic. Object-store discovery reads no bytes, so it never applies to a remote listing.
+     */
+    readonly magicExtensionless?: boolean;
+    readonly magicStartHex?: string;
+}
 export interface PublishedGeneratedOutput {
     readonly byteCount: number;
     readonly format: string;
@@ -3234,12 +3453,30 @@ export interface QueryEngineProjection {
     };
     readonly targetPartitions: Uint32Setting;
 }
+export interface QueryEvidenceDeclarationV1 {
+    readonly executionBinding: QueryEvidenceBindingV1;
+    readonly kind: QueryEvidenceKindV1;
+    readonly profile: QueryProfileIdentityV1;
+    readonly required: boolean;
+}
 export interface QueryEvidenceOutcomeV1 {
     readonly availability: QueryEvidenceAvailabilityV1;
     readonly executionBinding: QueryEvidenceBindingV1;
     readonly kind: QueryEvidenceKindV1;
     readonly profile: QueryProfileIdentityV1;
     readonly reason: (string | null);
+}
+export interface QueryImplementationDeclarationV1 {
+    readonly acceptedTargetKinds: readonly string[];
+    readonly defaultForOwnedSession: boolean;
+    readonly editorProfile: QueryProfileIdentityV1;
+    readonly engineDisplayName: string;
+    readonly engineId: string;
+    readonly evidence: readonly QueryEvidenceDeclarationV1[];
+    readonly executionLocus: QueryExecutionLocusV1;
+    readonly settings: readonly QuerySettingDescriptorV1[];
+    readonly settingsSchema: QueryProfileIdentityV1;
+    readonly sourceBindingKinds: readonly QuerySourceBindingKindV1[];
 }
 export interface QueryProfileIdentityV1 {
     readonly profileId: string;
@@ -3905,6 +4142,17 @@ export interface WorkerCapabilityEntryV1 {
      */
     readonly verifiedWorkerGroupId?: string;
 }
+/**
+ * What `prisena-default-worker --describe` prints: every plugin compiled into this Worker binary. The Host runs it once at application start, requires its own [`BUILD_ID`] and [`WORKER_PROTOCOL_VERSION`], and creates one lazy availability entry per described plugin (ADR-0155).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "WorkerDescriptionV1".
+ */
+export interface WorkerDescriptionV1 {
+    readonly buildId: string;
+    readonly plugins: readonly WorkerPluginDescriptionV1[];
+    readonly protocolVersion: string;
+}
 export interface WorkerJobApplicationProjection {
     readonly appliedDocumentRevision: (number | null);
     readonly catalogState: WorkerJobCatalogState;
@@ -3986,6 +4234,35 @@ export interface WorkerOpenReadPolicyV1 {
     readonly processRetainedMib: number;
     readonly processSessions: number;
     readonly sessionRetainedMib: number;
+}
+/**
+ * One compiled plugin: the facts of its `plugins/formats/<id>/plugin.json` plus the operation catalog its adapter contributes.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "WorkerPluginDescriptionV1".
+ */
+export interface WorkerPluginDescriptionV1 {
+    readonly formatId: string;
+    /**
+     * Sorted, unique public Functions this plugin provides in this binary.
+     */
+    readonly functions: readonly string[];
+    /**
+     * The plugin identity selected per process with `--plugin <id>`.
+     */
+    readonly id: string;
+    /**
+     * The declaration's `open.order`. Among a format's described plugins the lowest is the format's registered whole-plugin default. Absent (0) only in a description from another build, which is refused by its identity.
+     */
+    readonly openOrder: number;
+    readonly operationCatalog: OperationCatalogV1;
+    /**
+     * The Worker group routing identity of this plugin's processes, [`plugin_provider_id`] of `id`.
+     */
+    readonly providerId: string;
+    readonly recognition: PluginRecognitionV1;
+    readonly targetKind: string;
+    readonly targetShape: InspectionTargetShapeV1;
 }
 /**
  * Safe presentation correlation for one exact admitted Worker epoch.
