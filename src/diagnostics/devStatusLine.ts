@@ -16,13 +16,23 @@ const OPERATIONS: Record<PluginPerformanceOperation, MessageKey> = {
   generate: "devStatus.operation.generate",
 };
 
+type WorkerMicros = Exclude<keyof FormatJobWorkerTiming, "privateResultBytes">;
+
 /**
- * The Worker's measured stages in display order. A stage the Worker did not
- * report is omitted; a newly forwarded one is shown by adding it here.
+ * The Worker's coarse phases inside its execution, in display order. A phase
+ * the Worker did not observe is omitted; a newly forwarded one is shown by
+ * adding it here.
  */
-const WORKER_STAGES: readonly (readonly [Exclude<keyof FormatJobWorkerTiming, "privateResultBytes">, MessageKey])[] = [
-  ["executionMicros", "devStatus.workerExecute"],
-  ["finalizationMicros", "devStatus.workerFinalize"],
+const WORKER_PHASES: readonly (readonly [WorkerMicros, MessageKey])[] = [
+  ["openSourceMicros", "devStatus.phase.openSource"],
+  ["openReadMicros", "devStatus.phase.openRead"],
+  ["openDecodeMicros", "devStatus.phase.openDecode"],
+  ["openCaptureMicros", "devStatus.phase.openCapture"],
+  ["openDocumentMicros", "devStatus.phase.openDocument"],
+  ["queryPlanMicros", "devStatus.phase.queryPlan"],
+  ["queryExecuteMicros", "devStatus.phase.queryExecute"],
+  ["queryEncodeMicros", "devStatus.phase.queryEncode"],
+  ["queryMetricsMicros", "devStatus.phase.queryMetrics"],
 ];
 
 /** The WebView's measured stages in display order; an unmeasured one is omitted. */
@@ -54,10 +64,22 @@ export function attemptSummary(reading: DevAttemptReading, t: Translate, formats
   }
   const parts = [reading.terminalMs === undefined ? head
     : t("devStatus.total", { operation: head, value: milliseconds(reading.terminalMs) })];
-  for (const [field, key] of WORKER_STAGES) {
+  const worker = (field: WorkerMicros) => {
     const micros = reading.worker?.[field];
-    if (micros !== undefined) parts.push(t(key, { value: milliseconds(micros / 1_000) }));
-  }
+    return micros === undefined ? undefined : milliseconds(micros / 1_000);
+  };
+  const queue = worker("queryQueueWaitMicros");
+  if (queue !== undefined) parts.push(t("devStatus.workerQueue", { value: queue }));
+  const phases = WORKER_PHASES.flatMap(([field, key]) => {
+    const value = worker(field);
+    return value === undefined ? [] : [t(key, { value })];
+  });
+  const execution = worker("executionMicros");
+  if (execution === undefined) parts.push(...phases);
+  else parts.push(phases.length === 0 ? t("devStatus.workerExecute", { value: execution })
+    : t("devStatus.workerExecutePhases", { value: execution, phases: phases.join(", ") }));
+  const finalization = worker("finalizationMicros");
+  if (finalization !== undefined) parts.push(t("devStatus.workerFinalize", { value: finalization }));
   for (const [field, key] of WEBVIEW_STAGES) {
     const value = reading[field];
     if (value !== undefined) parts.push(t(key, { value: milliseconds(value) }));
@@ -69,6 +91,7 @@ export function attemptSummary(reading: DevAttemptReading, t: Translate, formats
 /** The last completed second of animation frames. */
 export function frameSummary(second: FrameSecond | null, t: Translate, formats: Formatters): string {
   if (second === null) return t("devStatus.framesMeasuring");
+  if (second.sampleLimitExceeded) return t("devStatus.framesUnavailable");
   const interval = (value: number | null) => value === null ? "—" : formats.duration(value);
   return t("devStatus.frames", {
     callbacks: formats.number(second.callbacks),

@@ -30,6 +30,7 @@ import {
   type DevStatusSnapshot,
 } from "../src/diagnostics/devStatusStore";
 import {
+  MAX_FRAME_CALLBACKS_PER_SECOND,
   FrameMonitor,
   FrameSecondAggregator,
   summarizeFrameSecond,
@@ -37,6 +38,7 @@ import {
 } from "../src/diagnostics/frameStats";
 import { createFormatters } from "../src/format";
 import type { FormatJobWorkerTiming, PluginPerformanceRecord } from "../src/generated/wire/types";
+import { validateFormatJobEvent } from "../src/generated/wire/validators";
 import { I18nProvider, interpolate, messages, type MessageKey } from "../src/i18n";
 import { framedResponse } from "./nativeHostFake";
 import { queryPerformanceContext } from "./pluginFixtures";
@@ -44,7 +46,11 @@ import { queryPerformanceContext } from "./pluginFixtures";
 const t = (key: MessageKey, params?: Record<string, string | number>) => interpolate(messages[key] ?? key, params);
 const formats = createFormatters("en");
 const channel = (): FormatJobChannel => ({ onmessage() {} });
-const WORKER_TIMING: FormatJobWorkerTiming = { executionMicros: 37_583, finalizationMicros: 812, privateResultBytes: 61 };
+const WORKER_TIMING: FormatJobWorkerTiming = {
+  executionMicros: 37_583, finalizationMicros: 812, privateResultBytes: 61,
+  openSourceMicros: 1, openReadMicros: 2, openDecodeMicros: 3, openCaptureMicros: 4, openDocumentMicros: 5,
+  queryQueueWaitMicros: 6, queryPlanMicros: 7, queryExecuteMicros: 8, queryEncodeMicros: 9, queryMetricsMicros: 10,
+};
 
 /** A dispatch whose Job's events the Host pushes after it replies. */
 function pushedJob(events: unknown[]) {
@@ -97,6 +103,24 @@ function record(stage: PluginPerformanceRecord["stage"], durationMs: number,
 }
 
 describe("development diagnostics fan-out", () => {
+  test("the generated terminal-event contract admits every phase and refuses text, unknown fields and out-of-bound values", () => {
+    for (const terminal of [
+      { kind: "completed", jobId: "job-1" },
+      { kind: "failed", jobId: "job-1", code: "queryFailed" },
+    ]) {
+      expect(validateFormatJobEvent({ ...terminal, workerTiming: WORKER_TIMING })).toBe(true);
+      for (const field of Object.keys(WORKER_TIMING)) {
+        const bound = field === "privateResultBytes" ? 1_073_741_824 : 3_600_000_000;
+        expect(validateFormatJobEvent({ ...terminal, workerTiming: { [field]: bound } })).toBe(true);
+        for (const value of [bound + 1, -1, 0.5, "private_secret"]) {
+          expect(validateFormatJobEvent({ ...terminal, workerTiming: { [field]: value } })).toBe(false);
+        }
+      }
+      expect(validateFormatJobEvent({ ...terminal, workerTiming: { rawError: "private_secret" } })).toBe(false);
+    }
+    expect(validateFormatJobEvent({ kind: "canceled", jobId: "job-1", workerTiming: WORKER_TIMING })).toBe(false);
+  });
+
   test("is off outside the dev server, so the V1 gate alone decides a context", () => {
     expect(DEV_DIAGNOSTICS).toBe(false);
     pluginPerformanceLog.setEnabled(false);
@@ -155,18 +179,30 @@ describe("development diagnostics fan-out", () => {
 });
 
 describe("development status store", () => {
+  test("retired contexts cannot return after any number of later attempts", () => {
+    const store = new DevStatusStore();
+    for (let sequence = 1; sequence <= 40; sequence += 1) {
+      store.observe({ key: `query-${sequence}`, sequence }, record("terminalObserved", sequence));
+    }
+    const latest = store.getSnapshot();
+    store.observe({ key: "query-1", sequence: 1 }, record("jsonDecode", 99));
+    store.workerTiming({ key: "query-1", sequence: 1 }, "query", WORKER_TIMING);
+    store.observe({ key: "query-1", sequence: 41 }, record("renderCommit", 99));
+    expect(store.getSnapshot()).toBe(latest);
+    expect(latest.latest[0]).toMatchObject({ sequence: 40, terminalMs: 40 });
+  });
   test("joins one attempt's stages across its contexts and keeps the latest per operation", () => {
     const store = new DevStatusStore();
     let notified = 0;
     store.subscribe(() => { notified += 1; });
-    store.observe("query-attempt-1", record("terminalObserved", 164, { outcome: "observed" }));
-    store.observe("query-attempt-1", record("jsonDecode", 2, { bytes: 4_096 }));
-    store.workerTiming("query-attempt-1", "query", WORKER_TIMING);
-    store.observe("open-1", record("terminalObserved", 1_686, { operation: "open" }));
+    store.observe({ key: "query-attempt-1", sequence: 1 }, record("terminalObserved", 164, { outcome: "observed" }));
+    store.observe({ key: "query-attempt-1", sequence: 1 }, record("jsonDecode", 2, { bytes: 4_096 }));
+    store.workerTiming({ key: "query-attempt-1", sequence: 1 }, "query", WORKER_TIMING);
+    store.observe({ key: "open-1", sequence: 2 }, record("terminalObserved", 1_686, { operation: "open" }));
     // A stage the line does not show creates nothing.
-    store.observe("query-attempt-2", record("dispatch", 3));
+    store.observe({ key: "query-attempt-2", sequence: 3 }, record("dispatch", 3));
     // A late publication stage of the first Query still joins it.
-    store.observe("query-attempt-1", record("renderCommit", 178));
+    store.observe({ key: "query-attempt-1", sequence: 1 }, record("renderCommit", 178));
     expect(notified).toBe(5);
     const latest = store.getSnapshot().latest;
     expect(latest.map((reading) => reading.operation)).toEqual(["open", "query"]);
@@ -175,29 +211,47 @@ describe("development status store", () => {
       worker: WORKER_TIMING, resultBytes: 61, commitMs: 178,
     });
     // The parsed payload's size stands in only where the Worker reported none.
-    store.observe("open-1", record("jsonDecode", 9, { operation: "open", bytes: 512 }));
+    store.observe({ key: "open-1", sequence: 2 }, record("jsonDecode", 9, { operation: "open", bytes: 512 }));
     expect(store.getSnapshot().latest[0]?.resultBytes).toBe(512);
   });
 
   test("forgets an operation's oldest attempt past its bound", () => {
     const store = new DevStatusStore();
     for (let attempt = 1; attempt <= DEV_STATUS_ATTEMPTS_PER_OPERATION + 1; attempt += 1) {
-      store.observe(`query-attempt-${attempt}`, record("terminalObserved", attempt));
+      store.observe({ key: `query-attempt-${attempt}`, sequence: attempt }, record("terminalObserved", attempt));
     }
     const latest = store.getSnapshot();
     expect(latest.latest).toEqual([
       { operation: "query", sequence: DEV_STATUS_ATTEMPTS_PER_OPERATION + 1, terminalMs: DEV_STATUS_ATTEMPTS_PER_OPERATION + 1 },
     ]);
     // The first attempt is forgotten: a late stage of it does not return as the newest.
-    store.observe("query-attempt-1", record("renderCommit", 99));
+    store.observe({ key: "query-attempt-1", sequence: 1 }, record("renderCommit", 99));
     expect(store.getSnapshot()).toBe(latest);
     // A later attempt still joins the line.
-    store.observe("query-attempt-9", record("renderCommit", 12));
-    expect(store.getSnapshot().latest[0]).toMatchObject({ sequence: DEV_STATUS_ATTEMPTS_PER_OPERATION + 2, commitMs: 12 });
+    store.observe({ key: "query-attempt-9", sequence: 9 }, record("terminalObserved", 12));
+    expect(store.getSnapshot().latest[0]).toMatchObject({ sequence: 9, terminalMs: 12 });
   });
 });
 
 describe("animation-frame seconds", () => {
+  test("the first callback after a long stall reports that stall immediately", () => {
+    const aggregator = new FrameSecondAggregator();
+    for (let timestamp = 0; timestamp <= 992; timestamp += 16) aggregator.frame(timestamp);
+    expect(aggregator.frame(3_000)).toEqual({
+      callbacks: 1, p95Ms: 2_008, maxMs: 2_008, over16Ms: 1, over33Ms: 1, over50Ms: 1,
+    });
+  });
+
+  test("callback collection has a cap and an overflowing window is unavailable", () => {
+    const aggregator = new FrameSecondAggregator();
+    for (let callback = 0; callback <= MAX_FRAME_CALLBACKS_PER_SECOND + 1; callback += 1) {
+      aggregator.frame(callback / 2);
+    }
+    const overflow = aggregator.frame(1_000);
+    expect(overflow?.sampleLimitExceeded).toBe(true);
+    expect(frameSummary(overflow, t, formats)).toContain("unavailable");
+    expect(aggregator.frame(2_001)).toMatchObject({ callbacks: 1, maxMs: 1_001 });
+  });
   test("summarize a second's intervals with a nearest-rank p95", () => {
     expect(summarizeFrameSecond([16, 17, 17, 34, 51], 6)).toEqual({
       callbacks: 6, p95Ms: 51, maxMs: 51, over16Ms: 4, over33Ms: 2, over50Ms: 1,
@@ -217,13 +271,13 @@ describe("animation-frame seconds", () => {
       if (second) closed.push(second);
     }
     // 59 callbacks before 1,000 ms; the 60th, at 1,003 ms, closes the second.
-    expect(closed).toEqual([{ callbacks: 59, p95Ms: 17, maxMs: 17, over16Ms: 58, over33Ms: 0, over50Ms: 0 }]);
-    // A 260 ms stall is the next second's longest frame.
+    expect(closed).toEqual([{ callbacks: 59, p95Ms: 17, maxMs: 17, over16Ms: 59, over33Ms: 0, over50Ms: 0 }]);
+    // The interval ending at the publishing callback is part of the latest second.
     expect(aggregator.frame(1_263)).toBeNull();
-    expect(aggregator.frame(2_010)).toMatchObject({ callbacks: 2, maxMs: 260, over50Ms: 1 });
+    expect(aggregator.frame(2_010)).toMatchObject({ callbacks: 2, maxMs: 747, over50Ms: 2 });
     aggregator.reset();
     expect(aggregator.frame(5_000)).toBeNull();
-    expect(aggregator.frame(6_000)).toMatchObject({ callbacks: 1, p95Ms: null });
+    expect(aggregator.frame(6_000)).toMatchObject({ callbacks: 1, p95Ms: 1_000 });
   });
 
   test("run the frame loop only while watched and visible", () => {
@@ -282,7 +336,8 @@ describe("animation-frame seconds", () => {
 describe("development status line", () => {
   const reading = {
     operation: "query", sequence: 3, outcome: "observed", terminalMs: 164, bridgeMs: 3.4, parseMs: 1,
-    decodeMs: 1, publishMs: 0, commitMs: 178, frameMs: 197, resultBytes: 12_595, worker: WORKER_TIMING,
+    decodeMs: 1, publishMs: 0, commitMs: 178, frameMs: 197, resultBytes: 12_595,
+    worker: { executionMicros: 37_583, finalizationMicros: 812, privateResultBytes: 61 },
   } as const;
   const second: FrameSecond = { callbacks: 60, p95Ms: 17, maxMs: 52, over16Ms: 21, over33Ms: 1, over50Ms: 1 };
 
@@ -295,6 +350,20 @@ describe("development status line", () => {
       .toBe("Preview failed 31 ms");
     expect(attemptSummary({ operation: "open", sequence: 2, worker: { executionMicros: 1_561_638 } }, t, formats))
       .toBe("Open · worker 1.56 s");
+    // The Worker's phases read inside its execution; queue wait comes before it.
+    expect(attemptSummary({
+      operation: "query", sequence: 4, terminalMs: 164,
+      worker: {
+        queryQueueWaitMicros: 400, executionMicros: 37_583, finalizationMicros: 812,
+        queryPlanMicros: 2_917, queryExecuteMicros: 30_120, queryEncodeMicros: 812, queryMetricsMicros: 1_500,
+      },
+    }, t, formats)).toBe(
+      "Query 164 ms · queue 0 ms · worker 38 ms (plan 3 ms, execute 30 ms, encode 1 ms, metrics 2 ms) · finalize 1 ms",
+    );
+    expect(attemptSummary({
+      operation: "open", sequence: 5,
+      worker: { openSourceMicros: 31, openReadMicros: 12_400, openDecodeMicros: 30_000, openCaptureMicros: 1_402_116 },
+    }, t, formats)).toBe("Open · source 0 ms · read 12 ms · metadata 30 ms · capture 1.40 s");
     expect(frameSummary(null, t, formats)).toBe("Measuring frames…");
     expect(frameSummary(second, t, formats))
       .toBe("60 frames/s · p95 17 ms · max 52 ms · >16.7 ms 21 · >33 ms 1 · >50 ms 1");

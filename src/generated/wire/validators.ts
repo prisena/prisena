@@ -17102,7 +17102,7 @@ validate339.errors = vErrors;
 return errors === 0;
 }
 
-const schema133 = {"additionalProperties":false,"properties":{"executionMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"finalizationMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"privateResultBytes":{"maximum":1073741824,"minimum":0,"type":"integer"}},"type":"object"};
+const schema133 = {"additionalProperties":false,"properties":{"executionMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"finalizationMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"openCaptureMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"openDecodeMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"openDocumentMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"openReadMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"openSourceMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"privateResultBytes":{"maximum":1073741824,"minimum":0,"type":"integer"},"queryEncodeMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"queryExecuteMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"queryMetricsMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"queryPlanMicros":{"maximum":3600000000,"minimum":0,"type":"integer"},"queryQueueWaitMicros":{"maximum":3600000000,"minimum":0,"type":"integer"}},"type":"object"};
 
 function validate341(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -17111,7 +17111,7 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "executionMicros") || (key0 === "finalizationMicros")) || (key0 === "privateResultBytes"))){
+if(!(func2.call(schema133.properties, key0))){
 validate341.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -17172,22 +17172,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.privateResultBytes !== undefined){
-let data2 = data.privateResultBytes;
+if(data.openCaptureMicros !== undefined){
+let data2 = data.openCaptureMicros;
 const _errs6 = errors;
 if(!(((typeof data2 == "number") && (!(data2 % 1) && !isNaN(data2))) && (isFinite(data2)))){
-validate341.errors = [wireIssue(instancePath+"/privateResultBytes","type",{type: "integer"})];
+validate341.errors = [wireIssue(instancePath+"/openCaptureMicros","type",{type: "integer"})];
 return false;
 }
 if(errors === _errs6){
 if((typeof data2 == "number") && (isFinite(data2))){
-if(data2 > 1073741824 || isNaN(data2)){
-validate341.errors = [wireIssue(instancePath+"/privateResultBytes","maximum",{comparison: "<=", limit: 1073741824})];
+if(data2 > 3600000000 || isNaN(data2)){
+validate341.errors = [wireIssue(instancePath+"/openCaptureMicros","maximum",{comparison: "<=", limit: 3600000000})];
 return false;
 }
 else {
 if(data2 < 0 || isNaN(data2)){
-validate341.errors = [wireIssue(instancePath+"/privateResultBytes","minimum",{comparison: ">=", limit: 0})];
+validate341.errors = [wireIssue(instancePath+"/openCaptureMicros","minimum",{comparison: ">=", limit: 0})];
 return false;
 }
 }
@@ -17197,6 +17197,286 @@ var valid0 = _errs6 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.openDecodeMicros !== undefined){
+let data3 = data.openDecodeMicros;
+const _errs8 = errors;
+if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
+validate341.errors = [wireIssue(instancePath+"/openDecodeMicros","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs8){
+if((typeof data3 == "number") && (isFinite(data3))){
+if(data3 > 3600000000 || isNaN(data3)){
+validate341.errors = [wireIssue(instancePath+"/openDecodeMicros","maximum",{comparison: "<=", limit: 3600000000})];
+return false;
+}
+else {
+if(data3 < 0 || isNaN(data3)){
+validate341.errors = [wireIssue(instancePath+"/openDecodeMicros","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs8 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.openDocumentMicros !== undefined){
+let data4 = data.openDocumentMicros;
+const _errs10 = errors;
+if(!(((typeof data4 == "number") && (!(data4 % 1) && !isNaN(data4))) && (isFinite(data4)))){
+validate341.errors = [wireIssue(instancePath+"/openDocumentMicros","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs10){
+if((typeof data4 == "number") && (isFinite(data4))){
+if(data4 > 3600000000 || isNaN(data4)){
+validate341.errors = [wireIssue(instancePath+"/openDocumentMicros","maximum",{comparison: "<=", limit: 3600000000})];
+return false;
+}
+else {
+if(data4 < 0 || isNaN(data4)){
+validate341.errors = [wireIssue(instancePath+"/openDocumentMicros","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs10 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.openReadMicros !== undefined){
+let data5 = data.openReadMicros;
+const _errs12 = errors;
+if(!(((typeof data5 == "number") && (!(data5 % 1) && !isNaN(data5))) && (isFinite(data5)))){
+validate341.errors = [wireIssue(instancePath+"/openReadMicros","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs12){
+if((typeof data5 == "number") && (isFinite(data5))){
+if(data5 > 3600000000 || isNaN(data5)){
+validate341.errors = [wireIssue(instancePath+"/openReadMicros","maximum",{comparison: "<=", limit: 3600000000})];
+return false;
+}
+else {
+if(data5 < 0 || isNaN(data5)){
+validate341.errors = [wireIssue(instancePath+"/openReadMicros","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs12 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.openSourceMicros !== undefined){
+let data6 = data.openSourceMicros;
+const _errs14 = errors;
+if(!(((typeof data6 == "number") && (!(data6 % 1) && !isNaN(data6))) && (isFinite(data6)))){
+validate341.errors = [wireIssue(instancePath+"/openSourceMicros","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs14){
+if((typeof data6 == "number") && (isFinite(data6))){
+if(data6 > 3600000000 || isNaN(data6)){
+validate341.errors = [wireIssue(instancePath+"/openSourceMicros","maximum",{comparison: "<=", limit: 3600000000})];
+return false;
+}
+else {
+if(data6 < 0 || isNaN(data6)){
+validate341.errors = [wireIssue(instancePath+"/openSourceMicros","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs14 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.privateResultBytes !== undefined){
+let data7 = data.privateResultBytes;
+const _errs16 = errors;
+if(!(((typeof data7 == "number") && (!(data7 % 1) && !isNaN(data7))) && (isFinite(data7)))){
+validate341.errors = [wireIssue(instancePath+"/privateResultBytes","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs16){
+if((typeof data7 == "number") && (isFinite(data7))){
+if(data7 > 1073741824 || isNaN(data7)){
+validate341.errors = [wireIssue(instancePath+"/privateResultBytes","maximum",{comparison: "<=", limit: 1073741824})];
+return false;
+}
+else {
+if(data7 < 0 || isNaN(data7)){
+validate341.errors = [wireIssue(instancePath+"/privateResultBytes","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs16 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.queryEncodeMicros !== undefined){
+let data8 = data.queryEncodeMicros;
+const _errs18 = errors;
+if(!(((typeof data8 == "number") && (!(data8 % 1) && !isNaN(data8))) && (isFinite(data8)))){
+validate341.errors = [wireIssue(instancePath+"/queryEncodeMicros","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs18){
+if((typeof data8 == "number") && (isFinite(data8))){
+if(data8 > 3600000000 || isNaN(data8)){
+validate341.errors = [wireIssue(instancePath+"/queryEncodeMicros","maximum",{comparison: "<=", limit: 3600000000})];
+return false;
+}
+else {
+if(data8 < 0 || isNaN(data8)){
+validate341.errors = [wireIssue(instancePath+"/queryEncodeMicros","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs18 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.queryExecuteMicros !== undefined){
+let data9 = data.queryExecuteMicros;
+const _errs20 = errors;
+if(!(((typeof data9 == "number") && (!(data9 % 1) && !isNaN(data9))) && (isFinite(data9)))){
+validate341.errors = [wireIssue(instancePath+"/queryExecuteMicros","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs20){
+if((typeof data9 == "number") && (isFinite(data9))){
+if(data9 > 3600000000 || isNaN(data9)){
+validate341.errors = [wireIssue(instancePath+"/queryExecuteMicros","maximum",{comparison: "<=", limit: 3600000000})];
+return false;
+}
+else {
+if(data9 < 0 || isNaN(data9)){
+validate341.errors = [wireIssue(instancePath+"/queryExecuteMicros","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs20 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.queryMetricsMicros !== undefined){
+let data10 = data.queryMetricsMicros;
+const _errs22 = errors;
+if(!(((typeof data10 == "number") && (!(data10 % 1) && !isNaN(data10))) && (isFinite(data10)))){
+validate341.errors = [wireIssue(instancePath+"/queryMetricsMicros","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs22){
+if((typeof data10 == "number") && (isFinite(data10))){
+if(data10 > 3600000000 || isNaN(data10)){
+validate341.errors = [wireIssue(instancePath+"/queryMetricsMicros","maximum",{comparison: "<=", limit: 3600000000})];
+return false;
+}
+else {
+if(data10 < 0 || isNaN(data10)){
+validate341.errors = [wireIssue(instancePath+"/queryMetricsMicros","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs22 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.queryPlanMicros !== undefined){
+let data11 = data.queryPlanMicros;
+const _errs24 = errors;
+if(!(((typeof data11 == "number") && (!(data11 % 1) && !isNaN(data11))) && (isFinite(data11)))){
+validate341.errors = [wireIssue(instancePath+"/queryPlanMicros","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs24){
+if((typeof data11 == "number") && (isFinite(data11))){
+if(data11 > 3600000000 || isNaN(data11)){
+validate341.errors = [wireIssue(instancePath+"/queryPlanMicros","maximum",{comparison: "<=", limit: 3600000000})];
+return false;
+}
+else {
+if(data11 < 0 || isNaN(data11)){
+validate341.errors = [wireIssue(instancePath+"/queryPlanMicros","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs24 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.queryQueueWaitMicros !== undefined){
+let data12 = data.queryQueueWaitMicros;
+const _errs26 = errors;
+if(!(((typeof data12 == "number") && (!(data12 % 1) && !isNaN(data12))) && (isFinite(data12)))){
+validate341.errors = [wireIssue(instancePath+"/queryQueueWaitMicros","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs26){
+if((typeof data12 == "number") && (isFinite(data12))){
+if(data12 > 3600000000 || isNaN(data12)){
+validate341.errors = [wireIssue(instancePath+"/queryQueueWaitMicros","maximum",{comparison: "<=", limit: 3600000000})];
+return false;
+}
+else {
+if(data12 < 0 || isNaN(data12)){
+validate341.errors = [wireIssue(instancePath+"/queryQueueWaitMicros","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs26 === errors;
+}
+else {
+var valid0 = true;
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
 }
 }
 }

@@ -1,3 +1,4 @@
+import type { DevelopmentPerformanceAttempt } from "../types";
 import type {
   FormatJobWorkerTiming,
   PluginPerformanceOperation,
@@ -206,8 +207,8 @@ export function enabledPluginPerformanceContext(
 
 /** What development diagnostics receive besides the V1 log; never a Job's state. */
 export interface PluginPerformanceDevelopmentSink {
-  observe(attemptKey: string, record: PluginPerformanceRecord): void;
-  workerTiming(attemptKey: string, operation: PluginPerformanceOperation, timing: FormatJobWorkerTiming): void;
+  observe(attempt: DevelopmentPerformanceAttempt, record: PluginPerformanceRecord): void;
+  workerTiming(attempt: DevelopmentPerformanceAttempt, operation: PluginPerformanceOperation, timing: FormatJobWorkerTiming): void;
 }
 
 let developmentContexts = 0;
@@ -227,13 +228,14 @@ export function developmentPluginPerformanceContext(
   attemptId?: string,
   epochReference?: string,
 ): PluginPerformanceContext {
-  const attemptKey = attemptId ?? `context.${++developmentContexts}`;
+  const sequence = ++developmentContexts;
+  const attempt = Object.freeze({ key: attemptId ?? `context.${sequence}`, sequence });
   return {
     log: {
       record(value: unknown): boolean {
         const kept = log.record(value);
         try {
-          if (validRecord(value)) sink.observe(attemptKey, value);
+          if (validRecord(value)) sink.observe(attempt, value);
         } catch {
           // Development diagnostics cannot change the V1 log or the Job.
         }
@@ -245,7 +247,7 @@ export function developmentPluginPerformanceContext(
     attemptId,
     epochReference,
     workerTiming(timing: FormatJobWorkerTiming): void {
-      try { sink.workerTiming(attemptKey, operation, timing); } catch { /* diagnostics only */ }
+      try { sink.workerTiming(attempt, operation, timing); } catch { /* diagnostics only */ }
     },
     sampleJobFrames: log.enabled,
   };

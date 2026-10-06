@@ -1212,15 +1212,18 @@ names that Job. The Host then pushes, in order:
 
 Exactly one terminal event ends the stream. `workerTiming`
 (`FormatJobWorkerTiming`) forwards the Worker's own diagnostic timing from the
-terminal snapshot: `executionMicros`, `finalizationMicros` and
-`privateResultBytes`, numbers only. Each is present when the Worker reported
-it within its bound (one hour, 1 GiB, the plugin performance record bounds)
+terminal snapshot: `executionMicros`, `finalizationMicros`,
+`privateResultBytes` and the ten optional Open/Query phases listed above,
+under their camel-case names, numbers only. Each is present when the Worker reported
+it within its bound (one hour per duration, 1 GiB for bytes, the plugin performance record bounds)
 and omitted otherwise; with none in bounds, or from a Host failure or a
 canceled Job, the field is absent. It never changes the Job's state, result or
 order, and it is forwarded whether or not a diagnostics gate is on; only the
 development build's Status Bar line reads it
-([Shutdown and diagnostics](#shutdown-and-diagnostics)). Further Worker
-stages arrive as further optional fields.
+([Shutdown and diagnostics](#shutdown-and-diagnostics)). A saturated duration
+is outside the bound and omitted. The line places Query queue wait before
+execution, and shows observed phases inside the execution reading; these
+coarse measurements are not additive totals.
 
 The watch (`src-tauri/src/job_events.rs`) runs one task per
 Worker connection epoch. It reads its Jobs at once when one joins, whenever
@@ -1454,7 +1457,12 @@ attempt contributes the WebView stages above that it measured (`terminalObserved
 `firstFrameOpportunity`), the terminal event's `workerTiming` and the result
 size; the Window's own animation frames contribute the last second's callback
 count, nearest-rank p95 and longest interval, and the intervals over 16.7, 33
-and 50 ms. The contexts that feed it hand every observation to the opt-in log
+and 50 ms. The publishing callback belongs to this latest one-second window,
+so a long stall appears on the first resumed callback. The Window retains at
+most 1,024 callbacks; a window containing a dropped callback reports its
+statistics as unavailable. The store retains four attempts per operation,
+ordered by their original context, and late publication of a retired attempt
+cannot replace the latest one. The contexts that feed it hand every observation to the opt-in log
 unchanged, so `PRISENA_TRACE_PLUGIN_PERF` records and stderr output are the
 same with or without the line; the line alone does not start the opt-in Job
 frame sampler. It keeps numbers only, in memory, for the session.

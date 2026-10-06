@@ -16,7 +16,10 @@ interfaces are still experimental.
   session, and a hidden line runs no frame loop; `PRISENA_DEV_STATUS=0` and
   every build remove it, which `frontend-selection:check` verifies. The
   Job Channel's `completed` and `failed` events gain an optional, bounded,
-  numbers-only `workerTiming` from the Worker's terminal snapshot. The
+  numbers-only `workerTiming` from the Worker's terminal snapshot, including
+  all ten Open/Query phase fields. Query queue wait appears separately;
+  execution shows its observed coarse phases, with absent or saturated
+  durations omitted. The
   opt-in `PRISENA_TRACE_PLUGIN_PERF` records and stderr output are unchanged
   ([build](docs/BUILD.md#development-performance-line),
   [plan](docs/research/observability-plan-20261006.md)).

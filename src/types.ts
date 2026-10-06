@@ -14,6 +14,9 @@ import type {
   TargetKind,
 } from "./formats/frontend/manifests.generated";
 import type {
+  FormatJobWorkerTiming,
+  PluginPerformanceOperation,
+  PluginPerformanceOutcome,
   DocumentBreadcrumb,
   DocumentRowsUnavailable,
   DocumentOperationRef,
@@ -1078,4 +1081,60 @@ export interface WorkbenchProps {
   error: string | null;
   errorCategory: InspectorErrorCategory | null;
   workspaceActions: InspectorWorkspaceActions;
+}
+
+/** A context-issued ordering token, local to one WebView realm. */
+export interface DevelopmentPerformanceAttempt {
+  readonly key: string;
+  readonly sequence: number;
+}
+
+/**
+ * What one attempt's existing stages measured, each on its own realm's clock
+ * and with the V1 meaning of its stage. An absent field was not measured.
+ */
+export interface DevAttemptReading {
+  readonly operation: PluginPerformanceOperation;
+  /** Original Job context's order across operations in this realm. */
+  readonly sequence: number;
+  /** How the Job ended, as the WebView observed it. */
+  readonly outcome?: PluginPerformanceOutcome;
+  /** `terminalObserved`: WebView dispatch to the terminal Job reading. */
+  readonly terminalMs?: number;
+  /** `resultBridge`: the result fetch round trip. */
+  readonly bridgeMs?: number;
+  /** `jsonDecode`: parsing a JSON result payload. */
+  readonly parseMs?: number;
+  /** `pluginDecode`: the producing plugin's decoder, validation included. */
+  readonly decodeMs?: number;
+  /** `statePublish`: the reducer's synchronous admission. */
+  readonly publishMs?: number;
+  /** `renderCommit`: to the real content's React commit (from Query start, or from publication). */
+  readonly commitMs?: number;
+  /** `firstFrameOpportunity`: to the second visible animation frame after that commit. */
+  readonly frameMs?: number;
+  /** The private result's size: the Worker's count, else the parsed payload's. */
+  readonly resultBytes?: number;
+  /** The Worker's own timing, forwarded on the terminal Job event. */
+  readonly worker?: FormatJobWorkerTiming;
+}
+
+export interface DevStatusSnapshot {
+  /** Each operation's latest measured attempt, the newest context first. */
+  readonly latest: readonly DevAttemptReading[];
+}
+
+/** The latest one-second window of animation-frame callbacks. */
+export interface FrameSecond {
+  /** The cap was exceeded; all statistics below are unavailable. */
+  readonly sampleLimitExceeded?: true;
+  /** Callbacks whose timestamp is in the window. */
+  readonly callbacks: number;
+  /** Nearest-rank 95th percentile of the second's intervals, whole ms; null without one. */
+  readonly p95Ms: number | null;
+  /** The longest interval, whole ms; null without one. */
+  readonly maxMs: number | null;
+  readonly over16Ms: number;
+  readonly over33Ms: number;
+  readonly over50Ms: number;
 }

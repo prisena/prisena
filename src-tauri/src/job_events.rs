@@ -1023,9 +1023,6 @@ mod tests {
     }
 
     #[test]
-    // `WorkerJobTiming` gains a field per measured stage; the readings name
-    // only the fields they set.
-    #[allow(clippy::needless_update)]
     fn terminal_events_forward_only_the_workers_bounded_timing_numbers() {
         use prisena_core::host_api::MAX_JOB_WORKER_TIMING_MICROS;
         use prisena_format_plugin_host::contract::OperationFailureV1;
@@ -1034,6 +1031,9 @@ mod tests {
             execution_micros: Some(1_561_638),
             finalization_micros: Some(MAX_JOB_WORKER_TIMING_MICROS + 1),
             private_result_bytes: Some(32_768),
+            open_capture_micros: Some(1_402_116),
+            // A saturated phase is no reading.
+            open_read_micros: Some(u64::MAX),
             ..Default::default()
         };
         let snapshot = |state: JobState, timing: Option<WorkerJobTiming>| JobSnapshot {
@@ -1050,8 +1050,10 @@ mod tests {
             worker_timing: timing,
             ..Default::default()
         };
-        let forwarded =
-            serde_json::json!({ "executionMicros": 1_561_638, "privateResultBytes": 32_768 });
+        let forwarded = serde_json::json!({
+            "executionMicros": 1_561_638, "privateResultBytes": 32_768,
+            "openCaptureMicros": 1_402_116,
+        });
         let event = |state, timing| {
             serde_json::to_value(reading_event("job-1", &snapshot(state, timing))).unwrap()
         };

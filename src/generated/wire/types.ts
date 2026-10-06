@@ -2279,7 +2279,7 @@ export interface FormatJobResultRequest {
     readonly payloadKind: FormatPayloadKind;
 }
 /**
- * The Worker's own diagnostic timings for one Job, forwarded on its terminal event so a development build can show where the time went. Numbers only: each is the Worker's reported value when it is within its bound and is omitted otherwise, so a Worker can neither carry text here nor make the event invalid. It never changes the Job's state or result. New measured stages are added as further optional fields.
+ * The Worker's own diagnostic timings for one Job, forwarded on its terminal event so a development build can show where the time went. Numbers only: each is the Worker's reported value when it is within its bound and is omitted otherwise, so a Worker can neither carry text here nor make the event invalid. It never changes the Job's state or result. The phase durations are the Worker's coarse local observations (`WorkerJobTiming`, as the plugin guide's Jobs and events defines them); an absent one was not observed.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatJobWorkerTiming".
@@ -2294,9 +2294,49 @@ export interface FormatJobWorkerTiming {
      */
     readonly finalizationMicros?: number;
     /**
+     * Open: Page structure capture, retained accounting and the Overview.
+     */
+    readonly openCaptureMicros?: number;
+    /**
+     * Open: metadata loading beyond those reads (decoding, validation, setup).
+     */
+    readonly openDecodeMicros?: number;
+    /**
+     * Open: Inspection Document construction and reply encoding.
+     */
+    readonly openDocumentMicros?: number;
+    /**
+     * Open: footer, metadata and index reads, including source wait.
+     */
+    readonly openReadMicros?: number;
+    /**
+     * Open: source attachment and revision.
+     */
+    readonly openSourceMicros?: number;
+    /**
      * The private result payload's size.
      */
     readonly privateResultBytes?: number;
+    /**
+     * Query: Arrow IPC and frame encoding.
+     */
+    readonly queryEncodeMicros?: number;
+    /**
+     * Query: creating and draining the executed plan's stream.
+     */
+    readonly queryExecuteMicros?: number;
+    /**
+     * Query: terminal metrics and plan evidence from the executed plan.
+     */
+    readonly queryMetricsMicros?: number;
+    /**
+     * Query: parsing, logical and physical planning.
+     */
+    readonly queryPlanMicros?: number;
+    /**
+     * Query: runtime admission to its execution slot and permit.
+     */
+    readonly queryQueueWaitMicros?: number;
 }
 /**
  * `dispatch_format_query`: one Query of a Session's own Function. The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.

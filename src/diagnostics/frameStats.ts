@@ -6,20 +6,12 @@
  * opportunity, not a compositor or pixel timestamp.
  */
 
-/** One completed second of animation-frame callbacks. */
-export interface FrameSecond {
-  /** Callbacks in the second. */
-  readonly callbacks: number;
-  /** Nearest-rank 95th percentile of the second's intervals, whole ms; null without one. */
-  readonly p95Ms: number | null;
-  /** The longest interval, whole ms; null without one. */
-  readonly maxMs: number | null;
-  readonly over16Ms: number;
-  readonly over33Ms: number;
-  readonly over50Ms: number;
-}
+import type { FrameSecond } from "../types";
+export type { FrameSecond } from "../types";
 
 const SECOND_MS = 1_000;
+/** At most this many callbacks are retained for a one-second window. */
+export const MAX_FRAME_CALLBACKS_PER_SECOND = 1_024;
 
 /** Summarize one second's callback intervals. */
 export function summarizeFrameSecond(intervals: readonly number[], callbacks: number): FrameSecond {
@@ -37,46 +29,50 @@ export function summarizeFrameSecond(intervals: readonly number[], callbacks: nu
 }
 
 /**
- * Callback timestamps grouped into consecutive one-second windows, the first
- * starting at the first callback. An interval belongs to the window of the
- * callback that ends it; a window closes at the first callback past it.
+ * Publish the latest one-second window once per second, including the interval
+ * ending at the publishing callback. A long stall is visible on its first
+ * resumed callback. At most 1,024 callbacks are retained; a window containing
+ * any dropped callback is reported as unavailable rather than as a sample.
  */
 export class FrameSecondAggregator {
-  #windowStart: number | null = null;
+  #publishedAt: number | null = null;
   #previous: number | null = null;
-  #intervals: number[] = [];
-  #callbacks = 0;
+  #frames: { timestamp: number; interval: number | null }[] = [];
+  #overflowUntil = 0;
 
-  /** One callback's timestamp; the window it closed, if any. */
   frame(timestamp: number): FrameSecond | null {
     if (!Number.isFinite(timestamp)) return null;
-    if (this.#windowStart === null || this.#previous === null || timestamp < this.#previous) {
+    if (this.#publishedAt === null || this.#previous === null || timestamp < this.#previous) {
       this.reset();
-      this.#windowStart = timestamp;
+      this.#publishedAt = timestamp;
       this.#previous = timestamp;
-      this.#callbacks = 1;
+      this.#frames = [{ timestamp, interval: null }];
       return null;
     }
     const interval = timestamp - this.#previous;
     this.#previous = timestamp;
-    if (timestamp - this.#windowStart < SECOND_MS) {
-      this.#intervals.push(interval);
-      this.#callbacks += 1;
-      return null;
+    this.#frames = this.#frames.filter((frame) => frame.timestamp > timestamp - SECOND_MS);
+    if (this.#frames.length === MAX_FRAME_CALLBACKS_PER_SECOND) {
+      const dropped = this.#frames.shift()!;
+      this.#overflowUntil = dropped.timestamp + SECOND_MS;
     }
-    const closed = summarizeFrameSecond(this.#intervals, this.#callbacks);
-    this.#windowStart = timestamp;
-    this.#intervals = [interval];
-    this.#callbacks = 1;
-    return closed;
+    this.#frames.push({ timestamp, interval });
+    if (timestamp - this.#publishedAt < SECOND_MS) return null;
+    this.#publishedAt = timestamp;
+    if (timestamp < this.#overflowUntil) return Object.freeze({
+      sampleLimitExceeded: true, callbacks: 0, p95Ms: null, maxMs: null,
+      over16Ms: 0, over33Ms: 0, over50Ms: 0,
+    });
+    return summarizeFrameSecond(this.#frames.flatMap((frame) => frame.interval === null ? [] : [frame.interval]),
+      this.#frames.length);
   }
 
-  /** Forget the open window, as when the document stops being visible. */
+  /** Forget the current window, as when the document stops being visible. */
   reset(): void {
-    this.#windowStart = null;
+    this.#publishedAt = null;
     this.#previous = null;
-    this.#intervals = [];
-    this.#callbacks = 0;
+    this.#frames = [];
+    this.#overflowUntil = 0;
   }
 }
 
