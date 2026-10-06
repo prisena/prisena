@@ -6,6 +6,21 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A development frontend (`bun run dev`, `bun run dev:browser`) shows one
+  performance line in each Workbench Window's Status Bar: the last Open,
+  Preview or Query attempt's measured stages (WebView dispatch to terminal,
+  the Worker's execution and finalization, fetch, parse, decode, publish,
+  commit, frame opportunity, result size) and the last second of that
+  Window's animation frames (callbacks, nearest-rank p95, longest interval,
+  intervals over 16.7, 33 and 50 ms). Clicking it or ⌥⌘P hides it for the
+  session, and a hidden line runs no frame loop; `PRISENA_DEV_STATUS=0` and
+  every build remove it, which `frontend-selection:check` verifies. The
+  Job Channel's `completed` and `failed` events gain an optional, bounded,
+  numbers-only `workerTiming` from the Worker's terminal snapshot. The
+  opt-in `PRISENA_TRACE_PLUGIN_PERF` records and stderr output are unchanged
+  ([build](docs/BUILD.md#development-performance-line),
+  [plan](docs/research/observability-plan-20261006.md)).
+
 - Worker terminal diagnostics add fixed optional Open and Query phase durations,
   including runtime Query queue wait. Coarse local monotonic observations keep
   missing phases unavailable, ignore duplicate reports and saturate microseconds;

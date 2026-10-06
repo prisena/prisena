@@ -27,7 +27,8 @@ use std::time::{Duration, Instant};
 
 use prisena_core::connection_registry::{AccessLease, SessionAccessIntent};
 use prisena_core::host_api::{
-    FormatDispatchResponse, FormatJobEvent, FormatJobProgressState, PluginPerformanceOutcome,
+    FormatDispatchResponse, FormatJobEvent, FormatJobProgressState, FormatJobWorkerTiming,
+    PluginPerformanceOutcome,
 };
 use prisena_core::{
     PendingCredentialResolution, SelectedHostError, SelectedHostErrorCode, Workbench,
@@ -564,7 +565,7 @@ impl WatchedJob {
 
     fn observe_terminal(&self, event: Option<&FormatJobEvent>) {
         let (job_id, outcome) = match event {
-            Some(FormatJobEvent::Completed { job_id }) => {
+            Some(FormatJobEvent::Completed { job_id, .. }) => {
                 (job_id, PluginPerformanceOutcome::Observed)
             }
             Some(FormatJobEvent::Canceled { job_id }) => {
@@ -666,7 +667,12 @@ fn observe_worker_diagnostics(workbench: &Workbench, job_id: &str, snapshot: &Jo
 fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
     let job_id = job_id.to_owned();
     let progress_state = match JobState::try_from(snapshot.state) {
-        Ok(JobState::Succeeded) => return FormatJobEvent::Completed { job_id },
+        Ok(JobState::Succeeded) => {
+            return FormatJobEvent::Completed {
+                job_id,
+                worker_timing: worker_timing(snapshot),
+            };
+        }
         Ok(JobState::Canceled) => {
             return FormatJobEvent::Canceled { job_id };
         }
@@ -685,6 +691,7 @@ fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
                     })
                     .and_then(|failure| failure.diagnostic),
                 detail_omitted: failure.is_some_and(|failure| failure.detail_omitted),
+                worker_timing: worker_timing(snapshot),
             };
         }
         Ok(JobState::Queued) => FormatJobProgressState::Queued,
@@ -713,6 +720,15 @@ fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
     }
 }
 
+/// The Worker's diagnostic timing a terminal event forwards: its bounded
+/// numbers, never text, and nothing when it reported none.
+fn worker_timing(snapshot: &JobSnapshot) -> Option<FormatJobWorkerTiming> {
+    snapshot
+        .worker_timing
+        .as_ref()
+        .and_then(FormatJobWorkerTiming::from_worker)
+}
+
 /// A `failed` event carrying a Host error's fixed code and subject.
 fn host_failure(job_id: String, error: &SelectedHostError) -> FormatJobEvent {
     FormatJobEvent::Failed {
@@ -724,6 +740,7 @@ fn host_failure(job_id: String, error: &SelectedHostError) -> FormatJobEvent {
         subject: (!error.subject.is_empty()).then(|| error.subject.clone()),
         diagnostic: None,
         detail_omitted: false,
+        worker_timing: None,
     }
 }
 
@@ -953,10 +970,17 @@ mod tests {
             events[0],
             serde_json::json!({ "kind": "submitted", "jobId": job_id })
         );
+        let (completed, timing) = split_worker_timing(events.last().unwrap());
         assert_eq!(
-            events.last().unwrap(),
-            &serde_json::json!({ "kind": "completed", "jobId": job_id })
+            completed,
+            serde_json::json!({ "kind": "completed", "jobId": job_id })
         );
+        // The Worker timed the adapter, which held for 400 ms.
+        let execution =
+            timing.expect("a completed Job forwards its Worker timing")["executionMicros"]
+                .as_u64()
+                .unwrap();
+        assert!(execution >= 400_000, "{execution}");
         assert_progress_between(&events, &job_id);
         assert!(
             events.iter().any(|event| event["kind"] == "progress"
@@ -974,6 +998,102 @@ mod tests {
         }
         // The result stays claimable after its events: the Job is delivered, not consumed.
         assert!(workbench.fetch_result(&job_id).unwrap().is_some());
+    }
+
+    /// A terminal event without its optional Worker timing, and that timing
+    /// once checked to hold only bounded numbers of the known fields.
+    fn split_worker_timing(
+        event: &serde_json::Value,
+    ) -> (serde_json::Value, Option<serde_json::Value>) {
+        let mut event = event.clone();
+        let timing = event.as_object_mut().unwrap().remove("workerTiming");
+        if let Some(timing) = &timing {
+            let fields = timing.as_object().unwrap();
+            assert!(!fields.is_empty());
+            for (name, value) in fields {
+                assert!(
+                    [
+                        "executionMicros",
+                        "finalizationMicros",
+                        "privateResultBytes"
+                    ]
+                    .contains(&name.as_str()),
+                    "{name}"
+                );
+                assert!(value.is_u64(), "{name}: {value}");
+            }
+        }
+        (event, timing)
+    }
+
+    #[test]
+    // `WorkerJobTiming` gains a field per measured stage; the readings name
+    // only the fields they set.
+    #[allow(clippy::needless_update)]
+    fn terminal_events_forward_only_the_workers_bounded_timing_numbers() {
+        use prisena_core::host_api::MAX_JOB_WORKER_TIMING_MICROS;
+        use prisena_format_plugin_host::contract::OperationFailureV1;
+        use prisena_format_plugin_host::contract::grpc_wire::WorkerJobTiming;
+        let timing = WorkerJobTiming {
+            execution_micros: Some(1_561_638),
+            finalization_micros: Some(MAX_JOB_WORKER_TIMING_MICROS + 1),
+            private_result_bytes: Some(32_768),
+            ..Default::default()
+        };
+        let snapshot = |state: JobState, timing: Option<WorkerJobTiming>| JobSnapshot {
+            state: state as i32,
+            failure: (state == JobState::Failed).then(|| {
+                OperationFailureV1 {
+                    code: "sourceChanged".into(),
+                    subject: "/private/source.parquet".into(),
+                    diagnostic: None,
+                    detail_omitted: false,
+                }
+                .to_wire()
+            }),
+            worker_timing: timing,
+            ..Default::default()
+        };
+        let forwarded =
+            serde_json::json!({ "executionMicros": 1_561_638, "privateResultBytes": 32_768 });
+        let event = |state, timing| {
+            serde_json::to_value(reading_event("job-1", &snapshot(state, timing))).unwrap()
+        };
+
+        let completed = event(JobState::Succeeded, Some(timing));
+        assert_eq!(
+            completed,
+            serde_json::json!({ "kind": "completed", "jobId": "job-1", "workerTiming": forwarded })
+        );
+        let failed = event(JobState::Failed, Some(timing));
+        assert_eq!(failed["workerTiming"], forwarded);
+        // The timing carries no text: only the failure's own fields do.
+        let (_, failed_timing) = split_worker_timing(&failed);
+        assert!(!failed_timing.unwrap().to_string().contains("source"));
+
+        // Without a reported timing, or with nothing in bounds, the field is absent.
+        for timing in [
+            None,
+            Some(WorkerJobTiming {
+                execution_micros: Some(u64::MAX),
+                ..Default::default()
+            }),
+        ] {
+            for state in [JobState::Succeeded, JobState::Failed] {
+                assert!(event(state, timing).get("workerTiming").is_none());
+            }
+        }
+        // Neither a canceled Job nor a progress reading forwards it.
+        for state in [JobState::Canceled, JobState::Running] {
+            assert!(event(state, Some(timing)).get("workerTiming").is_none());
+        }
+        // A Host failure has no Worker timing to forward.
+        let host = serde_json::to_value(host_failure(
+            "job-1".into(),
+            &SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "job"),
+        ))
+        .unwrap();
+        assert!(host.get("workerTiming").is_none());
     }
 
     #[test]
@@ -1021,9 +1141,10 @@ mod tests {
         let job_id = dispatched.job_id.clone();
         let events = wait_until(&watch(&hub, &workbench, &dispatched), terminal);
         assert_eq!(events[0]["kind"], "submitted");
+        let (failed, _timing) = split_worker_timing(events.last().unwrap());
         assert_eq!(
-            events.last().unwrap(),
-            &serde_json::json!({
+            failed,
+            serde_json::json!({
                 "kind": "failed", "jobId": job_id, "code": "sourceChanged", "subject": "source",
             })
         );

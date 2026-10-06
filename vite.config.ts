@@ -127,8 +127,25 @@ function serveBrowserMockRecordings(): Plugin {
   };
 }
 
+/**
+ * Development diagnostics (`src/diagnostics/`): the dev server defines
+ * `__PRISENA_DIAGNOSTICS__` true, so `bun run dev` and `bun run dev:browser`
+ * show the Status Bar's performance line, unless `PRISENA_DEV_STATUS=0` asks
+ * for a clean development frontend (native acceptance and baselines). Every
+ * build defines it false, which removes that code from the bundle.
+ */
+function defineDevelopmentDiagnostics(): Plugin {
+  return {
+    name: "prisena-development-diagnostics",
+    config(_, { command }) {
+      const enabled = command === "serve" && process.env.PRISENA_DEV_STATUS !== "0";
+      return { define: { __PRISENA_DIAGNOSTICS__: JSON.stringify(enabled) } };
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [omitUnselectedPluginImports(), serveBrowserMockRecordings(), react()],
+  plugins: [omitUnselectedPluginImports(), serveBrowserMockRecordings(), defineDevelopmentDiagnostics(), react()],
   define: frontendDefines(selection, PLUGIN_MANIFESTS),
   optimizeDeps: {
     // The application has one HTML entry. Experiments may retain upstream

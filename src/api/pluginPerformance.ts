@@ -1,4 +1,5 @@
 import type {
+  FormatJobWorkerTiming,
   PluginPerformanceOperation,
   PluginPerformanceOutcome,
   PluginPerformanceRealm,
@@ -7,6 +8,8 @@ import type {
   PluginPerformanceStage,
 } from "../generated/wire/types";
 import { everyMember } from "../shared/everyMember";
+import { DEV_DIAGNOSTICS } from "../diagnostics/devDiagnostics";
+import { devStatusStore } from "../diagnostics/devStatusStore";
 
 /**
  * Opt-in, bounded, data-free plugin timings. Each realm records only its own
@@ -169,6 +172,10 @@ export interface PluginPerformanceContext {
   readonly epochReference?: string;
   readonly attemptId?: string;
   readonly now?: () => number;
+  /** Development diagnostics only: the Worker timing a terminal Job event forwarded. */
+  readonly workerTiming?: (timing: FormatJobWorkerTiming) => void;
+  /** False when only development diagnostics observe: the opt-in Job frame sampler stays off. */
+  readonly sampleJobFrames?: boolean;
 }
 
 /** The default is off. P02's native opt-in/collection is a separate slice. */
@@ -188,9 +195,60 @@ export function enabledPluginPerformanceContext(
   attemptId?: string,
   epochReference?: string,
 ): PluginPerformanceContext | undefined {
+  if (DEV_DIAGNOSTICS) {
+    return developmentPluginPerformanceContext(pluginPerformanceLog, devStatusStore,
+      operation, providerId, attemptId, epochReference);
+  }
   return pluginPerformanceLog.enabled
     ? { log: pluginPerformanceLog, operation, providerId, attemptId, epochReference }
     : undefined;
+}
+
+/** What development diagnostics receive besides the V1 log; never a Job's state. */
+export interface PluginPerformanceDevelopmentSink {
+  observe(attemptKey: string, record: PluginPerformanceRecord): void;
+  workerTiming(attemptKey: string, operation: PluginPerformanceOperation, timing: FormatJobWorkerTiming): void;
+}
+
+let developmentContexts = 0;
+
+/**
+ * A development build's context: every observation goes to the V1 log, which
+ * keeps it only while explicitly enabled and exactly as it would otherwise,
+ * and to `sink`, which receives it whether or not the log is enabled.
+ * Contexts of one attempt share its attempt identity; one without an attempt
+ * identity is its own attempt.
+ */
+export function developmentPluginPerformanceContext(
+  log: PluginPerformanceLog,
+  sink: PluginPerformanceDevelopmentSink,
+  operation: PluginPerformanceOperation,
+  providerId?: string,
+  attemptId?: string,
+  epochReference?: string,
+): PluginPerformanceContext {
+  const attemptKey = attemptId ?? `context.${++developmentContexts}`;
+  return {
+    log: {
+      record(value: unknown): boolean {
+        const kept = log.record(value);
+        try {
+          if (validRecord(value)) sink.observe(attemptKey, value);
+        } catch {
+          // Development diagnostics cannot change the V1 log or the Job.
+        }
+        return kept;
+      },
+    },
+    operation,
+    providerId,
+    attemptId,
+    epochReference,
+    workerTiming(timing: FormatJobWorkerTiming): void {
+      try { sink.workerTiming(attemptKey, operation, timing); } catch { /* diagnostics only */ }
+    },
+    sampleJobFrames: log.enabled,
+  };
 }
 
 export function observePluginPerformance(

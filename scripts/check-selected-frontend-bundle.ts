@@ -64,6 +64,8 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
       assert.equal(config.define.__PRISENA_GENERATE__, String(profile.generate), `${profile.name}: Generate selection`);
       // Only Vite's dev server serves the Browser Mock's recordings.
       assert.equal(config.define.__PRISENA_BROWSER_MOCK__, "false", `${profile.name}: Browser Mock recordings in a build`);
+      // Only the dev server shows the development performance line.
+      assert.equal(config.define.__PRISENA_DIAGNOSTICS__, "false", `${profile.name}: development diagnostics in a build`);
       const selectedPlugins = profile.plugins ?? ["parquet"];
       for (const manifest of PLUGIN_MANIFESTS) {
         assert.equal(config.define[pluginDefineName(manifest.id)], String(selectedPlugins.includes(manifest.id)),
@@ -122,6 +124,9 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
     const owner = pluginDirectoryOwner(source);
     if (owner && bytes > 0) assert(plugins.includes(owner),
       `${profile.name}: unselected plugin ${owner}'s ${source} was rendered`);
+    // The development performance line and what feeds it are removed.
+    assert(!source.startsWith("src/diagnostics/") || bytes === 0,
+      `${profile.name}: development diagnostics ${source} was rendered`);
   }
   const requiredSources = [
     ...(plugins.includes("parquet")
@@ -170,7 +175,7 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
   } else {
     assert.equal(rendered.get(generatorSource) ?? 0, 0, `${profile.name}: disabled Generate fixture was rendered`);
   }
-  process.stdout.write(`${profile.name}: ${rendered.size} source modules checked; unselected plugin roots and Browser Mock recordings absent\n`);
+  process.stdout.write(`${profile.name}: ${rendered.size} source modules checked; unselected plugin roots, Browser Mock recordings and development diagnostics absent\n`);
 }
 
 async function main(): Promise<void> {
