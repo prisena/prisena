@@ -1,6 +1,7 @@
 import {
   pluginPerformanceNow,
   recordPluginPerformanceDuration,
+  subscribePluginPerformanceInvalidation,
   type PluginPerformanceContext,
 } from "../../api/pluginPerformance";
 
@@ -41,6 +42,7 @@ interface Gesture {
   maxGapMs: number;
   frameFailure?: FrameFailure;
   schedulingFrame: boolean;
+  unsubscribeLifetime?: () => void;
 }
 
 /**
@@ -62,7 +64,11 @@ export class ScrollGesturePerformance {
     kind: ScrollGridKind,
     jobId?: string,
   ): void {
-    if (!context || context.samplerLive?.() === false) return;
+    if (!context || context.samplerLive?.() === false || context.lifetimeSignal?.aborted) {
+      const previous = this.#active.get(instanceKey);
+      if (previous) this.#release(previous);
+      return;
+    }
     try {
       const previous = this.#active.get(instanceKey);
       if (previous && (previous.kind !== kind || previous.jobId !== jobId
@@ -70,7 +76,8 @@ export class ScrollGesturePerformance {
         || previous.context.operation !== context.operation
         || previous.context.providerId !== context.providerId
         || previous.context.epochReference !== context.epochReference
-        || previous.context.log !== context.log)) {
+        || previous.context.log !== context.log
+        || previous.context.lifetimeSignal !== context.lifetimeSignal)) {
         this.#finish(previous, true);
       }
       let gesture = this.#active.get(instanceKey);
@@ -98,6 +105,10 @@ export class ScrollGesturePerformance {
           lastEventAt: at, schedulingFrame: false,
         };
         this.#active.set(instanceKey, gesture);
+        const started = gesture;
+        gesture.unsubscribeLifetime = subscribePluginPerformanceInvalidation(context,
+          () => this.#release(started));
+        if (!gesture.active) return;
         this.#startFrames(gesture);
         this.#setTimer(gesture, "deadlineTimer", SCROLL_GESTURE_MAX_MS);
       }
@@ -202,14 +213,20 @@ export class ScrollGesturePerformance {
     try { this.#ports.cancelFrame(handle); } catch { /* diagnostic only */ }
   }
 
-  #finish(gesture: Gesture, canceled = false, invalidClock = false): void {
-    if (!gesture.active) return;
+  #release(gesture: Gesture): boolean {
+    if (!gesture.active) return false;
     gesture.active = false;
     this.#active.delete(gesture.key);
+    gesture.unsubscribeLifetime?.();
     this.#clearTimer(gesture.quietTimer);
     this.#clearTimer(gesture.deadlineTimer);
     this.#cancelFrame(gesture.frameHandle);
-    if (gesture.context.samplerLive?.() === false) return;
+    return true;
+  }
+
+  #finish(gesture: Gesture, canceled = false, invalidClock = false): void {
+    if (!this.#release(gesture)) return;
+    if (gesture.context.samplerLive?.() === false || gesture.context.lifetimeSignal?.aborted) return;
     const at = this.#now(gesture.context);
     const clockFailed = invalidClock || at === undefined
       || at < Math.max(gesture.lastEventAt, gesture.lastFrameAt);

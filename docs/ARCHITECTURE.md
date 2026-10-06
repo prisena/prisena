@@ -695,6 +695,14 @@ uses generated validators and raw typed segments; ordinary Status Bar controls
 provide preview, save and prefetched Copy Summary. No diagnostic failure enters the
 Workbench's Job/result authority.
 
+Every WebView capture period has a non-reusable frontend lifetime signal. Off and
+generation replacement synchronously cancel active gesture/Job-frame loops and
+pending grid/result/feedback probes, releasing frames and timers without reading
+diagnostic clocks or initiating a flush. Queued old callbacks cannot consume a
+replacement probe. This lifecycle is shared by ordinary and development contexts;
+development presentation probes newly created while capture is already Off keep
+their independent Status Bar enablement.
+
 [ADR-0170](decisions/0170-record-data-free-performance-captures-through-the-host.md)
 and the [capture contract](research/observability-phase2-contract-20261006.md) own
 commands, source/rate/capacity bounds, four timestamp clock proofs, TTL/cutoff rules,

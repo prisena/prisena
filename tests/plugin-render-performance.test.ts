@@ -4,6 +4,8 @@ import {
   PluginPerformanceLog,
   observePluginPerformance,
   developmentPluginPerformanceContext,
+  enabledPluginPerformanceContext,
+  pluginPerformanceLog,
   type PluginPerformanceContext,
 } from "../src/api/pluginPerformance";
 import {
@@ -13,8 +15,8 @@ import {
 } from "../src/api/pluginRenderPerformance";
 import { queryPerformanceContext } from "./pluginFixtures";
 
-function fixture(visible = true) {
-  const log = new PluginPerformanceLog();
+function fixture(visible = true, log = new PluginPerformanceLog()) {
+  log.clear();
   log.setEnabled(true);
   let clock = 0;
   let nextHandle = 0;
@@ -314,4 +316,69 @@ test("capture Off retires grid geometry probes while development result observat
  expect(f.probe.hasPendingGrid("grid")).toBe(false);expect(f.clockReads).toBe(0);expect(f.timers.size).toBe(0);
  const log=new PluginPerformanceLog();const observed:string[]=[];const dev={...developmentPluginPerformanceContext(log,{observe:(_attempt,r)=>observed.push(r.stage),workerTiming:()=>undefined},"query"),now:()=>1};
  f.probe.arm(dev,{key:"dev"},0);f.probe.committed("dev");f.nextFrame();f.nextFrame();expect(observed).toEqual(["renderCommit","firstFrameOpportunity"]);expect(log.snapshot().records).toHaveLength(0);
+});
+
+for (const mode of ["ordinary", "development"] as const) {
+  test(`${mode} runtime Off cancels all render probes immediately and stale expiry cannot consume a new probe`, () => {
+    const f = fixture(true, mode === "ordinary" ? pluginPerformanceLog : new PluginPerformanceLog());
+    const observed: string[] = [];
+    const context = () => {
+      const current = mode === "ordinary" ? enabledPluginPerformanceContext("query")
+        : developmentPluginPerformanceContext(f.log, {
+          observe: (_attempt, record) => { observed.push(record.stage); },
+          workerTiming: () => undefined,
+        }, "query");
+      return current ? { ...current, now: f.context.now } : undefined;
+    };
+    try {
+      const old = context();
+      for (const kind of ["result", "feedback", "cancelFeedback", "grid"] as const) {
+        f.probe.arm(old, { key: kind, kind }, 0);
+        if (kind !== "grid") f.probe.committed(kind, kind);
+      }
+      const staleTimers = [...f.timers.values()];
+      const staleFrames = [...f.frames.values()];
+      expect(f.timers.size).toBe(4);
+      expect(f.frames.size).toBe(3);
+      const reads = f.clockReads;
+      const before = [...observed];
+      f.log.setEnabled(false);
+      expect(f.frames.size).toBe(0);
+      expect(f.timers.size).toBe(0);
+      expect(f.clockReads).toBe(reads);
+      expect(f.flushes).toBe(0);
+      expect(f.probe.hasPendingGrid("grid")).toBe(false);
+      expect(observed).toEqual(before);
+      f.log.setEnabled(true);
+      f.probe.arm(context(), { key: "result", kind: "result" }, 0);
+      for (const callback of staleTimers) callback();
+      for (const callback of staleFrames) callback(0);
+      expect(f.timers.size).toBe(1);
+      expect(f.clockReads).toBe(reads);
+      expect(f.flushes).toBe(0);
+      expect(observed).toEqual(before);
+      expect(f.probe.committed("result", "result")).toBeDefined();
+      f.nextFrame();
+      f.nextFrame();
+      expect(f.stages()).toEqual(["renderCommit", "firstFrameOpportunity"]);
+      expect(f.timers.size).toBe(0);
+      expect(f.frames.size).toBe(0);
+    } finally { f.log.setEnabled(false); }
+  });
+}
+
+test("capture generation replacement synchronously cancels grid and second render frame", () => {
+  const f = fixture();
+  const context = { ...f.context, lifetimeSignal: f.log.lifetimeSignal };
+  f.probe.arm(context, { key: "result" }, 0);
+  f.probe.committed("result");
+  f.nextFrame();
+  f.probe.arm(context, { key: "grid", kind: "grid" }, 0);
+  const reads = f.clockReads;
+  f.log.setCaptureScope(100);
+  expect(f.frames.size).toBe(0);
+  expect(f.timers.size).toBe(0);
+  expect(f.clockReads).toBe(reads);
+  expect(f.flushes).toBe(0);
+  expect(f.probe.hasPendingGrid("grid")).toBe(false);
 });

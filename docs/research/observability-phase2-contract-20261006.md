@@ -143,10 +143,15 @@ midpoint and half-width +500 µs uncertainty. Only uncertainty ≤5 ms aligns a
 WebView. Probe at start, every 30 seconds and on resume; choose the narrowest valid
 proof. Duration stays ≤one hour; relative client offsets are bounded at ±9×10¹² ms
 so long-running Watching does not fail after an hour. Off schedules no opt-in
-recording probe, submission timer or frame loop. Recording samplers cease on
-Off/generation changes before reading diagnostic clocks/geometry. A retained Frozen
+recording probe, submission timer or frame loop. Off/generation changes synchronously
+cancel existing scroll/Job-frame samplers and all pending grid/result/feedback render
+probes, even without a new scroll or callback. Context lifetime signals are non-reusable;
+cleanup reads no diagnostic clock/geometry and initiates no flush. Queued old frames
+and expiry timers cannot sample or consume a new period's probes. Unchanged enabled
+state/generation preserves aggregation. A retained Frozen
 snapshot keeps the native 100-ms TTL-maintenance timer active; explicit stderr and
-development-status presentation probes have independent enablement.
+development-status presentation probes newly started while capture is already Off
+have independent enablement, but the next capture transition retires those probes too.
 
 Uncalibrated WebViews have independent synthetic pid 3 clock ordinals, including
 reloads. Aligned WebView pid 2 shares the Host pid 1 relative axis. These are

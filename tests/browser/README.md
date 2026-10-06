@@ -63,7 +63,7 @@ This is a real client DOM regression, not native WKWebView acceptance.
 ## Grid performance diagnostics
 
 Open `/tests/browser/grid-performance.html` on the local development server.
-The report must have `data-result="passed"` and 15 `PASS` lines. Run it on
+The report must have `data-result="passed"` and 19 `PASS` lines. Run it on
 both the default development server and `PRISENA_DEV_STATUS=0 bun run dev:browser`.
 It mounts
 the production ArrowGrid/VirtualTable in React StrictMode and checks one
@@ -74,6 +74,10 @@ pending probe. Child-only scrolls after successful completion and the ten-second
 expiry perform no diagnostic visibility geometry reads. Processed scroll updates produce one `scrollGesture` and one
 `scrollGestureFrameGapMax` after quiet, using the real rAF sampler. With
 diagnostics off, diagnostic call stacks make no clock, timer or rAF calls.
+Runtime Off synchronously releases an active scroll sampler and pending grid probe
+without another scroll. The fixture tracks actual diagnostic frame/timer handles,
+checks that no sampling occurs while Off, and verifies a fresh one-update gesture
+after On on the same mounted grid.
 
 This uses illustrative Arrow data in a browser client realm. It does not prove
 native Open/Query transport, WKWebView scheduling, native stderr collection or

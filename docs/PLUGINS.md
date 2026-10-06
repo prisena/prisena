@@ -1481,9 +1481,16 @@ geometry, including child-only scrolls after completion or ten-second expiry.
 Scroll sampling is local to the mounted UI realm, with at most four active
 gestures and 4,096 rAF
 callbacks per gesture. Unmount cancels a partial gesture.
-Each mounted grid reuses its diagnostic context within one enabled period;
-off/on transitions isolate subsequent gestures. The development Status Bar
-alone does not enable this opt-in scroll sampler.
+Each mounted grid reuses its diagnostic context within one enabled period.
+Off and capture-generation replacement synchronously cancel active scroll and
+Job-frame samplers plus pending grid/result/feedback render probes, releasing
+their rAF/timer handles without another scroll, callback, clock read or flush.
+Contexts carry a non-reusable frontend lifetime token; queued old callbacks cannot
+record into or expire probes in a new capture period. Unchanged enabled state and
+generation preserve gesture aggregation. The development Status Bar alone does
+not enable this opt-in scroll sampler. Development presentation probes newly
+started while capture is already Off retain their independent enablement;
+an Off/on or generation transition still retires every preceding probe.
 No record includes scroll offsets or cell content. The V1 ring remains bounded; capture adds generated typed raw-segment commands
 and runtime gates, with no new permission, setting persistence or upload.
 

@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { PluginPerformanceLog, PluginPerformanceContextCache, developmentPluginPerformanceContext } from "../src/api/pluginPerformance";
+import {
+  PluginPerformanceLog, PluginPerformanceContextCache, developmentPluginPerformanceContext,
+  enabledPluginPerformanceContext, pluginPerformanceLog,
+} from "../src/api/pluginPerformance";
 import {
   MAX_SCROLL_FRAME_CALLBACKS,
   ScrollGesturePerformance,
@@ -8,8 +11,8 @@ import {
 import { DevStatusStore } from "../src/diagnostics/devStatusStore";
 import { queryPerformanceContext } from "./pluginFixtures";
 
-function fixture({ frame = true, visible = true } = {}) {
-  const log = new PluginPerformanceLog();
+function fixture({ frame = true, visible = true, log = new PluginPerformanceLog() } = {}) {
+  log.clear();
   log.setEnabled(true);
   const frames = new Map<number, FrameRequestCallback>();
   const timers = new Map<number, { at: number; callback: () => void }>();
@@ -334,4 +337,98 @@ test("actual development contexts aggregate scrolls throughout one enabled perio
 
 test("switching capture Off stops a running gesture before another clock or frame", () => {
  const f=fixture();let live=true;const context={...f.context,samplerLive:()=>live};f.probe.processedScroll({},context,"runResult");const reads=f.reads;live=false;f.frameAt(20);expect(f.reads).toBe(reads);expect(f.frames.size).toBe(0);expect(f.timers.size).toBe(0);expect(f.log.snapshot().records).toHaveLength(0);
+});
+
+for (const mode of ["ordinary", "development"] as const) {
+  test(`${mode} runtime Off immediately cancels a gesture; On never joins the old interval`, () => {
+    const f = fixture({ log: mode === "ordinary" ? pluginPerformanceLog : new PluginPerformanceLog() });
+    const observed: string[] = [];
+    const cache = new PluginPerformanceContextCache(operation => {
+      const context = mode === "ordinary" ? enabledPluginPerformanceContext(operation)
+        : developmentPluginPerformanceContext(f.log, {
+          observe: (_attempt, record) => { observed.push(record.stage); },
+          workerTiming: () => undefined,
+        }, operation);
+      return context ? { ...context, now: f.context.now } : undefined;
+    }, () => f.log.enabledEpoch);
+    const key = {};
+    try {
+      const first = cache.get("query");
+      f.probe.processedScroll(key, first, "runResult");
+      const staleFrames = [...f.frames.values()];
+      const staleTimers = [...f.timers.values()];
+      f.setClock(20);
+      const reads = f.reads;
+      f.log.setEnabled(false);
+      // No next scroll, timer or rAF callback is needed to release any work.
+      expect(f.frames.size).toBe(0);
+      expect(f.timers.size).toBe(0);
+      expect(f.reads).toBe(reads);
+      expect(observed).toEqual([]);
+      f.setClock(40);
+      f.log.setEnabled(true);
+      const second = cache.get("query");
+      expect(second?.lifetimeSignal).not.toBe(first?.lifetimeSignal);
+      f.probe.processedScroll(key, second, "runResult");
+      const newReads = f.reads;
+      for (const callback of staleFrames) callback(40);
+      for (const timer of staleTimers) timer.callback();
+      expect(f.reads).toBe(newReads);
+      expect(f.frames.size).toBe(1);
+      expect(f.timers.size).toBe(2);
+      f.advance(190);
+      expect(f.log.snapshot().records.filter(record => record.stage === "scrollGesture"))
+        .toMatchObject([{ calls: 1, durationMs: 150, outcome: "observed" }]);
+      expect(f.frames.size).toBe(0);
+      expect(f.timers.size).toBe(0);
+    } finally { f.log.setEnabled(false); }
+  });
+
+  test(`${mode} repeated enabled state and unchanged generation preserve a gesture`, () => {
+    const f = fixture({ log: mode === "ordinary" ? pluginPerformanceLog : new PluginPerformanceLog() });
+    f.log.setCaptureScope(321);
+    const cache = new PluginPerformanceContextCache(operation => {
+      const context = mode === "ordinary" ? enabledPluginPerformanceContext(operation)
+        : developmentPluginPerformanceContext(f.log, new DevStatusStore(), operation);
+      return context ? { ...context, now: f.context.now } : undefined;
+    }, () => f.log.enabledEpoch);
+    const key = {};
+    try {
+      const context = cache.get("query");
+      f.probe.processedScroll(key, context, "runResult");
+      f.advance(20);
+      f.log.setEnabled(true);
+      f.log.setCaptureScope(321);
+      expect(cache.get("query")).toBe(context);
+      expect(context?.lifetimeSignal?.aborted).toBe(false);
+      f.probe.processedScroll(key, cache.get("query"), "runResult");
+      f.advance(170);
+      expect(f.log.snapshot().records.filter(record => record.stage === "scrollGesture"))
+        .toMatchObject([{ calls: 2, durationMs: 170, outcome: "observed" }]);
+    } finally { f.log.setEnabled(false); }
+  });
+}
+
+test("generation replacement cancels scroll sampling even when the enabled gate stays on", () => {
+  const f = fixture();
+  const context = { ...f.context, lifetimeSignal: f.log.lifetimeSignal };
+  f.probe.processedScroll({}, context, "runResult");
+  const reads = f.reads;
+  f.log.setCaptureScope(1);
+  expect(f.frames.size).toBe(0);
+  expect(f.timers.size).toBe(0);
+  expect(f.reads).toBe(reads);
+  expect(f.log.snapshot().records).toHaveLength(0);
+});
+
+test("an undefined scroll context releases previous diagnostic work without clocks or records", () => {
+  const f = fixture();
+  const key = {};
+  f.probe.processedScroll(key, f.context, "runResult");
+  const reads = f.reads;
+  f.probe.processedScroll(key, undefined, "runResult");
+  expect(f.frames.size).toBe(0);
+  expect(f.timers.size).toBe(0);
+  expect(f.reads).toBe(reads);
+  expect(f.log.snapshot().records).toHaveLength(0);
 });

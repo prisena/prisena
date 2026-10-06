@@ -37,6 +37,10 @@ const originalNow = performance.now.bind(performance);
 const ownNow = Object.getOwnPropertyDescriptor(performance, "now");
 const originalFrame = window.requestAnimationFrame;
 const originalTimer = window.setTimeout;
+const originalCancelFrame = window.cancelAnimationFrame;
+const originalClearTimer = window.clearTimeout;
+const activeFrames = new Set<number>();
+const activeTimers = new Set<number>();
 const browserTimer: WindowOrWorkerGlobalScope["setTimeout"] = originalTimer;
 const counts = { clocks: 0, frames: 0, timers: 0 };
 const diagnosticCall = () => /(?:pluginPerformance|pluginRenderPerformance|scrollGesturePerformance)\.ts/.test(
@@ -47,13 +51,27 @@ Object.defineProperty(performance, "now", { configurable: true, value: () => {
   return originalNow();
 } });
 window.requestAnimationFrame = (callback) => {
-  if (diagnosticCall()) counts.frames += 1;
-  return originalFrame.call(window, callback);
+  if (!diagnosticCall()) return originalFrame.call(window, callback);
+  counts.frames += 1;
+  const handle = originalFrame.call(window, at => { activeFrames.delete(handle); callback(at); });
+  activeFrames.add(handle);
+  return handle;
+};
+window.cancelAnimationFrame = handle => {
+  activeFrames.delete(handle);
+  originalCancelFrame.call(window, handle);
 };
 window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
-  if (diagnosticCall()) counts.timers += 1;
-  return browserTimer.call(window, handler, timeout, ...args);
+  if (!diagnosticCall() || typeof handler !== "function") return browserTimer.call(window, handler, timeout, ...args);
+  counts.timers += 1;
+  const handle = browserTimer.call(window, () => { activeTimers.delete(handle); handler(...args); }, timeout);
+  activeTimers.add(handle);
+  return handle;
 }) as unknown as typeof window.setTimeout;
+window.clearTimeout = ((handle?: number) => {
+  if (handle !== undefined) activeTimers.delete(handle);
+  originalClearTimer.call(window, handle);
+}) as typeof window.clearTimeout;
 
 function check(condition: boolean, message: string) {
   if (!condition) throw new Error(message);
@@ -187,6 +205,28 @@ try {
   check(frames[0]?.outcome === "observed" && (frames[0]?.calls ?? 0) > 0,
     "the gesture's real requestAnimationFrame sampler observes frame opportunities");
 
+  records.length = 0;
+  flushSync(() => overscanViewport.dispatchEvent(new Event("scroll", { bubbles: true })));
+  arm("job-runtime-off");
+  check(activeFrames.size === 1 && activeTimers.size === 3,
+    "a real scroll and pending grid probe own one frame and three timers before Off");
+  await wait(20);
+  const beforeOff = { ...counts };
+  pluginPerformanceLog.setEnabled(false);
+  check(activeFrames.size === 0 && activeTimers.size === 0
+    && !pluginRenderPerformance.hasPendingGrid("job-runtime-off"),
+  "runtime Off synchronously cancels the gesture and render probe without another scroll");
+  await wait(220);
+  check(counts.clocks === beforeOff.clocks && counts.frames === beforeOff.frames
+    && counts.timers === beforeOff.timers && records.length === 0,
+  "Off with no new scroll performs no diagnostic sampling or publication");
+  pluginPerformanceLog.setEnabled(true);
+  flushSync(() => overscanViewport.dispatchEvent(new Event("scroll", { bubbles: true })));
+  await wait(220);
+  const afterOn = records.filter(record => record.stage === "scrollGesture");
+  check(afterOn.length === 1 && afterOn[0]?.calls === 1 && afterOn[0]?.outcome === "observed",
+    "re-enabling on the same grid starts a new one-update gesture");
+
   pluginPerformanceLog.setEnabled(false);
   records.length = 0;
   counts.clocks = counts.frames = counts.timers = 0;
@@ -208,7 +248,7 @@ try {
   report.dataset.result = "failed";
   report.textContent = [...results, `FAIL ${String(error)}`].join("\n");
 } finally {
-  for (const key of ["job-visible", "job-hidden", "job-expired", "job-collapsed", "job-empty", "job-overscan", "job-disabled"]) {
+  for (const key of ["job-visible", "job-hidden", "job-expired", "job-collapsed", "job-empty", "job-overscan", "job-disabled", "job-runtime-off"]) {
     expire(key);
   }
   root.unmount();
@@ -218,5 +258,7 @@ try {
   else Reflect.deleteProperty(performance, "now");
   window.requestAnimationFrame = originalFrame;
   window.setTimeout = originalTimer;
+  window.cancelAnimationFrame = originalCancelFrame;
+  window.clearTimeout = originalClearTimer;
   suppression.remove();
 }

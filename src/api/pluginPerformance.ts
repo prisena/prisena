@@ -113,6 +113,7 @@ export class PluginPerformanceLog {
   readonly #capacity: number;
   #enabled = false;
   #enabledEpoch = 0;
+  #lifetime = new AbortController();
   #records: PluginPerformanceRecord[] = [];
   #recordedAtMs: number[] = [];
   #scope: number | undefined;
@@ -130,11 +131,15 @@ export class PluginPerformanceLog {
   get enabled(): boolean { return this.#enabled; }
   /** Changes on each real off/on transition, including ones between scroll events. */
   get enabledEpoch(): number { return this.#enabledEpoch; }
+  /** One non-reusable token per capture period; invalidation cancels live probes synchronously. */
+  get lifetimeSignal(): AbortSignal { return this.#lifetime.signal; }
 
   setEnabled(enabled: boolean): void {
-    if (enabled !== this.#enabled) this.#enabledEpoch += 1;
+    const changed = enabled !== this.#enabled;
+    if (changed) this.#enabledEpoch += 1;
     this.#enabled = enabled;
     if (!enabled) this.clear();
+    if (changed) this.invalidateLifetime();
   }
 
   setCaptureScope(generation: number): void {
@@ -142,6 +147,13 @@ export class PluginPerformanceLog {
     this.#scope = generation;
     this.#enabledEpoch += 1;
     this.clear();
+    this.invalidateLifetime();
+  }
+
+  private invalidateLifetime(): void {
+    const previous = this.#lifetime;
+    this.#lifetime = new AbortController();
+    previous.abort();
   }
 
   subscribeRecorded(listener: () => void): () => void {
@@ -214,6 +226,20 @@ export interface PluginPerformanceContext {
   readonly sampleJobFrames?: boolean;
   readonly samplerLive?: () => boolean;
   readonly presentationLive?: () => boolean;
+  /** Frontend-only lifetime/identity, never serialized or used as Job authority. */
+  readonly lifetimeSignal?: AbortSignal;
+}
+
+/** Listeners exist only for active bounded probes and are removed on their completion. */
+export function subscribePluginPerformanceInvalidation(
+  context: PluginPerformanceContext, invalidate: () => void,
+): () => void {
+  const signal = context.lifetimeSignal;
+  if (!signal) return () => undefined;
+  const listener = () => { try { invalidate(); } catch { /* diagnostic cleanup only */ } };
+  if (signal.aborted) { listener(); return () => undefined; }
+  signal.addEventListener("abort", listener, { once: true });
+  return () => signal.removeEventListener("abort", listener);
 }
 
 /** A payload decoder's diagnostic correlation, separate from its evidence. */
@@ -336,7 +362,7 @@ export function enabledPluginPerformanceContext(
   if (!pluginPerformanceLog.enabled) return undefined;
   const epoch = pluginPerformanceLog.enabledEpoch;
   const live = () => pluginPerformanceLog.enabled && pluginPerformanceLog.enabledEpoch === epoch;
-  return { log: { record: value => live() && pluginPerformanceLog.record(value) }, operation, providerId, attemptId, epochReference, samplerLive: live };
+  return { log: { record: value => live() && pluginPerformanceLog.record(value) }, operation, providerId, attemptId, epochReference, samplerLive: live, lifetimeSignal: pluginPerformanceLog.lifetimeSignal };
 }
 
 /** What development diagnostics receive besides the V1 log; never a Job's state. */
@@ -386,6 +412,7 @@ export function developmentPluginPerformanceContext(
       try { sink.workerTiming(attempt, operation, timing); } catch { /* diagnostics only */ }
     },
     sampleJobFrames: log.enabled, samplerLive: live, presentationLive: () => true,
+    lifetimeSignal: log.lifetimeSignal,
   };
 }
 
