@@ -478,6 +478,9 @@ pub struct PerformanceSegmentRequestV1 {
     pub presentation: PerformancePresentationV1,
     #[serde(rename = "final")]
     pub final_segment: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub snapshot_sequence: Option<u32>,
     #[schemars(range(max = 1000000))]
     pub dropped: u32,
     #[serde(default, deserialize_with = "probes")]
@@ -685,6 +688,9 @@ pub enum PerformanceExportOutcomeV1 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PerformanceCaptureFlushV1 {
     pub capture_generation: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub snapshot_sequence: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]

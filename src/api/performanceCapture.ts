@@ -11,6 +11,7 @@ import {
   validatePerformanceCapturePreviewV1, validatePerformanceExportOutcomeV1,
 } from "../generated/wire/validators";
 import { validateWire } from "./wire";
+import { editorWindowId, parentEditorWindowHost, type PerformanceCaptureEventName } from "../editorWindows";
 import { pluginPerformanceLog, safePluginPerformanceCode } from "./pluginPerformance";
 
 export interface PerformanceCapturePorts {
@@ -41,10 +42,11 @@ export class PerformanceCaptureClient {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #flushRequest: Promise<void> | undefined;
   #scope = 0;
-  #pendingFlush: { scope: number; final: boolean } | undefined;
+  #pendingFlush: { scope: number; final: boolean; snapshotSequence?: number } | undefined;
   #tokens = 4;
   #refilledAt = 0;
   #started = false;
+  #startup = 0;
   #calibration: Promise<void> | undefined;
   #calibrateTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -58,21 +60,29 @@ export class PerformanceCaptureClient {
   async start(): Promise<void> {
     if (this.#started) return;
     this.#started = true;
+    const startup = ++this.#startup;
+    const attach = async (name: string, receive: (payload: unknown) => void) => {
+      const unlisten = await this.ports.listen(name, receive);
+      if (startup !== this.#startup) { unlisten(); return false; }
+      this.#unlisten.push(unlisten); return true;
+    };
     try {
       const random = crypto.getRandomValues(new Uint8Array(8));
       this.#realm = Array.from(random, n => n.toString(16).padStart(2, "0")).join("");
-      this.#unlisten.push(await this.ports.listen("prisena://performance-capture/changed", value => {
-        try { this.apply(value); } catch { this.disable(); }
-      }));
-      this.#unlisten.push(await this.ports.listen("prisena://performance-capture/flush", value => {
+      if (!await attach("prisena://performance-capture/changed", value => {
+        try { if (startup === this.#startup) this.apply(value); } catch { this.disable(); }
+      })) return;
+      if (!await attach("prisena://performance-capture/flush", value => {
+        if (startup !== this.#startup) return;
         try {
           const request = validateWire(value, validatePerformanceCaptureFlushV1, "Performance flush");
-          if (request.captureGeneration === this.#view.captureGeneration) void this.flush(true);
+          if (request.captureGeneration === this.#view.captureGeneration) void this.flush(true, request.snapshotSequence);
         } catch { this.disable(); }
-      }));
+      })) return;
       this.#unlisten.push(pluginPerformanceLog.subscribeRecorded(() => this.schedule()));
-      this.apply(await this.ports.invoke("performance_capture_state"));
-    } catch { this.disable(); }
+      const initial = await this.ports.invoke("performance_capture_state");
+      if (startup === this.#startup) this.apply(initial);
+    } catch { if (startup === this.#startup) this.disable(); }
   }
 
   apply(value: unknown): void {
@@ -141,10 +151,10 @@ export class PerformanceCaptureClient {
   private disable(): void { this.#scope += 1; this.#pendingFlush = undefined; this.cancelScheduled(); if (this.#calibrateTimer !== undefined) this.ports.cancelTimer(this.#calibrateTimer); this.#calibrateTimer = undefined; pluginPerformanceLog.setEnabled(false); }
 
   /** Concurrent callers share one bounded drain, including during calibration. */
-  flush(final = false): Promise<void> {
+  flush(final = false, snapshotSequence?: number): Promise<void> {
     if (!pluginPerformanceLog.enabled) return Promise.resolve();
     const scope = this.#scope;
-    this.#pendingFlush = { scope, final: final || (this.#pendingFlush?.scope === scope && this.#pendingFlush.final) };
+    this.#pendingFlush = { scope, final: final || (this.#pendingFlush?.scope === scope && this.#pendingFlush.final), snapshotSequence: snapshotSequence ?? (this.#pendingFlush?.scope === scope ? this.#pendingFlush.snapshotSequence : undefined) };
     if (this.#flushRequest) return this.#flushRequest;
     this.#flushRequest = this.drainFlushes().finally(() => {
       this.#flushRequest = undefined;
@@ -156,10 +166,10 @@ export class PerformanceCaptureClient {
     while (this.#pendingFlush) {
       const pending = this.#pendingFlush;
       this.#pendingFlush = undefined;
-      await this.flushOnce(pending.final, pending.scope);
+      await this.flushOnce(pending.final, pending.scope, pending.snapshotSequence);
     }
   }
-  private async flushOnce(final: boolean, scope: number): Promise<void> {
+  private async flushOnce(final: boolean, scope: number, snapshotSequence?: number): Promise<void> {
     await this.#calibration;
     if (!pluginPerformanceLog.enabled || scope !== this.#scope) return;
     this.cancelScheduled();
@@ -193,17 +203,17 @@ export class PerformanceCaptureClient {
         const currentGeneration = this.#view.recordedHere && this.#view.phase !== "off" ? this.#view.captureGeneration : 0;
         if (!pluginPerformanceLog.enabled || scope !== this.#scope || generation !== currentGeneration) break;
         const available = final ? 4 - sent : Math.floor(this.#tokens);
-        if (available < 1 || this.#sequence === 0xffff_ffff) { this.#dropped = Math.min(1_000_000, this.#dropped + records.length - offset); break; }
+        if (available < 1 || this.#sequence === 0xffff_ffff) { this.#dropped = Math.min(1_000_000, this.#dropped + dropped + records.length - offset); break; }
         let chunk = records.slice(offset, offset + 256);
         let request: PerformanceSegmentRequestV1 = {
           schemaVersion: "prisena-performance-segment-v1", captureGeneration: generation,
           realmInstance: this.#realm, sequence: ++this.#sequence, presentation: this.ports.presentation?.() ?? { kind: "owner" },
-          final: false, dropped, clockProbes: this.#probes, records: chunk,
+          final: false, ...(snapshotSequence === undefined ? {} : { snapshotSequence }), dropped, clockProbes: this.#probes, records: chunk,
         };
         while (bytes(request).byteLength > MAX_SEGMENT_BYTES && chunk.length > 0) {
           chunk = chunk.slice(0, -1); request = { ...request, records: chunk };
         }
-        if (chunk.length === 0 && offset < records.length) { this.#dropped += records.length - offset; break; }
+        if (chunk.length === 0 && offset < records.length) { this.#dropped = Math.min(1_000_000, this.#dropped + dropped + records.length - offset); break; }
         offset += chunk.length;
         sent += 1;
         if (final && sent === 4 && offset < records.length) {
@@ -216,8 +226,9 @@ export class PerformanceCaptureClient {
         try {
           const receipt = validateWire(await this.ports.invoke("submit_performance_segment", bytes(request)), validatePerformanceSegmentReceiptV1, "Performance segment receipt");
           if (receipt.acceptedRecords + receipt.droppedRecords !== chunk.length) throw new Error("Invalid receipt counts");
-          if (scope === this.#scope && generation === (this.#view.recordedHere ? this.#view.captureGeneration : 0)) this.#dropped = Math.min(1_000_000, this.#dropped + receipt.droppedRecords);
-        } catch { if (scope === this.#scope && generation === (this.#view.recordedHere ? this.#view.captureGeneration : 0)) this.#dropped = Math.min(1_000_000, this.#dropped + chunk.length); }
+          // A trusted Host refusal is already counted in Host coverage. Only
+          // unsent records or a transport without a trustworthy receipt are local loss.
+        } catch { if (scope === this.#scope && generation === (this.#view.recordedHere ? this.#view.captureGeneration : 0)) this.#dropped = Math.min(1_000_000, this.#dropped + request.dropped + chunk.length); }
       } while (offset < records.length);
     })();
   }
@@ -234,13 +245,27 @@ export class PerformanceCaptureClient {
     return validateWire(await this.ports.invoke("export_performance_capture", bytes({ captureToken: token })), validatePerformanceExportOutcomeV1, "Performance export outcome");
   }
   dispose(): void {
-    this.disable(); for (const unlisten of this.#unlisten) unlisten(); this.#unlisten = [];
+    this.#startup += 1; this.#started = false; this.disable();
+    for (const unlisten of this.#unlisten) { try { unlisten(); } catch { /* diagnostics only */ } }
+    this.#unlisten = []; this.#view = inactive;
   }
 }
 
+export function listenPerformanceCaptureEvent(name: PerformanceCaptureEventName, receive: (payload: unknown) => void, documentWindow: Window = window): Promise<() => void> {
+  const id = editorWindowId(documentWindow.location.hash);
+  if (id) {
+    const host = parentEditorWindowHost(documentWindow);
+    if (!host) return Promise.reject(new Error("performanceCaptureUnavailable"));
+    return host.listenPerformance(id, documentWindow, name, receive);
+  }
+  return listen(name, event => receive(event.payload), { target: { kind: "WebviewWindow", label: getCurrentWindow().label } });
+}
 export const performanceCaptureClient = new PerformanceCaptureClient({
   invoke: (command, args) => invoke(command, args),
-  listen: async (name, receive) => listen(name, event => receive(event.payload)),
+  listen: (name, receive) => {
+    if (name !== "prisena://performance-capture/changed" && name !== "prisena://performance-capture/flush") return Promise.reject(new Error("performanceCaptureUnavailable"));
+    return listenPerformanceCaptureEvent(name, receive);
+  },
   presentation: () => { const label = isTauri() ? getCurrentWindow().label : ""; return label.startsWith("prisena-editor-") ? { kind: "editor", nativeLabel: label } : { kind: "owner" }; },
   now: () => performance.now(), timer: (callback, delay) => setTimeout(callback, delay), cancelTimer: clearTimeout,
 });

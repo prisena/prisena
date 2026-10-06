@@ -1821,3 +1821,10 @@ a start and remain unplaced; the independent Worker diagnostic FD is deferred.
 Lane counters enabled after a connection opens are marked partial, with bytes omitted
 from the canonical sample. A malformed capture segment closes diagnostics only;
 ADR-0164 business-protocol fencing remains separate.
+
+Performance state/flush transport explicitly targets each native WebviewWindow,
+including the connected Editor's owner-allocated callback transport. Save Watching
+uses a Host cutoff and a unique one-second all-realm drain; late post-cutoff records
+stay in Watching, while unavailable finals and unaligned tails remain explicit
+coverage. Valid client overflow and trusted Host refusals are counted separately,
+once, including rate-limited finals; no diagnostic exception changes Job behavior.

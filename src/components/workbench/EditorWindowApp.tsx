@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { WorkbenchProps } from "../../types";
+import { performanceCaptureClient } from "../../api/performanceCapture";
 import { nativeWindowLabel } from "../../api";
 import { parentEditorWindowHost } from "../../editorWindows";
 import { useI18n } from "../../i18n";
@@ -72,9 +73,11 @@ export function EditorWindowApp({ id }: { id: string }) {
         if (snapshot === null || withdrawn) flushSync(() => setProps(snapshot));
         else setProps(snapshot);
       }, { nativeLabel: label, onPresented: () => setPresented(true) });
+      if (label) void performanceCaptureClient.start();
     }).catch(() => { if (!disposed) setFailed(true); });
     return () => {
       disposed = true;
+      performanceCaptureClient.dispose();
       disconnect?.();
       window.removeEventListener("beforeunload", closing);
     };

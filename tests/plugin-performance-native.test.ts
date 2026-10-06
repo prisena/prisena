@@ -15,6 +15,8 @@ function fixture(initial = state()) {
   const timers = new Map<number, { callback: () => void; delay: number }>();
   let timerId = 0;
   let failSubmit = false;
+  let rejected = 0;
+  let rejectionDisposition = "accepted";
   let deferredProbe: Promise<void> | undefined;
   let releaseProbe: (() => void) | undefined;
   let deferredSubmit: Promise<void> | undefined;
@@ -31,7 +33,7 @@ function fixture(initial = state()) {
         await deferred;
         if (failSubmit) throw new Error("/private/secret SELECT value");
         const records = raw?.records;
-        return { disposition: "accepted", acceptedRecords: Array.isArray(records) ? records.length : 0, droppedRecords: 0 };
+        return { disposition: rejectionDisposition, acceptedRecords: Array.isArray(records) ? Math.max(0, records.length-rejected) : 0, droppedRecords: Array.isArray(records) ? Math.min(records.length,rejected) : 0 };
       }
       if (command === "export_performance_capture") return "canceled";
       throw new Error("unexpected command");
@@ -42,7 +44,7 @@ function fixture(initial = state()) {
     cancelTimer(handle) { timers.delete(handle as unknown as number); },
   };
   const client = new PerformanceCaptureClient(ports);
-  return { client, calls, timers, listeners, advance(ms: number) { time += ms; }, fail() { failSubmit = true; },
+  return { client, calls, timers, listeners, advance(ms: number) { time += ms; }, fail() { failSubmit = true; }, recover() { failSubmit = false; }, reject(count: number, disposition = "accepted") { rejected = count; rejectionDisposition = disposition; },
     deferNextProbe() { deferredProbe = new Promise<void>(resolve => { releaseProbe = resolve; }); },
     releaseProbe() { releaseProbe?.(); },
     deferNextSubmit() { deferredSubmit = new Promise<void>(resolve => { releaseSubmit = resolve; }); },
@@ -158,4 +160,67 @@ test("automatic drains stay coalesced while initial calibration is pending", asy
     expect(f.segments().length).toBeLessThanOrEqual(4);
     expect(f.timers.size).toBeLessThanOrEqual(2);
   } finally { f.releaseProbe(); f.client.dispose(); }
+});
+
+
+test("trusted Host partial/rate rejection is not recounted as client local overflow", async () => {
+  for (const rejected of [1,2]) {
+    const f = fixture(state({ phase: "watching", captureGeneration: 1, recordedHere: true }));
+    try {
+      await f.client.start(); record(); record(); f.reject(rejected, rejected === 2 ? "rateLimited" : "accepted"); await f.client.flush();
+      f.advance(1000); await f.client.flush();
+      expect(f.segments()).toHaveLength(1);
+      record(); await f.client.flush();
+      expect(f.segments()[1]?.dropped).toBe(0);
+    } finally { f.client.dispose(); }
+  }
+});
+
+
+test("Host snapshot flush waits for in-flight data and finalizes an empty realm with the unique ID", async () => {
+  const f = fixture(state({ phase: "watching", captureGeneration: 1, recordedHere: true }));
+  try {
+    await f.client.start(); record(); f.deferNextSubmit();
+    const pending = f.client.flush(); await settle();
+    expect(f.segments()).toHaveLength(1);
+    f.listeners.get("prisena://performance-capture/flush")!({ captureGeneration: 1, snapshotSequence: 7 });
+    await settle(); expect(f.segments()).toHaveLength(1);
+    f.releaseSubmit(); await pending; await settle();
+    expect(f.segments()).toHaveLength(2);
+    expect(f.segments()[1]).toMatchObject({ final: true, records: [], snapshotSequence: 7 });
+    expect(f.client.snapshot().phase).toBe("watching");
+    record(); await f.client.flush(); expect(f.segments()[2]?.snapshotSequence).toBeUndefined();
+    expect(f.segments()[2]?.final).toBe(false);
+  } finally { f.releaseSubmit(); f.client.dispose(); }
+});
+
+test("disposed startup cannot install old listeners or apply stale state across a restart", async () => {
+  pluginPerformanceLog.setEnabled(false);
+  let release: ((unlisten: () => void) => void) | undefined;
+  const waiting = new Promise<() => void>(resolve => { release = resolve; });
+  let first = true, removed = 0;
+  const oldCallbacks: Array<(payload: unknown) => void> = [];
+  const client = new PerformanceCaptureClient({
+    async listen(_name, receive) { oldCallbacks.push(receive); if (first) { first = false; return waiting; } return () => { removed++; }; },
+    async invoke() { return state(); }, now: () => 0, timer: setTimeout, cancelTimer: clearTimeout,
+  });
+  const old = client.start(); await settle(); client.dispose(); await client.start();
+  release!(() => { removed++; }); await old;
+  oldCallbacks[0]!(state({ stateSequence: 999, phase: "recording", captureGeneration: 9, recordedHere: true }));
+  expect(client.snapshot().phase).toBe("off"); expect(pluginPerformanceLog.enabled).toBe(false);
+  client.dispose(); expect(removed).toBe(3);
+});
+
+
+test("untrusted transport failure preserves previously declared real client losses", async () => {
+  const f = fixture(state({ phase: "watching", captureGeneration: 1, recordedHere: true }));
+  try {
+    await f.client.start(); f.fail(); record(); await f.client.flush();
+    record(); await f.client.flush();
+    expect(f.segments()[1]?.dropped).toBe(1);
+    f.recover(); record(); await f.client.flush();
+    expect(f.segments()[2]?.dropped).toBe(2);
+    record(); await f.client.flush();
+    expect(f.segments()[3]?.dropped).toBe(0);
+  } finally { f.client.dispose(); }
 });

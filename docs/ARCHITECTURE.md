@@ -708,4 +708,13 @@ and the [capture contract](research/observability-phase2-contract-20261006.md) o
 commands, source/rate/capacity bounds, four timestamp clock proofs, TTL/cutoff rules,
 relative identity mapping, stage classification and atomic 0600 export. Watching
 and Frozen coexist; expiration cannot stop Watching. Worker terminal durations remain unplaced because their start timestamps are unavailable.
+State/token and flush events explicitly target each native WebviewWindow label;
+JS listens to that same target. Editors allocate callbacks in their connected
+owner IPC realm and retire forwarding on reconnect/disconnect/close. Save Watching
+fixes one cutoff and drains all relevant realms for at most one second using a
+unique snapshot ID, reports missing finals, and keeps later observations in active
+Watching. Each unaligned observation retains its original clock axis through later
+calibration and is rebased in every freeze mode. Trusted Host rejections and real
+client overflow are separately counted once. Checked probe offsets and serialized
+control timestamps isolate concurrent generations without recorder panic.
 Native GUI acceptance is pending; Browser Mock proves presentation only.

@@ -704,7 +704,14 @@ parsing, without claiming to cap that framework allocation. Malformed capture in
 closes a specific diagnostic realm or caller's diagnostic endpoint, never a Job or
 connection. If the bounded 64-owner closure registry saturates, diagnostic ingress
 fails closed globally until a new capture generation. Controls and business operations
-remain available.
+remain available. State/token and flush messages use explicit native targets with
+matching JS listeners; Editor callbacks live in the authenticated owner's IPC realm
+and forwarding retires with its child connection. Unproved alleged relative offsets
+are checked against actual generation elapsed time, and each original local clock
+axis is rebased in all export modes, including after later calibration. Calendar
+numeric sentinels are scanned across the full JSON and summary. Checked probe
+subtraction and generation-locked control timestamps prevent diagnostic races from
+poisoning recorder state.
 
 Only NSSavePanel selects the destination; no WebView path is accepted. The native
 saver uses an exclusive no-follow 0600 candidate in the retained selected directory,
