@@ -2,10 +2,54 @@
 
 Implemented on `claude/observability-p3b-webview`, stacked on phase 2 draft
 [#601](https://github.com/prisena/prisena/pull/601), including its `777138b2`
-immediate-Off correction and `3fe73598` verification backfill. Implementation commit:
+immediate-Off correction and the five blocking-review repairs at `dee21aed`.
+Original phase 3b implementation commit:
 `6867fa0216637f4ddb7cc2dfc395dbdbc9c0bb96`;
-[draft PR #602](https://github.com/prisena/prisena/pull/602). Subsequent ledger-only
-backfill changes no tested production code. This is **not native GUI acceptance**.
+[draft PR #602](https://github.com/prisena/prisena/pull/602). Integrated production merge/followup commit:
+`7370576bf44b0ac5c6296b4b58a62917308d3a55`. Subsequent evidence backfill changes no tested
+production code. This is **not native GUI acceptance**.
+
+## Integrated repair validation
+
+The phase 2 implementation at `3fe73598` was rejected by Lead for five valid
+blockers. [Phase 2 repair evidence](observability-phase2-verification-20261006.md#blocking-review-repair-evidence)
+binds their reproductions and semantic regressions to `dee21aed`; that code is
+merged into this branch in `7370576bf44b0ac5c6296b4b58a62917308d3a55`.
+
+The combined stack keeps both explicit target/owner-allocated Editor transport and
+real phase 3b projection callbacks; unique snapshot markers and environment facts
+coexist in generated segments. Immutable original clock axes, dense capability
+retention and clock-aware previews are preserved. Empty/expired Watching capability
+tests now acknowledge the actual snapshot final rather than assuming immediate freeze.
+
+A combined Spec review additionally found the cold/reconnecting Editor's initial
+projection could precede its async diagnostic state. The authenticated owner now
+seeds existing generated cached state synchronously before retained delivery; startup
+prepares the nonce/subscription before measurement/calibration, never waits before
+business delivery, and preserves early records on same-generation native refresh.
+Its semantic regression fails with that seed removed. A separate child log proves
+real first receipt/commit; unknown child fails before receiving a seed, and thrown
+seed preserves first-Tab business acknowledgement. Client tests verify a valid stable
+nonce, early record scheduling/retention, and a fresh realm/sequence on restart.
+
+Current validation at the integrated production SHA:
+
+| Check | Evidence |
+| --- | --- |
+| Full Bun suite | **1,550 passed**, zero failed; 143 files; 30,188 assertions |
+| Locked Rust workspace | **716 passed**, zero failed; 11 intentionally ignored |
+| Format / Clippy | Workspace rustfmt and all-target warnings-denied Clippy passed |
+| Build / selection | Normal and explicit profiling builds; six isolated bundle selections passed |
+| Contracts / boundaries | 83-schema wire check, eight registration outputs, plugin imports, engine-free Host and full Worker feature/selection gates passed |
+| Opt-in / real processes | Nine native V1 unit tests and four real spawned Worker checks passed |
+| Readonly two-axis review | Standards and Spec clean after the additional startup finding; Lead independent re-review remains pending |
+| Browser production callbacks | Normal/profiling fixtures each 13 checks with genuine React callbacks, handler and projection lifecycle |
+| Browser presentation | Capture ten checks in light/dark/system at 1080×700, visual wrapping/scrolling/focus and no horizontal overflow; grid nineteen checks |
+
+Merged validation logs use `/tmp/prisena-p3b-repair-*.log`. No new command,
+permission, package/pin, CI, integration target, upload or Job behavior was added.
+Native GUI remains **pending**, with no repeated desktop polling or substituted
+browser acceptance. Phases 4/5 remain incomplete.
 
 ## Implemented scope
 
@@ -33,7 +77,7 @@ so that all 512 closed-coded report rows fit; report and summary counts stay unc
 Later observer/scheduler failures retire the collector's resources without escaping
 into application callbacks.
 
-## Automated checks
+## Historical initial phase 3b checks
 
 Commands ran from this worktree with locked dependencies. Rust commands used
 `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0` to reuse
@@ -55,7 +99,7 @@ bounded local build storage; those options do not alter diagnostic authority.
 | `bun run default-worker:check` | Feature selections, isolated libraries, catalog fixtures, unit tests, Clippy and graph passed |
 | Opt-in native V1 unit suite | `PRISENA_TRACE_PLUGIN_PERF=1 cargo test -p prisena --locked plugin_performance::tests`: nine passed |
 | Real spawned Worker checks | Four passed: actual Open/Query terminal timings and recorder/export, Document/Preview/Query, Generate, and process loss/retry |
-| Two-axis review | Standards and Spec: no remaining blockers after focused followups |
+| Initial two-axis review | Historical pre-integration result; superseded by integrated repair review above |
 | `git diff --check` | Passed |
 
 After the workspace run, the report regression was strengthened to use 720 groups
