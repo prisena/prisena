@@ -67,6 +67,7 @@ function render(key: string, value = table, scrollTop = 0, fill = true) {
 }
 function arm(key: string, value = table) {
   const context = enabledPluginPerformanceContext("query", undefined, `attempt:${key}`);
+  if (context?.sampleJobFrames === false) return;
   armPluginGridPerformance(context, { key, jobId: key }, pluginPerformanceNow(context), value);
 }
 function firstVisible(key: string) {

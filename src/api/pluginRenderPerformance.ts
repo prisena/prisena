@@ -192,7 +192,7 @@ export function armPluginGridPerformance(
   startedAt: number,
   table: object,
 ): void {
-  if (!context || !safePluginPerformanceId(correlation.key)
+  if (!context || context.sampleJobFrames === false || !safePluginPerformanceId(correlation.key)
     || (correlation.jobId !== undefined && !safePluginPerformanceId(correlation.jobId))) return;
   gridRenderKeys.set(table, correlation.key);
   pluginRenderPerformance.arm(context, { ...correlation, kind: "grid" }, startedAt);
