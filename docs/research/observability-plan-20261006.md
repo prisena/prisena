@@ -126,4 +126,3 @@
   每次合入后核对 `main` 的树与该 PR 头的树完全一致，因此 `main` 与经完整门禁验证的阶段 5 树相同。
   所有实现阶段已完成。剩余一项：所有者在解锁的桌面上按 `docs/LOCAL_ACCEPTANCE.md` 第 9 步完成原生 WKWebView/菜单/Editor/NSSavePanel 验收；
   可选实验（`tauri/tracing`、Instruments signpost、`samply`）未排期，不属于完成条件。
-
