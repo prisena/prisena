@@ -8711,15 +8711,16 @@ mod tests {
         wait_for_state(&runtime, &second, JobState::Succeeded).await;
         let session = format!("session-{first}");
         wait_for_released_session(&adapter, &session).await;
-        let state = runtime.state.lock().unwrap();
-        assert!(!state.session_owners.contains_key(&session));
-        assert!(state.jobs[&first].result.is_none());
-        assert_eq!(state.jobs[&first].result_reservation, 0);
-        assert_eq!(
-            state.result_reserved_bytes,
-            state.jobs[&second].result_reservation
-        );
-        drop(state);
+        {
+            let state = runtime.state.lock().unwrap();
+            assert!(!state.session_owners.contains_key(&session));
+            assert!(state.jobs[&first].result.is_none());
+            assert_eq!(state.jobs[&first].result_reservation, 0);
+            assert_eq!(
+                state.result_reserved_bytes,
+                state.jobs[&second].result_reservation
+            );
+        }
         assert!(!shutdown.is_cancelled());
         let end = diagnostic_end(&diagnostic_host, &first).await;
         assert_eq!(
