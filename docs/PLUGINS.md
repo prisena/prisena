@@ -1206,11 +1206,26 @@ names that Job. The Host then pushes, in order:
 | --- | --- |
 | `submitted {jobId}` | Once the Host knows the Job |
 | `progress {jobId, state, phase?, completed?, total?, generation counters}` | Whenever a nonterminal reading differs from the last one pushed |
-| `completed {jobId}` | The Job succeeded; its result is ready to fetch |
-| `failed {jobId, code, subject?, diagnostic?, detailOmitted?}` | The Worker's failure and optional bounded public detail, or the Host's own failure when it can no longer follow the Job |
+| `completed {jobId, workerTiming?}` | The Job succeeded; its result is ready to fetch |
+| `failed {jobId, code, subject?, diagnostic?, detailOmitted?, workerTiming?}` | The Worker's failure and optional bounded public detail, or the Host's own failure when it can no longer follow the Job |
 | `canceled {jobId}` | The Job was canceled |
 
-Exactly one terminal event ends the stream. The watch (`src-tauri/src/job_events.rs`) runs one task per
+Exactly one terminal event ends the stream. `workerTiming`
+(`FormatJobWorkerTiming`) forwards the Worker's own diagnostic timing from the
+terminal snapshot: `executionMicros`, `finalizationMicros`,
+`privateResultBytes` and the ten optional Open/Query phases listed above,
+under their camel-case names, numbers only. Each is present when the Worker reported
+it within its bound (one hour per duration, 1 GiB for bytes, the plugin performance record bounds)
+and omitted otherwise; with none in bounds, or from a Host failure or a
+canceled Job, the field is absent. It never changes the Job's state, result or
+order, and it is forwarded whether or not a diagnostics gate is on; only the
+development build's Status Bar line reads it
+([Shutdown and diagnostics](#shutdown-and-diagnostics)). A saturated duration
+is outside the bound and omitted. The line places Query queue wait before
+execution, and shows observed phases inside the execution reading; these
+coarse measurements are not additive totals.
+
+The watch (`src-tauri/src/job_events.rs`) runs one task per
 Worker connection epoch. It reads its Jobs at once when one joins, whenever
 the connection's Job channel pushes a snapshot, and at least every 150 ms; a
 reading is the snapshot last pushed and costs no call. It answers credential
@@ -1432,6 +1447,25 @@ per-process lane byte counters that attribute nothing to a single Job
 The Worker carries fixed terminal timing observations as before; the
 environment flag controls opt-in Host stderr emission, which remains bounded
 and admits no source paths, SQL, data values or raw errors.
+
+A development frontend (Vite's dev server: `bun run dev`, `bun run
+dev:browser`) also shows one Status Bar line in each Workbench Window
+(`src/diagnostics/`), which `PRISENA_DEV_STATUS=0` and every build remove
+([build](BUILD.md#development-performance-line)). Each operation's last
+attempt contributes the WebView stages above that it measured (`terminalObserved`,
+`resultBridge`, `jsonDecode`, `pluginDecode`, `statePublish`, `renderCommit`,
+`firstFrameOpportunity`), the terminal event's `workerTiming` and the result
+size; the Window's own animation frames contribute the last second's callback
+count, nearest-rank p95 and longest interval, and the intervals over 16.7, 33
+and 50 ms. The publishing callback belongs to this latest one-second window,
+so a long stall appears on the first resumed callback. The Window retains at
+most 1,024 callbacks; a window containing a dropped callback reports its
+statistics as unavailable. The store retains four attempts per operation,
+ordered by their original context, and late publication of a retired attempt
+cannot replace the latest one. The contexts that feed it hand every observation to the opt-in log
+unchanged, so `PRISENA_TRACE_PLUGIN_PERF` records and stderr output are the
+same with or without the line; the line alone does not start the opt-in Job
+frame sampler. It keeps numbers only, in memory, for the session.
 
 ## Recognition
 

@@ -725,7 +725,7 @@ export type EngineOptionDisposition = ("editable" | "unreachableUnderGuard" | "n
 export type ExecutionBinding = ("planOnly" | "sameExecutionInstance");
 export type FormatAckDisposition = ("unspecified" | "accepted" | "installed" | "alreadyApplied" | "notFound" | "fenced" | "released" | "claimed" | "discarded" | "unavailable");
 /**
- * One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. Every event names the dispatched Job. Progress counters are exact decimals.
+ * One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. Every event names the dispatched Job. Progress counters are exact decimals. `completed` and `failed` may carry the Worker's diagnostic timing.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatJobEvent".
@@ -748,6 +748,7 @@ export type FormatJobEvent = ({
 } | {
     readonly jobId: string;
     readonly kind: "completed";
+    readonly workerTiming?: FormatJobWorkerTiming;
 } | {
     readonly code: string;
     readonly detailOmitted?: boolean;
@@ -755,6 +756,7 @@ export type FormatJobEvent = ({
     readonly jobId: string;
     readonly kind: "failed";
     readonly subject?: string;
+    readonly workerTiming?: FormatJobWorkerTiming;
 } | {
     readonly jobId: string;
     readonly kind: "canceled";
@@ -2275,6 +2277,66 @@ export interface FormatJobResultRequest {
      * How the caller decodes the private result: JSON (an Open, a page, a generation) or a binary tabular frame (a Query Run or a `rows` window). The Host checks a JSON result is JSON and restates the kind in the envelope.
      */
     readonly payloadKind: FormatPayloadKind;
+}
+/**
+ * The Worker's own diagnostic timings for one Job, forwarded on its terminal event so a development build can show where the time went. Numbers only: each is the Worker's reported value when it is within its bound and is omitted otherwise, so a Worker can neither carry text here nor make the event invalid. It never changes the Job's state or result. The phase durations are the Worker's coarse local observations (`WorkerJobTiming`, as the plugin guide's Jobs and events defines them); an absent one was not observed.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FormatJobWorkerTiming".
+ */
+export interface FormatJobWorkerTiming {
+    /**
+     * The adapter call, including reading, execution and result preparation.
+     */
+    readonly executionMicros?: number;
+    /**
+     * The runtime's result validation and publication bookkeeping.
+     */
+    readonly finalizationMicros?: number;
+    /**
+     * Open: Page structure capture, retained accounting and the Overview.
+     */
+    readonly openCaptureMicros?: number;
+    /**
+     * Open: metadata loading beyond those reads (decoding, validation, setup).
+     */
+    readonly openDecodeMicros?: number;
+    /**
+     * Open: Inspection Document construction and reply encoding.
+     */
+    readonly openDocumentMicros?: number;
+    /**
+     * Open: footer, metadata and index reads, including source wait.
+     */
+    readonly openReadMicros?: number;
+    /**
+     * Open: source attachment and revision.
+     */
+    readonly openSourceMicros?: number;
+    /**
+     * The private result payload's size.
+     */
+    readonly privateResultBytes?: number;
+    /**
+     * Query: Arrow IPC and frame encoding.
+     */
+    readonly queryEncodeMicros?: number;
+    /**
+     * Query: creating and draining the executed plan's stream.
+     */
+    readonly queryExecuteMicros?: number;
+    /**
+     * Query: terminal metrics and plan evidence from the executed plan.
+     */
+    readonly queryMetricsMicros?: number;
+    /**
+     * Query: parsing, logical and physical planning.
+     */
+    readonly queryPlanMicros?: number;
+    /**
+     * Query: runtime admission to its execution slot and permit.
+     */
+    readonly queryQueueWaitMicros?: number;
 }
 /**
  * `dispatch_format_query`: one Query of a Session's own Function. The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.

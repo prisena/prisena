@@ -11,6 +11,104 @@
       ],
       "type": "string"
     },
+    "FormatJobWorkerTiming": {
+      "additionalProperties": false,
+      "description": "The Worker's own diagnostic timings for one Job, forwarded on its terminal event so a development build can show where the time went. Numbers only: each is the Worker's reported value when it is within its bound and is omitted otherwise, so a Worker can neither carry text here nor make the event invalid. It never changes the Job's state or result. The phase durations are the Worker's coarse local observations (`WorkerJobTiming`, as the plugin guide's Jobs and events defines them); an absent one was not observed.",
+      "properties": {
+        "executionMicros": {
+          "description": "The adapter call, including reading, execution and result preparation.",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "finalizationMicros": {
+          "description": "The runtime's result validation and publication bookkeeping.",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openCaptureMicros": {
+          "description": "Open: Page structure capture, retained accounting and the Overview.",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openDecodeMicros": {
+          "description": "Open: metadata loading beyond those reads (decoding, validation, setup).",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openDocumentMicros": {
+          "description": "Open: Inspection Document construction and reply encoding.",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openReadMicros": {
+          "description": "Open: footer, metadata and index reads, including source wait.",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openSourceMicros": {
+          "description": "Open: source attachment and revision.",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "privateResultBytes": {
+          "description": "The private result payload's size.",
+          "format": "uint64",
+          "maximum": 1073741824,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryEncodeMicros": {
+          "description": "Query: Arrow IPC and frame encoding.",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryExecuteMicros": {
+          "description": "Query: creating and draining the executed plan's stream.",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryMetricsMicros": {
+          "description": "Query: terminal metrics and plan evidence from the executed plan.",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryPlanMicros": {
+          "description": "Query: parsing, logical and physical planning.",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queryQueueWaitMicros": {
+          "description": "Query: runtime admission to its execution slot and permit.",
+          "format": "uint64",
+          "maximum": 3600000000,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "OperationDiagnosticV1": {
       "additionalProperties": false,
       "properties": {
@@ -43,7 +141,7 @@
       "type": "string"
     }
   },
-  "description": "One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. Every event names the dispatched Job. Progress counters are exact decimals.",
+  "description": "One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. Every event names the dispatched Job. Progress counters are exact decimals. `completed` and `failed` may carry the Worker's diagnostic timing.",
   "oneOf": [
     {
       "additionalProperties": false,
@@ -142,6 +240,9 @@
             "completed"
           ],
           "type": "string"
+        },
+        "workerTiming": {
+          "$ref": "#/definitions/FormatJobWorkerTiming"
         }
       },
       "required": [
@@ -179,6 +280,9 @@
           "maxLength": 256,
           "pattern": "^[^\\u0000]+$",
           "type": "string"
+        },
+        "workerTiming": {
+          "$ref": "#/definitions/FormatJobWorkerTiming"
         }
       },
       "required": [

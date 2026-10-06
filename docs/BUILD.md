@@ -126,6 +126,28 @@ build output that holds a recording's name or bytes, any `.bin` file or the
 recordings' path. `bun run build:bundle` runs it on `dist/`, and
 `bun run frontend-selection:check` on every profile it builds.
 
+## Development performance line
+
+Vite's dev server (`bun run dev`, `bun run dev:browser`) defines
+`__PRISENA_DIAGNOSTICS__` true (`vite.config.ts`), so each Workbench
+Window's Status Bar shows one performance line: the last Open, Preview or
+Query attempt's measured stages and the Worker's own timing, and the last
+second of that Window's animation frames ([diagnostics](PLUGINS.md#shutdown-and-diagnostics)).
+Clicking the line or pressing ⌥⌘P hides or shows it for the session; a
+hidden line runs no animation-frame loop, and nothing is persisted.
+`PRISENA_DEV_STATUS=0` defines it false for a dev server, for a native
+acceptance or a baseline that must not run it:
+
+```sh
+PRISENA_DEV_STATUS=0 bun run dev
+```
+
+Every build (`bun run build`, `bun run app:build`, `tauri build --debug`)
+defines it false. Rollup then removes everything under `src/diagnostics/`
+from the bundle; `bun run frontend-selection:check` fails a profile that
+renders any of it. Only the line's message catalog entries and its few CSS
+rules remain. Browser Mock numbers measure presentation only.
+
 ## Where the Worker lives
 
 The Host resolves its own executable (following symlinks) and uses the

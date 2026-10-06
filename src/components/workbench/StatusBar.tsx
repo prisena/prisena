@@ -7,11 +7,15 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { cx } from "../../shared/classNames";
 import { WorkerAvailabilitySummary } from "./WorkerAvailabilitySummary";
+import { DEV_DIAGNOSTICS } from "../../diagnostics/devDiagnostics";
+import { DevStatusSegment } from "../../diagnostics/DevStatusSegment";
 
 /**
  * The bottom Shell strip. Ambient redundancy only: every item restates real
  * state whose authoritative home is elsewhere (Overview evidence, the query
- * lane, in-content Mock labels), so nothing here is critical or invented.
+ * lane, in-content Mock labels), so nothing here is critical or invented. A
+ * development build adds the performance line, which restates the existing
+ * stage measurements (`src/diagnostics/`).
  */
 export function StatusBar({
   overview,
@@ -86,6 +90,9 @@ export function StatusBar({
             {t("shell.generating")}
           </span>
         )}
+        {/* Development builds only; a production bundle folds this to null
+          * and keeps no diagnostics code. */}
+        {DEV_DIAGNOSTICS ? <DevStatusSegment /> : null}
       </div>
       <div className="status-bar__group status-bar__group--right">
         {/* The one persistent Worker Availability Summary (ADR-0145): ambient,
