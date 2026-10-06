@@ -89,7 +89,12 @@ inside JSON. Native code checks actual body bytes before DTO deserialization:
 | `export_performance_capture` | 128 B | token only; saved/canceled/failed/expired |
 
 Changed and flush events are generated `PerformanceCaptureStateView` and
-`PerformanceCaptureFlushV1`. Input IDs use bounded deserializers: ≤96 ASCII
+`PerformanceCaptureFlushV1`. Native emission and JS listening both explicitly
+select the WebviewWindow label; owner views/tokens are never broadcast. An Editor
+allocates its two diagnostic event callbacks in the owner realm that supplies its
+inherited IPC transport. The authenticated host connection forwards only to the
+same live child/connection; disconnect/reconnect/close retires listeners and stale
+async registration. Input IDs use bounded deserializers: ≤96 ASCII
 bytes, realm nonce exactly 16 hex characters, capture token exactly 32 hex.
 Lists retain at most 256 records and eight clock proofs per segment. Schema
 bounds alone do not enforce allocations: the raw body limit plus string/list
@@ -141,8 +146,15 @@ The Host authenticates its timestamp pair with a bounded ticket. The offset
 interval is `[Host-send − client-receive, Host-receive − client-send]`; use its
 midpoint and half-width +500 µs uncertainty. Only uncertainty ≤5 ms aligns a
 WebView. Probe at start, every 30 seconds and on resume; choose the narrowest valid
-proof. Duration stays ≤one hour; relative client offsets are bounded at ±9×10¹² ms
-so long-running Watching does not fail after an hour. Off schedules no opt-in
+proof. Probe receipt may precede a concurrent generation change: checked subtraction
+rejects stale receipt/send offsets before changing the realm, without panic/poison.
+Control cutoffs are sampled under the generation lock. Duration stays ≤one hour;
+schema offsets are bounded at ±9×10¹² ms, but that bound is not placement authority.
+Without a clock proof, runtime end offsets must lie between −5 ms and actual Host
+generation elapsed +5 ms; batching latency may vary. Every freeze mode rebases
+these local axes independently, preserving each observation's original axis even
+when a later proof aligns the realm. No submitted numeric calendar value is
+exported merely because it fits the schema. Off schedules no opt-in
 recording probe, submission timer or frame loop. Off/generation changes synchronously
 cancel existing scroll/Job-frame samplers and all pending grid/result/feedback render
 probes, even without a new scroll or callback. Context lifetime signals are non-reusable;
@@ -158,7 +170,29 @@ reloads. Aligned WebView pid 2 shares the Host pid 1 relative axis. These are
 synthetic identifiers. Worker terminal durations have **no observed start** and
 remain `unplaced`; they never become guessed `X` events. `beforeCapture` spans
 are retained in records/report but omitted from trace. Watching rebases the shared
-axis to its actual rolling window and each unaligned clock independently.
+axis to its actual rolling window and each unaligned clock independently in both
+Recording and Watching; negative pre-capture starts stay negative and are omitted
+from complete trace spans.
+
+Save Last 30 Seconds fixes a Host cutoff under the generation lock. It snapshots
+up to 64 owner/registered Editor target labels and live realm incarnations, emits
+a unique generated `snapshotSequence`, and waits at most one second for final
+segments after pending/in-flight drains. Both native-menu and WebView controls use
+this same Host path. Unknown target incarnations can register during that drain;
+a reloaded known incarnation or an old snapshot final cannot acknowledge it.
+Aligned records ending by the cutoff enter this Frozen window; post-cutoff records
+remain only in active Watching. Unaligned timing uses receipt and reports
+`unalignedWindow`, so a late uncalibrated tail cannot claim precise placement.
+The existing bounded arena holds the cutoff window until drain completes, then
+releases rolling occupancy. Missing/timeout participants increment `missingFinal`;
+Watching continues independently and Frozen TTL starts at completion.
+
+Host refusal is counted once by its actual rate/quota/cutoff coverage. Trusted
+receipt `droppedRecords` is not returned as client overflow. The client reports
+only unsent records or records without a trustworthy transport receipt, preserving
+previous local-loss declarations across repeated transport failures. Valid local
+loss metadata is counted after deduplication and before rate refusal, including
+a rate-limited snapshot final; replay cannot recount it.
 
 ## Exhaustive stages
 

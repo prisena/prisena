@@ -3,6 +3,7 @@ import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { WorkbenchProps } from "../../types";
+import { performanceCaptureClient } from "../../api/performanceCapture";
 import { nativeWindowLabel } from "../../api";
 import { parentEditorWindowHost } from "../../editorWindows";
 import { useI18n } from "../../i18n";
@@ -76,11 +77,13 @@ export function EditorWindowApp({ id }: { id: string }) {
         // window. The target must never appear before the old UI releases it.
         if (snapshot === null || withdrawn) flushSync(() => setProps(snapshot));
         else setProps(snapshot);
-      }, { nativeLabel: label, onPresented: () => setPresented(true) });
+      }, { nativeLabel: label, onPresented: () => setPresented(true), onPerformanceState: state => { void performanceCaptureClient.start(state); } });
+      if (label) void performanceCaptureClient.start();
     }).catch(() => { if (!disposed) setFailed(true); });
     return () => {
       disposed = true;
       projection.current?.cancel();
+      performanceCaptureClient.dispose();
       disconnect?.();
       window.removeEventListener("beforeunload", closing);
     };

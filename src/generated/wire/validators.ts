@@ -28318,7 +28318,7 @@ return errors === 0;
 }
 
 export const validatePerformanceCaptureFlushV1 = validate527 as unknown as WireValidator<PerformanceCaptureFlushV1>;
-const schema222 = {"additionalProperties":false,"properties":{"captureGeneration":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["captureGeneration"],"type":"object"};
+const schema222 = {"additionalProperties":false,"properties":{"captureGeneration":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"snapshotSequence":{"maximum":4294967295,"minimum":1,"type":"integer"}},"required":["captureGeneration"],"type":"object"};
 
 function validate527(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -28333,7 +28333,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(key0 === "captureGeneration")){
+if(!((key0 === "captureGeneration") || (key0 === "snapshotSequence"))){
 validate527.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -28360,6 +28360,38 @@ return false;
 }
 }
 }
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.snapshotSequence !== undefined){
+let data1 = data.snapshotSequence;
+const _errs4 = errors;
+if(!(((typeof data1 == "number") && (!(data1 % 1) && !isNaN(data1))) && (isFinite(data1)))){
+validate527.errors = [wireIssue(instancePath+"/snapshotSequence","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs4){
+if((typeof data1 == "number") && (isFinite(data1))){
+if(data1 > 4294967295 || isNaN(data1)){
+validate527.errors = [wireIssue(instancePath+"/snapshotSequence","maximum",{comparison: "<=", limit: 4294967295})];
+return false;
+}
+else {
+if(data1 < 1 || isNaN(data1)){
+validate527.errors = [wireIssue(instancePath+"/snapshotSequence","minimum",{comparison: ">=", limit: 1})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
 }
 }
 }

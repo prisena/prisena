@@ -1831,3 +1831,16 @@ actual/base elapsed observations; normal production reports them unavailable. `r
 remain logical retention proxies, not physical WebContent memory. Window occlusion and
 unavailable environment fields are explicit. Diagnostics preserve all Job and Editor
 business acknowledgements, including when an observer fails.
+
+Performance state/flush transport explicitly targets each native WebviewWindow,
+including the connected Editor's owner-allocated callback transport. Save Watching
+uses a Host cutoff and a unique one-second all-realm drain; late post-cutoff records
+stay in Watching, while unavailable finals and unaligned tails remain explicit
+coverage. Valid client overflow and trusted Host refusals are counted separately,
+once, including rate-limited finals; no diagnostic exception changes Job behavior.
+
+Cold/reconnecting Editor diagnostics use the owner's cached generated state after
+child-connection authentication and before initial projection delivery. Prepared
+nonce/subscription startup observes genuine first receive/commit without a new
+command or business wait. Same-generation refresh retains those observations;
+Off/replace/dispose retires them, and diagnostic failure preserves `didRender`.

@@ -29,6 +29,7 @@ const RECORD_US: u64 = 60_000_000;
 const EXTEND_US: u64 = 600_000_000;
 const STOP_US: u64 = 1_000_000;
 const FROZEN_US: u64 = 600_000_000;
+const CLOCK_SLOP_US: f64 = 5000.0;
 #[derive(Clone, Copy)]
 struct Bucket {
     tokens: f64,
@@ -114,11 +115,22 @@ struct RealmState {
     alignment: Option<(f64, f64)>,
     tickets: VecDeque<(u32, u64, u64)>,
 }
+#[derive(Clone)]
 struct Stored {
+    local_clock: bool,
     record: PerformanceCaptureRecordV1,
     at: u64,
     source: usize,
     bulk: bool,
+}
+struct WatchParticipant {
+    instance: Option<String>,
+    finalized: bool,
+}
+struct WatchSnapshot {
+    sequence: u32,
+    cutoff: u64,
+    participants: BTreeMap<String, WatchParticipant>,
 }
 struct Active {
     owner: String,
@@ -145,6 +157,8 @@ struct Active {
     ticket: u32,
     clocks: Vec<PerformanceClockWindowV1>,
     retired_realms: BTreeSet<String>,
+    snapshot_sequence: u32,
+    watch_snapshot: Option<WatchSnapshot>,
 }
 impl Active {
     fn new(
@@ -186,6 +200,8 @@ impl Active {
             ticket: 0,
             clocks: Vec::new(),
             retired_realms: BTreeSet::new(),
+            snapshot_sequence: 0,
+            watch_snapshot: None,
         }
     }
     fn facts(&self, now: u64, watch: bool) -> PerformanceCaptureFactsV1 {
@@ -229,6 +245,10 @@ impl Active {
         if self.phase != PerformanceCapturePhaseV1::Watching {
             return;
         }
+        let now = self
+            .watch_snapshot
+            .as_ref()
+            .map_or(now, |snapshot| snapshot.cutoff.min(now));
         self.records.retain(|r| {
             if r.at.saturating_add(WATCH_US) < now {
                 self.occupied[r.source] -= 1;
@@ -344,7 +364,9 @@ impl Active {
         if bulk {
             self.bulk[source] += 1;
         }
+        let local_clock = source < HOST && self.realms[source].alignment.is_none();
         self.records.push_back(Stored {
+            local_clock,
             record,
             source,
             at: event_at,
@@ -380,7 +402,7 @@ struct State {
     generation: u64,
     active: Option<Active>,
     frozen: Option<FrozenPerformanceCapture>,
-    flush: Option<(String, u64)>,
+    flush: Option<(String, PerformanceCaptureFlushV1)>,
     blocked: BTreeSet<String>,
 }
 pub struct PerformanceRecorder {
@@ -442,11 +464,22 @@ impl PerformanceRecorder {
         owner: &str,
         request: PerformanceCaptureControlRequestV1,
     ) -> Result<(), &'static str> {
-        let now = self.now_us();
+        self.control_with_targets(owner, request, &[])?;
+        self.tick();
+        Ok(())
+    }
+    pub fn control_with_targets(
+        &self,
+        owner: &str,
+        request: PerformanceCaptureControlRequestV1,
+        targets: &[String],
+    ) -> Result<(), &'static str> {
         let mut s = self
             .state
             .lock()
             .map_err(|_| "performanceCaptureUnavailable")?;
+        // A control timestamp belongs to the generation protected by this lock.
+        let now = self.now_us();
         match request {
             PerformanceCaptureControlRequestV1::Record { .. }
             | PerformanceCaptureControlRequestV1::Watch => {
@@ -484,6 +517,7 @@ impl PerformanceRecorder {
                     .filter(|g| *g <= MAX_CAPTURE_GENERATION)
                     .ok_or("performanceGenerationExhausted")?;
                 s.active = Some(Active::new(owner, s.generation, phase, now, extend));
+                s.flush = None;
                 s.blocked.remove(owner);
                 s.ingress_saturated = false;
                 s.stderr.retain(|r| r.owner != owner);
@@ -499,8 +533,12 @@ impl PerformanceRecorder {
                 }
                 if a.phase == PerformanceCapturePhaseV1::Watching {
                     s.active = None;
+                    s.flush = None;
                     s.sequence += 1
                 } else if a.phase == PerformanceCapturePhaseV1::Recording {
+                    if now < a.origin {
+                        return Err("performanceCaptureUnavailable");
+                    }
                     a.end_reason = PerformanceCaptureEndReasonV1::Manual;
                     a.phase = PerformanceCapturePhaseV1::Stopping;
                     a.cutoff = Some(now);
@@ -509,7 +547,13 @@ impl PerformanceRecorder {
                         r.finalized = false;
                         r.bucket = Bucket::new(now, 4.0, 1.0);
                     }
-                    s.flush = Some((owner.into(), a.generation));
+                    s.flush = Some((
+                        owner.into(),
+                        PerformanceCaptureFlushV1 {
+                            capture_generation: a.generation,
+                            snapshot_sequence: None,
+                        },
+                    ));
                     s.sequence += 1
                 }
             }
@@ -529,25 +573,50 @@ impl PerformanceRecorder {
                 {
                     return Err("performanceCaptureOutOfScope");
                 }
+                if a.watch_snapshot.is_some() {
+                    return Err("performanceCaptureBusy");
+                }
+                if now < a.origin {
+                    return Err("performanceCaptureUnavailable");
+                }
                 a.prune(now);
-                let records = a
-                    .records
+                a.snapshot_sequence = a
+                    .snapshot_sequence
+                    .checked_add(1)
+                    .ok_or("performanceCaptureUnavailable")?;
+                let mut participants = BTreeMap::new();
+                for label in targets
                     .iter()
-                    .map(|r| r.record.clone())
-                    .collect::<Vec<_>>();
-                let frozen = freeze(
-                    owner,
-                    records,
-                    a.coverage,
-                    now,
-                    Some(now.saturating_sub(a.origin).saturating_sub(WATCH_US) as i64),
-                    FreezeMetadata {
-                        environment: a.environment.clone(),
-                        clocks: a.clock_windows(),
-                        facts: a.facts(now, true),
+                    .chain(a.realms.iter().filter(|r| !r.closed).map(|r| &r.label))
+                {
+                    if participants.len() >= 64 && !participants.contains_key(label) {
+                        a.coverage.quota_exceeded += 1;
+                        continue;
+                    }
+                    let instance = a
+                        .realms
+                        .iter()
+                        .find(|r| r.label == *label && !r.closed)
+                        .map(|r| r.instance.clone());
+                    participants
+                        .entry(label.clone())
+                        .or_insert(WatchParticipant {
+                            instance,
+                            finalized: false,
+                        });
+                }
+                a.watch_snapshot = Some(WatchSnapshot {
+                    sequence: a.snapshot_sequence,
+                    cutoff: now,
+                    participants,
+                });
+                s.flush = Some((
+                    owner.into(),
+                    PerformanceCaptureFlushV1 {
+                        capture_generation: a.generation,
+                        snapshot_sequence: Some(a.snapshot_sequence),
                     },
-                )?;
-                s.frozen = Some(frozen);
+                ));
                 s.sequence += 1;
             }
             PerformanceCaptureControlRequestV1::Discard { capture_token } => {
@@ -606,6 +675,48 @@ impl PerformanceRecorder {
         }
         let Some(a) = s.active.as_mut() else { return };
         a.prune(now);
+        if a.watch_snapshot.as_ref().is_some_and(|snapshot| {
+            now >= snapshot.cutoff.saturating_add(STOP_US)
+                || snapshot.participants.values().all(|r| r.finalized)
+        }) {
+            let snapshot = a.watch_snapshot.take().expect("checked snapshot");
+            let mut coverage = a.coverage;
+            coverage.missing_final += snapshot
+                .participants
+                .values()
+                .filter(|r| !r.finalized)
+                .count() as u64;
+            let records = a
+                .records
+                .iter()
+                .filter(|r| {
+                    r.at >= snapshot.cutoff.saturating_sub(WATCH_US) && r.at <= snapshot.cutoff
+                })
+                .cloned()
+                .collect();
+            let frozen = freeze(
+                &a.owner,
+                records,
+                coverage,
+                now,
+                Some(
+                    snapshot
+                        .cutoff
+                        .saturating_sub(a.origin)
+                        .saturating_sub(WATCH_US) as i64,
+                ),
+                FreezeMetadata {
+                    environment: a.environment.clone(),
+                    clocks: a.clock_windows(),
+                    facts: a.facts(snapshot.cutoff, true),
+                },
+            )
+            .ok();
+            a.prune(now);
+            s.frozen = frozen;
+            s.sequence += 1;
+        }
+        let Some(a) = s.active.as_mut() else { return };
         if a.phase == PerformanceCapturePhaseV1::Recording
             && a.extend
             && !a.jobs.is_empty()
@@ -638,7 +749,13 @@ impl PerformanceRecorder {
                 r.finalized = false;
                 r.bucket = Bucket::new(now, 4.0, 1.0);
             }
-            let flush = (a.owner.clone(), a.generation);
+            let flush = (
+                a.owner.clone(),
+                PerformanceCaptureFlushV1 {
+                    capture_generation: a.generation,
+                    snapshot_sequence: None,
+                },
+            );
             s.flush = Some(flush);
             s.sequence += 1;
         }
@@ -664,7 +781,7 @@ impl PerformanceRecorder {
             drop(a);
             s.frozen = freeze(
                 &owner,
-                stored.into_iter().map(|r| r.record).collect(),
+                stored.into_iter().collect(),
                 coverage,
                 now,
                 None,
@@ -678,7 +795,7 @@ impl PerformanceRecorder {
             s.sequence += 1;
         }
     }
-    pub fn take_flush(&self) -> Option<(String, u64)> {
+    pub fn take_flush(&self) -> Option<(String, PerformanceCaptureFlushV1)> {
         self.state.lock().ok()?.flush.take()
     }
     pub fn frozen(&self, owner: &str, token: &str) -> Option<FrozenPerformanceCapture> {
@@ -819,24 +936,28 @@ impl PerformanceRecorder {
             .active
             .as_mut()
             .filter(|a| a.owner == owner && a.generation == request.capture_generation)?;
+        let receive_offset = receive.checked_sub(a.origin)?;
         let i = a.realm(label, &request.realm_instance, receive)?;
         if a.realms[i].closed || !a.realms[i].probe_bucket.take(receive) {
             return None;
         }
         a.ticket = a.ticket.checked_add(1)?;
         let send = self.now_us();
+        let send_offset = send
+            .checked_sub(a.origin)
+            .filter(|send| *send >= receive_offset)?;
         let realm = &mut a.realms[i];
         if realm.tickets.len() == 8 {
             realm.tickets.pop_front();
         }
         realm
             .tickets
-            .push_back((a.ticket, receive - a.origin, send - a.origin));
+            .push_back((a.ticket, receive_offset, send_offset));
         Some(PerformanceClockProbeReplyV1 {
             capture_generation: a.generation,
             ticket: a.ticket,
-            host_receive_us: receive - a.origin,
-            host_send_us: send - a.origin,
+            host_receive_us: receive_offset,
+            host_send_us: send_offset,
         })
     }
     pub fn stderr_segment(
@@ -923,6 +1044,7 @@ impl PerformanceRecorder {
             return receipt(PerformanceSegmentDispositionV1::Closed, 0);
         }
         if request.sequence == 0
+            || request.snapshot_sequence == Some(0)
             || request.dropped > 1_000_000
             || request.records.len() > 256
             || request.clock_probes.len() > 8
@@ -941,15 +1063,31 @@ impl PerformanceRecorder {
             a.coverage.duplicate += total as u64;
             return receipt(PerformanceSegmentDispositionV1::Duplicate, 0);
         }
+        if request.final_segment
+            && let Some(snapshot) = a
+                .watch_snapshot
+                .as_mut()
+                .filter(|snapshot| Some(snapshot.sequence) == request.snapshot_sequence)
+            && let Some(participant) = snapshot.participants.get_mut(label)
+            && participant
+                .instance
+                .as_deref()
+                .is_none_or(|instance| instance == request.realm_instance)
+        {
+            participant
+                .instance
+                .get_or_insert_with(|| request.realm_instance.clone());
+            participant.finalized = true;
+        }
+        a.coverage.missing_segments += (request.sequence - a.realms[i].last - 1) as u64;
+        a.realms[i].last = request.sequence;
+        a.coverage.local_overflow += request.dropped as u64;
         if !a.realms[i].bucket.take(now) {
             a.coverage.rate_limited += total as u64;
             return receipt(PerformanceSegmentDispositionV1::RateLimited, 0);
         }
-        a.coverage.missing_segments += (request.sequence - a.realms[i].last - 1) as u64;
-        a.realms[i].last = request.sequence;
         a.realms[i].finalized |=
             request.final_segment && a.phase == PerformanceCapturePhaseV1::Stopping;
-        a.coverage.local_overflow += request.dropped as u64;
         if let Some(environment) = request.environment {
             a.clocks[(a.realms[i].clock - 2) as usize].environment = Some(environment);
         }
@@ -989,6 +1127,17 @@ impl PerformanceRecorder {
         for input in request.records {
             let end = input.end_offset_ms * 1000.0;
             let alignment = a.realms[i].alignment;
+            if alignment.is_none() {
+                // No proof means no trust in an alleged relative calendar value.
+                // The client starts its local origin after this Host generation.
+                let elapsed = now.saturating_sub(a.origin) as f64;
+                // Receipt latency can vary between batches; it is not a clock proof.
+                let plausible = end >= -CLOCK_SLOP_US && end <= elapsed + CLOCK_SLOP_US;
+                if !plausible {
+                    a.coverage.invalid += 1;
+                    continue;
+                }
+            }
             let event_at = match alignment {
                 Some((offset, uncertainty)) => {
                     let end_absolute = a.origin as f64 + end + offset;
@@ -1005,7 +1154,8 @@ impl PerformanceRecorder {
                 None => now,
             };
             if a.cutoff.is_some_and(|cut| {
-                alignment.is_none_or(|(offset, _)| end + offset > (cut - a.origin) as f64)
+                alignment
+                    .is_none_or(|(offset, _)| end + offset > cut.saturating_sub(a.origin) as f64)
             }) {
                 a.coverage.after_cutoff += 1;
                 continue;
@@ -1030,7 +1180,11 @@ impl PerformanceRecorder {
                 }
                 None => (
                     Some(start.round() as i64),
-                    PerformancePlacementV1::Unaligned,
+                    if start < 0.0 {
+                        PerformancePlacementV1::BeforeCapture
+                    } else {
+                        PerformancePlacementV1::Unaligned
+                    },
                 ),
             };
             let record = PerformanceCaptureRecordV1 {
@@ -1261,7 +1415,7 @@ struct FreezeMetadata {
 }
 fn freeze(
     owner: &str,
-    mut records: Vec<PerformanceCaptureRecordV1>,
+    mut observations: Vec<Stored>,
     coverage: PerformanceCoverageV1,
     now: u64,
     watch_origin: Option<i64>,
@@ -1274,16 +1428,15 @@ fn freeze(
     } = metadata;
     let origin = watch_origin.unwrap_or(0);
     let mut unaligned_origins: BTreeMap<u16, i64> = BTreeMap::new();
-    if watch_origin.is_some() {
-        for r in &records {
-            if r.placement == PerformancePlacementV1::Unaligned
-                && let Some(start) = r.start_us
-            {
-                unaligned_origins
-                    .entry(r.clock)
-                    .and_modify(|n| *n = (*n).min(start))
-                    .or_insert(start);
-            }
+    for stored in &observations {
+        let r = &stored.record;
+        if stored.local_clock
+            && let Some(start) = r.start_us
+        {
+            unaligned_origins
+                .entry(r.clock)
+                .and_modify(|n| *n = (*n).min(start.max(0)))
+                .or_insert(start.max(0));
         }
     }
     let mut maps: [BTreeMap<u32, u32>; 6] = std::array::from_fn(|_| BTreeMap::new());
@@ -1295,10 +1448,11 @@ fn freeze(
         let next = map.len() as u32 + 1;
         *map.entry(old).or_insert(next)
     }
-    for (i, r) in records.iter_mut().enumerate() {
+    for (i, stored) in observations.iter_mut().enumerate() {
+        let r = &mut stored.record;
         r.seq = (i + 1) as u32;
         if let Some(start) = r.start_us {
-            let anchor = if r.placement == PerformancePlacementV1::Unaligned {
+            let anchor = if stored.local_clock {
                 unaligned_origins.get(&r.clock).copied().unwrap_or(0)
             } else {
                 origin
@@ -1344,6 +1498,7 @@ fn freeze(
     }
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|_| "performanceCaptureUnavailable")?;
+    let records: Vec<_> = observations.into_iter().map(|r| r.record).collect();
     let preview = crate::performance_capture_file::preview_with_clocks(&records, coverage, &clocks);
     Ok(FrozenPerformanceCapture {
         facts,
@@ -1426,6 +1581,7 @@ mod tests {
             presentation: PerformancePresentationV1::Owner,
             environment: None,
             final_segment: false,
+            snapshot_sequence: None,
             dropped: 0,
             clock_probes: Vec::new(),
             records,
@@ -1472,7 +1628,7 @@ mod tests {
             r.segment("owner", "owner", req).disposition,
             PerformanceSegmentDispositionV1::Accepted
         );
-        for expiry in [0, WATCH_US + 1] {
+        for (index, expiry) in [0, WATCH_US + 1].into_iter().enumerate() {
             c.set(expiry);
             r.control(
                 "owner",
@@ -1481,8 +1637,15 @@ mod tests {
                 },
             )
             .unwrap();
+            let (_, flush) = r.take_flush().unwrap();
+            let mut final_segment = request(1, index as u32 + 2, "realm.1", Vec::new());
+            final_segment.final_segment = true;
+            final_segment.snapshot_sequence = flush.snapshot_sequence;
+            r.segment("owner", "owner", final_segment);
+            r.tick();
             let token = r.view("owner", false).capture_token.unwrap();
             let frozen = r.frozen("owner", &token).unwrap();
+            assert_eq!(frozen.preview.coverage.missing_final, 0);
             assert!(frozen.records.is_empty());
             assert_eq!(frozen.clocks.len(), 1);
             assert_eq!(frozen.clocks[0].window, 1);
@@ -1539,6 +1702,631 @@ mod tests {
         let f = stop(&c, &r);
         assert_eq!(f.preview.coverage.closed_realms, 1);
         assert_eq!(f.records.len(), 1);
+    }
+    #[test]
+    fn all_freezes_rebase_each_unaligned_clock_and_reject_numeric_calendar_sentinels() {
+        for watch in [false, true] {
+            let (c, r) = setup(watch, false);
+            c.set(1_000_000);
+            for (label, realm) in [
+                ("owner", "0000000000000001"),
+                ("editor", "0000000000000002"),
+                ("owner", "0000000000000003"),
+            ] {
+                probe(&r, 1, label, realm);
+                let mut relative = input();
+                relative.end_offset_ms = 100.0;
+                assert_eq!(
+                    r.segment("owner", label, request(1, 1, realm, vec![relative]))
+                        .accepted_records,
+                    1
+                );
+                let mut calendar = input();
+                calendar.end_offset_ms = 1_791_244_800_000.0;
+                let mut negative = input();
+                negative.end_offset_ms = -1_791_244_800_000.0;
+                assert_eq!(
+                    r.segment(
+                        "owner",
+                        label,
+                        request(1, 2, realm, vec![calendar, negative])
+                    )
+                    .accepted_records,
+                    0
+                );
+            }
+            let f = if watch {
+                r.control(
+                    "owner",
+                    PerformanceCaptureControlRequestV1::SaveWatch {
+                        capture_generation: 1,
+                    },
+                )
+                .unwrap();
+                c.set(c.now_us() + STOP_US);
+                r.tick();
+                r.frozen("owner", &r.view("owner", false).capture_token.unwrap())
+                    .unwrap()
+            } else {
+                stop(&c, &r)
+            };
+            assert!(f.records.iter().all(|v| v.start_us == Some(0)));
+            let bytes = crate::performance_capture_file::encode(
+                &f.records,
+                &f.preview,
+                f.environment,
+                f.clocks,
+                f.facts,
+            )
+            .unwrap();
+            let all = String::from_utf8(bytes).unwrap() + &f.preview.summary;
+            for sentinel in ["1791244800000", "1791244800000000"] {
+                assert!(!all.contains(sentinel));
+            }
+            assert_eq!(f.preview.coverage.invalid, 6);
+        }
+    }
+    #[test]
+    fn unaligned_records_allow_variable_delivery_latency_without_calendar_values() {
+        let (c, r) = setup(false, false);
+        probe(&r, 1, "owner", "0000000000000001");
+        for (sequence, received, end) in [(1, 1_000_000, 10.0), (2, 2_000_000, 1500.0)] {
+            c.set(received);
+            let mut v = input();
+            v.end_offset_ms = end;
+            assert_eq!(
+                r.segment(
+                    "owner",
+                    "owner",
+                    request(1, sequence, "0000000000000001", vec![v])
+                )
+                .accepted_records,
+                1
+            );
+        }
+        let f = stop(&c, &r);
+        assert_eq!(f.records.len(), 2);
+        assert_eq!(
+            f.records[1].start_us.unwrap() - f.records[0].start_us.unwrap(),
+            1_490_000
+        );
+    }
+    #[test]
+    fn late_clock_proof_does_not_move_an_earlier_unaligned_negative_start() {
+        let (c, r) = setup(true, false);
+        c.set(31_000_000);
+        let proof = probe(&r, 1, "editor", "0000000000000001");
+        let mut v = input();
+        v.end_offset_ms = 0.0;
+        v.duration_ms = 10.0;
+        assert_eq!(
+            r.segment(
+                "owner",
+                "editor",
+                request(1, 1, "0000000000000001", vec![v])
+            )
+            .accepted_records,
+            1
+        );
+        r.segment(
+            "owner",
+            "editor",
+            aligned_segment(1, 2, "0000000000000001", &proof, &[], None),
+        );
+        c.set(32_000_000);
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+        )
+        .unwrap();
+        c.set(32_000_000 + STOP_US);
+        r.tick();
+        let f = r
+            .frozen("owner", &r.view("owner", false).capture_token.unwrap())
+            .unwrap();
+        assert_eq!(
+            f.records[0].placement,
+            PerformancePlacementV1::BeforeCapture
+        );
+        assert_eq!(f.records[0].start_us, Some(-10_000));
+        assert_eq!(f.preview.before_capture_count, 1);
+    }
+    #[test]
+    fn stop_samples_its_cutoff_under_the_lock_before_a_new_recording() {
+        use std::sync::{Weak, atomic::AtomicBool, mpsc};
+        struct PausedControlClock {
+            time: AtomicU64,
+            armed: AtomicBool,
+            recorder: Mutex<Option<Weak<PerformanceRecorder>>>,
+            entered: mpsc::Sender<bool>,
+            release: Mutex<mpsc::Receiver<()>>,
+        }
+        impl PerformanceClock for PausedControlClock {
+            fn now_us(&self) -> u64 {
+                let saved = self.time.load(Ordering::SeqCst);
+                if self.armed.swap(false, Ordering::SeqCst) {
+                    let r = self
+                        .recorder
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .unwrap()
+                        .upgrade()
+                        .unwrap();
+                    let held =
+                        matches!(r.state.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+                    self.entered.send(held).unwrap();
+                    self.release
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(std::time::Duration::from_secs(5))
+                        .unwrap();
+                }
+                saved
+            }
+        }
+        let (entered, wait) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let c = Arc::new(PausedControlClock {
+            time: AtomicU64::new(100),
+            armed: AtomicBool::new(false),
+            recorder: Mutex::new(None),
+            entered,
+            release: Mutex::new(resume),
+        });
+        let r = Arc::new(PerformanceRecorder::new(c.clone()));
+        *c.recorder.lock().unwrap() = Some(Arc::downgrade(&r));
+        r.control("owner", PerformanceCaptureControlRequestV1::Watch)
+            .unwrap();
+        c.armed.store(true, Ordering::SeqCst);
+        let stop_recorder = r.clone();
+        let stopped = std::thread::spawn(move || {
+            stop_recorder.control("owner", PerformanceCaptureControlRequestV1::Stop)
+        });
+        let held = wait
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        c.time.store(200, Ordering::SeqCst);
+        let start_recorder = r.clone();
+        let started = std::thread::spawn(move || {
+            start_recorder.control(
+                "owner",
+                PerformanceCaptureControlRequestV1::Record {
+                    extend_until_jobs_settle: false,
+                },
+            )
+        });
+        release.send(()).unwrap();
+        stopped.join().unwrap().unwrap();
+        started.join().unwrap().unwrap();
+        assert!(
+            held,
+            "control cutoff must be sampled under the same generation lock"
+        );
+        assert!(!r.state.is_poisoned());
+        assert_eq!(r.view("owner", false).capture_generation, 2);
+        r.control("owner", PerformanceCaptureControlRequestV1::Stop)
+            .unwrap();
+        c.time.store(200 + STOP_US, Ordering::SeqCst);
+        r.tick();
+        assert!(r.view("owner", false).capture_token.is_some());
+    }
+    #[test]
+    fn next_generation_probe_cannot_underflow_or_poison_the_recorder() {
+        use std::sync::{atomic::AtomicBool, mpsc};
+        struct PausedClock {
+            time: AtomicU64,
+            armed: AtomicBool,
+            entered: mpsc::Sender<()>,
+            release: Mutex<mpsc::Receiver<()>>,
+        }
+        impl PerformanceClock for PausedClock {
+            fn now_us(&self) -> u64 {
+                let saved = self.time.load(Ordering::SeqCst);
+                if self.armed.swap(false, Ordering::SeqCst) {
+                    self.entered.send(()).unwrap();
+                    self.release
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(std::time::Duration::from_secs(5))
+                        .unwrap();
+                }
+                saved
+            }
+        }
+        let (entered, wait) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let c = Arc::new(PausedClock {
+            time: AtomicU64::new(100),
+            armed: AtomicBool::new(false),
+            entered,
+            release: Mutex::new(resume),
+        });
+        let r = Arc::new(PerformanceRecorder::new(c.clone()));
+        r.control("owner", PerformanceCaptureControlRequestV1::Watch)
+            .unwrap();
+        c.armed.store(true, Ordering::SeqCst);
+        let worker = r.clone();
+        let thread = std::thread::spawn(move || {
+            worker.clock_probe(
+                "owner",
+                "owner",
+                PerformanceClockProbeRequestV1 {
+                    capture_generation: 2,
+                    realm_instance: "0000000000000001".into(),
+                    presentation: PerformancePresentationV1::Owner,
+                },
+            )
+        });
+        wait.recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        c.time.store(200, Ordering::SeqCst);
+        let changed = r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::Record {
+                extend_until_jobs_settle: false,
+            },
+        );
+        release.send(()).unwrap();
+        changed.unwrap();
+        assert!(
+            thread
+                .join()
+                .expect("diagnostic probe must never panic")
+                .is_none()
+        );
+        assert!(!r.state.is_poisoned());
+        probe(&r, 2, "owner", "0000000000000002");
+        assert_eq!(
+            r.segment(
+                "owner",
+                "owner",
+                request(2, 1, "0000000000000002", vec![input()])
+            )
+            .accepted_records,
+            1
+        );
+        r.control("owner", PerformanceCaptureControlRequestV1::Stop)
+            .unwrap();
+        c.time.store(200 + STOP_US, Ordering::SeqCst);
+        r.tick();
+        assert!(r.view("owner", false).capture_token.is_some());
+    }
+    fn aligned_segment(
+        generation: u64,
+        sequence: u32,
+        realm: &str,
+        proof: &PerformanceClockProbeReplyV1,
+        ends_ms: &[f64],
+        snapshot: Option<u32>,
+    ) -> PerformanceSegmentRequestV1 {
+        let mut q = request(
+            generation,
+            sequence,
+            realm,
+            ends_ms
+                .iter()
+                .map(|end| {
+                    let mut v = input();
+                    v.end_offset_ms = *end;
+                    v
+                })
+                .collect(),
+        );
+        q.clock_probes.push(PerformanceClockProbeV1 {
+            ticket: proof.ticket,
+            host_receive_us: proof.host_receive_us,
+            host_send_us: proof.host_send_us,
+            client_send_ms: proof.host_receive_us as f64 / 1000.0,
+            client_receive_ms: proof.host_send_us as f64 / 1000.0,
+        });
+        q.snapshot_sequence = snapshot;
+        q.final_segment = snapshot.is_some();
+        q
+    }
+    #[test]
+    fn watching_snapshot_drains_owner_editor_inflight_and_excludes_later_records() {
+        let (c, r) = setup(true, false);
+        c.set(5_000);
+        let owner = probe(&r, 1, "owner", "0000000000000001");
+        let editor = probe(&r, 1, "editor", "0000000000000002");
+        c.set(20_000);
+        r.control_with_targets(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+            &["owner".into(), "editor".into()],
+        )
+        .unwrap();
+        assert!(r.view("owner", false).capture_token.is_none());
+        assert_eq!(
+            r.view("owner", false).phase,
+            PerformanceCapturePhaseV1::Watching
+        );
+        let (_, flush) = r.take_flush().unwrap();
+        let id = flush.snapshot_sequence.unwrap();
+        assert!(
+            r.control(
+                "owner",
+                PerformanceCaptureControlRequestV1::SaveWatch {
+                    capture_generation: 1
+                }
+            )
+            .is_err()
+        );
+        c.set(40_000);
+        assert_eq!(
+            r.segment(
+                "owner",
+                "owner",
+                aligned_segment(1, 1, "0000000000000001", &owner, &[10.0, 30.0], Some(id))
+            )
+            .accepted_records,
+            2
+        );
+        c.set(45_000);
+        assert_eq!(
+            r.segment(
+                "owner",
+                "editor",
+                aligned_segment(1, 1, "0000000000000002", &editor, &[18.0], None)
+            )
+            .accepted_records,
+            1
+        );
+        assert!(r.view("owner", false).capture_token.is_none());
+        r.segment(
+            "owner",
+            "editor",
+            aligned_segment(1, 2, "0000000000000002", &editor, &[], Some(id)),
+        );
+        r.tick();
+        let token = r.view("owner", false).capture_token.unwrap();
+        let f = r.frozen("owner", &token).unwrap();
+        assert_eq!(f.records.len(), 2);
+        assert_eq!(f.facts.duration_us, 20_000);
+        assert_eq!(f.preview.coverage.missing_final, 0);
+        assert_eq!(
+            r.state
+                .lock()
+                .unwrap()
+                .active
+                .as_ref()
+                .unwrap()
+                .records
+                .len(),
+            3
+        );
+        c.set(50_000);
+        r.control_with_targets(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+            &["owner".into(), "editor".into(), "not-registered".into()],
+        )
+        .unwrap();
+        let (_, next) = r.take_flush().unwrap();
+        let next = next.snapshot_sequence.unwrap();
+        assert_ne!(next, id);
+        // An old snapshot final and a reloaded Editor cannot acknowledge this cutoff.
+        r.segment(
+            "owner",
+            "owner",
+            aligned_segment(1, 2, "0000000000000001", &owner, &[], Some(id)),
+        );
+        probe(&r, 1, "editor", "0000000000000003");
+        let mut reloaded = request(1, 1, "0000000000000003", vec![input()]);
+        reloaded.final_segment = true;
+        reloaded.snapshot_sequence = Some(next);
+        c.set(60_000);
+        r.segment("owner", "editor", reloaded);
+        r.segment(
+            "owner",
+            "owner",
+            aligned_segment(1, 3, "0000000000000001", &owner, &[], Some(next)),
+        );
+        assert_eq!(
+            r.view("owner", false).capture_token.as_deref(),
+            Some(token.as_str())
+        );
+        c.set(50_000 + STOP_US);
+        r.tick();
+        let next_token = r.view("owner", false).capture_token.unwrap();
+        let f = r.frozen("owner", &next_token).unwrap();
+        assert_ne!(next_token, token);
+        assert_eq!(f.records.len(), 3);
+        assert_eq!(f.preview.coverage.missing_final, 2);
+        assert!(f.preview.coverage.unaligned_window >= 1);
+        assert!(r.collecting());
+    }
+    #[test]
+    fn watching_snapshot_final_rejection_is_counted_once_and_does_not_refill_rates() {
+        let (c, r) = setup(true, false);
+        let proof = probe(&r, 1, "owner", "0000000000000001");
+        for sequence in 1..=4 {
+            r.segment(
+                "owner",
+                "owner",
+                aligned_segment(1, sequence, "0000000000000001", &proof, &[], None),
+            );
+        }
+        for (sequence, expected) in [(5, 1), (6, 2)] {
+            r.control_with_targets(
+                "owner",
+                PerformanceCaptureControlRequestV1::SaveWatch {
+                    capture_generation: 1,
+                },
+                &["owner".into()],
+            )
+            .unwrap();
+            let (_, flush) = r.take_flush().unwrap();
+            let mut q = aligned_segment(
+                1,
+                sequence,
+                "0000000000000001",
+                &proof,
+                &[0.0],
+                flush.snapshot_sequence,
+            );
+            if sequence == 5 {
+                q.dropped = 7;
+            }
+            let replay = serde_json::from_value(serde_json::to_value(&q).unwrap()).unwrap();
+            let receipt = r.segment("owner", "owner", replay);
+            assert_eq!(
+                r.segment("owner", "owner", q).disposition,
+                PerformanceSegmentDispositionV1::Duplicate
+            );
+            assert_eq!(
+                receipt.disposition,
+                PerformanceSegmentDispositionV1::RateLimited
+            );
+            r.tick();
+            let f = r
+                .frozen("owner", &r.view("owner", false).capture_token.unwrap())
+                .unwrap();
+            assert_eq!(f.preview.coverage.rate_limited, expected);
+            assert_eq!(f.preview.coverage.local_overflow, 7);
+            assert_eq!(f.preview.coverage.missing_final, 0);
+            assert_eq!(f.preview.coverage.missing_segments, 0);
+        }
+        c.set(1);
+        assert!(r.collecting());
+    }
+    #[test]
+    fn watching_snapshot_holds_cutoff_window_during_timeout_without_new_realms_settling_it() {
+        let (c, r) = setup(true, false);
+        c.set(1_500_000);
+        r.ingest(
+            "owner",
+            &native(Stage::NativeDispatch),
+            Some(1_499_000),
+            false,
+        );
+        c.set(31_000_000);
+        r.control_with_targets(
+            "owner",
+            PerformanceCaptureControlRequestV1::SaveWatch {
+                capture_generation: 1,
+            },
+            &["owner".into()],
+        )
+        .unwrap();
+        c.set(31_800_000);
+        r.tick();
+        assert_eq!(
+            r.state
+                .lock()
+                .unwrap()
+                .active
+                .as_ref()
+                .unwrap()
+                .records
+                .len(),
+            1
+        );
+        c.set(32_000_000);
+        r.tick();
+        let f = r
+            .frozen("owner", &r.view("owner", false).capture_token.unwrap())
+            .unwrap();
+        assert_eq!(f.records.len(), 1);
+        assert_eq!(f.facts.duration_us, WATCH_US);
+        assert_eq!(f.preview.coverage.missing_final, 1);
+        assert_eq!(
+            r.state
+                .lock()
+                .unwrap()
+                .active
+                .as_ref()
+                .unwrap()
+                .records
+                .len(),
+            0
+        );
+        assert!(r.collecting());
+    }
+    #[test]
+    fn before_capture_spans_survive_all_freeze_modes_without_becoming_complete_trace_spans() {
+        for watch in [false, true] {
+            let c = Arc::new(FakeClock::default());
+            c.set(1000);
+            let r = PerformanceRecorder::new(c.clone());
+            r.control(
+                "owner",
+                if watch {
+                    PerformanceCaptureControlRequestV1::Watch
+                } else {
+                    PerformanceCaptureControlRequestV1::Record {
+                        extend_until_jobs_settle: false,
+                    }
+                },
+            )
+            .unwrap();
+            let mut span = native(Stage::NativeDispatch);
+            span.duration_ms = 2.0;
+            let start = if watch { 1_001_000 } else { 0 };
+            c.set(start + 2000);
+            r.ingest("owner", &span, Some(start), false);
+            let f = if watch {
+                c.set(31_002_000);
+                r.control(
+                    "owner",
+                    PerformanceCaptureControlRequestV1::SaveWatch {
+                        capture_generation: 1,
+                    },
+                )
+                .unwrap();
+                r.frozen("owner", &r.view("owner", false).capture_token.unwrap())
+                    .unwrap()
+            } else {
+                stop(&c, &r)
+            };
+            assert_eq!(f.records.len(), 1);
+            assert_eq!(
+                f.records[0].placement,
+                PerformancePlacementV1::BeforeCapture
+            );
+            assert_eq!(f.records[0].start_us, Some(-1000));
+            assert_eq!(f.preview.before_capture_count, 1);
+            let bytes = crate::performance_capture_file::encode(
+                &f.records,
+                &f.preview,
+                f.environment,
+                f.clocks,
+                f.facts,
+            )
+            .unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert!(
+                json["traceEvents"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|e| e["ph"] != "X")
+            );
+        }
+        let (c, r) = setup(false, false);
+        probe(&r, 1, "owner", "0000000000000001");
+        let mut span = input();
+        span.duration_ms = 10.0;
+        span.end_offset_ms = 0.0;
+        r.segment(
+            "owner",
+            "owner",
+            request(1, 1, "0000000000000001", vec![span]),
+        );
+        let f = stop(&c, &r);
+        assert_eq!(
+            f.records[0].placement,
+            PerformancePlacementV1::BeforeCapture
+        );
+        assert_eq!(f.records[0].start_us, Some(-10_000));
+        assert_eq!(f.preview.before_capture_count, 1);
     }
     #[test]
     fn deadlines_extension_and_cap() {
@@ -1921,7 +2709,8 @@ mod tests {
     }
     #[test]
     fn cumulative_native_structural_counts_stay_exact_above_legacy_v1_bounds() {
-        let (_c, r) = setup(true, false);
+        let (c, r) = setup(true, false);
+        c.set(1000);
         let mut sample = native(Stage::ControlReadTotal);
         sample.bytes = Some(8 * 1024 * 1024 * 1024);
         sample.calls = Some(2_000_000);

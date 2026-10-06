@@ -116,7 +116,8 @@ pub(crate) fn retire_owner(owner: &str) {
         recorder().retire_owner(owner);
     }
 }
-fn control_without_start(
+fn control_without_start<R: Runtime>(
+    app: &AppHandle<R>,
     owner: &str,
     request: PerformanceCaptureControlRequestV1,
 ) -> Result<(), String> {
@@ -126,7 +127,18 @@ fn control_without_start(
     if matches!(request, PerformanceCaptureControlRequestV1::Stop) {
         pending.retire(owner);
     }
-    recorder().control(owner, request).map_err(str::to_owned)
+    let directory = app.state::<crate::editor_windows::EditorWindowDirectory>();
+    let targets = app
+        .webview_windows()
+        .keys()
+        .filter(|label| {
+            *label == owner || directory.editor_window_owner(label).as_deref() == Some(owner)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    recorder()
+        .control_with_targets(owner, request, &targets)
+        .map_err(str::to_owned)
 }
 fn starts_capture(request: &PerformanceCaptureControlRequestV1) -> bool {
     matches!(
@@ -157,12 +169,45 @@ pub(crate) fn refresh_gates() {
     wake().notify_one();
 }
 fn publish<R: Runtime>(app: &AppHandle<R>) {
+    let directory = app.state::<crate::editor_windows::EditorWindowDirectory>();
+    publish_for(
+        app,
+        recorder(),
+        crate::plugin_performance::stderr_enabled(),
+        |label| directory.editor_window_owner(label),
+    );
+}
+fn publish_for<R: Runtime>(
+    app: &AppHandle<R>,
+    recorder: &PerformanceRecorder,
+    stderr: bool,
+    owner_of: impl Fn(&str) -> Option<String>,
+) {
     for window in app.webview_windows().values() {
-        let directory = app.state::<crate::editor_windows::EditorWindowDirectory>();
-        let registered = directory.editor_window_owner(window.label());
+        let registered = owner_of(window.label());
         let owner = registered.as_deref().unwrap_or(window.label());
-        let view = recorder().view(owner, crate::plugin_performance::stderr_enabled());
-        let _ = window.emit("prisena://performance-capture/changed", view);
+        let view = recorder.view(owner, stderr);
+        let _ = window.emit_to(
+            window.label(),
+            "prisena://performance-capture/changed",
+            view,
+        );
+    }
+}
+fn publish_flush_for<R: Runtime>(
+    app: &AppHandle<R>,
+    owner: &str,
+    request: PerformanceCaptureFlushV1,
+    owner_of: impl Fn(&str) -> Option<String>,
+) {
+    for window in app.webview_windows().values() {
+        if window.label() == owner || owner_of(window.label()).as_deref() == Some(owner) {
+            let _ = window.emit_to(
+                window.label(),
+                "prisena://performance-capture/flush",
+                request.clone(),
+            );
+        }
     }
 }
 pub(crate) fn install<R: Runtime>(app: AppHandle<R>) {
@@ -190,21 +235,11 @@ pub(crate) fn install<R: Runtime>(app: AppHandle<R>) {
                 );
                 publish(&app)
             }
-            if let Some((owner, generation)) = recorder().take_flush() {
+            if let Some((owner, request)) = recorder().take_flush() {
                 let directory = app.state::<crate::editor_windows::EditorWindowDirectory>();
-                for window in app.webview_windows().values() {
-                    if window.label() == owner
-                        || directory.editor_window_owner(window.label()).as_deref()
-                            == Some(owner.as_str())
-                    {
-                        let _ = window.emit(
-                            "prisena://performance-capture/flush",
-                            PerformanceCaptureFlushV1 {
-                                capture_generation: generation,
-                            },
-                        );
-                    }
-                }
+                publish_flush_for(&app, &owner, request, |label| {
+                    directory.editor_window_owner(label)
+                });
             }
         }
     });
@@ -226,7 +261,7 @@ pub(crate) async fn control_performance_capture<R: Runtime>(
         let environment = capture_environment(window.app_handle()).await?;
         pending.complete(request, environment)?;
     } else {
-        control_without_start(window.label(), request)?;
+        control_without_start(window.app_handle(), window.label(), request)?;
     }
     refresh_gates();
     publish(window.app_handle());
@@ -621,7 +656,7 @@ pub(crate) fn dispatch_menu<R: Runtime>(
             };
             pending.complete(request, environment)
         } else {
-            control_without_start(&owner, request)
+            control_without_start(&app, &owner, request)
         };
         if applied.is_ok() {
             refresh_gates();
@@ -632,6 +667,80 @@ pub(crate) fn dispatch_menu<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn actual_native_emit_routes_state_and_flush_to_two_workspaces_and_owned_editor() {
+        use std::sync::atomic::AtomicU64;
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        use tauri::{Listener, WebviewUrl, WebviewWindowBuilder};
+        struct Clock(AtomicU64);
+        impl prisena_core::performance_recorder::PerformanceClock for Clock {
+            fn now_us(&self) -> u64 {
+                self.0.load(Ordering::SeqCst)
+            }
+        }
+        let clock = Arc::new(Clock(AtomicU64::new(0)));
+        let recorder = PerformanceRecorder::new(clock.clone());
+        recorder
+            .control("a", PerformanceCaptureControlRequestV1::Watch)
+            .unwrap();
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        let mut state_events = Vec::new();
+        let mut flush_events = Vec::new();
+        for label in ["a", "b", "editor-a"] {
+            let window = WebviewWindowBuilder::new(&app, label, WebviewUrl::default())
+                .build()
+                .unwrap();
+            let states = Arc::new(Mutex::new(Vec::new()));
+            let observed = states.clone();
+            window.listen("prisena://performance-capture/changed", move |event| {
+                observed
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::from_str::<serde_json::Value>(event.payload()).unwrap());
+            });
+            let flush = Arc::new(Mutex::new(Vec::new()));
+            let observed = flush.clone();
+            window.listen("prisena://performance-capture/flush", move |event| {
+                observed.lock().unwrap().push(event.payload().to_owned());
+            });
+            state_events.push(states);
+            flush_events.push(flush);
+        }
+        let owner_of = |label: &str| (label == "editor-a").then(|| "a".to_owned());
+        publish_for(app.handle(), &recorder, false, owner_of);
+        for (i, events) in state_events.iter().enumerate() {
+            let events = events.lock().unwrap();
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0]["recordedHere"], i != 1);
+        }
+        recorder
+            .control(
+                "a",
+                PerformanceCaptureControlRequestV1::SaveWatch {
+                    capture_generation: 1,
+                },
+            )
+            .unwrap();
+        recorder.tick();
+        publish_for(app.handle(), &recorder, false, owner_of);
+        for (i, events) in state_events.iter().enumerate() {
+            let events = events.lock().unwrap();
+            assert_eq!(events.len(), 2);
+            assert_eq!(events[1].get("captureToken").is_some(), i != 1);
+        }
+        publish_flush_for(
+            app.handle(),
+            "a",
+            PerformanceCaptureFlushV1 {
+                capture_generation: 1,
+                snapshot_sequence: None,
+            },
+            owner_of,
+        );
+        for (i, events) in flush_events.iter().enumerate() {
+            assert_eq!(events.lock().unwrap().len(), usize::from(i != 1));
+        }
+    }
     #[test]
     fn pending_command_and_menu_starts_cannot_resurrect_a_retired_owner() {
         for request in [

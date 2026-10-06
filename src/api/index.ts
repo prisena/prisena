@@ -149,7 +149,7 @@ const pickArgs = (openRequestId: string, presentingWindow?: string) => (
  * bound by the realm's bootstrap; the Browser Mock never reaches it.
  */
 const native = createNativeInspectorApi({ capabilities: boundNativeFormatCapabilities });
-if (isTauri()) void startNativePluginPerformance();
+if (isTauri() && !window.location.hash.startsWith("#editor-window=")) void startNativePluginPerformance();
 const browserQueries = new Map<string, { attemptId: string; cancel(): void }>();
 
 const disabledGeneratorApi: GeneratorApi = {

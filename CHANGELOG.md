@@ -5,6 +5,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Activate cold/reconnecting Editor diagnostics from the authenticated owner's
+  cached capture state before the first projection, preserving real initial
+  receive/commit observations without waiting or changing the Tab acknowledgement.
+
 - Add bounded foreground WebView Event Timing, separate registered-handler delay,
   heartbeat lower bounds, window/refresh observations and actual Editor projection
   commits. Closed environment/capability facts and report definitions keep absent
@@ -13,6 +17,13 @@ interfaces are still experimental.
   the ordinary renderer and labels React render measurements unavailable. Off and capture changes isolate child-only renders and
   immediately cancel pending collection. Native GUI acceptance remains pending;
   phases 4/5 are still outstanding.
+
+- Isolate Performance state/token and flush events by native window, including
+  owner-realm Editor callbacks. Save Last 30 Seconds now drains all relevant realms
+  at a fixed Host cutoff for up to one second while Watching continues. Rebase
+  unaligned clocks in every freeze mode, reject unproved calendar offsets, preserve
+  genuine client losses separately from Host refusal counts, and reject stale clock
+  probes without panicking the recorder. Native GUI acceptance remains pending.
 
 - Add ordinary-build, default-off local Performance recording, explicit Watching,
   bounded preview/Copy Summary and native single-JSON export. Rust-owned closed

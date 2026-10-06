@@ -2705,6 +2705,7 @@ export interface PerformanceCaptureFileV1 {
 }
 export interface PerformanceCaptureFlushV1 {
     readonly captureGeneration: number;
+    readonly snapshotSequence?: number;
 }
 export interface PerformanceCaptureManifestV1 {
     readonly appVersion: string;
@@ -2914,6 +2915,7 @@ export interface PerformanceSegmentRequestV1 {
     readonly records: readonly PerformanceSegmentRecordV1[];
     readonly schemaVersion: PerformanceSegmentSchemaV1;
     readonly sequence: number;
+    readonly snapshotSequence?: number;
 }
 export interface PerformanceSettingsV1 {
     readonly cancelDrainSeconds: number;

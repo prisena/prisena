@@ -135,3 +135,25 @@ owns the closed stages/codes, classification and generated schemas/TypeScript.
 | windowResize / windowFocus / windowVisibility / heartbeatGapDiscarded | instant / bulk | Closed transition or discarded suspension gap |
 | editorProjectionBuild / editorProjectionSend / editorProjectionCommit | span / essential | Real local construction / delivery / receipt-to-layout boundaries |
 | editorProjectionReceived / editorProjectionExpired | instant / essential | Local receipt / bounded owner expiry |
+
+## Integrated phase 2 repair and cold Editor startup
+
+The phase 2 blocking repairs at `dee21aed` are preserved in this stack: explicit
+native/JS window targets, owner-allocated Editor callbacks, immutable local clock
+axes, one-time loss accounting, checked probe/control timing and a unique one-second
+all-realm Watching drain at a fixed cutoff. Capability/normal-vs-profiling facts
+remain present in empty or expired-record snapshots; snapshot finals do not erase
+them. The unchanged preview ceiling is 512 rows /256 KiB and the summary remains
+120 lines /16 KiB.
+
+An authenticated child connection receives the owner's existing generated cached
+capture state synchronously before the retained initial projection. This enables
+the child's genuine first receive/commit without delaying delivery or performing
+a new command. The native owner adapter supplies the cache, and unknown child
+windows cannot reach the hook. Startup prepares a fresh realm nonce and recording
+subscription before applying that state, calibration or measurement. Listener
+registration/native refresh then proceeds asynchronously; an unchanged generation
+preserves early records, whereas Off/replacement/dispose retires the lifetime.
+Diagnostic startup failure still delivers the projection and preserves the original
+business `didRender` acknowledgement. The normal first-Tab and withdrawal rules do
+not change; native GUI acceptance remains pending.
