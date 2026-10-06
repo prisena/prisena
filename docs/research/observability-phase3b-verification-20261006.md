@@ -1,0 +1,118 @@
+# Phase 3b implementation verification, 2026-10-06
+
+Implemented on `claude/observability-p3b-webview`, stacked on phase 2 draft
+[#601](https://github.com/prisena/prisena/pull/601), including its `777138b2`
+immediate-Off correction and `3fe73598` verification backfill. The code commit and
+draft PR are filled below after publication. This is **not native GUI acceptance**.
+
+## Implemented scope
+
+The [phase 3b contract](observability-phase3b-contract-20261006.md) covers Event Timing
+with the required type-based 16-ms observer and 8-ms quantum, a separate registered
+handler timestamp fallback, 10-Hz foreground delay lower bounds, closed window
+transitions, bounded observed refresh intervals, real owner/Editor projection
+boundaries and actual Editor layout commit, five real React Profiler regions in an
+explicit profiling build, whitelisted native environment facts, and honest missing
+evidence. Ordinary product builds retain phase 2's R1+W entry points and default Off.
+No new command, permission, dependency/pin, upload, HUD, CI or integration target was added.
+
+The profiling renderer is the already locked `react-dom/profiling`, selected only by
+`PRISENA_REACT_PROFILING=1`; normal product builds use the normal renderer. Callback
+elapsed/base estimates, input distributions, logical retention proxies and unavailable
+physical memory/occlusion are explained in the preview, summary and export manifest.
+Normal and profiling baselines remain distinguishable.
+
+Review fixes cover callbacks after a wrapper mounted Off, genuine React start times
+across capture periods, local Tool feedback layout acknowledgement, original Editor
+`didRender` acknowledgement despite diagnostic faults, duplicate/stale projection
+receipts, empty/expired Watching environment retention, and summary notices inside
+the unchanged 120-line/16-KiB limit. The decoder's explicit preview ceiling is 256 KiB
+so that all 512 closed-coded report rows fit; report and summary counts stay unchanged.
+Later observer/scheduler failures retire the collector's resources without escaping
+into application callbacks.
+
+## Automated checks
+
+Commands ran from this worktree with locked dependencies. Rust commands used
+`CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0` to reuse
+bounded local build storage; those options do not alter diagnostic authority.
+
+| Check | Evidence |
+| --- | --- |
+| `bun test ./tests` | 1,543 passed, 0 failed; 142 files; 30,129 assertions |
+| `bun run build` | TypeScript and normal Vite build passed; seven assets, no mock recordings |
+| `bun run build:profiling` | TypeScript and explicit profiling Vite build passed; seven assets, no mock recordings |
+| `cargo fmt --all -- --check` | Passed |
+| `cargo test --workspace --locked` | 706 passed, 0 failed; 11 intentionally ignored |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
+| `bun run wire:check` | 83 schemas and both generated TypeScript outputs current |
+| `bun run format-plugins:check` | Eight generated registration outputs current |
+| `bun run plugin-imports:check` | Passed as part of both builds |
+| `bun run frontend-selection:check` | Six selections passed, including isolated normal/profiling production renderers |
+| `bun run format-host:check` | Host/schema-export graphs engine-free on both macOS targets |
+| `bun run default-worker:check` | Feature selections, isolated libraries, catalog fixtures, unit tests, Clippy and graph passed |
+| Opt-in native V1 unit suite | `PRISENA_TRACE_PLUGIN_PERF=1 cargo test -p prisena --locked plugin_performance::tests`: nine passed |
+| Real spawned Worker checks | Four passed: actual Open/Query terminal timings and recorder/export, Document/Preview/Query, Generate, and process loss/retry |
+| Two-axis review | Standards and Spec: no remaining blockers after focused followups |
+| `git diff --check` | Passed |
+
+After the workspace run, the report regression was strengthened to use 720 groups
+with twenty samples each, actual p95 values and the actual Rust-produced preview
+JSON byte bound. All seven capture-file tests and workspace Clippy were rerun and
+passed. Frontend tests accept a full generated-valid 512-row coded preview above
+128 KiB and below 256 KiB, and refuse excess rows, UTF-8 summary bytes and oversized
+replies. Additional tests cover ordinary/DEV immediate Off, hidden/blur/sleep exclusion,
+observer/rate limits, clock rejection, real-start/dedup semantics, owner-directory
+matching, real owner publication/withdrawal and original first-Tab acknowledgement.
+
+The spawned command, after `bun run worker:build`, is:
+
+```bash
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 \
+  PRISENA_SMOKE_WORKER="$PWD/target/debug/prisena-default-worker" \
+  cargo test -p prisena-default-worker --locked --no-default-features \
+  --features plugin-parquet,query,generate --lib \
+  host_query_tests::spawned_worker::spawned_worker_ -- --ignored --nocapture
+```
+
+Logs use `/tmp/prisena-p3b-*.log`; they are disposable local evidence, not repository
+artifacts. Existing linker unwind-table and Vite chunk-size advisories remain;
+Clippy has no denied warning. No network-reaching ignored unit was invoked.
+
+## Browser presentation and real React callbacks
+
+The committed `tests/browser/webview-performance.html` fixture was built twice with
+the actual Vite configuration into normal and profiling **production** bundles.
+Both passed thirteen checks: child-only updates after the wrapper mounted Off,
+actual local feedback commit, fresh capture-period render matching, five real
+Profiler regions only in the explicit build, actual registered Run handler, separate
+same-realm fallback, no button text in records, duplicate/StrictMode Editor commits,
+immediate Off, old projection rejection and exact Event Timing observer options.
+The fixture's `esnext` target supports test-only top-level await; application build
+targets remain unchanged. The fixture replaces native transport only for its local
+assertions, and is not native authority or NSSavePanel evidence.
+
+The capture dialog fixture passed ten checks at 1080×700 in light, dark and system
+appearance, with long phase/category codes and unavailable rows. Visual inspection
+confirmed wrapping, scrolling and keyboard-visible Close focus; dialog client/scroll
+widths both 858 px, page client/scroll widths both 1080 px. System resolves the actual
+browser preference. The existing real ArrowGrid/VirtualTable fixture passed nineteen
+checks on the ordinary-context server, including child-only scroll after completion/
+expiry and immediate Off without another scroll. Browser presentation checks do not
+constitute WKWebView integration.
+
+## Pending acceptance and remaining phases
+
+Native GUI acceptance remains pending because the desktop is locked, as confirmed
+by Lead. After unlocking, run the native workflow with ordinary R1+W controls,
+foreground/hidden/focus/Off transitions, actual native Editor transfer/reconnect,
+normal-build unavailable render evidence, an explicitly separate profiling build,
+preview/copy and canceled/successful NSSavePanel export. Bind acceptance to the code
+commit; browser fixtures and real spawned processes do not replace this gate.
+
+Phases 4 and 5 remain unfinished. Phase 4 must supply the independent nonblocking
+Worker diagnostic lane, real Worker start/in-progress evidence, queue reasons and
+accountable memory peak/spill with Worker/Query ownership. Fixed Worker terminal
+timings still run with Host/WebView capture Off. Phase 5 remains the combined native
+acceptance/performance/privacy closeout. Physical WebContent memory, actual occlusion,
+exact chip model and AC/battery power source remain unavailable in phase 3b.

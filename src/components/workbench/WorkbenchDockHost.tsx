@@ -1,3 +1,5 @@
+import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
+import { measureUiAction } from "../../performance/uiActionPerformance";
 import {
   Fragment,
   useState,
@@ -552,7 +554,7 @@ function DockRegion({
                   data-workbench-dock-tab-view={view}
                   title={t("shell.moveView", { view: t(VIEW_META[view].title) })}
                   onPointerDown={(event) => onBeginDrag(view, event, true)}
-                  onClick={() => onTransition({ type: "view.reveal", view })}
+                  onClick={(event) => measureUiAction("tool",event.nativeEvent,() => onTransition({ type: "view.reveal", view }))}
                   onKeyDown={(event) => {
                     if (isContextMenuKey(event)) {
                       event.preventDefault();
@@ -572,7 +574,7 @@ function DockRegion({
                     if (next === null || next === index) return;
                     event.preventDefault();
                     const nextView = visibleViews[next];
-                    onTransition({ type: "view.reveal", view: nextView });
+                    measureUiAction("tool",event.nativeEvent,() => onTransition({ type: "view.reveal", view: nextView }));
                     window.requestAnimationFrame(() => {
                       document.getElementById(dockTabId(region, nextView))?.focus();
                     });
@@ -685,7 +687,7 @@ function DockRegion({
                 onBeginDrag={onBeginDrag}
               >
                 <WorkbenchSurfaceBoundary surface="tool" resetKey={viewResetKey?.(view) ?? view}>
-                  <ToolViewContent view={view} renderView={renderView} />
+                  <PerformanceProfiler region="Tools"><ToolViewContent view={view} renderView={renderView} /></PerformanceProfiler>
                 </WorkbenchSurfaceBoundary>
               </DockViewFrame>
             ))

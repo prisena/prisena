@@ -1,3 +1,5 @@
+import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
+import { measureUiAction, uiActionPerformance } from "../../performance/uiActionPerformance";
 import { NavigationControls } from "./NavigationControls";
 import { useNavigationScroll } from "./useNavigationScroll";
 import { navigationScrollKey } from "../../workbench/navigationScroll";
@@ -143,7 +145,11 @@ function useOpenConnectionQuickPick(): () => void {
 const NavigationPresentationContext = createContext<WorkbenchNavigation | null>(null);
 const EMPTY_SCROLL_MEMORY: WorkbenchScrollMemory = { read: () => 0, write() {} };
 
-export function InspectorWorkbench({
+export function InspectorWorkbench(props: Parameters<typeof InspectorWorkbenchContent>[0]) {
+  return <PerformanceProfiler region="Workbench"><InspectorWorkbenchContent {...props} /></PerformanceProfiler>;
+}
+
+function InspectorWorkbenchContent({
   navigation,
   scrollMemory = EMPTY_SCROLL_MEMORY,
   auxiliaryWindow = false,
@@ -211,6 +217,7 @@ function InspectorWorkbenchLayout({
 > & Pick<WorkbenchProps, "errorCategory"> & {
   capabilities: WorkbenchWindowCapabilities;
 }) {
+  useLayoutEffect(() => uiActionPerformance.committed());
   const { t } = useI18n();
   const formatCapabilities = useFormatCapabilities();
   const {
@@ -581,7 +588,7 @@ function InspectorWorkbenchLayout({
                   aria-label={t("explorer.openFromConnection")}
                   title={t("explorer.openFromConnectionHelp")}
                   disabled={rootSelectionInFlight}
-                  onClick={openFromConnection}
+                  onClick={(event) => measureUiAction("open", event.nativeEvent, openFromConnection)}
                 >
                   <WorkbenchIcon name="connections" />
                 </button>
@@ -593,7 +600,7 @@ function InspectorWorkbenchLayout({
                     ? t("explorer.openAnotherFolderHelp")
                     : t("explorer.openFolder")}
                   disabled={rootSelectionInFlight}
-                  onClick={() => void workspaceActions.pickWorkspaceRoot()}
+                  onClick={(event) => measureUiAction("open", event.nativeEvent, () => void workspaceActions.pickWorkspaceRoot())}
                 >
                   <WorkbenchIcon name="root" />
                 </button>

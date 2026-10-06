@@ -17,7 +17,7 @@ describe("Vite development boundary", () => {
     });
     // Nothing else: the retired per-format and per-plugin Query/Generate constants are gone.
     expect(Object.keys(viteConfig.define ?? {}).sort())
-      .toEqual(["__PRISENA_GENERATE__", "__PRISENA_QUERY__", ...pluginDefines].sort());
+      .toEqual(["__PRISENA_GENERATE__", "__PRISENA_QUERY__", "__PRISENA_REACT_PROFILING__", ...pluginDefines].sort());
   });
 
   test("admits the exact shared dependency root used by a linked worktree", () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { PerformanceCaptureStateView, PerformanceSegmentRequestV1 } from "../src/generated/wire/types";
+import type { PerformanceCapturePreviewV1, PerformanceCaptureStateView, PerformanceSegmentRequestV1, PluginPerformanceCode } from "../src/generated/wire/types";
 import { PerformanceCaptureClient, type PerformanceCapturePorts } from "../src/api/performanceCapture";
 import { PLUGIN_PERFORMANCE_SCHEMA, pluginPerformanceLog, enabledPluginPerformanceContext } from "../src/api/pluginPerformance";
 
@@ -158,4 +158,44 @@ test("automatic drains stay coalesced while initial calibration is pending", asy
     expect(f.segments().length).toBeLessThanOrEqual(4);
     expect(f.timers.size).toBeLessThanOrEqual(2);
   } finally { f.releaseProbe(); f.client.dispose(); }
+});
+
+
+test("a full coded preview crosses 128 KiB safely and retains all report and summary limits", async () => {
+  const codes: readonly PluginPerformanceCode[] = [
+    "profilerWorkbenchMount", "profilerWorkbenchUpdate", "profilerWorkbenchNestedUpdate",
+    "profilerDocumentMount", "profilerDocumentUpdate", "profilerDocumentNestedUpdate",
+    "profilerResultGridMount", "profilerResultGridUpdate", "profilerResultGridNestedUpdate",
+    "profilerToolsMount", "profilerToolsUpdate", "profilerToolsNestedUpdate",
+    "profilerEditorProjectionMount", "profilerEditorProjectionUpdate", "profilerEditorProjectionNestedUpdate",
+  ];
+  const preview: PerformanceCapturePreviewV1 = {
+    recordCount: 11264, unplacedCount: 0, unalignedCount: 0, beforeCaptureCount: 0,
+    coverage: { afterCutoff: 0, closedRealms: 0, duplicate: 0, exportOmitted: 0, identityOverflow: 0,
+      invalid: 0, localOverflow: 0, missingFinal: 0, missingSegments: 0, otherOwnerRecords: 0,
+      outsideWindow: 0, projectionOmitted: 0, quotaExceeded: 0, rateLimited: 0, unalignedWindow: 0 },
+    summary: "x".repeat(16384), definitions: ["reactActualAndBaseRenderElapsed"],
+    unavailable: ["physicalWebContentMemory", "windowOcclusion"],
+    report: Array.from({ length: 512 }, (_, i) => ({ realm: "webview", operation: "metadataPreview",
+      stage: "reactRenderActual", code: codes[i % codes.length], variant: "ordinary", count: 22,
+      failed: 0, canceled: 0, medianUs: 3600000000, p95Us: 3600000000, maxUs: 3600000000 })),
+  };
+  let reply: PerformanceCapturePreviewV1 = preview;
+  const client = new PerformanceCaptureClient({
+    async invoke(command) { expect(command).toBe("preview_performance_capture"); return reply; },
+    async listen() { return () => undefined; }, now: () => 0,
+    timer: setTimeout, cancelTimer: clearTimeout,
+  });
+  const size = new TextEncoder().encode(JSON.stringify(preview)).byteLength;
+  expect(size).toBeGreaterThan(128 * 1024);
+  expect(size).toBeLessThanOrEqual(256 * 1024);
+  const decoded = await client.preview("a".repeat(32));
+  expect(decoded.report).toHaveLength(512);
+  expect(new TextEncoder().encode(decoded.summary).byteLength).toBe(16384);
+  reply = { ...preview, report: [...preview.report, preview.report[0]!] };
+  await expect(client.preview("a".repeat(32))).rejects.toThrow("512");
+  reply = { ...preview, summary: "😀".repeat(8192) };
+  await expect(client.preview("a".repeat(32))).rejects.toThrow("Invalid summary bound");
+  reply = { ...preview, summary: "x".repeat(256 * 1024) };
+  await expect(client.preview("a".repeat(32))).rejects.toThrow();
 });

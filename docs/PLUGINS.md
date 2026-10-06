@@ -1821,3 +1821,13 @@ a start and remain unplaced; the independent Worker diagnostic FD is deferred.
 Lane counters enabled after a connection opens are marked partial, with bytes omitted
 from the canonical sample. A malformed capture segment closes diagnostics only;
 ADR-0164 business-protocol fencing remains separate.
+
+The [phase 3b extension](research/observability-phase3b-contract-20261006.md) classifies
+all added WebView Event Timing/action, heartbeat/window/refresh, React region/phase and
+Editor projection stages. The phase 2 commands accept their generated typed segments;
+no child or plugin gains authority. Reports keep input sources/categories, action codes
+and React region/phase distinct. Only the explicit profiling build supplies real React
+actual/base elapsed observations; normal production reports them unavailable. `retained*`
+remain logical retention proxies, not physical WebContent memory. Window occlusion and
+unavailable environment fields are explicit. Diagnostics preserve all Job and Editor
+business acknowledgements, including when an observer fails.

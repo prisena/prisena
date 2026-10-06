@@ -221,6 +221,7 @@ impl Active {
             window,
             aligned: false,
             uncertainty_us: None,
+            environment: None,
         });
         clock
     }
@@ -851,10 +852,11 @@ impl PerformanceRecorder {
         if s.ingress_saturated || s.blocked.contains(owner) {
             return PerformanceSegmentDispositionV1::Closed;
         }
-        if !request
-            .records
-            .iter()
-            .all(PerformanceSegmentRecordV1::valid)
+        if request.environment.is_some_and(|e| !e.valid())
+            || !request
+                .records
+                .iter()
+                .all(PerformanceSegmentRecordV1::valid)
         {
             if s.blocked.len() < 64 || s.blocked.contains(owner) {
                 s.blocked.insert(owner.into());
@@ -924,6 +926,7 @@ impl PerformanceRecorder {
             || request.dropped > 1_000_000
             || request.records.len() > 256
             || request.clock_probes.len() > 8
+            || request.environment.is_some_and(|e| !e.valid())
             || !request
                 .records
                 .iter()
@@ -947,6 +950,9 @@ impl PerformanceRecorder {
         a.realms[i].finalized |=
             request.final_segment && a.phase == PerformanceCapturePhaseV1::Stopping;
         a.coverage.local_overflow += request.dropped as u64;
+        if let Some(environment) = request.environment {
+            a.clocks[(a.realms[i].clock - 2) as usize].environment = Some(environment);
+        }
         for p in request.clock_probes {
             let realm = &mut a.realms[i];
             if !realm
@@ -1282,6 +1288,13 @@ fn freeze(
     }
     let mut maps: [BTreeMap<u32, u32>; 6] = std::array::from_fn(|_| BTreeMap::new());
     maps[0].insert(1, 1);
+    fn dense(map: &mut BTreeMap<u32, u32>, old: u32) -> u32 {
+        if old == 0 {
+            return 0;
+        }
+        let next = map.len() as u32 + 1;
+        *map.entry(old).or_insert(next)
+    }
     for (i, r) in records.iter_mut().enumerate() {
         r.seq = (i + 1) as u32;
         if let Some(start) = r.start_us {
@@ -1295,13 +1308,6 @@ fn freeze(
                 r.placement = PerformancePlacementV1::BeforeCapture;
             }
         }
-        fn dense(map: &mut BTreeMap<u32, u32>, old: u32) -> u32 {
-            if old == 0 {
-                return 0;
-            }
-            let next = map.len() as u32 + 1;
-            *map.entry(old).or_insert(next)
-        }
         r.clock = if r.clock <= 1 {
             r.clock
         } else {
@@ -1312,6 +1318,12 @@ fn freeze(
         r.job = dense(&mut maps[2], r.job);
         r.epoch = dense(&mut maps[3], r.epoch as u32) as u16;
         r.provider = dense(&mut maps[4], r.provider as u32) as u16;
+    }
+    // Capability/build facts belong to a registered bounded realm lifetime,
+    // not the rolling record window. Keep them even in an empty Watching snapshot.
+    for clock in clocks.iter().filter(|c| c.environment.is_some()) {
+        dense(&mut maps[0], clock.window as u32);
+        dense(&mut maps[5], clock.clock as u32);
     }
     for clock in &mut clocks {
         clock.clock = maps[5]
@@ -1332,7 +1344,7 @@ fn freeze(
     }
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|_| "performanceCaptureUnavailable")?;
-    let preview = crate::performance_capture_file::preview(&records, coverage);
+    let preview = crate::performance_capture_file::preview_with_clocks(&records, coverage, &clocks);
     Ok(FrozenPerformanceCapture {
         facts,
         environment,
@@ -1412,6 +1424,7 @@ mod tests {
             realm_instance: realm.into(),
             sequence,
             presentation: PerformancePresentationV1::Owner,
+            environment: None,
             final_segment: false,
             dropped: 0,
             clock_probes: Vec::new(),
@@ -1442,6 +1455,90 @@ mod tests {
         r.tick();
         let token = r.view("owner", false).capture_token.unwrap();
         r.frozen("owner", &token).unwrap()
+    }
+    #[test]
+    fn webview_capabilities_survive_empty_and_expired_watching_records_with_dense_ids() {
+        let (c, r) = setup(true, false);
+        probe(&r, 1, "owner", "realm.1");
+        let environment = PerformanceWebviewEnvironmentV1 {
+            build: PerformanceFrontendBuildV1::Profiling,
+            event_timing: PerformanceFeatureAvailabilityV1::Available,
+            occlusion: PerformanceFeatureAvailabilityV1::Unavailable,
+            refresh_interval_us: Some(16667),
+        };
+        let mut req = request(1, 1, "realm.1", Vec::new());
+        req.environment = Some(environment);
+        assert_eq!(
+            r.segment("owner", "owner", req).disposition,
+            PerformanceSegmentDispositionV1::Accepted
+        );
+        for expiry in [0, WATCH_US + 1] {
+            c.set(expiry);
+            r.control(
+                "owner",
+                PerformanceCaptureControlRequestV1::SaveWatch {
+                    capture_generation: 1,
+                },
+            )
+            .unwrap();
+            let token = r.view("owner", false).capture_token.unwrap();
+            let frozen = r.frozen("owner", &token).unwrap();
+            assert!(frozen.records.is_empty());
+            assert_eq!(frozen.clocks.len(), 1);
+            assert_eq!(frozen.clocks[0].window, 1);
+            assert_eq!(frozen.clocks[0].clock, 2);
+            assert_eq!(
+                frozen.clocks[0].environment.unwrap().build,
+                PerformanceFrontendBuildV1::Profiling
+            );
+            let bytes = crate::performance_capture_file::encode(
+                &frozen.records,
+                &frozen.preview,
+                None,
+                frozen.clocks,
+                frozen.facts,
+            )
+            .unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["prisena"]["manifest"]["frontendBuild"], "profiling");
+            assert!(
+                !json["prisena"]["manifest"]["unavailable"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == "eventTiming" || v == "refreshInterval")
+            );
+            assert!(!String::from_utf8(bytes).unwrap().contains("realm.1"));
+        }
+    }
+    #[test]
+    fn impossible_webview_capability_closes_only_that_endpoint_and_leaves_jobs_alone() {
+        let (c, r) = setup(false, false);
+        probe(&r, 1, "owner", "realm.1");
+        probe(&r, 1, "editor", "realm.2");
+        let mut req = request(1, 1, "realm.1", Vec::new());
+        req.environment = Some(PerformanceWebviewEnvironmentV1 {
+            build: PerformanceFrontendBuildV1::Mixed,
+            event_timing: PerformanceFeatureAvailabilityV1::Available,
+            occlusion: PerformanceFeatureAvailabilityV1::Unavailable,
+            refresh_interval_us: Some(16667),
+        });
+        assert_eq!(
+            r.segment("owner", "owner", req).disposition,
+            PerformanceSegmentDispositionV1::Invalid
+        );
+        assert_eq!(
+            r.segment("owner", "editor", request(1, 1, "realm.2", vec![input()]))
+                .disposition,
+            PerformanceSegmentDispositionV1::Accepted
+        );
+        assert_eq!(
+            r.view("owner", false).phase,
+            PerformanceCapturePhaseV1::Recording
+        );
+        let f = stop(&c, &r);
+        assert_eq!(f.preview.coverage.closed_realms, 1);
+        assert_eq!(f.records.len(), 1);
     }
     #[test]
     fn deadlines_extension_and_cap() {

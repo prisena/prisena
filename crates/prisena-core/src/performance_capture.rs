@@ -18,9 +18,45 @@ pub const MAX_CAPTURE_GENERATION: u64 = 9_007_199_254_740_991;
 /// Canonical JSON structural counters must remain exact in trace consumers.
 pub const MAX_EXPORT_COUNT: u64 = 9_007_199_254_740_991;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize, JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum PluginPerformanceCode {
+    Available,
+    Unavailable,
+    PointerInput,
+    KeyboardInput,
+    OtherInput,
+    ActionTab,
+    ActionTool,
+    ActionDocument,
+    ActionExecute,
+    ActionCancel,
+    ActionOpen,
+    Focused,
+    Unfocused,
+    Visible,
+    Hidden,
+    SuspendedGap,
+    NormalBuild,
+    ProfilingBuild,
+    WindowChanged,
+    ProfilerWorkbenchMount,
+    ProfilerWorkbenchUpdate,
+    ProfilerWorkbenchNestedUpdate,
+    ProfilerDocumentMount,
+    ProfilerDocumentUpdate,
+    ProfilerDocumentNestedUpdate,
+    ProfilerResultGridMount,
+    ProfilerResultGridUpdate,
+    ProfilerResultGridNestedUpdate,
+    ProfilerToolsMount,
+    ProfilerToolsUpdate,
+    ProfilerToolsNestedUpdate,
+    ProfilerEditorProjectionMount,
+    ProfilerEditorProjectionUpdate,
+    ProfilerEditorProjectionNestedUpdate,
     Partial,
     LogicalOwnership,
     UnknownPayloads,
@@ -226,6 +262,28 @@ pub fn plugin_performance_stage_profile(stage: Stage) -> Option<PerformanceStage
         PluginValidate => (Span, Essential, Realm::Webview, Some(PluginDecode), None),
         JobEvents | FrameGapMax | ScrollGestureFrameGapMax => {
             (Summary, Bulk, Realm::Webview, None, None)
+        }
+        EventTimingDuration
+        | EventTimingInputDelay
+        | InputHandlerDelay
+        | MainThreadDelayLowerBound
+        | RefreshInterval
+        | ReactRenderActual
+        | ReactRenderBase => (Summary, Bulk, Realm::Webview, None, None),
+        ActionHandler => (Span, Bulk, Realm::Webview, None, None),
+        EventTimingSupport
+        | HeartbeatGapDiscarded
+        | WindowResize
+        | WindowFocus
+        | WindowVisibility
+        | WindowOcclusionSupport
+        | RefreshIntervalSupport
+        | ReactRenderSupport => (Instant, Bulk, Realm::Webview, None, None),
+        EditorProjectionBuild | EditorProjectionSend | EditorProjectionCommit => {
+            (Span, Essential, Realm::Webview, None, None)
+        }
+        EditorProjectionReceived | EditorProjectionExpired => {
+            (Instant, Essential, Realm::Webview, None, None)
         }
         FrameApiSupport => (Instant, Bulk, Realm::Webview, None, None),
         RetainedSessions
@@ -476,6 +534,8 @@ pub struct PerformanceSegmentRequestV1 {
     #[schemars(range(min = 1))]
     pub sequence: u32,
     pub presentation: PerformancePresentationV1,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<PerformanceWebviewEnvironmentV1>,
     #[serde(rename = "final")]
     pub final_segment: bool,
     #[schemars(range(max = 1000000))]
@@ -649,6 +709,8 @@ pub struct PerformanceReportRowV1 {
     pub operation: PluginPerformanceOperation,
     pub stage: Stage,
     pub variant: PerformanceReportVariantV1,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<PluginPerformanceCode>,
     pub count: u32,
     pub failed: u32,
     pub canceled: u32,
@@ -662,6 +724,10 @@ pub struct PerformanceReportRowV1 {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PerformanceCapturePreviewV1 {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub definitions: Option<Vec<PerformanceMetricDefinitionV1>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<Vec<crate::performance_capture_file::PerformanceUnavailableV1>>,
     pub record_count: u32,
     pub unplaced_count: u32,
     pub before_capture_count: u32,
@@ -749,6 +815,7 @@ pub struct PerformanceCaptureEnvironmentV1 {
     #[schemars(length(max = 32))]
     pub selected_plugins: Vec<PerformanceDeclaredPluginV1>,
     pub settings: PerformanceSettingsV1,
+    pub device: PerformanceDeviceV1,
 }
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -766,6 +833,8 @@ pub struct PerformanceClockWindowV1 {
     pub aligned: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uncertainty_us: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<PerformanceWebviewEnvironmentV1>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
@@ -851,4 +920,115 @@ mod tests {
             (None, Some(0))
         );
     }
+}
+
+/// Start-of-capture native snapshot. No machine model/name or free system text.
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PerformanceDeviceV1 {
+    pub chip_family: PerformanceChipFamilyV1,
+    pub cpu_architecture: PerformanceCpuArchitectureV1,
+    #[schemars(range(min = 1, max = 1024))]
+    pub processor_count: Option<u16>,
+    #[schemars(range(min = 1, max = 1024))]
+    pub active_processor_count: Option<u16>,
+    #[schemars(range(min = 1, max = "MAX_EXPORT_COUNT"))]
+    pub physical_memory_bytes: Option<u64>,
+    pub thermal_state: PerformanceThermalStateV1,
+    pub low_power_mode: PerformanceLowPowerModeV1,
+    pub power_source: PerformancePowerSourceV1,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformanceChipFamilyV1 {
+    AppleSilicon,
+    Intel,
+    Unavailable,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformanceCpuArchitectureV1 {
+    Arm64,
+    X86_64,
+    Unavailable,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformanceThermalStateV1 {
+    Nominal,
+    Fair,
+    Serious,
+    Critical,
+    Unavailable,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformanceLowPowerModeV1 {
+    Enabled,
+    Disabled,
+    Unavailable,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformancePowerSourceV1 {
+    Ac,
+    Battery,
+    Unavailable,
+}
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformanceMetricDefinitionV1 {
+    EventTimingThreshold16MsQuantum8Ms,
+    InputTimeStampToRegisteredHandler,
+    MainThreadDelayLowerBound100MsHeartbeat,
+    ReactActualAndBaseRenderElapsed,
+    LogicalRetainedCountsNotPhysicalMemory,
+    RealmLocalProjectionBoundaries,
+    ObservedRefreshIntervalNotAdvertisedRate,
+}
+/// Correlation only, passed alongside the retained Editor projection; never source authority.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PerformanceEditorProjectionV1 {
+    #[schemars(range(min = 1, max = "MAX_CAPTURE_GENERATION"))]
+    pub capture_generation: u64,
+    #[schemars(range(min = 1))]
+    pub connection: u32,
+    #[schemars(range(min = 1))]
+    pub sequence: u32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PerformanceWebviewEnvironmentV1 {
+    pub build: PerformanceFrontendBuildV1,
+    pub event_timing: PerformanceFeatureAvailabilityV1,
+    pub occlusion: PerformanceFeatureAvailabilityV1,
+    #[schemars(range(min = 1000, max = 1000000))]
+    pub refresh_interval_us: Option<u32>,
+}
+impl PerformanceWebviewEnvironmentV1 {
+    pub fn valid(&self) -> bool {
+        self.refresh_interval_us
+            .is_none_or(|n| (1000..=1000000).contains(&n))
+            && self.occlusion == PerformanceFeatureAvailabilityV1::Unavailable
+            && matches!(
+                self.build,
+                PerformanceFrontendBuildV1::Normal | PerformanceFrontendBuildV1::Profiling
+            )
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformanceFrontendBuildV1 {
+    Normal,
+    Profiling,
+    Mixed,
+    Unavailable,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerformanceFeatureAvailabilityV1 {
+    Available,
+    Unavailable,
 }

@@ -11,7 +11,9 @@ import {
   validatePerformanceCapturePreviewV1, validatePerformanceExportOutcomeV1,
 } from "../generated/wire/validators";
 import { validateWire } from "./wire";
-import { pluginPerformanceLog, safePluginPerformanceCode } from "./pluginPerformance";
+import { pluginPerformanceLog, safePluginPerformanceCode, enabledPluginPerformanceContext } from "./pluginPerformance";
+
+import { webviewPerformance } from "../performance/webviewPerformance";
 
 export interface PerformanceCapturePorts {
   invoke(command: string, args?: InvokeArgs): Promise<unknown>;
@@ -99,6 +101,7 @@ export class PerformanceCaptureClient {
     }
     if (stopping) { this.#tokens = 4; this.#refilledAt = this.ports.now(); }
     pluginPerformanceLog.setEnabled(enabled);
+    try { webviewPerformance.update(enabled ? enabledPluginPerformanceContext("job") : undefined); } catch { webviewPerformance.stop(); }
     if (!enabled) this.disable();
     for (const listener of this.#listeners) listener();
     if (reset && enabled) { this.#calibration = this.calibrate(generation); this.scheduleCalibration(); }
@@ -138,7 +141,7 @@ export class PerformanceCaptureClient {
     if (this.#timer !== undefined) this.ports.cancelTimer(this.#timer);
     this.#timer = undefined;
   }
-  private disable(): void { this.#scope += 1; this.#pendingFlush = undefined; this.cancelScheduled(); if (this.#calibrateTimer !== undefined) this.ports.cancelTimer(this.#calibrateTimer); this.#calibrateTimer = undefined; pluginPerformanceLog.setEnabled(false); }
+  private disable(): void { webviewPerformance.stop(); this.#scope += 1; this.#pendingFlush = undefined; this.cancelScheduled(); if (this.#calibrateTimer !== undefined) this.ports.cancelTimer(this.#calibrateTimer); this.#calibrateTimer = undefined; pluginPerformanceLog.setEnabled(false); }
 
   /** Concurrent callers share one bounded drain, including during calibration. */
   flush(final = false): Promise<void> {
@@ -198,7 +201,7 @@ export class PerformanceCaptureClient {
         let request: PerformanceSegmentRequestV1 = {
           schemaVersion: "prisena-performance-segment-v1", captureGeneration: generation,
           realmInstance: this.#realm, sequence: ++this.#sequence, presentation: this.ports.presentation?.() ?? { kind: "owner" },
-          final: false, dropped, clockProbes: this.#probes, records: chunk,
+          final: false, dropped, clockProbes: this.#probes, records: chunk, environment: webviewPerformance.environment(),
         };
         while (bytes(request).byteLength > MAX_SEGMENT_BYTES && chunk.length > 0) {
           chunk = chunk.slice(0, -1); request = { ...request, records: chunk };
@@ -226,7 +229,7 @@ export class PerformanceCaptureClient {
     this.apply(await this.ports.invoke("control_performance_capture", bytes(request)));
   }
   async preview(token: string): Promise<PerformanceCapturePreviewV1> {
-    const preview = validateWire(await this.ports.invoke("preview_performance_capture", bytes({ captureToken: token })), validatePerformanceCapturePreviewV1, "Performance capture preview", { maxBytes: 128 * 1024 });
+    const preview = validateWire(await this.ports.invoke("preview_performance_capture", bytes({ captureToken: token })), validatePerformanceCapturePreviewV1, "Performance capture preview", { maxBytes: 256 * 1024 });
     if (new TextEncoder().encode(preview.summary).byteLength > 16384) throw new Error("Invalid summary bound");
     return preview;
   }

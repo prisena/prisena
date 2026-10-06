@@ -5,6 +5,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add bounded foreground WebView Event Timing, separate registered-handler delay,
+  heartbeat lower bounds, window/refresh observations and actual Editor projection
+  commits. Closed environment/capability facts and report definitions keep absent
+  physical memory/occlusion explicit. The explicit `build:profiling` flavor observes
+  actual/base React render elapsed in five fixed regions; normal production uses
+  the ordinary renderer and labels React render measurements unavailable. Off and capture changes isolate child-only renders and
+  immediately cancel pending collection. Native GUI acceptance remains pending;
+  phases 4/5 are still outstanding.
+
 - Add ordinary-build, default-off local Performance recording, explicit Watching,
   bounded preview/Copy Summary and native single-JSON export. Rust-owned closed
   segments, owner/generation/realm admission, quotas, four timestamp clocks and

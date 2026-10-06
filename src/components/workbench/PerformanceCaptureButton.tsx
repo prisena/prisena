@@ -62,11 +62,13 @@ export function PerformanceCaptureButton({ client = performanceCaptureClient }: 
         <h3>{t("performance.preview")}</h3>
         {preview ? <>
           <p>{t("performance.counts", { records: formats.number(preview.recordCount), unplaced: formats.number(preview.unplacedCount), unaligned: formats.number(preview.unalignedCount), before: formats.number(preview.beforeCaptureCount) })}</p>
+          <p>{t("performance.semantics")}</p>
+          {preview.unavailable && <p>{t("performance.unavailableMeasurements", { measurements: preview.unavailable.join(", ") })}</p>}
           <p>{t("performance.coverage", { dropped: formats.number(preview.coverage.quotaExceeded + preview.coverage.rateLimited + preview.coverage.invalid + preview.coverage.afterCutoff + preview.coverage.localOverflow + preview.coverage.otherOwnerRecords + preview.coverage.outsideWindow), missing: formats.number(preview.coverage.missingSegments + preview.coverage.missingFinal), identities: formats.number(preview.coverage.identityOverflow) })}</p>
           <div className="performance-capture__report"><table><thead><tr>
             <th>{t("performance.stage")}</th><th>{t("performance.samples")}</th><th>{t("performance.failedSamples")}</th><th>{t("performance.canceledSamples")}</th><th>{t("performance.median")}</th><th>{t("performance.p95")}</th><th>{t("performance.max")}</th>
           </tr></thead><tbody>{preview.report.slice(page * 40, (page + 1) * 40).map((row, index) => <tr key={`${page}-${index}`}>
-            <td>{`${row.realm}/${row.operation}/${row.stage}${row.variant === "withVaultWait" ? " · withVaultWait" : ""}`}</td>
+            <td>{`${row.realm}/${row.operation}/${row.stage}${row.code ? ` · ${row.code}` : ""}${row.variant === "withVaultWait" ? " · withVaultWait" : ""}`}</td>
             <td>{formats.number(row.count)}</td><td>{formats.number(row.failed)}</td><td>{formats.number(row.canceled)}</td><td>{duration(row.medianUs)}</td><td>{duration(row.p95Us)}</td><td>{duration(row.maxUs)}</td>
           </tr>)}</tbody></table></div>
           {preview.report.length > 40 && <div className="performance-capture__actions">

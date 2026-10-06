@@ -709,3 +709,22 @@ commands, source/rate/capacity bounds, four timestamp clock proofs, TTL/cutoff r
 relative identity mapping, stage classification and atomic 0600 export. Watching
 and Frozen coexist; expiration cannot stop Watching. Worker terminal durations remain unplaced because their start timestamps are unavailable.
 Native GUI acceptance is pending; Browser Mock proves presentation only.
+
+Phase 3b's focused `src/performance/` modules add enabled foreground Event Timing,
+registered-action/feedback observation, 10-Hz main-thread-delay lower bounds, bounded
+refresh estimation and Editor projection correlation. Off/background cancellation
+invalidates queued callbacks. Real React callbacks exist only in the explicit profiling
+build; the current enabled-period monotonic anchor prevents an old render entering a
+new capture even when only descendants render. The five fixed regions carry closed
+region/phase codes, with actual/base elapsed rather than CPU/commit durations.
+
+The Editor's diagnostic correlation is generated separately from Workbench props;
+owner construction/send and child receipt/actual layout commit have genuine local
+starts. Existing popup-to-opener IPC and native owner directory validation remain the
+authority. At most eight owner/one child pending probes retain weak snapshot references
+for ten seconds. Diagnostic acknowledgements cannot suppress the existing first-Tab
+render acknowledgement. One bounded native environment snapshot at explicit start and
+per-clock closed WebView capability/build facts survive empty Watching snapshots with
+dense IDs. Physical WebContent memory and occlusion remain unavailable. Preview/report/
+summary retain 512 rows, 16 KiB and 120 lines. Detailed stage definitions and limits are
+in the [phase 3b contract](research/observability-phase3b-contract-20261006.md).

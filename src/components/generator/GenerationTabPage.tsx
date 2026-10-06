@@ -1,3 +1,4 @@
+import { measureUiAction } from "../../performance/uiActionPerformance";
 import { useMemo, type ComponentType } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { GeneratedOutput, GenerationFormat, GenerationSnapshot, GenerationTabBinding } from "../../types";
@@ -122,7 +123,7 @@ export function GenerationTabPage({
           type="button"
           className="generation-page__action"
           disabled={busy || snapshot.phase === "canceling"}
-          onClick={() => void controller.cancel()}
+          onClick={(event) => measureUiAction("cancel",event.nativeEvent,() => void controller.cancel())}
         >
           {snapshot.phase === "canceling" ? <Spinner /> : <WorkbenchIcon name="close" />}
           <span>{t("generator.cancel")}</span>

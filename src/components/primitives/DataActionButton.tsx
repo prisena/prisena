@@ -1,3 +1,4 @@
+import { measureUiAction } from "../../performance/uiActionPerformance";
 import { useI18n } from "../../i18n";
 import { Spinner } from "./Spinner";
 import { WorkbenchIcon } from "./WorkbenchIcon";
@@ -37,7 +38,7 @@ export function DataActionButton(props: DataActionButtonProps) {
       // answer either way.
       title={props.unavailableReason ?? props.title ?? label}
       aria-description={props.disabled ? props.unavailableReason : undefined}
-      onClick={() => { if (!props.busy && !props.disabled) props.onInvoke(); }}
+      onClick={(event) => { if (!props.busy && !props.disabled) measureUiAction("execute", event.nativeEvent, () => props.onInvoke()); }}
     >
       {props.busy ? <Spinner /> : <WorkbenchIcon name="run" />}
       <span>{label}</span>

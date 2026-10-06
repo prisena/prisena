@@ -1,3 +1,5 @@
+import { EditorProjectionOwner } from "./performance/editorProjectionPerformance";
+import type { PerformanceEditorProjectionV1 } from "./generated/wire/types";
 import type { EditorWindowScreenPoint } from "./generated/wire/types";
 import type { WorkbenchProps } from "./types";
 
@@ -79,6 +81,7 @@ interface EditorWindowAssignment {
 
 interface EditorWindowEntry {
   id: string;
+  diagnosticConnection?: number;
   window: Window;
   assignment: EditorWindowAssignment | null;
   connected: boolean;
@@ -90,7 +93,7 @@ interface EditorWindowEntry {
   /** Raised once when this window becomes visible, so the child can explain a wait. */
   onPresented: (() => void) | null;
   snapshot: WorkbenchProps | null;
-  listener: ((snapshot: WorkbenchProps | null) => void) | null;
+  listener: ((snapshot: WorkbenchProps | null, diagnostic?: PerformanceEditorProjectionV1) => void) | null;
   timeout: number;
   /** Removed with the entry, so a closed child cannot keep claiming focus. */
   focused: (() => void) | null;
@@ -125,7 +128,7 @@ export interface EditorWindowHost {
   connect(
     id: string,
     child: Window,
-    receive: (props: WorkbenchProps | null) => void,
+    receive: (props: WorkbenchProps | null, diagnostic?: PerformanceEditorProjectionV1) => void,
     /**
      * What the child knows about itself that the owner cannot see: its native
      * window label, so an action run in the owner's realm can still name the
@@ -142,6 +145,7 @@ export interface EditorWindowHost {
    * was opened for arrived, and stops the watchdog that would take it away.
    */
   didRender(id: string, child: Window, snapshot: WorkbenchProps): void;
+  didCommitProjection(id: string, child: Window, snapshot: WorkbenchProps, diagnostic: PerformanceEditorProjectionV1): void;
 }
 
 type OwnerWindow = Window & { [HOST_KEY]?: EditorWindowHost };
@@ -228,6 +232,7 @@ export function createEditorWindowHost({
     const entry = entries.get(id);
     if (!entry) return;
     entries.delete(id);
+    diagnostic.cancel(entry);
     owner.clearTimeout(entry.timeout);
     if (entry.focused) entry.window.removeEventListener("focus", entry.focused);
     const tabIds = snapshotTabIds(entry.snapshot);
@@ -387,10 +392,15 @@ export function createEditorWindowHost({
       prepare();
     }, 100);
   };
+  const diagnostic = new EditorProjectionOwner({ timer: (run,delay) => owner.setTimeout(run,delay), cancel: handle => owner.clearTimeout(handle) });
+  const sendProjection = (entry: EditorWindowEntry, snapshot: WorkbenchProps, build = diagnostic.begin(entry.diagnosticConnection ?? 0)) => {
+    if (entry.listener) diagnostic.send(entry,snapshot,build,token => entry.listener?.(snapshot,token));
+  };
   const host: EditorWindowHost = {
     connect(id, child, receive, options) {
       const entry = entries.get(id);
       if (!entry || entry.window !== child || stopping) throw new Error("Unknown editor window");
+      entry.diagnosticConnection = diagnostic.connection(entry);
       entry.nativeLabel = options?.nativeLabel ?? null;
       entry.onPresented = options?.onPresented ?? null;
       const shownBefore = entry.presented;
@@ -407,8 +417,12 @@ export function createEditorWindowHost({
       // A child that reconnects into a window already on screen learns at once;
       // one connecting into a warm window learns when `present` resolves.
       if (shownBefore) announcePresented(entry);
-      if (entry.snapshot) receive(entry.snapshot);
-      return () => { if (entry.listener === receive) entry.listener = null; };
+      if (entry.snapshot) sendProjection(entry,entry.snapshot);
+      return () => { if (entry.listener === receive) { diagnostic.cancel(entry); entry.listener = null; } };
+    },
+    didCommitProjection(id, child, snapshot, token) {
+      const entry = entries.get(id);
+      if (entry && entry.window === child && entry.snapshot === snapshot && !stopping) diagnostic.committed(entry,snapshot,token);
     },
     didRender(id, child, snapshot) {
       const entry = entries.get(id);
@@ -608,30 +622,32 @@ export function createEditorWindowHost({
     },
     publish(project: (id: string) => WorkbenchProps | null) {
       const currentPublication = ++publication;
-      const changes: Array<{ entry: EditorWindowEntry; snapshot: WorkbenchProps | null; withdrawal: boolean }> = [];
+      const changes: Array<{ entry: EditorWindowEntry; snapshot: WorkbenchProps | null; withdrawal: boolean; build: ReturnType<EditorProjectionOwner["begin"]> }> = [];
       for (const entry of entries.values()) {
         if (!entry.assignment?.applied) continue;
-        const snapshot = project(entry.id);
+        const build = diagnostic.begin(entry.diagnosticConnection ?? 0);
+        let snapshot: WorkbenchProps | null;
+        try { snapshot = project(entry.id); } finally { diagnostic.built(build); }
         if (publication !== currentPublication) return;
         const next = snapshot && snapshot.panes.some((pane) => pane.tabs.length > 0) ? snapshot : null;
         if (next && sameWorkbenchSnapshot(entry.snapshot, next)) continue;
         const nextIds = snapshotTabIds(next);
         const withdrawal = !next || [...snapshotTabIds(entry.snapshot)].some((id) => !nextIds.has(id));
-        changes.push({ entry, snapshot: next, withdrawal });
+        changes.push({ entry, snapshot: next, withdrawal, build });
       }
       // Retire every source first. Source listeners synchronously withdraw
       // removed Tabs before another realm can commit a target and show it.
-      for (const { entry, snapshot } of changes.filter((change) => change.withdrawal)) {
+      for (const { entry, snapshot, build } of changes.filter((change) => change.withdrawal)) {
         if (publication !== currentPublication) return;
         if (entries.get(entry.id) !== entry) continue;
         if (!snapshot) close(entry.id, true);
-        else { entry.snapshot = snapshot; entry.listener?.(snapshot); }
+        else { entry.snapshot = snapshot; sendProjection(entry,snapshot,build); }
       }
-      for (const { entry, snapshot, withdrawal } of changes) {
+      for (const { entry, snapshot, withdrawal, build } of changes) {
         if (publication !== currentPublication) return;
         if (withdrawal || !snapshot || entries.get(entry.id) !== entry) continue;
         entry.snapshot = snapshot;
-        entry.listener?.(snapshot);
+        sendProjection(entry,snapshot,build);
       }
     },
     returnWindow(id: string) {

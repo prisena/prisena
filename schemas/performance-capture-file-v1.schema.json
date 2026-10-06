@@ -103,6 +103,9 @@
         "debugAssertions": {
           "type": "boolean"
         },
+        "device": {
+          "$ref": "#/definitions/PerformanceDeviceV1"
+        },
         "osVersion": {
           "$ref": "#/definitions/PerformanceOsVersionV1"
         },
@@ -121,6 +124,7 @@
         "appVersion",
         "buildProfile",
         "debugAssertions",
+        "device",
         "osVersion",
         "selectedPlugins",
         "settings"
@@ -192,6 +196,12 @@
         "coverage": {
           "$ref": "#/definitions/PerformanceCoverageV1"
         },
+        "definitions": {
+          "items": {
+            "$ref": "#/definitions/PerformanceMetricDefinitionV1"
+          },
+          "type": "array"
+        },
         "environment": {
           "$ref": "#/definitions/PerformanceCaptureEnvironmentV1"
         },
@@ -206,6 +216,9 @@
           "maximum": 65535,
           "minimum": 0,
           "type": "integer"
+        },
+        "frontendBuild": {
+          "$ref": "#/definitions/PerformanceFrontendBuildV1"
         },
         "osVersionAvailable": {
           "type": "boolean"
@@ -254,8 +267,10 @@
         "capture",
         "clocks",
         "coverage",
+        "definitions",
         "exportByteCapacity",
         "extensionLimitSeconds",
+        "frontendBuild",
         "osVersionAvailable",
         "platform",
         "precision",
@@ -398,6 +413,14 @@
       ],
       "type": "object"
     },
+    "PerformanceChipFamilyV1": {
+      "enum": [
+        "appleSilicon",
+        "intel",
+        "unavailable"
+      ],
+      "type": "string"
+    },
     "PerformanceClockWindowV1": {
       "additionalProperties": false,
       "properties": {
@@ -409,6 +432,9 @@
           "maximum": 65535,
           "minimum": 0,
           "type": "integer"
+        },
+        "environment": {
+          "$ref": "#/definitions/PerformanceWebviewEnvironmentV1"
         },
         "uncertaintyUs": {
           "format": "uint32",
@@ -543,6 +569,14 @@
       ],
       "type": "object"
     },
+    "PerformanceCpuArchitectureV1": {
+      "enum": [
+        "arm64",
+        "x86_64",
+        "unavailable"
+      ],
+      "type": "string"
+    },
     "PerformanceDeclaredPluginV1": {
       "additionalProperties": false,
       "properties": {
@@ -573,9 +607,63 @@
       ],
       "type": "object"
     },
+    "PerformanceDeviceV1": {
+      "additionalProperties": false,
+      "description": "Start-of-capture native snapshot. No machine model/name or free system text.",
+      "properties": {
+        "activeProcessorCount": {
+          "format": "uint16",
+          "maximum": 1024,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "chipFamily": {
+          "$ref": "#/definitions/PerformanceChipFamilyV1"
+        },
+        "cpuArchitecture": {
+          "$ref": "#/definitions/PerformanceCpuArchitectureV1"
+        },
+        "lowPowerMode": {
+          "$ref": "#/definitions/PerformanceLowPowerModeV1"
+        },
+        "physicalMemoryBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "powerSource": {
+          "$ref": "#/definitions/PerformancePowerSourceV1"
+        },
+        "processorCount": {
+          "format": "uint16",
+          "maximum": 1024,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "thermalState": {
+          "$ref": "#/definitions/PerformanceThermalStateV1"
+        }
+      },
+      "required": [
+        "chipFamily",
+        "cpuArchitecture",
+        "lowPowerMode",
+        "powerSource",
+        "thermalState"
+      ],
+      "type": "object"
+    },
     "PerformanceDisplayTimeUnitV1": {
       "enum": [
         "ms"
+      ],
+      "type": "string"
+    },
+    "PerformanceFeatureAvailabilityV1": {
+      "enum": [
+        "available",
+        "unavailable"
       ],
       "type": "string"
     },
@@ -585,12 +673,41 @@
       ],
       "type": "string"
     },
+    "PerformanceFrontendBuildV1": {
+      "enum": [
+        "normal",
+        "profiling",
+        "mixed",
+        "unavailable"
+      ],
+      "type": "string"
+    },
     "PerformanceKind": {
       "enum": [
         "span",
         "summary",
         "sample",
         "instant"
+      ],
+      "type": "string"
+    },
+    "PerformanceLowPowerModeV1": {
+      "enum": [
+        "enabled",
+        "disabled",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "PerformanceMetricDefinitionV1": {
+      "enum": [
+        "eventTimingThreshold16MsQuantum8Ms",
+        "inputTimeStampToRegisteredHandler",
+        "mainThreadDelayLowerBound100MsHeartbeat",
+        "reactActualAndBaseRenderElapsed",
+        "logicalRetainedCountsNotPhysicalMemory",
+        "realmLocalProjectionBoundaries",
+        "observedRefreshIntervalNotAdvertisedRate"
       ],
       "type": "string"
     },
@@ -638,6 +755,14 @@
       ],
       "type": "string"
     },
+    "PerformancePowerSourceV1": {
+      "enum": [
+        "ac",
+        "battery",
+        "unavailable"
+      ],
+      "type": "string"
+    },
     "PerformancePrecisionV1": {
       "enum": [
         "structuralExact"
@@ -652,6 +777,9 @@
           "maximum": 4294967295,
           "minimum": 0,
           "type": "integer"
+        },
+        "code": {
+          "$ref": "#/definitions/PluginPerformanceCode"
         },
         "count": {
           "format": "uint32",
@@ -938,6 +1066,16 @@
       ],
       "type": "object"
     },
+    "PerformanceThermalStateV1": {
+      "enum": [
+        "nominal",
+        "fair",
+        "serious",
+        "critical",
+        "unavailable"
+      ],
+      "type": "string"
+    },
     "PerformanceTraceArgsV1": {
       "additionalProperties": false,
       "properties": {
@@ -1119,12 +1257,80 @@
         "cpuTime",
         "memoryPeaks",
         "queueReasons",
-        "inProgressWorkerStages"
+        "inProgressWorkerStages",
+        "eventTiming",
+        "inputHandlerTiming",
+        "reactRenderDuration",
+        "physicalWebContentMemory",
+        "windowOcclusion",
+        "refreshInterval",
+        "chipModel",
+        "powerSource"
       ],
       "type": "string"
     },
+    "PerformanceWebviewEnvironmentV1": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "$ref": "#/definitions/PerformanceFrontendBuildV1"
+        },
+        "eventTiming": {
+          "$ref": "#/definitions/PerformanceFeatureAvailabilityV1"
+        },
+        "occlusion": {
+          "$ref": "#/definitions/PerformanceFeatureAvailabilityV1"
+        },
+        "refreshIntervalUs": {
+          "format": "uint32",
+          "maximum": 1000000,
+          "minimum": 1000,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "build",
+        "eventTiming",
+        "occlusion"
+      ],
+      "type": "object"
+    },
     "PluginPerformanceCode": {
       "enum": [
+        "available",
+        "unavailable",
+        "pointerInput",
+        "keyboardInput",
+        "otherInput",
+        "actionTab",
+        "actionTool",
+        "actionDocument",
+        "actionExecute",
+        "actionCancel",
+        "actionOpen",
+        "focused",
+        "unfocused",
+        "visible",
+        "hidden",
+        "suspendedGap",
+        "normalBuild",
+        "profilingBuild",
+        "windowChanged",
+        "profilerWorkbenchMount",
+        "profilerWorkbenchUpdate",
+        "profilerWorkbenchNestedUpdate",
+        "profilerDocumentMount",
+        "profilerDocumentUpdate",
+        "profilerDocumentNestedUpdate",
+        "profilerResultGridMount",
+        "profilerResultGridUpdate",
+        "profilerResultGridNestedUpdate",
+        "profilerToolsMount",
+        "profilerToolsUpdate",
+        "profilerToolsNestedUpdate",
+        "profilerEditorProjectionMount",
+        "profilerEditorProjectionUpdate",
+        "profilerEditorProjectionNestedUpdate",
         "partial",
         "logicalOwnership",
         "unknownPayloads",
@@ -1335,6 +1541,27 @@
         "gridFirstVisible",
         "scrollGesture",
         "scrollGestureFrameGapMax",
+        "eventTimingSupport",
+        "eventTimingDuration",
+        "eventTimingInputDelay",
+        "inputHandlerDelay",
+        "actionHandler",
+        "mainThreadDelayLowerBound",
+        "heartbeatGapDiscarded",
+        "windowResize",
+        "windowFocus",
+        "windowVisibility",
+        "windowOcclusionSupport",
+        "refreshInterval",
+        "refreshIntervalSupport",
+        "reactRenderSupport",
+        "reactRenderActual",
+        "reactRenderBase",
+        "editorProjectionBuild",
+        "editorProjectionSend",
+        "editorProjectionReceived",
+        "editorProjectionCommit",
+        "editorProjectionExpired",
         "ack",
         "cancel",
         "cancelControl",

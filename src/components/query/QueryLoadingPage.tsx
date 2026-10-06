@@ -1,3 +1,4 @@
+import { measureUiAction } from "../../performance/uiActionPerformance";
 import { useEffect, useLayoutEffect, useState, type ComponentType } from "react";
 import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 import { useI18n } from "../../i18n";
@@ -91,7 +92,7 @@ function QueryStatusCard({ progress, sourceRevision, StatusContent, onCancel }: 
       </dl>
       {onCancel && <button type="button" className="opening-page__cancel"
         disabled={progress.cancelRequested === true}
-        onClick={onCancel}>{t(progress.cancelRequested ? "query.cancelRequested" : "query.cancel")}</button>}
+        onClick={(event) => measureUiAction("cancel",event.nativeEvent,onCancel)}>{t(progress.cancelRequested ? "query.cancelRequested" : "query.cancel")}</button>}
     </section>
   );
 }

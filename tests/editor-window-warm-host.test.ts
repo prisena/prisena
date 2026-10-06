@@ -402,3 +402,32 @@ test("a nonempty source withdraws its moved Tab before an earlier-created target
   expect(f.sources.get("retained")).toBe("editor-2-pane");
   expect(f.sources.get("tab")).toBe("editor-1-pane");
 });
+
+test("actual owner publication attaches bounded generated diagnostics without changing first-Tab acknowledgement or withdrawal", async () => {
+  const { pluginPerformanceLog } = await import("../src/api/pluginPerformance");
+  const f=fixture();
+  pluginPerformanceLog.setCaptureScope(1);pluginPerformanceLog.setEnabled(true);
+  try {
+    await f.warm();await f.host.open("tab");
+    const child=f.children[0];
+    let token:import("../src/generated/wire/types").PerformanceEditorProjectionV1|undefined;
+    const disconnect=f.bridge.connect(child.id,child.window,(_snapshot,value)=>{token=value;},{nativeLabel:child.label});
+    const value=f.snapshot("tab",1);f.publish(value);
+    expect(token?.captureGeneration).toBe(1);
+    expect(pluginPerformanceLog.snapshot().records.some(r=>r.stage==="editorProjectionBuild")).toBe(true);
+    expect(pluginPerformanceLog.snapshot().records.some(r=>r.stage==="editorProjectionSend")).toBe(true);
+    f.bridge.didCommitProjection(child.id,{} as Window,value,token!);
+    f.bridge.didCommitProjection(child.id,child.window,{...value},token!);
+    f.bridge.didCommitProjection(child.id,child.window,value,token!);
+    f.rendered(value);await settle();
+    const closeBefore=f.calls("close").length;
+    // All <15s timers include the diagnostic expiry. A real ack removed it;
+    // business first-Tab acknowledgement independently removed its watchdog.
+    f.expireIdle();await settle();
+    expect(f.calls("close").length).toBe(closeBefore);
+    expect(pluginPerformanceLog.snapshot().records.some(r=>r.stage==="editorProjectionExpired")).toBe(false);
+    f.publish(f.snapshot("tab",2));expect(token?.sequence).toBeGreaterThan(1);
+    disconnect();f.bridge.returnToMain(child.id,child.window);await settle();
+    expect(f.sources.get("tab")).toBe("main-pane");
+  } finally {pluginPerformanceLog.setEnabled(false);f.stop();}
+});

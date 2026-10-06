@@ -14,6 +14,8 @@ pub struct PerformanceCaptureManifestV1 {
     pub schema_version: PerformanceFileSchemaV1,
     pub capture: PerformanceCaptureFactsV1,
     pub unavailable: Vec<PerformanceUnavailableV1>,
+    pub definitions: Vec<PerformanceMetricDefinitionV1>,
+    pub frontend_build: PerformanceFrontendBuildV1,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub environment: Option<PerformanceCaptureEnvironmentV1>,
     pub clocks: Vec<PerformanceClockWindowV1>,
@@ -131,6 +133,13 @@ pub fn preview(
     records: &[PerformanceCaptureRecordV1],
     coverage: PerformanceCoverageV1,
 ) -> PerformanceCapturePreviewV1 {
+    preview_with_clocks(records, coverage, &[])
+}
+pub fn preview_with_clocks(
+    records: &[PerformanceCaptureRecordV1],
+    coverage: PerformanceCoverageV1,
+    clocks: &[PerformanceClockWindowV1],
+) -> PerformanceCapturePreviewV1 {
     #[derive(Default)]
     struct Group {
         durations: Vec<u64>,
@@ -142,7 +151,10 @@ pub fn preview(
         .filter(|r| r.stage == Stage::VaultWait && r.job != 0)
         .map(|r| (r.window, r.job))
         .collect();
-    let mut groups: BTreeMap<(Realm, Operation, Stage, bool), Group> = BTreeMap::new();
+    let mut groups: BTreeMap<
+        (Realm, Operation, Stage, bool, Option<PluginPerformanceCode>),
+        Group,
+    > = BTreeMap::new();
     for r in records {
         if !matches!(r.kind, PerformanceKind::Span | PerformanceKind::Summary) {
             continue;
@@ -154,6 +166,11 @@ pub fn preview(
             r.stage == Stage::NativeDispatch
                 && r.job != 0
                 && vault_jobs.contains(&(r.window, r.job)),
+            if distinguishes_codes(r.stage) {
+                r.code
+            } else {
+                None
+            },
         );
         let group = groups.entry(key).or_default();
         match r.outcome {
@@ -164,9 +181,11 @@ pub fn preview(
     }
     let mut report = Vec::new();
     let mut summary = String::from(
-        "Prisena local performance capture\nDurations are observed boundaries, not CPU time. Worker terminal timings have no observed start.\n",
+        "Prisena local performance capture\nDurations are observed boundaries, not CPU time. Worker terminal timings have no observed start.\nEvent Timing: threshold16ms, duration quantum8ms; timestamp-to-registered-handler input delay is a separate distribution, neither is INP.\nMain-thread delay: lower-bound samples from100ms heartbeat, not LongTask counts; ambiguous suspension gaps excluded.\nReact actual/base: render elapsed/estimate, not CPU or commit duration; normal builds unavailable.\nRetained counts: logical ownership proxies, not physical WebContent memory. Editor projection spans are realm-local; cross-realm clocks require authenticated four-timestamp alignment with reported uncertainty.\nRefresh interval: observed visible/focused rAF opportunities, not advertised screen rate.\n",
     );
-    for ((realm, operation, stage, vault), mut group) in groups {
+    let summary_group_limit = 120_usize.saturating_sub(summary.lines().count() + 2);
+    let mut summary_groups = 0;
+    for ((realm, operation, stage, vault, code), mut group) in groups {
         group.durations.sort_unstable();
         let n = group.durations.len();
         let median = if n == 0 {
@@ -191,6 +210,7 @@ pub fn preview(
             } else {
                 PerformanceReportVariantV1::Ordinary
             },
+            code,
             count: n as u32,
             failed: group.failed,
             canceled: group.canceled,
@@ -198,9 +218,9 @@ pub fn preview(
             p95_us: p95,
             max_us: max,
         };
-        if report.len() < 118 {
+        if summary_groups < summary_group_limit {
             let line = format!(
-                "{realm:?}/{operation:?}/{stage:?}{}: n={}, medianUs={}, p95Us={}, maxUs={}, failed={}, canceled={}\n",
+                "{realm:?}/{operation:?}/{stage:?}{}{code:?}: n={}, medianUs={}, p95Us={}, maxUs={}, failed={}, canceled={}\n",
                 if vault { " withVaultWait" } else { "" },
                 n,
                 median.map_or("unavailable".into(), |n| n.to_string()),
@@ -209,14 +229,25 @@ pub fn preview(
                 group.failed,
                 group.canceled
             );
-            if summary.len() + line.len() <= 16384 {
-                summary.push_str(&line)
+            if summary.len() + line.len() <= 16384 - 1024 {
+                summary.push_str(&line);
+                summary_groups += 1
             }
         }
         report.push(row);
     }
+    let omitted = report.len().saturating_sub(512);
     report.truncate(512);
+    let notice = format!(
+        "Report omitted rows: {omitted}; summary lists {summary_groups} groups, full bounded report accompanies export.\nUnavailable: {:?}\n",
+        unavailable(records, clocks)
+    );
+    if summary.len() + notice.len() <= 16384 {
+        summary.push_str(&notice);
+    }
     PerformanceCapturePreviewV1 {
+        definitions: Some(definitions()),
+        unavailable: Some(unavailable(records, clocks)),
         record_count: records.len() as u32,
         unplaced_count: records
             .iter()
@@ -351,13 +382,9 @@ pub fn encode(
     let manifest = PerformanceCaptureManifestV1 {
         schema_version: PerformanceFileSchemaV1::V1,
         capture: facts,
-        unavailable: vec![
-            PerformanceUnavailableV1::WorkerStarts,
-            PerformanceUnavailableV1::CpuTime,
-            PerformanceUnavailableV1::MemoryPeaks,
-            PerformanceUnavailableV1::QueueReasons,
-            PerformanceUnavailableV1::InProgressWorkerStages,
-        ],
+        unavailable: unavailable(records, &clocks),
+        definitions: definitions(),
+        frontend_build: frontend_build(&clocks),
         environment,
         clocks,
         os_version_available,
@@ -477,6 +504,14 @@ pub enum PerformanceUnavailableV1 {
     MemoryPeaks,
     QueueReasons,
     InProgressWorkerStages,
+    EventTiming,
+    InputHandlerTiming,
+    ReactRenderDuration,
+    PhysicalWebContentMemory,
+    WindowOcclusion,
+    RefreshInterval,
+    ChipModel,
+    PowerSource,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
@@ -538,6 +573,87 @@ fn metadata() -> Vec<PerformanceTraceEventV1> {
     })
     .collect()
 }
+
+fn distinguishes_codes(stage: Stage) -> bool {
+    matches!(
+        stage,
+        Stage::EventTimingDuration
+            | Stage::EventTimingInputDelay
+            | Stage::InputHandlerDelay
+            | Stage::ActionHandler
+            | Stage::ReactRenderActual
+            | Stage::ReactRenderBase
+    )
+}
+fn definitions() -> Vec<PerformanceMetricDefinitionV1> {
+    use PerformanceMetricDefinitionV1::*;
+    vec![
+        EventTimingThreshold16MsQuantum8Ms,
+        InputTimeStampToRegisteredHandler,
+        MainThreadDelayLowerBound100MsHeartbeat,
+        ReactActualAndBaseRenderElapsed,
+        LogicalRetainedCountsNotPhysicalMemory,
+        RealmLocalProjectionBoundaries,
+        ObservedRefreshIntervalNotAdvertisedRate,
+    ]
+}
+fn frontend_build(clocks: &[PerformanceClockWindowV1]) -> PerformanceFrontendBuildV1 {
+    let mut normal = false;
+    let mut profiling = false;
+    for environment in clocks.iter().filter_map(|c| c.environment) {
+        normal |= environment.build == PerformanceFrontendBuildV1::Normal;
+        profiling |= environment.build == PerformanceFrontendBuildV1::Profiling;
+    }
+    match (normal, profiling) {
+        (true, true) => PerformanceFrontendBuildV1::Mixed,
+        (true, false) => PerformanceFrontendBuildV1::Normal,
+        (false, true) => PerformanceFrontendBuildV1::Profiling,
+        _ => PerformanceFrontendBuildV1::Unavailable,
+    }
+}
+fn unavailable(
+    records: &[PerformanceCaptureRecordV1],
+    clocks: &[PerformanceClockWindowV1],
+) -> Vec<PerformanceUnavailableV1> {
+    use PerformanceUnavailableV1::*;
+    let mut missing = vec![
+        WorkerStarts,
+        CpuTime,
+        MemoryPeaks,
+        QueueReasons,
+        InProgressWorkerStages,
+        PhysicalWebContentMemory,
+        WindowOcclusion,
+        ChipModel,
+        PowerSource,
+    ];
+    if !clocks.iter().any(|c| {
+        c.environment
+            .is_some_and(|e| e.event_timing == PerformanceFeatureAvailabilityV1::Available)
+    }) {
+        missing.push(EventTiming);
+    }
+    if !records
+        .iter()
+        .any(|r| r.stage == Stage::InputHandlerDelay && r.outcome == Some(Outcome::Observed))
+    {
+        missing.push(InputHandlerTiming);
+    }
+    if !records
+        .iter()
+        .any(|r| r.stage == Stage::ReactRenderActual && r.outcome == Some(Outcome::Observed))
+    {
+        missing.push(ReactRenderDuration);
+    }
+    if !clocks.iter().any(|c| {
+        c.environment
+            .is_some_and(|e| e.refresh_interval_us.is_some())
+    }) {
+        missing.push(RefreshInterval);
+    }
+    missing
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -728,6 +844,89 @@ mod tests {
         );
         assert!(preview.summary.len() <= 16384);
         assert!(preview.summary.lines().count() <= 120);
+    }
+    #[test]
+    fn new_distributions_are_separate_and_full_summary_report_limits_include_notices() {
+        let stages = [
+            Stage::EventTimingDuration,
+            Stage::EventTimingInputDelay,
+            Stage::InputHandlerDelay,
+            Stage::ActionHandler,
+            Stage::ReactRenderActual,
+            Stage::ReactRenderBase,
+        ];
+        let codes = [
+            PluginPerformanceCode::PointerInput,
+            PluginPerformanceCode::KeyboardInput,
+            PluginPerformanceCode::ActionTab,
+            PluginPerformanceCode::ActionTool,
+            PluginPerformanceCode::ProfilerWorkbenchMount,
+            PluginPerformanceCode::ProfilerWorkbenchUpdate,
+            PluginPerformanceCode::ProfilerDocumentMount,
+            PluginPerformanceCode::ProfilerResultGridUpdate,
+            PluginPerformanceCode::ProfilerToolsMount,
+            PluginPerformanceCode::ProfilerEditorProjectionNestedUpdate,
+        ];
+        let operations = [
+            Operation::Job,
+            Operation::Open,
+            Operation::Query,
+            Operation::Generate,
+            Operation::DataPreview,
+            Operation::MetadataPreview,
+        ];
+        let mut records = Vec::new();
+        for stage in stages {
+            for code in codes {
+                for operation in operations {
+                    for realm in [Realm::Webview, Realm::NativeHost] {
+                        for _ in 0..20 {
+                            let mut r = record(records.len() as u32 + 1, stage, 1, 3_600_000_000);
+                            r.kind = plugin_performance_stage_profile(stage).unwrap().kind;
+                            r.code = Some(code);
+                            r.operation = operation;
+                            r.realm = realm;
+                            records.push(r);
+                        }
+                    }
+                }
+            }
+        }
+        let p = preview(&records, PerformanceCoverageV1::default());
+        assert_eq!(p.report.len(), 512);
+        assert!(p.summary.len() <= 16384);
+        assert!(p.summary.lines().count() <= 120);
+        assert!(p.summary.contains("Report omitted rows: 208"));
+        assert!(p.report.iter().all(|row| row.p95_us == Some(3_600_000_000)));
+        // This is the actual Rust-produced preview, including quantiles and closed codes.
+        assert!(serde_json::to_vec(&p).unwrap().len() <= 256 * 1024);
+        assert!(p.summary.contains("Unavailable:"));
+        assert!(
+            p.report
+                .iter()
+                .any(|r| r.code == Some(PluginPerformanceCode::KeyboardInput))
+        );
+        assert!(
+            p.report
+                .iter()
+                .any(|r| r.code == Some(PluginPerformanceCode::PointerInput))
+        );
+        let bytes = encode(&records, &p, None, Vec::new(), facts()).unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            body["prisena"]["manifest"]["definitions"]
+                .as_array()
+                .unwrap()
+                .len(),
+            7
+        );
+        assert!(
+            body["prisena"]["manifest"]["unavailable"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "physicalWebContentMemory")
+        );
     }
     #[test]
     fn bounded_writer_rejects_overflow_without_partial_append() {
