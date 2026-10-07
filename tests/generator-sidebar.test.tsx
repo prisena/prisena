@@ -5,17 +5,75 @@ import { parquetGeneratorContribution } from "../plugins/formats/parquet/generat
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { act, useState } from "react";
 import { GeneratorSidebar } from "../src/components/generator/GeneratorSidebar";
 import { ActivityBar } from "../src/components/workbench/ActivityBar";
 import { I18nProvider } from "../src/i18n";
 import type { GeneratorController } from "../src/generator/useGenerator";
+import { useGenerator } from "../src/generator/useGenerator";
+import type { GeneratorApi } from "../src/api/generatorApi";
 import { generationJob, idleGeneratorController as controller } from "./generationFixtures";
+import { createGenerationDraft, transitionGenerationDraft } from "../src/generator/generationModel";
+import { mountReactDom } from "./reactDomFixture";
 
 function render(state: GeneratorController, capabilities = completeNativeCapabilities()) {
   return renderToStaticMarkup(<I18nProvider><FormatFrontendProvider store={createFixedFormatCapabilityStore(capabilities)}><GeneratorSidebar controller={state} root={null} visible browserPreview /></FormatFrontendProvider></I18nProvider>);
 }
 
 describe("Generator Activity", () => {
+  for (const phase of ["generating", "completed"] as const) test(`${phase} batches keep their accepted name and New batch restores automatic naming only after completion`, async () => {
+    const frozen = generationJob(phase);
+    const api: GeneratorApi = {
+      async getGenerationState() { return frozen; }, async pickGenerationDirectory() { return null; },
+      async startGeneration() { throw new Error("Unexpected generation"); }, async cancelGeneration() { throw new Error("Unexpected cancellation"); },
+      async openGeneratedTarget() { throw new Error("Unexpected open"); }, async revealGenerationDirectory() {},
+    };
+    let current!: GeneratorController;
+    function Sidebar() {
+      current = useGenerator({ root: null, openTarget: async () => {}, refreshRoot: async () => {}, showJob() {}, api });
+      return <I18nProvider><FormatFrontendProvider store={createFixedFormatCapabilityStore(completeNativeCapabilities())}>
+        <GeneratorSidebar controller={current} root={null} visible />
+      </FormatFrontendProvider></I18nProvider>;
+    }
+    const dom = await mountReactDom(<I18nProvider><Sidebar /></I18nProvider>);
+    try {
+      await act(async () => { current.edit(draft => transitionGenerationDraft(draft, { type: "directoryName", directoryName: "my-batch" })); });
+      expect(current.snapshot?.directoryName).toBe(frozen.directoryName);
+      expect(dom.container.textContent).toContain(frozen.directoryName);
+      await act(async () => { current.newBatch(); });
+      if (phase === "generating") {
+        expect(current.snapshot).toBe(frozen);
+      } else {
+        expect(current.snapshot).toBeNull();
+        expect(current.draft.directoryNameMode).toBe("automatic");
+        expect(current.draft.directoryName).toStartWith("tpch-0.01-");
+        const stamp = current.draft.directoryName.slice("tpch-0.01-".length);
+        await dom.select(dom.container.querySelector<HTMLSelectElement>("#generator-scale")!, "0.001");
+        expect(current.draft.directoryName).toBe(`tpch-0.001-${stamp}`);
+      }
+      expect(frozen.directoryName).toBe("tpch-0.01-20260904-1711");
+    } finally { await dom.dispose(); }
+  });
+  test("scale follows the automatic folder name and preserves a name edited in the sidebar", async () => {
+    function DraftSidebar() {
+      const [draft, edit] = useState(() => createGenerationDraft(new Date("2026-10-07T01:02:03Z")));
+      return <I18nProvider><FormatFrontendProvider store={createFixedFormatCapabilityStore(completeNativeCapabilities())}>
+        <GeneratorSidebar controller={{ ...controller(), draft, edit }} root={null} visible />
+      </FormatFrontendProvider></I18nProvider>;
+    }
+    const dom = await mountReactDom(<DraftSidebar />);
+    try {
+      const scale = dom.container.querySelector<HTMLSelectElement>("#generator-scale")!;
+      await dom.select(scale, "0.001");
+      const name = dom.container.querySelector<HTMLInputElement>("#generator-directory-name")!;
+      expect(name.value).toBe("tpch-0.001-20261007-010203");
+      await dom.click(dom.container.querySelector<HTMLButtonElement>('[aria-controls="generator-step-destination"]')!);
+      await dom.input(name, "my-batch");
+      expect(name.value).toBe("my-batch");
+      await dom.select(scale, "1");
+      expect(name.value).toBe("my-batch");
+    } finally { await dom.dispose(); }
+  });
   test("renders a disabled explanation while the default plugin selection is loading", () => {
     // Two compiled plugins present the target, so new work waits for the default.
     const full = BUNDLED_PLUGINS[0]!;

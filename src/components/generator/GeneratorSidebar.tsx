@@ -2,7 +2,7 @@ import { measureUiAction } from "../../performance/uiActionPerformance";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { GenerationSnapshot, WorkspaceRootBinding } from "../../types";
-import { GENERATION_FORMATS, GENERATION_SCALES, GENERATION_TABLES, generationRequest, generationTargetKind, isValidGenerationDirectoryName, toggleGenerationSelection } from "../../generator/generationModel";
+import { GENERATION_FORMATS, GENERATION_SCALES, GENERATION_TABLES, generationRequest, generationTargetKind, isValidGenerationDirectoryName, toggleGenerationSelection, transitionGenerationDraft } from "../../generator/generationModel";
 import type { GeneratorController } from "../../generator/useGenerator";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { Spinner } from "../primitives/Spinner";
@@ -130,7 +130,7 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
                     {t("generator.scale")}
                     <select id="generator-scale" value={draft.scaleFactor} onChange={(event) => {
                       const scaleFactor = GENERATION_SCALES.find((scale) => scale === event.target.value);
-                      if (scaleFactor) edit((current) => ({ ...current, scaleFactor }));
+                      if (scaleFactor) edit((current) => transitionGenerationDraft(current, { type: "scale", scaleFactor }));
                     }}>{GENERATION_SCALES.map((scale) => <option key={scale} value={scale}>{t(GENERATION_SCALE_LABELS[scale])}</option>)}</select>
                   </label>
                   <p className="generator-sidebar__hint">{t("generator.description")}</p>
@@ -176,7 +176,10 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
                   {selectedPath ? <p className="generator-sidebar__path" title={selectedPath}>{selectedPath}</p> : <p className="generator-sidebar__option-error">{t(draft.destinationKind === "workspace" ? "generator.noLocalRoot" : "generator.chooseLocalDirectory")}</p>}
                   <label className="generator-sidebar__field" htmlFor="generator-directory-name">
                     {t("generator.directoryName")}
-                    <input id="generator-directory-name" value={draft.directoryName} maxLength={80} spellCheck={false} autoComplete="off" aria-invalid={!nameValid} aria-describedby="generator-directory-help" onChange={(event) => edit((current) => ({ ...current, directoryName: event.target.value }))} />
+                    <input id="generator-directory-name" value={draft.directoryName} maxLength={80} spellCheck={false} autoComplete="off" aria-invalid={!nameValid} aria-describedby="generator-directory-help" onChange={(event) => {
+                      const directoryName = event.target.value;
+                      edit((current) => transitionGenerationDraft(current, { type: "directoryName", directoryName }));
+                    }} />
                   </label>
                   <p id="generator-directory-help" className={nameValid ? "generator-sidebar__hint" : "generator-sidebar__option-error"}>{t(nameValid ? "generator.newDirectoryOnly" : "generator.invalidName")}</p>
                 </FlowStepSection>

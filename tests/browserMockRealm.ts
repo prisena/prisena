@@ -1,4 +1,9 @@
 import { readFile } from "node:fs/promises";
+import { Window } from "happy-dom";
+
+// Radix selects its browser layout-effect hook when imported. DOM interaction
+// tests install their own Window later, so expose a Document before imports.
+Object.defineProperty(globalThis, "document", { configurable: true, writable: true, value: new Window().document });
 
 /**
  * `bun test` is a development realm, as Vite's dev server is

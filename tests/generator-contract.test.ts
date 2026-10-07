@@ -3,7 +3,7 @@ import { createBrowserGenerator } from "../src/api/generatorBrowserFixtures";
 import { decodeGenerationSnapshot, validateGenerationRequest } from "../src/api/generatorDecode";
 import {
   GENERATION_FORMATS, GENERATION_TABLES, acceptGenerationSnapshot, createGenerationDraft,
-  generationIsActive, generationRequest, isValidGenerationDirectoryName,
+  generationIsActive, generationRequest, isValidGenerationDirectoryName, transitionGenerationDraft,
 } from "../src/generator/generationModel";
 import { GENERATION_POLL_INTERVAL_MS, monitorGeneration } from "../src/generator/generationMonitor";
 import { createDefaultGenerationFormatOptions } from "../src/generator/formatOptions";
@@ -33,6 +33,42 @@ describe("Generator request authority and retained progress", () => {
     expect(draft.format).toBe("parquet");
     expect(draft.scaleFactor).toBe("0.01");
     expect(draft.directoryName).toBe("tpch-0.01-20260903-063000");
+    expect(draft.directoryNameMode).toBe("automatic");
+  });
+
+  test("automatic names follow repeated scale edits without changing the timestamp or an accepted request", () => {
+    const draft = createGenerationDraft(new Date("2026-09-03T06:30:00Z"));
+    const accepted = generationRequest(draft, root)!;
+    const tiny = transitionGenerationDraft(draft, { type: "scale", scaleFactor: "0.001" });
+    const large = transitionGenerationDraft(tiny, { type: "scale", scaleFactor: "1" });
+    expect(tiny.directoryName).toBe("tpch-0.001-20260903-063000");
+    expect(large.directoryName).toBe("tpch-1-20260903-063000");
+    expect(draft.scaleFactor).toBe("0.01");
+    expect(draft.directoryName).toBe(accepted.directoryName);
+    expect(accepted.directoryName).toBe("tpch-0.01-20260903-063000");
+    expect(accepted.scaleFactor).toBe("0.01");
+  });
+
+  test("every manual name edit stays custom, including an empty or automatic-looking name", () => {
+    const draft = createGenerationDraft(new Date("2026-09-03T06:30:00Z"));
+    for (const directoryName of ["my-batch", "", draft.directoryName]) {
+      const edited = transitionGenerationDraft(draft, { type: "directoryName", directoryName });
+      const scaled = transitionGenerationDraft(edited, { type: "scale", scaleFactor: "0.001" });
+      expect(scaled.directoryNameMode).toBe("custom");
+      expect(scaled.directoryName).toBe(directoryName);
+      expect(scaled.scaleFactor).toBe("0.001");
+    }
+  });
+
+  test("New batch resets a custom name to automatic while keeping the other draft choices", () => {
+    const custom = transitionGenerationDraft({ ...createGenerationDraft(), scaleFactor: "0.1", tables: ["region"] }, { type: "directoryName", directoryName: "mine" });
+    const next = transitionGenerationDraft(custom, { type: "newBatch", now: new Date("2026-10-07T01:02:03Z") });
+    expect(next.directoryNameMode).toBe("automatic");
+    expect(next.directoryName).toBe("tpch-0.1-20261007-010203");
+    expect(next.tables).toEqual(custom.tables);
+    expect(next.formatOptions).toEqual(custom.formatOptions);
+    expect(transitionGenerationDraft(next, { type: "scale", scaleFactor: "0.001" }).directoryName).toBe("tpch-0.001-20261007-010203");
+    expect(custom.directoryName).toBe("mine");
   });
 
   test("binds current directory only to a local Root, or to an independently picked opaque reference", () => {
