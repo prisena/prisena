@@ -5,6 +5,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Plans keep a usable Map, Raw and Profile height when expanded capture warnings
+  fill a small window. Keyboard scrolling reaches both the original warnings
+  and the plan without changing the Panel's requested size.
+
 - Worker clock probes run on the diagnostic receiver and retry bounded unsent
   delivery, preserving clock proof when a caller races socket activity. Begin
   starts its lease-renewal interval immediately; only delivered probes authorize

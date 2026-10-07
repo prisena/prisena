@@ -343,10 +343,13 @@ guidance/Run names, the specified layout/resource interactions and real Plan
 shortfall presentation passed; Worker loss affected only its own capture, with
 subsequent real Owner/Editor finals complete. N01 remains: the first callback
 warning belongs to the capability-directory event, but its original disposal
-cause is pending. N02 records the Host's nonzero Recording tail marker despite
-proved Worker clocks; N03 fails the minimum-window Map layout when the Panel
-and expanded warning are both retained. No product fixes or broader sign-off
-are claimed by this docs-only acceptance update.
+cause is pending. N02 is expected Host policy: Recording Stop/deadline conservatively
+mark an unavailable Worker tail even without a participating Worker; Watching
+snapshots do not. N03 initially failed the minimum-window Map layout when the Panel
+and expanded warning were both retained. Its separately recorded `e0f3c1ed`
+follow-up preserves the 220px Panel and a 240px Map/Raw/Profile surface, reachable
+through keyboard scrolling; minimum Light/Dark and large-window native checks pass.
+The report keeps both the original failed geometry and the later build binding.
 
 Add each new result to a dated report under `docs/research/` with a short
 line here when it changes the acceptance boundary. Preserve raw sanitized
