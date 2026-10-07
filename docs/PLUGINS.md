@@ -1285,7 +1285,12 @@ The watch (`src-tauri/src/job_events.rs`) runs one task per
 Worker connection epoch. It reads its Jobs at once when one joins, whenever
 the connection's Job channel pushes a snapshot, and at least every 150 ms; a
 reading is the snapshot last pushed and costs no call. It answers credential
-requests on the channel and pushes changed readings. Each credential answer
+requests on the channel and pushes changed readings. The Host hands out only
+the current readiness nonce, once per attempt, retaining its answered claim
+even while an older pushed request is still readable. That claim is one bounded,
+non-secret nonce per retained Job; pending handles stop authorizing an answer
+when it completes. A new current nonce can claim a fresh attempt. Each credential
+answer
 (resolve, then supply) runs as a task the connection's watch owns, so a slow
 resolution holds back no other Job's events: the watch answers each
 readiness attempt once, settles answers in its own loop, and abandons the

@@ -1119,11 +1119,32 @@ struct JobRecord {
     open_request_id: Option<String>,
     pending_session_handle: Option<String>,
     source: Option<DelegatedSource>,
-    credential_resolution_nonce: Option<String>,
+    credential_readiness: CredentialReadiness,
     query_settings: Option<QuerySettingsSnapshotV1>,
     job_policy_revision: String,
     job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
     generation: Option<FrozenGenerationAuthority>,
+}
+
+/// One bounded, non-secret readiness nonce per Job. Completing an answer
+/// invalidates pending handles while retaining the once-only resolution claim.
+#[derive(Clone, Default)]
+enum CredentialReadiness {
+    #[default]
+    Unclaimed,
+    Resolving(String),
+    Answered(String),
+}
+impl CredentialReadiness {
+    fn claimed(&self, nonce: &str) -> bool {
+        matches!(self, Self::Resolving(value) | Self::Answered(value) if value == nonce)
+    }
+    fn resolving_nonce(&self) -> Option<&str> {
+        match self {
+            Self::Resolving(nonce) => Some(nonce),
+            Self::Unclaimed | Self::Answered(_) => None,
+        }
+    }
 }
 
 impl JobRecord {
@@ -2899,8 +2920,8 @@ impl Workbench {
         self.credential_resolution_for(job_id, &snapshot)
     }
 
-    /// The credential request one reading of `job_id` carries, claimed once
-    /// per readiness nonce: a second reading with the same nonce is `None`.
+    /// The current credential request one reading of `job_id` carries, claimed
+    /// once per readiness nonce. Old or already answered readings are `None`.
     pub fn credential_resolution_for(
         &self,
         job_id: &str,
@@ -2955,13 +2976,21 @@ impl Workbench {
                 "credential-source",
             ));
         }
-        if job.credential_resolution_nonce.as_deref() == Some(readiness_nonce.as_str()) {
+        if job.credential_readiness.claimed(&readiness_nonce)
+            || job
+                .channel_job
+                .snapshot()
+                .and_then(|snapshot| snapshot.credential_request)
+                .and_then(|request| request.readiness_nonce)
+                .as_deref()
+                != Some(readiness_nonce.as_str())
+        {
             return Ok(None);
         }
         let intent = source.credential_intent().ok_or_else(|| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "credential-source")
         })?;
-        job.credential_resolution_nonce = Some(readiness_nonce.clone());
+        job.credential_readiness = CredentialReadiness::Resolving(readiness_nonce.clone());
         Ok(Some(PendingCredentialResolution {
             job_id: job_id.into(),
             worker_job_id: job.worker_job_id.clone(),
@@ -3028,7 +3057,7 @@ impl Workbench {
         })?;
         if !same_worker_epoch(&job.route, &pending.route)
             || job.worker_job_id != pending.worker_job_id
-            || job.credential_resolution_nonce.as_deref() != Some(pending.readiness_nonce.as_str())
+            || job.credential_readiness.resolving_nonce() != Some(pending.readiness_nonce.as_str())
         {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::OwnerMismatch,
@@ -3097,9 +3126,9 @@ impl Workbench {
             ));
         }
         if let Some(job) = state.jobs.get_mut(&pending.job_id)
-            && job.credential_resolution_nonce.as_deref() == Some(pending.readiness_nonce.as_str())
+            && job.credential_readiness.resolving_nonce() == Some(pending.readiness_nonce.as_str())
         {
-            job.credential_resolution_nonce = None;
+            job.credential_readiness = CredentialReadiness::Answered(pending.readiness_nonce);
         }
         Ok(disposition)
     }
@@ -4211,7 +4240,7 @@ impl Workbench {
                     .and_then(DelegatedSource::connection_revision)
                     == Some(connection_revision)
                 {
-                    job.credential_resolution_nonce = None;
+                    job.credential_readiness = CredentialReadiness::Unclaimed;
                     if !workers
                         .iter()
                         .any(|worker| Arc::ptr_eq(worker, &job.route.connection))
@@ -4349,7 +4378,7 @@ impl Workbench {
                 open_request_id: record.open_request_id.clone(),
                 pending_session_handle: None,
                 source: record.source.clone(),
-                credential_resolution_nonce: None,
+                credential_readiness: CredentialReadiness::Unclaimed,
                 query_settings: record.query_settings.clone(),
                 job_policy_revision: record.job_policy_revision.clone(),
                 job_policy: record.job_policy,
@@ -6472,12 +6501,14 @@ mod tests {
             .worker_job_changes(&workbench.job_worker(&job_id).unwrap())
             .unwrap();
         // The Worker pushes the credential request; nothing polls for it.
-        let read = |workbench: &Workbench, changes: &mut tokio::sync::watch::Receiver<u64>| {
+        let read = |workbench: &Workbench,
+                    changes: &mut tokio::sync::watch::Receiver<u64>,
+                    ready: fn(&JobSnapshot) -> bool| {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
             loop {
                 changes.borrow_and_update();
                 let snapshot = workbench.poll_job(&job_id).unwrap().unwrap();
-                if snapshot.credential_request.is_some() || snapshot_is_terminal(&snapshot) {
+                if ready(&snapshot) {
                     return snapshot;
                 }
                 assert!(
@@ -6497,26 +6528,66 @@ mod tests {
                     });
             }
         };
-        let awaiting = read(&workbench, &mut changes);
+        let awaiting = read(&workbench, &mut changes, |snapshot| {
+            snapshot.credential_request.is_some() || snapshot_is_terminal(snapshot)
+        });
         assert_eq!(
             JobState::try_from(awaiting.state).unwrap(),
             JobState::AwaitingCredentials
+        );
+        let mut different = awaiting.clone();
+        different
+            .credential_request
+            .as_mut()
+            .unwrap()
+            .readiness_nonce = Some("different-ready".into());
+        assert!(
+            workbench
+                .credential_resolution_for(&job_id, &different)
+                .unwrap()
+                .is_none()
         );
         let pending = workbench
             .credential_resolution_for(&job_id, &awaiting)
             .unwrap()
             .unwrap();
+        let duplicate = pending.clone();
+        assert!(
+            workbench
+                .credential_resolution_for(&job_id, &awaiting)
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
             workbench
                 .supply_unavailable_credentials(pending, "credential-unavailable")
                 .unwrap(),
             AckDisposition::Unavailable
         );
-        let failed = read(&workbench, &mut changes);
+        // The retained request may still be the channel's last pushed snapshot;
+        // answering its nonce must not authorize a second native resolution.
+        assert!(
+            workbench
+                .credential_resolution_for(&job_id, &awaiting)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            workbench
+                .supply_unavailable_credentials(duplicate, "credential-unavailable")
+                .is_err()
+        );
+        let failed = read(&workbench, &mut changes, snapshot_is_terminal);
         assert_eq!(JobState::try_from(failed.state).unwrap(), JobState::Failed);
         assert_eq!(
             failed.failure.and_then(|failure| failure.code).as_deref(),
             Some("credentialUnavailable")
+        );
+        assert!(
+            workbench
+                .credential_resolution_for(&job_id, &awaiting)
+                .unwrap()
+                .is_none()
         );
         let _ = workbench.shutdown();
         let _ = worker.shutdown();

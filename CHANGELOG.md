@@ -10,6 +10,11 @@ interfaces are still experimental.
   and verbatim evidence available in details. Profile leads with captured key
   metrics and folds other observations; capture limits remain unchanged.
 
+- Answered Worker credential requests remain claimed by their readiness nonce,
+  so a retained earlier snapshot cannot prompt for the same request again.
+  Pending answer handles expire on completion; later readings keep the Worker's
+  pushed state and original source binding.
+
 - The Generator's steps scroll independently above a launch area that reserves
   its own height. Step navigation and focused inputs stay reachable at the
   minimum window size with the Panel open.
