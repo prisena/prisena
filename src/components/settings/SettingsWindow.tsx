@@ -35,6 +35,7 @@ import {
 import { PendingCommit } from "./pendingCommit";
 import { PluginCapabilityMatrix } from "./PluginCapabilityMatrix";
 import { createSettingsViewSource } from "./settingsViewSource";
+import { WorkerQueryResources } from "./WorkerQueryResources";
 
 const GUARDED_DOMAINS: ReadonlySet<SettingsDomain> = new Set(
   SETTINGS_DOMAINS.filter((domain) => domain.guarded).map((domain) => domain.id),
@@ -332,7 +333,7 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
                       ) : (
                         <>
                           {domain.id === "openBudget"
-                            ? <><WorkerJobApplicationNotice view={view} />{BUILD_QUERY && <WorkerQueryResourceNotice view={view} onRefresh={async () => {
+                            ? <>{!BUILD_QUERY && <WorkerJobApplicationNotice view={view} />}{BUILD_QUERY && <WorkerQueryResources view={view} policyNotice={<WorkerJobApplicationNotice view={view} />} onRefresh={async () => {
                               try {
                                 await viewSource.read();
                               } catch (error) {
@@ -422,50 +423,6 @@ function WorkerJobApplicationNotice({ view }: { view: ApplicationSettingsView })
       {message}
     </p>
   );
-}
-
-function WorkerQueryResourceNotice({ view, onRefresh }: { view: ApplicationSettingsView; onRefresh(): Promise<void> }) {
-  const { formats, t } = useI18n();
-  const [refreshing, setRefreshing] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
-  const capacity = (value: number | null) => value === null ? t("settings.queryEngine.memoryLimitEmpty") : formats.number(value);
-  const refresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await onRefresh();
-      setUnavailable(false);
-    } catch {
-      setUnavailable(true);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-  return <div className="settings-row__note" data-query-resource-reading>
-    <p>{t("settings.workerJobs.resourceReading")}</p>
-    <button type="button" disabled={refreshing} onClick={() => { void refresh(); }}>{t("settings.workerJobs.refreshResources")}</button>
-    {(unavailable || view.workerJobs.queryResources.length === 0) && <p role="status">{t("settings.workerJobs.resourceUnavailable")}</p>}
-    {!unavailable && view.workerJobs.queryResources.map((reading) => <section key={`${reading.worker.workerGroupId}:${reading.worker.entryReference}:${reading.worker.epochReference}`} aria-label={reading.worker.workerGroupId}>
-      <p><code>{reading.worker.workerGroupId} / {reading.worker.epochReference}</code></p>
-      {reading.status === null ? <p>{t("settings.workerJobs.resourceUnavailable")}</p> : <>
-        <p>{t("settings.workerJobs.resourceReadingSequence", { sequence: formats.number(reading.status.readingSequence), revision: reading.status.targetRevision })}</p>
-        <p>{t("settings.workerJobs.resourceState", {
-          targetRevision: reading.status.targetRevision,
-          effectiveRevision: reading.status.effectiveRevision,
-          targetMemory: capacity(reading.status.targetMemoryMib),
-          effectiveMemory: capacity(reading.status.effectiveMemoryMib),
-          targetUnits: capacity(reading.status.targetExecutionUnits),
-          effectiveUnits: capacity(reading.status.effectiveExecutionUnits),
-          reserved: formats.bytes(reading.status.memoryReservedBytes),
-          peak: formats.bytes(reading.status.memoryPeakBytes),
-          units: formats.number(reading.status.executionUnitsInUse),
-        })}</p>
-        {reading.status.drainingQueries > 0 && <p role="status">{t("settings.workerJobs.resourceDraining", { count: formats.number(reading.status.drainingQueries) })}</p>}
-        {reading.status.overcommitted && <p role="status">{t("settings.workerJobs.resourceOvercommitted")}</p>}
-      </>}
-    </section>)}
-    <p>{t("settings.workerJobs.resultReservationFormula")}</p>
-  </div>;
 }
 
 const DISPOSITION_LABEL: Record<EngineOptionDisposition, MessageKey> = {
