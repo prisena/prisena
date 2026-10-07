@@ -17,7 +17,8 @@ export function PlanCaptureWarnings({ runWarnings, artifact, projection, onSelec
   if (groups.length === 0) return null;
   const positions = new Map((projection ? orderPlanNodes(projection) : []).map(({ node, order }) => [node.id, order + 1]));
   const count = groups.reduce((total, group) => total + group.occurrences, 0);
-  return <div className="plan-pane__warnings">
+  return <div className="plan-pane__warnings" role="region"
+    aria-label={t("plan.captureWarnings", { count: formats.number(count) })} tabIndex={0}>
     <strong>{t("plan.captureWarnings", { count: formats.number(count) })}</strong>
     <ul>
       {groups.map(group => <li key={group.warning}>
