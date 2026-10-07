@@ -127,6 +127,7 @@ export function createInspectorWorkspaceState(
     nextPaneOrdinal: 2,
     nextSplitOrdinal: 1,
     nextTabOrdinal: 1,
+    nextRunOrdinal: 1,
   };
   if (!initialOverview) return empty;
 
@@ -316,6 +317,7 @@ function reduceInspectorWorkspace(
     case "session/dismiss-error":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
+        queryFailure: null,
         error: null,
         errorCategory: null,
       }));
@@ -413,6 +415,7 @@ function reduceInspectorWorkspace(
           ...session,
           error: null,
           errorCategory: null,
+          queryFailure: null,
         }),
       ), action.tabId, (tab) => tab.kind === "file" ? {
         ...tab,
@@ -446,6 +449,7 @@ function reduceInspectorWorkspace(
         (session) => ({
           ...session,
           latestRun: action.query,
+          queryFailure: null,
           error: null,
           errorCategory: null,
         }),
@@ -461,8 +465,9 @@ function reduceInspectorWorkspace(
         action.sessionId,
         (session) => ({
           ...session,
-          error: action.error,
-          errorCategory: "query",
+          error: null,
+          errorCategory: null,
+          queryFailure: action.error,
         }),
       ), action.tabId, (tab) => tab.kind === "file" && queryMayPresent(state, action.tabId)
         ? { ...tab, preview: null, route: { root: "query" } }
@@ -685,6 +690,7 @@ function openSession(
     id: sessionId,
     overview: cloneOverview(action.session.overview),
     document: EMPTY_DOCUMENT_SESSION,
+    queryFailure: null,
     queryDraft: action.session.queryDraft
       ?? copied?.queryDraft
       ?? latestRun?.sql
@@ -983,6 +989,7 @@ function createRunTab(
     : findSessionPaneId(state, sessionId);
   if (!session || !paneId) return state;
 
+  const namedRun: QueryRun = { ...run, displayOrdinal: state.nextRunOrdinal };
   const producer = session.overview.worker
     ? Object.freeze({ ...session.overview.worker }) : null;
   const tabId = `run-tab-${state.nextTabOrdinal}`;
@@ -991,15 +998,16 @@ function createRunTab(
     sessionId,
     kind: "run",
     route: { root: "run", page: "summary" },
-    run,
+    run: namedRun,
     producer,
   };
   const previousActivePaneId = state.activePaneId;
   const previousActiveTabId = state.panes[paneId]?.activeTabId ?? null;
   const appended = appendTabToPane({
-    ...state,
+    ...updateSession(state, sessionId, current => ({ ...current, latestRun: namedRun })),
     tabs: { ...state.tabs, [tabId]: tab },
     nextTabOrdinal: state.nextTabOrdinal + 1,
+    nextRunOrdinal: state.nextRunOrdinal + 1,
   }, paneId, tabId);
   if (activate) return appended;
   return {

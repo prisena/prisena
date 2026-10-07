@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
 import { inspectorApi } from "../api";
 import { BUILD_QUERY } from "../buildSelection";
-import { errorMessage } from "../shared/errors";
+import { queryFailureFromError } from "./queryFailure";
 import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import { getSessionState, getTabState } from "./workspaceSelectors";
@@ -84,7 +84,7 @@ export async function executeSessionQuery(
       // A stale attempt is already settled and refuses this too; an exact
       // attempt whose Run was not admitted must not keep its Tab running.
       dispatch({ type: "run/failed", sessionId, tabId, attemptId,
-        error: "The producing plugin did not admit this Run for its Session." });
+        error: queryFailureFromError("The producing plugin did not admit this Run for its Session.") });
       return "failed";
     }
     return "succeeded";
@@ -96,7 +96,7 @@ export async function executeSessionQuery(
       return "canceled";
     }
     pluginRenderPerformance.expire(cancelFeedbackKey, "requestFailed", "failed");
-    dispatch({ type: "run/failed", sessionId, tabId, attemptId, error: errorMessage(error) });
+    dispatch({ type: "run/failed", sessionId, tabId, attemptId, error: queryFailureFromError(error) });
     return "failed";
   }
 }

@@ -17,6 +17,7 @@ export type ToolPageTone = "data" | "page";
 export function ToolPage({
   kind,
   title,
+  titleHint,
   source,
   icon,
   tone = "data",
@@ -27,6 +28,7 @@ export function ToolPage({
   /** What kind of Tool this is. Omitted when the title already says it. */
   kind?: string;
   title: string;
+  titleHint?: string;
   /** The source, where nothing else on the page states it. */
   source?: string;
   icon: WorkbenchIconName;
@@ -48,7 +50,7 @@ export function ToolPage({
         </span>
         <span className="tool-page__copy">
           {statedKind && <span className="eyebrow">{statedKind}</span>}
-          <h2 title={title}>{title}</h2>
+          <h2 title={titleHint ?? title}>{title}</h2>
           {statedSource && <span className="tool-page__source" title={statedSource}>{statedSource}</span>}
         </span>
         {dismiss}

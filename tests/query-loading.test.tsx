@@ -1,3 +1,4 @@
+import { queryFailureFromError } from "../src/workbench/queryFailure";
 import { expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
@@ -72,13 +73,13 @@ test("completion removes loading state and creates one immutable Run while failu
   const queryPage = reduce(completed, { type: "tab/navigate", sourceTabId: "source", route: { root: "query" } });
   const running = reduce(queryPage, start);
   expect(running.tabs[run.id]).toBe(run);
-  const failed = reduce(running, { type: "run/failed", sessionId: "source", tabId: "source", error: "Query failed" });
+  const failed = reduce(running, { type: "run/failed", sessionId: "source", tabId: "source", error: queryFailureFromError("Query failed") });
   expect(failed.tabs.source).not.toHaveProperty('queryProgress');
   if (failed.tabs.source.kind !== "file") throw Error("Missing File Tab");
   expect(failed.tabs.source.route).toEqual({ root: "query" });
   expect(failed.tabs[run.id]).toBe(run);
-  expect(failed.sessions.source.error).toBe("Query failed");
-  expect(failed.sessions.source.latestRun).toBe(mockQueryRun);
+  expect(failed.sessions.source.queryFailure?.message).toBe("Query failed");
+  expect(failed.sessions.source.latestRun).toEqual({ ...mockQueryRun, displayOrdinal: 1 });
 });
 
 test("unknown input stays unknown and elapsed time derives from the retained start clock", () => {
@@ -123,7 +124,7 @@ test("a later canceled Query does not mark an earlier immutable Run as failed", 
     type: "run/canceled", sessionId: "source", tabId: "source", attemptId: "second-query",
   });
   expect(canceled.tabs[oldRun.id]).toBe(oldRun);
-  expect(canceled.sessions.source.latestRun).toBe(mockQueryRun);
+  expect(canceled.sessions.source.latestRun).toEqual({ ...mockQueryRun, displayOrdinal: 1 });
   expect(projectInspectionTab(oldRun, canceled.sessions.source).hasError).toBe(false);
   const file = canceled.tabs.source;
   if (file.kind !== "file") throw Error("Missing File Tab");
@@ -207,7 +208,7 @@ test("a Run its Session's producer does not admit fails the attempt instead of p
     expect(Object.values(state.tabs).some(tab => tab.kind === "run")).toBe(false);
     expect(state.runningSessionIds).toEqual([]);
     expect(state.sessions.source?.latestRun ?? null).toBeNull();
-    expect(state.sessions.source?.error).toContain("did not admit this Run");
+    expect(state.sessions.source?.queryFailure?.message).toContain("did not admit this Run");
     if (state.tabs.source?.kind !== "file") throw Error("Missing File Tab");
     expect(state.tabs.source.queryProgress).toBeUndefined();
   } finally {

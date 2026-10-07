@@ -5,6 +5,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Query planning failures explain how to check table and column names and list
+  the Session's retained tables. Query owns the failure notice; shell and
+  Properties no longer repeat it. Native codes and bounded diagnostics remain
+  available verbatim in details, and a successful Query clears the failure.
+
+- Successful Runs receive a stable Workspace-wide number and a short SQL excerpt
+  in Tabs, breadcrumbs, Quick Access, page headers and result titles. Closing a
+  Run never reuses its number; Editor Windows show the owner's same names. Exact
+  Run handles and complete SQL remain in details and hover text.
+
 - The Generator's automatic folder name follows Scale Factor edits while keeping
   the batch timestamp. Editing the name preserves it across later scale changes;
   New batch restores automatic naming, and accepted batches keep their frozen name.

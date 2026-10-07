@@ -159,6 +159,12 @@ removed 2026-09-26). Every check below runs locally. Host, Worker-runtime and
 protocol changes also run the ignored `spawned_worker` tests against the built
 Worker binary ([plugin checks](docs/PLUGINS.md#checks)).
 
+Interaction tests under `bun test tests` use `tests/reactDomFixture.tsx`, a
+disposable test-only happy-dom DOM with the exact dependency pin in
+`package.json` / `bun.lock`. It mounts real React controls and effects and
+restores the prior DOM globals when disposed. SSR tests keep
+`renderToStaticMarkup`; fixtures for a real browser stay under `tests/browser/`.
+
 | Change | Required checks |
 | --- | --- |
 | Documentation only | Validate facts and relative links; run `git diff --check` |

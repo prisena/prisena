@@ -267,6 +267,7 @@ export function projectSessionState(
     ui: {
       queryDraft: session.queryDraft,
       busy: inspectionSessionBusy(state, tabId),
+      queryFailure: tab.kind === "file" ? session.queryFailure ?? null : null,
       error: session.error,
       errorCategory: session.errorCategory,
     },
@@ -433,7 +434,7 @@ export function projectInspectionTab(
   session: InspectionSessionState,
 ): InspectionTabBinding {
   const reference = projectInspectionSessionReference(session);
-  const hasError = session.error !== null;
+  const hasError = session.error !== null || Boolean(session.queryFailure);
   const closing = session.closeRequest !== null;
   return tab.kind === "file"
     ? {
@@ -456,6 +457,8 @@ export function projectInspectionTab(
         kind: "run",
         route: tab.route,
         runId: tab.run.runId,
+        displayOrdinal: tab.run.displayOrdinal,
+        sql: tab.run.sql,
         producer: tab.producer,
       };
 }

@@ -171,6 +171,7 @@ const RESOURCE_FAILURE_MESSAGES = new Map<string, string>([
 
 /** A Job that ended without a claimable result, named by the fixed code the Host pushed. */
 export class FormatJobFailure extends Error {
+  readonly summary: string;
   readonly jobId: string;
   readonly state: FormatJobState;
   readonly code: string | null;
@@ -179,13 +180,11 @@ export class FormatJobFailure extends Error {
   readonly detailOmitted: boolean;
   constructor(jobId: string, state: FormatJobState, code: string | null, subject: string | null = null,
     diagnostic?: OperationDiagnosticV1, detailOmitted = false) {
-    super(
-      state === "canceled"
-        ? "The Worker Job was canceled"
-        : code === null
-          ? "The Worker Job failed"
-          : failureMessage(RESOURCE_FAILURE_MESSAGES.get(code) ?? `The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`, diagnostic, detailOmitted),
-    );
+    const summary = state === "canceled" ? "The Worker Job was canceled"
+      : code === null ? "The Worker Job failed"
+      : RESOURCE_FAILURE_MESSAGES.get(code) ?? `The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`;
+    super(state === "canceled" || code === null ? summary : failureMessage(summary, diagnostic, detailOmitted));
+    this.summary = summary;
     this.name = "FormatJobFailure";
     this.jobId = jobId;
     this.state = state;

@@ -223,7 +223,7 @@ export const PaneNavigation = memo(function PaneNavigation({
                       onSelect={() => workspaceActions.activateTab(pane.id, tab.tabId)}
                     >
                       <span aria-hidden="true"><TabGlyph tab={tab} /></span>
-                      <strong title={[title, workbenchTabSourcePath(tab)].filter(Boolean).join("\n")}>
+                      <strong title={[title, tab.kind === "run" ? tab.runId : null, workbenchTabSourcePath(tab)].filter(Boolean).join("\n")}>
                         <span className="pane-tab-overflow__name">{title}</span>
                         {tabContexts.has(tab.tabId) && (
                           <span className="workbench-tab__context">{tabContexts.get(tab.tabId)}</span>
@@ -526,6 +526,7 @@ function WorkbenchTab({
       ].join("\n")
     : [
         title,
+        tab.kind === "run" ? tab.runId : null,
         tab.sourcePath,
         fact("workspace.targetRevision", tab.sourceRevision),
         fact("overview.fileSize", formats.bytes(tab.fileSize)),
@@ -557,6 +558,7 @@ function WorkbenchTab({
             data-workspace-tab-title={title}
             className={cx(
               "workbench-tab",
+              tab.kind === "run" && "is-run",
               active && "is-active",
               dragging && "is-dragging",
               dropTarget && "is-drop-target",

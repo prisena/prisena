@@ -141,6 +141,20 @@ registry, or detached window.
   Latest Run pointer and leaves the File Tab in Query. A failed query stays in
   Query and preserves the Session's prior successful Run and all older Run
   Tabs; later Runs never rewrite older open Run Tabs.
+- Admitting a successful Run assigns a Workspace-wide monotonic display ordinal,
+  starting at 1; closing Tabs or Sessions and changing the Root never reuses it.
+  The sequence is process-local presentation, never persisted (ADR-0019) or part
+  of Run identity. Tabs, breadcrumbs, Quick Access, page headers and result titles
+  pair it with a whitespace-collapsed SQL excerpt of at most 64 Unicode code points,
+  including an ellipsis when cut. Editor Windows project the owner's same name.
+  Exact SQL and `runId` stay unchanged; the handle remains in details and hover text.
+- Query failures retain their typed code, subject and bounded native diagnostic
+  through the reducer. The Query editor owns the primary alert; shell and
+  Properties do not repeat it. Planning guidance names only the Session's real
+  tables (`data` first, followed by the overview's retained metadata tables).
+  Raw diagnostics and truncation/omission markers remain secondary, verbatim
+  evidence; ADR-0164's diagnostic whitelist stays unchanged. A successful Query
+  clears the failure while earlier Run Tabs stay retained.
 - The shared Outline is a presentation-only projection of the document's
   outline within its bounds. It is collapsed by default, lists a node's
   children lazily through the node's own retained listing (at most 4,096

@@ -1,3 +1,4 @@
+import { queryFailureFromError } from "../src/workbench/queryFailure";
 import { describe, expect, test } from "bun:test";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
 import type {
@@ -552,14 +553,14 @@ describe("Inspector Workspace state", () => {
         type: "run/failed",
         sessionId: "session-a",
         tabId: "session-a",
-        error: "SQL planning failed",
+        error: queryFailureFromError("SQL planning failed"),
       },
     );
     expect(getSessionState(state, "session-a")?.latestRun?.runId).toBe(
       "run-a-without-summary",
     );
-    expect(getSessionState(state, "session-a")?.error).toBe("SQL planning failed");
-    expect(getSessionState(state, "session-a")?.errorCategory).toBe("query");
+    expect(getSessionState(state, "session-a")?.queryFailure?.message).toBe("SQL planning failed");
+    expect(getSessionState(state, "session-a")?.errorCategory).toBeNull();
     expect(projectSessionState(state, "session-a")?.tab.hasError).toBe(true);
 
     state = reduce(state, {

@@ -1,3 +1,4 @@
+import { runDisplayName } from "../../workbench/runDisplayName";
 import { useI18n } from "../../i18n";
 import { ArrowGrid } from "../table/ArrowGrid";
 import { RunResultContextRail } from "../run/RunResultContextRail";
@@ -35,7 +36,7 @@ export function RunResultToolView() {
     <div className="data-tool-view" role="region" aria-label={t("runResult.ariaLabel")}>
       {/* The Run is the subject, named as the Run page names it; the source it
         * read is stated here because the rail has no scope trail to state it. */}
-      <ToolPage icon="results" kind={t("shell.runResultView")} title={run.runId} source={context.sourceName}>
+      <ToolPage icon="results" kind={t("shell.runResultView")} title={runDisplayName(run, t)} titleHint={run.runId} source={context.sourceName}>
         {(header) => (
           <DataToolFrame
             railHeader={header}

@@ -1,5 +1,7 @@
 import { useI18n } from "../../i18n";
-import type { InspectorErrorCategory, QueryRun } from "../../types";
+import type { InspectorErrorCategory, QueryRun, QueryFailure } from "../../types";
+import { runDisplayName } from "../../workbench/runDisplayName";
+import { QueryFailureAlert } from "./QueryFailureAlert";
 import { Panel } from "../primitives/Panel";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { SqlEditor } from "../sql-editor/SqlEditor";
@@ -17,6 +19,7 @@ export function QueryEditor({
   onSqlChange,
   onRun,
   compact = false,
+  failure = null,
   error = null,
   errorCategory = null,
   blockedReason = null,
@@ -41,6 +44,7 @@ export function QueryEditor({
   onSqlChange(sql: string): void;
   onRun(sql: string): Promise<void>;
   compact?: boolean;
+  failure?: QueryFailure | null;
   error?: string | null;
   errorCategory?: InspectorErrorCategory | null;
 }) {
@@ -91,6 +95,7 @@ export function QueryEditor({
           </>
         )}
       </div>
+      {failure && <QueryFailureAlert failure={failure} tables={["data", ...tables]} />}
       <SqlEditor
         documentId={sessionId}
         ariaLabel={t("query.ariaLabel")}
@@ -99,7 +104,7 @@ export function QueryEditor({
         completion={completion}
         onChange={onSqlChange}
       />
-      {error && (
+      {!failure && error && (
         <div
           className="query-error"
           role="alert"
@@ -111,7 +116,7 @@ export function QueryEditor({
       {query && (
         <div className="run-summary" role="status">
           <span className="status-light is-complete" aria-hidden="true" />
-          <strong>{query.runId}</strong>
+          <strong title={query.runId}>{runDisplayName(query, t)}</strong>
           <span>{formats.duration(query.durationMs)}</span>
           <span>{t("query.resultRowsRetained", {
             captured: formats.number(query.coverage.retainedRows),

@@ -1,3 +1,4 @@
+import { queryFailureFromError } from "../src/workbench/queryFailure";
 import { describe, expect, test } from "bun:test";
 import { mockOverview } from "./documentFixtures";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
@@ -124,8 +125,8 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     const privateRun = mockParquetPluginRun("run-seeded");
     const seeded = createInspectorWorkspaceState(overview, privateRun);
     const [tab] = runTabs(seeded);
-    expect(tab?.kind === "run" && tab.run).toBe(privateRun);
-    expect(seeded.sessions["session-seeded"]?.latestRun).toBe(privateRun);
+    expect(tab?.kind === "run" && tab.run).toEqual({ ...privateRun, displayOrdinal: 1 });
+    expect(seeded.sessions["session-seeded"]?.latestRun).toBe(tab?.kind === "run" ? tab.run : null);
     const { worker: _producer, ...withoutProducer } = overview;
     const producerless = createInspectorWorkspaceState(withoutProducer, mockQueryRun);
     expect(runTabs(producerless)).toHaveLength(1);
@@ -153,7 +154,7 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
       attemptId: "attempt-a", query: run })).toBe(canceled);
 
     const failed = reduce(running(canceled, "session-a", "attempt-b"), { type: "run/failed",
-      sessionId: "session-a", tabId: "session-a", attemptId: "attempt-b", error: "boom" });
+      sessionId: "session-a", tabId: "session-a", attemptId: "attempt-b", error: queryFailureFromError("boom") });
     expect(reduce(failed, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
       attemptId: "attempt-b", query: mockParquetPluginRun("run-b") })).toBe(failed);
     expect(runTabs(failed)).toHaveLength(0);
@@ -175,10 +176,11 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     expect(tabs).toHaveLength(2);
     const oldTab = state.tabs[first.id];
     if (oldTab?.kind !== "run") throw new Error("Older Run Tab disappeared");
-    expect(oldTab.run).toBe(older);
+    expect(oldTab.run).toBe(first.run);
+    expect(oldTab.run).toEqual({ ...older, displayOrdinal: 1 });
     expect(offeredRunPages(oldTab.run)).toContain("plans");
     expect(oldTab.route).toEqual({ root: "run", page: "plans" });
-    expect(state.sessions["session-a"]?.latestRun).toBe(newer);
+    expect(state.sessions["session-a"]?.latestRun).toEqual({ ...newer, displayOrdinal: 2 });
     const newTab = tabs.find(tab => tab.id !== first.id);
     expect(newTab?.kind === "run" && offeredRunPages(newTab.run)).not.toContain("plans");
   });

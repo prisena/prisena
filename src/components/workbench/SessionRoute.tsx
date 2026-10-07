@@ -247,6 +247,7 @@ function SessionRouteView({
         blockedReason={queryBlockedReason}
         sourceName={sessionReference.sourceName}
         completion={queryCompletion(session, formatCapabilities)}
+        failure={ui.queryFailure}
         error={ui.error}
         errorCategory={ui.errorCategory}
         onSqlChange={actions.updateQueryDraft}

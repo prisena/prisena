@@ -111,9 +111,9 @@ test("query failure keeps prior results and reports a Query error without publis
   await h.actions.activateWorkspaceEntry("root", "entry", options);
   expect(runs(h.state())).toHaveLength(1);
   expect(h.state().tabs[olderRun.id]).toBe(olderRun);
-  expect(h.state().sessions.source.latestRun).toBe(mockQueryRun);
-  expect(h.state().sessions.source.error).toBe("source revision changed");
-  expect(h.state().sessions.source.errorCategory).toBe("query");
+  expect(h.state().sessions.source.latestRun).toEqual({ ...mockQueryRun, displayOrdinal: 1 });
+  expect(h.state().sessions.source.queryFailure?.message).toBe("source revision changed");
+  expect(h.state().sessions.source.errorCategory).toBeNull();
   expect(h.state().runningSessionIds).toEqual([]);
   expect(Object.keys(h.state().openAttempts)).toEqual([]);
 });
@@ -129,7 +129,7 @@ test("a source retained only by a Run receives a fresh File owner before the qui
   expect(activate.mock.calls.map(call => call[2])).toEqual(["focusOrOpen", "fresh"]);
   expect(query.mock.calls[0][0]).toBe("fresh-owner");
   expect(runs(h.state())).toHaveLength(2);
-  expect(h.state().sessions.source.latestRun).toBe(mockQueryRun);
+  expect(h.state().sessions.source.latestRun).toEqual({ ...mockQueryRun, displayOrdinal: 1 });
   expect(Object.keys(h.state().openAttempts)).toEqual([]);
 });
 

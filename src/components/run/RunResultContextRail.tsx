@@ -5,8 +5,8 @@ import { Tag } from "../primitives/Tag";
 
 /**
  * What the Run Result's rows are: how much of the result was captured, and
- * which bound held it back, then the statement that produced it. The Run is
- * the Tool page's subject, so the rail does not name it again; a capture that
+ * which bound held it back, then the statement that produced it. The short Run name is
+ * the Tool page's subject; the rail retains its exact handle separately; a capture that
  * falls short says so in its facts, and a complete one states no bound
  * (ADR-0157).
  */
@@ -21,6 +21,7 @@ export function RunResultContextRail({ query }: { query: QueryRun }) {
     <ContextRail
       ariaLabel={t("runResult.context")}
       facts={[
+        { label: t("run.identityTitle"), value: { kind: "text", value: query.runId } },
         {
           label: t("run.rows"),
           value: {

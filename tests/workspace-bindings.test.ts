@@ -31,8 +31,9 @@ describe("Workspace Pane binding projector", () => {
     ].reduce(inspectorWorkspaceReducer, createInspectorWorkspaceState());
     const active = createWorkspacePaneBindingsProjector(() => inspectorActions)(state)[0]
       ?.activeSession;
-    expect(active?.runSnapshot).toBe(run);
-    expect(active?.latestRun).toBe(run);
+    expect(active?.runSnapshot).toEqual({ ...run, displayOrdinal: 1 });
+    expect(active?.runSnapshot?.table).toBe(run.table);
+    expect(active?.latestRun).toBe(active?.runSnapshot);
     expect(active?.runPages).toEqual(["summary", "plans", "arrow"]);
   });
 
