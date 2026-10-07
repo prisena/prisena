@@ -31,8 +31,8 @@
 | --- | --- | --- | --- |
 | 0 | 巡检报告与本台账 | 两份文档进入 `docs/research/` | 已合入 [#609](https://github.com/prisena/prisena/pull/609)，`7bb9fe31` |
 | 1 | 三个状态缺陷：F01、F09、F10 | **F01**：新批次草稿的自动目录名跟随 Scale Factor 变化；手改过的名称保留；已完成批次的冻结信息不变。**F09**：保存/复制/取消/失败提示绑定到产生它的 `captureToken`，token 变化时清除旧提示，旧 token 晚到的异步结果不写入当前提示。**F10**：页面通过 `view.reveal` 请求 Properties 等主侧栏 Tool 时，若主侧栏正显示 Generator 或 Connections，就切回工具视图，使被请求的 Tool 可见；Dock 接口与布局投影不变，也不经 Workspace reducer 移动 Tool。三项各有回归测试 | 已合入 [#610](https://github.com/prisena/prisena/pull/610)，`e54392c6` |
-| 2 | 查询失败与 Run 命名：F02、F03 | **F02**：`queryPlanningFailed` 等失败码在 Query 区显示类型化的可操作提示，例如检查表名/列名，并列出当前 Session 实际注册的表；原始码、subject 和已有的有界诊断作为详情原样保留；同一失败不再在 Toast、编辑器下方和 Properties 重复出现三遍；成功执行后错误清除，旧 Run 保留。**F03**：Run 有稳定的展示名（Workspace 内单调递增的序号加 SQL 摘录），用于 Tab、面包屑/页头、Quick Access 和结果标题；精确的 job handle 在详情和提示中仍可查看；Run 身份、生命周期和 SQL 证据不变 | 已实现：结构化失败由 Query 编辑器单处提示；Run 使用 Workspace 序号与 64 个 Unicode 码点的 SQL 摘录。1,644 项 Bun 测试、typecheck、build 与 6 组前端选择检查通过；浏览器复核通过；native GUI pending（桌面锁定）。待 Lead 复核合入 |
-| 3 | 诊断：回调 warning 与故障后录制缺口 | **回调**：原生复现 `[TAURI] Couldn't find callback id`，确定是哪一类回调（事件监听、Job Channel 还是 invoke）在什么生命周期点失效；若是真实的泄漏或时序问题，在所属接缝修复并补测试。**缺口**：查清 Worker 故障后，同一 Host 后续每份录制为什么都带着 `closedRealms=1 / missingFinal=2`，直到 Host 重启；新的录制代际只应期待本代仍存活的来源，真实丢失只计入发生丢失的那份录制。若找不到根因，提交诊断记录，不做猜测性修复 | 未开始 |
+| 2 | 查询失败与 Run 命名：F02、F03 | **F02**：`queryPlanningFailed` 等失败码在 Query 区显示类型化的可操作提示，例如检查表名/列名，并列出当前 Session 实际注册的表；原始码、subject 和已有的有界诊断作为详情原样保留；同一失败不再在 Toast、编辑器下方和 Properties 重复出现三遍；成功执行后错误清除，旧 Run 保留。**F03**：Run 有稳定的展示名（Workspace 内单调递增的序号加 SQL 摘录），用于 Tab、面包屑/页头、Quick Access 和结果标题；精确的 job handle 在详情和提示中仍可查看；Run 身份、生命周期和 SQL 证据不变 | 已合入 [#611](https://github.com/prisena/prisena/pull/611)，`ad66f197` |
+| 3 | 诊断：回调 warning 与故障后录制缺口 | **回调**：原生复现 `[TAURI] Couldn't find callback id`，确定是哪一类回调（事件监听、Job Channel 还是 invoke）在什么生命周期点失效；若是真实的泄漏或时序问题，在所属接缝修复并补测试。**缺口**：查清 Worker 故障后，同一 Host 后续每份录制为什么都带着 `closedRealms=1 / missingFinal=2`，直到 Host 重启；新的录制代际只应期待本代仍存活的来源，真实丢失只计入发生丢失的那份录制。若找不到根因，提交诊断记录，不做猜测性修复 | 已定位并修复：连接退出时原子关闭诊断参与；新 Begin 排除保留的已关闭端点；已退出接收线程不再等待 Off 确认。真实 Worker 的丢失与两次后续捕获通过；回调 warning 仅复现候选路径，审计归属未确定，详见阶段 3 诊断记录；native GUI pending |
 | 4 | 布局与信息密度：F04、F05、F07、F08 | **F04**：Generator 的步骤区独立滚动，操作区占用真实高度，聚焦的输入滚动到操作区上方。**F05**：录制预览显示友好的阶段名，原始码作为次要信息；预览区独立滚动，导出操作始终可见；按时限、Job 结束或延长上限到时自动结束时只给出状态提示，不弹模态框；显式 Stop（含原生菜单）后才打开预览。需要的结束原因由 Host 状态提供。**F07**：结果区的最大化入口更明显，上下文说明可收起；当前 Tab 没有可显示的 Tool 时，不留下大块空 Panel；用户的布局选择保留，全部经 Dock 意图与投影实现。**F08**：Opening & Resources 先给出容量、当前使用和状态的摘要，cohort/revision/ACK 等精确身份放进可展开的详情，值保持完整 | 未开始 |
 | 5 | Plan Profile 的截断告警：F06 | 截断短缺关联到真实算子，同类短缺合并为带数量和位置的摘要（跨作用域的重复只显示一次并注明来源）；Profile 默认突出关键指标；每节点预算与全部短缺证据保留，不补齐比例，不扩大采集上限 | 未开始 |
 
@@ -79,6 +79,49 @@
 - 证据：主仓库忽略目录 `target/ui-audit-evidence/phase-2/` 中的 `binding.json`、`browser-smoke.mjs`、
   `browser-smoke.log`、截图与对应 DOM / AX JSON、自动化日志、`native-status.json` 和 `review.md`。
   `CONTRIBUTING.md` 已补充 test-only happy-dom fixture、SSR 与真实浏览器测试的区别。
+
+## 阶段 3 验证（2026-10-07）
+
+- [诊断记录](ui-audit-phase3-diagnosis-20261007.md) 分别记录两个异常，未将它们推断为同一原因。
+  回调警告的审计 id 缺少注册归属和逐条时间；锁定版本的 Tauri 脚本与 API 在受控 IPC 中复现
+  排队事件及 unlisten 失败的重复 warning，Channel 顺序/end 实验正常。本阶段不改回调代码，
+  记录了用 Web Inspector 断点定位第一个原生 warning 的实验。
+- 捕获缺口由三个已复现的生命周期问题组成：丢失连接仍持有 open 诊断端点；新 Begin 仅看引用计数，
+  重复纳入已关闭端点；已退出 receiver 等待一秒 Off 确认，耗尽 WebView final 窗口。
+  修复以原子 unavailable 标记业务退出，诊断 consumer 完成 socket/线程退出并排除关闭端点，
+  保留旧代 Off 的未报告 closure 与尾部。差分实验恢复旧 registry/receiver 后复现 **1/2/invalid=0**。
+- 自动化：`cargo fmt --all -- --check`、`cargo test --workspace --locked`（772 pass，0 fail，20 ignored）、
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`、`bun run worker:build`、
+  `bun run typecheck`、`bun test tests`（1,644 pass，0 fail；151 个文件，30,605 个断言）、
+  `bun run build`、`bun run frontend-selection:check`（6 组）与 `git diff --check` 通过。
+  六项新增普通 Rust 回归检查关闭端点的代际排除、Off 尾部、已退出确认、休眠 receiver 清理与缺失 final 的真实性。
+- 真实 Worker：下列 ignored suite **7 pass，0 fail**，覆盖 supervisor/posix_spawn/Seatbelt、
+  独立 FD202、Open/Query/Generate、资源与真实 spill、诊断 retirement 后同一进程继续 Query、Worker 丢失与 Retry。
+  新增捕获回归保留 Lost Session/旧连接，故障代为 **1/0**，后两代为 **0/0 → 0/0**，第三代包含新 Worker 的
+  Open/COUNT；final 是通过正式 recorder ingress 提交的模拟 WebView 输入。另一个单测故意不交付两个 final，
+  故障捕获仍为 **1/2**，没有清洗冻结计数。同步 spawned fixtures 共用测试用的进程级 revision 序列，
+  避免原有资源 probe 的固定 Off revision 与下一 fixture 的序列冲突；生产 revision 接口不变。
+
+```bash
+# 在阶段 worktree；target 使用主仓库的共享编译目录。
+CARGO_TARGET_DIR=/Users/xunixhuang/Source/mine_project/prisena/target bun run worker:build
+CARGO_TARGET_DIR=/Users/xunixhuang/Source/mine_project/prisena/target \
+PRISENA_SMOKE_WORKER=/Users/xunixhuang/Source/mine_project/prisena/target/debug/prisena-default-worker \
+PRISENA_RESOURCE_PRESSURE_FIXTURE=/tmp/prisena-p4-reservation-pressure.parquet \
+cargo test -p prisena-default-worker --locked --no-default-features \
+  --features plugin-parquet,query,generate --lib spawned_worker_ \
+  -- --ignored --nocapture --test-threads=1
+```
+
+- Standards 复核发现 Off 休眠 receiver 未被唤醒的问题，已补充诊断侧 retirement 与确定性回归；
+  修复后 Standards / Spec 两条复核均清零。
+- 原生：**native GUI pending**，桌面检查仍为 `locked=1 onConsole=1`。需在隔离 debug bundle 中完成
+  Query/取消、Editor 生命周期、捕获、Worker kill/Retry 的 Console 归属定位，以及同一 Host 故障前后的真实捕获。
+  本阶段没有 UI 或前端改动，浏览器视觉检查不适用；协议实验与 headless Worker 测试不代替 WKWebView 验收。
+- 证据：主仓库 `target/ui-audit-evidence/phase-3/` 中的 manifest 摘录、五个 red 日志、green/gate 日志、
+  `tauri-event-lifecycle.mjs` 及两次实验日志、`headless-capture-coverage.json`、`binding.json`、
+  `native-status.json` 和 `review.md`。普通 debug 链接仍输出既有的 macOS `__eh_frame` compact-unwind size warning；
+  Clippy `-D warnings` 通过，本阶段没有修改链接配置。
 
 ## 不在本计划内
 
