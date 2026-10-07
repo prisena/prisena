@@ -1219,6 +1219,10 @@ mod tests {
     pub(super) static SERIAL: Mutex<()> = Mutex::new(());
     #[test]
     fn unavailable_off_receiver_releases_its_socket_and_thread_on_consumer_begin() {
+        // Endpoint sockets and receiver threads change the process FD count
+        // that `all_received_rights_are_closed_even_when_packet_is_malformed`
+        // compares; every endpoint test runs under the same serial lock.
+        let _serial = SERIAL.lock().unwrap();
         let (a, _peer) = pair().unwrap();
         let endpoint = Endpoint::host(a).unwrap();
         until(|| endpoint.wake.parked_poll.load(Ordering::Acquire));
@@ -1251,6 +1255,7 @@ mod tests {
     }
     #[test]
     fn retired_receiver_cannot_consume_the_final_segment_drain_window() {
+        let _serial = SERIAL.lock().unwrap();
         let (a, _peer) = pair().unwrap();
         let endpoint = Endpoint::host(a).unwrap();
         assert!(endpoint.set_generation(301));
