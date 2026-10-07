@@ -1,3 +1,4 @@
+import { queryFailureFromError } from "../src/workbench/queryFailure";
 import { describe, expect, test } from "bun:test";
 import type { DocumentPageDescriptor, InspectionRoute, NavigationLocation } from "../src/types";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
@@ -303,7 +304,7 @@ describe("latest presentation intent", () => {
     state = navigate(state, "A", schema);
     const history = state.navigation.history;
     state = terminal === "failed"
-      ? reduce(state, { type: "run/failed", sessionId: "A", tabId: "A", attemptId: "attempt", error: "failed" })
+      ? reduce(state, { type: "run/failed", sessionId: "A", tabId: "A", attemptId: "attempt", error: queryFailureFromError("failed") })
       : reduce(state, { type: "run/canceled", sessionId: "A", tabId: "A", attemptId: "attempt" });
     expect(workspaceNavigationLocation(state, "A")).toMatchObject({ route: schema });
     expect(state.navigation.history).toBe(history);

@@ -51,6 +51,7 @@ interface CommandItem {
   label: string;
   description: string;
   keywords: string;
+  titleHint?: string;
   icon: WorkbenchIconName;
   run(): void;
 }
@@ -230,7 +231,8 @@ export function CommandCenter({
           group: "tabs",
           label,
           description,
-          keywords: `${label} ${description} ${tab.sourceName}`,
+          keywords: `${label} ${description} ${tab.sourceName} ${tab.kind === "run" ? tab.runId : ""}`,
+          titleHint: tab.kind === "run" ? tab.runId : undefined,
           icon: tab.kind === "run" ? "run" : targetKindIcon(tab.targetKind),
           run: () => workspaceActions.activateTab(paneId, tab.tabId),
         });
@@ -552,6 +554,7 @@ export function CommandCenter({
               id={`${listboxId}-${item.id}`}
               type="button"
               role="option"
+              title={item.titleHint}
               tabIndex={-1}
               aria-selected={index === selectedIndex}
               aria-label={startsGroup

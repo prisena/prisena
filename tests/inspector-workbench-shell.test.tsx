@@ -55,7 +55,7 @@ describe("Inspector Workbench shell", () => {
     // can emit only its mount node during SSR after preload; the containing
     // Query editor remains mounted in either module state.
     expect(elements(editor, (tag) => tag.includes(' hidden=""'))
-      .some((element) => element.includes('aria-label="SQL query"'))).toBe(true);
+      .some((element) => element.includes('query-editor-panel'))).toBe(true);
     const oldRun = session("query-source", { root: "run", page: "summary" }, mockQueryRun);
     expect(renderOne(oldRun, { runningSessionId: "query-source" })).not.toContain("The query is executing.");
   });
@@ -489,10 +489,10 @@ describe("Inspector Workbench shell", () => {
     const markup = renderOne(session("session-results", { root: "run", page: "results" }, { ...mockQueryRun, sql: fullSql }));
     const runResultTool = toolOf(markup, "runResult");
     expect(runResultTool).toContain('class="virtual-table is-fill"');
-    expect(runResultTool).toContain(`<h2 title="${mockQueryRun.runId}">${mockQueryRun.runId}</h2>`);
+    expect(runResultTool).toContain(`<h2 title="${mockQueryRun.runId}">Run · 01JQ4Q7B</h2>`);
     expect(runResultTool).toContain("Run result context");
-    // The rail does not name the Run again; it states the capture.
-    expect(labelled(runResultTool, "Run result context")).not.toContain(mockQueryRun.runId);
+    // The short display name keeps its exact handle in the result details.
+    expect(labelled(runResultTool, "Run result context")).toContain(mockQueryRun.runId);
     // The complete SQL scrolls in its own keyboard-reachable region, highlighted.
     const sql = labelled(runResultTool, "SQL");
     expect(sql).toContain('role="region"');

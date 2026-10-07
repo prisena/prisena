@@ -410,6 +410,15 @@ export interface RunTargetBinding {
   sourceAccess?: SourceAccess;
 }
 
+/** Frontend-only failure state; diagnostic is the generated, bounded native evidence. */
+export interface QueryFailure {
+  readonly message: string;
+  readonly code: string | null;
+  readonly subject: string | null;
+  readonly diagnostic?: import("./generated/wire/types").OperationDiagnosticV1;
+  readonly detailOmitted: boolean;
+}
+
 /**
  * One immutable Query Run, the same for every plugin (ADR-0155): the
  * Workbench's envelope facts, the engine evidence the Worker restated in the
@@ -418,6 +427,8 @@ export interface RunTargetBinding {
  */
 export interface QueryRun {
   readonly runId: string;
+  /** Ephemeral Workspace presentation, assigned at admission; never Run identity. */
+  readonly displayOrdinal?: number;
   readonly status: "completed";
   readonly durationMs: number;
   readonly sql: string;
@@ -584,6 +595,7 @@ export type SessionBusy =
   | null;
 
 export interface SessionUiState {
+  queryFailure?: QueryFailure | null;
   queryDraft: string;
   busy: SessionBusy;
   error: string | null;
@@ -854,6 +866,8 @@ export type InspectionTabBinding = InspectionSessionReference & {
       kind: "run";
       route: RunTabRoute;
       runId: string;
+      displayOrdinal?: number;
+      sql?: string;
       /** Exact producer retained by this immutable Run Tab. */
       producer: WorkerPresentationBinding | null;
     }

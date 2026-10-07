@@ -10,6 +10,7 @@ import type {
   OpeningTarget,
   PaneId,
   QueryRun,
+  QueryFailure,
   QueryExecutionProgress,
   RunTabRoute,
   SessionLiveness,
@@ -41,6 +42,7 @@ export interface InspectionSessionState {
   document: DocumentSessionState;
   queryDraft: string;
   latestRun: QueryRun | null;
+  queryFailure?: QueryFailure | null;
   /** Retains the final Tab until the matching native close succeeds. */
   closeRequest: { requestId: string; tabId: string } | null;
   error: string | null;
@@ -215,6 +217,8 @@ export interface InspectorWorkspaceState {
   nextPaneOrdinal: number;
   nextSplitOrdinal: number;
   nextTabOrdinal: number;
+  /** Workspace-wide display sequence; survives Tab/Session/Root closure. */
+  nextRunOrdinal: number;
 }
 
 export interface InspectionSessionSeed {

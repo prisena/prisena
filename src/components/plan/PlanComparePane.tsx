@@ -54,11 +54,13 @@ type PhasePairEvidenceState =
  */
 export function PlanComparePane({
   runId,
+  displayName,
   evidence,
   height,
   onClose,
 }: {
   runId: string;
+  displayName?: string;
   evidence: PlanEvidence;
   height: ViewportHeight;
   onClose(): void;
@@ -159,11 +161,11 @@ export function PlanComparePane({
       <CollapsiblePanelHeader
         className="plan-phase-pair__header"
         title={t("plan.phasePairTitle")}
-        subtitle={t("plan.phasePairProducer", {
+        subtitle={<span title={runId}>{t("plan.phasePairProducer", {
           producer: evidence.producer.namespace,
           version: evidence.producer.engineVersion,
-          runId,
-        })}
+          runName: displayName ?? runId,
+        })}</span>}
         actionsClassName="plan-phase-pair__header-actions"
         actions={(
           <>

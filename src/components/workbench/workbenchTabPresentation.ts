@@ -1,4 +1,5 @@
 import { useI18n } from "../../i18n";
+import { runDisplayName } from "../../workbench/runDisplayName";
 import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
 import type { WorkspaceTabBinding } from "../../types";
 
@@ -16,11 +17,7 @@ export function workbenchTabTitle(
   if (tab.kind === "generation") return tab.snapshot.directoryName;
   return tab.kind === "file"
     ? tab.sourceName
-    : t("workspace.runTabTitle", { runId: runDisplayId(tab.runId) });
-}
-
-function runDisplayId(runId: string): string {
-  return runId.replace(/^run\s*[·:#-]?\s*/i, "") || runId;
+    : runDisplayName(tab, t);
 }
 
 /** The source hint is display evidence only; it never identifies a Session. */
@@ -49,7 +46,7 @@ export function workbenchTabContexts(
     group.push({
       tabId: tab.tabId,
       source,
-      // A Run is named by its ID, so its source's filename is necessary too.
+      // A Run's display name is independent of its source, so its source's filename is necessary too.
       context: tab.kind === "run" ? source : parentDisplayPath(source),
     });
     groups.set(title, group);

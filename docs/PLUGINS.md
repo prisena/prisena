@@ -777,7 +777,7 @@ Runs, Documents and Arrow tables, never a format's pages:
   subject in the Document's identity grammar: an emblem in the Tool's tone,
   the Tool's kind as an eyebrow ("Data preview", "Physical entries", "Run
   Result") and the name the page's subject bar gives (the file's name on its
-  landing page, else the page's title; the Run's id for Run Result), whichever
+  landing page, else the page's title; the Workspace Run display name for Run Result), whichever
   read opened the Tool. The Preview Tool's rail heads its scope with the
   window's own title, then states the scope trail (the source, then each scope
   crumb under its level's icon and tone) and, for a one-column window, the

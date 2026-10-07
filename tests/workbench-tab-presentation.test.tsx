@@ -89,6 +89,20 @@ describe("Pane-local Tab source labels", () => {
     expect(contexts([first, { ...second, runId: "run-2" }])).toEqual({});
   });
 
+  test("retains source contexts for matching ordinal/SQL Run display names", () => {
+    const first: WorkspaceTabBinding = {
+      ...file("a", "/warehouse/orders.parquet"), kind: "run", runId: "opaque-a",
+      displayOrdinal: 3, sql: "SELECT COUNT(*) FROM data", route: { root: "run", page: "summary" },
+    };
+    const second: WorkspaceTabBinding = {
+      ...file("b", "/warehouse/customers.parquet", "customers.parquet"), kind: "run", runId: "opaque-b",
+      displayOrdinal: 3, sql: "SELECT\nCOUNT(*) FROM data", route: { root: "run", page: "summary" },
+    };
+    expect(workbenchTabTitle(first, t)).toBe(workbenchTabTitle(second, t));
+    expect(contexts([first, second])).toEqual({ a: "orders.parquet", b: "customers.parquet" });
+    expect(contexts([first, { ...second, displayOrdinal: 4 }])).toEqual({});
+  });
+
   test("shows the filename when distinct sources have the same display name and parent", () => {
     expect(contexts([file("a", "/warehouse/a.parquet", "orders"), file("b", "/warehouse/b.parquet", "orders")]))
       .toEqual({ a: "a.parquet", b: "b.parquet" });

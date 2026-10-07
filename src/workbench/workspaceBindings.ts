@@ -253,6 +253,8 @@ function sameTabBinding(
     kind: leftKind,
     route: leftRoute,
     runId: leftRunId,
+    displayOrdinal: leftDisplayOrdinal,
+    sql: leftSql,
     producer: leftProducer,
     ...leftRemaining
   } = left;
@@ -274,6 +276,8 @@ function sameTabBinding(
     kind: rightKind,
     route: rightRoute,
     runId: rightRunId,
+    displayOrdinal: rightDisplayOrdinal,
+    sql: rightSql,
     producer: rightProducer,
     ...rightRemaining
   } = right;
@@ -296,6 +300,8 @@ function sameTabBinding(
     && leftKind === rightKind
     && leftRoute === rightRoute
     && leftRunId === rightRunId
+    && leftDisplayOrdinal === rightDisplayOrdinal
+    && leftSql === rightSql
     && leftProducer === rightProducer;
 }
 
@@ -353,6 +359,7 @@ function sameSessionUiState(
     busy: leftBusy,
     error: leftError,
     errorCategory: leftErrorCategory,
+    queryFailure: leftQueryFailure,
     ...leftRemaining
   } = left;
   const {
@@ -360,6 +367,7 @@ function sameSessionUiState(
     busy: rightBusy,
     error: rightError,
     errorCategory: rightErrorCategory,
+    queryFailure: rightQueryFailure,
     ...rightRemaining
   } = right;
   assertNoRemainingFields(leftRemaining);
@@ -367,7 +375,8 @@ function sameSessionUiState(
   return leftQueryDraft === rightQueryDraft
     && leftBusy === rightBusy
     && leftError === rightError
-    && leftErrorCategory === rightErrorCategory;
+    && leftErrorCategory === rightErrorCategory
+    && leftQueryFailure === rightQueryFailure;
 }
 
 function assertNoRemainingFields(value: Record<PropertyKey, never>): void {

@@ -98,6 +98,13 @@
 .new-column-drop-card > span { width: 38px; height: 38px; display: grid; place-items: center; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-outer); font: 14px var(--font-mono); }
 .new-column-drop-card strong { color: var(--text-primary); font-size: var(--font-size-md); }
 .new-column-drop-card small { font-size: 11px; }
+.query-error > p { margin: 6px 0 0; }
+.query-error__tables { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.query-error__detail { margin-top: 8px; color: var(--text-secondary); }
+.query-error__detail summary { cursor: pointer; }
+.query-error__detail pre { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-size-xs) var(--font-mono); }
+.run-identity { margin-top: 8px; color: var(--text-secondary); overflow-wrap: anywhere; }
+
 .query-error { margin-top: 8px; padding: 7px 9px; color: var(--status-danger-fg); background: var(--status-danger-soft); border: 1px solid var(--status-danger-border); border-radius: var(--radius-control); font-size: 11px; line-height: 1.45; }
 
 @container workspace-pane (max-width: 680px) {

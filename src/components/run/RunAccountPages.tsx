@@ -1,5 +1,6 @@
 import { useLayoutEffect } from "react";
 import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
+import { runDisplayName } from "../../workbench/runDisplayName";
 import { useI18n } from "../../i18n";
 import type {
   ArrowBatchSummary,
@@ -152,7 +153,8 @@ export function RunSummaryPage({
           icon="run"
           tone="data"
           kind={t("run.summaryTitle")}
-          name={query.runId}
+          name={runDisplayName(query, t)}
+          nameHint={query.runId}
           address={t("nav.completed", { duration: formats.duration(query.durationMs) })}
         />
       }
@@ -170,6 +172,7 @@ export function RunSummaryPage({
         provenance="sourceArtifact"
       >
         <SqlHighlightedCode className="run-sql-evidence" value={query.sql} />
+        <details className="run-identity"><summary>{t("run.identityTitle")}</summary><code>{query.runId}</code></details>
       </AccountCard>
       {query.resources && (
         <AccountCard id="run-resources" icon="settings" tone="manifest" wide
@@ -227,7 +230,8 @@ export function RunResultsPage({ query }: { query: QueryRun | null }) {
           icon="results"
           tone="data"
           kind={t("results.title")}
-          name={query?.runId ?? t("run.emptyTitle")}
+          name={query ? runDisplayName(query, t) : t("run.emptyTitle")}
+          nameHint={query?.runId}
           address={query
             ? t("run.rowsDetail", { count: formats.number(query.totalRows) })
             : undefined}
@@ -296,7 +300,8 @@ export function ArrowAccountPage({ query }: { query: QueryRun | null }) {
           icon="arrow"
           tone="data"
           kind={t("arrow.observationsTitle")}
-          name={query.runId}
+          name={runDisplayName(query, t)}
+          nameHint={query.runId}
           address={t("arrow.subtitle")}
         />
       }

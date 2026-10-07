@@ -1,3 +1,4 @@
+import { queryFailureFromError } from "../src/workbench/queryFailure";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import { DOCUMENT_PAGE_SCHEMA, landingPageId } from "../src/formats/frontend/documentModel";
@@ -399,7 +400,7 @@ describe("live reads while the Session's own Query runs", () => {
     expect(calls.at(-1)?.[1]).toBe("parquet.row-groups");
 
     // Once the Query ends the same reads run, and replace the refusal.
-    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, tabId: h.tabId, error: "canceled in this test" })).toBe(true);
+    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, tabId: h.tabId, error: queryFailureFromError("canceled in this test") })).toBe(true);
     await h.io.readPreview(h.sessionId, h.tabId, "page:0:0:1", { kind: "block", blockIndex: rowsIndex }, 0);
     expect(calls.at(-1)?.[0]).toBe("rows");
     expect(h.tab().preview?.rows.refusal).toBeUndefined();
@@ -585,7 +586,7 @@ describe("a page's detail read (ADR-0160)", () => {
     expect(readIds()).toEqual(["parquet.pages"]);
     expect(h.session().document.pages["page:0:0:1"])
       .toMatchObject({ status: "failed", detail: true, refusal: "queryRunning" });
-    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, tabId: h.tabId, error: "done" })).toBe(true);
+    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, tabId: h.tabId, error: queryFailureFromError("done") })).toBe(true);
     revisit(h);
     await settle();
     expect(readIds()).toEqual(["parquet.pages", "parquet.page-introspect"]);

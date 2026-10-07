@@ -1,0 +1,137 @@
+import type { QueryFailure } from "../src/types";
+import { beforeAll, expect, spyOn, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryEditor } from "../src/components/query/QueryViews";
+import { I18nProvider } from "../src/i18n";
+import { FormatJobFailure } from "../src/api/formatOperation";
+import { inspectorApi } from "../src/api";
+import { executeSessionQuery } from "../src/workbench/queryExecution";
+import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
+import { reduceWorkspaceAction } from "../src/workbench/useWorkspaceReducer";
+import { completeFormatFrontends } from "./workspaceFixtures";
+import { mockQueryRun } from "./tabularFixtures";
+import { mockOverview } from "./documentFixtures";
+import { sessionBinding, sessionUi } from "./sessionFixtures";
+import { installWindowStub, paneOf, renderWorkbench } from "./workbenchFixtures";
+import { elements, textOf } from "./markupQueries";
+import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
+
+beforeAll(preloadDeferredPresentations);
+const failure: QueryFailure = {
+  message: "The Worker Job failed: queryPlanningFailed (sql)",
+  code: "queryPlanningFailed",
+  subject: "sql",
+  detailOmitted: false,
+};
+const render = (value: QueryFailure = failure) => renderToStaticMarkup(
+  <I18nProvider>
+    <QueryEditor
+      sessionId="source" query={null} sql="SELECT * FROM missing" running={false}
+      completion={{ fields: [], tables: [{ name: "retained_meta", columns: [] }] }}
+      onSqlChange={() => {}} onRun={async () => {}} failure={value}
+    />
+  </I18nProvider>,
+);
+
+test("planning failure leads with actionable copy and the retained Session tables", () => {
+  const markup = render();
+  expect(markup).toContain("This SQL could not be planned.");
+  expect(markup).toContain("Check table and column names.");
+  expect(markup).toContain("Tables in this Session:</span><code>data</code><code>retained_meta</code>");
+  expect(markup).toContain("queryPlanningFailed (sql)");
+  expect(markup).not.toContain("The Worker Job failed:");
+});
+
+test("a Query failure has one primary alert and no shell/Properties duplicate", () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  installWindowStub();
+  try {
+    const markup = renderWorkbench([
+      paneOf(sessionBinding({ route: { root: "query" }, ui: sessionUi({ queryFailure: failure }) })),
+    ]);
+    // The shell retains an empty Open failure alert region for live announcements.
+    const nonemptyAlerts = elements(markup, (tag) => tag.includes('role="alert"'))
+      .filter((element) => textOf(element).trim());
+    expect(nonemptyAlerts).toHaveLength(1);
+    expect(markup.match(/This SQL could not be planned\./g)).toHaveLength(1);
+    expect(markup).not.toContain("evidence-warnings is-standalone");
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("the execution seam preserves structured Job failure fields through the reducer", async () => {
+  const ref = { current: createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }) };
+  const dispatch = (action: Parameters<typeof reduceWorkspaceAction>[1]) => {
+    const next = reduceWorkspaceAction(ref.current, action);
+    ref.current = next.state;
+    return next.accepted;
+  };
+  const diagnostic = { stage: "planning" as const, message: "Column X\n<original engine leaf>", truncated: true };
+  const spy = spyOn(inspectorApi, "runQuery").mockRejectedValueOnce(
+    new FormatJobFailure("job", "failed", "queryPlanningFailed", "sql", diagnostic),
+  );
+  try {
+    expect(await executeSessionQuery(
+      ref, dispatch, "source", "source", "SELECT * FROM missing", completeFormatFrontends,
+    )).toBe("failed");
+    expect(ref.current.sessions.source.queryFailure).toMatchObject({
+      code: "queryPlanningFailed", subject: "sql", diagnostic, detailOmitted: false,
+    });
+    expect(ref.current.sessions.source.error).toBeNull();
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+for (const truncated of [false, true]) {
+  test(`retained diagnostic remains verbatim, truncated=${truncated}`, () => {
+    const diagnostic = { stage: "planning" as const, message: "original leaf\n<SQL remains raw>", truncated };
+    const markup = render({ ...failure, diagnostic });
+    expect(markup).toContain("original leaf\n&lt;SQL remains raw&gt;");
+    expect(markup.includes("[Diagnostic truncated]")).toBe(truncated);
+    expect(markup).not.toContain("Diagnostic detail omitted");
+  });
+}
+
+test("omitted detail stays explicit without inventing a diagnostic", () => {
+  const markup = render({ ...failure, detailOmitted: true });
+  expect(markup).toContain("[Diagnostic detail omitted to fit the response limit]");
+  expect(markup).not.toContain("<pre>");
+});
+
+test("unknown codes keep today's sentence and raw code/subject", () => {
+  const markup = render({
+    ...failure,
+    code: "futureQueryCode",
+    subject: "rawSubject",
+    message: "The Worker Job failed: futureQueryCode (rawSubject)",
+  });
+  expect(markup).toContain("The Worker Job failed: futureQueryCode (rawSubject)");
+  expect(markup).toContain("<code>futureQueryCode (rawSubject)</code>");
+  expect(markup).not.toContain("This SQL could not be planned.");
+});
+
+test("success clears the failure and keeps the earlier admitted Run", () => {
+  let state = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" });
+  const publish = (id: string) => {
+    state = reduce(
+      reduce(state, { type: "run/started", sessionId: "source", tabId: "source" }),
+      { type: "run/succeeded", sessionId: "source", tabId: "source", query: { ...mockQueryRun, runId: id } },
+    );
+  };
+  publish("old");
+  const older = Object.values(state.tabs).find((tab) => tab.kind === "run")!;
+  state = reduce(
+    reduce(state, { type: "run/started", sessionId: "source", tabId: "source" }),
+    { type: "run/failed", sessionId: "source", tabId: "source", error: failure },
+  );
+  expect(state.sessions.source.queryFailure).toBe(failure);
+  expect(state.nextRunOrdinal).toBe(2);
+  publish("new");
+  expect(state.sessions.source.queryFailure).toBeNull();
+  expect(state.sessions.source.error).toBeNull();
+  expect(state.tabs[older.id]).toBe(older);
+  expect(state.sessions.source.latestRun?.displayOrdinal).toBe(2);
+});

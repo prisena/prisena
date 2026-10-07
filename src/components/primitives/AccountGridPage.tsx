@@ -162,6 +162,7 @@ export function AccountSubjectBar({
   tone,
   kind,
   name,
+  nameHint,
   address,
   badges,
   tags,
@@ -175,6 +176,7 @@ export function AccountSubjectBar({
    */
   kind?: string;
   name: string;
+  nameHint?: string;
   /** Where it sits, e.g. "ordinal 0 · offset 0x0004". */
   address?: string;
   /**
@@ -196,7 +198,7 @@ export function AccountSubjectBar({
           {/* The heading is `nowrap` with an ellipsis, and a long source name
             * is the common case, not the edge one — without this the only way
             * to read a truncated subject was to widen the Pane. */}
-          <h1 title={name}>{name}</h1>
+          <h1 title={nameHint ?? name}>{name}</h1>
           {badges && <span className="account-subject__badges">{badges}</span>}
         </span>
       </span>
