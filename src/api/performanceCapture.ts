@@ -95,6 +95,7 @@ export class PerformanceCaptureClient {
 
   apply(value: unknown): void {
     const view = validateWire(value, validatePerformanceCaptureStateView, "Performance capture state");
+    if ((view.captureToken !== undefined) !== (view.endReason !== undefined)) throw new Error("Invalid frozen capture facts");
     if (view.stateSequence <= this.#view.stateSequence) return;
     const enabled = view.stderrMode || (view.recordedHere && view.phase !== "off");
     const generation = view.recordedHere && view.phase !== "off" ? view.captureGeneration : 0;

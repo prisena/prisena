@@ -5,6 +5,25 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The Generator's steps scroll independently above a launch area that reserves
+  its own height. Step navigation and focused inputs stay reachable at the
+  minimum window size with the Panel open.
+
+- Performance previews pair readable stage labels with verbatim wire names,
+  scroll the report separately and keep export actions visible. Automatic
+  deadline, settled-Job and extension-limit ends announce readiness without
+  opening a modal; explicit Stop, including the native menu, and Watching
+  snapshots open the preview from the Host's frozen end reason.
+
+- Run Result shows a labeled Maximize Panel action and lets readers hide its
+  context rail for the window session. A Panel whose assigned Tools do not
+  apply to the active Tab explains that state and offers Hide Panel, while
+  preserving its requested size and its drop target during Tool drags.
+
+- Opening & Resources leads with configured capacity, effective capacity,
+  last-ACK use and status. Complete Worker identities, cohort, revisions and
+  ACK readings remain in expandable details; unavailable use is never zero.
+
 - Performance captures after a Worker loss recover without restarting the Host.
   Retained Sessions and Runs no longer enroll closed diagnostic endpoints in
   later captures, and stopped receivers no longer consume the WebView final

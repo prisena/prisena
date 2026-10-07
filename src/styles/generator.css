@@ -2,7 +2,7 @@
 .generator-sidebar__header { display: flex; align-items: center; gap: 7px; min-height: 42px; padding: 8px 10px; border-bottom: 1px solid var(--border-tool); }
 .generator-sidebar__header > .workbench-icon { color: var(--text-muted); }
 .generator-sidebar__header h2 { margin: 0; color: var(--text-primary); font-size: 12px; font-weight: 650; }
-.generator-sidebar__body { min-width: 0; min-height: 0; padding: 10px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.generator-sidebar__body { min-width: 0; min-height: 0; padding: 10px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 10px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .generator-sidebar p { margin: 0; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .generator-sidebar__intro { display: grid; gap: 3px; margin-bottom: 12px; }
 .generator-sidebar__intro strong { color: var(--text-primary); font-size: 13px; }
@@ -52,9 +52,9 @@
 /* ---- the flow (ADR-0092) --------------------------------------------------
  * Four steps, one open at a time. A step's header is its summary: the reader
  * sees what every step currently says without opening it, and opens the one
- * they mean to change. The launch row sticks to the foot of the scroll so
- * Generate is never below the fold of a long settings step. */
-.generator-flow { display: grid; gap: 12px; min-width: 0; }
+ * they mean to change. The launch row owns its height outside the scrolling
+ * steps, so it never covers a focused control in a long settings step. */
+.generator-flow { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; margin: 0; overflow: hidden; }
 .generator-flow__fieldset { display: grid; min-width: 0; margin: 0; padding: 0; border: 0; }
 .generator-flow__steps { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .generator-step { min-width: 0; overflow: hidden; border: 1px solid var(--border-tool); border-radius: var(--radius-inner); }
@@ -77,7 +77,7 @@
 .generator-step__body > .generator-sidebar__format-options { border-top: 0; padding-top: 0; }
 .generator-step__next { display: flex; justify-content: flex-end; }
 .generator-step__next .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
-.generator-flow__launch { position: sticky; bottom: 0; display: grid; gap: 7px; padding: 10px 0 2px; background: var(--surface-tool); border-top: 1px solid var(--border-tool); }
+.generator-flow__launch { display: grid; gap: 7px; padding: 10px; background: var(--surface-tool); border-top: 1px solid var(--border-tool); }
 .generator-flow__ready { color: var(--text-muted); font-size: 11px; text-align: center; }
 
 /* ---- the current generation, pointed at from the sidebar ---------------- */

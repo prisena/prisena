@@ -27,16 +27,16 @@ const client=new PerformanceCaptureClient({
   if(command==="submit_performance_segment")return{disposition:"accepted",acceptedRecords:0,droppedRecords:0};
   if(command==="control_performance_capture"){
    seq++;const action=request.action;
-   if(action==="record"||action==="watch"){generation++;state={...state,stateSequence:seq,captureGeneration:generation,phase:action==="record"?"recording":"watching",recordedHere:true,extendUntilJobsSettle:request.extendUntilJobsSettle===true};}
-   else if(action==="saveWatch"){state={...state,stateSequence:seq,captureToken:token,frozenRecords:55};}
-   else if(action==="discard"){state={...state,stateSequence:seq,captureToken:undefined,frozenRecords:0};}
-   else if(action==="stop"){state={...state,stateSequence:seq,phase:"off",recordedHere:false};}
+   if(action==="record"||action==="watch"){generation++;state={...state,stateSequence:seq,captureGeneration:generation,phase:action==="record"?"recording":"watching",recordedHere:true,extendUntilJobsSettle:request.extendUntilJobsSettle===true,captureToken:undefined,endReason:undefined};}
+   else if(action==="saveWatch"){state={...state,stateSequence:seq,captureToken:token,endReason:"watchingSnapshot",frozenRecords:55};}
+   else if(action==="discard"){state={...state,stateSequence:seq,captureToken:undefined,endReason:undefined,frozenRecords:0};}
+   else if(action==="stop"){state={...state,stateSequence:seq,phase:"off",recordedHere:false,captureToken:token,endReason:"manual",frozenRecords:55};}
    return state;
   }
   if(command==="preview_performance_capture")return preview;
   if(command==="export_performance_capture"){if(Object.keys(request).join()!=="captureToken")throw new Error("unexpected export authority");exported++;return"canceled";}
   throw new Error("unexpected command");
- },async listen(){return()=>undefined;},now:()=>performance.now(),timer:(callback,delay)=>setTimeout(callback,delay),cancelTimer:clearTimeout,
+ },async listen(){return()=>undefined;},now:()=>performance.now(),timer:(callback,delay)=>setTimeout(callback,delay),cancelTimer:handle=>clearTimeout(handle),
 });
 await client.start();
 createRoot(document.querySelector("#fixture")!).render(<StrictMode><I18nProvider locale="en"><PerformanceCaptureButton client={client}/></I18nProvider></StrictMode>);
@@ -56,5 +56,14 @@ try{
  await click("Save last 30 seconds");
  check(document.querySelector("dialog")!.scrollWidth<=document.querySelector("dialog")!.clientWidth,"minimum window has no horizontal dialog overflow");
  check([...document.querySelectorAll("tbody tr")].every(r=>r.textContent?.includes("Unavailable")),"small samples do not fabricate p95");
+ for(const [index,reason] of (["manual","deadline","jobsSettled","extensionLimit","watchingSnapshot"] as const).entries()){
+  await click("Close");
+  state={...state,stateSequence:++seq,captureGeneration:0,phase:"off",recordedHere:false,captureToken:(index+11).toString(16).repeat(32),endReason:reason};
+  client.apply(state);await settle();
+  const explicit=reason==="manual"||reason==="watchingSnapshot";
+  check(document.querySelector("dialog")!.open===explicit,`Host ${reason} ${explicit?"opens":"does not open"} preview`);
+  check(Boolean(document.querySelector('[aria-live="polite"]')!.textContent)===!explicit,`Host ${reason} has the correct live announcement`);
+  if(!explicit)await click("Performance · Ready to preview");
+ }
  report.textContent=results.join("\n");report.dataset.result="passed";
 }catch(error){report.textContent=results.join("\n")+`\nFAIL ${String(error)}`;report.dataset.result="failed";}

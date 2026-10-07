@@ -208,6 +208,13 @@ registry, or detached window.
   advances through loading to a terminal state; dismissal clears only the File
   Tab's window and never reveals Latest Run as a fallback. Run Result
   resolves only the active Run Tab's immutable producer-bound snapshot.
+- An explicitly visible Tool region keeps its requested size even when no
+  assigned Tool applies to the active Tab (ADR-0035). The pure projection names
+  unassigned, inapplicable and reader-collapsed states. The adapter offers
+  `region.toggle` to hide an inapplicable region; a genuinely empty region and
+  Tool drags retain the drop invitation. Run Result labels the existing Panel
+  maximize intent and keeps its context disclosure choice for the window
+  session, without persistence, ownership changes or changes to Arrow paging.
 - Physical entries is a contextual Tool View beside Preview, not a Preview
   mode, and never occupies the Preview window. It draws the current page's
   `physical` blocks, which only an explicit read projected; mounting or

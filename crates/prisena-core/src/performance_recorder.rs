@@ -511,6 +511,7 @@ impl PerformanceRecorder {
             watching_available: true,
             frozen_records: frozen.map_or(0, |f| f.records.len() as u32),
             capture_token: frozen.map(|f| f.token.clone()),
+            end_reason: frozen.map(|f| f.facts.end_reason),
         }
     }
     pub fn control(
@@ -1806,6 +1807,7 @@ fn empty_view(stderr: bool) -> PerformanceCaptureStateView {
         watching_available: true,
         frozen_records: 0,
         capture_token: None,
+        end_reason: None,
     }
 }
 struct FreezeMetadata {
@@ -3060,6 +3062,41 @@ mod tests {
         assert_eq!(f.preview.before_capture_count, 1);
     }
     #[test]
+    fn frozen_state_pairs_the_owner_token_with_its_exact_end_reason() {
+        let (c, r) = setup(false, false);
+        let initial = serde_json::to_value(r.view("owner", false)).unwrap();
+        assert!(initial.get("captureToken").is_none());
+        assert!(initial.get("endReason").is_none());
+        r.control("owner", PerformanceCaptureControlRequestV1::Stop)
+            .unwrap();
+        c.set(STOP_US);
+        r.tick();
+        let view = r.view("owner", false);
+        assert!(matches!(
+            view.end_reason,
+            Some(PerformanceCaptureEndReasonV1::Manual)
+        ));
+        let frozen = r
+            .frozen("owner", view.capture_token.as_ref().unwrap())
+            .unwrap();
+        let value = serde_json::to_value(&view).unwrap();
+        assert_eq!(
+            value["endReason"],
+            serde_json::to_value(frozen.facts.end_reason).unwrap()
+        );
+        let other = serde_json::to_value(r.view("stranger", false)).unwrap();
+        assert!(other.get("captureToken").is_none());
+        assert!(other.get("endReason").is_none());
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::Discard {
+                capture_token: view.capture_token.unwrap(),
+            },
+        )
+        .unwrap();
+        assert!(r.view("owner", false).end_reason.is_none());
+    }
+    #[test]
     fn deadlines_extension_and_cap() {
         let (c, r) = setup(false, false);
         c.set(RECORD_US - 1);
@@ -3077,6 +3114,10 @@ mod tests {
         c.set(RECORD_US + STOP_US);
         r.tick();
         assert!(r.view("owner", false).capture_token.is_some());
+        assert!(matches!(
+            r.view("owner", false).end_reason,
+            Some(PerformanceCaptureEndReasonV1::Deadline)
+        ));
         let (c, r) = setup(false, true);
         r.job_started("owner", "early");
         c.set(RECORD_US);
@@ -3100,6 +3141,10 @@ mod tests {
         assert_eq!(f.facts.duration_us, RECORD_US + 20);
         assert_eq!(f.facts.eligible_jobs_started, 1);
         drop(s);
+        assert!(matches!(
+            r.view("owner", false).end_reason,
+            Some(PerformanceCaptureEndReasonV1::JobsSettled)
+        ));
         let (c, r) = setup(false, true);
         r.job_started("owner", "hung");
         c.set(EXTEND_US + 10);
@@ -3108,6 +3153,11 @@ mod tests {
         r.tick();
         let s = r.state.lock().unwrap();
         assert_eq!(s.frozen.as_ref().unwrap().facts.duration_us, EXTEND_US);
+        drop(s);
+        assert!(matches!(
+            r.view("owner", false).end_reason,
+            Some(PerformanceCaptureEndReasonV1::ExtensionLimit)
+        ));
     }
     #[test]
     fn delayed_tick_keeps_real_cutoff_and_one_second_drain() {
@@ -3140,6 +3190,10 @@ mod tests {
         .unwrap();
         let token = r.view("owner", false).capture_token.unwrap();
         assert!(r.frozen("stranger", &token).is_none());
+        assert!(matches!(
+            r.view("owner", false).end_reason,
+            Some(PerformanceCaptureEndReasonV1::WatchingSnapshot)
+        ));
         assert!(
             r.control("stranger", PerformanceCaptureControlRequestV1::Stop)
                 .is_err()
@@ -3147,6 +3201,7 @@ mod tests {
         c.set(FROZEN_US);
         r.tick();
         assert!(r.view("owner", false).capture_token.is_none());
+        assert!(r.view("owner", false).end_reason.is_none());
         assert_eq!(
             r.view("owner", false).phase,
             PerformanceCapturePhaseV1::Watching

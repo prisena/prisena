@@ -605,6 +605,38 @@
   font-style: italic;
 }
 
+.settings-resources {
+  container-type: inline-size;
+  margin: 8px 0 14px;
+  padding: 12px;
+  border: 1px solid var(--border-editor);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  font-size: var(--font-size-sm);
+}
+.settings-resources__header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+.settings-resources h3, .settings-resources h4 { margin: 0; font-size: inherit; font-weight: 600; }
+.settings-resources__worker { margin-top: 10px; }
+.settings-resources__facts { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr); gap: 5px 12px; margin: 8px 0; }
+.settings-resources__facts dt { color: var(--text-secondary); }
+.settings-resources__facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.settings-resources__note, .settings-resources__details p { color: var(--text-muted); line-height: 1.5; }
+.settings-resources__note { margin: 8px 0; }
+.settings-resources__details { border-top: 1px solid var(--border-editor); padding-top: 8px; }
+.settings-resources__details summary { cursor: pointer; color: var(--text-secondary); }
+.settings-resources__identity { padding: 6px 0; }
+.settings-resources__identity + .settings-resources__identity { border-top: 1px solid var(--border-editor); }
+.settings-resources__identity code { font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.settings-resources__header button { border: 1px solid var(--border-editor); border-radius: var(--radius-control); padding: 4px 8px; background: var(--surface-raised); color: var(--text-primary); font: inherit; cursor: pointer; }
+.settings-resources__header button:hover:enabled { background: var(--surface-hover); }
+.settings-resources__header button:disabled { opacity: .5; cursor: default; }
+.settings-resources__header button:focus-visible, .settings-resources__details summary:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+@container (max-width: 420px) {
+  .settings-resources__facts { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .settings-resources__facts dd { margin-bottom: 5px; }
+}
+
 /* A checkbox setting labels its own description: the 18px box sits at the head
    of the description line with the upstream 9px gap, and there is no separate
    value row beneath it. */

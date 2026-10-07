@@ -238,6 +238,8 @@ function InspectorWorkbenchLayout({
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [activeActivity, setActiveActivity] = useState<WorkbenchActivity>("explorer");
+  // Window-session presentation survives contextual Tool unmounts, never persists.
+  const [runResultContextVisible, setRunResultContextVisible] = useState(true);
   const [connectionPickerRequest, setConnectionPickerRequest] = useState(0);
   const workbenchRef = useRef<HTMLDivElement>(null);
   const startsOnWelcome = workspaceRoot === null
@@ -577,7 +579,7 @@ function InspectorWorkbenchLayout({
             if (view === "properties") return <PropertiesToolView />;
             if (view === "preview") return <PreviewToolView />;
             if (view === "physicalEntries") return <PhysicalEntriesToolView />;
-            if (view === "runResult") return <RunResultToolView />;
+            if (view === "runResult") return <RunResultToolView contextVisible={runResultContextVisible} onContextVisibleChange={setRunResultContextVisible} />;
             return assertNeverWorkbenchView(view);
             })()}
             </FormatProviderScope>

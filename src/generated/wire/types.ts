@@ -2945,6 +2945,10 @@ export interface PerformanceCaptureRecordV1 {
 export interface PerformanceCaptureStateView {
     readonly captureGeneration: number;
     readonly captureToken?: string;
+    /**
+     * Frozen fact, present exactly when this owner has a capture token.
+     */
+    readonly endReason?: PerformanceCaptureEndReasonV1;
     readonly extendUntilJobsSettle: boolean;
     readonly frozenRecords: number;
     readonly phase: PerformanceCapturePhaseV1;

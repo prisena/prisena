@@ -635,6 +635,9 @@ pub struct PerformanceCaptureStateView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "TOKEN_PATTERN")]
     pub capture_token: Option<String>,
+    /// Frozen fact, present exactly when this owner has a capture token.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_reason: Option<PerformanceCaptureEndReasonV1>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]

@@ -67,6 +67,10 @@ const REGION_ORDER = [
   "bottomPanel",
 ] as const satisfies readonly WorkbenchRegionId[];
 
+const REGION_HIDE_LABEL: Record<WorkbenchRegionId, MessageKey> = {
+  primarySidebar: "shell.hidePrimarySidebar", secondarySidebar: "shell.hideSecondarySidebar", bottomPanel: "shell.hidePanel",
+};
+
 const PANEL_POSITIONS = [
   "left",
   "bottom",
@@ -219,6 +223,7 @@ export function WorkbenchDockHost({
     <DockRegion
       region="bottomPanel"
       projection={projection}
+      toolDragging={draggedView !== null}
       dropIndex={dropPlacement?.region === "bottomPanel" ? dropPlacement.index : null}
       renderView={renderView}
       viewResetKey={viewResetKey}
@@ -296,6 +301,7 @@ export function WorkbenchDockHost({
         <DockRegion
           region="primarySidebar"
           projection={projection}
+          toolDragging={draggedView !== null}
           dropIndex={dropPlacement?.region === "primarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
           viewResetKey={viewResetKey}
@@ -347,6 +353,7 @@ export function WorkbenchDockHost({
         <DockRegion
           region="secondarySidebar"
           projection={projection}
+          toolDragging={draggedView !== null}
           dropIndex={dropPlacement?.region === "secondarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
           viewResetKey={viewResetKey}
@@ -453,6 +460,7 @@ function DockRegion({
   region,
   projection,
   dropIndex,
+  toolDragging,
   renderView,
   viewResetKey,
   renderViewActions,
@@ -463,6 +471,7 @@ function DockRegion({
   region: WorkbenchRegionId;
   projection: WorkbenchLayoutProjection;
   dropIndex: number | null;
+  toolDragging: boolean;
   renderView(view: WorkbenchViewId): ReactNode;
   viewResetKey?(view: WorkbenchViewId): string;
   renderViewActions?(view: WorkbenchViewId): ReactNode;
@@ -483,6 +492,10 @@ function DockRegion({
         .map(({ id }) => id)
     : projected.views.map(({ id }) => id);
   const activeView = projected.activeViewId;
+  const contextualEmpty = !toolDragging && (projected.emptyReason === "inapplicable" || projected.emptyReason === "collapsed");
+  const emptyMessage: MessageKey = contextualEmpty
+    ? projected.emptyReason === "collapsed" ? "shell.regionToolsHidden" : "shell.regionToolsInapplicable"
+    : "shell.emptyRegion";
   const showContextMenu = useContextMenu();
   // Upstream's Panel title menu (panelPart.ts): one menu for the strip and its
   // tabs alike, and focus returns to the Panel's selected tab.
@@ -632,6 +645,7 @@ function DockRegion({
             </DropdownMenu>
             <button
               type="button"
+              className={activeView === "runResult" ? "has-label" : undefined}
               aria-label={t(projection.panelMaximized
                 ? "shell.restorePanel"
                 : "shell.maximizePanel")}
@@ -643,6 +657,7 @@ function DockRegion({
               onClick={() => onTransition({ type: "panel.toggleMaximized" })}
             >
               <WorkbenchIcon name={projection.panelMaximized ? "restore" : "maximize"} />
+              {activeView === "runResult" && <span>{t(projection.panelMaximized ? "shell.restorePanel" : "shell.maximizePanel")}</span>}
             </button>
             <button
               type="button"
@@ -663,12 +678,17 @@ function DockRegion({
           <div
             className="workbench-dock-empty-region"
             data-workbench-empty-region={region}
+            data-workbench-empty-reason={projected.emptyReason}
             role="note"
             tabIndex={0}
-            aria-label={`${t(REGION_META[region].label)}. ${t("shell.emptyRegion")}`}
+            aria-label={`${t(REGION_META[region].label)}. ${t(emptyMessage)}`}
           >
             <WorkbenchIcon name={regionIcon(region)} />
-            <span>{t("shell.emptyRegion")}</span>
+            <span>{t(emptyMessage)}</span>
+            {contextualEmpty && <button type="button" className="workbench-dock-empty-region__hide"
+              onClick={() => onTransition({ type: "region.toggle", region })}>
+              {t(REGION_HIDE_LABEL[region])}
+            </button>}
           </div>
         ) : (
           projected.views

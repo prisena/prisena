@@ -107,98 +107,104 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
         <WorkbenchIcon name="generator" />
         <h2>{t("generator.title")}</h2>
       </header>
-      <div className="generator-sidebar__body" ref={bodyRef}>
-        {browserPreview ? <p className="generator-sidebar__mock">{t("generator.browserMock")}</p> : null}
-        {failure ? (
-          <div className="generator-sidebar__failure" role="alert" tabIndex={-1} ref={failureRef}>
-            <span>{failure}</span>
-            <button type="button" disabled={busy !== null} onClick={() => void controller.retryStatus()}>{t("generator.refreshStatus")}</button>
+      <form className="generator-flow" onSubmit={submit} aria-labelledby={showForm ? "generator-flow-title" : undefined}>
+        <div className="generator-sidebar__body" ref={bodyRef} onFocusCapture={(event) => {
+          if (event.target instanceof HTMLElement) event.target.scrollIntoView({ block: "nearest" });
+        }}>
+          {browserPreview ? <p className="generator-sidebar__mock">{t("generator.browserMock")}</p> : null}
+          {failure ? (
+            <div className="generator-sidebar__failure" role="alert" tabIndex={-1} ref={failureRef}>
+              <span>{failure}</span>
+              <button type="button" disabled={busy !== null} onClick={() => void controller.retryStatus()}>{t("generator.refreshStatus")}</button>
+            </div>
+          ) : null}
+          {snapshot ? <CurrentGeneration snapshot={snapshot} controller={controller} headingRef={jobHeadingRef} /> : null}
+          {showForm ? (
+            <>
+              <div className="generator-sidebar__intro">
+                <strong id="generator-flow-title">{t("generator.flowTitle")}</strong>
+                <p>{t("generator.flowDescription")}</p>
+              </div>
+              <fieldset disabled={disabled} className="generator-flow__fieldset">
+                <legend className="visually-hidden">{t("generator.configuration")}</legend>
+                <ol className="generator-flow__steps">
+                  <FlowStepSection step="dataset" ordinal={1} state={stepState("dataset")} summary={stepSummary("dataset")} open={openStep === "dataset"} onOpen={setOpenStep} onNext={() => setOpenStep(next("dataset"))}>
+                    <label className="generator-sidebar__field" htmlFor="generator-scale">
+                      {t("generator.scale")}
+                      <select id="generator-scale" value={draft.scaleFactor} onChange={(event) => {
+                        const scaleFactor = GENERATION_SCALES.find((scale) => scale === event.target.value);
+                        if (scaleFactor) edit((current) => transitionGenerationDraft(current, { type: "scale", scaleFactor }));
+                      }}>{GENERATION_SCALES.map((scale) => <option key={scale} value={scale}>{t(GENERATION_SCALE_LABELS[scale])}</option>)}</select>
+                    </label>
+                    <p className="generator-sidebar__hint">{t("generator.description")}</p>
+                  </FlowStepSection>
+                  <FlowStepSection step="tables" ordinal={2} state={stepState("tables")} summary={stepSummary("tables")} open={openStep === "tables"} onOpen={setOpenStep} onNext={() => setOpenStep(next("tables"))}>
+                    <div className="generator-sidebar__selection-actions">
+                      <button type="button" onClick={() => edit((current) => ({ ...current, tables: [...GENERATION_TABLES] }))}>{t("generator.selectAll")}</button>
+                      <button type="button" onClick={() => edit((current) => ({ ...current, tables: [] }))}>{t("generator.clear")}</button>
+                    </div>
+                    <div className="generator-sidebar__checks">{GENERATION_TABLES.map((table) => (
+                      <label key={table}><input type="checkbox" checked={draft.tables.includes(table)} onChange={() => edit((current) => ({ ...current, tables: toggleGenerationSelection(current.tables, table, GENERATION_TABLES) }))} /><span>{table}</span></label>
+                    ))}</div>
+                    {draft.tables.length === 0 ? <p className="generator-sidebar__option-error">{t("generator.chooseSelection")}</p> : null}
+                  </FlowStepSection>
+                  <FlowStepSection step="format" ordinal={3} state={stepState("format")} summary={stepSummary("format")} open={openStep === "format"} onOpen={setOpenStep} onNext={() => setOpenStep(next("format"))}>
+                    <fieldset className="generator-sidebar__format-picker">
+                      <legend>{t("generator.format")}</legend>
+                      <div className="generator-sidebar__formats">{GENERATION_FORMATS.map((choice) => (
+                        <label key={choice} className={format === choice ? "is-selected" : undefined}>
+                          <input type="radio" name="generator-format" value={choice} checked={format === choice} aria-controls="generator-format-options" onChange={() => edit((current) => ({ ...current, format: choice }))} />
+                          <span>{t(generationFormatLabelKey(choice))}</span>
+                        </label>
+                      ))}</div>
+                      <p className="generator-sidebar__hint">{t("generator.formatOptionsHint")}</p>
+                    </fieldset>
+                    <GeneratorFormatOptions draft={draft} problems={optionProblems} onEdit={edit} />
+                    {optionProblems.length > 0 ? <p className="generator-sidebar__option-error" role="status">{t("generator.options.fixBeforeGenerating")}</p> : null}
+                  </FlowStepSection>
+                  <FlowStepSection step="destination" ordinal={4} state={stepState("destination")} summary={stepSummary("destination")} open={openStep === "destination"} onOpen={setOpenStep}>
+                    <label className="generator-sidebar__field" htmlFor="generator-location">
+                      {t("generator.outputLocation")}
+                      <select id="generator-location" value={draft.destinationKind} onChange={(event) => {
+                        const destinationKind = event.target.value === "selected" ? "selected" : "workspace";
+                        edit((current) => ({ ...current, destinationKind }));
+                      }}>
+                        <option value="workspace">{t("generator.currentWorkspace")}</option>
+                        <option value="selected">{t("generator.anotherDirectory")}</option>
+                      </select>
+                    </label>
+                    {draft.destinationKind === "selected" ? (
+                      <button type="button" className="generator-sidebar__choose" onClick={() => void controller.pickDirectory()}><WorkbenchIcon name="folderOpen" />{t(draft.selectedDirectory ? "generator.changeDirectory" : "generator.chooseDirectory")}</button>
+                    ) : null}
+                    {selectedPath ? <p className="generator-sidebar__path" title={selectedPath}>{selectedPath}</p> : <p className="generator-sidebar__option-error">{t(draft.destinationKind === "workspace" ? "generator.noLocalRoot" : "generator.chooseLocalDirectory")}</p>}
+                    <label className="generator-sidebar__field" htmlFor="generator-directory-name">
+                      {t("generator.directoryName")}
+                      <input id="generator-directory-name" value={draft.directoryName} maxLength={80} spellCheck={false} autoComplete="off" aria-invalid={!nameValid} aria-describedby="generator-directory-help" onChange={(event) => {
+                        const directoryName = event.target.value;
+                        edit((current) => transitionGenerationDraft(current, { type: "directoryName", directoryName }));
+                      }} />
+                    </label>
+                    <p id="generator-directory-help" className={nameValid ? "generator-sidebar__hint" : "generator-sidebar__option-error"}>{t(nameValid ? "generator.newDirectoryOnly" : "generator.invalidName")}</p>
+                  </FlowStepSection>
+                </ol>
+              </fieldset>
+            </>
+          ) : null}
+        </div>
+        {showForm ? (
+          <div className="generator-flow__launch">
+            <p className="generator-flow__ready" aria-live="polite">
+              {t("generator.readyLine", { tables: formats.number(draft.tables.length), format: formatLabel, outputs: formats.number(outputCount) })}
+            </p>
+            {unavailableReason && <p role="status" id="generator-capability-unavailable">{unavailableReason}</p>}
+            <button className="generator-sidebar__primary" type="submit" disabled={disabled || !request || !generationAvailable}
+              title={unavailableReason} aria-describedby={unavailableReason ? "generator-capability-unavailable" : undefined}>
+              {busy === "starting" || busy === "loading" ? <Spinner /> : <WorkbenchIcon name="generator" />}
+              {t(busy === "starting" ? "generator.starting" : "generator.generate", { count: formats.number(outputCount) })}
+            </button>
           </div>
         ) : null}
-        {snapshot ? <CurrentGeneration snapshot={snapshot} controller={controller} headingRef={jobHeadingRef} /> : null}
-        {showForm ? (
-          <form className="generator-flow" onSubmit={submit} aria-labelledby="generator-flow-title">
-            <div className="generator-sidebar__intro">
-              <strong id="generator-flow-title">{t("generator.flowTitle")}</strong>
-              <p>{t("generator.flowDescription")}</p>
-            </div>
-            <fieldset disabled={disabled} className="generator-flow__fieldset">
-              <legend className="visually-hidden">{t("generator.configuration")}</legend>
-              <ol className="generator-flow__steps">
-                <FlowStepSection step="dataset" ordinal={1} state={stepState("dataset")} summary={stepSummary("dataset")} open={openStep === "dataset"} onOpen={setOpenStep} onNext={() => setOpenStep(next("dataset"))}>
-                  <label className="generator-sidebar__field" htmlFor="generator-scale">
-                    {t("generator.scale")}
-                    <select id="generator-scale" value={draft.scaleFactor} onChange={(event) => {
-                      const scaleFactor = GENERATION_SCALES.find((scale) => scale === event.target.value);
-                      if (scaleFactor) edit((current) => transitionGenerationDraft(current, { type: "scale", scaleFactor }));
-                    }}>{GENERATION_SCALES.map((scale) => <option key={scale} value={scale}>{t(GENERATION_SCALE_LABELS[scale])}</option>)}</select>
-                  </label>
-                  <p className="generator-sidebar__hint">{t("generator.description")}</p>
-                </FlowStepSection>
-                <FlowStepSection step="tables" ordinal={2} state={stepState("tables")} summary={stepSummary("tables")} open={openStep === "tables"} onOpen={setOpenStep} onNext={() => setOpenStep(next("tables"))}>
-                  <div className="generator-sidebar__selection-actions">
-                    <button type="button" onClick={() => edit((current) => ({ ...current, tables: [...GENERATION_TABLES] }))}>{t("generator.selectAll")}</button>
-                    <button type="button" onClick={() => edit((current) => ({ ...current, tables: [] }))}>{t("generator.clear")}</button>
-                  </div>
-                  <div className="generator-sidebar__checks">{GENERATION_TABLES.map((table) => (
-                    <label key={table}><input type="checkbox" checked={draft.tables.includes(table)} onChange={() => edit((current) => ({ ...current, tables: toggleGenerationSelection(current.tables, table, GENERATION_TABLES) }))} /><span>{table}</span></label>
-                  ))}</div>
-                  {draft.tables.length === 0 ? <p className="generator-sidebar__option-error">{t("generator.chooseSelection")}</p> : null}
-                </FlowStepSection>
-                <FlowStepSection step="format" ordinal={3} state={stepState("format")} summary={stepSummary("format")} open={openStep === "format"} onOpen={setOpenStep} onNext={() => setOpenStep(next("format"))}>
-                  <fieldset className="generator-sidebar__format-picker">
-                    <legend>{t("generator.format")}</legend>
-                    <div className="generator-sidebar__formats">{GENERATION_FORMATS.map((choice) => (
-                      <label key={choice} className={format === choice ? "is-selected" : undefined}>
-                        <input type="radio" name="generator-format" value={choice} checked={format === choice} aria-controls="generator-format-options" onChange={() => edit((current) => ({ ...current, format: choice }))} />
-                        <span>{t(generationFormatLabelKey(choice))}</span>
-                      </label>
-                    ))}</div>
-                    <p className="generator-sidebar__hint">{t("generator.formatOptionsHint")}</p>
-                  </fieldset>
-                  <GeneratorFormatOptions draft={draft} problems={optionProblems} onEdit={edit} />
-                  {optionProblems.length > 0 ? <p className="generator-sidebar__option-error" role="status">{t("generator.options.fixBeforeGenerating")}</p> : null}
-                </FlowStepSection>
-                <FlowStepSection step="destination" ordinal={4} state={stepState("destination")} summary={stepSummary("destination")} open={openStep === "destination"} onOpen={setOpenStep}>
-                  <label className="generator-sidebar__field" htmlFor="generator-location">
-                    {t("generator.outputLocation")}
-                    <select id="generator-location" value={draft.destinationKind} onChange={(event) => {
-                      const destinationKind = event.target.value === "selected" ? "selected" : "workspace";
-                      edit((current) => ({ ...current, destinationKind }));
-                    }}>
-                      <option value="workspace">{t("generator.currentWorkspace")}</option>
-                      <option value="selected">{t("generator.anotherDirectory")}</option>
-                    </select>
-                  </label>
-                  {draft.destinationKind === "selected" ? (
-                    <button type="button" className="generator-sidebar__choose" onClick={() => void controller.pickDirectory()}><WorkbenchIcon name="folderOpen" />{t(draft.selectedDirectory ? "generator.changeDirectory" : "generator.chooseDirectory")}</button>
-                  ) : null}
-                  {selectedPath ? <p className="generator-sidebar__path" title={selectedPath}>{selectedPath}</p> : <p className="generator-sidebar__option-error">{t(draft.destinationKind === "workspace" ? "generator.noLocalRoot" : "generator.chooseLocalDirectory")}</p>}
-                  <label className="generator-sidebar__field" htmlFor="generator-directory-name">
-                    {t("generator.directoryName")}
-                    <input id="generator-directory-name" value={draft.directoryName} maxLength={80} spellCheck={false} autoComplete="off" aria-invalid={!nameValid} aria-describedby="generator-directory-help" onChange={(event) => {
-                      const directoryName = event.target.value;
-                      edit((current) => transitionGenerationDraft(current, { type: "directoryName", directoryName }));
-                    }} />
-                  </label>
-                  <p id="generator-directory-help" className={nameValid ? "generator-sidebar__hint" : "generator-sidebar__option-error"}>{t(nameValid ? "generator.newDirectoryOnly" : "generator.invalidName")}</p>
-                </FlowStepSection>
-              </ol>
-            </fieldset>
-            <div className="generator-flow__launch">
-              <p className="generator-flow__ready" aria-live="polite">
-                {t("generator.readyLine", { tables: formats.number(draft.tables.length), format: formatLabel, outputs: formats.number(outputCount) })}
-              </p>
-              {unavailableReason && <p role="status" id="generator-capability-unavailable">{unavailableReason}</p>}
-              <button className="generator-sidebar__primary" type="submit" disabled={disabled || !request || !generationAvailable}
-                title={unavailableReason} aria-describedby={unavailableReason ? "generator-capability-unavailable" : undefined}>
-                {busy === "starting" || busy === "loading" ? <Spinner /> : <WorkbenchIcon name="generator" />}
-                {t(busy === "starting" ? "generator.starting" : "generator.generate", { count: formats.number(outputCount) })}
-              </button>
-            </div>
-          </form>
-        ) : null}
-      </div>
+      </form>
       <footer className="generator-sidebar__footer">{t("generator.localOutput")}</footer>
     </div>
   );
@@ -222,10 +228,19 @@ function FlowStepSection({ step, ordinal, state, summary, open, onOpen, onNext, 
 }) {
   const { t } = useI18n();
   const bodyId = `generator-step-${step}`;
+  const header = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) {
+      header.current?.focus({ preventScroll: true });
+      header.current?.scrollIntoView({ block: "nearest" });
+    }
+    wasOpen.current = open;
+  }, [open]);
   return (
     <li className={cx("generator-step", open && "is-open", `is-${state}`)}>
       <h3 className="generator-step__heading">
-        <button type="button" className="generator-step__header" aria-expanded={open} aria-controls={bodyId} onClick={() => onOpen(step)}>
+        <button ref={header} type="button" className="generator-step__header" aria-expanded={open} aria-controls={bodyId} onClick={() => onOpen(step)}>
           <span className="generator-step__marker" aria-hidden="true">
             {state === "attention" && !open ? <WorkbenchIcon name="error" /> : ordinal}
           </span>

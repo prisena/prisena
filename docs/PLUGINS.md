@@ -1811,6 +1811,15 @@ bounds stay unchanged. No engine enters the Host/contract/common runtime.
 These limits do not cover Session retained evidence, metadata arrays, decode
 buffers, results or RSS; execution units are not CPU quota or total threads.
 
+Opening & Resources summarizes configured target capacity, each acknowledged
+Worker's effective capacity, reserved memory/execution units at its last ACK,
+and applied/draining/overcommitted status. It states that capacity is a limit
+and use is not a live sample; unavailable is never zero. Disclosure retains
+complete producer/entry/epoch/cohort and target/effective revision identities,
+the real reading sequence, exact byte counts and policy details. Refresh still
+performs the existing explicit settings read and projects the returned ACK;
+presentation adds no polling, settings or Worker protocol.
+
 ## Local performance recording and export
 
 Ordinary builds provide Performance controls and the native Help submenu under
@@ -1835,8 +1844,16 @@ unavailable environment fields are explicit. Diagnostics preserve all Job and Ed
 business acknowledgements, including when an observer fails.
 
 Performance state/flush transport explicitly targets each native WebviewWindow,
-including the connected Editor's owner-allocated callback transport. Save Watching
-uses a Host cutoff and a unique one-second all-realm drain; late post-cutoff records
+including the connected Editor's owner-allocated callback transport. The owner-scoped
+state view pairs an optional `endReason` with its frozen `captureToken`, taken from
+the same retained facts. Both are absent without that owner's snapshot, including
+after discard or expiry. Explicit Stop (`manual`) and Save Watching
+(`watchingSnapshot`) open the preview; `deadline`, `jobsSettled` and `extensionLimit`
+announce readiness politely without opening a modal. Native menu and WebView controls
+project the same Host facts. Readable closed-enum labels sit beside verbatim wire
+names; the bounded copied summary keeps wire names.
+
+Save Watching uses a Host cutoff and a unique one-second all-realm drain; late post-cutoff records
 stay in Watching, while unavailable finals and unaligned tails remain explicit
 coverage. Valid client overflow and trusted Host refusals are counted separately,
 once, including rate-limited finals; no diagnostic exception changes Job behavior.

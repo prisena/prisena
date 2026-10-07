@@ -130,6 +130,8 @@ export interface ProjectedWorkbenchRegion {
   readonly effectiveSize: number;
   readonly activeViewId: WorkbenchViewId | null;
   readonly views: readonly ProjectedWorkbenchView[];
+  /** Why this projection has no visible Tool, without changing region intent. */
+  readonly emptyReason: "unassigned" | "inapplicable" | "collapsed" | null;
 }
 
 export interface WorkbenchLayoutProjection {
@@ -582,6 +584,10 @@ export function projectWorkbenchLayout(
       effectiveSize: effectiveSizes[regionId],
       activeViewId,
       views,
+      emptyReason: !region.views.some((view) => windowViews.has(view))
+        ? "unassigned"
+        : views.length === 0 ? "inapplicable"
+          : activeCandidates.length === 0 ? "collapsed" : null,
     };
   };
 
