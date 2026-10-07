@@ -21,6 +21,25 @@ function render(state: GeneratorController, capabilities = completeNativeCapabil
 }
 
 describe("Generator Activity", () => {
+  test("Continue hands keyboard focus to the newly opened step, with every step reachable", async () => {
+    const dom = await mountReactDom(<I18nProvider><FormatFrontendProvider store={createFixedFormatCapabilityStore(completeNativeCapabilities())}>
+      <GeneratorSidebar controller={controller()} root={null} visible />
+    </FormatFrontendProvider></I18nProvider>);
+    try {
+      for (const [from, to] of [["dataset", "tables"], ["tables", "format"], ["format", "destination"]] as const) {
+        const next = dom.container.querySelector<HTMLButtonElement>(`#generator-step-${from} .generator-step__next button`)!;
+        await act(async () => { next.focus(); });
+        await dom.click(next);
+        const header = dom.container.querySelector<HTMLButtonElement>(`[aria-controls="generator-step-${to}"]`)!;
+        expect(header.getAttribute("aria-expanded")).toBe("true");
+        expect(document.activeElement).toBe(header);
+      }
+      const name = dom.container.querySelector<HTMLInputElement>("#generator-directory-name")!;
+      await act(async () => { name.focus(); });
+      expect(document.activeElement).toBe(name);
+      expect(dom.container.querySelectorAll(".generator-step__header")).toHaveLength(4);
+    } finally { await dom.dispose(); }
+  });
   for (const phase of ["generating", "completed"] as const) test(`${phase} batches keep their accepted name and New batch restores automatic naming only after completion`, async () => {
     const frozen = generationJob(phase);
     const api: GeneratorApi = {
@@ -147,7 +166,7 @@ describe("Generator Activity", () => {
     expect(canceling).toContain('disabled="">Cancel generation');
     const failed = render(controller(generationJob("failed")));
     expect(failed.indexOf("Native output failed."))
-      .toBeLessThan(failed.indexOf('aria-labelledby="generator-flow-title"'));
+      .toBeLessThan(failed.indexOf('id="generator-flow-title"'));
     expect(failed).toContain("New batch");
     expect(failed).toContain("Show generation");
   });
