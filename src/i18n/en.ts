@@ -2,6 +2,13 @@ import { performanceCaptureEn } from "./performanceCapture.en";
 
 export const en = {
   ...performanceCaptureEn,
+  "shell.regionToolsInapplicable": "The active Tab has no Tool View for this region.",
+  "shell.regionToolsHidden": "The Tool Views in this region are hidden.",
+  "shell.hidePanel": "Hide Panel",
+  "shell.hidePrimarySidebar": "Hide Primary Side Bar",
+  "shell.hideSecondarySidebar": "Hide Secondary Side Bar",
+  "runResult.hideContext": "Hide context",
+  "runResult.showContext": "Show context",
   "performance.title": "Performance",
   "performance.aboutCapture": "How this capture is measured",
   "performance.report": "Performance stage report",
