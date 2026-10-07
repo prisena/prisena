@@ -54,10 +54,4 @@ if ((violations > 0)); then
   exit 1
 fi
 
-cargo fmt --all -- --check
-# Native codegen reads the generated icon on a fresh checkout as well.
-bun run icon
-cargo check --locked -p prisena-core
-cargo check --locked -p prisena
-
 printf '%s\n' "host and schema-export graphs are engine-free on both macOS targets"

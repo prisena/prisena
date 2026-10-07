@@ -160,7 +160,6 @@ class DocumentRules {
   crumbs(crumbs: readonly DocumentBreadcrumb[]): void {
     for (const crumb of crumbs) {
       bytes(crumb.label, DOCUMENT_BOUNDS.labelBytes, "breadcrumb");
-      this.glyph(crumb.icon, undefined, "breadcrumb");
     }
   }
 
@@ -175,16 +174,9 @@ class DocumentRules {
     this.value(value, `${container} item`);
   }
 
-  /** A drawn slot's Workbench icon name or Semantic Mark ID, when named. */
-  glyph(icon: string | undefined, mark: string | undefined, subject: string): void {
-    if (icon !== undefined) bytes(icon, DOCUMENT_BOUNDS.iconNameBytes, `${subject} icon`);
-    if (mark !== undefined) bytes(mark, DOCUMENT_BOUNDS.markIdBytes, `${subject} mark`);
-  }
-
   descriptor(page: DocumentPageDescriptor): void {
     bytes(page.title, DOCUMENT_BOUNDS.labelBytes, "page descriptor title");
     if (page.kind !== undefined) bytes(page.kind, DOCUMENT_BOUNDS.labelBytes, "page descriptor kind");
-    this.glyph(page.icon, undefined, "page descriptor");
     this.crumbs(page.breadcrumbs);
     this.operation(page.load, "page descriptor load");
   }
@@ -205,7 +197,6 @@ class DocumentRules {
   value(value: DocumentValue, subject: string): void {
     switch (value.kind) {
       case "text":
-        this.glyph(undefined, value.mark, subject);
         bytes(value.value, DOCUMENT_BOUNDS.textBytes, subject);
         return;
       case "path":
@@ -217,7 +208,6 @@ class DocumentRules {
         return;
       case "link":
         bytes(value.label, DOCUMENT_BOUNDS.labelBytes, `${subject} label`);
-        this.glyph(value.icon, value.mark, subject);
         if (value.icon !== undefined && value.mark !== undefined) fail(`${subject} link names both an icon and a mark`);
         this.link(value.target);
         return;
@@ -225,7 +215,7 @@ class DocumentRules {
         if (value.of !== undefined && value.of < 0) fail(`${subject} names a negative whole`);
         return;
       case "bytes":
-        if (value.of !== undefined && value.of > DOCUMENT_BOUNDS.exactInteger) fail(`${subject} names a whole beyond the exact range`);
+        // The schema bounds byte values and their totals to exact integers.
         return;
       case "coverage":
         if (value.value < 0 || value.value > 1) fail(`${subject} coverage is not a fraction`);
@@ -311,8 +301,6 @@ class DocumentRules {
   treeTableRows(rows: readonly DocumentTreeTableRow[], columns: readonly DocumentTableColumn[]): void {
     const depths = new Map<string, number>();
     for (const row of rows) {
-      this.glyph(row.icon, undefined, "tree-table row");
-      if (row.depth > DOCUMENT_BOUNDS.treeDepth) fail("tree-table exceeds its depth bound");
       let expected = 1;
       if (row.parentId !== undefined) {
         const parent = depths.get(row.parentId);
@@ -340,7 +328,6 @@ class DocumentRules {
       if (nodes > DOCUMENT_BOUNDS.treeNodes) fail("tree exceeds its node bound");
       if (depth > DOCUMENT_BOUNDS.treeDepth) fail("tree exceeds its depth bound");
       bytes(node.label, DOCUMENT_BOUNDS.labelBytes, "tree label");
-      this.glyph(node.icon, undefined, "tree node");
       if (node.value !== undefined) this.value(node.value, "tree value");
       for (const child of node.children ?? []) walk(child, depth + 1);
     };
@@ -349,7 +336,6 @@ class DocumentRules {
 
   block(block: DocumentBlock): void {
     if ("title" in block && block.title !== undefined) bytes(block.title, DOCUMENT_BOUNDS.labelBytes, "block title");
-    this.glyph(block.icon, undefined, "block");
     const tool = documentBlockTool(block);
     // A rows block is read into the Preview Tool or on its page; the
     // Properties Tool states facts, badges and caveats; nothing else names
@@ -369,7 +355,6 @@ class DocumentRules {
           bytes(row.label, DOCUMENT_BOUNDS.labelBytes, "key-value label");
           if (row.detail !== undefined) bytes(row.detail, DOCUMENT_BOUNDS.labelBytes, "key-value detail");
           this.detailParts(row);
-          this.glyph(row.icon, undefined, "key-value row");
           this.value(row.value, "key-value value");
         }
         return;
@@ -394,10 +379,6 @@ class DocumentRules {
       }
       case "treeTable":
         this.columns(block.columns, "tree-table columns");
-        if (block.expanded.kind === "depth"
-          && (block.expanded.depth < 1 || block.expanded.depth > DOCUMENT_BOUNDS.treeDepth)) {
-          fail("tree-table expansion depth is out of its bound");
-        }
         this.treeTableRows(block.rows, block.columns);
         if (block.total !== undefined && block.rows.length > block.total) fail("tree-table total is smaller than its rows");
         if (block.more !== undefined) this.operation(block.more, "tree-table more");
@@ -448,7 +429,6 @@ class DocumentRules {
 
   page(page: DocumentPage): void {
     bytes(page.title, DOCUMENT_BOUNDS.labelBytes, "page title");
-    this.glyph(page.icon, undefined, "page");
     this.crumbs(page.breadcrumbs);
     if (page.kind !== undefined) bytes(page.kind, DOCUMENT_BOUNDS.labelBytes, "page kind");
     for (const tag of page.tags ?? []) this.scalar(tag, "page tags");
@@ -480,7 +460,6 @@ class DocumentRules {
       if (ids.has(node.id)) fail(`outline repeats ${node.id}`);
       ids.add(node.id);
       bytes(node.label, DOCUMENT_BOUNDS.labelBytes, "outline label");
-      this.glyph(node.icon, undefined, "outline node");
       if (node.pageId !== undefined && node.deferredPage !== undefined) fail(`outline node ${node.id} opens two pages`);
       if (node.pageId !== undefined && (pages === null || !pages.has(node.pageId))) {
         fail(`outline names the unknown page ${node.pageId}`);

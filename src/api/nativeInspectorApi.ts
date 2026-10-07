@@ -102,7 +102,7 @@ import {
 } from "./pluginPerformance";
 import { flushNativePluginPerformance } from "./pluginPerformanceNative";
 import { armPluginGridPerformance } from "./pluginRenderPerformance";
-import { requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
+import { validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
 import { runTargetBindingForOverview } from "./runTargetBinding";
 import { decodeDocumentRowsPayload, decodeQueryRunPayload, queryRunFromPayload } from "./tabularPayload";
@@ -645,14 +645,14 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           targetKind: requiredTargetKind(builtFormat(output.format, "Generated output")),
         }))
       : [];
-    return requireGenerationSnapshot({
+    return {
       jobId: active.generationId,
-      plugin: active.plugin,
+      plugin: { ...active.plugin },
       phase: active.phase,
       scaleFactor: active.request.scaleFactor,
       tables: [...tables],
       formats: [...formats],
-      formatOptions: active.request.formatOptions,
+      formatOptions: structuredClone(active.request.formatOptions),
       directoryName: active.request.directoryName,
       destinationDisplayPath: active.destinationDisplayPath,
       currentTable: currentTable !== null && currentFormat !== null ? currentTable : null,
@@ -661,8 +661,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       completedOutputs: active.phase === "completed" ? totalOutputs : Math.min(latest?.completedOutputs ?? 0, totalOutputs),
       totalOutputs,
       outputs,
-      error: active.error,
-    });
+      error: active.error === null ? null : { ...active.error },
+    };
   }
 
   function generationPhaseOf(reading: FormatJobReading): GenerationPhase {
@@ -714,6 +714,10 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           }
         },
         onReading: (reading) => {
+          if (reading.totalOutputs !== undefined
+            && reading.totalOutputs !== active.request.tables.length * active.request.formats.length) {
+            throw new Error("Generation output total disagrees with selections");
+          }
           active.latest = reading;
           active.phase = generationPhaseOf(reading);
         },
@@ -726,6 +730,17 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (published === undefined || published.generationId !== active.generationId) {
         throw new Error("The generation receipt named no published outputs");
       }
+      const remainingTables = new Set<string>(active.request.tables);
+      const outputIds = new Set<string>();
+      for (const output of published.outputs) {
+        const displayPath = `${active.destinationDisplayPath}/${output.relativeDisplayPath}`;
+        if (!remainingTables.delete(output.table) || output.format !== active.request.formats[0]
+          || outputIds.has(output.outputReference) || displayPath.length > 4096 || displayPath.includes("\0")) {
+          throw new Error("Generation publication disagrees with the accepted request");
+        }
+        outputIds.add(output.outputReference);
+      }
+      if (remainingTables.size !== 0) throw new Error("Generation publication is incomplete");
       active.published = published;
       active.phase = "completed";
     } catch (error) {

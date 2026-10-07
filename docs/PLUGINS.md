@@ -1340,9 +1340,9 @@ side keeps a submission ledger.
   before finalization takes the runtime's state lock; the checks against the
   Job's state (identity, policy, coverage, budget, source, cancellation,
   Session, publication) still run under it, so a cancel or source fence that
-  arrives meanwhile still wins. There the contract validators still encode
-  the bounded envelope once (at most 60 KiB, and a Query's settings
-  snapshot) as finalization's backstop. A large result therefore no longer
+  arrives meanwhile still wins. Finalization checks the prepared envelope's
+  actual byte length (at most 60 KiB) and its value/route rules without
+  encoding it again. A large result therefore no longer
   holds up the channel's other answers and snapshots for its digest, and the
   reported `workerFinalize` still includes the preparation. The snapshot
   showing a Job finished with no result left to claim or discard is its last.
@@ -1438,6 +1438,13 @@ The UI marks truncation and omission explicitly; performance logs carry no
 diagnostic message. See [verification](research/plugin-operation-diagnostics-acceptance-20261003.md).
 
 ### Results and acknowledgement
+
+Query and Generation contract validators check typed values and their route.
+The Worker bounds the actual prepared envelope JSON (at most 60 KiB), and the
+Host bounds the received bytes before decoding. Contract validation does not
+serialize the envelope again to measure a copy. Generation also checks its
+encoded envelope before claiming publication, so an oversized result cannot
+publish outputs.
 
 `fetch_format_job_result {jobId, payloadKind}` returns one raw response,
 `[u32 big-endian envelope length][UTF-8 JSON envelope][payload]`: the
@@ -1749,7 +1756,10 @@ runtime, from Open to a Page's detail read, rows windows and Query frames, and w
 `query-test-controls` the test controls (`default-worker:check` runs both
 feature sets). Each native crate's own tests (its Document pages, budgets and
 guards) and the SDK's run per crate; `default-worker:check` runs them with
-and without each crate's features:
+and without each crate's features (one pass for a crate with no features).
+These feature checks supplement the standard workspace tests and Clippy in
+[Local Acceptance](LOCAL_ACCEPTANCE.md#automated-gate); the Host graph gate
+only inspects dependency graphs:
 
 ```sh
 cargo test -p prisena-default-worker --no-default-features \

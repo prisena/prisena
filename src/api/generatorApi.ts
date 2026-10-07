@@ -3,7 +3,6 @@ import { browserOpen } from "./browserOpenRequests";
 import type { DocumentOverview, GenerationDirectory, GenerationRequest, GenerationSnapshot } from "../types";
 import { createBrowserGenerator } from "./generatorBrowserFixtures";
 import { decodeGenerationDirectory, decodeGenerationFailure, decodeGenerationSnapshot, requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
-import { sameGenerationFormatOptions } from "../generator/formatOptions";
 
 export interface GeneratorApi {
   getGenerationState(): Promise<GenerationSnapshot | null>;
@@ -34,23 +33,14 @@ export function createGeneratorApi(isNative: () => boolean, native: GeneratorApi
       return isNative() ? native.pickGenerationDirectory() : decodeGenerationDirectory(browser.pickDirectory());
     },
     async startGeneration(input) {
-      const request = validateGenerationRequest(input);
-      const snapshot = isNative()
-        ? await native.startGeneration(request)
-        : requireGenerationSnapshot(browser.start(request));
-      if (snapshot.scaleFactor !== request.scaleFactor || snapshot.directoryName !== request.directoryName
-        || snapshot.tables.join() !== request.tables.join() || snapshot.formats.join() !== request.formats.join()
-        || !sameGenerationFormatOptions(snapshot.formatOptions, request.formatOptions)) {
-        throw new Error("Generation start returned a different request");
-      }
-      return snapshot;
+      return isNative()
+        ? native.startGeneration(input)
+        : requireGenerationSnapshot(browser.start(validateGenerationRequest(input)));
     },
     async cancelGeneration(jobId) {
-      const snapshot = isNative()
-        ? await native.cancelGeneration(jobId)
+      return isNative()
+        ? native.cancelGeneration(jobId)
         : requireGenerationSnapshot(browser.cancel(jobId));
-      if (snapshot.jobId !== jobId) throw new Error("Generation cancellation returned a different job");
-      return snapshot;
     },
     async openGeneratedTarget(jobId, outputId, openRequestId) {
       if (!isNative()) return browserOpen(openRequestId, () => browser.open(jobId, outputId), 340, discardBrowserOpenResult);

@@ -7,7 +7,8 @@ use std::sync::{
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use prisena_format_plugin_contract::grpc::{
-    MAX_TRANSFER_OBJECT_BYTES, valid_descriptor_ticket, valid_sha256_hex, valid_wire_id,
+    MAX_RESULT_ENVELOPE_BYTES, MAX_TRANSFER_OBJECT_BYTES, valid_descriptor_ticket,
+    valid_sha256_hex, valid_wire_id,
 };
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
@@ -26,8 +27,8 @@ use prisena_format_plugin_contract::{
     WorkerCallPolicyV1, WorkerJobPolicyV1, WorkerJobSettingsV1, decode_worker_call_policy_v1,
     decode_worker_job_policy_v1, decode_worker_job_settings_v1, encode_worker_call_policy_v1,
     parse_worker_policy_revision_v1, validate_generation_result_envelope_v1,
-    validate_query_run_envelope_v1, validate_query_settings_v1, validate_worker_job_settings_v1,
-    worker_job_policy_schema_sha256_v1, worker_policy_revision_v1,
+    validate_query_run_envelope_v1, validate_query_settings_v1, worker_job_policy_schema_sha256_v1,
+    worker_policy_revision_v1,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
@@ -102,42 +103,24 @@ impl Default for JobRuntimePolicy {
 }
 
 impl JobRuntimePolicy {
-    pub fn apply_managed_settings(
-        &mut self,
-        settings: WorkerJobSettingsV1,
-    ) -> Result<(), &'static str> {
-        validate_worker_job_settings_v1(&settings).map_err(|_| "worker-job-settings")?;
-        self.open_concurrency =
-            u32::try_from(settings.open_concurrency).map_err(|_| "open-concurrency")?;
-        self.query_concurrency =
-            u32::try_from(settings.query_concurrency).map_err(|_| "query-concurrency")?;
-        self.generate_concurrency =
-            u32::try_from(settings.generate_concurrency).map_err(|_| "generate-concurrency")?;
-        self.live_read_concurrency =
-            u32::try_from(settings.live_read_concurrency).map_err(|_| "live-read-concurrency")?;
-        self.queued_jobs = usize::try_from(settings.queued_jobs).map_err(|_| "queued-jobs")?;
-        self.queued_jobs_per_window = usize::try_from(settings.queued_jobs_per_window)
-            .map_err(|_| "queued-jobs-per-window")?;
-        self.queued_parameter_bytes = settings
-            .queued_parameters_mib
-            .checked_mul(MIB)
-            .ok_or("queued-parameter-bytes")?;
+    // Only apply_policy calls this with decoded settings; catalog bounds fit
+    // these counters and MiB conversions on both supported macOS targets.
+    fn apply_decoded_settings(&mut self, settings: WorkerJobSettingsV1) {
+        self.open_concurrency = settings.open_concurrency as u32;
+        self.query_concurrency = settings.query_concurrency as u32;
+        self.generate_concurrency = settings.generate_concurrency as u32;
+        self.live_read_concurrency = settings.live_read_concurrency as u32;
+        self.queued_jobs = settings.queued_jobs as usize;
+        self.queued_jobs_per_window = settings.queued_jobs_per_window as usize;
+        self.queued_parameter_bytes = settings.queued_parameters_mib * MIB;
         self.credential_wait = Duration::from_secs(settings.credential_wait_seconds);
         self.cancel_drain = Duration::from_secs(settings.cancel_drain_seconds);
         self.query_execution = settings.query_execution_seconds.map(Duration::from_secs);
         self.generate_execution = settings.generate_execution_seconds.map(Duration::from_secs);
-        self.result_payload_bytes = settings
-            .result_payload_mib
-            .checked_mul(MIB)
-            .ok_or("result-payload-bytes")?;
+        self.result_payload_bytes = settings.result_payload_mib * MIB;
         self.unclaimed_result_ttl = Duration::from_secs(settings.unclaimed_result_seconds);
-        self.unclaimed_results =
-            usize::try_from(settings.unclaimed_results).map_err(|_| "unclaimed-results")?;
-        self.unclaimed_result_bytes = settings
-            .unclaimed_result_mib
-            .checked_mul(MIB)
-            .ok_or("unclaimed-result-bytes")?;
-        self.validate()
+        self.unclaimed_results = settings.unclaimed_results as usize;
+        self.unclaimed_result_bytes = settings.unclaimed_result_mib * MIB;
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -262,9 +245,8 @@ pub struct AdapterResult {
 /// takes the state lock, so a large result's digest no longer holds the lock
 /// or an async worker. Everything that depends on the Job's state (identity,
 /// policy, coverage, budget, source, cancellation, Session, publication) is
-/// still checked under the lock, where the contract validators still encode
-/// the bounded envelope (at most 60 KiB, and a Query's settings snapshot) as
-/// finalization's backstop.
+/// still checked under the lock. Envelope byte bounds use this prepared JSON
+/// rather than serializing the same immutable envelope again.
 struct PreparedResult {
     private_result: Vec<u8>,
     object_sha256: Vec<u8>,
@@ -1527,9 +1509,6 @@ impl JobRuntime {
                 "Job policy revision is not acknowledged",
             ));
         }
-        if policy.values.result_payload_mib.checked_mul(MIB).is_none() {
-            return Err(Status::invalid_argument("result payload policy overflows"));
-        }
         let result_allowance = result_allowance(&declaration, policy.values.result_payload_mib);
         if state.terminal_reservations >= state.policy.unclaimed_results
             || state
@@ -2269,9 +2248,7 @@ impl JobRuntime {
                 AckDisposition::AlreadyApplied
             } else {
                 let mut policy = state.policy.clone();
-                policy
-                    .apply_managed_settings(settings)
-                    .map_err(|_| Status::invalid_argument("admission policy is unsupported"))?;
+                policy.apply_decoded_settings(settings);
                 if state.policy.query_concurrency != policy.query_concurrency {
                     state.query_resources.protected = None;
                 }
@@ -3328,16 +3305,19 @@ impl JobRuntime {
                     );
                     return;
                 };
-                if validate_query_run_envelope_v1(
-                    &envelope,
-                    query,
-                    &declaration.operation_key,
-                    &declaration.function_id,
-                    &worker_group_id,
-                    &process_epoch,
-                    &target_kind,
-                )
-                .is_err()
+                if json
+                    .as_ref()
+                    .is_some_and(|bytes| bytes.len() > MAX_RESULT_ENVELOPE_BYTES)
+                    || validate_query_run_envelope_v1(
+                        &envelope,
+                        query,
+                        &declaration.operation_key,
+                        &declaration.function_id,
+                        &worker_group_id,
+                        &process_epoch,
+                        &target_kind,
+                    )
+                    .is_err()
                     || envelope.job_policy_revision != job_policy_revision
                     || envelope.job_policy != job_policy
                     || envelope.admission_policy_revision != admission_policy_revision
@@ -3398,6 +3378,9 @@ impl JobRuntime {
                 };
                 if publication.as_ref().map(|value| value.disposition())
                     != Some(GenerationOutputDispositionV1::Published)
+                    || json
+                        .as_ref()
+                        .is_some_and(|bytes| bytes.len() > MAX_RESULT_ENVELOPE_BYTES)
                     || validate_generation_result_envelope_v1(
                         &envelope,
                         &declaration.operation_key,
@@ -5934,6 +5917,39 @@ mod tests {
         assert_eq!(fresh.execution_units_in_use, 0);
         assert_eq!(runtime.query_memory.usage().accounts, 0);
         assert!(!shutdown.is_cancelled());
+    }
+
+    #[test]
+    fn invalid_admission_values_leave_the_policy_and_revision_unchanged() {
+        let (runtime, _, _) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
+        let defaults = WorkerJobSettingsV1::default();
+        for invalid in [
+            WorkerJobSettingsV1 {
+                open_concurrency: 0,
+                ..defaults
+            },
+            WorkerJobSettingsV1 {
+                queued_jobs_per_window: defaults.queued_jobs + 1,
+                ..defaults
+            },
+            WorkerJobSettingsV1 {
+                unclaimed_result_mib: defaults.result_payload_mib - 1,
+                ..defaults
+            },
+        ] {
+            let error = runtime
+                .apply_policy(ApplyAdmissionPolicyRequest {
+                    context: None,
+                    policy_revision: Some(worker_policy_revision_v1(1)),
+                    values: prisena_format_plugin_contract::encode_worker_job_settings_v1(&invalid),
+                })
+                .unwrap_err();
+            assert_eq!(error.code(), tonic::Code::InvalidArgument);
+            let state = runtime.state.lock().unwrap();
+            assert_eq!(state.admission_revision, 0);
+            assert_eq!(state.managed_settings, defaults);
+            assert_eq!(state.policy, JobRuntimePolicy::default());
+        }
     }
 
     #[test]

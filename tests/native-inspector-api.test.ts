@@ -464,7 +464,16 @@ describe("native inspector data layer", () => {
     });
   });
 
-  test("runs one generation Job and publishes its outputs as openable targets", async () => {
+  test("rejects a malformed generation request before it reaches the Host", async () => {
+    const { host, native } = api({ job: () => { throw new Error("Unexpected dispatch"); } });
+    const { createGenerationDraft, generationRequest } = await import("../src/generator/generationModel");
+    const request = generationRequest(createGenerationDraft(), root);
+    if (!request) throw new Error("draft did not form a request");
+    await expect(native.generator.startGeneration({ ...request, directoryName: "../escape" })).rejects.toThrow();
+    expect(host.commands()).not.toContain("dispatch_format_generation");
+  });
+
+  test("runs one generation Job and publishes detached snapshots of its outputs as openable targets", async () => {
     const { host, native } = api({
       job: ({ command, operationKey, payload }) => {
         if (command === "dispatch_format_operation") return { privatePayload: parquetOpenResult() };
@@ -491,6 +500,12 @@ describe("native inspector data layer", () => {
     const started = await native.generator.startGeneration(request);
     expect(started.phase).toBe("preparing");
     expect(started.destinationDisplayPath).toBe("/workspace/tpch-tiny");
+    const acceptedOptions = structuredClone(request.formatOptions);
+    request.tables.push("nation");
+    request.formatOptions = {};
+    started.tables.push("customer");
+    started.formatOptions.parquet!.rowGroupRows = -1;
+    started.plugin!.pluginId = "unrelated";
     for (let attempt = 0; attempt < 20; attempt += 1) {
       const state = await native.generator.getGenerationState();
       if (state?.phase === "completed") break;
@@ -498,6 +513,9 @@ describe("native inspector data layer", () => {
     }
     const completed = await native.generator.getGenerationState();
     expect(completed?.phase).toBe("completed");
+    expect(completed?.tables).toEqual(["region"]);
+    expect(completed?.formatOptions).toEqual(acceptedOptions);
+    expect(completed?.plugin?.pluginId).toBe("parquet");
     expect(completed?.outputs).toEqual([{
       outputId: "generated-output-1", table: "region", format: "parquet", rowCount: 5, bytes: 1024,
       displayPath: "/workspace/tpch-tiny/parquet/region.parquet", targetKind: "parquetFile",
@@ -507,6 +525,33 @@ describe("native inspector data layer", () => {
     expect(host.calls.find((call) => call.command === "accept_published_generation_output")?.args).toEqual({
       request: { operationKey: "parquet.open.v1", workerGroupId: "prisena.plugin.parquet.v1", outputReference: "generated-output-1", openRequestId: "open-generated" },
     });
+  });
+
+  test.each(["progress", "publication"] as const)("refuses generation %s that disagrees with the accepted tables", async (seam) => {
+    const { native } = api({
+      job: () => seam === "progress"
+        ? { progress: [{ state: "running", phase: "generating", totalOutputs: 2 }], hold: true }
+        : {
+            generationResult: generationResultEnvelope({
+              directoryName: "tpch-tiny", totalRows: 25, totalBytes: 1024,
+              outputs: [{ table: "nation", format: "parquet", targetKind: "parquetFile", rowCount: 25,
+                byteCount: 1024, relativeOpenPath: "parquet/nation.parquet" }],
+            }),
+          },
+    });
+    await listWorkspace(native);
+    const { createGenerationDraft, generationRequest } = await import("../src/generator/generationModel");
+    const request = generationRequest({ ...createGenerationDraft(), tables: ["region"], directoryName: "tpch-tiny" }, root);
+    if (!request) throw new Error("draft did not form a request");
+    await native.generator.startGeneration(request);
+    let state = await native.generator.getGenerationState();
+    for (let attempt = 0; attempt < 20 && state?.phase !== "failed"; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      state = await native.generator.getGenerationState();
+    }
+    expect(state?.phase).toBe("failed");
+    expect(state?.outputs).toEqual([]);
+    expect(state?.error?.message).toMatch(seam === "progress" ? /output total disagrees/ : /publication disagrees/);
   });
 
   test("a generation canceled after some outputs ends canceled and keeps what it wrote (#532)", async () => {
