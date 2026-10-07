@@ -110,6 +110,7 @@ function node(value: PlanProjectionNode, artifactId: string, limits: PlanEvidenc
   const shortfalls = value.shortfalls?.filter(fact => {
     const valid = !kinds.has(fact.kind)
       && fact.limit === shortfallLimit(fact.kind, limits)
+      && (fact.kind !== "nodes" || fact.atLeast)
       && Number.isSafeInteger(fact.omitted) && fact.omitted > 0
       && fact.warningIndices.length <= limits.maxWarningsPerScope
       && new Set(fact.warningIndices).size === fact.warningIndices.length

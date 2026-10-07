@@ -506,7 +506,7 @@ to the artifact, and warnings without located facts stay unlocated.
 Map, Inspector and Profile present producer facts without parsing engine text.
 The capture summary groups exact retained warning strings across Run, Artifact
 and Projection, states their occurrence count and contributing scopes, links
-the actual affected operators, and keeps the original strings in disclosures.
+the actual affected operators in windows of eight, and keeps the original strings in disclosures.
 The total counts retained warning entries, including copies across scopes; it
 is neither a unique-warning count nor a count of omitted metrics. Compact Map
 and sequence rows use their secondary line for a shortfall; the full native
@@ -518,7 +518,8 @@ names, **only when captured**: `output_rows`, `elapsed_compute`, `bytes_scanned`
 units, modes, scopes, partitions and ordered labels are not combined or renamed.
 Other captured metrics sit behind each operator's native disclosure. The new
 reading pages eight operators, four observations per key name, and eight other
-observations; these are presentation windows, not larger capture allowances.
+observations; moving to another operator window starts at its top. These are
+presentation windows, not larger capture allowances.
 The full metric-sequence explorer retains its existing virtual window,
 qualification and keyboard navigation. Incomplete projections still suppress
 relative magnitudes; no missing metric, ratio or timing is filled in.

@@ -16,6 +16,8 @@ export function MetricProfileView(props: MetricProfileViewProps) {
   const id = useId();
   const [sequences, setSequences] = useState(false);
   const nodesRef = useRef(new Map<string, HTMLElement>());
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const pageChangedRef = useRef(false);
   const [offset, setOffset] = useState(0);
   const operators = useMemo(() => orderPlanNodes(projection), [projection]);
   const model = useMemo(() => createMetricProfileModel(projection), [projection]);
@@ -24,7 +26,10 @@ export function MetricProfileView(props: MetricProfileViewProps) {
     if (index >= 0) setOffset(Math.floor(index / OPERATORS_PER_PAGE) * OPERATORS_PER_PAGE);
   }, [operators, selectedNodeId]);
   useLayoutEffect(() => {
-    if (!sequences && selectedNodeId) nodesRef.current.get(selectedNodeId)?.scrollIntoView?.({ block: "nearest" });
+    if (pageChangedRef.current) {
+      if (viewportRef.current) viewportRef.current.scrollTop = 0;
+      pageChangedRef.current = false;
+    } else if (!sequences && selectedNodeId) nodesRef.current.get(selectedNodeId)?.scrollIntoView?.({ block: "nearest" });
   }, [offset, selectedNodeId, sequences]);
   const visible = operators.slice(offset, offset + OPERATORS_PER_PAGE);
   return <div className="plan-profile-reading">
@@ -36,7 +41,7 @@ export function MetricProfileView(props: MetricProfileViewProps) {
     </div>
     <div id={id} className="plan-profile-reading__body">
       {sequences ? <MetricProfileSequenceView {...props} profile={model} /> : <>
-        <div className="plan-profile-operators" role="region" aria-label={t("plan.profileOperatorMetrics")}>
+        <div ref={viewportRef} className="plan-profile-operators" role="region" aria-label={t("plan.profileOperatorMetrics")}>
           {visible.map(({ node, order }) => {
             const { keyMetrics, otherMetrics } = operatorProfileMetrics(node);
             return <article ref={element => { if (element) nodesRef.current.set(node.id, element); else nodesRef.current.delete(node.id); }} key={node.id} className={`plan-profile-operator${node.id === selectedNodeId ? " is-selected" : ""}`} aria-label={t("plan.profileOperatorAria", { position: formats.number(order + 1), operator: node.nativeKind })}>
@@ -59,7 +64,7 @@ export function MetricProfileView(props: MetricProfileViewProps) {
           })}
         </div>
         <Pager offset={offset} limit={OPERATORS_PER_PAGE} total={operators.length} itemCount={visible.length}
-          subject={t("plan.operators")} compact onPageChange={setOffset} />
+          subject={t("plan.operators")} compact onPageChange={nextOffset => { pageChangedRef.current = true; setOffset(nextOffset); }} />
       </>}
     </div>
   </div>;

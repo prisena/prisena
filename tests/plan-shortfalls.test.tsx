@@ -20,6 +20,14 @@ function evidence() {
     nodes: original.nodes.map((node, index) => ({ ...node, shortfalls: index < 2 ? [fact] : [] })) };
   return { artifact: { ...source, projections: [projection], warnings: [warning] }, projection };
 }
+function manyOperators(count: number) {
+  const { artifact, projection } = evidence();
+  const nodes = Array.from({ length: count }, (_, i) => ({ ...projection.nodes[0],
+    id: `${artifact.artifactId}/node/reading-${i}`, nativeKind: `Operator_${i}`, shortfalls: [fact],
+  }));
+  const expanded = { ...projection, nodes, edges: [], roots: nodes.map(node => node.id) };
+  return { artifact: { ...artifact, projections: [expanded] }, projection: expanded };
+}
 const props = (projection: PlanProjection) => ({ projection, selectedNodeId: projection.nodes[0].id,
   onSelectNode: () => {}, durationMs: 20, totalRows: 1, totalBatches: 1 });
 
@@ -87,6 +95,26 @@ describe("located plan shortfalls", () => {
       expect(dom.container.querySelector(".plan-profile-operators")).not.toBeNull();
     } finally { await dom.dispose(); }
   });
+  test("the full 2,048 affected operators remain reachable through bounded link windows", async () => {
+    const { artifact, projection } = manyOperators(2048);
+    let selected = "";
+    const view = () => <I18nProvider><PlanCaptureWarnings runWarnings={[]} artifact={artifact} projection={projection} onSelectNode={id => { selected = id; }} /></I18nProvider>;
+    const dom = await mountReactDom(view());
+    try {
+      expect(dom.container.textContent).toContain("2,048 affected operators");
+      expect(dom.container.querySelectorAll(".plan-warning-operators button")).toHaveLength(8);
+      expect(dom.container.querySelectorAll("button")).toHaveLength(10);
+      await dom.click(buttonNamed(dom.container, "Next window of affected operators"));
+      const first = dom.container.querySelector<HTMLButtonElement>(".plan-warning-operators button")!;
+      expect(first.textContent).toContain("Operator_8");
+      await dom.click(first);
+      expect(selected).toBe(projection.nodes[8].id);
+      await dom.update(view());
+      expect(dom.container.querySelector(".plan-warning-operators button")!.textContent).toContain("Operator_8");
+      await dom.click(buttonNamed(dom.container, "Previous window of affected operators"));
+      expect(dom.container.querySelector(".plan-warning-operators button")!.textContent).toContain("Operator_0");
+    } finally { await dom.dispose(); }
+  });
 });
 
 describe("key native metrics first", () => {
@@ -119,5 +147,27 @@ describe("key native metrics first", () => {
     expect(markup).toContain("native_7");
     expect(markup).not.toContain("native_8");
     expect(markup).not.toContain("output_rows");
+  });
+  test("moving between operator windows starts at the first newly visible operator", async () => {
+    const { projection } = manyOperators(17);
+    const dom = await mountReactDom(<I18nProvider><MetricProfileView {...props(projection)} /></I18nProvider>);
+    try {
+      const viewport = dom.container.querySelector<HTMLDivElement>(".plan-profile-operators")!;
+      expect(viewport.querySelectorAll("article")).toHaveLength(8);
+      viewport.scrollTop = 700;
+      await dom.click(buttonNamed(dom.container, "Next window of operators"));
+      expect(viewport.scrollTop).toBe(0);
+      expect(viewport.querySelector("article")!.textContent).toContain("Operator_8");
+      expect(viewport.querySelectorAll("article")).toHaveLength(8);
+      viewport.scrollTop = 600;
+      await dom.click(buttonNamed(dom.container, "Next window of operators"));
+      expect(viewport.scrollTop).toBe(0);
+      expect(viewport.querySelector("article")!.textContent).toContain("Operator_16");
+      expect(viewport.querySelectorAll("article")).toHaveLength(1);
+      viewport.scrollTop = 200;
+      await dom.click(buttonNamed(dom.container, "Previous window of operators"));
+      expect(viewport.scrollTop).toBe(0);
+      expect(viewport.querySelector("article")!.textContent).toContain("Operator_8");
+    } finally { await dom.dispose(); }
   });
 });

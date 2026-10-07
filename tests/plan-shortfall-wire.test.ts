@@ -48,6 +48,16 @@ test("shortfalls cannot be presented as a complete projection even if its flag c
   expect(evidence.normalizationDiagnostics?.some(d => d.code === "lossyProjection")).toBe(true);
 });
 
+test("unvisited node roots cannot claim an exact omitted subtree count", () => {
+  const nodeFact: PlanNodeShortfall = { kind: "nodes", limit: 2048, omitted: 1, atLeast: false, warningIndices: [] };
+  const rejected = presentPlanEvidence(withFacts([nodeFact]));
+  expect(rejected.artifacts[3].projections[0].nodes[0].shortfalls).toEqual([]);
+  expect(rejected.normalizationDiagnostics?.some(d => d.code === "lossyProjection")).toBe(true);
+  const retained = presentPlanEvidence(withFacts([{ ...nodeFact, atLeast: true }]));
+  expect(retained.artifacts[3].projections[0].nodes[0].shortfalls).toEqual([{ ...nodeFact, atLeast: true }]);
+  expect(retained.normalizationDiagnostics ?? []).toEqual([]);
+});
+
 test("the absence of optional facts does not fabricate a location or omission count", () => {
   const evidence = withFacts([]);
   const clean: PlanEvidence = { ...evidence, artifacts: evidence.artifacts.map(a => ({ ...a,

@@ -176,13 +176,13 @@ cargo test -p prisena-default-worker --locked --no-default-features \
   字节遗漏只报实测值；未遍历子树只报已见入口的至少数量，标签数量只计保留指标。warning
   达到作用域上限仍保留节点事实，无猜测、跨 phase 匹配或原文本改写。全部既有
   `PlanEvidenceLimits` 不变；这是 v1 派生投影的可选有界字段，不改变 ADR-0007/0008 的权威或身份契约。
-- 摘要按原字符串精确分组，显示保留出现次数、来源作用域和真实算子入口，原文可键盘展开；
+- 摘要按原字符串精确分组，显示保留出现次数、来源作用域和真实算子入口（每页 8 个），原文可键盘展开；
   总数仍是保留的 warning 条目数。Map / Inspector / Profile 显示具体遗漏与限额。紧凑 Map
   与 sequence 行沿用既有几何，把短缺放入副行；完整 native label 保留在 hover / ARIA / Inspector。
 - Profile 按固定顺序展示实有的 `output_rows`、`elapsed_compute`、`bytes_scanned`、
   `output_bytes`、`peak_mem_used`、`spill_count`、`spilled_bytes`；值、单位、scope、partition
   和 labels 保持原义，不合并观测。其余指标由原生 disclosure 展开，8 算子 / 每关键名 4
-  观测 / 其他指标 8 观测的呈现分页不改变采集；原序列虚拟列表、键盘导航与不完整时禁用相对条继续保留。
+  观测 / 其他指标 8 观测的呈现分页不改变采集，算子翻页回到窗口顶部；原序列虚拟列表、键盘导航与不完整时禁用相对条继续保留。
 - 真实 spawned Worker：COUNT 返回 6,000 行总数，保留 **6 算子 / 189 指标 / 127 序列**，
   AggregateExec 节点 3 精确遗漏 **8** 个指标，RepartitionExec 节点 4 精确遗漏 **58** 个，限额均为 64。
   多算子聚合查询保留 **8 算子 / 432 指标 / 232 序列**，六个算子有实测短缺。
@@ -194,7 +194,18 @@ cargo test -p prisena-default-worker --locked --no-default-features \
 - 浏览器：Light / Dark / System × 1440×920 / 1080×700 × COUNT / 多算子，检查
   Map / Raw / Profile 和序列，共 48 张截图；disclosure Enter、算子定位、Inspector 短缺、
   分页与不完整相对条检查结果记录在主仓库证据目录。
-- 自动化门禁与最终复核结果在本阶段结束时补入。
+- 自动化：`bun run typecheck`、`bun test tests`（1,684 pass，0 fail；156 个文件，31,100 个断言）、
+  `bun run build`（产物不含录制）、`bun run frontend-selection:check`（6 组，含 no-Query 选择）、
+  `cargo fmt --all -- --check`、`cargo test --workspace --locked`（最终整轮 778 pass，0 fail，20 ignored）、
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`、`bun run wire:check` 与 `git diff --check` 通过。
+  `RUST_TEST_THREADS=1 cargo test --workspace --locked` 也为 778 pass / 20 ignored；Query 单测 26 pass，
+  真实 spawned-Worker Query 与正式 Mock 重录各 1 pass。新的短缺事实回归覆盖 105→64 指标、属性、
+  标签、UTF-8、warning 上限、图入口下界和确定性；前端覆盖跨作用域计数、下界契约、2,048 算子
+  的有界入口和 17 算子的翻页回顶。浏览器共 193 项检查通过，包含生产图标字体。
+- Rust 默认并发运行曾在未修改的 `prisena-worker-diagnostics` 测试
+  `all_received_rights_are_closed_even_when_packet_is_malformed` 遇到 FD 总数断言失败，
+  继而 poison 同组锁；单独复跑该 crate 也曾失败，另有全量并发和串行复跑通过。
+  保留全部失败日志，不改动诊断测试，也不处理 Lead 指出的凭据请求测试 flake。
 - 原生：**native GUI pending**；桌面仍为 `locked=1 onConsole=1`。解锁后需在隔离 debug
   bundle 中执行 COUNT 和多算子 Query，检查 Map / Raw / Profile、原文展开与节点定位。
 - 证据：主仓库 `target/ui-audit-evidence/phase-5/`，含真实 frame/header、Mock 比较、

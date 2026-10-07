@@ -6,6 +6,7 @@ import { PlanNodeInspector } from "../../src/components/plan/PlanNodeInspector";
 import { PlanInspectorProjectionProvider, resolvePlanInspectorEvidence, usePlanInspectorProjection } from "../../src/components/plan/PlanInspectorProjectionContext";
 import { decodeQueryRunPayload, queryRunFromPayload } from "../../src/api/tabularPayload";
 import type { QueryRun } from "../../src/types";
+import "@vscode/codicons/dist/codicon.css";
 import "../../src/styles.css";
 
 const params = new URLSearchParams(location.search);

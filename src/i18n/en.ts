@@ -1409,6 +1409,7 @@ export const en = {
   "plan.warningOccurrence": "{count} occurrence · {scopes}",
   "plan.warningOccurrences": "{count} occurrences · {scopes}",
   "plan.warningOperatorCount": "{count} affected operators",
+  "plan.warningOperators": "affected operators",
   "plan.profileKeyMetrics": "Key metrics by operator",
   "plan.profileKeyMetricsDetail": "Captured native observations only; partitions and labels stay separate.",
   "plan.profileShowOperators": "Show operators",
