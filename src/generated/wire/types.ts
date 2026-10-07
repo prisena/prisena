@@ -958,6 +958,7 @@ export type PlanMetricAggregation = "engineDefined";
 export type PlanMetricMode = "actual";
 export type PlanMetricScope = ("operator" | "operatorPartition");
 export type PlanMetricUnit = ("rows" | "bytes" | "nanoseconds" | "count" | "timestamp" | "ratio" | "native");
+export type PlanNodeShortfallKind = ("nodes" | "edges" | "attributes" | "metrics" | "metricLabels" | "nodeKindBytes" | "nodeLabelBytes" | "attributeNameBytes" | "attributeValueBytes" | "metricNameBytes" | "metricValueBytes" | "metricLabelNameBytes" | "metricLabelValueBytes" | "embeddedSubqueries");
 export type PlanPhaseFamily = ("logical" | "physical" | "runtime");
 export type PluginPerformanceCode = ("available" | "unavailable" | "pointerInput" | "keyboardInput" | "otherInput" | "actionTab" | "actionTool" | "actionDocument" | "actionExecute" | "actionCancel" | "actionOpen" | "focused" | "unfocused" | "visible" | "hidden" | "suspendedGap" | "normalBuild" | "profilingBuild" | "windowChanged" | "profilerWorkbenchMount" | "profilerWorkbenchUpdate" | "profilerWorkbenchNestedUpdate" | "profilerDocumentMount" | "profilerDocumentUpdate" | "profilerDocumentNestedUpdate" | "profilerResultGridMount" | "profilerResultGridUpdate" | "profilerResultGridNestedUpdate" | "profilerToolsMount" | "profilerToolsUpdate" | "profilerToolsNestedUpdate" | "profilerEditorProjectionMount" | "profilerEditorProjectionUpdate" | "profilerEditorProjectionNestedUpdate" | "partial" | "queueClassLimit" | "queueExecutionPermit" | "queueWeightedUnits" | "queueMemoryOvercommit" | "queueWindowRotation" | "queueProtectedHead" | "nativeClockProved" | "missingBegin" | "missingEnd" | "stillRunningAtCutoff" | "logicalOwnership" | "unknownPayloads" | "encodedEquivalent" | "replaced" | "capacity" | "notObserved" | "routeChanged" | "notVisible" | "feedbackSuperseded" | "requestCanceled" | "requestFailed" | "publicationRejected" | "admissionRejected" | "controlRefused" | "tooLate" | "notCanceled" | "invalidClock" | "frameUnavailable" | "noFrames" | "frameLimit" | "rafYesLongTaskYes" | "rafYesLongTaskNo" | "rafNoLongTaskYes" | "rafNoLongTaskNo" | "runResult" | "preview" | "document" | "invalidIdentity" | "invalidCatalog" | "duplicateWorker" | "duplicateOperation" | "unknownWorker" | "unknownOperation" | "ownerMismatch" | "invalidAuthority" | "requestConflict" | "referenceNotFound" | "invalidState" | "permissionDenied" | "payloadTooLarge" | "capacityExceeded" | "operationInFlight" | "operationCancelled" | "workerFailure" | "workerEpochFailed" | "adapterPanic" | "adapterState" | "adapterUnavailable" | "canceled" | "cleanupFailed" | "connectionRevisionRevoked" | "credentialExpired" | "credentialTimeout" | "credentialUnavailable" | "csvContractViolation" | "destinationChanged" | "directoryUnavailable" | "duplicateSession" | "endpointUnavailable" | "executionTimeout" | "generatedReadbackFailed" | "generatedReadbackMismatch" | "generationOutputMismatch" | "incompleteOutput" | "invalid" | "invalidCredential" | "invalidDocument" | "invalidGenerationRequest" | "invalidGenerationResultEnvelope" | "invalidOpenBudget" | "invalidProjection" | "invalidQueryDeclaration" | "invalidQueryRunEnvelope" | "invalidReadPolicy" | "invalidReadRange" | "invalidRequest" | "invalidSessionPublication" | "invalidSource" | "linkedOutput" | "missingGenerationResultEnvelope" | "missingOutput" | "missingOutputAuthority" | "missingOwner" | "missingQueryRunEnvelope" | "missingQueryTarget" | "missingSession" | "missingSessionPublication" | "missingSessionSource" | "nameConflict" | "objectUnavailable" | "openBudgetOverflow" | "openDeadlineExceeded" | "openSourceByteLimit" | "outputAuthorityMismatch" | "outputDepthExceeded" | "outputEntriesExceeded" | "outputExists" | "outputIdentityMismatch" | "outputSizeInvalid" | "outputSizeMismatch" | "outputTypeMismatch" | "pageIntrospectionFailed" | "parquetCaptureFailed" | "previewFailed" | "privateResult" | "privateSchemaMismatch" | "providerBuildFailed" | "publicationStateInvalid" | "publicationStateUnknown" | "publicationUnavailable" | "queryDeclarationMissing" | "queryExecutionFailed" | "queryHoldExpired" | "queryInjectedFailure" | "queryMemoryExhausted" | "queryPlanningFailed" | "querySettingsInvalid" | "querySettingsMissing" | "queryTableInvalid" | "readAttemptTimeout" | "readByteLimit" | "readDeadlineExceeded" | "readRangeLimit" | "readRequestLimit" | "resultPreparationFailed" | "resultTooLarge" | "retainedAccountOverflow" | "revisionGuardUnavailable" | "runtimeUnavailable" | "sessionOwnerMismatch" | "sessionRetentionLimit" | "sessionSourceMismatch" | "shortRead" | "sourceChanged" | "sourceFenced" | "sourceKindMismatch" | "sourceOutsideScope" | "sourceReadFailed" | "sourceReleased" | "sourceUnavailable" | "stagingConflict" | "symlinkOutput" | "unexpectedGenerationResultEnvelope" | "unexpectedOutput" | "unexpectedQueryRunEnvelope" | "unexpectedSessionPublication" | "unknownSession" | "unspecified" | "unsupported" | "unsupportedOutputMember" | "unsupportedSource" | "workerRetentionLimit" | "workerSessionLimit" | "writeFailed" | "queryExecutionBudgetExceeded" | "queryResourcePolicyDraining" | "queryMemoryOvercommitted" | "otherFailure");
 /**
@@ -3270,6 +3271,24 @@ export interface PlanNodeAttribute {
     readonly name: string;
     readonly value: string;
 }
+/**
+ * Producer-measured omissions on this node, aggregated by kind. Byte kinds sum omitted UTF-8 bytes; metricLabels sums labels of retained metrics only. Nodes counts only observed pending roots, never unseen descendants.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "PlanNodeShortfall".
+ */
+export interface PlanNodeShortfall {
+    readonly atLeast: boolean;
+    readonly kind: PlanNodeShortfallKind;
+    readonly limit: number;
+    readonly omitted: number;
+    /**
+     * Indices into this projection's verbatim, bounded warnings. Empty when the scope's warning cap excluded the original warning.
+     *
+     * @maxItems 16
+     */
+    readonly warningIndices: readonly number[];
+}
 export interface PlanPhase {
     readonly family: PlanPhaseFamily;
     readonly nativeId: string;
@@ -3324,6 +3343,10 @@ export interface PlanProjectionNode {
     readonly metrics: readonly RunMetric[];
     readonly nativeKind: string;
     readonly nativeLabel: string;
+    /**
+     * @maxItems 14
+     */
+    readonly shortfalls?: readonly PlanNodeShortfall[];
 }
 export interface PlanProjectionSchema {
     readonly name: "prisena.operator-graph";

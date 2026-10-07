@@ -357,7 +357,12 @@ reservation capacity and weighted execution units are described above.
 
 Plan metrics come from the exact executed and drained physical-plan `Arc`.
 DataFusion 55's named peak-memory metrics retain their byte unit; arbitrary
-operator gauges retain their native unit.
+operator gauges retain their native unit. Nodes optionally retain up to fourteen
+producer-measured shortfall kinds, each referencing at most sixteen retained
+projection warnings. Counts remain located on real artifact-local operators;
+unvisited subtree roots are lower bounds. Capture limits and the exact executed
+`Arc` are unchanged. [The plugin guide](PLUGINS.md#query-plan-evidence-and-shortfalls)
+states the bounds, warning-scope aggregation and Profile's key-metric reading.
 
 ## Workspace, Session and Run lifetime
 

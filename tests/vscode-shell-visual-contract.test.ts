@@ -405,7 +405,7 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(markup("PlanPane.tsx")).toContain('"plan-phase-tabs segmented-control"');
     expect(markup("PlanPane.tsx")).toContain('"plan-view-tabs segmented-control"');
     expect(markup("PlanPane.tsx")).toContain('"plan-pane__phase-pair-button control-button"');
-    expect(markup("MetricProfileView.tsx")).toContain('"plan-profile-sort segmented-control"');
+    expect(markup("MetricProfileSequenceView.tsx")).toContain('"plan-profile-sort segmented-control"');
     expect(markup("PlanMapControls.tsx").match(/plan-map-control-group[^"]* segmented-control"/g)).toHaveLength(2);
     expect(markup("PlanComparePane.tsx")).toContain('"plan-phase-pair__view-control segmented-control"');
     expect(markup("PlanComparePane.tsx").match(/className="(?:plan-phase-pair__close )?control-button"/g)).toHaveLength(4);

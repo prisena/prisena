@@ -365,3 +365,49 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .plan-raw-view.is-fill { height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .plan-raw-view__meta { min-height: 28px; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) 9px; color: var(--text-muted); background: var(--surface-table-footer); border-bottom: 1px solid var(--border-subtle); font-size: 11px; }
 .plan-raw-view__meta strong { margin-left: auto; color: var(--status-warning-fg); font-weight: 650; }
+
+/* Producer-owned omissions stay on their operator in every representation. */
+.plan-node-shortfalls { margin: 5px 0; padding: 0; color: var(--status-warning-fg); font-size: var(--font-size-xs); list-style: none; }
+.plan-node-shortfalls li + li { margin-top: 3px; }
+.plan-map-node__subtitle > .plan-node-shortfalls,
+.plan-profile-observation__operator .plan-node-shortfalls { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.plan-pane__warnings { display: block; flex: 0 0 auto; max-height: 128px; overflow: auto; }
+.plan-pane__warnings > ul { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
+.plan-pane__warnings summary { cursor: pointer; }
+.plan-pane__warnings summary > span { white-space: normal; }
+.plan-pane__warnings summary > small { margin-left: 7px; font-size: inherit; }
+.plan-warning-original { margin: 4px 0; color: var(--text-secondary); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.plan-warning-operators { display: flex; flex-wrap: wrap; gap: 3px; padding-left: 14px; }
+.plan-warning-operator-list > .pager { margin-top: 3px; }
+.plan-warning-operators button { padding: 1px 4px; color: var(--status-warning-fg); background: transparent; border: 1px solid var(--status-warning-border); border-radius: var(--radius-control); font-size: inherit; }
+.plan-warning-operators button:hover { background: var(--surface-hover); }
+.plan-pane__warnings summary:focus-visible,
+.plan-warning-operators button:focus-visible,
+.plan-profile-reading button:focus-visible,
+.plan-profile-reading summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+.plan-profile-reading { height: 100%; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--surface-code); }
+.plan-profile-reading__header { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; color: var(--text-primary); background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle); font-size: var(--font-size-xs); }
+.plan-profile-reading__header > div { min-width: 0; display: grid; gap: 3px; }
+.plan-profile-reading__header small { color: var(--text-muted); }
+.plan-profile-reading__header button { flex: 0 0 auto; padding: 4px 7px; }
+.plan-profile-reading__body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.plan-profile-operators { flex: 1; min-height: 0; overflow: auto; padding: 8px; scrollbar-gutter: stable; }
+.plan-profile-operator { min-width: 0; margin-bottom: 8px; padding: 8px; color: var(--text-secondary); background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
+.plan-profile-operator.is-selected { border-color: var(--border-strong); }
+.plan-profile-operator > header { min-width: 0; display: grid; gap: 3px; }
+.plan-profile-operator > header > code { color: var(--text-muted); font-size: 11px; overflow-wrap: anywhere; }
+.plan-profile-operator > header > button { justify-self: start; color: var(--text-primary); background: transparent; font-weight: 600; text-align: left; }
+.plan-profile-operator > header > button > small { color: var(--text-muted); font-weight: normal; }
+.plan-profile-operator > p { margin: 6px 0; color: var(--text-muted); font-size: var(--font-size-xs); }
+.plan-profile-key-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 6px 12px; margin: 8px 0; }
+.plan-profile-key-metrics h4 { margin: 0 0 4px; color: var(--text-primary); font: 11px var(--font-mono); }
+.plan-profile-metric-list ul { margin: 0; padding: 0; list-style: none; }
+.plan-profile-metric-list li { padding: 4px 0; border-bottom: 1px solid var(--border-subtle); font-size: var(--font-size-xs); }
+.plan-profile-metric-list li > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.plan-profile-metric-list li > div > strong { margin-left: auto; color: var(--text-primary); }
+.plan-profile-metric-list code { overflow-wrap: anywhere; }
+.plan-profile-metric-list small { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 2px; color: var(--text-muted); font-size: 11px; }
+.plan-profile-metric-list .pager { margin-top: 4px; }
+.plan-profile-other-metrics { margin-top: 6px; }
+.plan-profile-other-metrics summary { color: var(--text-secondary); cursor: pointer; font-size: var(--font-size-xs); }

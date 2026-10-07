@@ -21,6 +21,7 @@ import type {
   PlanEvidenceDiagnostic,
   QueryRun,
 } from "../../types";
+import { PlanCaptureWarnings } from "./PlanCaptureWarnings";
 import { MetricProfileView } from "./MetricProfileView";
 import { PlanMapView } from "./PlanMapView";
 import { PlanComparePane } from "./PlanComparePane";
@@ -180,11 +181,6 @@ function PopulatedPlanPane({
       rememberPlanProjectionNode(current, artifact, nodeId)
     ));
   };
-  const warnings = [
-    ...query.planEvidence.warnings,
-    ...artifact.warnings,
-    ...(projection?.warnings ?? []),
-  ];
   const completeness = activeView === "raw"
     ? artifact.raw.completeness
     : projection?.completeness ?? artifact.raw.completeness;
@@ -331,12 +327,8 @@ function PopulatedPlanPane({
         </span>
       </div>
 
-      {warnings.length > 0 && (
-        <div className="plan-pane__warnings" role="status">
-          <strong>{t("plan.captureWarnings", { count: warnings.length })}</strong>
-          <span title={warnings.join("\n")}>{warnings.join(" · ")}</span>
-        </div>
-      )}
+      <PlanCaptureWarnings runWarnings={query.planEvidence.warnings} artifact={artifact}
+        projection={projection} onSelectNode={nodeId => { selectNode(nodeId); if (activeView === "raw") selectView("map"); }} />
 
       {visibleNormalizationDiagnostics.length > 0 && (
         <NormalizationNotice messages={visibleNormalizationDiagnostics} />

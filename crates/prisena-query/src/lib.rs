@@ -10,13 +10,12 @@
 
 mod retention;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use datafusion::arrow::array::Array;
-use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::common::{
     DFSchema,
     tree_node::{Transformed, TreeNode, TreeNodeRecursion},
@@ -39,8 +38,9 @@ pub use prisena_model::query_result::{
 use prisena_model::query_result::{
     ArtifactAvailability, ExecutionBinding, OPERATOR_GRAPH_SCHEMA, PLAN_TEXT_MEDIA_TYPE,
     PlanCompleteness, PlanEdgeKind, PlanMetricAggregation, PlanMetricLabel, PlanMetricMode,
-    PlanMetricScope, PlanMetricUnit, PlanNodeAttribute, PlanPhaseFamily, PlanProducer,
-    PlanProjection, PlanProjectionEdge, PlanProjectionNode, PlanProjectionSchema, RunMetric,
+    PlanMetricScope, PlanMetricUnit, PlanNodeAttribute, PlanNodeShortfall, PlanNodeShortfallKind,
+    PlanPhaseFamily, PlanProducer, PlanProjection, PlanProjectionEdge, PlanProjectionNode,
+    PlanProjectionSchema, RunMetric,
 };
 use prisena_model::{CommandResult, DataTypeFamily, fnv1a};
 
@@ -244,7 +244,7 @@ struct ProjectionBuild {
     nodes: Vec<PlanProjectionNode>,
     edges: Vec<PlanProjectionEdge>,
     roots: Vec<String>,
-    warnings: BTreeSet<String>,
+    warnings: BTreeMap<String, usize>,
     truncated: bool,
 }
 
@@ -254,19 +254,41 @@ impl ProjectionBuild {
             nodes: Vec::new(),
             edges: Vec::new(),
             roots: Vec::new(),
-            warnings: BTreeSet::new(),
+            warnings: BTreeMap::new(),
             truncated: false,
         }
     }
 
-    fn warn(&mut self, warning: String, limits: PlanEvidenceLimits) {
+    fn warn(&mut self, warning: String, limits: PlanEvidenceLimits) -> Option<usize> {
         self.truncated = true;
+        if let Some(index) = self.warnings.get(&warning) {
+            return Some(*index);
+        }
         if self.warnings.len() < limits.max_warnings_per_scope {
-            self.warnings.insert(warning);
+            let index = self.warnings.len();
+            self.warnings.insert(warning, index);
+            Some(index)
+        } else {
+            None
         }
     }
 
-    fn finish(self, artifact_id: &str) -> PlanProjection {
+    fn finish(mut self, artifact_id: &str) -> PlanProjection {
+        // Keep the existing alphabetical warning order, while resolving the
+        // bounded insertion handles recorded by each operator.
+        let mut indices = vec![0; self.warnings.len()];
+        for (sorted, original) in self.warnings.values().enumerate() {
+            indices[*original] = sorted;
+        }
+        for node in &mut self.nodes {
+            node.shortfalls.sort_by_key(|shortfall| shortfall.kind);
+            for shortfall in &mut node.shortfalls {
+                for index in &mut shortfall.warning_indices {
+                    *index = indices[*index];
+                }
+                shortfall.warning_indices.sort_unstable();
+            }
+        }
         PlanProjection {
             schema: PlanProjectionSchema {
                 name: OPERATOR_GRAPH_SCHEMA,
@@ -281,7 +303,32 @@ impl ProjectionBuild {
             roots: self.roots,
             nodes: self.nodes,
             edges: self.edges,
-            warnings: self.warnings.into_iter().collect(),
+            warnings: self.warnings.into_keys().collect(),
+        }
+    }
+
+    fn omitted_node(&mut self, parent: Option<&str>, warning: Option<usize>, limit: usize) {
+        let Some(node) = self
+            .nodes
+            .iter_mut()
+            .find(|node| Some(node.id.as_str()) == parent)
+        else {
+            return;
+        };
+        if let Some(shortfall) = node
+            .shortfalls
+            .iter_mut()
+            .find(|s| s.kind == PlanNodeShortfallKind::Nodes)
+        {
+            shortfall.omitted += 1;
+        } else {
+            node.shortfalls.push(PlanNodeShortfall {
+                kind: PlanNodeShortfallKind::Nodes,
+                limit,
+                omitted: 1,
+                at_least: true,
+                warning_indices: warning.into_iter().collect(),
+            });
         }
     }
 }
@@ -741,13 +788,20 @@ fn project_logical(
 
     while let Some((node, parent)) = stack.pop() {
         if build.nodes.len() >= limits.max_nodes {
-            build.warn(
+            let warning = build.warn(
                 format!(
                     "Operator projection was truncated at {} nodes.",
                     limits.max_nodes
                 ),
                 limits,
             );
+            build.omitted_node(parent.as_deref(), warning, limits.max_nodes);
+            // Inspect at most max_nodes pending roots, including the popped
+            // root; unseen descendants and the rest of a wide frontier remain
+            // unknown. This is a lower bound, never an unbounded second walk.
+            for (_, parent) in stack.iter().take(limits.max_nodes.saturating_sub(1)) {
+                build.omitted_node(parent.as_deref(), warning, limits.max_nodes);
+            }
             break;
         }
 
@@ -755,30 +809,31 @@ fn project_logical(
         if parent.is_none() {
             build.roots.push(id.clone());
         }
-        push_edge(&mut build, parent, &id, limits);
+        let mut capture = NodeCapture::new(&mut build, limits);
+        capture.edge(parent, &id);
 
-        let native_kind = bounded_projection_text(
+        let native_kind = capture.text(
             logical_kind(node),
             limits.max_node_kind_bytes,
             "Logical operator kind",
-            &mut build,
-            limits,
+            PlanNodeShortfallKind::NodeKindBytes,
         );
-        let native_label = bounded_projection_text(
+        let native_label = capture.text(
             node.display().to_string(),
             limits.max_node_label_bytes,
             "Logical operator label",
-            &mut build,
-            limits,
+            PlanNodeShortfallKind::NodeLabelBytes,
         );
-        mark_omitted_embedded_subqueries(node, &mut build, limits);
-        let attributes = logical_attributes(node, &mut build, limits);
+        capture.embedded_subqueries(node);
+        let attributes = capture.logical_attributes(node);
+        let shortfalls = capture.finish();
         build.nodes.push(PlanProjectionNode {
             id: id.clone(),
             native_kind,
             native_label,
             attributes,
             metrics: Vec::new(),
+            shortfalls,
         });
 
         let children = node.inputs();
@@ -788,33 +843,6 @@ fn project_logical(
     }
 
     build.finish(artifact_id)
-}
-
-fn mark_omitted_embedded_subqueries(
-    plan: &LogicalPlan,
-    build: &mut ProjectionBuild,
-    limits: PlanEvidenceLimits,
-) {
-    let mut omitted_roots = 0_usize;
-    let result = plan.apply_subqueries(|_| {
-        omitted_roots = omitted_roots.saturating_add(1);
-        Ok(TreeNodeRecursion::Continue)
-    });
-    match result {
-        Ok(_) if omitted_roots > 0 => build.warn(
-            format!(
-                "Operator projection omitted {omitted_roots} embedded expression subquery root(s); authoritative native text retains them."
-            ),
-            limits,
-        ),
-        Err(error) => build.warn(
-            format!(
-                "Operator projection could not inspect embedded expression subqueries: {error}"
-            ),
-            limits,
-        ),
-        Ok(_) => {}
-    }
 }
 
 fn project_physical(
@@ -828,13 +856,20 @@ fn project_physical(
 
     while let Some((node, parent)) = stack.pop() {
         if build.nodes.len() >= limits.max_nodes {
-            build.warn(
+            let warning = build.warn(
                 format!(
                     "Operator projection was truncated at {} nodes.",
                     limits.max_nodes
                 ),
                 limits,
             );
+            build.omitted_node(parent.as_deref(), warning, limits.max_nodes);
+            // Inspect at most max_nodes pending roots, including the popped
+            // root; unseen descendants and the rest of a wide frontier remain
+            // unknown. This is a lower bound, never an unbounded second walk.
+            for (_, parent) in stack.iter().take(limits.max_nodes.saturating_sub(1)) {
+                build.omitted_node(parent.as_deref(), warning, limits.max_nodes);
+            }
             break;
         }
 
@@ -842,34 +877,35 @@ fn project_physical(
         if parent.is_none() {
             build.roots.push(id.clone());
         }
-        push_edge(&mut build, parent, &id, limits);
+        let mut capture = NodeCapture::new(&mut build, limits);
+        capture.edge(parent, &id);
 
-        let native_kind = bounded_projection_text(
+        let native_kind = capture.text(
             node.name().to_string(),
             limits.max_node_kind_bytes,
             "Physical operator kind",
-            &mut build,
-            limits,
+            PlanNodeShortfallKind::NodeKindBytes,
         );
-        let native_label = bounded_projection_text(
+        let native_label = capture.text(
             displayable(node.as_ref()).one_line().to_string(),
             limits.max_node_label_bytes,
             "Physical operator label",
-            &mut build,
-            limits,
+            PlanNodeShortfallKind::NodeLabelBytes,
         );
-        let attributes = physical_attributes(node.as_ref(), &mut build, limits);
+        let attributes = capture.physical_attributes(node.as_ref());
         let metrics = if include_metrics {
-            physical_metrics(node.as_ref(), &mut build, limits)
+            capture.physical_metrics(node.as_ref())
         } else {
             Vec::new()
         };
+        let shortfalls = capture.finish();
         build.nodes.push(PlanProjectionNode {
             id: id.clone(),
             native_kind,
             native_label,
             attributes,
             metrics,
+            shortfalls,
         });
 
         let children = node.children();
@@ -881,220 +917,280 @@ fn project_physical(
     build.finish(artifact_id)
 }
 
-fn push_edge(
-    build: &mut ProjectionBuild,
-    parent: Option<String>,
-    node_id: &str,
+/// One bounded node capture. Shortfalls have one slot per closed kind and
+/// reference only warnings actually retained by the projection.
+struct NodeCapture<'a> {
+    build: &'a mut ProjectionBuild,
     limits: PlanEvidenceLimits,
-) {
-    let Some(parent) = parent else {
-        return;
-    };
-    if build.edges.len() >= limits.max_edges {
-        build.warn(
-            format!(
-                "Operator projection edges were truncated at {} items.",
-                limits.max_edges
-            ),
+    shortfalls: BTreeMap<PlanNodeShortfallKind, PlanNodeShortfall>,
+}
+
+impl<'a> NodeCapture<'a> {
+    fn new(build: &'a mut ProjectionBuild, limits: PlanEvidenceLimits) -> Self {
+        Self {
+            build,
             limits,
-        );
-        return;
-    }
-    build.edges.push(PlanProjectionEdge {
-        source: parent,
-        target: node_id.to_string(),
-        kind: PlanEdgeKind::Input,
-    });
-}
-
-fn logical_attributes(
-    plan: &LogicalPlan,
-    build: &mut ProjectionBuild,
-    limits: PlanEvidenceLimits,
-) -> Vec<PlanNodeAttribute> {
-    let mut attributes = Vec::new();
-    push_attribute(
-        &mut attributes,
-        "inputCount",
-        plan.inputs().len().to_string(),
-        build,
-        limits,
-    );
-    push_attribute(
-        &mut attributes,
-        "outputFieldCount",
-        plan.schema().fields().len().to_string(),
-        build,
-        limits,
-    );
-    push_attribute(
-        &mut attributes,
-        "outputSchema",
-        plan.schema().tree_string().to_string(),
-        build,
-        limits,
-    );
-    attributes
-}
-
-fn physical_attributes(
-    plan: &dyn ExecutionPlan,
-    build: &mut ProjectionBuild,
-    limits: PlanEvidenceLimits,
-) -> Vec<PlanNodeAttribute> {
-    let mut attributes = Vec::new();
-    push_attribute(
-        &mut attributes,
-        "inputCount",
-        plan.children().len().to_string(),
-        build,
-        limits,
-    );
-    push_attribute(
-        &mut attributes,
-        "outputFieldCount",
-        plan.schema().fields().len().to_string(),
-        build,
-        limits,
-    );
-    push_attribute(
-        &mut attributes,
-        "outputPartitions",
-        plan.output_partitioning().partition_count().to_string(),
-        build,
-        limits,
-    );
-    push_attribute(
-        &mut attributes,
-        "outputSchema",
-        physical_schema_text(plan.schema()),
-        build,
-        limits,
-    );
-    attributes
-}
-
-fn physical_schema_text(schema: SchemaRef) -> String {
-    DFSchema::try_from(schema.clone())
-        .map(|schema| schema.tree_string().to_string())
-        .unwrap_or_else(|_| format!("{schema:?}"))
-}
-
-fn push_attribute(
-    attributes: &mut Vec<PlanNodeAttribute>,
-    name: &str,
-    value: String,
-    build: &mut ProjectionBuild,
-    limits: PlanEvidenceLimits,
-) {
-    if attributes.len() >= limits.max_attributes_per_node {
-        build.warn(
-            format!(
-                "Operator attributes were truncated at {} items per node.",
-                limits.max_attributes_per_node
-            ),
-            limits,
-        );
-        return;
-    }
-    let name = bounded_projection_text(
-        name.to_string(),
-        limits.max_attribute_name_bytes,
-        "Operator attribute name",
-        build,
-        limits,
-    );
-    let value = bounded_projection_text(
-        value,
-        limits.max_attribute_value_bytes,
-        "Operator attribute value",
-        build,
-        limits,
-    );
-    attributes.push(PlanNodeAttribute { name, value });
-}
-
-fn physical_metrics(
-    plan: &dyn ExecutionPlan,
-    build: &mut ProjectionBuild,
-    limits: PlanEvidenceLimits,
-) -> Vec<RunMetric> {
-    let Some(metrics) = plan.metrics() else {
-        return Vec::new();
-    };
-    let mut output = Vec::new();
-    for metric in metrics.iter() {
-        if output.len() >= limits.max_metrics_per_node {
-            build.warn(
-                format!(
-                    "Operator metrics were truncated at {} items per node.",
-                    limits.max_metrics_per_node
-                ),
-                limits,
-            );
-            break;
+            shortfalls: BTreeMap::new(),
         }
+    }
 
-        let (value, unit) = metric_value(metric.value());
-        let name = bounded_projection_text(
-            metric.value().name().to_string(),
-            limits.max_metric_name_bytes,
-            "Metric name",
-            build,
-            limits,
-        );
-        let value = bounded_projection_text(
-            value,
-            limits.max_metric_value_bytes,
-            "Metric value",
-            build,
-            limits,
-        );
-        let mut labels = Vec::new();
-        for label in metric.labels() {
-            if labels.len() >= limits.max_metric_labels {
-                build.warn(
-                    format!(
-                        "Metric labels were truncated at {} items per metric.",
-                        limits.max_metric_labels
-                    ),
-                    limits,
-                );
-                break;
-            }
-            labels.push(PlanMetricLabel {
-                name: bounded_projection_text(
-                    label.name().to_string(),
-                    limits.max_metric_label_name_bytes,
-                    "Metric label name",
-                    build,
-                    limits,
-                ),
-                value: bounded_projection_text(
-                    label.value().to_string(),
-                    limits.max_metric_label_value_bytes,
-                    "Metric label value",
-                    build,
-                    limits,
-                ),
+    fn shortfall(
+        &mut self,
+        kind: PlanNodeShortfallKind,
+        limit: usize,
+        omitted: usize,
+        warning: String,
+    ) {
+        let index = self.build.warn(warning, self.limits);
+        let fact = self
+            .shortfalls
+            .entry(kind)
+            .or_insert_with(|| PlanNodeShortfall {
+                kind,
+                limit,
+                omitted: 0,
+                at_least: false,
+                warning_indices: Vec::new(),
             });
+        // The source collections/strings exist already; this adds no traversal
+        // of omitted metrics, labels or attributes and no new retained values.
+        let total = fact.omitted.checked_add(omitted);
+        fact.at_least |= total.is_none();
+        fact.omitted = total.unwrap_or(usize::MAX);
+        if let Some(index) = index
+            && !fact.warning_indices.contains(&index)
+        {
+            fact.warning_indices.push(index);
         }
-        output.push(RunMetric {
-            name,
-            value,
-            unit,
-            mode: PlanMetricMode::Actual,
-            scope: if metric.partition().is_some() {
-                PlanMetricScope::OperatorPartition
-            } else {
-                PlanMetricScope::Operator
-            },
-            aggregation: PlanMetricAggregation::EngineDefined,
-            partition: metric.partition(),
-            labels,
+    }
+
+    fn finish(self) -> Vec<PlanNodeShortfall> {
+        self.shortfalls.into_values().collect()
+    }
+
+    fn text(
+        &mut self,
+        value: String,
+        max_bytes: usize,
+        field: &str,
+        kind: PlanNodeShortfallKind,
+    ) -> String {
+        let original_bytes = value.len();
+        let (value, truncated) = truncate_utf8_bytes(value, max_bytes);
+        if truncated {
+            self.shortfall(
+                kind,
+                max_bytes,
+                original_bytes - value.len(),
+                format!(
+                    "{field} was truncated from {original_bytes} to {} UTF-8 bytes.",
+                    value.len()
+                ),
+            );
+        }
+        value
+    }
+
+    fn edge(&mut self, parent: Option<String>, node_id: &str) {
+        let Some(parent) = parent else { return };
+        if self.build.edges.len() >= self.limits.max_edges {
+            self.shortfall(
+                PlanNodeShortfallKind::Edges,
+                self.limits.max_edges,
+                1,
+                format!(
+                    "Operator projection edges were truncated at {} items.",
+                    self.limits.max_edges
+                ),
+            );
+            return;
+        }
+        self.build.edges.push(PlanProjectionEdge {
+            source: parent,
+            target: node_id.to_string(),
+            kind: PlanEdgeKind::Input,
         });
     }
-    output
+
+    fn embedded_subqueries(&mut self, plan: &LogicalPlan) {
+        let mut omitted_roots = 0_usize;
+        let result = plan.apply_subqueries(|_| {
+            omitted_roots = omitted_roots.saturating_add(1);
+            Ok(TreeNodeRecursion::Continue)
+        });
+        match result {
+            Ok(_) if omitted_roots > 0 => self.shortfall(
+                PlanNodeShortfallKind::EmbeddedSubqueries, 0, omitted_roots, format!(
+                    "Operator projection omitted {omitted_roots} embedded expression subquery root(s); authoritative native text retains them."
+                ),
+            ),
+            Err(error) => { self.build.warn(format!(
+                "Operator projection could not inspect embedded expression subqueries: {error}"
+            ), self.limits); }
+            Ok(_) => {}
+        }
+    }
+
+    fn logical_attributes(&mut self, plan: &LogicalPlan) -> Vec<PlanNodeAttribute> {
+        let mut attributes = Vec::new();
+        self.attribute(
+            &mut attributes,
+            "inputCount",
+            plan.inputs().len().to_string(),
+        );
+        self.attribute(
+            &mut attributes,
+            "outputFieldCount",
+            plan.schema().fields().len().to_string(),
+        );
+        self.attribute(
+            &mut attributes,
+            "outputSchema",
+            plan.schema().tree_string().to_string(),
+        );
+        attributes
+    }
+
+    fn physical_attributes(&mut self, plan: &dyn ExecutionPlan) -> Vec<PlanNodeAttribute> {
+        let mut attributes = Vec::new();
+        self.attribute(
+            &mut attributes,
+            "inputCount",
+            plan.children().len().to_string(),
+        );
+        self.attribute(
+            &mut attributes,
+            "outputFieldCount",
+            plan.schema().fields().len().to_string(),
+        );
+        self.attribute(
+            &mut attributes,
+            "outputPartitions",
+            plan.output_partitioning().partition_count().to_string(),
+        );
+        let schema = plan.schema();
+        let schema_text = DFSchema::try_from(schema.clone())
+            .map(|schema| schema.tree_string().to_string())
+            .unwrap_or_else(|_| format!("{schema:?}"));
+        self.attribute(&mut attributes, "outputSchema", schema_text);
+        attributes
+    }
+
+    fn attribute(&mut self, attributes: &mut Vec<PlanNodeAttribute>, name: &str, value: String) {
+        if attributes.len() >= self.limits.max_attributes_per_node {
+            self.shortfall(
+                PlanNodeShortfallKind::Attributes,
+                self.limits.max_attributes_per_node,
+                1,
+                format!(
+                    "Operator attributes were truncated at {} items per node.",
+                    self.limits.max_attributes_per_node
+                ),
+            );
+            return;
+        }
+        let name = self.text(
+            name.to_string(),
+            self.limits.max_attribute_name_bytes,
+            "Operator attribute name",
+            PlanNodeShortfallKind::AttributeNameBytes,
+        );
+        let value = self.text(
+            value,
+            self.limits.max_attribute_value_bytes,
+            "Operator attribute value",
+            PlanNodeShortfallKind::AttributeValueBytes,
+        );
+        attributes.push(PlanNodeAttribute { name, value });
+    }
+
+    fn physical_metrics(&mut self, plan: &dyn ExecutionPlan) -> Vec<RunMetric> {
+        let Some(metrics) = plan.metrics() else {
+            return Vec::new();
+        };
+        // DataFusion 55 exposes a slice iterator behind `impl Iterator`.
+        // Its exact size hint counts omissions without visiting dropped values.
+        let (total, upper) = metrics.iter().size_hint();
+        let omitted = total.saturating_sub(self.limits.max_metrics_per_node);
+        let mut output = Vec::new();
+        for metric in metrics.iter().take(self.limits.max_metrics_per_node) {
+            let (value, unit) = metric_value(metric.value());
+            let name = self.text(
+                metric.value().name().to_string(),
+                self.limits.max_metric_name_bytes,
+                "Metric name",
+                PlanNodeShortfallKind::MetricNameBytes,
+            );
+            let value = self.text(
+                value,
+                self.limits.max_metric_value_bytes,
+                "Metric value",
+                PlanNodeShortfallKind::MetricValueBytes,
+            );
+            let omitted = metric
+                .labels()
+                .len()
+                .saturating_sub(self.limits.max_metric_labels);
+            let mut labels = Vec::new();
+            for label in metric.labels().iter().take(self.limits.max_metric_labels) {
+                labels.push(PlanMetricLabel {
+                    name: self.text(
+                        label.name().to_string(),
+                        self.limits.max_metric_label_name_bytes,
+                        "Metric label name",
+                        PlanNodeShortfallKind::MetricLabelNameBytes,
+                    ),
+                    value: self.text(
+                        label.value().to_string(),
+                        self.limits.max_metric_label_value_bytes,
+                        "Metric label value",
+                        PlanNodeShortfallKind::MetricLabelValueBytes,
+                    ),
+                });
+            }
+            if omitted > 0 {
+                self.shortfall(
+                    PlanNodeShortfallKind::MetricLabels,
+                    self.limits.max_metric_labels,
+                    omitted,
+                    format!(
+                        "Metric labels were truncated at {} items per metric.",
+                        self.limits.max_metric_labels
+                    ),
+                );
+            }
+            output.push(RunMetric {
+                name,
+                value,
+                unit,
+                mode: PlanMetricMode::Actual,
+                scope: if metric.partition().is_some() {
+                    PlanMetricScope::OperatorPartition
+                } else {
+                    PlanMetricScope::Operator
+                },
+                aggregation: PlanMetricAggregation::EngineDefined,
+                partition: metric.partition(),
+                labels,
+            });
+        }
+        if omitted > 0 {
+            self.shortfall(
+                PlanNodeShortfallKind::Metrics,
+                self.limits.max_metrics_per_node,
+                omitted,
+                format!(
+                    "Operator metrics were truncated at {} items per node.",
+                    self.limits.max_metrics_per_node
+                ),
+            );
+            self.shortfalls
+                .get_mut(&PlanNodeShortfallKind::Metrics)
+                .unwrap()
+                .at_least = upper != Some(total);
+        }
+        output
+    }
 }
 
 fn metric_value(value: &MetricValue) -> (String, PlanMetricUnit) {
@@ -1126,27 +1222,6 @@ fn metric_value(value: &MetricValue) -> (String, PlanMetricUnit) {
             (value.to_string(), PlanMetricUnit::Native)
         }
     }
-}
-
-fn bounded_projection_text(
-    value: String,
-    max_bytes: usize,
-    field: &str,
-    build: &mut ProjectionBuild,
-    limits: PlanEvidenceLimits,
-) -> String {
-    let original_bytes = value.len();
-    let (value, truncated) = truncate_utf8_bytes(value, max_bytes);
-    if truncated {
-        build.warn(
-            format!(
-                "{field} was truncated from {original_bytes} to {} UTF-8 bytes.",
-                value.len()
-            ),
-            limits,
-        );
-    }
-    value
 }
 
 fn truncate_utf8_bytes(mut value: String, max_bytes: usize) -> (String, bool) {
@@ -1644,6 +1719,192 @@ mod tests {
         assert!(bytes_limited.retained.byte_limited);
         assert!(bytes_limited.retained.rows > 0 && bytes_limited.retained.rows < 2_000);
         assert!(bytes_limited.retained.encode().unwrap().len() <= 16 * 1024);
+    }
+
+    #[test]
+    fn node_metric_shortfalls_measure_omissions_without_changing_the_64_bound() {
+        let plan = spill_plan(vec![], 1, 103, false); // 105 real metrics
+        let limits = PlanEvidenceLimits::PRODUCTION;
+        let first = project_physical("r/plan/executed", &plan, true, limits);
+        let second = project_physical("r/plan/executed", &plan, true, limits);
+        let node = &first.nodes[0];
+        assert_eq!(node.metrics.len(), 64);
+        let fact = node
+            .shortfalls
+            .iter()
+            .find(|s| s.kind == PlanNodeShortfallKind::Metrics)
+            .unwrap();
+        assert_eq!((fact.omitted, fact.limit, fact.at_least), (41, 64, false));
+        assert_eq!(
+            first.warnings[fact.warning_indices[0]],
+            "Operator metrics were truncated at 64 items per node."
+        );
+        assert_eq!(first.completeness, PlanCompleteness::Truncated);
+        assert_eq!(
+            serde_json::to_value(first).unwrap(),
+            serde_json::to_value(second).unwrap()
+        );
+    }
+
+    #[test]
+    fn attribute_shortfalls_count_only_rejected_attributes_and_omitted_utf8_bytes() {
+        let limits = PlanEvidenceLimits {
+            max_attributes_per_node: 1,
+            max_attribute_name_bytes: 2,
+            max_attribute_value_bytes: 2,
+            ..PlanEvidenceLimits::PRODUCTION
+        };
+        let mut build = ProjectionBuild::new();
+        let mut capture = NodeCapture::new(&mut build, limits);
+        let mut attributes = Vec::new();
+        capture.attribute(&mut attributes, "abc", "é日".into());
+        capture.attribute(&mut attributes, "second", "not collected".into());
+        capture.attribute(&mut attributes, "third", "not collected".into());
+        assert_eq!(
+            (attributes[0].name.as_str(), attributes[0].value.as_str()),
+            ("ab", "é")
+        );
+        let facts = capture.finish();
+        let omitted = |kind| facts.iter().find(|s| s.kind == kind).unwrap().omitted;
+        assert_eq!(omitted(PlanNodeShortfallKind::Attributes), 2);
+        assert_eq!(omitted(PlanNodeShortfallKind::AttributeNameBytes), 1);
+        assert_eq!(omitted(PlanNodeShortfallKind::AttributeValueBytes), 3);
+    }
+
+    #[test]
+    fn metric_labels_shortfalls_count_labels_of_retained_metrics_only() {
+        use datafusion::physical_plan::metrics::{Count, Label, Metric, MetricsSet};
+        let mut metrics = MetricsSet::new();
+        for _ in 0..3 {
+            metrics.push(Arc::new(Metric::new_with_labels(
+                MetricValue::OutputRows(Count::new()),
+                None,
+                (0..20)
+                    .map(|i| Label::new("label", i.to_string()))
+                    .collect(),
+            )));
+        }
+        let plan: Arc<dyn ExecutionPlan> = Arc::new(SpillPlan {
+            base: spill_plan(vec![], 0, 0, false),
+            children: vec![],
+            metrics,
+            panic: false,
+        });
+        let limits = PlanEvidenceLimits {
+            max_metrics_per_node: 2,
+            ..PlanEvidenceLimits::PRODUCTION
+        };
+        let projection = project_physical("r/plan/executed", &plan, true, limits);
+        let node = &projection.nodes[0];
+        assert_eq!(node.metrics.len(), 2);
+        assert!(node.metrics.iter().all(|m| m.labels.len() == 16));
+        let labels = node
+            .shortfalls
+            .iter()
+            .find(|s| s.kind == PlanNodeShortfallKind::MetricLabels)
+            .unwrap();
+        assert_eq!(
+            (labels.omitted, labels.limit, labels.at_least),
+            (8, 16, false)
+        );
+        assert_eq!(
+            projection.warnings[labels.warning_indices[0]],
+            "Metric labels were truncated at 16 items per metric."
+        );
+    }
+
+    #[tokio::test]
+    async fn warning_cap_never_discards_node_shortfalls_and_indices_stay_deterministic() {
+        let context = SessionContext::new();
+        let dataframe = context
+            .sql("SELECT value FROM (VALUES (1), (2)) AS t(value)")
+            .await
+            .unwrap();
+        let limits = PlanEvidenceLimits {
+            max_warnings_per_scope: 1,
+            max_node_kind_bytes: 1,
+            max_node_label_bytes: 1,
+            max_attribute_name_bytes: 1,
+            max_attribute_value_bytes: 1,
+            ..PlanEvidenceLimits::PRODUCTION
+        };
+        let p = project_logical("r/plan/logical", dataframe.logical_plan(), limits);
+        assert_eq!(p.warnings.len(), 1);
+        assert!(
+            p.nodes
+                .iter()
+                .flat_map(|n| &n.shortfalls)
+                .any(|s| s.warning_indices.is_empty())
+        );
+        for node in &p.nodes {
+            assert!(node.shortfalls.len() <= prisena_model::query_result::MAX_NODE_SHORTFALLS);
+            for fact in &node.shortfalls {
+                assert!(fact.omitted > 0);
+                assert!(fact.warning_indices.iter().all(|i| *i < p.warnings.len()));
+            }
+        }
+        assert_eq!(
+            serde_json::to_value(&p).unwrap(),
+            serde_json::to_value(project_logical(
+                "r/plan/logical",
+                dataframe.logical_plan(),
+                limits
+            ))
+            .unwrap()
+        );
+        let artifact = finish_artifact(
+            "r/plan/logical".into(),
+            PlanPhase {
+                native_id: "logical.test",
+                native_name: "logical test",
+                order: 0,
+                family: PlanPhaseFamily::Logical,
+            },
+            ExecutionBinding::PlanOnly,
+            capture_native_text("native".into(), 2).0,
+            Some("raw warning".into()),
+            p,
+            limits,
+        );
+        assert_eq!(artifact.warnings, ["raw warning"]);
+    }
+
+    #[tokio::test]
+    async fn graph_shortfalls_locate_observed_omitted_roots_and_edges_without_counting_unseen_descendants()
+     {
+        let context = SessionContext::new();
+        let dataframe = context
+            .sql("SELECT value FROM (VALUES (1), (2)) AS t(value) WHERE value > 0")
+            .await
+            .unwrap();
+        let p = project_logical(
+            "r/plan/logical",
+            dataframe.logical_plan(),
+            PlanEvidenceLimits {
+                max_nodes: 1,
+                ..PlanEvidenceLimits::PRODUCTION
+            },
+        );
+        let fact = p.nodes[0]
+            .shortfalls
+            .iter()
+            .find(|s| s.kind == PlanNodeShortfallKind::Nodes)
+            .unwrap();
+        assert_eq!((fact.omitted, fact.limit, fact.at_least), (1, 1, true));
+        let p = project_logical(
+            "r/plan/logical",
+            dataframe.logical_plan(),
+            PlanEvidenceLimits {
+                max_edges: 0,
+                ..PlanEvidenceLimits::PRODUCTION
+            },
+        );
+        assert!(p.edges.is_empty());
+        assert!(p.nodes.iter().skip(1).all(|n| {
+            n.shortfalls
+                .iter()
+                .any(|s| s.kind == PlanNodeShortfallKind::Edges && s.omitted == 1 && !s.at_least)
+        }));
     }
 
     #[test]

@@ -77,6 +77,8 @@ pub const MAX_METRIC_LABEL_NAME_BYTES: usize = 128;
 pub const MAX_METRIC_LABEL_VALUE_BYTES: usize = 512;
 /// Warnings of one evidence, artifact or projection scope.
 pub const MAX_WARNINGS_PER_SCOPE: usize = 16;
+/// One aggregate per closed shortfall kind on a captured operator.
+pub const MAX_NODE_SHORTFALLS: usize = 14;
 
 crate::constant_schemas! {
     /// The constant `schemaVersion` of a [`QueryRunResultHeaderV2`].
@@ -389,6 +391,44 @@ pub struct PlanProjectionNode {
     pub attributes: Vec<PlanNodeAttribute>,
     #[schemars(length(max = "MAX_NODE_METRICS"))]
     pub metrics: Vec<RunMetric>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = "MAX_NODE_SHORTFALLS"))]
+    pub shortfalls: Vec<PlanNodeShortfall>,
+}
+
+/// Producer-measured omissions on this node, aggregated by kind. Byte kinds
+/// sum omitted UTF-8 bytes; metricLabels sums labels of retained metrics only.
+/// Nodes counts only observed pending roots, never unseen descendants.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanNodeShortfall {
+    pub kind: PlanNodeShortfallKind,
+    pub limit: usize,
+    pub omitted: usize,
+    pub at_least: bool,
+    /// Indices into this projection's verbatim, bounded warnings. Empty when
+    /// the scope's warning cap excluded the original warning.
+    #[schemars(length(max = "MAX_WARNINGS_PER_SCOPE"))]
+    pub warning_indices: Vec<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PlanNodeShortfallKind {
+    Nodes,
+    Edges,
+    Attributes,
+    Metrics,
+    MetricLabels,
+    NodeKindBytes,
+    NodeLabelBytes,
+    AttributeNameBytes,
+    AttributeValueBytes,
+    MetricNameBytes,
+    MetricValueBytes,
+    MetricLabelNameBytes,
+    MetricLabelValueBytes,
+    EmbeddedSubqueries,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]

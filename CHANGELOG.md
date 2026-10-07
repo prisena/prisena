@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Plan capture shortfalls identify their real operators and measured omissions.
+  Repeated warnings become one located summary with the original scope counts
+  and verbatim evidence available in details. Profile leads with captured key
+  metrics and folds other observations; capture limits remain unchanged.
+
 - The Generator's steps scroll independently above a launch area that reserves
   its own height. Step navigation and focused inputs stay reachable at the
   minimum window size with the Panel open.

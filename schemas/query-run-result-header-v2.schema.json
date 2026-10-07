@@ -454,6 +454,68 @@
       ],
       "type": "object"
     },
+    "PlanNodeShortfall": {
+      "additionalProperties": false,
+      "description": "Producer-measured omissions on this node, aggregated by kind. Byte kinds sum omitted UTF-8 bytes; metricLabels sums labels of retained metrics only. Nodes counts only observed pending roots, never unseen descendants.",
+      "properties": {
+        "atLeast": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/definitions/PlanNodeShortfallKind"
+        },
+        "limit": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "omitted": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warningIndices": {
+          "description": "Indices into this projection's verbatim, bounded warnings. Empty when the scope's warning cap excluded the original warning.",
+          "items": {
+            "format": "uint",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 16,
+          "type": "array"
+        }
+      },
+      "required": [
+        "atLeast",
+        "kind",
+        "limit",
+        "omitted",
+        "warningIndices"
+      ],
+      "type": "object"
+    },
+    "PlanNodeShortfallKind": {
+      "enum": [
+        "nodes",
+        "edges",
+        "attributes",
+        "metrics",
+        "metricLabels",
+        "nodeKindBytes",
+        "nodeLabelBytes",
+        "attributeNameBytes",
+        "attributeValueBytes",
+        "metricNameBytes",
+        "metricValueBytes",
+        "metricLabelNameBytes",
+        "metricLabelValueBytes",
+        "embeddedSubqueries"
+      ],
+      "type": "string"
+    },
     "PlanPhase": {
       "additionalProperties": false,
       "properties": {
@@ -604,6 +666,13 @@
         },
         "nativeLabel": {
           "type": "string"
+        },
+        "shortfalls": {
+          "items": {
+            "$ref": "#/definitions/PlanNodeShortfall"
+          },
+          "maxItems": 14,
+          "type": "array"
         }
       },
       "required": [
