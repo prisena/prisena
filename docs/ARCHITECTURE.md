@@ -395,6 +395,14 @@ Editor Windows receive owner projections rather than running another Workspace
 reducer; the current same-origin connection shares their owner's WebContent
 process and does not imply payload copies proportional to window count.
 
+Native application-settings and capability-directory event callbacks use that
+Owner realm as well (ADR-0120). A warm or visible Editor forwards through the
+retained, exact-child bridge, admitting only those two names and at most five
+subscriptions. Child stores keep their generated decoding and stable listeners;
+projection reconnects do not reinstall these window-lifetime subscriptions.
+Close/dispose unlistens once, including late installation, and reports cleanup
+failure through the existing error surface.
+
 One successful Query publishes a complete immutable Run: common identity,
 provenance and coverage envelope plus the shared framed result, presented by
 the shared Run pages, Result Tool and Outline for every plugin.

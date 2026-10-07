@@ -211,7 +211,7 @@ cargo test -p prisena-default-worker --locked --no-default-features \
   **8/432/219**（算子/指标/序列），两者的 Map/Raw/Profile、作用域合并、原文展开、节点短缺、key metrics
   与不完整时抑制相对条通过。Light 大窗口和 Dark 最小窗口均检查；最小窗口的可阅读检查隐藏 Panel。
   另有 **N03 未通过**：1080×700 同时保留 Panel 并展开指标 warning，Map 全区仅 74 points、图面不可见；
-  显式隐藏 Panel 后为 298 points。未自动缩小 Panel 或在本 PR 修复；[阶段 5 原生记录](ui-audit-native-acceptance-20261007.md)。
+  显式隐藏 Panel 后为 298 points。未自动缩小 Panel，初次验收 PR 未修复；[阶段 5 原生记录](ui-audit-native-acceptance-20261007.md)。
 - 证据：主仓库 `target/ui-audit-evidence/phase-5/`，含真实 frame/header、Mock 比较、
   浏览器截图及 DOM/AX、交互检查、自动化日志、绑定、原生状态与复核记录。worktree 清理不会移除它。
 
@@ -229,6 +229,32 @@ cargo test -p prisena-default-worker --locked --no-default-features \
   --features plugin-parquet,plugin-csv,query --lib record_browser_mock_payloads \
   -- --ignored --nocapture --test-threads=1
 ```
+
+## N01 后续验证（2026-10-07）
+
+阶段 3 表格与初次原生收尾段落保留各自构建时的状态；此后 callback 根因已经确认并修复，
+不再 pending。不是订阅 churn：真实 realm consumers 在模拟 Open/revision/settings/refresh/React
+更新前后保留目录 listen/unlisten 1/0、Settings 3/0；SettingsWindow 才增加至 4/0，关闭回到 4/1。
+根因是 warm Editor 在 child 注册 callback，继承的 IPC 却由 Host 当作 Owner，事件交付到错误 callback Map。
+
+- 两个 native application-event adapter 经 Owner 的 exact-child bridge 注册。Closed names 仅目录与 Settings，
+  每 Editor 最多五个，window lifetime 与 projection reconnect 分开；关闭、dispose 和 late install 恰好一次 cleanup，
+  清理失败走现有错误面。Child generated 解码、store/设置语义不变；无 Rust、wire、权限或 ADR 变更。
+- 三个新测试覆盖真实 consumers 的订阅计数、production adapters 的 child-realm red/Owner green，
+  以及真实 Tauri API/host 接缝的 child 授权、界限与 late cleanup。
+  `bun run typecheck`、`bun test tests`（**1,687 pass / 0 fail，159 files**）、`bun run build`
+  （7 assets，无 mock recordings）、`bun run frontend-selection:check`（六个 selection）通过。
+  Code Standards / Spec 复核清零；文档事实/链接与 `git diff --check` 通过。
+- 原生 cold baseline `ae74b4a6` Open/settings counter **0 → 2 → 5**；隔离 fix bundle `ed0ab174`
+  相同 flow **0 → 0 → 0**，Owner Map 持有全部两个目录/六个 Settings 回调。
+  COUNT 6,000、Editor 打开、Owner Light 同步到 child、Run 返回并关闭 Editor 后仍无 warning。
+  另启全新 Host 32184、不清 Console/不暂停，重复冷启动相同流程仍是 0 → 0 → 0。
+  [native follow-up](ui-audit-native-acceptance-20261007.md#n01-后续根因与原生复核2026-10-07)
+  绑定两份构建、签名后 hash、counter AX/截图、callback 元数据与第一轮 debugger 限制。
+- Browser Mock 的已加载 recorded document/Run 启动呈现，Light/Dark × 1440×920/1080×700 和最小 Dark
+  Settings 通过，无横向溢出；它不证明 native listener transport，后者由上述真实 bundle 流程证明。
+- 主仓库证据 `target/ui-audit-evidence/native-followup-20261007/{n01-main,n01-fix}/`，不随 worktree 删除。
+  测试 App/Worker/helper 清理，Lead caffeinate PID 75257 保留，不触碰所有者 config、vault、Keychain、AWS。
 
 ## 收尾（2026-10-07）
 

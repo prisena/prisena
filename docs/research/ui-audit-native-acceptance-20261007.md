@@ -4,10 +4,14 @@
 本记录补充[执行台账](ui-audit-improvement-plan-20261007.md)和
 [阶段 3 诊断](ui-audit-phase3-diagnosis-20261007.md)。阶段 1 的既有原生验收仍绑定 `ebdd36eb`。
 
+后续 N01 状态：原始 `5b76c9ab` 验收结论和未通过项保留；
+[Owner/Editor callback realm 根因与修复对照](#n01-后续根因与原生复核2026-10-07)
+已经完成，Open/settings 的 warning counter 由基线 5 降到 0。
+
 阶段 2、阶段 4 的指定交互和阶段 5 的证据呈现通过原生 WKWebView 复核；阶段 3 的 Worker 丢失
 不再污染后续 capture。回调 warning **仍存在**，已找到第一个 warning 的事件归属，但尚未确定
 其原始注销/迟到交付的完整因果链。另记录 Recording 的尾部标记验收差异和最小窗口 Plans 的布局缺陷。
-本 PR 只提交记录，不修复新发现的问题，也不将部分通过写成全部通过。
+初次验收 PR 只提交记录，不修复新发现的问题，也不将部分通过写成全部通过。
 
 ## 构建、隔离与证据
 
@@ -130,6 +134,64 @@ callback id、live id、函数来源、时间和栈，返回 false；没有 monk
 native unlisten 成功/拒绝 → 迟到 event 顺序和 realm；当前 reload 未复现，不能用其他监听的成功结果代替。
 `callback-condition2.txt` 保留数据无关的 condition（含 Channel end/index）。不要增加权限或猜测性修补 cleanup。
 
+## N01 后续根因与原生复核（2026-10-07）
+
+原生 baseline `ae74b4a6` 冷启动只 Open 一次 demo，Console warning counter 从 0 到 2；
+System → Dark 后累计 5。第一个缺失 id **1769189937** 是 warm Editor 的目录监听（eventId 20），
+另三份 Settings listener **3672820286 / 3727749332 / 527671649** 属于同一预热 child。
+这四个 handler 不在 Owner callback Map，而 Owner 目录 handler 572214473 存在。
+订阅 churn 的真实消费者测试反证和旧 production-adapter 的 red 回归，见
+[阶段 3 follow-up](ui-audit-phase3-diagnosis-20261007.md#n01-后续根因与修复2026-10-07)。
+
+ADR-0120 的同源 child IPC 到达 Owner，但旧 adapter 在 child 注册 callback。Host 于是把 child id
+交付到 Owner，那里没有该 callback。修复让两个 application events 在 Owner 注册，通过 exact-child
+bridge 转发；warm/bootstrap 也适用，每 Editor 最多五个，窗口关闭/晚到安装都恰好一次清理。
+Child 解码、stores 与设置语义保留；没有 Tauri patch、warning suppression、Rust、wire 或权限改动。
+
+证据位于主仓库 `target/ui-audit-evidence/native-followup-20261007/`；这不是上文初次验收目录。
+两份默认 selection 的隔离 debug bundle 在 macOS 27.0.1 / arm64 使用 `open -n`，ad hoc 签名和
+`codesign --verify --deep --strict` 通过；各自 `binding.json`、`build-overlay.json`、`native-build.log`
+保存实际二进制与构建。所有输入 frontmost guarded、使用 AX，flow 前锁屏检查均为 0/1。
+只有 demo synthetic 副本；独立 identifier/config，未碰所有者设置、vault、Keychain 或 AWS。
+
+| bundle | 源 commit / identifier | Host SHA-256 | Worker SHA-256 |
+| --- | --- | --- | --- |
+| Baseline | `ae74b4a6c62074e494bbf8c2c3977a5456e934d5` / `app.prisena.audit.churn.main.20261007` | `e956ce82d2a61c24d5704a75e179513eec29409b00728de6a1e288a396e46742` | `0dd9d85c9ffc7cb6b7d3813c6a5439c81c182ac8c611c2f35243c9a314b576c7` |
+| Fix | `ed0ab174b5982ae9b3900a2dda331894d39baba8` / `app.prisena.audit.churn.fix.20261007` | `09d1546bca9eed7c579f8a104bafa42cc179b69b62098f17cd78b27009c39198` | `0dd9d85c9ffc7cb6b7d3813c6a5439c81c182ac8c611c2f35243c9a314b576c7` |
+
+| 冷启动 flow 的累计 warning counter | 基线 | 修复后 |
+| --- | ---: | ---: |
+| Open 前 | 0 | 0 |
+| Open demo 后 | 2 | 0 |
+| System → Dark 后 | 5 | 0 |
+
+Baseline：`n01-main/03-console-cold`、`09-baseline-console-after-open`、
+`11-baseline-console-settings-dark` 保留 counter；`callback-after-open.json`、`callback-settings-dark.json`
+保留受限 callback log 与事件归属。累计 5 条不是五个不同 id；AX 对重复行的合并不当作完整 Console 导出。
+原始 child 注册早于断点安装，未伪称捕获其完整 register stack。
+
+Fix：`n01-fix/03-fix-console-before-open`、`06-fix-console-after-open`、
+`11-fix-console-settings-dark` 均没有 warning/counter；`event-registry-cold.json` 中两个目录和六个
+Settings handler 全部存在于 Owner。第一轮 Inspector 探查误用内部 registry 字段造成一个 TypeError，
+在 Open 前清除，当时 Tauri warning 为零；后续没有清 Console。Symbolic Breakpoint condition 初次设置
+不完整导致一次调试暂停，已修正。实际 settings 广播、COUNT 成功和 Editor 交互在继续执行后完成。
+`callback-settings-dark.json`、`callback-final.json` 没有达到 2,000 条 cap，保留实际回调交付和 native cleanup。
+
+另启全新 Host PID 32184，重复相同 cold/Open/System → Dark 流程，期间不清 Console、无调试暂停，
+仍是 **0 → 0 → 0**；`20-repeat-fix-cold-console`、`22-repeat-fix-console-after-open`、
+`24-repeat-fix-console-settings-dark` 与 `callback-repeat-final.json` 是无第一轮设置干扰的对照。
+Inspector 沿用已修正的条件断点，不改 Tauri；源码、bundle、签名后 hashes 与上一轮相同。
+
+真实 COUNT 为 6,000；Run 移入 Editor 后 Dark 仍正常，Owner 切 Light 后 child 同步到 Light，
+exact handle `job-handle-7f60fa80e06338047c22fe5279721371d17e` 不变；返回主窗口同时关闭该 Editor，
+Console 仍无 missing-callback warning。`12-fix-count`、`14-fix-editor-dark`、
+`15-fix-editor-light-forwarded`、`17-fix-editor-live-settings`、`18-fix-editor-returned`、
+`19-fix-console-after-editor-close`。只关闭测试 Host 的窗口，Lead caffeinate PID 75257 保留。
+
+本次没有重复 Worker SIGKILL 和 capture 全矩阵；前次 acceptance 保留它们的结果。
+结论覆盖已定位的两个监听拥有者与本次真实交互，不保证所有潜在 Tauri cleanup race 都不存在。
+自动化与清理状态见[台账](ui-audit-improvement-plan-20261007.md#n01-后续验证2026-10-07)。
+
 ## 阶段 4：指定交互通过
 
 | Finding | 原生结果与证据 |
@@ -180,14 +242,14 @@ Run Result 的原生 AXTable frame（macOS points，不是 Retina 截图像素�
 显示，展开“Operator metrics limited”组原文（Run 概括组仍折叠）。Map 整个 AX region 仅 **986×74 points**，
 工具栏、路径与状态已占满，图面不可见；`96-multi-map-dark-minimum`。使用现有 Toggle Bottom Panel 后 Map region
 变为 **986×298 points**，可滚动查看真实算子，`104-multi-map-dark-minimum-panel-hidden`。最小窗口同时保留这些
-区域的呈现没有通过；隐藏 Panel 后的成功不能替代这一失败。遵守 ADR-0035，没有自动缩小 Panel，也未在本 PR 修布局。
+区域的呈现没有通过；隐藏 Panel 后的成功不能替代这一失败。遵守 ADR-0035，没有自动缩小 Panel，初次验收 PR 未修布局。
 
 ## 未验证、检查与清理
 
 - N01 的完整注销根因仍 pending；N02 的正常 Recording 非零尾部标记、N03 的组合布局失败均保留，未修复。
   远程/vault/release 分发、开发 CSV、SF 1 压力、jobsSettled/extensionLimit 的原生流程不在本次通过项中。
-- 本 PR 只修改文档。实际隔离 native bundle 构建、签名校验通过；提交前检查文档事实/证据文件/相对链接及
-  `git diff --check`。没有将之前阶段的测试计数冒充为本 PR 新跑的 Rust/前端测试。
+- 初次验收 PR 只修改文档。实际隔离 native bundle 构建、签名校验通过；提交前检查文档事实/证据文件/相对链接及
+  `git diff --check`。没有将之前阶段的测试计数冒充为初次验收 PR 新跑的 Rust/前端测试。
 - 17:54:19 +0800，用检查 frontmost 后的 native ⌘Q 退出 PID 81712。`cleanup.json` 确认隔离 bundle 的
   Host/Worker 与证据目录 helper 均无残留；worker-owned caffeinate 未启动，Lead PID 75257 仍运行并保留，交由 Lead 停止。
   隔离配置、synthetic 数据和全部证据保留，供复核。worktree 清理不会删除主仓库证据目录。

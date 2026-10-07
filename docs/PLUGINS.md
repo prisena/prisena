@@ -1192,6 +1192,17 @@ makes Functions unavailable rather than falling back to the compiled bundle
 (`src/formats/frontend/store.ts`). The Status Bar summarizes Worker
 availability and opens the non-modal Retry panel.
 
+The native directory and application-settings event callbacks are registered in
+the owning Window's IPC realm. An Editor, including a warm document before its
+projection connection, subscribes through its retained Owner bridge: only these
+two event names are admitted, with the exact child Window authenticated and at
+most five subscriptions per Editor. Three settings consumers, the directory
+store and an optional Settings view fit that bound. Each child still decodes
+the generated payload and owns its stores; forwarding lasts for the window,
+independent of projection reconnects. Close/dispose stops forwarding and
+unlistens once even if installation finishes late; cleanup rejection reaches
+the existing window error surface. No new command or Tauri permission is added.
+
 ### Jobs and events
 
 Open, live reads, Query and Generate are Worker Jobs; retained projections are
