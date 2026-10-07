@@ -470,6 +470,59 @@ measured encoding fits (`byteLimited`); only a header that, with the Arrow
 schema and end marker, alone exceeds the allowance fails the Job
 (`resultTooLarge`).
 
+### Query Plan evidence and shortfalls
+
+`prisena-query` captures four immutable native artifacts from typed DataFusion
+objects; terminal metrics still use the exact physical-plan `Arc` that executed
+and drained. Raw text remains authoritative; operator-graph v1 is a derived,
+artifact-local projection, with no cross-phase node correspondence (ADR-0007/0008).
+The existing `PlanEvidenceLimits` stay fixed: four artifacts; 1 MiB Raw UTF-8
+per artifact; 2,048 nodes and 4,096 edges per projection; 256-byte kinds and
+4,096-byte labels; 16 attributes per node (128-byte names, 4,096-byte values);
+64 metrics per node (256-byte names, 512-byte values); 16 labels per metric
+(128-byte names, 512-byte values); and 16 warnings per evidence/artifact/projection
+scope. These are capture/transport bounds, never execution or complete-query bounds.
+
+A captured node may additionally carry `shortfalls`: at most **14** facts, one
+per closed `PlanNodeShortfallKind`. Each states `limit`, positive `omitted`,
+`atLeast`, and at most **16** `warningIndices` into its own projection's retained
+verbatim warnings. Thus a projection carries at most 28,672 node facts; indices
+never name another artifact or projection. Empty facts are omitted from the wire,
+so older v1 evidence remains readable. No `PlanEvidenceLimits` value changes.
+Counts come from rejected attributes, retained metrics' label lengths, actual
+UTF-8 cuts, and DataFusion 55's slice-iterator size hint for metrics; counting
+metrics adds no traversal of omitted values. Label omissions count only labels
+of retained metrics, not unseen labels on omitted metrics. Bytes are summed by
+field kind and the limit still applies per individual field. Omitted graph
+roots are located on their captured parent and marked **at least**, counting
+only observed pending roots (at most `maxNodes` frontier entries inspected),
+never their unvisited descendants; omitted input
+edges are located on the captured child. Embedded expression subqueries count
+measured omitted roots, with a projection inclusion limit of zero. Arithmetic
+saturation is also marked `atLeast`. A scope warning cap can leave a fact's
+indices empty; it never erases that node's shortfall. Raw truncation is scoped
+to the artifact, and warnings without located facts stay unlocated.
+
+Map, Inspector and Profile present producer facts without parsing engine text.
+The capture summary groups exact retained warning strings across Run, Artifact
+and Projection, states their occurrence count and contributing scopes, links
+the actual affected operators, and keeps the original strings in disclosures.
+The total counts retained warning entries, including copies across scopes; it
+is neither a unique-warning count nor a count of omitted metrics. Compact Map
+and sequence rows use their secondary line for a shortfall; the full native
+label stays in title/ARIA and the Inspector.
+
+Profile leads each operator with this fixed, ordered set of verbatim DataFusion
+names, **only when captured**: `output_rows`, `elapsed_compute`, `bytes_scanned`,
+`output_bytes`, `peak_mem_used`, `spill_count`, `spilled_bytes`. Qualified values,
+units, modes, scopes, partitions and ordered labels are not combined or renamed.
+Other captured metrics sit behind each operator's native disclosure. The new
+reading pages eight operators, four observations per key name, and eight other
+observations; these are presentation windows, not larger capture allowances.
+The full metric-sequence explorer retains its existing virtual window,
+qualification and keyboard navigation. Incomplete projections still suppress
+relative magnitudes; no missing metric, ratio or timing is filled in.
+
 The SDK's `document_support.rs` holds the adapter helpers: `encode_open_document`,
 `encode_document_page` and `encode_outline_children` validate and encode,
 `operation_of` names one of the plugin's own Functions, `decode_rows_request`

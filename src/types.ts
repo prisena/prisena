@@ -92,6 +92,8 @@ export type {
   PlanMetricLabel,
   PlanMetricUnit,
   PlanNodeAttribute,
+  PlanNodeShortfall,
+  PlanNodeShortfallKind,
   PlanPhase,
   PlanPhaseFamily,
   PlanProducer,

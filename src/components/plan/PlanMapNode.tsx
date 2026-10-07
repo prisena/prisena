@@ -1,4 +1,6 @@
 import { memo, type CSSProperties, type MouseEvent } from "react";
+import { PlanNodeShortfalls } from "./PlanNodeShortfalls";
+import { describePlanShortfall } from "./planShortfalls";
 import { useI18n } from "../../i18n";
 import type { PlanCompleteness } from "../../types";
 import {
@@ -74,6 +76,7 @@ export const PlanMapNode = memo(function PlanMapNode({
         formats,
       )
     : null;
+  const shortfalls = item.node.shortfalls?.map(fact => describePlanShortfall(fact, t, formats.number)).join(". ") ?? "";
   const metricPreview = planMapMetricPreview(item.node);
   const metricSummary = summarizePlanMapMetricPreview(metricPreview, t, formats);
   const metricDescription = describePlanMapMetricPreview(metricPreview, t, formats);
@@ -95,7 +98,7 @@ export const PlanMapNode = memo(function PlanMapNode({
       aria-posinset={foldable ? item.positionInSet : undefined}
       aria-setsize={foldable ? item.setSize : undefined}
       aria-expanded={hasChildren ? !collapsed : undefined}
-      aria-label={`${item.node.nativeKind} · ${item.node.nativeLabel}. ${metricSummary}${metricSummary.endsWith(".") ? "" : "."}${collapsedBranchDescription ? ` ${collapsedBranchDescription}` : ""}`}
+      aria-label={`${item.node.nativeKind} · ${item.node.nativeLabel}. ${metricSummary}${metricSummary.endsWith(".") ? "" : "."}${collapsedBranchDescription ? ` ${collapsedBranchDescription}` : ""}${shortfalls ? ` ${shortfalls}` : ""}`}
       data-plan-node-index={index}
       data-plan-collapsed-descendants={collapsed ? item.descendantCount : undefined}
       data-plan-collapsed-matches={hiddenCapturedMatchCount || undefined}
@@ -137,7 +140,9 @@ export const PlanMapNode = memo(function PlanMapNode({
       <span className="plan-map-node__copy">
         <strong>{item.node.nativeKind}</strong>
         <span className="plan-map-node__subtitle">
-          <small title={item.node.nativeLabel}>{item.node.nativeLabel}</small>
+          {item.node.shortfalls?.length
+            ? <PlanNodeShortfalls node={item.node} compact />
+            : <small title={item.node.nativeLabel}>{item.node.nativeLabel}</small>}
           {hiddenCapturedMatchCount > 0 && (
             <em title={hiddenMatchDescription ?? undefined} aria-hidden="true">
               {t(

@@ -1,0 +1,123 @@
+import { describe, expect, test } from "bun:test";
+import { PlanCaptureWarnings } from "../src/components/plan/PlanCaptureWarnings";
+import { PlanNodeInspector } from "../src/components/plan/PlanNodeInspector";
+import { PlanMapView } from "../src/components/plan/PlanMapView";
+import { MetricProfileView } from "../src/components/plan/MetricProfileView";
+import { groupPlanWarnings } from "../src/components/plan/planShortfalls";
+import { createMetricProfileModel, operatorProfileMetrics, PROFILE_KEY_METRICS } from "../src/components/plan/metricProfileModel";
+import { I18nProvider } from "../src/i18n";
+import type { PlanNodeShortfall, PlanProjection } from "../src/types";
+import { mockPlanArtifactFor, requiredOperatorProjection, planMetric } from "./planEvidenceFixtures";
+import { englishMarkup } from "./markupQueries";
+import { mountReactDom, buttonNamed } from "./reactDomFixture";
+
+const warning = "Operator metrics were truncated at 64 items per node.";
+const fact: PlanNodeShortfall = { kind: "metrics", limit: 64, omitted: 41, atLeast: false, warningIndices: [0] };
+function evidence() {
+  const source = mockPlanArtifactFor("physical.executed");
+  const original = requiredOperatorProjection(source);
+  const projection: PlanProjection = { ...original, completeness: "truncated", warnings: [warning],
+    nodes: original.nodes.map((node, index) => ({ ...node, shortfalls: index < 2 ? [fact] : [] })) };
+  return { artifact: { ...source, projections: [projection], warnings: [warning] }, projection };
+}
+const props = (projection: PlanProjection) => ({ projection, selectedNodeId: projection.nodes[0].id,
+  onSelectNode: () => {}, durationMs: 20, totalRows: 1, totalBatches: 1 });
+
+describe("located plan shortfalls", () => {
+  test("merges exact warnings across all three scopes without losing occurrence counts or references", () => {
+    const { artifact, projection } = evidence();
+    const groups = groupPlanWarnings([warning, "native\nother"], artifact, projection);
+    expect(groups).toHaveLength(2);
+    expect(groups[0].occurrences).toBe(3);
+    expect(groups[0].scopes).toEqual(["run", "artifact", "projection"]);
+    expect(groups[0].nodes.map(node => node.id)).toEqual(projection.nodes.slice(0, 2).map(node => node.id));
+    expect(groups[0].kinds).toEqual(["metrics"]);
+    expect(groups[1]).toMatchObject({ occurrences: 1, nodes: [], kinds: [] });
+    expect(groups.reduce((total, group) => total + group.occurrences, 0)).toBe(4);
+  });
+  test("a warning is one summary row with original evidence available in a disclosure", () => {
+    const { artifact, projection } = evidence();
+    const markup = englishMarkup(<PlanCaptureWarnings runWarnings={[]} artifact={artifact} projection={projection} onSelectNode={() => {}} />);
+    expect(markup.match(/<details>/g)).toHaveLength(1);
+    expect(markup).toContain("2 capture warnings");
+    expect(markup).toContain("2 occurrences · Artifact, Projection");
+    expect(markup).toContain("2 affected operators");
+    expect(markup.match(new RegExp(warning.replaceAll(".", "\\."), "g"))).toHaveLength(1);
+    expect(markup).not.toContain('role="alert"');
+    expect(markup).toContain(projection.nodes[1].id);
+  });
+  test("unknown and legacy warning text stays verbatim without guessed operators", () => {
+    const { artifact } = evidence();
+    const group = groupPlanWarnings([warning], { ...artifact, warnings: [] }, null)[0];
+    expect(group.nodes).toEqual([]);
+    expect(group.kinds).toEqual([]);
+    expect(group.warning).toBe(warning);
+  });
+  test("Map, Inspector and Profile display measured omissions on the real node", () => {
+    const { artifact, projection } = evidence();
+    for (const node of [
+      <PlanNodeInspector artifact={artifact} node={projection.nodes[0]} />,
+      <PlanMapView projection={projection} selectedNodeId={projection.nodes[0].id} onSelectNode={() => {}} />,
+      <MetricProfileView {...props(projection)} />,
+    ]) expect(englishMarkup(node)).toContain("41 metrics omitted (limit 64)");
+  });
+  test("lower-bound topology omissions say at least, rather than an exact subtree count", () => {
+    const { artifact, projection } = evidence();
+    const markup = englishMarkup(<PlanNodeInspector artifact={artifact} node={{ ...projection.nodes[0], shortfalls: [{
+      ...fact, kind: "nodes", limit: 2048, omitted: 1, atLeast: true,
+    }] }} />);
+    expect(markup).toContain("at least 1 input roots omitted");
+    expect(markup).toContain("descendants not counted");
+  });
+  test("operator links select the referenced node and the sequence disclosure retains incomplete scaling", async () => {
+    const { artifact, projection } = evidence();
+    let selected = "";
+    const dom = await mountReactDom(<I18nProvider><PlanCaptureWarnings runWarnings={[]} artifact={artifact} projection={projection} onSelectNode={id => { selected = id; }} /><MetricProfileView {...props(projection)} /></I18nProvider>);
+    try {
+      const link = dom.container.querySelector<HTMLButtonElement>(".plan-warning-operators button")!;
+      await dom.click(link);
+      expect(selected).toBe(projection.nodes[0].id);
+      const sequenceButton = buttonNamed(dom.container, `All metric sequences (${createMetricProfileModel(projection).summary.metricKeyCount})`);
+      expect(sequenceButton.getAttribute("aria-expanded")).toBe("false");
+      await dom.click(sequenceButton);
+      expect(sequenceButton.getAttribute("aria-expanded")).toBe("true");
+      expect(dom.container.querySelector('[role="listbox"]')).not.toBeNull();
+      expect(dom.container.querySelectorAll(".plan-profile-observation__bar:not(.is-unavailable)")).toHaveLength(0);
+      await dom.click(buttonNamed(dom.container, "Show operators"));
+      expect(dom.container.querySelector(".plan-profile-operators")).not.toBeNull();
+    } finally { await dom.dispose(); }
+  });
+});
+
+describe("key native metrics first", () => {
+  test("fixed reading order uses only captured names and preserves qualified observations", () => {
+    const { projection } = evidence();
+    const opaque = planMetric({ name: "opaque_engine_metric", value: "unmodified", unit: "native" });
+    const bytes = planMetric({ name: "bytes_scanned", value: "123", unit: "bytes" });
+    const rows = planMetric({ name: "output_rows", value: "9", unit: "rows", partition: 3, scope: "operatorPartition", labels: [{ name: "native", value: "raw" }] });
+    const elapsed = planMetric({ name: "elapsed_compute", value: "89", unit: "nanoseconds" });
+    const node = { ...projection.nodes[0], metrics: [opaque, bytes, rows, elapsed] };
+    const result = operatorProfileMetrics(node);
+    expect(result.keyMetrics).toEqual([rows, elapsed, bytes]);
+    expect(result.keyMetrics[0]).toBe(rows);
+    expect(result.otherMetrics).toEqual([opaque]);
+    expect(PROFILE_KEY_METRICS).toEqual(["output_rows", "elapsed_compute", "bytes_scanned", "output_bytes", "peak_mem_used", "spill_count", "spilled_bytes"]);
+    const markup = englishMarkup(<MetricProfileView {...props({ ...projection, nodes: [node], edges: [], roots: [node.id] })} />);
+    expect(markup.indexOf("output_rows")).toBeLessThan(markup.indexOf("elapsed_compute"));
+    expect(markup.indexOf("elapsed_compute")).toBeLessThan(markup.indexOf("bytes_scanned"));
+    expect(markup).toContain("Other captured metrics (1)</summary>");
+    expect(markup).toContain("native=raw");
+    expect(markup).toContain("partition 3");
+    expect(markup).not.toContain("spilled_bytes");
+  });
+  test("absent key metrics remain absent and large native lists are paged", () => {
+    const { projection } = evidence();
+    const node = { ...projection.nodes[0], metrics: Array.from({ length: 64 }, (_, i) => planMetric({ name: `native_${i}`, value: String(i), unit: "count" })) };
+    const markup = englishMarkup(<MetricProfileView {...props({ ...projection, nodes: [node], roots: [node.id], edges: [] })} />);
+    expect(markup).toContain("No key metrics captured for this operator.");
+    expect(markup).toContain("Other captured metrics (64)");
+    expect(markup).toContain("native_7");
+    expect(markup).not.toContain("native_8");
+    expect(markup).not.toContain("output_rows");
+  });
+});

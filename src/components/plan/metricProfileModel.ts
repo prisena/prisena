@@ -8,6 +8,19 @@ import type {
 import { clamp } from "../../shared/math";
 import { orderPlanNodes } from "./planModel";
 
+/** Exact DataFusion names, in reading order; no inferred aliases or totals. */
+export const PROFILE_KEY_METRICS = [
+  "output_rows", "elapsed_compute", "bytes_scanned", "output_bytes",
+  "peak_mem_used", "spill_count", "spilled_bytes",
+] as const;
+
+export function operatorProfileMetrics(node: PlanProjectionNode) {
+  const keyMetrics = PROFILE_KEY_METRICS.flatMap(name => node.metrics.filter(metric => metric.name === name));
+  const names = new Set<string>(PROFILE_KEY_METRICS);
+  const otherMetrics = node.metrics.filter(metric => !names.has(metric.name));
+  return { keyMetrics, otherMetrics };
+}
+
 export type MetricProfileSort = "planOrder" | "valueDescending";
 
 export interface MetricKeyOption {

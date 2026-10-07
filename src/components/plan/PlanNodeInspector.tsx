@@ -1,3 +1,4 @@
+import { PlanNodeShortfalls } from "./PlanNodeShortfalls";
 import { useI18n } from "../../i18n";
 import type { PlanArtifact, PlanProjectionNode } from "../../types";
 import { dataFusionPresentationTone } from "./planModel";
@@ -41,6 +42,8 @@ export function PlanNodeInspector({
         </div>
       </header>
       <p className="plan-node-inspector__label">{node.nativeLabel}</p>
+
+      <PlanNodeShortfalls node={node} />
 
       <section>
         <h4>{t("plan.attributes")}</h4>

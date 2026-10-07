@@ -4,6 +4,7 @@ import type {
   PlanEvidenceLimits,
   PlanProjection,
   PlanProjectionNode,
+  PlanNodeShortfallKind,
   RunMetric,
 } from "../generated/wire/types";
 import type { PlanEvidence, PlanEvidenceDiagnostic } from "../types";
@@ -68,7 +69,20 @@ function metric(value: RunMetric, limits: PlanEvidenceLimits): Kept<RunMetric> {
   return { value: { ...value, labels: labels.items }, lossy: labels.lossy };
 }
 
-function node(value: PlanProjectionNode, artifactId: string, limits: PlanEvidenceLimits): Kept<PlanProjectionNode> {
+function shortfallLimit(kind: PlanNodeShortfallKind, limits: PlanEvidenceLimits): number {
+  const values = {
+    nodes: limits.maxNodes, edges: limits.maxEdges,
+    attributes: limits.maxAttributesPerNode, metrics: limits.maxMetricsPerNode, metricLabels: limits.maxMetricLabels,
+    nodeKindBytes: limits.maxNodeKindBytes, nodeLabelBytes: limits.maxNodeLabelBytes,
+    attributeNameBytes: limits.maxAttributeNameBytes, attributeValueBytes: limits.maxAttributeValueBytes,
+    metricNameBytes: limits.maxMetricNameBytes, metricValueBytes: limits.maxMetricValueBytes,
+    metricLabelNameBytes: limits.maxMetricLabelNameBytes, metricLabelValueBytes: limits.maxMetricLabelValueBytes,
+    embeddedSubqueries: 0,
+  } satisfies Record<PlanNodeShortfallKind, number>;
+  return values[kind];
+}
+
+function node(value: PlanProjectionNode, artifactId: string, limits: PlanEvidenceLimits, warningCount: number): Kept<PlanProjectionNode> {
   const prefix = `${artifactId}/node/`;
   if (
     !value.id.startsWith(prefix)
@@ -92,17 +106,31 @@ function node(value: PlanProjectionNode, artifactId: string, limits: PlanEvidenc
     if (kept.value) metrics.push(kept.value);
     lossy ||= kept.lossy;
   }
-  return { value: { ...value, attributes: attributes.items, metrics }, lossy };
+  const kinds = new Set<PlanNodeShortfallKind>();
+  const shortfalls = value.shortfalls?.filter(fact => {
+    const valid = !kinds.has(fact.kind)
+      && fact.limit === shortfallLimit(fact.kind, limits)
+      && Number.isSafeInteger(fact.omitted) && fact.omitted > 0
+      && fact.warningIndices.length <= limits.maxWarningsPerScope
+      && new Set(fact.warningIndices).size === fact.warningIndices.length
+      && fact.warningIndices.every(index => index < warningCount);
+    kinds.add(fact.kind);
+    if (!valid) lossy = true;
+    return valid;
+  });
+  return { value: { ...value, attributes: attributes.items, metrics, ...(shortfalls ? { shortfalls } : {}) }, lossy };
+
 }
 
 function projection(value: PlanProjection, artifactId: string, limits: PlanEvidenceLimits): Kept<PlanProjection> {
   if (value.derivedFrom !== artifactId) return { value: null, lossy: true };
+  const warnings = bounded(value.warnings, limits.maxWarningsPerScope);
   const candidates = bounded(value.nodes, limits.maxNodes);
   const seen = new Set<string>();
   const nodes: PlanProjectionNode[] = [];
-  let lossy = candidates.lossy;
+  let lossy = candidates.lossy || warnings.lossy;
   for (const candidate of candidates.items) {
-    const kept = node(candidate, artifactId, limits);
+    const kept = node(candidate, artifactId, limits, warnings.items.length);
     if (!kept.value || seen.has(kept.value.id)) {
       lossy = true;
       continue;
@@ -121,8 +149,7 @@ function projection(value: PlanProjection, artifactId: string, limits: PlanEvide
   const edgeCandidates = bounded(value.edges, limits.maxEdges);
   const edges = edgeCandidates.items.filter((edge) => seen.has(edge.source) && seen.has(edge.target));
   lossy ||= edgeCandidates.lossy || edges.length !== edgeCandidates.items.length;
-  const warnings = bounded(value.warnings, limits.maxWarningsPerScope);
-  lossy ||= warnings.lossy;
+  if (value.completeness === "complete" && nodes.some(node => node.shortfalls?.length)) lossy = true;
   return {
     value: {
       ...value,

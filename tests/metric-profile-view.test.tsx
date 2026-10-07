@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MetricProfileView } from "../src/components/plan/MetricProfileView";
+import { MetricProfileSequenceView as MetricProfileView } from "../src/components/plan/MetricProfileSequenceView";
 import type { PlanProjection } from "../src/types";
 import {
   mockPlanArtifactFor,

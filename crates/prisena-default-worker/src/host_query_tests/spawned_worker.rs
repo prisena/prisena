@@ -478,6 +478,87 @@ fn spawned_worker_reports_real_open_and_query_phase_timings() {
     );
 }
 
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
+#[test]
+#[ignore = "spawns the built Worker binary; run `bun run worker:build` first"]
+fn spawned_worker_query_locates_bounded_plan_shortfalls_on_real_operators() {
+    let _serial = one_spawned_worker_at_a_time();
+    let hosted = HostedPlugin::spawn("parquet");
+    let session = hosted.open_demo();
+    for (name, sql) in [
+        ("count", "SELECT COUNT(*) AS row_count FROM data"),
+        ("multi", BROWSER_MOCK_QUERY),
+    ] {
+        let frame = hosted.query(&session, sql);
+        let (header, _, batches) = decode_frame(&frame);
+        assert!(rows(&batches) > 0);
+        if name == "count" {
+            assert_eq!(first_count(&frame), 6_000);
+        }
+        let evidence = &header["planEvidence"];
+        assert_eq!(evidence["limits"]["maxMetricsPerNode"], 64);
+        assert_eq!(evidence["limits"]["maxAttributesPerNode"], 16);
+        assert_eq!(evidence["limits"]["maxMetricLabels"], 16);
+        assert_eq!(evidence["limits"]["maxWarningsPerScope"], 16);
+        let executed = evidence["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["phase"]["nativeId"] == "physical.executed")
+            .unwrap();
+        assert_eq!(executed["executionBinding"], "sameExecutionInstance");
+        let projection = &executed["projections"][0];
+        assert_eq!(projection["completeness"], "truncated");
+        let mut located = 0;
+        for node in projection["nodes"].as_array().unwrap() {
+            let metrics = node["metrics"].as_array().unwrap();
+            assert!(metrics.len() <= 64);
+            if let Some(facts) = node["shortfalls"].as_array() {
+                assert!(facts.len() <= prisena_model::query_result::MAX_NODE_SHORTFALLS);
+                for fact in facts {
+                    assert!(fact["omitted"].as_u64().unwrap() > 0);
+                    for index in fact["warningIndices"].as_array().unwrap() {
+                        assert!(
+                            (index.as_u64().unwrap() as usize)
+                                < projection["warnings"].as_array().unwrap().len()
+                        );
+                    }
+                    if fact["kind"] == "metrics" {
+                        located += 1;
+                        assert_eq!(metrics.len(), 64);
+                        assert_eq!(fact["limit"], 64);
+                        assert_eq!(fact["atLeast"], false);
+                        let index = fact["warningIndices"][0].as_u64().unwrap() as usize;
+                        assert_eq!(
+                            projection["warnings"][index],
+                            "Operator metrics were truncated at 64 items per node."
+                        );
+                        assert!(node["id"].as_str().unwrap().starts_with(&format!(
+                            "{}/node/",
+                            executed["artifactId"].as_str().unwrap()
+                        )));
+                        println!(
+                            "{name}: {} ({}) omitted {} metrics at limit 64",
+                            node["nativeKind"], node["id"], fact["omitted"]
+                        );
+                    }
+                }
+            }
+        }
+        assert!(located > 0, "{name} must exercise real metric shortfalls");
+        if let Some(directory) = std::env::var_os("PRISENA_PLAN_EVIDENCE_OUTPUT") {
+            let directory = PathBuf::from(directory);
+            std::fs::create_dir_all(&directory).unwrap();
+            std::fs::write(directory.join(format!("{name}.frame")), &frame).unwrap();
+            std::fs::write(
+                directory.join(format!("{name}-header.json")),
+                serde_json::to_vec_pretty(&header).unwrap(),
+            )
+            .unwrap();
+        }
+    }
+}
+
 #[test]
 #[ignore = "spawns the built Worker binary; run `bun run worker:build` first"]
 fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {

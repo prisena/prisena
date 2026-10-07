@@ -33,8 +33,8 @@
 | 1 | 三个状态缺陷：F01、F09、F10 | **F01**：新批次草稿的自动目录名跟随 Scale Factor 变化；手改过的名称保留；已完成批次的冻结信息不变。**F09**：保存/复制/取消/失败提示绑定到产生它的 `captureToken`，token 变化时清除旧提示，旧 token 晚到的异步结果不写入当前提示。**F10**：页面通过 `view.reveal` 请求 Properties 等主侧栏 Tool 时，若主侧栏正显示 Generator 或 Connections，就切回工具视图，使被请求的 Tool 可见；Dock 接口与布局投影不变，也不经 Workspace reducer 移动 Tool。三项各有回归测试 | 已合入 [#610](https://github.com/prisena/prisena/pull/610)，`e54392c6` |
 | 2 | 查询失败与 Run 命名：F02、F03 | **F02**：`queryPlanningFailed` 等失败码在 Query 区显示类型化的可操作提示，例如检查表名/列名，并列出当前 Session 实际注册的表；原始码、subject 和已有的有界诊断作为详情原样保留；同一失败不再在 Toast、编辑器下方和 Properties 重复出现三遍；成功执行后错误清除，旧 Run 保留。**F03**：Run 有稳定的展示名（Workspace 内单调递增的序号加 SQL 摘录），用于 Tab、面包屑/页头、Quick Access 和结果标题；精确的 job handle 在详情和提示中仍可查看；Run 身份、生命周期和 SQL 证据不变 | 已合入 [#611](https://github.com/prisena/prisena/pull/611)，`ad66f197` |
 | 3 | 诊断：回调 warning 与故障后录制缺口 | **回调**：原生复现 `[TAURI] Couldn't find callback id`，确定是哪一类回调（事件监听、Job Channel 还是 invoke）在什么生命周期点失效；若是真实的泄漏或时序问题，在所属接缝修复并补测试。**缺口**：查清 Worker 故障后，同一 Host 后续每份录制为什么都带着 `closedRealms=1 / missingFinal=2`，直到 Host 重启；新的录制代际只应期待本代仍存活的来源，真实丢失只计入发生丢失的那份录制。若找不到根因，提交诊断记录，不做猜测性修复 | 已合入 [#612](https://github.com/prisena/prisena/pull/612)，`c7186c72` |
-| 4 | 布局与信息密度：F04、F05、F07、F08 | **F04**：Generator 的步骤区独立滚动，操作区占用真实高度，聚焦的输入滚动到操作区上方。**F05**：录制预览显示友好的阶段名，原始码作为次要信息；预览区独立滚动，导出操作始终可见；按时限、Job 结束或延长上限到时自动结束时只给出状态提示，不弹模态框；显式 Stop（含原生菜单）和 Save last 30 s 的 Watching 快照才自动打开预览。需要的结束原因由 Host 状态提供。**F07**：结果区的最大化入口更明显，上下文说明可收起；依 ADR-0035 保留显式可见 Panel 的尺寸，不自动隐藏或缩小；已分配 Tool 仅因当前 Tab 不适用时，显示诚实的紧凑说明和 Hide Panel（现有 `region.toggle`）；真正未分配的区域及 Tool 拖动期间保留投放提示。用户的布局选择保留，全部经 Dock 意图与投影实现。**F08**：Opening & Resources 先给出容量、当前使用和状态的摘要，cohort/revision/ACK 等精确身份放进可展开的详情，值保持完整 | 已实现四项；自动化与六组外观/尺寸的浏览器呈现检查通过；native GUI pending |
-| 5 | Plan Profile 的截断告警：F06 | 截断短缺关联到真实算子，同类短缺合并为带数量和位置的摘要（跨作用域的重复只显示一次并注明来源）；Profile 默认突出关键指标；每节点预算与全部短缺证据保留，不补齐比例，不扩大采集上限 | 未开始 |
+| 4 | 布局与信息密度：F04、F05、F07、F08 | **F04**：Generator 的步骤区独立滚动，操作区占用真实高度，聚焦的输入滚动到操作区上方。**F05**：录制预览显示友好的阶段名，原始码作为次要信息；预览区独立滚动，导出操作始终可见；按时限、Job 结束或延长上限到时自动结束时只给出状态提示，不弹模态框；显式 Stop（含原生菜单）和 Save last 30 s 的 Watching 快照才自动打开预览。需要的结束原因由 Host 状态提供。**F07**：结果区的最大化入口更明显，上下文说明可收起；依 ADR-0035 保留显式可见 Panel 的尺寸，不自动隐藏或缩小；已分配 Tool 仅因当前 Tab 不适用时，显示诚实的紧凑说明和 Hide Panel（现有 `region.toggle`）；真正未分配的区域及 Tool 拖动期间保留投放提示。用户的布局选择保留，全部经 Dock 意图与投影实现。**F08**：Opening & Resources 先给出容量、当前使用和状态的摘要，cohort/revision/ACK 等精确身份放进可展开的详情，值保持完整 | 已合入 [#613](https://github.com/prisena/prisena/pull/613)，`b87ed363` |
+| 5 | Plan Profile 的截断告警：F06 | 截断短缺关联到真实算子，同类短缺合并为带数量和位置的摘要（跨作用域的重复只显示一次并注明来源）；Profile 默认突出关键指标；每节点预算与全部短缺证据保留，不补齐比例，不扩大采集上限 | 已实现节点短缺、跨作用域合并和关键指标优先；验证结果见下；native GUI pending |
 
 ## 阶段 1 验证（2026-10-07）
 
@@ -165,3 +165,52 @@ cargo test -p prisena-default-worker --locked --no-default-features \
 - 证据：主仓库忽略目录 `target/ui-audit-evidence/phase-4/`；包含 baseline/result geometry、Generator
   交互记录、performance/settings fixture 检查、Light/Dark/System 的截图与对应 DOM/AX、自动化日志、
   原生锁定状态与 review 记录。阶段 worktree 移除不会删除该目录。
+
+## 阶段 5 验证（2026-10-07）
+
+- **F06 根因**：`finish_artifact` 将 projection 的原 warning 复制进 artifact；`PlanPane`
+  又串联 Run / Artifact / Projection 三个作用域。COUNT 的三条保留 warning 中，指标截断句
+  来自 Artifact 和 Projection 各一次，Run 的概括句是另一条，不是第三次同句。
+- 节点可选的 `shortfalls` 按 14 个闭合 kind 各占一个槽，每节点最多 14 条、每投影最多
+  28,672 条；每条引用自身 projection 最多 16 个原 warning 索引。指标/属性/标签/UTF-8
+  字节遗漏只报实测值；未遍历子树只报已见入口的至少数量，标签数量只计保留指标。warning
+  达到作用域上限仍保留节点事实，无猜测、跨 phase 匹配或原文本改写。全部既有
+  `PlanEvidenceLimits` 不变；这是 v1 派生投影的可选有界字段，不改变 ADR-0007/0008 的权威或身份契约。
+- 摘要按原字符串精确分组，显示保留出现次数、来源作用域和真实算子入口，原文可键盘展开；
+  总数仍是保留的 warning 条目数。Map / Inspector / Profile 显示具体遗漏与限额。紧凑 Map
+  与 sequence 行沿用既有几何，把短缺放入副行；完整 native label 保留在 hover / ARIA / Inspector。
+- Profile 按固定顺序展示实有的 `output_rows`、`elapsed_compute`、`bytes_scanned`、
+  `output_bytes`、`peak_mem_used`、`spill_count`、`spilled_bytes`；值、单位、scope、partition
+  和 labels 保持原义，不合并观测。其余指标由原生 disclosure 展开，8 算子 / 每关键名 4
+  观测 / 其他指标 8 观测的呈现分页不改变采集；原序列虚拟列表、键盘导航与不完整时禁用相对条继续保留。
+- 真实 spawned Worker：COUNT 返回 6,000 行总数，保留 **6 算子 / 189 指标 / 127 序列**，
+  AggregateExec 节点 3 精确遗漏 **8** 个指标，RepartitionExec 节点 4 精确遗漏 **58** 个，限额均为 64。
+  多算子聚合查询保留 **8 算子 / 432 指标 / 232 序列**，六个算子有实测短缺。
+  两者通过真实 supervisor / posix_spawn / Seatbelt / Host Query frame，断言原执行绑定、
+  真实节点 ID、索引和上限；headless 冒烟不能替代 WKWebView。
+- Browser Mock：按正式 ignored `record_browser_mock_payloads` 重录 Parquet 和开发 CSV；只有
+  两个 `query-run.bin` 改变，未手改任何录制，其他录制文件不变。结果的 SQL、tables、columns
+  和保留数据另做前后比较；timings/metrics 允许随真实执行变化。
+- 浏览器：Light / Dark / System × 1440×920 / 1080×700 × COUNT / 多算子，检查
+  Map / Raw / Profile 和序列，共 48 张截图；disclosure Enter、算子定位、Inspector 短缺、
+  分页与不完整相对条检查结果记录在主仓库证据目录。
+- 自动化门禁与最终复核结果在本阶段结束时补入。
+- 原生：**native GUI pending**；桌面仍为 `locked=1 onConsole=1`。解锁后需在隔离 debug
+  bundle 中执行 COUNT 和多算子 Query，检查 Map / Raw / Profile、原文展开与节点定位。
+- 证据：主仓库 `target/ui-audit-evidence/phase-5/`，含真实 frame/header、Mock 比较、
+  浏览器截图及 DOM/AX、交互检查、自动化日志、绑定、原生状态与复核记录。worktree 清理不会移除它。
+
+```bash
+CARGO_TARGET_DIR=/Users/xunixhuang/Source/mine_project/prisena/target bun run worker:build
+CARGO_TARGET_DIR=/Users/xunixhuang/Source/mine_project/prisena/target \
+PRISENA_SMOKE_WORKER=/Users/xunixhuang/Source/mine_project/prisena/target/debug/prisena-default-worker \
+PRISENA_PLAN_EVIDENCE_OUTPUT=/Users/xunixhuang/Source/mine_project/prisena/target/ui-audit-evidence/phase-5 \
+cargo test -p prisena-default-worker --locked --no-default-features \
+  --features plugin-parquet,query,generate --lib \
+  spawned_worker_query_locates_bounded_plan_shortfalls_on_real_operators \
+  -- --ignored --nocapture --test-threads=1
+CARGO_TARGET_DIR=/Users/xunixhuang/Source/mine_project/prisena/target \
+cargo test -p prisena-default-worker --locked --no-default-features \
+  --features plugin-parquet,plugin-csv,query --lib record_browser_mock_payloads \
+  -- --ignored --nocapture --test-threads=1
+```
