@@ -260,7 +260,21 @@ pub fn set_worker_diagnostic_capture(
     STOPPING.store(false, Ordering::Release);
     r.startup.clear();
     r.owner = owner.unwrap_or("").to_owned();
-    r.entries.retain(|e| e.endpoint.strong_count() > 0);
+    // Retained Sessions/Runs can keep a closed endpoint alive. Its loss belongs
+    // to the generation just drained, never to a subsequent Begin. Keep it
+    // through Off's tail drain so that an unreported loss is still delivered.
+    r.entries.retain(|e| {
+        e.endpoint.upgrade().is_some_and(|endpoint| {
+            if generation == 0 || endpoint.counters().open {
+                true
+            } else {
+                // Business unavailability is atomic-only. The diagnostic
+                // consumer closes its socket and wakes an Off-parked receiver.
+                endpoint.retire();
+                false
+            }
+        })
+    });
     let endpoints = r
         .entries
         .iter_mut()
@@ -659,6 +673,80 @@ mod tests {
     use super::*;
     use prisena_worker_diagnostics::{Edge, MAX_PACKET, Stage, monotonic_ns};
     static SERIAL: Mutex<()> = Mutex::new(());
+    #[test]
+    fn a_closed_off_endpoint_is_disposed_before_begin_excludes_it() {
+        let _serial = SERIAL.lock().unwrap();
+        let revision = registry().lock().unwrap().revision + 1;
+        set_worker_diagnostic_capture(None, 0, revision);
+        let (a, peer) = prisena_worker_diagnostics::pair().unwrap();
+        let endpoint = Endpoint::host(a).unwrap();
+        let binding = register(&endpoint, "provider", "parked-process", 0, vec![]).unwrap();
+        binding.canonicalize("entry:parked-process");
+        endpoint.unavailable();
+        set_worker_diagnostic_capture(Some("owner"), 451, revision + 1);
+        let next = drain_worker_diagnostics();
+        set_worker_diagnostic_capture(None, 0, revision + 2);
+        assert!(next.is_empty());
+        assert!(
+            peer.send(b"probe").is_err(),
+            "retained endpoint's socket is closed"
+        );
+    }
+    #[test]
+    fn off_drains_an_unreported_closure_before_the_next_begin_excludes_it() {
+        let _serial = SERIAL.lock().unwrap();
+        let (a, _peer) = prisena_worker_diagnostics::pair().unwrap();
+        let endpoint = Endpoint::host(a).unwrap();
+        let binding = register(&endpoint, "provider", "off-process", 0, vec![]).unwrap();
+        binding.canonicalize("entry:off-process");
+        let revision = registry().lock().unwrap().revision + 1;
+        set_worker_diagnostic_capture(Some("owner"), 401, revision);
+        endpoint.unavailable();
+        let tail = set_worker_diagnostic_capture(None, 0, revision + 1);
+        set_worker_diagnostic_capture(Some("owner"), 402, revision + 2);
+        let next = drain_worker_diagnostics();
+        set_worker_diagnostic_capture(None, 0, revision + 3);
+        assert_eq!(tail.iter().filter(|o| o.endpoint_closed).count(), 1);
+        assert!(next.is_empty());
+    }
+    #[test]
+    fn retained_retired_endpoint_reports_loss_only_in_its_capture_generation() {
+        let _serial = SERIAL.lock().unwrap();
+        let (a, _peer) = prisena_worker_diagnostics::pair().unwrap();
+        let endpoint = Endpoint::host(a).unwrap();
+        let binding = register(&endpoint, "provider", "retained-process", 0, vec![]).unwrap();
+        binding.canonicalize("entry:retained-process");
+        let revision = registry().lock().unwrap().revision + 1;
+        set_worker_diagnostic_capture(Some("owner"), 301, revision);
+        assert!(drain_worker_diagnostics().is_empty());
+
+        // A retained Session/Run can outlive its Worker's diagnostic endpoint.
+        endpoint.retire();
+        let loss = drain_worker_diagnostics();
+        let repeated_loss = drain_worker_diagnostics();
+        set_worker_diagnostic_capture(None, 0, revision + 1);
+        set_worker_diagnostic_capture(Some("owner"), 302, revision + 2);
+        let next = drain_worker_diagnostics();
+        set_worker_diagnostic_capture(None, 0, revision + 3);
+        set_worker_diagnostic_capture(Some("owner"), 303, revision + 4);
+        let later = drain_worker_diagnostics();
+        set_worker_diagnostic_capture(None, 0, revision + 5);
+
+        assert_eq!(loss.iter().filter(|o| o.endpoint_closed).count(), 1);
+        assert!(
+            repeated_loss.is_empty(),
+            "loss is reported once per endpoint"
+        );
+        assert!(
+            next.is_empty(),
+            "the next capture must exclude the retired endpoint"
+        );
+        assert!(
+            later.is_empty(),
+            "later captures must exclude the retained endpoint"
+        );
+        assert!(!endpoint.counters().open);
+    }
     #[test]
     fn handoff_contention_and_total_admission_bound_close_only_diagnostics() {
         let _serial = SERIAL.lock().unwrap();

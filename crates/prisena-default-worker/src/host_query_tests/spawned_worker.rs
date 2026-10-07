@@ -53,6 +53,17 @@ pub(super) struct SpawnedWorker {
 /// Worker child of this test process.
 static SPAWNED: Mutex<()> = Mutex::new(());
 
+/// Serialized spawned fixtures share one process-wide diagnostic registry.
+/// Their synchronous transitions need one revision sequence across fixtures.
+pub(super) fn set_diagnostic_capture(
+    owner: Option<&str>,
+    generation: u64,
+) -> Vec<prisena_format_plugin_host::WorkerDiagnosticObservation> {
+    static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let revision = REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    prisena_format_plugin_host::set_worker_diagnostic_capture(owner, generation, revision)
+}
+
 pub(super) fn one_spawned_worker_at_a_time() -> MutexGuard<'static, ()> {
     SPAWNED.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -707,6 +718,15 @@ fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
     assert!(failed.epoch_reference.is_none());
     assert!(!hosted.connection.is_live());
     assert!(
+        !hosted
+            .connection
+            .diagnostic_endpoint()
+            .unwrap()
+            .counters()
+            .open,
+        "a lost business connection cannot remain an eligible diagnostic endpoint"
+    );
+    assert!(
         !process_exists(children[0]),
         "cleanup reaps the lost process"
     );
@@ -761,6 +781,200 @@ fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
         !process_exists(replacement[0]),
         "the replacement was not reaped"
     );
+}
+
+#[test]
+#[ignore = "real Worker loss and three Host captures; run `bun run worker:build` first"]
+fn spawned_worker_loss_does_not_poison_subsequent_capture_generations() {
+    use prisena_core::performance_capture::{
+        PerformanceCaptureControlRequestV1 as Control, PerformanceCapturePhaseV1 as Phase,
+        PerformanceClockProbeRequestV1, PerformancePresentationV1, PerformanceSegmentDispositionV1,
+        PerformanceSegmentRequestV1, PerformanceSegmentSchemaV1,
+    };
+    use prisena_core::performance_recorder::{MonotonicPerformanceClock, PerformanceRecorder};
+    const OWNER: &str = "window-spawned";
+    const REALMS: [(&str, &str); 2] = [(OWNER, "0000000000000001"), ("editor", "0000000000000002")];
+    fn ingest(
+        recorder: &PerformanceRecorder,
+        inputs: Vec<prisena_format_plugin_host::WorkerDiagnosticObservation>,
+    ) {
+        let anchor = prisena_format_plugin_host::diagnostic_monotonic_ns();
+        let now = recorder.now_us();
+        for input in inputs {
+            recorder.ingest_worker_stream(input, anchor, now);
+        }
+    }
+    fn gate(recorder: &PerformanceRecorder) {
+        let (_, active) = recorder.worker_gate_view();
+        let (owner, generation) =
+            active.map_or((None, 0), |(owner, generation)| (Some(owner), generation));
+        ingest(
+            recorder,
+            set_diagnostic_capture(owner.as_deref(), generation),
+        );
+    }
+    fn begin(recorder: &PerformanceRecorder) -> u64 {
+        recorder
+            .control(
+                OWNER,
+                Control::Record {
+                    extend_until_jobs_settle: false,
+                },
+            )
+            .unwrap();
+        gate(recorder);
+        let generation = recorder.view(OWNER, false).capture_generation;
+        for (label, realm) in REALMS {
+            recorder
+                .clock_probe(
+                    OWNER,
+                    label,
+                    PerformanceClockProbeRequestV1 {
+                        capture_generation: generation,
+                        realm_instance: realm.into(),
+                        presentation: PerformancePresentationV1::Owner,
+                    },
+                )
+                .unwrap();
+        }
+        generation
+    }
+    fn finish(
+        recorder: &PerformanceRecorder,
+        generation: u64,
+    ) -> prisena_core::performance_capture::PerformanceCoverageV1 {
+        ingest(
+            recorder,
+            prisena_format_plugin_host::drain_worker_diagnostics(),
+        );
+        recorder.control(OWNER, Control::Stop).unwrap();
+        gate(recorder);
+        // Match the native pump: tick after Off acknowledgement, then publish
+        // state/flush. A dead receiver used to spend this entire final window.
+        recorder.tick();
+        let state = recorder.view(OWNER, false);
+        if let Some(token) = &state.capture_token {
+            println!(
+                "premature freeze generation={generation} coverage={}",
+                serde_json::to_string(&recorder.frozen(OWNER, token).unwrap().preview.coverage)
+                    .unwrap()
+            );
+        }
+        assert_eq!(state.phase, Phase::Stopping);
+        let (_, flush) = recorder.take_flush().unwrap();
+        assert_eq!(flush.capture_generation, generation);
+        for (label, realm) in REALMS {
+            let result = recorder.segment(
+                OWNER,
+                label,
+                PerformanceSegmentRequestV1 {
+                    schema_version: PerformanceSegmentSchemaV1::V1,
+                    capture_generation: generation,
+                    realm_instance: realm.into(),
+                    sequence: 1,
+                    presentation: PerformancePresentationV1::Owner,
+                    environment: None,
+                    final_segment: true,
+                    snapshot_sequence: None,
+                    dropped: 0,
+                    skipped_entries: 0,
+                    skipped_entries_saturated: false,
+                    clock_probes: vec![],
+                    records: vec![],
+                },
+            );
+            assert_eq!(
+                result.disposition,
+                PerformanceSegmentDispositionV1::Accepted
+            );
+        }
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            recorder.tick();
+            let state = recorder.view(OWNER, false);
+            if let Some(token) = state.capture_token {
+                let frozen = recorder.frozen(OWNER, &token).unwrap();
+                let coverage = frozen.preview.coverage;
+                println!(
+                    "capture generation={generation} coverage={}",
+                    serde_json::to_string(&coverage).unwrap()
+                );
+                recorder
+                    .control(
+                        OWNER,
+                        Control::Discard {
+                            capture_token: token,
+                        },
+                    )
+                    .unwrap();
+                return coverage;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let _serial = one_spawned_worker_at_a_time();
+    let recorder = PerformanceRecorder::new(Arc::new(MonotonicPerformanceClock::default()));
+    let first = begin(&recorder);
+    let mut hosted = HostedPlugin::spawn("parquet");
+    let session = hosted.open_demo();
+    let retained = Arc::clone(&hosted.connection);
+    let endpoint = retained.diagnostic_endpoint().unwrap();
+    let pid = worker_children(&worker_binary())[0];
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+    let failed = wait_for_entry(hosted.spawned(), |entry| {
+        entry.status == WorkerAvailabilityStatusV1::Failed
+    });
+    assert!(!endpoint.counters().open);
+    let loss = finish(&recorder, first);
+    assert_eq!(
+        loss.closed_realms, 1,
+        "loss capture retains honest closure coverage"
+    );
+    assert_eq!(
+        loss.missing_final, 0,
+        "both live WebViews can deliver finals after loss"
+    );
+    assert_eq!(loss.invalid, 0);
+
+    let next = begin(&recorder);
+    let clean = finish(&recorder, next);
+    assert_eq!(
+        (clean.closed_realms, clean.missing_final, clean.invalid),
+        (0, 0, 0)
+    );
+    // A replacement is eligible, while the lost Session/connection stays retained.
+    let spawned = hosted.spawned();
+    spawned
+        .supervisor
+        .retry_failed_entry(
+            &spawned.entry_reference,
+            failed.state_revision.parse().unwrap(),
+        )
+        .unwrap();
+    let ready = acquire(&spawned.supervisor, &spawned.open_operation);
+    register(&hosted._process, &ready);
+    hosted.connection = Arc::clone(&ready.connection);
+    let later = begin(&recorder);
+    let reopened = hosted.open_demo();
+    assert_eq!(
+        first_count(&hosted.query(&reopened, "SELECT COUNT(*) AS n FROM data")),
+        6_000
+    );
+    let clean = finish(&recorder, later);
+    assert_eq!(
+        (clean.closed_realms, clean.missing_final, clean.invalid),
+        (0, 0, 0)
+    );
+    assert_eq!(
+        hosted
+            .workbench
+            .session_presentation(&session)
+            .unwrap()
+            .state,
+        SessionPresentationState::Lost
+    );
+    assert!(!retained.is_live());
 }
 
 #[test]

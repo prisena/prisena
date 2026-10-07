@@ -3952,6 +3952,74 @@ mod tests {
         }
     }
     #[test]
+    fn worker_closure_and_absent_webview_finals_remain_in_the_loss_capture() {
+        use prisena_format_plugin_contract::worker_diagnostics::{Edge, Stage as D};
+        let (c, r) = setup(false, false);
+        for (label, realm) in [
+            ("owner", "0000000000000001"),
+            ("editor", "0000000000000002"),
+        ] {
+            probe(&r, 1, label, realm);
+        }
+        let mut lost = stream(1, D::Lanes, Edge::Partial, 0, 0, false);
+        lost.record.tick = 0;
+        lost.endpoint_closed = true;
+        feed_stream(&r, &c, lost);
+        let loss = stop(&c, &r);
+        assert_eq!(
+            (
+                loss.preview.coverage.closed_realms,
+                loss.preview.coverage.missing_final
+            ),
+            (1, 2)
+        );
+        assert_eq!(loss.preview.coverage.invalid, 0);
+
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::Discard {
+                capture_token: loss.token,
+            },
+        )
+        .unwrap();
+        r.control(
+            "owner",
+            PerformanceCaptureControlRequestV1::Record {
+                extend_until_jobs_settle: false,
+            },
+        )
+        .unwrap();
+        for (label, realm) in [
+            ("owner", "0000000000000001"),
+            ("editor", "0000000000000002"),
+        ] {
+            probe(&r, 2, label, realm);
+        }
+        r.control("owner", PerformanceCaptureControlRequestV1::Stop)
+            .unwrap();
+        for (label, realm) in [
+            ("owner", "0000000000000001"),
+            ("editor", "0000000000000002"),
+        ] {
+            let mut final_segment = request(2, 1, realm, vec![]);
+            final_segment.final_segment = true;
+            assert_eq!(
+                r.segment("owner", label, final_segment).disposition,
+                PerformanceSegmentDispositionV1::Accepted
+            );
+        }
+        r.tick();
+        let clean = frozen_stream(&r);
+        assert_eq!(
+            (
+                clean.preview.coverage.closed_realms,
+                clean.preview.coverage.missing_final,
+                clean.preview.coverage.invalid
+            ),
+            (0, 0, 0)
+        );
+    }
+    #[test]
     fn watching_keeps_recent_retirement_of_a_long_scope_without_inventing_its_end() {
         use prisena_format_plugin_contract::worker_diagnostics::{Edge, Stage as D};
         let (c, r) = setup(true, false);

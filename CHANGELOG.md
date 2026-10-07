@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Performance captures after a Worker loss recover without restarting the Host.
+  Retained Sessions and Runs no longer enroll closed diagnostic endpoints in
+  later captures, and stopped receivers no longer consume the WebView final
+  segment deadline. The capture that loses a source keeps its incomplete coverage.
+
 - Query planning failures explain how to check table and column names and list
   the Session's retained tables. Query owns the failure notice; shell and
   Properties no longer repeat it. Native codes and bounded diagnostics remain
