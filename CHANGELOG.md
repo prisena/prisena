@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Worker clock probes run on the diagnostic receiver and retry bounded unsent
+  delivery, preserving clock proof when a caller races socket activity. Begin
+  starts its lease-renewal interval immediately; only delivered probes authorize
+  a clock reply, and unavailable diagnostics keep their honest coverage.
+
 - Plan capture shortfalls identify their real operators and measured omissions.
   Repeated warnings become one located summary with the original scope counts
   and verbatim evidence available in details. Profile leads with captured key

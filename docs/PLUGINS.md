@@ -1943,6 +1943,17 @@ socket on a business thread. The dedicated diagnostic thread alone sends, at mos
 refuses for its next turn; only a full queue or an invalid record is counted as
 loss. Off adds no diagnostic clock reads.
 
+Host probe callers publish one coalesced generation request and wake the dedicated
+receiver; they do not read a clock, acquire transport locks or send a datagram.
+The receiver timestamps and sends it, retrying only an **unsent** probe once per
+10 ms for at most **1 second** (at most 100 attempts). Requests coalesce without
+extending that pending window. Only successful delivery adds a ticket to the
+existing eight-ticket table; a sent probe is not retransmitted, and its genuine
+reply remains eligible. Begin establishes the renewal timestamp before it
+acknowledges the generation, so the next lease renewal waits 10 seconds. Off or a
+generation change cancels pending delivery. Expiry leaves proof unavailable and
+never fences the Worker, alters Job results or manufactures aligned records.
+
 
 The revision check, acknowledged receiver park, tail drain and gate change are
 one protected Host transition. A stale Off refresh cannot stop a newer generation.

@@ -20,6 +20,8 @@ const PACKETS_PER_SECOND: u64 = 1000;
 const PENDING_RECORDS: usize = 1024;
 /// Record packets the diagnostic thread sends in one turn.
 const PACKETS_PER_TURN: usize = 8;
+const PROBE_RETRY_NS: u64 = 10_000_000;
+const PROBE_DELIVERY_NS: u64 = 1_000_000_000;
 
 /// The OS monotonic clock is shared across native processes. Its absolute
 /// value is private; the Host requires a round-trip proof and exports offsets.
@@ -705,6 +707,8 @@ struct Wake {
     writer: UnixStream,
     control: Mutex<Control>,
     applied: Condvar,
+    /// One coalesced Host request; only the receiver stamps and sends a probe.
+    probe: AtomicU64,
     #[cfg(test)]
     parked_poll: AtomicBool,
 }
@@ -766,6 +770,7 @@ impl Endpoint {
                 overflow: 0,
             }),
             applied: Condvar::new(),
+            probe: AtomicU64::new(0),
             #[cfg(test)]
             parked_poll: AtomicBool::new(false),
         });
@@ -894,21 +899,43 @@ impl Endpoint {
             queue_dropped,
         }
     }
+    /// Arm one coalesced probe without clock reads, locks or socket delivery on
+    /// the caller. The receiver retries an unsent probe within one second.
+    /// Success means accepted, not a delivered packet or a completed proof.
     pub fn probe(&self) -> bool {
         let generation = self.shared.generation.load(Ordering::Acquire);
-        if generation == 0 {
+        if !self.host || generation == 0 || !self.shared.open.load(Ordering::Acquire) {
             return false;
         }
-        let tick = self.shared.clock();
-        if let Ok(mut probes) = self.shared.probes.lock() {
-            if probes.len() >= 8 {
-                probes.pop_front();
-            }
-            probes.push_back((generation, tick));
-        } else {
+        self.wake.probe.store(generation, Ordering::Release);
+        self.wake_receiver();
+        true
+    }
+}
+
+struct PendingProbe {
+    deadline: u64,
+    next_attempt: u64,
+}
+impl PendingProbe {
+    fn new(now: u64) -> Self {
+        Self {
+            deadline: now.saturating_add(PROBE_DELIVERY_NS),
+            next_attempt: now,
+        }
+    }
+    /// Finished after a successful delivery or expiry. No unanswered sent
+    /// probe is retransmitted: its ticket stays eligible for a real reply.
+    fn deliver(&mut self, shared: &Shared, generation: u64, now: u64) -> bool {
+        if now == 0 || now >= self.deadline {
+            return true;
+        }
+        if now < self.next_attempt {
             return false;
         }
-        self.shared.send(
+        self.next_attempt = now.saturating_add(PROBE_RETRY_NS);
+        let tick = shared.clock();
+        if !shared.send(
             Kind::Probe,
             generation,
             0,
@@ -922,7 +949,20 @@ impl Endpoint {
                 edge: Edge::Summary,
                 flags: 0,
             }],
-        )
+        ) {
+            return false;
+        }
+        // This thread cannot receive the reply before installing its ticket.
+        // Failed sends never mint tickets or evict outstanding sent probes.
+        if let Ok(mut probes) = shared.probes.lock() {
+            if probes.len() >= 8 {
+                probes.pop_front();
+            }
+            probes.push_back((generation, tick));
+        } else {
+            shared.close();
+        }
+        true
     }
 }
 impl Drop for Endpoint {
@@ -953,6 +993,7 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
     let mut period = 0;
     let mut packets = 0;
     let mut renewed = 0;
+    let mut probe: Option<PendingProbe> = None;
     let mut carry: Option<(u64, Vec<Record>)> = None;
     loop {
         let Ok(mut c) = wake.control.lock() else {
@@ -965,6 +1006,7 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
         if host && c.revision != c.applied {
             let old = generation;
             generation = c.desired;
+            probe = None;
             sequence = 0;
             if generation != 0 {
                 c.queue.clear();
@@ -978,10 +1020,9 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
                 }
             } else {
                 shared.send(Kind::Begin, generation, MAX_LEASE_MS, vec![]);
+                renewed = shared.clock();
                 shared.deadline.store(
-                    shared
-                        .clock()
-                        .saturating_add(MAX_LEASE_MS as u64 * 1_000_000),
+                    renewed.saturating_add(MAX_LEASE_MS as u64 * 1_000_000),
                     Ordering::Release,
                 );
             }
@@ -994,8 +1035,17 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
             shared.generation.load(Ordering::Acquire) != 0
         };
         drop(c);
+        let requested = wake.probe.swap(0, Ordering::AcqRel);
         if enabled {
             let now = shared.clock();
+            if host && requested == generation && probe.is_none() {
+                probe = Some(PendingProbe::new(now));
+            }
+            if let Some(pending) = &mut probe
+                && pending.deliver(&shared, generation, now)
+            {
+                probe = None;
+            }
             if host && now.saturating_sub(renewed) >= 10_000_000_000 {
                 renewed = now;
                 shared.deadline.store(
@@ -1030,7 +1080,7 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
                 fds.as_mut_ptr(),
                 2,
                 if enabled {
-                    if host { 1000 } else { 10 }
+                    if host && probe.is_none() { 1000 } else { 10 }
                 } else {
                     -1
                 },
@@ -1222,7 +1272,9 @@ mod tests {
         // Endpoint sockets and receiver threads change the process FD count
         // that `all_received_rights_are_closed_even_when_packet_is_malformed`
         // compares; every endpoint test runs under the same serial lock.
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, _peer) = pair().unwrap();
         let endpoint = Endpoint::host(a).unwrap();
         until(|| endpoint.wake.parked_poll.load(Ordering::Acquire));
@@ -1255,7 +1307,9 @@ mod tests {
     }
     #[test]
     fn retired_receiver_cannot_consume_the_final_segment_drain_window() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, _peer) = pair().unwrap();
         let endpoint = Endpoint::host(a).unwrap();
         assert!(endpoint.set_generation(301));
@@ -1282,7 +1336,9 @@ mod tests {
     fn observability_worker_off_microbaseline() {
         use prisena_format_plugin_contract::performance_baseline::*;
         use prisena_format_plugin_contract::performance_micro_series as bench;
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (_host, socket) = pair().unwrap();
         let worker = Endpoint::worker(socket, 0).unwrap();
         let sampler = worker.sampler();
@@ -1394,7 +1450,9 @@ mod tests {
     }
     #[test]
     fn producer_loss_is_only_a_full_queue_never_waits_and_is_incarnation_scoped() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let host = Endpoint::host(a).unwrap();
         let worker = Endpoint::worker(b, 0).unwrap();
@@ -1452,7 +1510,9 @@ mod tests {
     }
     #[test]
     fn producers_never_lose_records_while_the_sender_is_busy() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let host = Endpoint::host(a).unwrap();
         let worker = Endpoint::worker(b, 0).unwrap();
@@ -1515,7 +1575,9 @@ mod tests {
     }
     #[test]
     fn a_full_peer_buffer_delays_records_without_losing_them() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let worker = Endpoint::worker(b, 0).unwrap();
         assert!(try_send(&a, &p(Kind::Begin, 3, 1)));
@@ -1566,7 +1628,9 @@ mod tests {
     }
     #[test]
     fn off_parks_immediately_without_reads_clocks_or_next_business_action() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let host = Endpoint::host(a).unwrap();
         let worker = Endpoint::worker(b, 0).unwrap();
@@ -1590,7 +1654,9 @@ mod tests {
     }
     #[test]
     fn concurrent_scopes_have_unique_ids_arrive_in_order_and_lose_nothing() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let host = Endpoint::host(a).unwrap();
         let worker = Endpoint::worker(b, 0).unwrap();
@@ -1632,7 +1698,9 @@ mod tests {
     }
     #[test]
     fn oversized_packet_retires_only_diagnostics_and_full_socket_send_never_waits() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let host = Endpoint::host(a).unwrap();
         assert!(host.set_generation(1));
@@ -1658,7 +1726,9 @@ mod tests {
     }
     #[test]
     fn stale_generation_is_discarded_and_sequence_replay_retires_only_endpoint() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let host = Endpoint::host(a).unwrap();
         assert!(host.set_generation(2));
@@ -1672,7 +1742,9 @@ mod tests {
     }
     #[test]
     fn valid_packet_flood_has_a_bounded_receiver_budget() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let host = Endpoint::host(a).unwrap();
         assert!(host.set_generation(1));
@@ -1715,7 +1787,9 @@ mod tests {
     }
     #[test]
     fn all_received_rights_are_closed_even_when_packet_is_malformed() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let fd = unsafe { OwnedFd::from_raw_fd(libc::dup(libc::STDERR_FILENO)) };
         let before = fd_count();
@@ -1728,7 +1802,9 @@ mod tests {
     }
     #[test]
     fn lease_expires_under_continuous_valid_traffic_without_a_stop() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let worker = Endpoint::worker(b, 0).unwrap();
         let mut begin = p(Kind::Begin, 1, 1);
@@ -1755,8 +1831,147 @@ mod tests {
         assert_eq!(worker.sampler().generation(), 0);
     }
     #[test]
+    fn host_probe_request_does_not_wait_for_a_busy_sender() {
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (a, b) = pair().unwrap();
+        let host = Endpoint::host(a).unwrap();
+        let worker = Endpoint::worker(b, 0).unwrap();
+        assert!(host.set_generation(81));
+        until(|| worker.sampler().generation() == 81);
+        until(|| host.drain().iter().any(|p| p.kind == Kind::Ready));
+        let send = host.shared.send_lock.lock().unwrap();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let requester = Arc::clone(&host);
+        let request = std::thread::spawn(move || tx.send(requester.probe()).unwrap());
+        let accepted = rx.recv_timeout(Duration::from_secs(1));
+        drop(send);
+        request.join().unwrap();
+        assert!(
+            accepted.unwrap(),
+            "a probe request does not depend on socket delivery"
+        );
+        let mut reply = None;
+        until(|| {
+            reply = host
+                .drain_received()
+                .into_iter()
+                .find(|(p, _)| p.kind == Kind::Clock);
+            reply.is_some()
+        });
+        let (packet, received) = reply.unwrap();
+        assert!(
+            host.verify_clock_reply(81, packet.records[0], received)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn host_probe_that_has_not_been_sent_cannot_mint_a_proof_ticket() {
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (a, _b) = pair().unwrap();
+        let host = Endpoint::host(a).unwrap();
+        assert!(host.set_generation(82));
+        let send = host.shared.send_lock.lock().unwrap();
+        let _ = host.probe();
+        let tickets = host.shared.probes.lock().unwrap().len();
+        drop(send);
+        assert_eq!(
+            tickets, 0,
+            "only a delivered probe can authorize an echoed clock"
+        );
+    }
+
+    #[test]
+    fn host_begin_does_not_send_an_immediate_lease_renewal() {
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (a, b) = pair().unwrap();
+        let host = Endpoint::host(a).unwrap();
+        assert!(host.set_generation(83));
+        assert!(host.probe());
+        let mut packets = Vec::new();
+        until(|| {
+            if let Ok(packet) = receive(&b) {
+                packets.push(packet);
+            }
+            packets.iter().any(|p| p.kind == Kind::Probe)
+        });
+        assert_eq!(packets.iter().filter(|p| p.kind == Kind::Begin).count(), 1);
+        assert!(packets.iter().all(|p| p.generation == 83));
+    }
+
+    #[test]
+    fn host_probe_delivery_retries_have_a_fixed_window_and_no_unsent_tickets() {
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (a, _b) = pair().unwrap();
+        let host = Endpoint::host(a).unwrap();
+        let send = host.shared.send_lock.lock().unwrap();
+        let before = host.counters().clocks;
+        let start = 1;
+        let mut pending = PendingProbe::new(start);
+        for attempt in 0..100 {
+            let now = start + attempt * PROBE_RETRY_NS;
+            assert!(!pending.deliver(&host.shared, 84, now));
+            // The same time slice never starts a second socket attempt.
+            assert!(!pending.deliver(&host.shared, 84, now));
+        }
+        assert!(pending.deliver(&host.shared, 84, start + PROBE_DELIVERY_NS));
+        assert_eq!(host.counters().clocks - before, 100);
+        assert!(host.shared.probes.lock().unwrap().is_empty());
+        assert!(
+            host.counters().open,
+            "probe expiry does not retire the endpoint"
+        );
+        drop(send);
+    }
+
+    #[test]
+    fn host_off_cancels_an_unsent_probe_before_the_next_generation() {
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (a, b) = pair().unwrap();
+        let host = Endpoint::host(a).unwrap();
+        assert!(host.set_generation(85));
+        let send = host.shared.send_lock.lock().unwrap();
+        assert!(host.probe());
+        assert!(host.set_generation(0));
+        assert!(host.counters().parked);
+        drop(send);
+        assert!(host.set_generation(86));
+        assert!(host.probe());
+        let mut probes = Vec::new();
+        until(|| {
+            if let Ok(packet) = receive(&b)
+                && packet.kind == Kind::Probe
+            {
+                probes.push(packet);
+            }
+            !probes.is_empty()
+        });
+        assert!(probes.iter().all(|p| p.generation == 86));
+        assert!(
+            host.shared
+                .probes
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|(g, _)| *g == 86)
+        );
+    }
+
+    #[test]
     fn stop_during_spawn_sends_bootstrap_stop_and_proofs_require_sent_ticket() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let host = Endpoint::host(a).unwrap();
         let worker = Endpoint::worker(b, 7).unwrap();
@@ -1794,7 +2009,9 @@ mod tests {
     }
     #[test]
     fn producer_losses_and_old_scopes_cannot_write_a_new_generation() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let host = Endpoint::host(a).unwrap();
         let worker = Endpoint::worker(b, 0).unwrap();
@@ -1863,7 +2080,9 @@ mod boundary_tests {
     use std::os::fd::{FromRawFd, OwnedFd};
     #[test]
     fn bootstrap_stop_is_sealed_and_old_probe_cannot_replay() {
-        let _serial = super::tests::SERIAL.lock().unwrap();
+        let _serial = super::tests::SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let worker = Endpoint::worker(b, 7).unwrap();
         let send = |kind, generation, sequence, records| {
@@ -1918,7 +2137,9 @@ mod boundary_tests {
     #[cfg(target_vendor = "apple")]
     #[test]
     fn actual_ctrunc_peek_and_retirement_release_all_kernel_rights() {
-        let _serial = super::tests::SERIAL.lock().unwrap();
+        let _serial = super::tests::SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = pair().unwrap();
         let mut fds = [0; 2];
         assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);

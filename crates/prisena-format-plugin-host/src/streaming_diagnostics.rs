@@ -675,7 +675,9 @@ mod tests {
     static SERIAL: Mutex<()> = Mutex::new(());
     #[test]
     fn a_closed_off_endpoint_is_disposed_before_begin_excludes_it() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let revision = registry().lock().unwrap().revision + 1;
         set_worker_diagnostic_capture(None, 0, revision);
         let (a, peer) = prisena_worker_diagnostics::pair().unwrap();
@@ -694,7 +696,9 @@ mod tests {
     }
     #[test]
     fn off_drains_an_unreported_closure_before_the_next_begin_excludes_it() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, _peer) = prisena_worker_diagnostics::pair().unwrap();
         let endpoint = Endpoint::host(a).unwrap();
         let binding = register(&endpoint, "provider", "off-process", 0, vec![]).unwrap();
@@ -711,7 +715,9 @@ mod tests {
     }
     #[test]
     fn retained_retired_endpoint_reports_loss_only_in_its_capture_generation() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, _peer) = prisena_worker_diagnostics::pair().unwrap();
         let endpoint = Endpoint::host(a).unwrap();
         let binding = register(&endpoint, "provider", "retained-process", 0, vec![]).unwrap();
@@ -749,7 +755,9 @@ mod tests {
     }
     #[test]
     fn handoff_contention_and_total_admission_bound_close_only_diagnostics() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, _b) = prisena_worker_diagnostics::pair().unwrap();
         let endpoint = Endpoint::host(a).unwrap();
         let handoff = HANDOFF.lock().unwrap();
@@ -787,7 +795,9 @@ mod tests {
     }
     #[test]
     fn authority_handoff_refusal_is_unavailable_and_never_a_fabricated_record_loss() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, _b) = prisena_worker_diagnostics::pair().unwrap();
         let endpoint = Endpoint::host(a).unwrap();
         let binding = register(&endpoint, "provider-bind", "process-bind", 0, vec![]).unwrap();
@@ -810,7 +820,9 @@ mod tests {
     }
     #[test]
     fn registration_after_off_stops_bootstrap_without_reopening_host_reads() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let revision = registry().lock().unwrap().revision + 1;
         set_worker_diagnostic_capture(Some("owner"), 109, revision);
         let (a, b) = prisena_worker_diagnostics::pair().unwrap();
@@ -835,7 +847,9 @@ mod tests {
     }
     #[test]
     fn registration_during_off_ack_is_parked_without_any_diagnostic_reads() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let revision = registry().lock().unwrap().revision + 1;
         set_worker_diagnostic_capture(Some("owner-during"), 110, revision);
         let captured = Arc::new(std::sync::Barrier::new(2));
@@ -874,7 +888,9 @@ mod tests {
     }
     #[test]
     fn real_receiver_overflow_is_repairable_loss_not_endpoint_retirement() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = prisena_worker_diagnostics::pair().unwrap();
         let host = Endpoint::host(a).unwrap();
         let binding = register(&host, "provider-test", "process-test", 0, vec![]).unwrap();
@@ -967,7 +983,9 @@ mod tests {
     }
     #[test]
     fn clock_reply_between_scope_edges_does_not_reorder_deferred_records() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = prisena_worker_diagnostics::pair().unwrap();
         let endpoint = Endpoint::host(a).unwrap();
         let binding = register(&endpoint, "provider-order", "process-order", 0, vec![]).unwrap();
@@ -1072,7 +1090,9 @@ mod tests {
     }
     #[test]
     fn stale_off_cannot_park_a_new_generation_and_current_off_is_acknowledged() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = prisena_worker_diagnostics::pair().unwrap();
         let host = Endpoint::host(a).unwrap();
         let worker = Endpoint::worker(b, 0).unwrap();
@@ -1106,7 +1126,9 @@ mod tests {
     }
     #[test]
     fn ready_authority_and_job_handoff_never_wait_for_registry_or_transitions() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, _b) = prisena_worker_diagnostics::pair().unwrap();
         let endpoint = Endpoint::host(a).unwrap();
         let revision = registry().lock().unwrap().revision + 1;
@@ -1160,7 +1182,9 @@ mod tests {
     }
     #[test]
     fn packet_and_association_loss_is_once_per_capture_and_independent_of_first_owner() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (a, b) = prisena_worker_diagnostics::pair().unwrap();
         let endpoint = Endpoint::host(a).unwrap();
         let binding = register(&endpoint, "provider-loss", "process-loss", 0, vec![]).unwrap();

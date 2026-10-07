@@ -817,6 +817,13 @@ a saturating incarnation-tagged atomic record counter with bounded CAS attempts;
 exhaustion closes diagnostics only. Endpoint loss is independent capture coverage,
 not attached to a possibly excluded owner's first record.
 
+Probe requests are coalesced at the endpoint and delivered only by its receiver,
+so they cannot race that receiver's socket read. An unsent request has a 1-second
+window with one nonblocking attempt per 10 ms; only actual sends register the
+existing bounded proof tickets. Begin resets the 10-second renewal anchor before
+acknowledgement, and Off/new generations discard pending delivery. Probe expiry
+keeps evidence unproved and never changes business authority or a Job result.
+
 Worker export uses a closed synthetic Worker process lane and dense owner/epoch
 axes, with at most64 nesting/crossing slots per axis and explicit projection
 omissions. Genuine spans/counters/instants project as X/C/i; unplaced summaries
