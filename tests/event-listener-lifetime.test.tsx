@@ -6,7 +6,6 @@ import { SettingsWindow } from "../src/components/settings/SettingsWindow";
 import { DEFAULT_SETTINGS_VIEW } from "../src/applicationSettings";
 import { followEvidenceWindowSetting } from "../src/evidenceWindow";
 import { followPluginDefaults } from "../src/formats/frontend/pluginDefaults";
-import { createRealmFormatCapabilityStore } from "../src/bootstrap";
 import { FormatFrontendProvider, useFormatCapabilityRealm } from "../src/formats/frontend";
 import { mountReactDom } from "./reactDomFixture";
 import { directoryWire } from "./formatCapabilityFixtures";
@@ -17,6 +16,9 @@ const directoryEvent = "format-capability-directory-changed";
 // Actual consumers and Tauri adapters; only the final native listen/read ports are fake.
 test("realm subscribers do not reinstall settings or directory listeners across Open transitions", async () => {
   const dom = await mountReactDom(null);
+  // Bootstrap imports react-dom/client; load it only after the disposable DOM
+  // exists so React can detect real input support for subsequent suites.
+  const { createRealmFormatCapabilityStore } = await import("../src/bootstrap");
   const log: Array<{ action: string; event: string }> = [];
   const callbacks = new Map<number, (data: unknown) => void>();
   const listeners = new Map<number, { event: string; handler: number }>();

@@ -39,7 +39,8 @@ test("application listeners register warm Editor callbacks in the authenticated 
   let stop: (() => void) | undefined;
   try {
     use(a); const offA = await listenApplicationRealmEvent("prisena://application-settings/changed", payload => seen.a.push(payload), a as unknown as Window);
-    const host = createEditorWindowHost({ nativeWindows: createNativeWorkspaceWindowPlatform("a"), detach: () => true, restore() {}, moveTab() {}, focus() {}, reportError() {} }, a as unknown as Window);
+    const nativeWindows = createNativeWorkspaceWindowPlatform("a");
+    const host = createEditorWindowHost({ nativeWindows, detach: () => true, restore() {}, moveTab() {}, focus() {}, reportError() {} }, a as unknown as Window);
     stop = host.start(); host.prepare(); for (let i=0;i<20;i++) await Promise.resolve();
     const bridge = a.__prisenaEditorWindows!;
     // Bootstrap listeners are needed before EditorWindowApp connects its projection.
@@ -58,7 +59,22 @@ test("application listeners register warm Editor callbacks in the authenticated 
     expect(seen.a).toHaveLength(1); expect(seen.b).toEqual([{ stateSequence: 7 }]); expect(seen.editor).toEqual(seen.a);
     deliver("a", "format-capability-directory-changed", { captureGeneration: 1, snapshotSequence: 3 });
     expect(flush).toEqual([{ captureGeneration: 1, snapshotSequence: 3 }]); expect(childCallbacks).toBe(0);
-    use(a); bridge.returnToMain("editor-1", child as unknown as Window);
+    use(a);
+    const originalListen = nativeWindows.listenApplicationEvent!;
+    let completeInstall!: () => void;
+    const installed = new Promise<void>(resolve => { completeInstall = resolve; });
+    let lateUnlistens = 0;
+    nativeWindows.listenApplicationEvent = async (name, receive) => {
+      const dispose = await originalListen(name, receive);
+      await installed;
+      return () => { lateUnlistens++; dispose(); };
+    };
+    const late = bridge.listenApplicationEvent("editor-1", child as unknown as Window, "prisena://application-settings/changed", () => { throw Error("closed child received an event"); });
+    for (let turn = 0; turn < 12; turn++) await Promise.resolve();
+    bridge.returnToMain("editor-1", child as unknown as Window);
+    completeInstall(); await late;
+    for (let turn = 0; turn < 12; turn++) await Promise.resolve();
+    expect(lateUnlistens).toBe(1);
     deliver("a", "prisena://application-settings/changed", { stateSequence: 8 });
     deliver("a", "format-capability-directory-changed", { captureGeneration: 1 });
     expect(seen.editor).toHaveLength(1); expect(flush).toHaveLength(1);
