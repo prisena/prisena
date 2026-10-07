@@ -14,23 +14,28 @@ export function PerformanceCaptureButton({ client = performanceCaptureClient }: 
   const [message, setMessage] = useState<"failed" | "saved" | "canceled" | "expired" | "copied" | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const token = state.captureToken;
+  const currentToken = useRef(token);
+  currentToken.current = token;
+  const showMessage = (captureToken: typeof token, next: NonNullable<typeof message>) => {
+    if (currentToken.current === captureToken) setMessage(next);
+  };
   useEffect(() => {
     if (open && !dialog.current?.open) dialog.current?.showModal();
     if (!open && dialog.current?.open) dialog.current.close();
   }, [open]);
   useEffect(() => {
     let live = true;
-    setPreview(null); setPage(0);
+    setPreview(null); setPage(0); setMessage(null);
     if (token) {
       setOpen(true);
-      void client.preview(token).then(value => { if (live) setPreview(value); })
-        .catch(() => { if (live) setMessage("expired"); });
+      void client.preview(token).then(value => { if (live && currentToken.current === token) setPreview(value); })
+        .catch(() => { if (live && currentToken.current === token) setMessage("expired"); });
     }
     return () => { live = false; };
   }, [client, token]);
   const control = async (request: PerformanceCaptureControlRequestV1) => {
     setBusy(true); setMessage(null);
-    try { await client.control(request); } catch { setMessage("failed"); }
+    try { await client.control(request); } catch { showMessage(token, "failed"); }
     finally { setBusy(false); }
   };
   const status = state.phase === "recording" ? t("performance.recording")
@@ -83,13 +88,14 @@ export function PerformanceCaptureButton({ client = performanceCaptureClient }: 
         <button type="button" disabled={busy || !token || !preview} onClick={() => {
           if (!token) return;
           setBusy(true); setMessage(null);
-          void client.export(token).then(setMessage).catch(() => setMessage("failed")).finally(() => setBusy(false));
+          void client.export(token).then(value => showMessage(token, value)).catch(() => showMessage(token, "failed")).finally(() => setBusy(false));
         }}>{t("performance.export")}</button>
         <button type="button" disabled={busy || !preview} onClick={() => {
-          if (!preview) return;
+          if (!token || !preview) return;
+          setMessage(null);
           // The prefetched text reaches the clipboard during this user gesture.
-          if (!navigator.clipboard) { setMessage("failed"); return; }
-          void navigator.clipboard.writeText(preview.summary).then(() => setMessage("copied")).catch(() => setMessage("failed"));
+          if (!navigator.clipboard) { showMessage(token, "failed"); return; }
+          void navigator.clipboard.writeText(preview.summary).then(() => showMessage(token, "copied")).catch(() => showMessage(token, "failed"));
         }}>{t("performance.copy")}</button>
         <button type="button" disabled={busy || !token} onClick={() => { if (token) void control({ action: "discard", captureToken: token }); }}>{t("performance.discard")}</button>
       </div>

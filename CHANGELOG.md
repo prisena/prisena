@@ -5,6 +5,20 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The Generator's automatic folder name follows Scale Factor edits while keeping
+  the batch timestamp. Editing the name preserves it across later scale changes;
+  New batch restores automatic naming, and accepted batches keep their frozen name.
+
+- Performance capture messages belong to their capture. A new capture clears
+  saved, copied, canceled, failed and expired notices, including captures started
+  from the native menu; late export, clipboard and preview results cannot write
+  a notice onto a newer capture.
+
+- A page's Properties and other Tool reads show the requested Tool when it lives
+  in the Primary Side Bar by switching back from Generator or Connections to
+  Explorer. The Tool keeps its position and subject; reads in other regions keep
+  the current Activity.
+
 - Native WKWebView capture state updates work again. The WebView's timer port
   passed `clearTimeout` as a method, which WebKit rejects, so the owner's state
   update threw when a capture froze: its Status Bar stayed on "Finishing", the

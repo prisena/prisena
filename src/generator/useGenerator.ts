@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inspectorApi } from "../api";
 import { generationErrorMessage, type GeneratorApi } from "../api/generatorApi";
 import type { GenerationSnapshot, WorkspaceRootBinding } from "../types";
-import { acceptGenerationSnapshot, createGenerationDraft, generationDirectoryName, generationIsActive, generationRequest, type GenerationDraft } from "./generationModel";
+import { acceptGenerationSnapshot, createGenerationDraft, generationIsActive, generationRequest, transitionGenerationDraft, type GenerationDraft } from "./generationModel";
 import { monitorGeneration } from "./generationMonitor";
 import { sameGenerationFormatOptions } from "./formatOptions";
 import { useI18n } from "../i18n";
@@ -168,7 +168,8 @@ function useGeneratorEnabled({ root, openTarget, refreshRoot, showJob, api = ins
   const newBatch = useCallback(() => {
     if (busyRef.current !== null || snapshotRef.current && generationIsActive(snapshotRef.current.phase)) return;
     replaceSnapshot(null); setFailure(null);
-    updateDraft((current) => ({ ...current, directoryName: generationDirectoryName(current.scaleFactor) }));
+    const now = new Date();
+    updateDraft((current) => transitionGenerationDraft(current, { type: "newBatch", now }));
   }, [replaceSnapshot]);
 
   return useMemo(() => ({ draft, snapshot, busy, failure, active, edit, pickDirectory, start, cancel, useOutput, retryStatus, newBatch, show }),

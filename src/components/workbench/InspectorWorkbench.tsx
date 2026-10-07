@@ -306,7 +306,10 @@ function InspectorWorkbenchLayout({
   // A page's Properties read shows the Properties Tool through the Dock's own intent.
   const revealTool = useCallback((view: WorkbenchViewId) => {
     applyDockTransition({ type: "view.reveal", view });
-  }, [applyDockTransition]);
+    if (capabilities.activityBar && findWorkbenchViewRegion(dockLayout, view) === "primarySidebar") {
+      setActiveActivity("explorer");
+    }
+  }, [applyDockTransition, capabilities.activityBar, dockLayout]);
   const currentRootId = workspaceRoot?.rootId ?? null;
   const previousRootId = useRef(currentRootId);
   useEffect(() => {

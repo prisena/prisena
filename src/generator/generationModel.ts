@@ -24,6 +24,7 @@ export interface GenerationDraft {
   destinationKind: "workspace" | "selected";
   selectedDirectory: GenerationDirectory | null;
   directoryName: string;
+  directoryNameMode: "automatic" | "custom";
   formatOptions: GenerationFormatOptions;
   /** Raw numbers stay editable even when empty or outside an admitted range. */
   optionNumberInputs: Record<string, string>;
@@ -39,8 +40,28 @@ export function createGenerationDraft(now?: Date): GenerationDraft {
     scaleFactor: "0.01", tables: [...GENERATION_TABLES], format: GENERATION_FORMATS[0] ?? null,
     destinationKind: "workspace", selectedDirectory: null,
     directoryName: generationDirectoryName("0.01", now),
+    directoryNameMode: "automatic",
     formatOptions: createDefaultGenerationFormatOptions(), optionNumberInputs: {},
   };
+}
+
+export type GenerationDraftChange =
+  | { type: "scale"; scaleFactor: GenerationScaleFactor }
+  | { type: "directoryName"; directoryName: string }
+  | { type: "newBatch"; now: Date };
+
+/** Draft-only edits; accepted generation snapshots keep their frozen name. */
+export function transitionGenerationDraft(draft: GenerationDraft, change: GenerationDraftChange): GenerationDraft {
+  switch (change.type) {
+    case "scale": return {
+      ...draft, scaleFactor: change.scaleFactor,
+      directoryName: draft.directoryNameMode === "automatic"
+        ? `tpch-${change.scaleFactor}-${draft.directoryName.slice(`tpch-${draft.scaleFactor}-`.length)}`
+        : draft.directoryName,
+    };
+    case "directoryName": return { ...draft, directoryName: change.directoryName, directoryNameMode: "custom" };
+    case "newBatch": return { ...draft, directoryName: generationDirectoryName(draft.scaleFactor, change.now), directoryNameMode: "automatic" };
+  }
 }
 
 export function isValidGenerationDirectoryName(name: string): boolean {
