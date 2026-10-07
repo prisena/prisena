@@ -31,10 +31,10 @@
 | --- | --- | --- | --- |
 | 0 | 巡检报告与本台账 | 两份文档进入 `docs/research/` | 已合入 [#609](https://github.com/prisena/prisena/pull/609)，`7bb9fe31` |
 | 1 | 三个状态缺陷：F01、F09、F10 | **F01**：新批次草稿的自动目录名跟随 Scale Factor 变化；手改过的名称保留；已完成批次的冻结信息不变。**F09**：保存/复制/取消/失败提示绑定到产生它的 `captureToken`，token 变化时清除旧提示，旧 token 晚到的异步结果不写入当前提示。**F10**：页面通过 `view.reveal` 请求 Properties 等主侧栏 Tool 时，若主侧栏正显示 Generator 或 Connections，就切回工具视图，使被请求的 Tool 可见；Dock 接口与布局投影不变，也不经 Workspace reducer 移动 Tool。三项各有回归测试 | 已合入 [#610](https://github.com/prisena/prisena/pull/610)，`e54392c6` |
-| 2 | 查询失败与 Run 命名：F02、F03 | **F02**：`queryPlanningFailed` 等失败码在 Query 区显示类型化的可操作提示，例如检查表名/列名，并列出当前 Session 实际注册的表；原始码、subject 和已有的有界诊断作为详情原样保留；同一失败不再在 Toast、编辑器下方和 Properties 重复出现三遍；成功执行后错误清除，旧 Run 保留。**F03**：Run 有稳定的展示名（Workspace 内单调递增的序号加 SQL 摘录），用于 Tab、面包屑/页头、Quick Access 和结果标题；精确的 job handle 在详情和提示中仍可查看；Run 身份、生命周期和 SQL 证据不变 | 已合入 [#611](https://github.com/prisena/prisena/pull/611)，`ad66f197` |
-| 3 | 诊断：回调 warning 与故障后录制缺口 | **回调**：原生复现 `[TAURI] Couldn't find callback id`，确定是哪一类回调（事件监听、Job Channel 还是 invoke）在什么生命周期点失效；若是真实的泄漏或时序问题，在所属接缝修复并补测试。**缺口**：查清 Worker 故障后，同一 Host 后续每份录制为什么都带着 `closedRealms=1 / missingFinal=2`，直到 Host 重启；新的录制代际只应期待本代仍存活的来源，真实丢失只计入发生丢失的那份录制。若找不到根因，提交诊断记录，不做猜测性修复 | 已合入 [#612](https://github.com/prisena/prisena/pull/612)，`c7186c72` |
-| 4 | 布局与信息密度：F04、F05、F07、F08 | **F04**：Generator 的步骤区独立滚动，操作区占用真实高度，聚焦的输入滚动到操作区上方。**F05**：录制预览显示友好的阶段名，原始码作为次要信息；预览区独立滚动，导出操作始终可见；按时限、Job 结束或延长上限到时自动结束时只给出状态提示，不弹模态框；显式 Stop（含原生菜单）和 Save last 30 s 的 Watching 快照才自动打开预览。需要的结束原因由 Host 状态提供。**F07**：结果区的最大化入口更明显，上下文说明可收起；依 ADR-0035 保留显式可见 Panel 的尺寸，不自动隐藏或缩小；已分配 Tool 仅因当前 Tab 不适用时，显示诚实的紧凑说明和 Hide Panel（现有 `region.toggle`）；真正未分配的区域及 Tool 拖动期间保留投放提示。用户的布局选择保留，全部经 Dock 意图与投影实现。**F08**：Opening & Resources 先给出容量、当前使用和状态的摘要，cohort/revision/ACK 等精确身份放进可展开的详情，值保持完整 | 已合入 [#613](https://github.com/prisena/prisena/pull/613)，`b87ed363` |
-| 5 | Plan Profile 的截断告警：F06 | 截断短缺关联到真实算子，同类短缺合并为带数量和位置的摘要（跨作用域的重复只显示一次并注明来源）；Profile 默认突出关键指标；每节点预算与全部短缺证据保留，不补齐比例，不扩大采集上限 | 已合入 [#614](https://github.com/prisena/prisena/pull/614)，`10b9c876` |
+| 2 | 查询失败与 Run 命名：F02、F03 | **F02**：`queryPlanningFailed` 等失败码在 Query 区显示类型化的可操作提示，例如检查表名/列名，并列出当前 Session 实际注册的表；原始码、subject 和已有的有界诊断作为详情原样保留；同一失败不再在 Toast、编辑器下方和 Properties 重复出现三遍；成功执行后错误清除，旧 Run 保留。**F03**：Run 有稳定的展示名（Workspace 内单调递增的序号加 SQL 摘录），用于 Tab、面包屑/页头、Quick Access 和结果标题；精确的 job handle 在详情和提示中仍可查看；Run 身份、生命周期和 SQL 证据不变 | 已合入 [#611](https://github.com/prisena/prisena/pull/611)，`ad66f197`；阶段 2 原生交互已复核，见[验收记录](ui-audit-native-acceptance-20261007.md) |
+| 3 | 诊断：回调 warning 与故障后录制缺口 | **回调**：原生复现 `[TAURI] Couldn't find callback id`，确定是哪一类回调（事件监听、Job Channel 还是 invoke）在什么生命周期点失效；若是真实的泄漏或时序问题，在所属接缝修复并补测试。**缺口**：查清 Worker 故障后，同一 Host 后续每份录制为什么都带着 `closedRealms=1 / missingFinal=2`，直到 Host 重启；新的录制代际只应期待本代仍存活的来源，真实丢失只计入发生丢失的那份录制。若找不到根因，提交诊断记录，不做猜测性修复 | 已合入 [#612](https://github.com/prisena/prisena/pull/612)，`c7186c72`；原生 capture 代际通过，warning 事件归属已定位、注销根因仍 pending，见[验收记录](ui-audit-native-acceptance-20261007.md) |
+| 4 | 布局与信息密度：F04、F05、F07、F08 | **F04**：Generator 的步骤区独立滚动，操作区占用真实高度，聚焦的输入滚动到操作区上方。**F05**：录制预览显示友好的阶段名，原始码作为次要信息；预览区独立滚动，导出操作始终可见；按时限、Job 结束或延长上限到时自动结束时只给出状态提示，不弹模态框；显式 Stop（含原生菜单）和 Save last 30 s 的 Watching 快照才自动打开预览。需要的结束原因由 Host 状态提供。**F07**：结果区的最大化入口更明显，上下文说明可收起；依 ADR-0035 保留显式可见 Panel 的尺寸，不自动隐藏或缩小；已分配 Tool 仅因当前 Tab 不适用时，显示诚实的紧凑说明和 Hide Panel（现有 `region.toggle`）；真正未分配的区域及 Tool 拖动期间保留投放提示。用户的布局选择保留，全部经 Dock 意图与投影实现。**F08**：Opening & Resources 先给出容量、当前使用和状态的摘要，cohort/revision/ACK 等精确身份放进可展开的详情，值保持完整 | 已合入 [#613](https://github.com/prisena/prisena/pull/613)，`b87ed363`；指定原生交互已复核，另记录 Plans 组合布局缺陷 N03，见[验收记录](ui-audit-native-acceptance-20261007.md) |
+| 5 | Plan Profile 的截断告警：F06 | 截断短缺关联到真实算子，同类短缺合并为带数量和位置的摘要（跨作用域的重复只显示一次并注明来源）；Profile 默认突出关键指标；每节点预算与全部短缺证据保留，不补齐比例，不扩大采集上限 | 已合入 [#614](https://github.com/prisena/prisena/pull/614)，`10b9c876`；原生证据呈现通过，最小窗口保留 Panel 并展开 warning 的布局未通过，见[验收记录](ui-audit-native-acceptance-20261007.md) |
 
 ## 阶段 1 验证（2026-10-07）
 
@@ -74,8 +74,9 @@
   Run 名称与 Quick Access；另外在 Light / Dark 和两种尺寸中检查 Plans，并检查 Phase Pair 页头。
   脚本显式注入类型化的失败以检查呈现，随后产生 3 个不同 SQL 的 Mock Run；成功后的 alert 清除，
   已有 Run 保留，名称及 handle 可查看，页面没有水平溢出。这仅是呈现证据，不证明 DataFusion 执行。
-- 原生：**native GUI pending**。检查桌面得到 `locked=1 onConsole=1`，本阶段原生 GUI 流程待解锁后
-  在隔离 debug bundle 中执行：无效表 → 修正 SQL → `COUNT(*)` 成功，以及 3 个 Run 的名称与 handle。
+- 原生：实施时因 `locked=1 onConsole=1` 为 native GUI pending。后续在 `5b76c9ab` 隔离 debug bundle
+  中完成无效表的单一失败指导、真实表与原始详情 → 修正 COUNT 成功/清除，以及三个不同 SQL 的 Run
+  名称、Quick Access、handle 与 Editor 投影；[原生验收记录](ui-audit-native-acceptance-20261007.md)。
 - 证据：主仓库忽略目录 `target/ui-audit-evidence/phase-2/` 中的 `binding.json`、`browser-smoke.mjs`、
   `browser-smoke.log`、截图与对应 DOM / AX JSON、自动化日志、`native-status.json` 和 `review.md`。
   `CONTRIBUTING.md` 已补充 test-only happy-dom fixture、SSR 与真实浏览器测试的区别。
@@ -115,9 +116,12 @@ cargo test -p prisena-default-worker --locked --no-default-features \
 
 - Standards 复核发现 Off 休眠 receiver 未被唤醒的问题，已补充诊断侧 retirement 与确定性回归；
   修复后 Standards / Spec 两条复核均清零。
-- 原生：**native GUI pending**，桌面检查仍为 `locked=1 onConsole=1`。需在隔离 debug bundle 中完成
-  Query/取消、Editor 生命周期、捕获、Worker kill/Retry 的 Console 归属定位，以及同一 Host 故障前后的真实捕获。
-  本阶段没有 UI 或前端改动，浏览器视觉检查不适用；协议实验与 headless Worker 测试不代替 WKWebView 验收。
+- 原生：实施时因桌面锁定 pending；后续 `5b76c9ab` 的真实 Owner/Editor final 复核通过：同一 Host 的
+  正常 / loss / 无新 Worker / Retry 后两次 capture 为 **0/0 → 1/0 → 0/0 → 0/0 → 0/0**，全部 invalid=0。
+  首个 warning 属于 `format-capability-directory-changed`，在 Open 阶段出现；另有 Settings 事件 warning。
+  首个 id 的早期 register/unregister 与 native unlisten 结果未捕获，清理根因仍 pending，未猜测性修复。
+  Recording 的 workerTailUnavailable=1 来自 Host Stop/deadline 的保守标记，未达到正常 capture 预期的 0；
+  Watching 内真实 Query 的 Worker clock aligned 且该计数为 0。详见[原生记录与验收差异 N01/N02](ui-audit-native-acceptance-20261007.md)。
 - 证据：主仓库 `target/ui-audit-evidence/phase-3/` 中的 manifest 摘录、五个 red 日志、green/gate 日志、
   `tauri-event-lifecycle.mjs` 及两次实验日志、`headless-capture-coverage.json`、`binding.json`、
   `native-status.json` 和 `review.md`。普通 debug 链接仍输出既有的 macOS `__eh_frame` compact-unwind size warning；
@@ -153,9 +157,12 @@ cargo test -p prisena-default-worker --locked --no-default-features \
   `cargo fmt --all -- --check`、`cargo test --workspace --locked`（773 pass，0 fail，20 ignored）、
   `cargo clippy --workspace --all-targets --locked -- -D warnings`、`bun run wire:check` 与 `git diff --check` 通过。
   Rust 仅新增 owner 状态字段、从冻结事实的投影和对应回归；不改变录制、Job、权限或采集上限。
-- 原生：**native GUI pending**。桌面检查仍为 `locked=1 onConsole=1`，本阶段未运行 GUI，也未生成新的
-  原生验收。解锁后需在隔离 debug bundle 中验证 60 s deadline 不弹窗、WebView/Help Stop 弹窗、
-  最小窗口 Generator、Run Result 最大化和 Settings。自动化 Host 结束事实与浏览器呈现不能代替 WKWebView 验收。
+- 原生：实施时桌面锁定；后续 `5b76c9ab` 隔离 bundle 的 60 s deadline 不弹窗、WebView/Help Stop 与
+  Watching snapshot 弹窗、最小窗口预览内滚动、Generator、结果最大化/context、不适用 Panel Hide、Settings
+  摘要/详情与真实 ACK 11→12 均通过。Worker 丢失时资源 use/status 为 unavailable、不假定零。
+  1440×920 的结果 AXTable frame 为普通 **1067×176**、收起 context **1314×176**、最大化 **1362×817**；
+  1080×700 最大化 **1002×597**，同一构建的布局操作未自动改 requested size。Light/Dark/System 有原生截图，
+  未重复完整浏览器矩阵；详见[阶段 4 原生验收](ui-audit-native-acceptance-20261007.md)。
 - 证据：主仓库忽略目录 `target/ui-audit-evidence/phase-4/`；包含 baseline/result geometry、Generator
   交互记录、performance/settings fixture 检查、Light/Dark/System 的截图与对应 DOM/AX、自动化日志、
   原生锁定状态与 review 记录。阶段 worktree 移除不会删除该目录。
@@ -200,8 +207,11 @@ cargo test -p prisena-default-worker --locked --no-default-features \
   `all_received_rights_are_closed_even_when_packet_is_malformed` 遇到 FD 总数断言失败，
   继而 poison 同组锁；单独复跑该 crate 也曾失败，另有全量并发和串行复跑通过。
   保留全部失败日志，不改动诊断测试，也不处理 Lead 指出的凭据请求测试 flake。
-- 原生：**native GUI pending**；桌面仍为 `locked=1 onConsole=1`。解锁后需在隔离 debug
-  bundle 中执行 COUNT 和多算子 Query，检查 Map / Raw / Profile、原文展开与节点定位。
+- 原生：实施时桌面锁定；后续 `5b76c9ab` 的真实 COUNT 为 **6/189/127**，多算子 Query 为
+  **8/432/219**（算子/指标/序列），两者的 Map/Raw/Profile、作用域合并、原文展开、节点短缺、key metrics
+  与不完整时抑制相对条通过。Light 大窗口和 Dark 最小窗口均检查；最小窗口的可阅读检查隐藏 Panel。
+  另有 **N03 未通过**：1080×700 同时保留 Panel 并展开指标 warning，Map 全区仅 74 points、图面不可见；
+  显式隐藏 Panel 后为 298 points。未自动缩小 Panel 或在本 PR 修复；[阶段 5 原生记录](ui-audit-native-acceptance-20261007.md)。
 - 证据：主仓库 `target/ui-audit-evidence/phase-5/`，含真实 frame/header、Mock 比较、
   浏览器截图及 DOM/AX、交互检查、自动化日志、绑定、原生状态与复核记录。worktree 清理不会移除它。
 
@@ -223,7 +233,8 @@ cargo test -p prisena-default-worker --locked --no-default-features \
 ## 收尾（2026-10-07）
 
 阶段 0–5 已全部合入 `main`（#609–#614）。巡检的 10 项发现均已处理：F01–F10 已修复或改进；
-两项异常中，Worker 丢失后的录制缺口已修复，Tauri 回调警告有诊断记录，但审计中警告的归属仍未确定。
+两项异常中，Worker 丢失后的录制缺口已修复并经原生同一 Host capture 复核；Tauri 回调 warning 仍存在，
+本次原生首个 warning 已定位为目录事件，原始注销根因仍未确定，不回推原审计的随机 id。
 
 - **阶段 3 测试隔离回归，已修复**：#612 新增的两个 receiver 生命周期测试没有持有
   `prisena-worker-diagnostics` 的 `SERIAL` 锁。它们与比较进程级 FD 数量的
@@ -246,14 +257,18 @@ cargo test -p prisena-default-worker --locked --no-default-features \
     Host 在答复后清除认领标记，保留的旧快照可以再次领取同一凭据请求。
     [#617](https://github.com/prisena/prisena/pull/617)（`ea2601dc`）保留已答复的 nonce、只接受当前快照的请求，
     测试改为等待真实终态。修复后 200 次 0 失败（Lead 复跑 120 次为 0）。不涉及密钥处理、vault 或权限。
-- **待桌面解锁后的原生 GUI 验收**：阶段 1 已在原生 GUI 中复核；阶段 2–5 均为 native GUI pending。
-  解锁后在同一个隔离 debug bundle 中依次完成：
-  1. 阶段 2：无效表 → 修正 SQL → `COUNT(*)` 成功；三个 Run 的名称与精确 handle。
-  2. 阶段 3：按[诊断记录](ui-audit-phase3-diagnosis-20261007.md)的 Web Inspector 实验定位第一个
-     `[TAURI] Couldn't find callback id`；同一 Host 中 Worker 丢失前后的真实捕获覆盖。
-  3. 阶段 4：60 s 时限结束不弹窗，WebView 与 Help 菜单 Stop 弹出预览；最小窗口 Generator；
-     Run Result 最大化与收起 context；Settings 资源摘要。
-  4. 阶段 5：COUNT 与多算子 Query 的 Map / Raw / Profile、短缺原文展开与算子定位。
+- **原生 GUI 收尾已执行，保留未通过项**：所有者批准后，在 `5b76c9ab` 的单一隔离 debug bundle 中
+  完成阶段 2–5 的实际 WKWebView、原生菜单与 NSSavePanel 流程；
+  [完整验收记录](ui-audit-native-acceptance-20261007.md)绑定 Host/Worker hash、各 flow、截图/AX/导出。
+  1. 阶段 2 的失败指导/成功清除与 Run 名称通过；阶段 4 的指定交互通过。
+  2. 阶段 3 的 loss 仅计入发生代，后续三份 capture 不继承闭合/缺 final；首个 callback warning 的目录
+     事件归属已确认，但早期注销与 native unlisten 结果缺失，**N01 根因仍 pending**。
+  3. 正常 Recording 的 `workerTailUnavailable=1` 未达预期，**N02 验收差异**来自 Stop/deadline 的
+     Host 保守标记，不能据此否定 #618 的探针修复；真实 Watching Query 对时与零标记已有证据。
+  4. 阶段 5 的真实短缺/作用域/关键指标与绝对证据通过；**N03 最小窗口组合布局失败**：同时保留 Panel
+     并展开 warning 后图面不可见，用户显式隐藏 Panel 可恢复。按本次边界只记录，不修改产品。
+  证据在主仓库 `target/ui-audit-evidence/native-20261007/`，不会随 worktree 清理删除。17:54:19 +0800
+  已退出测试 App/Worker/helper，没有 worker-owned caffeinate；Lead 的 caffeinate PID 75257 保留，由 Lead 停止。
 
 ## 不在本计划内
 

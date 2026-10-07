@@ -337,6 +337,17 @@ appearance, the minimum Window and the React profiling build. It found and fixed
 state-update defect (#606) and nullable export fields (#607). The WebView console was not
 inspected.
 
+The [2026-10-07 UI audit native record](research/ui-audit-native-acceptance-20261007.md)
+binds one isolated debug bundle to `5b76c9ab` on macOS 27.0.1/arm64. Query failure
+guidance/Run names, the specified layout/resource interactions and real Plan
+shortfall presentation passed; Worker loss affected only its own capture, with
+subsequent real Owner/Editor finals complete. N01 remains: the first callback
+warning belongs to the capability-directory event, but its original disposal
+cause is pending. N02 records the Host's nonzero Recording tail marker despite
+proved Worker clocks; N03 fails the minimum-window Map layout when the Panel
+and expanded warning are both retained. No product fixes or broader sign-off
+are claimed by this docs-only acceptance update.
+
 Add each new result to a dated report under `docs/research/` with a short
 line here when it changes the acceptance boundary. Preserve raw sanitized
 receipts/measurements and disclose failures or blocked cases. A doc-only
