@@ -2,6 +2,16 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "PerformanceCaptureEndReasonV1": {
+      "enum": [
+        "manual",
+        "deadline",
+        "jobsSettled",
+        "extensionLimit",
+        "watchingSnapshot"
+      ],
+      "type": "string"
+    },
     "PerformanceCapturePhaseV1": {
       "enum": [
         "off",
@@ -22,6 +32,14 @@
     "captureToken": {
       "pattern": "^[0-9a-f]{32}$",
       "type": "string"
+    },
+    "endReason": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/PerformanceCaptureEndReasonV1"
+        }
+      ],
+      "description": "Frozen fact, present exactly when this owner has a capture token."
     },
     "extendUntilJobsSettle": {
       "type": "boolean"

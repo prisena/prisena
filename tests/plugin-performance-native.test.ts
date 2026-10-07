@@ -6,7 +6,16 @@ import { WebviewPerformance, type WebviewPerformancePorts } from "../src/perform
 
 const state = (patch: Partial<PerformanceCaptureStateView> = {}): PerformanceCaptureStateView => ({
   stateSequence: 1, captureGeneration: 0, phase: "off", stderrMode: false, recordedHere: false,
-  extendUntilJobsSettle: false, recordingAvailable: true, watchingAvailable: true, frozenRecords: 0, ...patch,
+  extendUntilJobsSettle: false, recordingAvailable: true, watchingAvailable: true, frozenRecords: 0,
+  ...(patch.captureToken ? { endReason: "manual" as const } : {}), ...patch,
+});
+test("frozen state rejects an end reason without its token and a token without its reason", () => {
+  const client = fixture().client;
+  try {
+    expect(() => client.apply(state({ stateSequence: 2, endReason: "deadline" }))).toThrow("Invalid frozen capture facts");
+    expect(() => client.apply({ ...state({ stateSequence: 2 }), captureToken: "a".repeat(32) })).toThrow("Invalid frozen capture facts");
+    expect(client.snapshot().captureToken).toBeUndefined();
+  } finally { client.dispose(); }
 });
 function fixture(initial = state()) {
   pluginPerformanceLog.setEnabled(false);

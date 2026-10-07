@@ -695,6 +695,14 @@ uses generated validators and raw typed segments; ordinary Status Bar controls
 provide preview, save and prefetched Copy Summary. No diagnostic failure enters the
 Workbench's Job/result authority.
 
+The owner-scoped generated state view includes `endReason` exactly when its
+`captureToken` is present, sourced from the frozen facts and removed with the
+snapshot. `manual` and `watchingSnapshot` open preview automatically even when
+initiated from the native Help menu; `deadline`, `jobsSettled` and `extensionLimit`
+only announce readiness through a polite live region. Preview retains a scrolling
+report and visible header/export controls. Closed enums have exhaustive typed UI
+labels with raw names alongside them; Copy Summary keeps its original wire names.
+
 Every WebView capture period has a non-reusable frontend lifetime signal. Off and
 generation replacement synchronously cancel active gesture/Job-frame loops and
 pending grid/result/feedback probes, releasing frames and timers without reading

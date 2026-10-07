@@ -1835,8 +1835,16 @@ unavailable environment fields are explicit. Diagnostics preserve all Job and Ed
 business acknowledgements, including when an observer fails.
 
 Performance state/flush transport explicitly targets each native WebviewWindow,
-including the connected Editor's owner-allocated callback transport. Save Watching
-uses a Host cutoff and a unique one-second all-realm drain; late post-cutoff records
+including the connected Editor's owner-allocated callback transport. The owner-scoped
+state view pairs an optional `endReason` with its frozen `captureToken`, taken from
+the same retained facts. Both are absent without that owner's snapshot, including
+after discard or expiry. Explicit Stop (`manual`) and Save Watching
+(`watchingSnapshot`) open the preview; `deadline`, `jobsSettled` and `extensionLimit`
+announce readiness politely without opening a modal. Native menu and WebView controls
+project the same Host facts. Readable closed-enum labels sit beside verbatim wire
+names; the bounded copied summary keeps wire names.
+
+Save Watching uses a Host cutoff and a unique one-second all-realm drain; late post-cutoff records
 stay in Watching, while unavailable finals and unaligned tails remain explicit
 coverage. Valid client overflow and trusted Host refusals are counted separately,
 once, including rate-limited finals; no diagnostic exception changes Job behavior.

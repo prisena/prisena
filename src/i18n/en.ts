@@ -1,5 +1,16 @@
+import { performanceCaptureEn } from "./performanceCapture.en";
+
 export const en = {
+  ...performanceCaptureEn,
   "performance.title": "Performance",
+  "performance.aboutCapture": "How this capture is measured",
+  "performance.report": "Performance stage report",
+  "performance.withVaultWait": "Including credential vault wait",
+  "performance.endedManual": "Recording stopped. The capture is ready to preview.",
+  "performance.endedWatchingSnapshot": "Watching snapshot ready to preview.",
+  "performance.endedDeadline": "The 60-second recording ended. The capture is ready to preview.",
+  "performance.endedJobsSettled": "Recording ended after the eligible Jobs settled. The capture is ready to preview.",
+  "performance.endedExtensionLimit": "Recording reached the 10-minute extension limit. The capture is ready to preview.",
   "performance.description": "Record local timing evidence, preview it, then save one JSON file. No paths, SQL, values or raw errors are included. Nothing is uploaded. Recording lasts 60 seconds; extending waits for Jobs already started before that deadline, up to 10 minutes. Watching keeps observations ending in the last 30 seconds (unaligned observations use Host receipt time) and continues after saving a snapshot. Frozen snapshots expire after 10 minutes.",
   "performance.semantics": "Event Timing (16 ms threshold, 8 ms duration quantum) and registered-handler delay are separate samples. Heartbeat delay is a main-thread lower bound. React actual/base values are render elapsed time and estimates, available only in the explicit profiling build. Retained counts describe logical ownership, not physical WebContent memory. Editor spans use local clocks; refresh intervals are observed frame opportunities.",
   "performance.unavailableMeasurements": "Unavailable measurements: {measurements}",

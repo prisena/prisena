@@ -3,7 +3,7 @@ import { act } from "react";
 import { I18nProvider } from "../src/i18n";
 import { PerformanceCaptureButton } from "../src/components/workbench/PerformanceCaptureButton";
 import { PerformanceCaptureClient } from "../src/api/performanceCapture";
-import type { PerformanceCapturePreviewV1, PerformanceCaptureStateView, PerformanceExportOutcomeV1 } from "../src/generated/wire/types";
+import type { PerformanceCaptureEndReasonV1, PerformanceCapturePreviewV1, PerformanceCaptureStateView, PerformanceExportOutcomeV1 } from "../src/generated/wire/types";
 import { buttonNamed, mountReactDom } from "./reactDomFixture";
 
 function deferred<T>() {
@@ -41,16 +41,53 @@ function fakeClient() {
     },
     async listen() { return () => {}; }, now: () => 0, timer() { throw new Error("Unexpected timer while Off"); }, cancelTimer() {},
   });
-  const capture = async (captureToken?: string) => { await act(async () => { client.apply({
+  const capture = async (captureToken?: string, endReason: PerformanceCaptureEndReasonV1 = "manual") => { await act(async () => { client.apply({
     stateSequence: ++sequence, captureGeneration: 0, phase: "off", stderrMode: false, recordedHere: false,
     extendUntilJobsSettle: false, recordingAvailable: true, watchingAvailable: true, frozenRecords: captureToken ? 1 : 0,
-    ...(captureToken ? { captureToken } : {}),
+    ...(captureToken ? { captureToken, endReason } : {}),
   }); }); };
   return { client, capture, exports, previews, controls };
 }
 const status = (container: ParentNode) => container.querySelector('[role="status"]')?.textContent ?? "";
 
 describe("Performance capture messages", () => {
+  for (const reason of ["manual", "watchingSnapshot", "deadline", "jobsSettled", "extensionLimit"] as const) test(`a Host-published ${reason} end ${reason === "manual" || reason === "watchingSnapshot" ? "opens" : "does not open"} the preview`, async () => {
+    const fake = fakeClient();
+    const dom = await mountReactDom(<I18nProvider><PerformanceCaptureButton client={fake.client} /></I18nProvider>);
+    try {
+      // Native-menu Stop bypasses control() and reaches this exact state-event path.
+      await fake.capture(tokenA, reason);
+      const explicit = reason === "manual" || reason === "watchingSnapshot";
+      expect(dom.container.querySelector<HTMLDialogElement>("dialog")!.open).toBe(explicit);
+      const announcement = dom.container.querySelector('[aria-live="polite"]')!;
+      expect(Boolean(announcement.textContent)).toBe(!explicit);
+      if (!explicit) {
+        expect(dom.container.querySelector(".status-bar__performance")!.textContent).toContain("Ready to preview");
+        expect(announcement.textContent).toContain(reason === "deadline" ? "60-second" : reason === "jobsSettled" ? "Jobs settled" : "10-minute");
+        await dom.click(buttonNamed(dom.container, "Performance · Ready to preview"));
+        expect(dom.container.querySelector<HTMLDialogElement>("dialog")!.open).toBe(true);
+      }
+    } finally { await dom.dispose(); fake.client.dispose(); }
+  });
+
+  test("readable stage labels retain verbatim wire names and copy the original summary", async () => {
+    const fake = fakeClient();
+    const pending = deferred<PerformanceCapturePreviewV1>();
+    fake.previews.set(tokenA, pending);
+    const dom = await mountReactDom(<I18nProvider><PerformanceCaptureButton client={fake.client} /></I18nProvider>);
+    let copied = "";
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied = text; } } });
+    try {
+      await fake.capture(tokenA);
+      await act(async () => { pending.resolve({ ...preview, report: [{ realm: "webview", operation: "query", stage: "inputHandlerDelay", code: "keyboardInput", variant: "withVaultWait", count: 1, failed: 0, canceled: 0 }] }); });
+      const cell = dom.container.querySelector("tbody td")!;
+      expect(cell.querySelector("strong")!.textContent).toBe("Registered input handler delay");
+      expect(cell.querySelector("code")!.textContent).toBe("webview/query/inputHandlerDelay · keyboardInput · withVaultWait");
+      expect(cell.textContent).toContain("Keyboard input");
+      await dom.click(buttonNamed(dom.container, "Copy summary"));
+      expect(copied).toBe(preview.summary);
+    } finally { await dom.dispose(); fake.client.dispose(); }
+  });
   test("a menu-driven token change clears a saved message; the new capture reports its own save and cancellation", async () => {
     const fake = fakeClient();
     const dom = await mountReactDom(<I18nProvider locale="en"><PerformanceCaptureButton client={fake.client} /></I18nProvider>);
