@@ -34,7 +34,7 @@
 | 2 | 查询失败与 Run 命名：F02、F03 | **F02**：`queryPlanningFailed` 等失败码在 Query 区显示类型化的可操作提示，例如检查表名/列名，并列出当前 Session 实际注册的表；原始码、subject 和已有的有界诊断作为详情原样保留；同一失败不再在 Toast、编辑器下方和 Properties 重复出现三遍；成功执行后错误清除，旧 Run 保留。**F03**：Run 有稳定的展示名（Workspace 内单调递增的序号加 SQL 摘录），用于 Tab、面包屑/页头、Quick Access 和结果标题；精确的 job handle 在详情和提示中仍可查看；Run 身份、生命周期和 SQL 证据不变 | 已合入 [#611](https://github.com/prisena/prisena/pull/611)，`ad66f197` |
 | 3 | 诊断：回调 warning 与故障后录制缺口 | **回调**：原生复现 `[TAURI] Couldn't find callback id`，确定是哪一类回调（事件监听、Job Channel 还是 invoke）在什么生命周期点失效；若是真实的泄漏或时序问题，在所属接缝修复并补测试。**缺口**：查清 Worker 故障后，同一 Host 后续每份录制为什么都带着 `closedRealms=1 / missingFinal=2`，直到 Host 重启；新的录制代际只应期待本代仍存活的来源，真实丢失只计入发生丢失的那份录制。若找不到根因，提交诊断记录，不做猜测性修复 | 已合入 [#612](https://github.com/prisena/prisena/pull/612)，`c7186c72` |
 | 4 | 布局与信息密度：F04、F05、F07、F08 | **F04**：Generator 的步骤区独立滚动，操作区占用真实高度，聚焦的输入滚动到操作区上方。**F05**：录制预览显示友好的阶段名，原始码作为次要信息；预览区独立滚动，导出操作始终可见；按时限、Job 结束或延长上限到时自动结束时只给出状态提示，不弹模态框；显式 Stop（含原生菜单）和 Save last 30 s 的 Watching 快照才自动打开预览。需要的结束原因由 Host 状态提供。**F07**：结果区的最大化入口更明显，上下文说明可收起；依 ADR-0035 保留显式可见 Panel 的尺寸，不自动隐藏或缩小；已分配 Tool 仅因当前 Tab 不适用时，显示诚实的紧凑说明和 Hide Panel（现有 `region.toggle`）；真正未分配的区域及 Tool 拖动期间保留投放提示。用户的布局选择保留，全部经 Dock 意图与投影实现。**F08**：Opening & Resources 先给出容量、当前使用和状态的摘要，cohort/revision/ACK 等精确身份放进可展开的详情，值保持完整 | 已合入 [#613](https://github.com/prisena/prisena/pull/613)，`b87ed363` |
-| 5 | Plan Profile 的截断告警：F06 | 截断短缺关联到真实算子，同类短缺合并为带数量和位置的摘要（跨作用域的重复只显示一次并注明来源）；Profile 默认突出关键指标；每节点预算与全部短缺证据保留，不补齐比例，不扩大采集上限 | 已实现节点短缺、跨作用域合并和关键指标优先；验证结果见下；native GUI pending |
+| 5 | Plan Profile 的截断告警：F06 | 截断短缺关联到真实算子，同类短缺合并为带数量和位置的摘要（跨作用域的重复只显示一次并注明来源）；Profile 默认突出关键指标；每节点预算与全部短缺证据保留，不补齐比例，不扩大采集上限 | 已合入 [#614](https://github.com/prisena/prisena/pull/614)，`10b9c876` |
 
 ## 阶段 1 验证（2026-10-07）
 
@@ -122,12 +122,6 @@ cargo test -p prisena-default-worker --locked --no-default-features \
   `tauri-event-lifecycle.mjs` 及两次实验日志、`headless-capture-coverage.json`、`binding.json`、
   `native-status.json` 和 `review.md`。普通 debug 链接仍输出既有的 macOS `__eh_frame` compact-unwind size warning；
   Clippy `-D warnings` 通过，本阶段没有修改链接配置。
-
-## 不在本计划内
-
-- 性能优化本身：巡检的录制没有 `comparisonContext`，不能作为优化前后的对照。若要优化，另行固定 fixture、构建、
-  设置与操作序列，分别重复测量冷路径和热路径。
-- SF 1 压力样本、真实 S3 网络鉴权、release 安全门禁、开发 `csv` 插件：沿用巡检报告的限制，不在这里补测。
 
 ## 阶段 4 验证（2026-10-07）
 
@@ -225,3 +219,37 @@ cargo test -p prisena-default-worker --locked --no-default-features \
   --features plugin-parquet,plugin-csv,query --lib record_browser_mock_payloads \
   -- --ignored --nocapture --test-threads=1
 ```
+
+## 收尾（2026-10-07）
+
+阶段 0–5 已全部合入 `main`（#609–#614）。巡检的 10 项发现均已处理：F01–F10 已修复或改进；
+两项异常中，Worker 丢失后的录制缺口已修复，Tauri 回调警告有诊断记录，但审计中警告的归属仍未确定。
+
+- **阶段 3 测试隔离回归，已修复**：#612 新增的两个 receiver 生命周期测试没有持有
+  `prisena-worker-diagnostics` 的 `SERIAL` 锁。它们与比较进程级 FD 数量的
+  `all_received_rights_are_closed_even_when_packet_is_malformed` 并发时，后者失败并 poison 该锁，
+  连带其余端点测试失败。阶段 5 记录的 FD 断言失败即来源于此，而不是该测试本身不稳定。
+  [#615](https://github.com/prisena/prisena/pull/615)（`128d7067`）让两个测试持有同一把锁。
+  重复运行 `cargo test --locked -p prisena-worker-diagnostics --lib`：#612 之前（`ad66f197`）80 次中 1 次失败；
+  #612 之后（`b87ed363`）80 次中 18 次失败，以 FD 断言为主；修复后 192 次没有 FD 断言失败。
+- **既有不稳定测试，未处理（在本计划之外）**：
+  - `prisena-worker-diagnostics` 的 `host.probe()` 断言（例如
+    `stop_during_spawn_sends_bootstrap_stop_and_proofs_require_sent_ticket`、
+    `off_parks_immediately_without_reads_clocks_or_next_business_action`）：#612 之前已出现；
+    修复 #615 后 192 次中 7 次失败均从这里开始，并因锁 poison 连带其他测试。
+  - `prisena-core` 的 `host::tests::a_remote_opens_credential_request_and_answer_travel_on_its_channel`：
+    在 `main` `c7186c72` 上 53 次中 1 次失败（`AwaitingCredentials` 与 `Failed`），与本计划改动无关。
+- **待桌面解锁后的原生 GUI 验收**：阶段 1 已在原生 GUI 中复核；阶段 2–5 均为 native GUI pending。
+  解锁后在同一个隔离 debug bundle 中依次完成：
+  1. 阶段 2：无效表 → 修正 SQL → `COUNT(*)` 成功；三个 Run 的名称与精确 handle。
+  2. 阶段 3：按[诊断记录](ui-audit-phase3-diagnosis-20261007.md)的 Web Inspector 实验定位第一个
+     `[TAURI] Couldn't find callback id`；同一 Host 中 Worker 丢失前后的真实捕获覆盖。
+  3. 阶段 4：60 s 时限结束不弹窗，WebView 与 Help 菜单 Stop 弹出预览；最小窗口 Generator；
+     Run Result 最大化与收起 context；Settings 资源摘要。
+  4. 阶段 5：COUNT 与多算子 Query 的 Map / Raw / Profile、短缺原文展开与算子定位。
+
+## 不在本计划内
+
+- 性能优化本身：巡检的录制没有 `comparisonContext`，不能作为优化前后的对照。若要优化，另行固定 fixture、构建、
+  设置与操作序列，分别重复测量冷路径和热路径。
+- SF 1 压力样本、真实 S3 网络鉴权、release 安全门禁、开发 `csv` 插件：沿用巡检报告的限制，不在这里补测。
