@@ -232,13 +232,20 @@ cargo test -p prisena-default-worker --locked --no-default-features \
   [#615](https://github.com/prisena/prisena/pull/615)（`128d7067`）让两个测试持有同一把锁。
   重复运行 `cargo test --locked -p prisena-worker-diagnostics --lib`：#612 之前（`ad66f197`）80 次中 1 次失败；
   #612 之后（`b87ed363`）80 次中 18 次失败，以 FD 断言为主；修复后 192 次没有 FD 断言失败。
-- **既有不稳定测试，未处理（在本计划之外）**：
+- **两个既有不稳定测试，所有者批准后已修复**（均为产品竞态，不只是测试问题）：
   - `prisena-worker-diagnostics` 的 `host.probe()` 断言（例如
     `stop_during_spawn_sends_bootstrap_stop_and_proofs_require_sent_ticket`、
     `off_parks_immediately_without_reads_clocks_or_next_business_action`）：#612 之前已出现；
-    修复 #615 后 192 次中 7 次失败均从这里开始，并因锁 poison 连带其他测试。
+    #615 后 192 次中 7 次失败均从这里开始，并因锁 poison 连带其他测试。根因是调用方直接 try-send
+    探针，会与 receiver 的读包和 Begin 后立即多发的续期 Begin 争锁而放弃，且失败的探针也登记了 ticket。
+    [#618](https://github.com/prisena/prisena/pull/618)（`8a7452c3`）改由 receiver 发送合并后的探针，
+    未发出时在 1 秒内每 10 ms 有界重试，只有真正发出的探针登记 ticket；Begin 时重置续期起点；
+    测试锁容忍 poison。该 crate 的 lib 测试由修复前 200 次中 12 次失败降为 0 次（Lead 复跑 200 次为 0）。
   - `prisena-core` 的 `host::tests::a_remote_opens_credential_request_and_answer_travel_on_its_channel`：
-    在 `main` `c7186c72` 上 53 次中 1 次失败（`AwaitingCredentials` 与 `Failed`），与本计划改动无关。
+    修复前 200 次中 5 次失败（`AwaitingCredentials` 与 `Failed`）。除测试第二次读取过早接受旧快照外，
+    Host 在答复后清除认领标记，保留的旧快照可以再次领取同一凭据请求。
+    [#617](https://github.com/prisena/prisena/pull/617)（`ea2601dc`）保留已答复的 nonce、只接受当前快照的请求，
+    测试改为等待真实终态。修复后 200 次 0 失败（Lead 复跑 120 次为 0）。不涉及密钥处理、vault 或权限。
 - **待桌面解锁后的原生 GUI 验收**：阶段 1 已在原生 GUI 中复核；阶段 2–5 均为 native GUI pending。
   解锁后在同一个隔离 debug bundle 中依次完成：
   1. 阶段 2：无效表 → 修正 SQL → `COUNT(*)` 成功；三个 Run 的名称与精确 handle。
