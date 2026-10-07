@@ -92,8 +92,10 @@ for why the other formats left the tree.
 ## Requirements
 
 - macOS 26 or newer, with Xcode 26.4 or newer selected by `xcode-select`;
-- Bun 1.4.2, pinned in `package.json`;
-- Rust and Cargo, selected by the pinned `rust-toolchain.toml` (1.98.1);
+- Bun 1.4.2, pinned in `package.json`; the native launcher downloads a
+  project-local copy when Bun is absent or a different version is active;
+- Rust and Cargo installed through `rustup`, which prepares the pinned
+  `rust-toolchain.toml` version (1.98.1) on first launch;
 - Protobuf compiler (`protoc`) compatible with the checked Worker descriptor
   set: 33.4 is the reference version and 36.2 is also verified;
 - dependency registry access on the first build, or a populated local cache.
@@ -108,13 +110,15 @@ gigabytes under `target/`.
 From the repository root:
 
 ```bash
-bun install --frozen-lockfile
 bun run dev
 ```
 
-`bun run dev` first synchronizes frontend dependencies with `bun.lock`, builds
-the Worker for the default build configuration, then starts the frontend dev
-server and the native Host through the Tauri CLI. See
+`npm run dev` uses the same launcher. If Bun and npm are both absent, run
+`./run-dev.sh` directly; no separate frontend dependency install is needed.
+The launcher checks the native prerequisites, selects Bun 1.4.2, prepares the
+pinned Rust toolchain, synchronizes frontend dependencies with `bun.lock`,
+and builds the Worker for the default configuration. The Tauri hook then
+generates the app icon and starts the frontend dev server and native Host. See
 [Building Prisena](docs/BUILD.md) for what each command does and where the
 Worker binary ends up.
 

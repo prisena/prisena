@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Native development starts from `bun run dev`, `npm run dev` or `./run-dev.sh`
+  without a separate dependency install. The launcher prepares a project-local
+  pinned Bun when needed, checks native prerequisites and prepares the pinned
+  Rust toolchain before the locked install; Tauri generates the current app icon
+  before compiling the development Host.
+
 - Remove repeated validation of accepted Generator requests and fixed options
   during local state reads, settings catalog self-comparisons, and Document
   scalar checks already enforced by generated schemas. Result envelope limits
