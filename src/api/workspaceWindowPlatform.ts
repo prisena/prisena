@@ -36,6 +36,7 @@ export function createNativeWorkspaceWindowPlatform(ownerLabel: string): Workspa
   return {
     ownerLabel,
     performanceState: performanceCaptureClient.snapshot,
+    listenApplicationEvent: (name, receive) => listen<unknown>(name, event => receive(event.payload)),
     listenPerformance: (label, name, receive) => listen<unknown>(name, event => receive(event.payload), { target: { kind: "WebviewWindow", label } }),
     read: readWorkspaceWindowGeometry,
     async focus(nativeLabel, focusRequestId) {

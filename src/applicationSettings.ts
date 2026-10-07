@@ -1,10 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
-  listen,
   type EventCallback,
   type EventName,
   type UnlistenFn,
 } from "@tauri-apps/api/event";
+import { listenApplicationRealmEvent } from "./api/applicationRealmEvents";
 import { isTauri } from "./api/realm";
 import { validateWire } from "./api/wire";
 import { SELECTED_PLUGIN_MANIFESTS } from "./buildSelection";
@@ -535,7 +535,7 @@ export type ApplicationSettingsListen = (
  */
 export async function connectApplicationSettingsChanges(
   onChanged: (view: ApplicationSettingsView) => void,
-  listenForEvent: ApplicationSettingsListen = listen,
+  listenForEvent?: ApplicationSettingsListen,
 ): Promise<UnlistenFn> {
   if (!isTauri()) {
     mockSubscribers.add(onChanged);
@@ -543,8 +543,7 @@ export async function connectApplicationSettingsChanges(
       mockSubscribers.delete(onChanged);
     };
   }
-  return listenForEvent(APPLICATION_SETTINGS_CHANGED_EVENT, (event) => {
-    const payload = event.payload;
+  const receive = (payload: unknown) => {
     if (!payload || typeof payload !== "object") return;
     const documentRevision = Reflect.get(payload, "documentRevision");
     if (!Number.isSafeInteger(documentRevision) || documentRevision < 0) return;
@@ -553,7 +552,10 @@ export async function connectApplicationSettingsChanges(
     } catch {
       return;
     }
-  });
+  };
+  return listenForEvent
+    ? listenForEvent(APPLICATION_SETTINGS_CHANGED_EVENT, event => receive(event.payload))
+    : listenApplicationRealmEvent(APPLICATION_SETTINGS_CHANGED_EVENT, receive);
 }
 
 /** The mock's own editable copy of a view. */

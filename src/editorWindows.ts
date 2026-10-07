@@ -25,12 +25,16 @@ import type {
 /** Where the reader let go of a Tab, in screen coordinates. */
 export type EditorWindowPointer = EditorWindowScreenPoint;
 
+export type ApplicationRealmEventName = "format-capability-directory-changed" | "prisena://application-settings/changed";
+const MAX_APPLICATION_LISTENERS_PER_EDITOR = 5;
+
 export type PerformanceCaptureEventName = "prisena://performance-capture/changed" | "prisena://performance-capture/flush";
 
 /** Native Window identity and control, separate from Workspace/Tab ownership. */
 export interface WorkspaceWindowPlatform {
   ownerLabel: string;
   performanceState?(): PerformanceCaptureStateView;
+  listenApplicationEvent?(name: ApplicationRealmEventName, receive: (payload: unknown) => void): Promise<() => void>;
   listenPerformance?(label: string, name: PerformanceCaptureEventName, receive: (payload: unknown) => void): Promise<() => void>;
   read(): Promise<WorkspaceWindowGeometry>;
   focus(nativeLabel: string, focusRequestId?: string): Promise<boolean>;
@@ -107,6 +111,7 @@ interface EditorWindowEntry {
    */
   nativeLabel: string | null;
   performanceListeners: Set<() => void>;
+  applicationListeners: Set<() => void>;
   whenSettled: Promise<void>;
   settle(): void;
   retryClose?: () => Promise<boolean>;
@@ -130,6 +135,7 @@ function pointerIsInsideWindow(
 }
 
 export interface EditorWindowHost {
+  listenApplicationEvent(id: string, child: Window, name: ApplicationRealmEventName, receive: (payload: unknown) => void): Promise<() => void>;
   listenPerformance(id: string, child: Window, name: PerformanceCaptureEventName, receive: (payload: unknown) => void): Promise<() => void>;
   connect(
     id: string,
@@ -248,6 +254,8 @@ export function createEditorWindowHost({
     for (const tabId of tabIds) resolving.delete(tabId);
     for (const unlisten of entry.performanceListeners) { try { unlisten(); } catch { /* diagnostic only */ } }
     entry.performanceListeners.clear();
+    for (const unlisten of entry.applicationListeners) unlisten();
+    entry.applicationListeners.clear();
     entry.snapshot = null;
     entry.listener?.(null);
     entry.listener = null;
@@ -375,7 +383,7 @@ export function createEditorWindowHost({
     const entry: EditorWindowEntry = {
       id, window: child, assignment, connected: false, presented: false, presenting: false,
       rendered: false, onPresented: null, snapshot: null, listener: null, timeout: 0,
-      focused: null, nativeLabel: null, performanceListeners: new Set(), whenSettled, settle,
+      focused: null, nativeLabel: null, performanceListeners: new Set(), applicationListeners: new Set(), whenSettled, settle,
     };
     entries.set(id, entry);
     if (nativeWindows) staging = entry;
@@ -405,6 +413,43 @@ export function createEditorWindowHost({
     if (entry.listener) diagnostic.send(entry,snapshot,build,token => entry.listener?.(snapshot,token));
   };
   const host: EditorWindowHost = {
+    async listenApplicationEvent(id, child, name, receive) {
+      const entry = entries.get(id);
+      // Bootstrap precedes projection connect. The retained popup identity is
+      // already authenticated, and these two application events carry no secrets.
+      if ((name !== "format-capability-directory-changed" && name !== "prisena://application-settings/changed")
+        || !entry || entry.window !== child || child.closed || stopping || !nativeWindows?.listenApplicationEvent
+        || entry.applicationListeners.size >= MAX_APPLICATION_LISTENERS_PER_EDITOR) throw new Error("applicationEventUnavailable");
+      let disposed = false;
+      let nativeUnlisten: (() => void) | undefined;
+      let teardownRequested = false;
+      const releaseNative = () => {
+        if (!nativeUnlisten || teardownRequested) return;
+        teardownRequested = true;
+        void Promise.resolve().then(() => nativeUnlisten?.()).catch(reportError);
+      };
+      const unsubscribe = () => {
+        if (disposed) return;
+        disposed = true;
+        entry.applicationListeners.delete(unsubscribe);
+        // Cleanup failures use the existing window error surface; never hide them.
+        releaseNative();
+      };
+      entry.applicationListeners.add(unsubscribe);
+      try {
+        nativeUnlisten = await nativeWindows.listenApplicationEvent(name, payload => {
+          if (!disposed && !stopping && entries.get(id) === entry && !child.closed) receive(payload);
+        });
+        if (disposed || stopping || entries.get(id) !== entry || child.closed) {
+          unsubscribe();
+          releaseNative();
+        }
+        return unsubscribe;
+      } catch (error) {
+        unsubscribe();
+        throw error;
+      }
+    },
     async listenPerformance(id, child, name, receive) {
       const entry = entries.get(id);
       if ((name !== "prisena://performance-capture/changed" && name !== "prisena://performance-capture/flush") || !entry || entry.window !== child || !entry.connected || !entry.nativeLabel || !entry.listener

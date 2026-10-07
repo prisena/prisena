@@ -337,7 +337,14 @@ appearance, the minimum Window and the React profiling build. It found and fixed
 state-update defect (#606) and nullable export fields (#607). The WebView console was not
 inspected.
 
-The [2026-10-07 UI audit native record](research/ui-audit-native-acceptance-20261007.md)
+The [N01 follow-up](research/ui-audit-native-acceptance-20261007.md#n01-后续根因与原生复核2026-10-07)
+establishes a warm Editor callback/Owner IPC realm mismatch for application settings
+and capability-directory events. The authenticated Owner bridge reduces the same
+cold Open/settings flow from five native warnings to zero at `ed0ab174`; COUNT,
+Editor settings synchronization and return/close also pass. This later result
+supersedes the original N01 pending cause; it does not claim every Tauri race absent.
+
+The initial [2026-10-07 UI audit native record](research/ui-audit-native-acceptance-20261007.md)
 binds one isolated debug bundle to `5b76c9ab` on macOS 27.0.1/arm64. Query failure
 guidance/Run names, the specified layout/resource interactions and real Plan
 shortfall presentation passed; Worker loss affected only its own capture, with

@@ -14,6 +14,11 @@ interfaces are still experimental.
   starts its lease-renewal interval immediately; only delivered probes authorize
   a clock reply, and unavailable diagnostics keep their honest coverage.
 
+- Editor Windows receive application settings and Worker availability events
+  through callbacks registered in their owner's realm. Warm and visible Editors
+  keep those updates without native missing-callback warnings; closing a child
+  retires its subscriptions once, including an installation still in flight.
+
 - Plan capture shortfalls identify their real operators and measured omissions.
   Repeated warnings become one located summary with the original scope counts
   and verbatim evidence available in details. Profile leads with captured key

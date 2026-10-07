@@ -4,6 +4,10 @@
 原始巡检源：`847ea2e3`，见[巡检报告](ui-observability-audit-20261007.md)；本阶段证据留在主仓库的
 忽略目录 `target/ui-audit-evidence/phase-3/`，不随 worktree 删除。
 
+后续状态（2026-10-07）：解锁后的[原生验收](ui-audit-native-acceptance-20261007.md)确认 capture 代际修复；
+N01 原始监听已定位，随后的冷启动对照和 production-adapter 回归确认 Owner/Editor callback realm 错位，
+见下文 N01 follow-up。以下“归属未确定 / native GUI pending”保留的是阶段 3 实施时的证据边界。
+
 结论：Worker 丢失后的持续缺口已有可重复的根因和修复。Tauri 回调警告已复现两条候选路径，
 但审计回调的归属仍未确定；本阶段不改动回调清理逻辑，也不抑制警告。
 **native GUI pending**：桌面检查为 `locked=1 onConsole=1`。下述真实 Worker 测试使用正式
@@ -73,6 +77,45 @@ Record/Stop/Save、Watch/Save → Worker SIGKILL/Retry/Open → 两次后续 Rec
 同时在 event `_unlisten` 观察 event id、事件名及原生 Promise 结果，在 Channel end 观察 index。
 只有这样才能分辨排队事件、未完成/被拒绝的取消监听、Channel end 或 reload 后的持有者。
 诊断记录只保留回调/事件归属与时间，不采集 SQL、源路径、Job 数据或完整业务 payload。
+
+### N01 后续根因与修复（2026-10-07）
+
+原生初次验收的第一个缺失 id 属于 `format-capability-directory-changed`，随后还有 Settings 事件；
+它们早于 Query Cancel、Editor 显式打开、capture 和 Worker loss。基线 `ae74b4a6` 冷启动
+只执行一次 Open demo：Console warning counter 从 0 到 2；System → Dark 后累计 5。
+冷启动事件表有两份目录监听、六份 Settings 监听；其中预热 Editor 的目录 handler
+**1769189937**、Settings handler **3672820286 / 3727749332 / 527671649** 不在 Owner callback Map。
+第一条缺失交付命中 1769189937，`runCallback@user-script:5:282:5` 的栈指向 Owner 的 native event 脚本；
+同一事件的 Owner handler 572214473 存在。基线 log 没有这两类事件在 Open 后的 register/unregister，
+原始 id 的 child 注册发生在断点安装前，不能伪称捕获了其完整注册栈。
+
+**订阅 churn 假设被排除**：使用真实 bootstrap/store、ThemeProvider、evidence/default followers 和 SettingsWindow，
+仅替换最终 native listen/read ports。在模拟 Open 的目录 revision 2–4、settings 广播、refresh 与 React
+更新前后，每个 realm 始终是目录 listen/unlisten **1/0**、Settings **3/0**。打开 Settings 才变为
+**4/0**，再更新仍 4/0，关闭为 4/1；realm teardown 为目录 1/1、Settings 4/4。
+这些是消费者生命周期单测，真实 Open 由上述 native 对照补充。
+
+**确认的 owning seam** 是 ADR-0120 已明确的同源 popup IPC 路由：Editor 的 `transformCallback`
+将 id 注册在 child JavaScript Map，但继承的 IPC 在 Host 中到达 Owner。原先两个 adapter 直接调用 child
+Tauri `listen`，Host 把 handler id 和 event script 放在 Owner；因此 Owner 收到不存在的 id，
+并且预热窗口即可出现，不要求用户先打开 Editor。不是一次注销之后的迟到交付。
+`application-event-native-adapters.test.ts` 在真实 API adapter 上令 child callback 注册失败，旧实现稳定 red
+（`transport-red.log`），修复后的两个 adapter 只使用 parent transport、child callback 数为零；
+`application-event-transport.test.ts` 用真实 Tauri JS API 和 Owner host 验证注册位置、精确 child 授权、
+关闭后不交付、五订阅上限，以及安装晚于关闭时恰好一次 unlisten。
+
+修复只让这两个 closed-name application events 通过现有 Owner/child 接缝注册与转发。
+Bootstrap 早于 projection connect，因此以 retained entry 的 exact Window 验证身份，不要求 projection 已连接；
+window-lifetime subscriptions 不随 projection reconnect 重建。Child 保留原有 generated 解码和 store。
+关闭或 dispose 立即停止转发；install Promise 晚到也只 unlisten 一次，新增清理错误不吞掉。
+上限为每个 Editor 五个（三个 Settings follower、目录 store、可选 Settings view），不增加权限或 wire。
+
+隔离 fix bundle `ed0ab174` 的相同 Open / System → Dark flow 为 **0 → 0 → 0**；
+冷启动六个 Settings / 两个目录 handler 都存在于 Owner。COUNT、Editor 打开、Owner Light 同步、
+返回并关闭后 Console 仍为零。[N01 native follow-up](ui-audit-native-acceptance-20261007.md#n01-后续根因与原生复核2026-10-07)
+保留签名后的 Host/Worker hash、对应截图与限制。证据在主仓库
+`target/ui-audit-evidence/native-followup-20261007/{n01-main,n01-fix}/`。
+本结论只覆盖这两个已实测的拥有者，不宣称所有潜在 Tauri cleanup race 均不存在，也不抑制 warning。
 
 ## B：Worker 丢失后每份捕获持续 `closedRealms=1 / missingFinal=2`
 
