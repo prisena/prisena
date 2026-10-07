@@ -28,11 +28,27 @@
 | 阶段 | 范围 | 完成条件 | 状态 |
 | --- | --- | --- | --- |
 | 0 | 巡检报告与本台账 | 两份文档进入 `docs/research/` | 已合入 [#609](https://github.com/prisena/prisena/pull/609)，`7bb9fe31` |
-| 1 | 三个状态缺陷：F01、F09、F10 | **F01**：新批次草稿的自动目录名跟随 Scale Factor 变化；手改过的名称保留；已完成批次的冻结信息不变。**F09**：保存/复制/取消/失败提示绑定到产生它的 `captureToken`，token 变化时清除旧提示，旧 token 晚到的异步结果不写入当前提示。**F10**：页面通过 `view.reveal` 请求 Properties 等主侧栏 Tool 时，若主侧栏正显示 Generator 或 Connections，就切回工具视图，使被请求的 Tool 可见；Dock 接口与布局投影不变，也不经 Workspace reducer 移动 Tool。三项各有回归测试 | 已实现：自动名纯状态转换保留时间戳，手改后保持原名；录制提示清除并拒绝旧 token 的异步结果；主侧栏 Tool reveal 切回 Explorer。Bun 全套 1,626 项通过，类型检查与构建通过；浏览器和原生 GUI 复核中，合入后回填 PR/提交 |
+| 1 | 三个状态缺陷：F01、F09、F10 | **F01**：新批次草稿的自动目录名跟随 Scale Factor 变化；手改过的名称保留；已完成批次的冻结信息不变。**F09**：保存/复制/取消/失败提示绑定到产生它的 `captureToken`，token 变化时清除旧提示，旧 token 晚到的异步结果不写入当前提示。**F10**：页面通过 `view.reveal` 请求 Properties 等主侧栏 Tool 时，若主侧栏正显示 Generator 或 Connections，就切回工具视图，使被请求的 Tool 可见；Dock 接口与布局投影不变，也不经 Workspace reducer 移动 Tool。三项各有回归测试 | 已实现：自动名纯状态转换保留时间戳，手改后保持原名；录制提示清除并拒绝旧 token 的异步结果；主侧栏 Tool reveal 切回 Explorer。Bun 全套 1,626 项、类型检查、构建及 6 组构建选择检查通过；浏览器与三个原生 GUI 流程通过（详见下文），待 Lead 复核合入后回填 PR/提交 |
 | 2 | 查询失败与 Run 命名：F02、F03 | **F02**：`queryPlanningFailed` 等失败码在 Query 区显示类型化的可操作提示，例如检查表名/列名，并列出当前 Session 实际注册的表；原始码、subject 和已有的有界诊断作为详情原样保留；同一失败不再在 Toast、编辑器下方和 Properties 重复出现三遍；成功执行后错误清除，旧 Run 保留。**F03**：Run 有稳定的展示名（Workspace 内单调递增的序号加 SQL 摘录），用于 Tab、面包屑/页头、Quick Access 和结果标题；精确的 job handle 在详情和提示中仍可查看；Run 身份、生命周期和 SQL 证据不变 | 未开始 |
 | 3 | 诊断：回调 warning 与故障后录制缺口 | **回调**：原生复现 `[TAURI] Couldn't find callback id`，确定是哪一类回调（事件监听、Job Channel 还是 invoke）在什么生命周期点失效；若是真实的泄漏或时序问题，在所属接缝修复并补测试。**缺口**：查清 Worker 故障后，同一 Host 后续每份录制为什么都带着 `closedRealms=1 / missingFinal=2`，直到 Host 重启；新的录制代际只应期待本代仍存活的来源，真实丢失只计入发生丢失的那份录制。若找不到根因，提交诊断记录，不做猜测性修复 | 未开始 |
 | 4 | 布局与信息密度：F04、F05、F07、F08 | **F04**：Generator 的步骤区独立滚动，操作区占用真实高度，聚焦的输入滚动到操作区上方。**F05**：录制预览显示友好的阶段名，原始码作为次要信息；预览区独立滚动，导出操作始终可见；按时限、Job 结束或延长上限到时自动结束时只给出状态提示，不弹模态框；显式 Stop（含原生菜单）后才打开预览。需要的结束原因由 Host 状态提供。**F07**：结果区的最大化入口更明显，上下文说明可收起；当前 Tab 没有可显示的 Tool 时，不留下大块空 Panel；用户的布局选择保留，全部经 Dock 意图与投影实现。**F08**：Opening & Resources 先给出容量、当前使用和状态的摘要，cohort/revision/ACK 等精确身份放进可展开的详情，值保持完整 | 未开始 |
 | 5 | Plan Profile 的截断告警：F06 | 截断短缺关联到真实算子，同类短缺合并为带数量和位置的摘要（跨作用域的重复只显示一次并注明来源）；Profile 默认突出关键指标；每节点预算与全部短缺证据保留，不补齐比例，不扩大采集上限 | 未开始 |
+
+## 阶段 1 验证（2026-10-07）
+
+- 自动化：`bun run typecheck`、`bun test tests`（1,626 pass，0 fail；148 个文件，30,536 个断言）、
+  `bun run build`、`bun run frontend-selection:check`（6 组选择）和 `git diff --check` 通过。
+  回归测试覆盖自动名与手改名、新批次与活动/完成快照、旧 token 晚到的导出/复制/预览/控制失败，
+  以及文件页和 Page Detail 从各 Activity 请求 Properties；其他 Tool 区域和 Editor Window 保持原有 Activity 行为。
+- 浏览器：Browser Mock 在 Light / Dark / System、1440×920 / 1080×700 的 6 组外观与尺寸中，
+  自动名与手改名检查和 18 次主侧栏 Properties 请求通过。这仅是呈现证据。
+- 原生：在 `ebdd36eb` 的隔离 `tauri build --debug` bundle（独立 productName / identifier、ad hoc 签名）中，
+  匹配 Worker admission 后以 AX 动作和键盘输入复核真实文件。F01 自动名保留时间戳跟随 Scale，手改名在后续
+  Scale 变化时保留；F09 保存 A 后经原生菜单开始并冻结 B，B 未导出时无已保存提示，B 保存/取消保存显示对应提示；
+  F10 文件页与 Page Detail 从 Generator / Connections / Explorer 请求 Properties 的 6 组检查通过，
+  Properties 的 subject 和主侧栏位置保留。证据与构建绑定留在阶段 worktree 的忽略目录 `target/ui-audit-1/`。
+- 小窗口 Generator 的步骤遮挡仍按 F04 留到阶段 4，本阶段没有改动它。此处仅记录三个状态缺陷的原生复核，
+  不扩大为远程或发行验收。
 
 ## 不在本计划内
 
