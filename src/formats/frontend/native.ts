@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listenApplicationRealmEvent } from "../../api/applicationRealmEvents";
 import type { RetryFormatCapabilityEntryRequest } from "../../generated/wire/types";
 import type { FormatCapabilityStoreDependencies } from "./store";
 
@@ -18,10 +18,7 @@ export type NativeCapabilityDirectoryDependencies = Pick<
  */
 export function nativeCapabilityDirectoryDependencies(): NativeCapabilityDirectoryDependencies {
   return {
-    listen: (handler) => listen<unknown>(
-      FORMAT_CAPABILITY_DIRECTORY_CHANGED_EVENT,
-      (event) => handler(event.payload),
-    ),
+    listen: (handler) => listenApplicationRealmEvent(FORMAT_CAPABILITY_DIRECTORY_CHANGED_EVENT, handler),
     read: () => invoke<unknown>("read_format_capability_directory"),
     retry: (request) => invoke<unknown>("retry_format_capability_entry", {
       request: request satisfies RetryFormatCapabilityEntryRequest,
