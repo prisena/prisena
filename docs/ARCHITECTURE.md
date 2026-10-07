@@ -509,13 +509,22 @@ content without a bottom border or gap. One seam remains under the inactive
 area, and keyboard focus has its own inset ring. A Panel docked to either
 side uses the same presentation.
 
+The pure layout projection distinguishes unassigned regions from regions whose
+assigned Tools are inapplicable to the active Tab or reader-collapsed. Explicit
+region visibility and requested size remain intact (ADR-0035). The adapter
+states inapplicability and offers the existing `region.toggle` visibility intent;
+a genuinely empty region, and any empty region during a Tool drag, retain the
+drop invitation. Run Result's Panel strip labels its existing
+`panel.toggleMaximized` action; it does not change Tool placement.
+
 `ToolPage` contains Preview, Physical entries and Run Result on that continuous
 neutral surface. Its subject uses the Document's identity grammar
 (`AccountSubjectBar`): a 30px emblem tinted in the Tool's tone (data for
 Preview and Run Result, the Page level for Physical entries), the Tool's kind
 as an eyebrow, and the subject's name as an `h2`. The name is the one the
 page's subject bar gives: the file's name on its landing page, else the page's
-title; for Run Result, the Run's id. It never depends on which read opened
+title; for Run Result, the stable Run display name with its exact id in hover
+text. It never depends on which read opened
 the Tool. A source line follows only where nothing else states the source:
 Run Result and the empty or ready states. A kind or source the name already
 says is omitted.
@@ -533,7 +542,11 @@ The rail's facts are a two-column ledger: muted terms in a column sized to
 their words up to 36% of the rail, then values at reading size that wrap
 rather than elide, in rows at least 24px high with alternating faint bands.
 Run Result states its capture, bounds, duration and Revision, then its whole
-SQL statement, wrapped. The metadata choices are a segmented strip, grouped as
+SQL statement, wrapped. Its context toggle retains the reader's choice in the
+Workbench window session, including across Tab and Tool remounts, without
+persistence or changes to the immutable Run. A compact strip keeps the restore
+control reachable and focused while the rail and separator are hidden.
+The metadata choices are a segmented strip, grouped as
 "Metadata display" where Preview adds Metadata columns; each toggle keeps one
 accessible name and states its choice with `aria-pressed`. Below a 270px rail
 they keep one line as icons. Preview Close sits beside the name. When metadata

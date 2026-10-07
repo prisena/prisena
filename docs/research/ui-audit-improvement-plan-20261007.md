@@ -32,8 +32,8 @@
 | 0 | 巡检报告与本台账 | 两份文档进入 `docs/research/` | 已合入 [#609](https://github.com/prisena/prisena/pull/609)，`7bb9fe31` |
 | 1 | 三个状态缺陷：F01、F09、F10 | **F01**：新批次草稿的自动目录名跟随 Scale Factor 变化；手改过的名称保留；已完成批次的冻结信息不变。**F09**：保存/复制/取消/失败提示绑定到产生它的 `captureToken`，token 变化时清除旧提示，旧 token 晚到的异步结果不写入当前提示。**F10**：页面通过 `view.reveal` 请求 Properties 等主侧栏 Tool 时，若主侧栏正显示 Generator 或 Connections，就切回工具视图，使被请求的 Tool 可见；Dock 接口与布局投影不变，也不经 Workspace reducer 移动 Tool。三项各有回归测试 | 已合入 [#610](https://github.com/prisena/prisena/pull/610)，`e54392c6` |
 | 2 | 查询失败与 Run 命名：F02、F03 | **F02**：`queryPlanningFailed` 等失败码在 Query 区显示类型化的可操作提示，例如检查表名/列名，并列出当前 Session 实际注册的表；原始码、subject 和已有的有界诊断作为详情原样保留；同一失败不再在 Toast、编辑器下方和 Properties 重复出现三遍；成功执行后错误清除，旧 Run 保留。**F03**：Run 有稳定的展示名（Workspace 内单调递增的序号加 SQL 摘录），用于 Tab、面包屑/页头、Quick Access 和结果标题；精确的 job handle 在详情和提示中仍可查看；Run 身份、生命周期和 SQL 证据不变 | 已合入 [#611](https://github.com/prisena/prisena/pull/611)，`ad66f197` |
-| 3 | 诊断：回调 warning 与故障后录制缺口 | **回调**：原生复现 `[TAURI] Couldn't find callback id`，确定是哪一类回调（事件监听、Job Channel 还是 invoke）在什么生命周期点失效；若是真实的泄漏或时序问题，在所属接缝修复并补测试。**缺口**：查清 Worker 故障后，同一 Host 后续每份录制为什么都带着 `closedRealms=1 / missingFinal=2`，直到 Host 重启；新的录制代际只应期待本代仍存活的来源，真实丢失只计入发生丢失的那份录制。若找不到根因，提交诊断记录，不做猜测性修复 | 已定位并修复：连接退出时原子关闭诊断参与；新 Begin 排除保留的已关闭端点；已退出接收线程不再等待 Off 确认。真实 Worker 的丢失与两次后续捕获通过；回调 warning 仅复现候选路径，审计归属未确定，详见阶段 3 诊断记录；native GUI pending |
-| 4 | 布局与信息密度：F04、F05、F07、F08 | **F04**：Generator 的步骤区独立滚动，操作区占用真实高度，聚焦的输入滚动到操作区上方。**F05**：录制预览显示友好的阶段名，原始码作为次要信息；预览区独立滚动，导出操作始终可见；按时限、Job 结束或延长上限到时自动结束时只给出状态提示，不弹模态框；显式 Stop（含原生菜单）后才打开预览。需要的结束原因由 Host 状态提供。**F07**：结果区的最大化入口更明显，上下文说明可收起；当前 Tab 没有可显示的 Tool 时，不留下大块空 Panel；用户的布局选择保留，全部经 Dock 意图与投影实现。**F08**：Opening & Resources 先给出容量、当前使用和状态的摘要，cohort/revision/ACK 等精确身份放进可展开的详情，值保持完整 | 未开始 |
+| 3 | 诊断：回调 warning 与故障后录制缺口 | **回调**：原生复现 `[TAURI] Couldn't find callback id`，确定是哪一类回调（事件监听、Job Channel 还是 invoke）在什么生命周期点失效；若是真实的泄漏或时序问题，在所属接缝修复并补测试。**缺口**：查清 Worker 故障后，同一 Host 后续每份录制为什么都带着 `closedRealms=1 / missingFinal=2`，直到 Host 重启；新的录制代际只应期待本代仍存活的来源，真实丢失只计入发生丢失的那份录制。若找不到根因，提交诊断记录，不做猜测性修复 | 已合入 [#612](https://github.com/prisena/prisena/pull/612)，`c7186c72` |
+| 4 | 布局与信息密度：F04、F05、F07、F08 | **F04**：Generator 的步骤区独立滚动，操作区占用真实高度，聚焦的输入滚动到操作区上方。**F05**：录制预览显示友好的阶段名，原始码作为次要信息；预览区独立滚动，导出操作始终可见；按时限、Job 结束或延长上限到时自动结束时只给出状态提示，不弹模态框；显式 Stop（含原生菜单）和 Save last 30 s 的 Watching 快照才自动打开预览。需要的结束原因由 Host 状态提供。**F07**：结果区的最大化入口更明显，上下文说明可收起；依 ADR-0035 保留显式可见 Panel 的尺寸，不自动隐藏或缩小；已分配 Tool 仅因当前 Tab 不适用时，显示诚实的紧凑说明和 Hide Panel（现有 `region.toggle`）；真正未分配的区域及 Tool 拖动期间保留投放提示。用户的布局选择保留，全部经 Dock 意图与投影实现。**F08**：Opening & Resources 先给出容量、当前使用和状态的摘要，cohort/revision/ACK 等精确身份放进可展开的详情，值保持完整 | 已实现四项；自动化与六组外观/尺寸的浏览器呈现检查通过；native GUI pending |
 | 5 | Plan Profile 的截断告警：F06 | 截断短缺关联到真实算子，同类短缺合并为带数量和位置的摘要（跨作用域的重复只显示一次并注明来源）；Profile 默认突出关键指标；每节点预算与全部短缺证据保留，不补齐比例，不扩大采集上限 | 未开始 |
 
 ## 阶段 1 验证（2026-10-07）
@@ -128,3 +128,40 @@ cargo test -p prisena-default-worker --locked --no-default-features \
 - 性能优化本身：巡检的录制没有 `comparisonContext`，不能作为优化前后的对照。若要优化，另行固定 fixture、构建、
   设置与操作序列，分别重复测量冷路径和热路径。
 - SF 1 压力样本、真实 S3 网络鉴权、release 安全门禁、开发 `csv` 插件：沿用巡检报告的限制，不在这里补测。
+
+## 阶段 4 验证（2026-10-07）
+
+- **F04**：Generator 表单分为独立滚动的步骤区和占用真实布局高度的 launch 区，替代 sticky 操作区。
+  展开步骤和 Continue 导航滚动到最近可见位置并保留焦点；输入聚焦时滚动到操作区上方。
+  Browser Mock 在 3 种外观 × 2 种尺寸 × Panel 显示/隐藏中，48 次步骤鼠标/Tab 导航与
+  4 次最小窗口末尾 Format 输入聚焦检查通过；四个步骤的标题始终可到达。
+- **F05**：Realm/Operation/Stage/Code 四份 `Record<生成枚举, MessageKey>` 共覆盖 3/6/104/203 个值，
+  阅读标签与完整 wire 名并列；Copy summary 的 wire 文本不变。预览表格在自己的区域滚动，
+  header 和 Export/Copy/Discard 在最小窗口保持可见。Host 状态的 `endReason` 与 owner 的
+  `captureToken` 同时存在/消失，来自同一份冻结事实；`manual`（含原生菜单 Stop）与
+  `watchingSnapshot` 自动打开，`deadline`/`jobsSettled`/`extensionLimit` 仅礼貌宣布 Ready。
+  五种结束原因的 DOM 回归和浏览器 fixture 通过，阶段 1 的 token 消息回归仍通过。
+- **F07 / ADR-0035 决定**：不自动隐藏或缩小 Panel。纯布局投影区分未分配、不适用与已收起，
+  React 只呈现该状态和发送现有可见/最大化意图。Generation Tab 的不适用 Panel 保留 requested size，
+  Hide Panel 可一次关闭；实际 Tool pointer drag 恢复投放邀请。Run Result 标题条显示文字最大化操作，
+  context 可收起，窗口内切换 Tab 后仍保留选择；焦点返回同一语义的恢复控件。
+  1440×920 的同一个录制 Mock Run，变更前与变更后普通 Panel 的结果 viewport bounding height
+  均为 **176 px**（原巡检约 186 px；没有擅改 requested 220 px）；收起 context 后宽度从
+  **1067 → 1314 px**，高度仍为 176 px；显式最大化后为 **1362×817 px**。
+  scrollbar 内侧 clientHeight 对应 **168 / 176 / 817 px**，与 bounding height 分开记录。
+  1080×700 显式最大化后 bounding height 为 **597 px**。Arrow 分页/虚拟化与 Run 身份不变。
+- **F08**：Opening & Resources 先列配置/有效容量、上次 ACK 的使用和状态；没有 Worker、未知读数和
+  Refresh 失败都不推断零。精确 producer/entry/epoch/cohort/revision/ACK 和原始 byte count 在原生
+  `details` 中完整保留，pending policy 仍在折叠详情外可见。Full SettingsWindow 的浏览器 fixture 在
+  Ready / no Worker × 六组外观与尺寸中检查摘要、键盘展开、完整身份、Refresh 返回 ACK 42 与无水平溢出。
+- 自动化：`bun run typecheck`、`bun test tests`（1,669 pass，0 fail；154 个文件，31,021 个断言）、
+  `bun run build`、`bun run frontend-selection:check`（6 组，含 `parquet-preview-no-query`）、
+  `cargo fmt --all -- --check`、`cargo test --workspace --locked`（773 pass，0 fail，20 ignored）、
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`、`bun run wire:check` 与 `git diff --check` 通过。
+  Rust 仅新增 owner 状态字段、从冻结事实的投影和对应回归；不改变录制、Job、权限或采集上限。
+- 原生：**native GUI pending**。桌面检查仍为 `locked=1 onConsole=1`，本阶段未运行 GUI，也未生成新的
+  原生验收。解锁后需在隔离 debug bundle 中验证 60 s deadline 不弹窗、WebView/Help Stop 弹窗、
+  最小窗口 Generator、Run Result 最大化和 Settings。自动化 Host 结束事实与浏览器呈现不能代替 WKWebView 验收。
+- 证据：主仓库忽略目录 `target/ui-audit-evidence/phase-4/`；包含 baseline/result geometry、Generator
+  交互记录、performance/settings fixture 检查、Light/Dark/System 的截图与对应 DOM/AX、自动化日志、
+  原生锁定状态与 review 记录。阶段 worktree 移除不会删除该目录。

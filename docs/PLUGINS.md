@@ -1811,6 +1811,15 @@ bounds stay unchanged. No engine enters the Host/contract/common runtime.
 These limits do not cover Session retained evidence, metadata arrays, decode
 buffers, results or RSS; execution units are not CPU quota or total threads.
 
+Opening & Resources summarizes configured target capacity, each acknowledged
+Worker's effective capacity, reserved memory/execution units at its last ACK,
+and applied/draining/overcommitted status. It states that capacity is a limit
+and use is not a live sample; unavailable is never zero. Disclosure retains
+complete producer/entry/epoch/cohort and target/effective revision identities,
+the real reading sequence, exact byte counts and policy details. Refresh still
+performs the existing explicit settings read and projects the returned ACK;
+presentation adds no polling, settings or Worker protocol.
+
 ## Local performance recording and export
 
 Ordinary builds provide Performance controls and the native Help submenu under
