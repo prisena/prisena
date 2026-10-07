@@ -6,8 +6,9 @@
 
 阶段 2、阶段 4 的指定交互和阶段 5 的证据呈现通过原生 WKWebView 复核；阶段 3 的 Worker 丢失
 不再污染后续 capture。回调 warning **仍存在**，已找到第一个 warning 的事件归属，但尚未确定
-其原始注销/迟到交付的完整因果链。另记录 Recording 的尾部标记验收差异和最小窗口 Plans 的布局缺陷。
-本 PR 只提交记录，不修复新发现的问题，也不将部分通过写成全部通过。
+其原始注销/迟到交付的完整因果链。另记录 Recording 的尾部标记策略和最小窗口 Plans 的布局缺陷。
+这些是初次验收的结论；各项后续状态单独记录，不改写原始测量。
+初次验收 PR 只提交记录，不修复新发现的问题，也不将部分通过写成全部通过。
 
 ## 构建、隔离与证据
 
@@ -92,11 +93,12 @@ C08 只做取消保存与 Copy summary，原文在 `C08-summary.txt`，没有 ca
 不会继承旧诊断端点；Owner/Editor 的真实 final 没有缺失。`worker-kill.json`、`worker-retry.json` 与
 `37-worker-lost`、`40-reopened-new-session`、`41-count-after-retry` 绑定进程及真实重试。
 
-**验收差异 N02**：指定的“正常 Recording 的 workerTailUnavailable 为 0”没有达到。源码
+**N02 / 预期 Host 策略，非缺陷**：原指定的“正常 Recording 的 workerTailUnavailable 为 0”预期不正确。源码
 `src-tauri/src/performance_capture.rs` 的 Stop 分支在 `worker_gate_view().1.is_some()` 时 drain 后无条件调用
 `note_worker_tail_unavailable()`，deadline gate 也调用它；这包括 C03 无活 Worker 的情况。
 Watching snapshot 不走此 Stop 分支，所以 C09 为 0。该计数不能归因于 #618 的未发送探针，
-也不能据 aligned clock 反过来清洗尾部标记。记录真实差异，留给 Lead 判断 Host 的保守尾部策略与验收预期；本 PR 不改策略。
+也不能据 aligned clock 反过来清洗尾部标记。Host 不等待 Worker final flush，保守标记尾部不可用，
+即使没有 Worker 参与也标记；Watching 快照不使用该标记。Lead 已确认这是预期策略，产品与原始计数不变。
 
 ### 第一个 Tauri warning 的归属
 
@@ -180,14 +182,55 @@ Run Result 的原生 AXTable frame（macOS points，不是 Retina 截图像素�
 显示，展开“Operator metrics limited”组原文（Run 概括组仍折叠）。Map 整个 AX region 仅 **986×74 points**，
 工具栏、路径与状态已占满，图面不可见；`96-multi-map-dark-minimum`。使用现有 Toggle Bottom Panel 后 Map region
 变为 **986×298 points**，可滚动查看真实算子，`104-multi-map-dark-minimum-panel-hidden`。最小窗口同时保留这些
-区域的呈现没有通过；隐藏 Panel 后的成功不能替代这一失败。遵守 ADR-0035，没有自动缩小 Panel，也未在本 PR 修布局。
+区域的呈现没有通过；隐藏 Panel 后的成功不能替代这一失败。遵守 ADR-0035，没有自动缩小 Panel，初次验收 PR 未修布局。
 
 ## 未验证、检查与清理
 
-- N01 的完整注销根因仍 pending；N02 的正常 Recording 非零尾部标记、N03 的组合布局失败均保留，未修复。
+- 初次验收时 N01 根因 pending、N03 组合布局失败；后续 N03 修复见下文。N02 是预期 Host 策略。
   远程/vault/release 分发、开发 CSV、SF 1 压力、jobsSettled/extensionLimit 的原生流程不在本次通过项中。
-- 本 PR 只修改文档。实际隔离 native bundle 构建、签名校验通过；提交前检查文档事实/证据文件/相对链接及
-  `git diff --check`。没有将之前阶段的测试计数冒充为本 PR 新跑的 Rust/前端测试。
+- 初次验收 PR 只修改文档。实际隔离 native bundle 构建、签名校验通过；提交前检查文档事实/证据文件/相对链接及
+  `git diff --check`。没有将之前阶段的测试计数冒充为初次验收 PR 新跑的 Rust/前端测试。
 - 17:54:19 +0800，用检查 frontmost 后的 native ⌘Q 退出 PID 81712。`cleanup.json` 确认隔离 bundle 的
   Host/Worker 与证据目录 helper 均无残留；worker-owned caffeinate 未启动，Lead PID 75257 仍运行并保留，交由 Lead 停止。
   隔离配置、synthetic 数据和全部证据保留，供复核。worktree 清理不会删除主仓库证据目录。
+
+## N03 后续修复与原生复核（2026-10-07）
+
+根因是 fill 布局的 plan surface 使用可收缩 flex、没有高度下限；原生展开后 94.34375 px 高的警告区域
+已足以压缩最小窗口的 artifact 图面，虽未达到其既有 128 px 上限。改为 focusable artifact 自身滚动，Map/Raw/Profile 保留
+240 CSS px 下限；警告区域有名称、可聚焦、保持原有 128 px 上限，原文仍可键盘访问。
+没有改变 Tool Dock 或 Panel 的 requested size。
+
+证据在主仓库 `target/ui-audit-evidence/native-followup-20261007/`，不是上文初次验收目录。
+两份默认 selection 的隔离 debug bundle 在 macOS 27.0.1 / arm64 运行，ad hoc 签名与严格验证通过，
+用 `open -n` 启动；`n01-main/binding.json`、`n03/binding.json` 和各自的 `build-overlay.json`、
+`native-build.log` 绑定源、签名后的实际 executable hash。未使用凭据或远程连接；只打开 demo 副本。
+
+| 构建 | 源 commit / identifier | Host SHA-256 | Worker SHA-256 |
+| --- | --- | --- | --- |
+| 修复前 | `ae74b4a6` / `app.prisena.audit.churn.main.20261007` | `e956ce82d2a61c24d5704a75e179513eec29409b00728de6a1e288a396e46742` | `0dd9d85c9ffc7cb6b7d3813c6a5439c81c182ac8c611c2f35243c9a314b576c7` |
+| N03 修复 | `e0f3c1ed417812a4858fff81cdb3378283e88e72` / `app.prisena.audit.plans.height.20261007` | `d9a5644cf4d26c4f8b028b1a279ddb3e9014899513a91bae854591dce6a3b913` | `0dd9d85c9ffc7cb6b7d3813c6a5439c81c182ac8c611c2f35243c9a314b576c7` |
+
+同一 demo、同一多算子 SQL（上文 Run 2），1080×700、Panel 220、Executed Physical Plan，
+展开指标 warning 原文而 Run warning 折叠。原生 DevTools 测量单位为 CSS px / macOS points，非 Retina 像素：
+
+| 测量 | 修复前 | 修复后 |
+| --- | ---: | ---: |
+| artifact 可见 / 内容高 | 197 / 197 | 197 / 363 |
+| Map 全区高 | 73.65625 | 240 |
+| 图面高 | 0 | 142 |
+| Panel 高 | 220 | 220 |
+
+原始失败再次复现：`n01-main/14-baseline-map-minimum-expanded`、`map-geometry-before.json`。
+修复后 artifact 聚焦并 PageDown 即可看到实际算子；初始位置仍可因展开原文而需要滚动，不声称全部同时可见。
+`n03/02-fixed-minimum-map-keyboard-scrolled`、`03-fixed-dark-minimum-map`、
+`04-fixed-dark-minimum-raw`、`05-fixed-dark-minimum-profile`、`08-fixed-light-minimum-map`
+及三个 `geometry-dark-minimum-*.json` 证明 Light/Dark、Map/Raw/Profile 可读，Panel 保留 220。
+1440×920 的 Dark/Light `06`、`07` 保持无需 artifact 滚动；`geometry-dark-large-map.json` 的 Map 全区
+为 323.65625、图面 225.65625、Panel 220。Browser Mock 的 12 张 Light/Dark × 两尺寸 × 三视图截图
+仅证明呈现；在相同 browser 状态临时应用旧 flex 规则，1440×920 surface 修复前后都是 305 px
+（`browser-large-before-after.json`），不冒充旧构建原生比较。
+
+每个 flow 重新检查桌面解锁，所有按键前检查 frontmost，使用 AX 和独立 modifier 事件。
+N03 Host PID 23007 / Worker 23305 在 18:32:25 +0800 正常退出；Lead caffeinate PID 75257 保留。
+自动化检查与 review 结果见[台账的后续验证](ui-audit-improvement-plan-20261007.md#n03n02-后续验证2026-10-07)。

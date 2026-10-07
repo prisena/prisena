@@ -305,6 +305,7 @@ function PopulatedPlanPane({
         className="plan-pane__artifact"
         role="tabpanel"
         aria-labelledby={`${paneId}-phase-${Math.max(0, activePhaseIndex)}`}
+        tabIndex={0}
       >
       <div className="plan-pane__evidence-bar">
         <PlanEvidenceBadge provenance="authoritative">{t("plan.rawAuthoritative")}</PlanEvidenceBadge>

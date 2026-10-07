@@ -512,6 +512,11 @@ is neither a unique-warning count nor a count of omitted metrics. Compact Map
 and sequence rows use their secondary line for a shortfall; the full native
 label stays in title/ARIA and the Inspector.
 
+In the fill layout, the artifact is a keyboard-focusable scroll region; Map,
+Raw and Profile retain at least 240 CSS pixels of surface height. The labeled
+capture-warning region independently scrolls at its existing 128-pixel cap,
+so original strings remain reachable without shrinking or hiding the Panel.
+
 Profile leads each operator with this fixed, ordered set of verbatim DataFusion
 names, **only when captured**: `output_rows`, `elapsed_compute`, `bytes_scanned`,
 `output_bytes`, `peak_mem_used`, `spill_count`, `spilled_bytes`. Qualified values,
@@ -1911,6 +1916,10 @@ after discard or expiry. Explicit Stop (`manual`) and Save Watching
 announce readiness politely without opening a modal. Native menu and WebView controls
 project the same Host facts. Readable closed-enum labels sit beside verbatim wire
 names; the bounded copied summary keeps wire names.
+
+Recording Stop and deadline drain currently available diagnostics without waiting
+for a Worker final flush and conservatively mark `workerTailUnavailable`, even
+when no Worker participated; Watching snapshots do not use that marker.
 
 Save Watching uses a Host cutoff and a unique one-second all-realm drain; late post-cutoff records
 stay in Watching, while unavailable finals and unaligned tails remain explicit

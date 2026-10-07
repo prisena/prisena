@@ -363,6 +363,9 @@ projection warnings. Counts remain located on real artifact-local operators;
 unvisited subtree roots are lower bounds. Capture limits and the exact executed
 `Arc` are unchanged. [The plugin guide](PLUGINS.md#query-plan-evidence-and-shortfalls)
 states the bounds, warning-scope aggregation and Profile's key-metric reading.
+Expanded warning evidence scrolls separately at 128 CSS pixels; the focusable
+artifact scroll region preserves a 240-pixel minimum Map/Raw/Profile surface
+without changing the Dock's requested region sizes.
 
 ## Workspace, Session and Run lifetime
 
@@ -743,6 +746,9 @@ Watching. Each unaligned observation retains its original clock axis through lat
 calibration and is rebased in every freeze mode. Trusted Host rejections and real
 client overflow are separately counted once. Checked probe offsets and serialized
 control timestamps isolate concurrent generations without recorder panic.
+Recording Stop/deadline conservatively mark `workerTailUnavailable` without
+waiting for a Worker final flush, including when no Worker participated;
+Watching snapshots do not use that marker.
 Native GUI acceptance is pending; Browser Mock proves presentation only.
 
 Phase 3b's focused `src/performance/` modules add enabled foreground Event Timing,

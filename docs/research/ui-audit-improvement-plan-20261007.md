@@ -33,8 +33,8 @@
 | 1 | 三个状态缺陷：F01、F09、F10 | **F01**：新批次草稿的自动目录名跟随 Scale Factor 变化；手改过的名称保留；已完成批次的冻结信息不变。**F09**：保存/复制/取消/失败提示绑定到产生它的 `captureToken`，token 变化时清除旧提示，旧 token 晚到的异步结果不写入当前提示。**F10**：页面通过 `view.reveal` 请求 Properties 等主侧栏 Tool 时，若主侧栏正显示 Generator 或 Connections，就切回工具视图，使被请求的 Tool 可见；Dock 接口与布局投影不变，也不经 Workspace reducer 移动 Tool。三项各有回归测试 | 已合入 [#610](https://github.com/prisena/prisena/pull/610)，`e54392c6` |
 | 2 | 查询失败与 Run 命名：F02、F03 | **F02**：`queryPlanningFailed` 等失败码在 Query 区显示类型化的可操作提示，例如检查表名/列名，并列出当前 Session 实际注册的表；原始码、subject 和已有的有界诊断作为详情原样保留；同一失败不再在 Toast、编辑器下方和 Properties 重复出现三遍；成功执行后错误清除，旧 Run 保留。**F03**：Run 有稳定的展示名（Workspace 内单调递增的序号加 SQL 摘录），用于 Tab、面包屑/页头、Quick Access 和结果标题；精确的 job handle 在详情和提示中仍可查看；Run 身份、生命周期和 SQL 证据不变 | 已合入 [#611](https://github.com/prisena/prisena/pull/611)，`ad66f197`；阶段 2 原生交互已复核，见[验收记录](ui-audit-native-acceptance-20261007.md) |
 | 3 | 诊断：回调 warning 与故障后录制缺口 | **回调**：原生复现 `[TAURI] Couldn't find callback id`，确定是哪一类回调（事件监听、Job Channel 还是 invoke）在什么生命周期点失效；若是真实的泄漏或时序问题，在所属接缝修复并补测试。**缺口**：查清 Worker 故障后，同一 Host 后续每份录制为什么都带着 `closedRealms=1 / missingFinal=2`，直到 Host 重启；新的录制代际只应期待本代仍存活的来源，真实丢失只计入发生丢失的那份录制。若找不到根因，提交诊断记录，不做猜测性修复 | 已合入 [#612](https://github.com/prisena/prisena/pull/612)，`c7186c72`；原生 capture 代际通过，warning 事件归属已定位、注销根因仍 pending，见[验收记录](ui-audit-native-acceptance-20261007.md) |
-| 4 | 布局与信息密度：F04、F05、F07、F08 | **F04**：Generator 的步骤区独立滚动，操作区占用真实高度，聚焦的输入滚动到操作区上方。**F05**：录制预览显示友好的阶段名，原始码作为次要信息；预览区独立滚动，导出操作始终可见；按时限、Job 结束或延长上限到时自动结束时只给出状态提示，不弹模态框；显式 Stop（含原生菜单）和 Save last 30 s 的 Watching 快照才自动打开预览。需要的结束原因由 Host 状态提供。**F07**：结果区的最大化入口更明显，上下文说明可收起；依 ADR-0035 保留显式可见 Panel 的尺寸，不自动隐藏或缩小；已分配 Tool 仅因当前 Tab 不适用时，显示诚实的紧凑说明和 Hide Panel（现有 `region.toggle`）；真正未分配的区域及 Tool 拖动期间保留投放提示。用户的布局选择保留，全部经 Dock 意图与投影实现。**F08**：Opening & Resources 先给出容量、当前使用和状态的摘要，cohort/revision/ACK 等精确身份放进可展开的详情，值保持完整 | 已合入 [#613](https://github.com/prisena/prisena/pull/613)，`b87ed363`；指定原生交互已复核，另记录 Plans 组合布局缺陷 N03，见[验收记录](ui-audit-native-acceptance-20261007.md) |
-| 5 | Plan Profile 的截断告警：F06 | 截断短缺关联到真实算子，同类短缺合并为带数量和位置的摘要（跨作用域的重复只显示一次并注明来源）；Profile 默认突出关键指标；每节点预算与全部短缺证据保留，不补齐比例，不扩大采集上限 | 已合入 [#614](https://github.com/prisena/prisena/pull/614)，`10b9c876`；原生证据呈现通过，最小窗口保留 Panel 并展开 warning 的布局未通过，见[验收记录](ui-audit-native-acceptance-20261007.md) |
+| 4 | 布局与信息密度：F04、F05、F07、F08 | **F04**：Generator 的步骤区独立滚动，操作区占用真实高度，聚焦的输入滚动到操作区上方。**F05**：录制预览显示友好的阶段名，原始码作为次要信息；预览区独立滚动，导出操作始终可见；按时限、Job 结束或延长上限到时自动结束时只给出状态提示，不弹模态框；显式 Stop（含原生菜单）和 Save last 30 s 的 Watching 快照才自动打开预览。需要的结束原因由 Host 状态提供。**F07**：结果区的最大化入口更明显，上下文说明可收起；依 ADR-0035 保留显式可见 Panel 的尺寸，不自动隐藏或缩小；已分配 Tool 仅因当前 Tab 不适用时，显示诚实的紧凑说明和 Hide Panel（现有 `region.toggle`）；真正未分配的区域及 Tool 拖动期间保留投放提示。用户的布局选择保留，全部经 Dock 意图与投影实现。**F08**：Opening & Resources 先给出容量、当前使用和状态的摘要，cohort/revision/ACK 等精确身份放进可展开的详情，值保持完整 | 已合入 [#613](https://github.com/prisena/prisena/pull/613)，`b87ed363`；指定原生交互已复核；N03 后续布局修复原生通过，见[验收记录](ui-audit-native-acceptance-20261007.md) |
+| 5 | Plan Profile 的截断告警：F06 | 截断短缺关联到真实算子，同类短缺合并为带数量和位置的摘要（跨作用域的重复只显示一次并注明来源）；Profile 默认突出关键指标；每节点预算与全部短缺证据保留，不补齐比例，不扩大采集上限 | 已合入 [#614](https://github.com/prisena/prisena/pull/614)，`10b9c876`；原生证据呈现通过；N03 后续修复在保留 Panel 和展开 warning 时原生通过，见[验收记录](ui-audit-native-acceptance-20261007.md) |
 
 ## 阶段 1 验证（2026-10-07）
 
@@ -120,8 +120,9 @@ cargo test -p prisena-default-worker --locked --no-default-features \
   正常 / loss / 无新 Worker / Retry 后两次 capture 为 **0/0 → 1/0 → 0/0 → 0/0 → 0/0**，全部 invalid=0。
   首个 warning 属于 `format-capability-directory-changed`，在 Open 阶段出现；另有 Settings 事件 warning。
   首个 id 的早期 register/unregister 与 native unlisten 结果未捕获，清理根因仍 pending，未猜测性修复。
-  Recording 的 workerTailUnavailable=1 来自 Host Stop/deadline 的保守标记，未达到正常 capture 预期的 0；
-  Watching 内真实 Query 的 Worker clock aligned 且该计数为 0。详见[原生记录与验收差异 N01/N02](ui-audit-native-acceptance-20261007.md)。
+  Recording 的 workerTailUnavailable=1 是预期 Host Stop/deadline 保守策略，包括没有 Worker 参与时；
+  原验收预期的 0 不正确，产品不改。Watching 内真实 Query 的 Worker clock aligned 且该计数为 0。
+  详见[原生记录与 N01/N02](ui-audit-native-acceptance-20261007.md)。
 - 证据：主仓库 `target/ui-audit-evidence/phase-3/` 中的 manifest 摘录、五个 red 日志、green/gate 日志、
   `tauri-event-lifecycle.mjs` 及两次实验日志、`headless-capture-coverage.json`、`binding.json`、
   `native-status.json` 和 `review.md`。普通 debug 链接仍输出既有的 macOS `__eh_frame` compact-unwind size warning；
@@ -211,7 +212,7 @@ cargo test -p prisena-default-worker --locked --no-default-features \
   **8/432/219**（算子/指标/序列），两者的 Map/Raw/Profile、作用域合并、原文展开、节点短缺、key metrics
   与不完整时抑制相对条通过。Light 大窗口和 Dark 最小窗口均检查；最小窗口的可阅读检查隐藏 Panel。
   另有 **N03 未通过**：1080×700 同时保留 Panel 并展开指标 warning，Map 全区仅 74 points、图面不可见；
-  显式隐藏 Panel 后为 298 points。未自动缩小 Panel 或在本 PR 修复；[阶段 5 原生记录](ui-audit-native-acceptance-20261007.md)。
+  显式隐藏 Panel 后为 298 points。未自动缩小 Panel，初次验收 PR 未修复；[阶段 5 原生记录](ui-audit-native-acceptance-20261007.md)。
 - 证据：主仓库 `target/ui-audit-evidence/phase-5/`，含真实 frame/header、Mock 比较、
   浏览器截图及 DOM/AX、交互检查、自动化日志、绑定、原生状态与复核记录。worktree 清理不会移除它。
 
@@ -263,12 +264,34 @@ cargo test -p prisena-default-worker --locked --no-default-features \
   1. 阶段 2 的失败指导/成功清除与 Run 名称通过；阶段 4 的指定交互通过。
   2. 阶段 3 的 loss 仅计入发生代，后续三份 capture 不继承闭合/缺 final；首个 callback warning 的目录
      事件归属已确认，但早期注销与 native unlisten 结果缺失，**N01 根因仍 pending**。
-  3. 正常 Recording 的 `workerTailUnavailable=1` 未达预期，**N02 验收差异**来自 Stop/deadline 的
-     Host 保守标记，不能据此否定 #618 的探针修复；真实 Watching Query 对时与零标记已有证据。
+  3. **N02 是预期 Host 策略，非缺陷**：Stop/deadline 不等 Worker final flush，保守标记
+     `workerTailUnavailable=1`，即使没有 Worker 参与；原验收预期有误，真实计数和产品不改。
   4. 阶段 5 的真实短缺/作用域/关键指标与绝对证据通过；**N03 最小窗口组合布局失败**：同时保留 Panel
-     并展开 warning 后图面不可见，用户显式隐藏 Panel 可恢复。按本次边界只记录，不修改产品。
+     并展开 warning 后图面不可见，用户显式隐藏 Panel 可恢复。初次验收只记录；后续修复与复核见下文。
   证据在主仓库 `target/ui-audit-evidence/native-20261007/`，不会随 worktree 清理删除。17:54:19 +0800
   已退出测试 App/Worker/helper，没有 worker-owned caffeinate；Lead 的 caffeinate PID 75257 保留，由 Lead 停止。
+
+## N03/N02 后续验证（2026-10-07）
+
+- N03 根因：warning 原文展开占用 artifact 的真实高度，fill surface 的可收缩 flex 没有高度下限，
+  最小窗口的 Map 图面被压到 0。修复让 focusable artifact 滚动，并给 Map/Raw/Profile 240 CSS px
+  surface 下限；警告自身仍以 128 px 为上限、可聚焦、具名。原文、分页与虚拟化不变；Panel 仍为请求的 220。
+- `bun run typecheck`、`bun test tests`（**1,686 pass / 0 fail，157 files**）、`bun run build`
+  （7 assets，无 mock recordings）与 `bun run frontend-selection:check`（六个 selection）通过。
+  新增两个结构回归验证可聚焦滚动与高度下限。只改 frontend/docs，无 Rust、wire、能力或 ADR 变更。
+  Standards / Spec 并行复核无代码问题；文档事实、相对链接和 `git diff --check` 通过。
+- Browser Mock：Light/Dark × 1440×920/1080×700 × Map/Raw/Profile 的 12 个展开警告视图通过，
+  两个 warning 组均展开、Panel 220、没有横向溢出。最小 surface 为 240 / 图面 142；大窗口相同状态
+  临时使用旧 flex 规则的 surface 修复前后均为 305。只作为呈现证据。
+- 原生：`ae74b4a6` 再次复现 exact N03（全 Map 73.65625 / 图面 0）。隔离 debug bundle `e0f3c1ed`
+  保留 Panel 220，Map 全区 240 / 图面 142，artifact 聚焦后 PageDown 到达实际算子；Light/Dark 最小窗口
+  Map/Raw/Profile 和 1440×920 复核通过。原文展开后可以需要滚动，未声称所有区域同时可见。
+  [完整 follow-up](ui-audit-native-acceptance-20261007.md#n03-后续修复与原生复核2026-10-07)
+  保留源、签名后 Host/Worker hashes、测量与截图文件名。
+- N02 仅修正文档：Host Stop/deadline 不等 Worker final flush、即使没有 Worker 也保守标记尾部不可用；
+  Watching 不使用该标记。`docs/PLUGINS.md` 和 `docs/ARCHITECTURE.md` 明示此策略，原始 manifest 不改。
+- 主仓库证据：`target/ui-audit-evidence/native-followup-20261007/n03/` 及 `n01-main/` 的基线，
+  不随 worktree 删除。N03 App/Worker 已正常退出，Lead caffeinate PID 75257 保留。
 
 ## 不在本计划内
 
