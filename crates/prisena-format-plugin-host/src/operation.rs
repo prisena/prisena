@@ -373,6 +373,12 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for CountedIo<T> {
 impl ConnectionInner {
     fn retire_lanes(&self) {
         self.monitor_stop.cancel();
+        // Business retirement also ends diagnostic participation. Retained
+        // Sessions/Runs may hold this connection after its process is gone.
+        // Atomics only: never wait for diagnostic socket disposal here.
+        if let Some((endpoint, _)) = self.diagnostics.get() {
+            endpoint.unavailable();
+        }
         for socket in [&self.control_abort, &self.bulk_abort] {
             if let Ok(mut socket) = socket.lock()
                 && let Some(socket) = socket.take()

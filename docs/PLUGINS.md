@@ -1887,6 +1887,17 @@ units, including association expiry and receiver/pending overflow. A batch can m
 Jobs: records of a Job not yet associated wait in order for at most one second while
 the rest proceed, and only they count as lost after it.
 
+Business connection retirement marks its diagnostic endpoint unavailable with
+atomics, without waiting for socket disposal. Retained Sessions and Runs may
+keep the connection alive, but a new capture Begin admits only open endpoints.
+Off still drains the ending generation's queued records and unreported closure;
+closed endpoints never wait for a receiver acknowledgement. Closure and absent
+finals remain in the capture that lost them, while later captures do not inherit
+that endpoint or spend their WebView final-segment window waiting for it.
+The diagnostic consumer completes retirement by closing the socket and waking
+an Off-parked receiver before excluding it; retained references do not keep
+that receiver asleep indefinitely.
+
 Query/cohort peak snapshots come from the already-required account close
 transaction, without a separate diagnostic ledger lock or scan. Finalization
 ends after the actual terminal commit and state-lock wait; preparation success

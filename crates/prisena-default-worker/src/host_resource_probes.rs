@@ -1,6 +1,8 @@
 //! Opt-in B2 observations of the real, confined release Worker. Job polling
 //! and explicit policy-ACK readings are measurement sampling, never UI APIs.
-use super::spawned_worker::{one_spawned_worker_at_a_time, worker_binary, worker_children};
+use super::spawned_worker::{
+    one_spawned_worker_at_a_time, set_diagnostic_capture, worker_binary, worker_children,
+};
 use super::*;
 use datafusion::arrow::array::{Array, Int64Array};
 use prisena_format_plugin_contract::{QuerySettingValueV1, default_query_settings_v1};
@@ -637,7 +639,7 @@ fn spawned_worker_capture_maps_streams_resources_and_spill() {
     struct Off;
     impl Drop for Off {
         fn drop(&mut self) {
-            prisena_format_plugin_host::set_worker_diagnostic_capture(None, 0, 100);
+            set_diagnostic_capture(None, 0);
         }
     }
     let _off = Off;
@@ -654,7 +656,7 @@ fn spawned_worker_capture_maps_streams_resources_and_spill() {
             },
         )
         .unwrap();
-    prisena_format_plugin_host::set_worker_diagnostic_capture(Some("window-spawned"), 1, 1);
+    set_diagnostic_capture(Some("window-spawned"), 1);
     let h = HostedPlugin::spawn("parquet");
     let pid = worker_children(&worker_binary())[0];
     let pressure =
@@ -699,9 +701,7 @@ fn spawned_worker_capture_maps_streams_resources_and_spill() {
     }
     std::thread::sleep(Duration::from_millis(30));
     drain(prisena_format_plugin_host::drain_worker_diagnostics());
-    drain(prisena_format_plugin_host::set_worker_diagnostic_capture(
-        None, 0, 2,
-    ));
+    drain(set_diagnostic_capture(None, 0));
     recorder.control("window-spawned", Control::Stop).unwrap();
     std::thread::sleep(Duration::from_millis(1010));
     recorder.tick();

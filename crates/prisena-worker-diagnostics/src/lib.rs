@@ -705,6 +705,8 @@ struct Wake {
     writer: UnixStream,
     control: Mutex<Control>,
     applied: Condvar,
+    #[cfg(test)]
+    parked_poll: AtomicBool,
 }
 /// Owns its dedicated receiver. Host Off polls only the wake stream. Worker
 /// Off still receives closed Begin/Stop commands, without sampling clocks.
@@ -764,6 +766,8 @@ impl Endpoint {
                 overflow: 0,
             }),
             applied: Condvar::new(),
+            #[cfg(test)]
+            parked_poll: AtomicBool::new(false),
         });
         let a = shared.clone();
         let b = wake.clone();
@@ -786,6 +790,13 @@ impl Endpoint {
     }
     pub fn retire(&self) {
         self.shared.close();
+        self.wake_receiver();
+    }
+    fn wake_receiver(&self) {
+        let byte = [1u8];
+        unsafe {
+            libc::write(self.wake.writer.as_raw_fd(), byte.as_ptr().cast(), 1);
+        }
     }
     /// Queue a generation-specific Stop before spawn; the child receives it
     /// after confinement. Registry subsequently sends the currently live Begin.
@@ -809,14 +820,24 @@ impl Endpoint {
         Sampler(self.shared.clone())
     }
     /// Wait for the receiver to apply the new read set. Failure is diagnostic
-    /// unavailable only. Queued old generation data is removed before return.
+    /// unavailable only. Begin clears old queued data before acknowledgement;
+    /// a closed receiver refuses immediately, leaving its tail for Host drain.
     pub fn set_generation(&self, generation: u64) -> bool {
         if !self.host {
+            return false;
+        }
+        if !self.shared.open.load(Ordering::Acquire) {
+            self.retire();
             return false;
         }
         let Ok(mut c) = self.wake.control.lock() else {
             return false;
         };
+        if !self.shared.open.load(Ordering::Acquire) {
+            drop(c);
+            self.retire();
+            return false;
+        }
         if c.desired == generation && c.applied == c.revision {
             return self.shared.open.load(Ordering::Acquire);
         }
@@ -826,14 +847,13 @@ impl Endpoint {
             c.queue.clear();
         }
         let revision = c.revision;
-        let byte = [1u8];
-        unsafe {
-            libc::write(self.wake.writer.as_raw_fd(), byte.as_ptr().cast(), 1);
-        }
+        self.wake_receiver();
         let result = self
             .wake
             .applied
-            .wait_timeout_while(c, Duration::from_secs(1), |c| c.applied < revision);
+            .wait_timeout_while(c, Duration::from_secs(1), |c| {
+                c.applied < revision && self.shared.open.load(Ordering::Acquire)
+            });
         let applied = result.is_ok_and(|(c, _)| c.applied >= revision);
         if !applied {
             self.shared.close();
@@ -1003,6 +1023,8 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
                 revents: 0,
             },
         ];
+        #[cfg(test)]
+        wake.parked_poll.store(!enabled, Ordering::Release);
         let result = unsafe {
             libc::poll(
                 fds.as_mut_ptr(),
@@ -1014,6 +1036,8 @@ fn receiver(shared: Arc<Shared>, wake: Arc<Wake>, reader: UnixStream, host: bool
                 },
             )
         };
+        #[cfg(test)]
+        wake.parked_poll.store(false, Ordering::Release);
         if result < 0 {
             if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
                 continue;
@@ -1193,6 +1217,61 @@ mod tests {
     use super::*;
     use std::os::fd::{FromRawFd, OwnedFd};
     pub(super) static SERIAL: Mutex<()> = Mutex::new(());
+    #[test]
+    fn unavailable_off_receiver_releases_its_socket_and_thread_on_consumer_begin() {
+        let (a, _peer) = pair().unwrap();
+        let endpoint = Endpoint::host(a).unwrap();
+        until(|| endpoint.wake.parked_poll.load(Ordering::Acquire));
+        assert!(endpoint.counters().parked);
+        endpoint.unavailable();
+        assert!(endpoint.shared.socket.lock().unwrap().is_some());
+        assert!(!endpoint.set_generation(301));
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !endpoint
+            .thread
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .is_finished()
+            && Instant::now() < deadline
+        {
+            std::thread::yield_now();
+        }
+        assert!(endpoint.shared.socket.lock().unwrap().is_none());
+        assert!(
+            endpoint
+                .thread
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .is_finished()
+        );
+    }
+    #[test]
+    fn retired_receiver_cannot_consume_the_final_segment_drain_window() {
+        let (a, _peer) = pair().unwrap();
+        let endpoint = Endpoint::host(a).unwrap();
+        assert!(endpoint.set_generation(301));
+        endpoint.retire();
+        endpoint
+            .thread
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap()
+            .join()
+            .unwrap();
+
+        let started = Instant::now();
+        assert!(!endpoint.set_generation(0));
+        assert!(!endpoint.set_generation(302));
+        assert!(
+            started.elapsed() < Duration::from_millis(250),
+            "a closed receiver cannot acknowledge Off/Begin; never wait out the one-second WebView drain"
+        );
+    }
     #[test]
     #[ignore = "local release production Worker diagnostic Off microbenchmark"]
     fn observability_worker_off_microbaseline() {

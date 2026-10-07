@@ -768,6 +768,16 @@ tails have explicit coverage. Worker-bearing snapshots retain the1-second bounde
 cleanup window. Compact private scope IDs preserve the8MiB conversion arena and
 16MiB export cap; generation changes isolate losses, proof tickets and associations.
 
+Retiring a business connection atomically marks its diagnostic endpoint
+unavailable. Retained Session/Run references do not enroll that closed endpoint
+in a later Begin. Off drains its last records and unreported closure for the
+ending generation, but an exited receiver cannot consume the WebView final
+segment's1-second deadline waiting to acknowledge Off. Existing frozen closure
+and missing-final coverage is preserved.
+The diagnostic consumer closes the socket and wakes an Off-parked receiver
+before excluding it; business retirement itself performs neither socket I/O nor
+an acknowledgement wait.
+
 
 Worker diagnostic producer handoff is bounded and nonwaiting: launch retains only
 two genuine startup pairs, accepted Ready publishes an endpoint-owned canonical
