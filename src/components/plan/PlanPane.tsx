@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useI18n } from "../../i18n";
+import { runDisplayName } from "../../workbench/runDisplayName";
 import { TABLE_HEIGHT } from "../table/tableGeometry";
 import {
   CollapsiblePanelHeader,
@@ -155,6 +156,7 @@ function PopulatedPlanPane({
     return (
       <PlanComparePane
         runId={query.runId}
+        displayName={runDisplayName(query, t)}
         evidence={query.planEvidence}
         height={height}
         onClose={() => {
@@ -213,11 +215,11 @@ function PopulatedPlanPane({
       <CollapsiblePanelHeader
         className="plan-pane__header"
         title={t("plan.title")}
-        subtitle={t("plan.producer", {
+        subtitle={<span title={query.runId}>{t("plan.producer", {
           producer: query.planEvidence.producer.namespace,
           version: query.planEvidence.producer.engineVersion,
-          runId: query.runId,
-        })}
+          runName: runDisplayName(query, t),
+        })}</span>}
         bodyId={panelDisclosure.bodyId}
         expanded={panelDisclosure.expanded}
         onToggle={panelDisclosure.toggle}

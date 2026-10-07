@@ -4,6 +4,8 @@ import { I18nProvider, messages, interpolate, type MessageKey } from "../src/i18
 import { runDisplayName } from "../src/workbench/runDisplayName";
 import { RunSummaryPage, RunResultsPage, ArrowAccountPage } from "../src/components/run/RunAccountPages";
 import { QueryEditor } from "../src/components/query/QueryViews";
+import { PlanPane } from "../src/components/plan/PlanPane";
+import { PlanComparePane } from "../src/components/plan/PlanComparePane";
 import { navigationChoiceLabel } from "../src/workbench/navigationController";
 import { createInspectorWorkspaceState } from "../src/workbench/workspaceReducer";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
@@ -30,6 +32,24 @@ test("SQL excerpts collapse whitespace, bound Unicode and leave the SQL untouche
   expect(Array.from(label.split(" · ")[1]!)).toHaveLength(64);
   expect(label).not.toContain("�");
   expect(original.sql).toBe(sql);
+});
+
+test("Run ordinal presentation uses the i18n number formatter", () => {
+  expect(runDisplayName({ ...run, displayOrdinal: 1000 }, t)).toBe("Run 1,000 · SELECT COUNT(*) FROM data");
+});
+
+test("Plans and Phase Pair headers name the Run, retaining the producer and exact handle", () => {
+  const headers = [
+    <PlanPane query={run} />,
+    <PlanComparePane runId={run.runId} displayName={name} evidence={run.planEvidence} height="fill" onClose={() => {}} />,
+  ];
+  for (const header of headers) {
+    const markup = renderToStaticMarkup(<I18nProvider>{header}</I18nProvider>);
+    expect(markup).toContain(`title="${run.runId}"`);
+    expect(markup).toContain(name);
+    expect(markup).toContain(run.planEvidence.producer.namespace);
+    expect(markup).toContain(run.planEvidence.producer.engineVersion);
+  }
 });
 
 test("page/result/inline-summary titles use the shared name, retaining the exact handle", () => {
