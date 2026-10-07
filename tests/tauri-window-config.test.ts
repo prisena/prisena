@@ -116,11 +116,11 @@ describe("macOS window chrome", () => {
     // uses the ICNS, while its default window icon requires a PNG.
     expect(config.bundle?.icon).toEqual(["icons/AppIcon.icns", "icons/AppIcon.png"]);
   });
-  test("builds the Worker binary before the dev server and before the frontend bundle", () => {
+  test("prepares the icon and Worker before the dev server and before the frontend bundle", () => {
     // Host and Worker come from one Cargo workspace; the hooks only make sure the
     // Worker binary exists beside the host executable (ADR-0155, docs/BUILD.md).
     expect(config.build?.beforeDevCommand).toBe(
-      "bun run scripts/build-worker.ts && bun run dev:browser",
+      "bun run icon && bun run scripts/build-worker.ts && bun run dev:browser",
     );
     expect(config.build?.beforeBuildCommand).toBe(
       "bun run icon && bun run scripts/build-worker.ts --release --sidecar && bun run build",

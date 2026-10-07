@@ -16,7 +16,7 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 
 | Command | What it does |
 | --- | --- |
-| `bun run dev` | `run-dev.sh`: checks Bun/Cargo, synchronizes locked frontend dependencies, builds the Worker, then `tauri dev` (Vite dev server plus the debug Host) |
+| `bun run dev` / `npm run dev` / `./run-dev.sh` | One launcher: checks native prerequisites, selects the pinned Bun and Rust toolchain, synchronizes locked frontend dependencies, builds the Worker, then `tauri dev` (app icon, Vite dev server and debug Host) |
 | `bun run dev:browser` | Vite only; the Browser Mock proves presentation, never native behavior, and replays the recordings under `test-data/mock/` that only this dev server serves |
 | `bun run build` | Frontend type check and Vite bundle into `dist/`, then `scripts/check-dist-assets.ts`: the bundle may hold no Browser Mock recording |
 | `bun run app:build` | `tauri build --config src-tauri/tauri.bundle.conf.json`: release Worker sidecar, frontend, release Host and `Prisena.app` |
@@ -26,12 +26,31 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 | `bun run wire:write` | Export `schemas/*.schema.json` from the Rust wire types (`cargo run -p prisena-schemas -- write`), then render `src/generated/wire/` (`scripts/generate-types.ts write`) |
 | `bun run wire:check` | Render both steps in memory and fail on any drift from the checked-in files |
 
-`tauri.conf.json` runs `bun run scripts/build-worker.ts && bun run dev:browser`
-before `tauri dev` and `bun run icon && bun run scripts/build-worker.ts --release
---sidecar && bun run build` before `tauri build`. `run-dev.sh` builds the
+`tauri.conf.json` runs `bun run icon && bun run scripts/build-worker.ts && bun run dev:browser`
+before `tauri dev` and `bun run icon && bun run scripts/build-worker.ts --release --sidecar && bun run build`
+before `tauri build`. `run-dev.sh` builds the
 Worker before starting the CLI because `tauri dev` waits only about three
 minutes for its development server and a cold Worker compile can take longer;
 the hook's second build is then a Cargo no-op.
+
+The three native development entry points work without a prior `bun install`.
+`run-dev.sh` reads the exact Bun version from `package.json`. It uses a matching
+active Bun, or reuses/downloads the official macOS release into the ignored
+`.scratch/dev-tools/bun-<version>/bin/`, verifies its version and prepends that
+directory to the launch's PATH. It does not replace the global Bun or edit shell
+profiles. Downloads require `curl` and `unzip`, included with macOS; a failed
+download or version mismatch stops startup and removes its temporary files.
+The Tauri CLI runs with `bun run --bun tauri`, so a separate Node installation
+is needed only when choosing the `npm run dev` entry point.
+
+Install Rust/Cargo through `rustup`, Xcode 26.4+ and a compatible `protoc` before
+the first native launch ([requirements](../README.md#requirements)). The launcher
+checks Cargo, `protoc` (or the executable selected by `PROTOC`) and Xcode's
+`actool` before downloading Bun, then invokes Cargo so rustup prepares the
+toolchain/components in `rust-toolchain.toml`
+without changing the user's default toolchain. First-launch toolchain and
+registry downloads need network access. A missing prerequisite or failed
+preparation stops before the Worker or Host starts.
 
 `run-dev.sh` runs `bun install --frozen-lockfile` on every launch, including
 when `node_modules/` already exists. This picks up newly locked dependencies

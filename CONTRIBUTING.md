@@ -31,15 +31,19 @@ repository root fixes the exact resolved dependency graph.
 Required tools:
 
 - macOS 26 or newer and Xcode 26.4 or newer selected by `xcode-select`;
-- Bun 1.4.2;
-- Rust 1.98.1 and Cargo — `rust-toolchain.toml` selects the tested version;
+- Bun 1.4.2 — the native launcher can download a project-local copy;
+- Rust/Cargo installed through rustup — `rust-toolchain.toml` selects and
+  prepares the tested Rust 1.98.1 toolchain on first use;
 - Protobuf compiler (`protoc`) that generates the checked gRPC descriptor set
   (33.4 is the reference version; 36.2 is also verified). The build checks
   the descriptor SHA-256 and rejects differing output;
 - registry access on the first build, or a populated local dependency cache.
 
 Ordinary development and tests need no Docker, GitHub CLI or external service;
-there is no CI workflow. Install locked frontend dependencies with:
+there is no CI workflow. Native development prepares locked frontend dependencies
+automatically with `bun run dev`, `npm run dev` or `./run-dev.sh`. The shell
+entry point also works before Bun is installed. For frontend-only builds/tests,
+install locked dependencies with the pinned Bun:
 
 ```bash
 bun install --frozen-lockfile
@@ -115,9 +119,11 @@ bun run app:build    # tauri build with the release Worker sidecar -> Prisena.ap
 bun run worker:build # build the Worker binary alone (see docs/BUILD.md for flags)
 ```
 
-`bun run dev` and `bun run app:build` are Tauri CLI commands; `tauri.conf.json`
-builds the Worker before `tauri dev`/`tauri build` run, and Cargo decides
-freshness. There is no staging tree, receipt, or artifact hashing — see
+`bun run dev` runs `run-dev.sh`, which prepares tools/dependencies and builds
+the Worker before starting the Tauri CLI. Its development hook generates the
+app icon before compiling the Host. `bun run app:build` uses the Tauri CLI's
+build hook; Cargo decides freshness. There is no staging tree, receipt, or
+artifact hashing — see
 [Building Prisena](docs/BUILD.md) for the build identity that replaces them.
 
 | Command | What it checks |
