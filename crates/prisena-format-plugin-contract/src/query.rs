@@ -632,6 +632,8 @@ pub fn validate_query_settings_v1(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Check the envelope's values and route. The sender and receiver bound the
+/// actual encoded bytes with [`MAX_QUERY_RUN_ENVELOPE_BYTES`].
 pub fn validate_query_run_envelope_v1(
     envelope: &QueryRunEnvelopeV1,
     declaration: &QueryImplementationDeclarationV1,
@@ -641,15 +643,7 @@ pub fn validate_query_run_envelope_v1(
     process_epoch: &str,
     expected_target_kind: &InspectionTargetKindV1,
 ) -> Result<(), QueryContractErrorV1> {
-    let encoded = serde_json::to_vec(envelope).map_err(|_| {
-        error(
-            QueryContractErrorCodeV1::InvalidRunEnvelope,
-            "query-run-json",
-        )
-    })?;
-    if encoded.len() > MAX_QUERY_RUN_ENVELOPE_BYTES
-        || envelope.evidence.len() > MAX_QUERY_EVIDENCE_KINDS
-    {
+    if envelope.evidence.len() > MAX_QUERY_EVIDENCE_KINDS {
         return Err(error(
             QueryContractErrorCodeV1::BoundsExceeded,
             "query-run-envelope",

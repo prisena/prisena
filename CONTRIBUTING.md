@@ -123,7 +123,7 @@ freshness. There is no staging tree, receipt, or artifact hashing — see
 | Command | What it checks |
 | --- | --- |
 | `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker-runtime or helper package, and the schema export nothing beyond the Host's packages and the plugins' wire crates |
-| `bun run default-worker:check` | Worker feature surface, leaf closures, and per-selection check/test/Clippy |
+| `bun run default-worker:check` | Worker feature surface, leaf closures, and feature-selection tests/Clippy, alongside the standard workspace checks |
 | `bun run frontend-selection:check` | Selected-bundle inclusion/exclusion for the default and development profiles |
 | `bun run plugin-imports:check` | Plugin import-boundary gate |
 | `bun run wire:check` | The Rust wire types, `schemas/` and `src/generated/wire/` agree (`wire:write` regenerates both) |

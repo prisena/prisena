@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Remove repeated validation of accepted Generator requests and fixed options
+  during local state reads, settings catalog self-comparisons, and Document
+  scalar checks already enforced by generated schemas. Result envelope limits
+  use the actual encoded bytes; route, publication and resource checks remain.
+  Local acceptance runs shared checks once and adds separate feature matrices.
+
 - Plans keep a usable Map, Raw and Profile height when expanded capture warnings
   fill a small window. Keyboard scrolling reaches both the original warnings
   and the plan without changing the Panel's requested size.

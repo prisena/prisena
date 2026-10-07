@@ -20,15 +20,18 @@ From the repository root:
 cargo fmt --all -- --check
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
-bun run typecheck
 bun test tests
 bun run build
 bun run format-plugins:check
-bun run plugin-imports:check
+bun run wire:check
 bun run frontend-selection:check
 bun run format-host:check
 bun run default-worker:check
 ```
+
+`build` includes TypeScript and plugin import checks. The Host gate checks
+dependency graphs only; the Worker gate adds feature-selection tests and
+Clippy. Neither reruns workspace format or baseline contract/runtime checks.
 
 The Rust workspace tests are unit tests: integration-test targets, the
 prepared-package conformance lane and the Silo lane were removed on

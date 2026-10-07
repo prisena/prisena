@@ -11,10 +11,8 @@ cd "$repository_root"
 # plugin features only `default`, `lifecycle-test-adapter`, `query`,
 # `query-test-controls`, `generate` and support features enabled by some
 # plugin feature may exist.
-features_json="$(
-  cargo metadata --locked --no-deps --format-version 1 \
-    | jq -c '.packages[] | select(.name == "prisena-default-worker") | .features'
-)"
+metadata_json="$(cargo metadata --locked --no-deps --format-version 1)"
+features_json="$(jq -c '.packages[] | select(.name == "prisena-default-worker") | .features' <<<"$metadata_json")"
 declared_plugins="$(
   for manifest in plugins/formats/*/plugin.json; do
     jq -r '"plugin-" + .id' "$manifest"
@@ -57,9 +55,7 @@ done
 # A plugin reaches its own format leaf (`prisena-<formatId>`, when the
 # workspace has one) and no other declared format's leaf: format crates do not
 # call one another, and a selection compiles only its own formats.
-workspace_packages="$(
-  cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[].name'
-)"
+workspace_packages="$(jq -r '.packages[].name' <<<"$metadata_json")"
 declared_formats="$(
   for manifest in plugins/formats/*/plugin.json; do jq -r '.formatId' "$manifest"; done | sort -u
 )"
@@ -103,30 +99,25 @@ done
 # Development configurations add the Query test controls (`testControls`).
 selections+=("$all_plugins,query,generate" "$all_plugins,query,generate,query-test-controls")
 
-for features in "${selections[@]}"; do
-  cargo check --locked -p prisena-default-worker --lib --bin prisena-default-worker \
-    --no-default-features --features "$features"
-done
-
-cargo fmt --all -- --check
-cargo test --locked -p prisena-format-plugin-contract
-cargo test --locked -p prisena-format-worker-runtime
+# Workspace format/tests/Clippy run in the standard local checks. This gate
+# adds feature combinations those checks do not compile; Clippy also checks
+# each selected binary, so a separate cargo check pass adds no coverage.
 cargo test --locked -p prisena-plugin-sdk --all-features
-cargo test --locked -p prisena-default-worker
 # Each plugin's native crate (`plugins/formats/<id>/native`) builds on the SDK
 # and its own leaf crates; its tests and lints run with and without its
-# features (Generate). Its wire crate (`plugins/formats/<id>/wire`), when it
-# has one, has no features.
+# features (Generate). A crate without features needs only one pass; wire
+# crates have no features and are covered by the workspace checks.
 for manifest in plugins/formats/*/plugin.json; do
   native="prisena-plugin-$(jq -r '.id' "$manifest")"
-  for features in --no-default-features --all-features; do
+  feature_modes=(--no-default-features)
+  if jq -e --arg name "$native" '.packages[] | select(.name == $name) | .features | length > 0' \
+      <<<"$metadata_json" >/dev/null; then
+    feature_modes+=(--all-features)
+  fi
+  for features in "${feature_modes[@]}"; do
     cargo test --locked -p "$native" "$features"
     cargo clippy --locked -p "$native" --all-targets "$features" -- -D warnings
   done
-  if [[ -d "$(dirname "$manifest")/wire" ]]; then
-    cargo test --locked -p "$native-wire"
-    cargo clippy --locked -p "$native-wire" --all-targets -- -D warnings
-  fi
 done
 cargo test --locked -p prisena-generator --lib \
   --no-default-features --features parquet-writer
@@ -134,10 +125,7 @@ for features in "${selections[@]}"; do
   cargo test --locked -p prisena-default-worker --lib \
     --no-default-features --features "$features"
 done
-cargo clippy --locked -p prisena-format-worker-runtime --all-targets -- -D warnings
-cargo clippy --locked -p prisena-plugin-sdk --all-targets -- -D warnings
 cargo clippy --locked -p prisena-plugin-sdk --all-targets --all-features -- -D warnings
-cargo clippy --locked -p prisena-default-worker --all-targets -- -D warnings
 cargo clippy --locked -p prisena-generator --lib \
   --no-default-features --features parquet-writer -- -D warnings
 for features in "${selections[@]}"; do

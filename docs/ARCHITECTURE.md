@@ -199,6 +199,12 @@ echo of the request it answers. Requests are typed by the generated input
 types and validated by Rust deserialization. `src/types.ts` keeps only
 frontend-only state and re-exports the wire types.
 
+The native Generator validates its request at acceptance and checks incoming
+progress and publication against that request. Its periodic frontend state
+reads project the accepted state without decoding the fixed request again.
+Document semantic checks rely on generated schemas for scalar ranges and
+ASCII identifier bounds; Unicode byte limits and relationships remain explicit.
+
 The Browser Mock replays payloads the real Worker recorded under
 `test-data/mock/` (indexed by `BrowserMockDocumentIndexV1`). Only Vite's dev
 server serves them, under `/__prisena-mock/`; every build defines

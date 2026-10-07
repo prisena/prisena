@@ -328,7 +328,6 @@ pub enum WorkerJobSettingsErrorCodeV1 {
     TypeMismatch,
     OutOfRange,
     Incoherent,
-    Overflow,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -680,7 +679,6 @@ pub fn validate_worker_job_settings_v1(
 ) -> Result<(), WorkerJobSettingsErrorV1> {
     let values = settings_values(settings);
     let catalog = managed_worker_job_settings_catalog_v1();
-    validate_worker_job_settings_catalog_v1(&catalog)?;
     for declaration in &catalog.settings {
         let value = values
             .get(declaration.key.as_str())
@@ -717,18 +715,6 @@ pub fn validate_worker_job_settings_v1(
             WorkerJobSettingsErrorCodeV1::Incoherent,
             "unclaimedResultMib",
         ));
-    }
-    for (field, mib) in [
-        ("queuedParametersMib", settings.queued_parameters_mib),
-        ("resultPayloadMib", settings.result_payload_mib),
-        ("unclaimedResultMib", settings.unclaimed_result_mib),
-    ] {
-        if mib.checked_mul(MIB).is_none() {
-            return Err(WorkerJobSettingsErrorV1::new(
-                WorkerJobSettingsErrorCodeV1::Overflow,
-                field,
-            ));
-        }
     }
     Ok(())
 }

@@ -95,6 +95,8 @@ pub struct GenerationContractErrorV1 {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Check the envelope's values and route. The sender and receiver bound the
+/// actual encoded bytes with [`MAX_GENERATION_RESULT_ENVELOPE_BYTES`].
 pub fn validate_generation_result_envelope_v1(
     envelope: &GenerationResultEnvelopeV1,
     operation_key: &str,
@@ -105,16 +107,7 @@ pub fn validate_generation_result_envelope_v1(
     output_authority_id: &str,
     directory_name: &str,
 ) -> Result<(), GenerationContractErrorV1> {
-    let encoded = serde_json::to_vec(envelope).map_err(|_| {
-        error(
-            GenerationContractErrorCodeV1::InvalidEnvelope,
-            "generation-result-json",
-        )
-    })?;
-    if encoded.len() > MAX_GENERATION_RESULT_ENVELOPE_BYTES
-        || envelope.outputs.is_empty()
-        || envelope.outputs.len() > MAX_GENERATED_OUTPUTS
-    {
+    if envelope.outputs.is_empty() || envelope.outputs.len() > MAX_GENERATED_OUTPUTS {
         return Err(error(
             GenerationContractErrorCodeV1::BoundsExceeded,
             "generation-result-envelope",
@@ -316,120 +309,6 @@ mod tests {
                 .is_err()
             );
         }
-    }
-
-    fn validate(envelope: &GenerationResultEnvelopeV1) -> Result<(), GenerationContractErrorV1> {
-        validate_generation_result_envelope_v1(
-            envelope,
-            "lifecycle.generate",
-            "parquet.generate",
-            "worker-1",
-            "epoch-1",
-            "generation-1",
-            "output-authority-1",
-            "tpch-output",
-        )
-    }
-
-    fn encoded_len(envelope: &GenerationResultEnvelopeV1) -> usize {
-        serde_json::to_vec(envelope).unwrap().len()
-    }
-
-    /// One output of the most a plan may state: under its own root, two
-    /// path components long, `fill` characters in its file name and `pad`
-    /// in its key. Every character of the name is in both of its paths.
-    fn output(ordinal: usize, fill: usize, pad: usize) -> GeneratedOutputV1 {
-        let path = format!(
-            "d{ordinal:02}/{}/{}/f{}.parquet",
-            "a".repeat(120),
-            "b".repeat(120),
-            "c".repeat(fill)
-        );
-        GeneratedOutputV1 {
-            output_key: format!("o{ordinal:02}{}", "k".repeat(pad)),
-            table: format!("t{ordinal:02}"),
-            format: "parquet".into(),
-            target_kind: InspectionTargetKindV1::from_static("parquetFile"),
-            target_shape: InspectionTargetShapeV1::File,
-            row_count: 1,
-            byte_count: 1,
-            relative_output_path: path.clone(),
-            relative_open_path: path,
-        }
-    }
-
-    /// An envelope of [`MAX_GENERATED_OUTPUTS`] outputs whose JSON is exactly
-    /// `bytes` long.
-    fn envelope_of(bytes: usize) -> GenerationResultEnvelopeV1 {
-        const FILL: usize = MAX_GENERATION_COMPONENT_BYTES - "f.parquet".len();
-        const PAD: usize = 128 - "o00".len();
-        let mut fills = [0; MAX_GENERATED_OUTPUTS];
-        let mut pads = [0; MAX_GENERATED_OUTPUTS];
-        let build = |fills: &[usize], pads: &[usize]| {
-            let mut envelope = envelope();
-            envelope.outputs = (0..MAX_GENERATED_OUTPUTS)
-                .map(|ordinal| output(ordinal, fills[ordinal], pads[ordinal]))
-                .collect();
-            envelope.total_rows = MAX_GENERATED_OUTPUTS as u64;
-            envelope.total_bytes = MAX_GENERATED_OUTPUTS as u64;
-            envelope
-        };
-        let mut missing = bytes - encoded_len(&build(&fills, &pads));
-        for fill in &mut fills {
-            *fill = (missing / 2).min(FILL);
-            missing -= 2 * *fill;
-        }
-        for pad in &mut pads {
-            *pad = missing.min(PAD);
-            missing -= *pad;
-        }
-        assert_eq!(missing, 0, "{bytes} bytes are out of this shape's reach");
-        let envelope = build(&fills, &pads);
-        assert_eq!(encoded_len(&envelope), bytes);
-        envelope
-    }
-
-    /// The aggregate bound is exact: an envelope of the whole result budget
-    /// is valid, and one byte more is too large however valid its outputs.
-    #[test]
-    fn the_result_budget_bounds_the_whole_envelope() {
-        validate(&envelope_of(MAX_GENERATION_RESULT_ENVELOPE_BYTES)).unwrap();
-        assert_eq!(
-            validate(&envelope_of(MAX_GENERATION_RESULT_ENVELOPE_BYTES + 1))
-                .unwrap_err()
-                .code,
-            GenerationContractErrorCodeV1::BoundsExceeded
-        );
-    }
-
-    /// The output count and path bounds alone admit an envelope past the
-    /// result budget, so the budget is what binds.
-    #[test]
-    fn output_and_path_bounds_admit_more_than_the_budget() {
-        let mut widest = envelope();
-        widest.outputs = (0..MAX_GENERATED_OUTPUTS)
-            .map(|ordinal| {
-                let path = (0..4)
-                    .map(|component| format!("{ordinal:02}{component}{}", "p".repeat(124)))
-                    .collect::<Vec<_>>()
-                    .join("/");
-                assert_eq!(path.len(), MAX_GENERATION_RELATIVE_PATH_BYTES - 1);
-                GeneratedOutputV1 {
-                    output_key: format!("o{ordinal:02}{}", "k".repeat(125)),
-                    table: format!("t{ordinal:02}{}", "t".repeat(125)),
-                    relative_output_path: path.clone(),
-                    relative_open_path: path,
-                    ..output(ordinal, 0, 0)
-                }
-            })
-            .collect();
-        widest.total_rows = MAX_GENERATED_OUTPUTS as u64;
-        widest.total_bytes = MAX_GENERATED_OUTPUTS as u64;
-        assert!(encoded_len(&widest) > MAX_GENERATION_RESULT_ENVELOPE_BYTES);
-        assert_eq!(
-            validate(&widest).unwrap_err().code,
-            GenerationContractErrorCodeV1::BoundsExceeded
-        );
     }
 
     #[test]
