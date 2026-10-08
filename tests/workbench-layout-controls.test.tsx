@@ -89,6 +89,32 @@ describe("Workbench layout controls", () => {
     expect(suppressed).toContain("Toggle Secondary Side Bar · Temporarily unavailable at this window size");
   });
 
+  test("draws a hidden part's toggle with its off mark, as the Code-OSS layout control does", () => {
+    // layoutActions.ts, panelActions.ts and auxiliaryBarActions.ts toggle each
+    // title-bar control between the part's icon and its `-off` icon.
+    const toggles = (markup: string) => Object.fromEntries(
+      [...markup.matchAll(/<button[^>]*data-region="(\w+)"[^>]*>(.*?)<\/button>/g)]
+        .map((match) => [match[1], match[2]]),
+    );
+    const shown = toggles(renderControls(projectLayout(createWorkbenchLayout())));
+    expect(shown.primarySidebar).toContain("codicon-layout-sidebar-left\"");
+    expect(shown.bottomPanel).toContain("codicon-layout-panel\"");
+    expect(shown.secondarySidebar).toContain("codicon-layout-sidebar-right\"");
+
+    let hiddenLayout = createWorkbenchLayout();
+    for (const region of ["primarySidebar", "bottomPanel", "secondarySidebar"] as const) {
+      hiddenLayout = applyLayout(hiddenLayout, toggleRegion(region));
+    }
+    const hidden = toggles(renderControls(projectLayout(hiddenLayout)));
+    expect(hidden.primarySidebar).toContain("codicon-layout-sidebar-left-off");
+    expect(hidden.bottomPanel).toContain("codicon-layout-panel-off");
+    expect(hidden.secondarySidebar).toContain("codicon-layout-sidebar-right-off");
+
+    // A state is a variant of the part's mark, never a second icon name.
+    const off = renderToStaticMarkup(<WorkbenchIcon name="bottomPanel" variant="off" />);
+    expect(off).toContain("codicon-layout-panel-off");
+  });
+
   test("offers no switch for a Region this window could only open empty", () => {
     // An Editor Window has no Explorer, so its Primary Side Bar holds nothing
     // it could ever show — and the toggle would be the only way back out of it.

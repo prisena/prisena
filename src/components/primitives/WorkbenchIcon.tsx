@@ -36,16 +36,26 @@ export type WorkbenchIconName = keyof typeof WORKBENCH_ICON_BINDINGS;
  * watching the build stop. Every string reaching here passed that gate at
  * build time and is a constant in the bundle.
  */
-export function WorkbenchIcon({ name }: { name: WorkbenchIconName }) {
-  const rendition = SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]]?.renditions.standard;
+export function WorkbenchIcon({ name, variant }: {
+  name: WorkbenchIconName;
+  /**
+   * A named state of the bound mark — a layout part hidden is the part's `off`
+   * variant, never a second name (ADR-0105). The compiler gives every declared
+   * variant a rendition, so a state draws exactly as the registry has it.
+   */
+  variant?: string;
+}) {
+  const mark = SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]];
+  const rendition = variant ? mark?.variants?.[variant]?.standard : mark?.renditions.standard;
   if (rendition) return <StandardRendition rendition={rendition} modifier={`workbench-icon--${name}`} />;
 
   // Unreachable through the type: every bound name has a `standard` rendition,
   // because the compiler refuses to publish a catalog where one is missing. It
-  // stays for a hand-edited catalog, and draws a bare document rather than
-  // nothing — deliberately without an interior, because this branch used to
-  // be Parquet's drawing, so any unmapped name once rendered as a Parquet file
-  // rather than as something unrecognised.
+  // stays for a hand-edited catalog or a variant the mark never declared (the
+  // Shell's contract test pins the variants it asks for), and draws a bare
+  // document rather than nothing — deliberately without an interior, because
+  // this branch used to be Parquet's drawing, so any unmapped name once
+  // rendered as a Parquet file rather than as something unrecognised.
   return (
     <svg
       className={`workbench-icon workbench-icon--${name}`}
