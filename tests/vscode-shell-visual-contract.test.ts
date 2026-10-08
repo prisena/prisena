@@ -406,6 +406,24 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(/\.activity-bar__item\.is-active::before \{ background: var\(--activity-bar-active-bg\); \}/);
   });
 
+  test("connects only the selected editor Tab to its document", () => {
+    // Code-OSS 1.139.1 connectedEditorTabs.css: the strip has its own colour
+    // and no rule; the selected Tab is the document surface under a 5px cap
+    // with two 5px concave shoulders, outlined by nothing; the first Tab keeps
+    // a straight left side.
+    const strip = rules.filter((rule) => rule.selector === ".pane-tab-bar").map((rule) => rule.declarations).join(";");
+    expect(strip).toContain("background: var(--editor-tabs-strip-bg)");
+    expect(strip).not.toMatch(/box-shadow: inset/);
+    expect(styles).toMatch(/\.workbench-tab\.is-active,\s*\.workbench-tab\.is-active:hover \{[^}]*background: var\(--surface-workbench\);[^}]*border-radius: 5px 5px 0 0/);
+    expect(styles).toMatch(/\.workbench-tab\.is-active > button:first-child::before \{[^}]*right: 100%;[^}]*box-shadow: 2\.5px 2\.5px 0 2\.5px var\(--surface-workbench\)/);
+    expect(styles).toMatch(/\.workbench-tab\.is-active > button:first-child::after \{[^}]*left: 100%;[^}]*box-shadow: -2\.5px 2\.5px 0 2\.5px var\(--surface-workbench\)/);
+    expect(styles).toMatch(/\.workbench-tab\.is-active:first-child > button:first-child::before \{ content: none; \}/);
+    const tab = rules
+      .filter((rule) => /^\.workbench-tab(?:\.is-active)?$/.test(rule.selector) || rule.selector.startsWith(".workbench-tab.is-active,"))
+      .map((rule) => rule.declarations).join(";");
+    expect(tab).not.toMatch(/border(?:-color)?:/);
+  });
+
   test("draws Tool Tabs as pills, apart from the Editor's connected Tabs", () => {
     // Code-OSS 1.139.1 connects only the editor's active tab to its document;
     // every pane tab is a 24px pill in a 32px item, on its card with no strip
@@ -421,14 +439,14 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(tab).not.toMatch(/border|surface-workbench/);
   });
 
-  test("draws choices and lone actions as the editor Tabs are", () => {
+  test("draws choices and lone actions as controls at rest", () => {
     // Words alone on the page did not read as controls until hovered, and the
     // Plan's switches each spent accent their own way. One control language
-    // now: a choice's options sit on the Tabs' raised strip and the chosen one
-    // is the page's surface inside the selected Tab's hairline; a group of
-    // actions takes the strip with nothing chosen; a lone action is that
-    // surface and hairline by itself, and a page's actions are a row of lone
-    // actions. None of it spends accent at rest.
+    // now: a choice's options sit on a raised strip and the chosen one is the
+    // page's surface inside a hairline; a group of actions takes the strip
+    // with nothing chosen; a lone action is that surface and hairline by
+    // itself, and a page's actions are a row of lone actions. None of it
+    // spends accent at rest.
     expect(styles).toMatch(/\.segmented-control \{[^}]*background: var\(--surface-raised\)/);
     expect(styles).toMatch(/\.segmented-control > button:is\(\.is-active, \[aria-pressed="true"\], \[aria-selected="true"\]\) \{[^}]*background: var\(--surface-workbench\);[^}]*border-color: var\(--border-strong\)/);
     expect(styles).toMatch(/\.control-button,\s*\.control-row > button \{[^}]*background: var\(--surface-workbench\);[^}]*border: 1px solid var\(--border-strong\)/);

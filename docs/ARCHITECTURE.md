@@ -510,10 +510,16 @@ in [the implementation checks](research/navigation-implementation-acceptance-202
 
 ### Editor Tab presentation
 
-Each Pane's 32px Tab strip sits above its 22px Structural Breadcrumb. The
-selected 28px Tab connects to that route surface; keyboard focus is a separate
-inset ring, and an inactive Pane retains a quieter selected Tab. The strip
-scrolls horizontally when names cannot fit, keeping the current Tab reachable.
+Each Pane's 32px Tab strip sits above its 22px Structural Breadcrumb, drawn
+as Code-OSS 1.139.1's connected editor Tabs. The strip has its own colour and
+no rule. The selected Tab is the route and content surface itself, from the
+strip's top to its foot under a 5px cap, flaring into the route row through
+5px concave shoulders; nothing outlines it, and the first Tab starts at the
+strip's edge with a straight left side. Unselected Tabs are their labels on the
+strip, filled only under the pointer. Keyboard focus is a separate inset ring,
+and an inactive Pane retains a quieter selected Tab. The strip scrolls
+horizontally when names cannot fit, keeping the current Tab reachable. Tool
+Tabs are not connected; see the next section.
 
 Tabs keep their source-provided names. When equal titles in the same strip
 refer to distinct source paths, the Tab and its overflow entry show the

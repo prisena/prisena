@@ -5,6 +5,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Editor Tabs follow Code-OSS 1.139.1's connected Tabs. The strip takes
+  `editorGroupHeader.tabsBackground` (#202122 dark, #EAEAEA light) with no rule
+  beneath it. The selected Tab is the document's own surface from the strip's
+  top to its foot, with a 5px cap and 5px concave shoulders flaring into the
+  breadcrumb row, and no hairline around it. The first Tab starts at the
+  strip's edge with a straight left side. Unselected labels use
+  `tab.inactiveForeground` (#8C8C8C / #606060) and a hovered Tab fills with
+  the foreground at 6% over the strip. Close keeps its reserved column, now
+  28px plus the shoulder. An inactive Pane still quiets its selected Tab.
+  Segmented choices keep their raised strip and hairline: they no longer
+  borrow the editor Tabs' look, which they were drawn after.
+
 - Tool Tabs are buttons again, apart from the Editor's connected Tabs: as
   Code-OSS 1.139.1 draws every pane tab, each is a 32px hit target holding a
   24px pill inset 2px, filled with the list selection colour when selected and

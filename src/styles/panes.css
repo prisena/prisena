@@ -48,14 +48,20 @@
 .document-tab-drop-target { min-width: 0; }
 .document-tab-drop-target.is-active .pane-tab-bar { background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-header)); box-shadow: inset 0 0 0 1px var(--accent-border); }
 .pane-managed-navigation { min-width: 0; height: 54px; display: grid; grid-template-rows: 32px 22px; overflow: hidden; background: var(--surface-workbench); border-bottom: 1px solid var(--border-editor); }
-/* The active Tab joins the breadcrumb and content surface. Keep the existing
- * 32px strip + 22px route geometry; the 3px scrollbar remains inside the strip
- * and its thumb is neutral and visible only while the strip is hovered. */
-.pane-tab-bar { position: relative; min-width: 0; height: 32px; display: flex; align-items: stretch; padding: 0 0 0 4px; overflow: hidden; background: var(--surface-raised); box-shadow: inset 0 -1px var(--border-subtle); transition: background .12s ease, box-shadow .12s ease; }
+/* Code-OSS 1.139.1's connected editor Tabs (modernUI connectedEditorTabs.css):
+ * the strip is `editorGroupHeader.tabsBackground`; the selected Tab is the
+ * document's own surface from the strip's top to its foot, which flows on
+ * into the breadcrumb and content. In a standard theme its stroke is that
+ * surface, so nothing outlines it, and the first Tab starts at the strip's
+ * edge. Keep the 32px strip + 22px route geometry; the 3px scrollbar remains
+ * inside the strip and its thumb is neutral and visible only while the strip
+ * is hovered. */
+.pane-tab-bar { position: relative; min-width: 0; height: 32px; display: flex; align-items: stretch; padding: 0; overflow: hidden; background: var(--editor-tabs-strip-bg); transition: background .12s ease, box-shadow .12s ease; }
 .pane-tab-bar__group-handle { flex: 1 1 auto; min-width: 24px; align-self: stretch; cursor: grab; touch-action: none; }
 .pane-tab-bar.is-group-dragging { opacity: .6; }
 .pane-tab-bar.is-group-dragging .pane-tab-bar__group-handle { cursor: grabbing; }
-.pane-local-tabs { box-sizing: border-box; min-width: 0; height: 32px; flex: 0 1 auto; display: flex; align-items: stretch; padding: 4px 0 0; overflow-x: auto; overflow-y: hidden; scrollbar-color: transparent transparent; scrollbar-width: thin; }
+/* The trailing 5px is room for the last Tab's shoulder inside the clip. */
+.pane-local-tabs { box-sizing: border-box; min-width: 0; height: 32px; flex: 0 1 auto; display: flex; align-items: stretch; padding: 0 5px 0 0; overflow-x: auto; overflow-y: hidden; scrollbar-color: transparent transparent; scrollbar-width: thin; }
 .pane-local-tabs::-webkit-scrollbar { height: 3px; }
 .pane-local-tabs::-webkit-scrollbar-track { background: transparent; }
 .pane-local-tabs::-webkit-scrollbar-thumb { background: transparent; border-radius: var(--radius-control); }
@@ -64,22 +70,36 @@
 /* Inactive Tabs fit their labels, then share the remaining width. Reserve
  * the strip gutter, group handle and up to three actions before capping a Tab.
  * The active Tab uses its natural width, including Close, within that budget. */
-.workbench-tab { --tab-width-limit: clamp(80px, calc(100cqi - 120px), 320px); position: relative; min-width: 80px; max-width: fit-content; height: 28px; margin: 0 2px 0 0; flex: 1 1 0; display: flex; align-items: center; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius-inner) var(--radius-inner) 0 0; cursor: grab; user-select: none; }
-.workbench-tab:hover:not(.is-active) { color: var(--text-primary); background: var(--surface-hover-neutral); }
+/* An unselected Tab is its label on the strip in `tab.inactiveForeground`; a
+ * hovered one fills the strip's height with the foreground at 6% over it. */
+.workbench-tab { --tab-width-limit: clamp(80px, calc(100cqi - 120px), 320px); position: relative; min-width: 80px; max-width: fit-content; height: 32px; margin: 0; flex: 1 1 0; display: flex; align-items: center; color: var(--editor-tab-inactive-fg); background: transparent; border-radius: var(--radius-control); cursor: grab; user-select: none; }
+.workbench-tab:hover:not(.is-active) { color: var(--list-hover-fg); background: var(--editor-tab-hover-bg); }
 .workbench-tab:active { cursor: grabbing; }
+/* The selected Tab's cap takes the control radius plus the stroke (5px). */
 .workbench-tab.is-active,
-.workbench-tab.is-active:hover { z-index: 1; color: var(--text-secondary); background: var(--surface-workbench); border-color: var(--border-subtle); box-shadow: none; }
+.workbench-tab.is-active:hover { z-index: 1; color: var(--text-secondary); background: var(--surface-workbench); border-radius: 5px 5px 0 0; box-shadow: none; }
 .pane-local-tabs .workbench-tab.is-active { min-width: 80px; max-width: var(--tab-width-limit); flex: 0 0 auto; }
 /* Keep the short Run ordinal readable before the SQL excerpt gives up space. */
 .pane-local-tabs .workbench-tab.is-run { min-width: min(120px, var(--tab-width-limit)); }
-.workspace-column.is-active .workbench-tab.is-active { color: var(--text-heading); border-color: var(--border-strong); }
+.workspace-column.is-active .workbench-tab.is-active { color: var(--list-selection-fg); }
 .workspace-column:not(.is-active) .workbench-tab.is-active .workbench-tab__name { color: var(--text-muted); }
 .workbench-tab.is-dragging { opacity: .32; }
 .workbench-tab.is-drop-target::before { position: absolute; z-index: 3; inset: 4px auto 4px -1px; width: 2px; border-radius: 2px; background: var(--accent); content: ""; pointer-events: none; }
-/* Reserve the trailing action column so revealing Close never moves the name
- * or lets it slide underneath the 24px button. The inset ring stays visible
+/* Reserve the trailing action column — 28px plus the 5px shoulder, as
+ * upstream's connected Tabs do — so revealing Close never moves the name or
+ * lets it slide underneath the 24px button. The inset ring stays visible
  * inside the horizontally clipped viewport. */
-.workbench-tab > button:first-child { min-width: 0; height: 100%; flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 28px 0 8px; color: inherit; background: transparent; border-radius: inherit; text-align: left; touch-action: none; }
+.workbench-tab > button:first-child { position: relative; min-width: 0; height: 100%; flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 33px 0 8px; color: inherit; background: transparent; border-radius: inherit; text-align: left; touch-action: none; }
+/* The selected Tab's shoulders: a 5px square either side of its foot whose
+ * surface-coloured shadow fills all but a quarter circle, so the Tab flares
+ * into the route row (connectedEditorTabs.css `.tab-fill::before/::after`).
+ * They hang off the label button, so the drop marker keeps the Tab's own
+ * `::before`. The first Tab keeps a straight left side. */
+.workbench-tab.is-active > button:first-child::before,
+.workbench-tab.is-active > button:first-child::after { position: absolute; bottom: 0; width: 5px; height: 5px; clip-path: inset(0); content: ""; pointer-events: none; }
+.workbench-tab.is-active > button:first-child::before { right: 100%; border-bottom-right-radius: 5px; box-shadow: 2.5px 2.5px 0 2.5px var(--surface-workbench); }
+.workbench-tab.is-active > button:first-child::after { left: 100%; border-bottom-left-radius: 5px; box-shadow: -2.5px 2.5px 0 2.5px var(--surface-workbench); }
+.workbench-tab.is-active:first-child > button:first-child::before { content: none; }
 .workbench-tab > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .workbench-tab__icon { width: 16px; height: 16px; flex: 0 0 16px; display: grid; place-items: center; color: var(--text-faint); font: 11px var(--font-mono); text-align: center; }
 .workbench-tab__icon .workbench-icon,
@@ -101,7 +121,7 @@
 }
 .workbench-tab__duplicate { flex: 0 0 auto; color: var(--accent-fg); font: 11px var(--font-mono); }
 .workbench-tab__error { width: 13px; height: 13px; flex: 0 0 13px; display: grid; place-items: center; color: var(--status-danger-fg); background: var(--status-danger-soft); border: 1px solid var(--status-danger-border); border-radius: 50%; font: 11px/1 var(--font-mono); }
-.workbench-tab__close { position: absolute; top: 50%; right: 0; width: 24px; height: 24px; margin: 0 2px; transform: translateY(-50%); display: grid; place-items: center; padding: 0; color: var(--text-secondary); background: transparent; border-radius: var(--radius-control); font: 13px/1 -apple-system, sans-serif; opacity: 0; }
+.workbench-tab__close { position: absolute; top: 50%; right: 5px; width: 24px; height: 24px; margin: 0 2px; transform: translateY(-50%); display: grid; place-items: center; padding: 0; color: var(--text-secondary); background: transparent; border-radius: var(--radius-control); font: 13px/1 -apple-system, sans-serif; opacity: 0; }
 .workbench-tab:hover .workbench-tab__close,
 .workbench-tab:focus-within .workbench-tab__close,
 .workbench-tab.is-active .workbench-tab__close { opacity: 1; }
