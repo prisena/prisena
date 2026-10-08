@@ -1019,14 +1019,14 @@ function DockResizeHandle({
  * Edge zones that mirror the `.workbench-dock-hidden-target` rectangles in
  * styles.css. They must move together: 4px Shell inset + a 44px Activity rail
  * card (a 36px action column in an 8px lane) ahead of a 44px target, and a 44px
- * target inset 8px from the trailing edge or 2px from the bottom.
+ * target inset by the 4px Shell gutter from the trailing edge or the bottom.
  */
 // Shell padding, the rail's column and lane, the 4px gap a closed-up rail
 // leaves before the next card (the Primary card is hidden whenever this zone
 // is consulted), and the hidden target's own width.
 const HIDDEN_TARGET_LEADING_ZONE = 4 + 36 + 8 + 4 + 44;
-const HIDDEN_TARGET_TRAILING_ZONE = 8 + 44;
-const HIDDEN_TARGET_BOTTOM_ZONE = 2 + 44 + 4;
+const HIDDEN_TARGET_TRAILING_ZONE = 4 + 44;
+const HIDDEN_TARGET_BOTTOM_ZONE = 4 + 44 + 4;
 
 /**
  * Fraction of the Shell that each edge claims while the Panel is being moved.

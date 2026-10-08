@@ -5,6 +5,23 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The Activity rail and the window shell follow Code-OSS 1.139.1 Modern UI.
+  Which surfaces join is unchanged: the rail and the Primary Side Bar are one
+  surface with a single seam, and the Editor, the Panel and the Secondary Side
+  Bar are separate cards. The rail's selected square now takes
+  `activityBar.activeBackground` (#313233 dark, #D6D6D6 light), the colour VS
+  Code actually renders because its theme rule for the checked item is
+  appended after the bundled Modern UI rule it ties with; ADR-0095 had read
+  `list.inactiveSelectionBackground` from the token chain. The title bar is
+  part of the shell: one colour with the gutters and no line or shadow under
+  it, so the cards' own top edges are the only seam. The shell keeps
+  upstream's 4px gutter on both window sides and between the cards and the
+  status bar, whose 22px row now has the 6px gutter floating panels reserve
+  beneath it; the Editor is 4px wider and 8px shorter at every window size and
+  the smallest projection is 576×427. An inactive dark window repaints the
+  shell, title bar and status bar #121314 while the rail and the cards keep
+  their surfaces; the light theme does not change.
+
 - Native development starts from `bun run dev`, `npm run dev` or `./run-dev.sh`
   without a separate dependency install. The launcher prepares a project-local
   pinned Bun when needed, checks native prerequisites and prepares the pinned

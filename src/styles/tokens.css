@@ -39,8 +39,11 @@
   --surface-tool: #191a1b;
   --surface-action: #202122;
   --surface-action-header: #242526;
-  --surface-titlebar: #181818;
-  --shadow-titlebar: 0 0 6px rgba(0, 0, 0, .08);
+  /* Code-OSS 1.139.1 Modern UI paints the title bar and the shell gutters one
+   * colour (`titleBar.activeBackground`, which `modernUI.shellBackground`
+   * defaults to) and draws no line or shadow under the main window's title
+   * bar (titlebarPart.ts), so the cards' own top edges are the only seam. */
+  --surface-titlebar: #191a1b; /* titleBar.activeBackground = --surface-backdrop */
   --surface-hover-neutral: rgba(255, 255, 255, .08);
   --surface-selection-neutral: rgba(255, 255, 255, .13);
   --surface-card: var(--surface-workbench);
@@ -59,17 +62,20 @@
   --radius-outer: 8px;
   --card-radius: var(--radius-outer);
 
-  /* Shell part metrics surveyed from Code-OSS 1.136.1 Modern UI: a 35px custom
-   * title bar, a 22px status bar, and an Activity rail card whose 36px action
-   * column sits in an 8px lane, its selection a 32px centred square rather
-   * than a full-bleed strip. The lane and the item gap are theme-independent
-   * geometry, so they are declared once here beside the other part metrics. */
+  /* Shell part metrics surveyed from Code-OSS 1.136.1 and rechecked against
+   * 1.139.1 Modern UI: a 35px custom title bar, a status bar that is a 22px row
+   * plus the 6px gutter floating panels reserve under it
+   * (statusbarPart.ts FLOATING_BOTTOM_PADDING), and an Activity rail card whose
+   * 36px action column sits in an 8px lane, its selection a 32px centred
+   * square rather than a full-bleed strip. The lane and the item gap are
+   * theme-independent geometry, so they are declared once here beside the
+   * other part metrics. */
   --titlebar-height: 35px;
   /* One box for every title-bar control — the history arrows, the Command
    * Center and the layout and appearance actions — so they share a centre
    * line and a height. */
   --titlebar-control-size: 28px;
-  --statusbar-height: 22px;
+  --statusbar-height: 28px; /* a 22px row + the 6px gutter `.status-bar` pads below it */
   --activitybar-width: 36px;
   --activitybar-item-size: 36px;
   --activitybar-lane: 8px; /* activitybarPart.ts FLOATING_LANE; floatingPanels.css --modern-ui-activitybar-lane */
@@ -87,6 +93,11 @@
   --list-hover-fg: #bfbfbf; /* list.hoverForeground */
   --activity-bar-fg: #bfbfbf; /* activityBar.foreground */
   --activity-bar-inactive-fg: #8c8c8c; /* activityBar.inactiveForeground */
+  /* activityBar.activeBackground. The rail's selected square renders this, not
+   * `modernActivityBarItem.activeBackground`: activitybarPart.ts's theming rule
+   * matches the Modern UI rule at equal specificity and VS Code appends theme
+   * rules after the bundled sheet (workbenchThemeService.ts), so it wins. */
+  --activity-bar-active-bg: #313233;
 
   /* Command Center, Quick Access and the Getting Started page, mapped from the
    * Code-OSS 1.132 Modern UI themes (`2026-dark.json` / `2026-light.json`) or
@@ -333,7 +344,6 @@
   --surface-action: #fafafd;
   --surface-action-header: #f0f0f3;
   --surface-titlebar: #fafafd;
-  --shadow-titlebar: none;
   --surface-hover-neutral: rgba(0, 0, 0, .08);
   --surface-selection-neutral: rgba(0, 0, 0, .15);
   --surface-card: var(--surface-workbench);
@@ -351,6 +361,7 @@
   --list-hover-fg: #202020; /* list.hoverForeground */
   --activity-bar-fg: #202020; /* activityBar.foreground */
   --activity-bar-inactive-fg: #606060; /* activityBar.inactiveForeground */
+  --activity-bar-active-bg: #d6d6d6; /* activityBar.activeBackground */
 
   /* The same Modern UI ids, read from `2026-light.json`. */
   --command-center-fg: #202020; /* commandCenter.foreground */
@@ -545,6 +556,17 @@
   --accent-button-border: #12609c;
   --focus-ring: var(--accent);
 
+}
+
+/* An inactive window. Code-OSS 1.139.1 repaints the shell gutters and the
+ * title bar in `titleBar.inactiveBackground` (`modernUI.inactiveShellBackground`
+ * defaults to it) and the status bar in `statusBar.inactiveBackground`; Dark
+ * 2026 sets both to #121314 and Light 2026 keeps its active #FAFAFD, so only
+ * the dark plane changes. The rail and the cards keep their surfaces. The
+ * attribute is the title row's focus state (AppChrome). */
+:root:not([data-theme="light"])[data-window-active="false"] {
+  --surface-backdrop: #121314;
+  --surface-titlebar: #121314;
 }
 
 * { box-sizing: border-box; }
