@@ -649,11 +649,11 @@ const MINIMUM_EDITOR_HEIGHT = 360;
 // deliberately drags a bottom-docked Panel upward. Maximize is the distinct
 // mode that replaces this final Editor restore strip as well.
 export const WORKBENCH_EDITOR_RESTORE_HEIGHT = 35;
-// The Shell's own horizontal padding: `.workspace-shell { padding: 0 8px 2px
-// 4px }`. An Editor Window zeroes `--activitybar-width/lane/gap`
-// (`.workspace-shell.is-editor-window`), so these two insets are all the
-// horizontal chrome it spends.
-const SHELL_HORIZONTAL_INSET = 4 + 8;
+// The Shell's own horizontal padding: `.workspace-shell { padding: 0 4px 4px }`,
+// upstream's 4px gutter on each window side. An Editor Window zeroes
+// `--activitybar-width/lane/gap` (`.workspace-shell.is-editor-window`), so
+// these two insets are all the horizontal chrome it spends.
+const SHELL_HORIZONTAL_INSET = 4 + 4;
 // Plus the 44px Activity rail card: a 36px action column (`--activitybar-width`)
 // in an 8px lane (`--activitybar-lane`). The rail meets the Primary Side Bar
 // flush; when no Primary card stands beside it the Shell spends the 4px
@@ -664,8 +664,9 @@ function horizontalChrome(primaryVisible: boolean, activityBarVisible = true): n
   if (!activityBarVisible) return SHELL_HORIZONTAL_INSET;
   return HORIZONTAL_CHROME + (primaryVisible ? 0 : RAIL_STANDALONE_GAP);
 }
-// 35px title + 22px status + 2px Dock host bottom inset.
-const VERTICAL_CHROME = 59;
+// 35px title + 28px status (a 22px row over the 6px gutter Code-OSS's floating
+// panels reserve beneath it) + the 4px gutter between the cards and it.
+const VERTICAL_CHROME = 35 + 28 + 4;
 // The sash track the Dock host emits between two cards: upstream's
 // `FLOATING_PANEL_MARGIN` and `--vscode-sash-size`, both 4px. Projection has to
 // spend exactly what the Shell grid spends, or the Editor's projected size

@@ -72,7 +72,7 @@ describe("Workbench Layout", () => {
     expect(reset.regions.secondarySidebar.visible).toBe(true);
     expect(reset.regions.bottomPanel.visible).toBe(true);
     expect(projectLayout(welcome)).toMatchObject({
-      editor: { width: 1380, height: 861 },
+      editor: { width: 1384, height: 853 },
       responsiveSuppression: [],
       regions: {
         primarySidebar: {
@@ -202,7 +202,7 @@ describe("Workbench Layout", () => {
             visible: true,
             suppressed: false,
             occluded: false,
-            effectiveSize: 861,
+            effectiveSize: 853,
           },
         },
       });
@@ -479,14 +479,14 @@ describe("Workbench Layout", () => {
     const resized = applyLayout(createWorkbenchLayout(), resizeRegion("bottomPanel", 10_000));
 
     expect(resized.regions.bottomPanel.requestedSize).toBe(10_000);
-    // Each height less the 59px Shell chrome, the 4px sash, and the 35px
+    // Each height less the 67px Shell chrome, the 4px sash, and the 35px
     // Editor restore strip.
     for (const viewport of [
-      { height: 419, effectiveSize: 321 },
-      { height: 544, effectiveSize: 446 },
-      { height: 545, effectiveSize: 447 },
-      { height: 920, effectiveSize: 822 },
-      { height: 1079, effectiveSize: 981 },
+      { height: 427, effectiveSize: 321 },
+      { height: 544, effectiveSize: 438 },
+      { height: 545, effectiveSize: 439 },
+      { height: 920, effectiveSize: 814 },
+      { height: 1079, effectiveSize: 973 },
     ]) {
       expect(projectLayout(resized, { width: 1440, height: viewport.height })).toMatchObject({
         editor: { height: 35 },
@@ -549,7 +549,7 @@ describe("Workbench Layout", () => {
       // Width pays for three columns: 1800 - 56 chrome (the joined rail
       // card) - 3 4px sashes - 280 - 360 - 320. Height only pays for the
       // 59px chrome.
-      editor: { width: 772, height: 861 },
+      editor: { width: 776, height: 853 },
       regions: { bottomPanel: { effectiveSize: 320, visible: true } },
     });
   });
@@ -605,8 +605,8 @@ describe("Workbench Layout", () => {
   test("projects requested sizes while preserving the Editor minimum", () => {
     expect(projectLayout(createWorkbenchLayout())).toMatchObject({
       editor: {
-        width: 736,
-        height: 637,
+        width: 740,
+        height: 629,
         minimumWidth: 520,
         minimumHeight: 360,
       },
@@ -642,17 +642,17 @@ describe("Workbench Layout", () => {
 
   test("shrinks then deterministically suppresses Regions without mutating requests", () => {
     expect(projectLayout(createWorkbenchLayout(), { width: 1080, height: 700 })).toMatchObject({
-      editor: { width: 520, height: 417 },
+      editor: { width: 520, height: 409 },
       responsiveSuppression: [],
       regions: {
         primarySidebar: { effectiveSize: 280, visible: true },
-        secondarySidebar: { effectiveSize: 216, visible: true },
+        secondarySidebar: { effectiveSize: 220, visible: true },
         bottomPanel: { effectiveSize: 220, visible: true },
       },
     });
 
     expect(projectLayout(createWorkbenchLayout(), { width: 900, height: 500 })).toMatchObject({
-      editor: { width: 560, height: 217 },
+      editor: { width: 564, height: 209 },
       responsiveSuppression: ["secondarySidebar"],
       regions: {
         primarySidebar: { effectiveSize: 280, visible: true },
@@ -675,8 +675,8 @@ describe("Workbench Layout", () => {
 
   test("suppresses both Sidebars in a stable order at the minimum projection", () => {
     // With both Sidebars suppressed the rail stands alone, so the smallest
-    // Window spends 56px of chrome plus the rail's 4px inter-card gap.
-    expect(projectLayout(createWorkbenchLayout(), { width: 580, height: 419 })).toMatchObject({
+    // Window spends 52px of chrome plus the rail's 4px inter-card gap.
+    expect(projectLayout(createWorkbenchLayout(), { width: 576, height: 427 })).toMatchObject({
       editor: { width: 520, height: 136 },
       responsiveSuppression: [
         "secondarySidebar",
@@ -690,15 +690,15 @@ describe("Workbench Layout", () => {
 
   test("returns a typed outcome when a viewport cannot preserve the Editor", () => {
     expect(projectWorkbenchLayout(createWorkbenchLayout(), {
-      width: 579,
+      width: 575,
       height: 700,
     })).toEqual({
       ok: false,
       error: {
         code: "viewport-too-small",
         message: "Viewport cannot preserve the 520x360px Editor minimum.",
-        viewport: { width: 579, height: 700 },
-        minimumViewport: { width: 580, height: 419 },
+        viewport: { width: 575, height: 700 },
+        minimumViewport: { width: 576, height: 427 },
       },
     });
   });

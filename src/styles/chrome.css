@@ -1,7 +1,9 @@
 /* The title bar, appearance menu, and layout controls. */
 
-/* App chrome and appearance */
-.app-chrome { position: relative; z-index: 2; height: var(--titlebar-height); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: 0 12px; color: var(--titlebar-foreground); background: var(--surface-titlebar); border-bottom: 1px solid var(--border-titlebar); box-shadow: var(--shadow-titlebar); -webkit-app-region: drag; }
+/* App chrome and appearance. The row is part of the shell: no line or shadow
+ * under it, because Code-OSS 1.139.1 Modern UI drops the main window's
+ * `titleBar.border` and the cards below draw their own top edges. */
+.app-chrome { position: relative; z-index: 2; height: var(--titlebar-height); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: 0 12px; color: var(--titlebar-foreground); background: var(--surface-titlebar); -webkit-app-region: drag; }
 .app-chrome.is-compact { height: 44px; }
 /* Upstream `.part.titlebar.inactive > *`: the whole strip dims with the Window. */
 .app-chrome.is-inactive > * { opacity: .6; }

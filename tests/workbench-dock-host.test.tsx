@@ -156,14 +156,14 @@ describe("Workbench Dock host", () => {
     expect(sashStart).toBeGreaterThanOrEqual(centerEnd);
     expect(panelStart).toBeGreaterThan(sashStart);
     expect(sash).toContain('aria-orientation="horizontal"');
-    // 920px viewport - 59px Shell chrome - 4px sash - 35px Editor restore
+    // 920px viewport - 67px Shell chrome - 4px sash - 35px Editor restore
     // strip. This finite accessibility edge is also the actual pointer/End-key
     // edge; it must not fall back to the historical 410px fixed ceiling.
-    expect(sash).toContain('aria-valuemax="822"');
+    expect(sash).toContain('aria-valuemax="814"');
     expect(sash).not.toContain("Infinity");
 
     const tall = renderDock(undefined, { viewport: { width: 1440, height: 1079 } });
-    expect(control(tall, "Resize Bottom Panel")).toContain('aria-valuemax="981"');
+    expect(control(tall, "Resize Bottom Panel")).toContain('aria-valuemax="973"');
   });
 
   test("allows every bottom Panel alignment to maximize", () => {

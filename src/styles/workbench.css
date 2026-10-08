@@ -15,8 +15,11 @@
 
 /* Presentation-only Dock Layout. Tool placement, Region visibility and Region
  * size live in src/workbenchLayout; the nested Editor Split Tree remains a
- * separate Workspace-owned model inside the bordered center host. */
-.workspace-shell { position: relative; isolation: isolate; width: 100%; height: auto; min-width: 0; min-height: 0; display: grid; gap: 0; padding: 0 8px 2px 4px; overflow: hidden; background: transparent; }
+ * separate Workspace-owned model inside the bordered center host. The cards
+ * meet the title row at its edge and keep upstream's 4px shell gutter on the
+ * window sides and above the status bar (FLOATING_PANEL_MARGIN); the
+ * projection's SHELL_HORIZONTAL_INSET and VERTICAL_CHROME spend the same. */
+.workspace-shell { position: relative; isolation: isolate; width: 100%; height: auto; min-width: 0; min-height: 0; display: grid; gap: 0; padding: 0 4px 4px; overflow: hidden; background: transparent; }
 /* One named track per Panel placement. Named areas — rather than DOM order —
  * keep the Editor on the right track when a Region collapses to zero. */
 .workspace-shell.is-panel-bottom.is-panel-align-justify { grid-template: "activity primary primary-sash center secondary-sash secondary" minmax(0, 1fr) "activity panel-sash panel-sash panel-sash panel-sash panel-sash" var(--dock-stack-panel-track) "activity panel panel panel panel panel" var(--dock-stack-panel-size) / calc(var(--activitybar-width) + var(--activitybar-lane) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) minmax(0, 1fr) var(--dock-secondary-track) var(--dock-secondary-size); }
@@ -42,14 +45,15 @@
 .workbench-dock-region.is-secondarySidebar { grid-area: secondary; }
 .workspace-editor-host { min-width: 0; min-height: 0; overflow: hidden; background: var(--surface-workbench); border: 1px solid var(--card-border); border-radius: var(--card-radius); }
 
-/* Modern UI Activity rail (1.136.1 `floatingPanels.css`): the rail is the
- * outermost card of the side bar cluster — a 36px action column inside an 8px
- * lane — rounded on the window side and square where it meets the Primary Side
- * Bar, so the two read as one connected surface. The rail keeps its border on
- * all four sides: the facing one is the single hairline seam, which the Primary
- * card gives up (upstream keeps the line on the rail so the icon column stays
- * centred in an even interior). The selected View is a centred
- * 32px square in the theme's list selection fill, so accent stays budgeted. */
+/* Modern UI Activity rail (`floatingPanels.css`, unchanged from 1.136.1 to
+ * 1.139.1): the rail is the outermost card of the side bar cluster — a 36px
+ * action column inside an 8px lane — rounded on the window side and square
+ * where it meets the Primary Side Bar, so the two read as one connected
+ * surface. The rail keeps its border on all four sides: the facing one is the
+ * single hairline seam, which the Primary card gives up (upstream keeps the
+ * line on the rail so the icon column stays centred in an even interior).
+ * Every other card stands apart. The selected View is a centred 32px square in
+ * `activityBar.activeBackground` (see the token), so accent stays budgeted. */
 .activity-bar { width: calc(var(--activitybar-width) + var(--activitybar-lane)); display: flex; flex-direction: column; justify-content: space-between; min-height: 0; margin-right: var(--activitybar-gap); padding: 0; overflow: hidden; background: var(--surface-tool); border: 1px solid var(--card-border); border-radius: var(--card-radius) 0 0 var(--card-radius); }
 /* Nothing stands beside the rail, so it closes up as a standalone card with
  * every corner rounded (upstream `.nosidebar .part.activitybar`). */
@@ -71,7 +75,7 @@
 .activity-bar__item:not(.is-active):hover:not(:disabled) { color: var(--activity-bar-fg); }
 .activity-bar__item:not(.is-active):hover:not(:disabled)::before { background: var(--list-hover-bg); }
 .activity-bar__item.is-active { color: var(--list-selection-fg); }
-.activity-bar__item.is-active::before { background: var(--list-inactive-selection-bg); }
+.activity-bar__item.is-active::before { background: var(--activity-bar-active-bg); }
 .activity-bar__item.is-command:disabled { color: var(--text-faint); cursor: not-allowed; }
 
 /* Connections is a fixed Activity projection, not a movable Tool View or an
@@ -211,8 +215,8 @@
 .workbench-dock-region.is-drop-target::after { position: absolute; z-index: 40; inset: 4px; border: 2px solid var(--accent); border-radius: var(--radius-inner); background: color-mix(in srgb, var(--accent-soft) 54%, transparent); content: ""; pointer-events: none; }
 .workbench-dock-hidden-target { position: absolute; z-index: 60; display: grid; place-items: center; color: var(--accent-fg); background: color-mix(in srgb, var(--surface-action) 86%, transparent); border: 1px dashed var(--accent-border); border-radius: var(--radius-inner); opacity: .76; pointer-events: auto; }
 .workbench-dock-hidden-target.is-primarySidebar { top: 8px; bottom: 8px; left: calc(4px + var(--activitybar-width) + var(--activitybar-lane)); width: 44px; }
-.workbench-dock-hidden-target.is-secondarySidebar { top: 8px; right: 8px; bottom: 8px; width: 44px; }
-.workbench-dock-hidden-target.is-bottomPanel { right: 58px; bottom: 2px; left: calc(4px + var(--activitybar-width) + var(--activitybar-lane) + var(--activitybar-gap)); height: 44px; }
+.workbench-dock-hidden-target.is-secondarySidebar { top: 8px; right: 4px; bottom: 8px; width: 44px; }
+.workbench-dock-hidden-target.is-bottomPanel { right: 54px; bottom: 4px; left: calc(4px + var(--activitybar-width) + var(--activitybar-lane) + var(--activitybar-gap)); height: 44px; }
 .workbench-dock-hidden-target.is-drop-target { color: var(--on-accent); background: var(--accent); border-style: solid; opacity: .94; }
 .workbench-dock-hidden-target .workbench-icon { width: 18px; height: 18px; pointer-events: none; }
 .workbench-dock-region__body { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -236,12 +240,12 @@
 .workbench-panel-drop-target { position: absolute; z-index: 70; border: 1px dashed var(--accent-border); border-radius: var(--radius-inner); background: color-mix(in srgb, var(--accent-soft) 30%, transparent); opacity: .5; pointer-events: none; }
 .workbench-panel-drop-target.is-drop-target { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 78%, transparent); opacity: 1; }
 .workbench-panel-drop-target.is-left { top: 4px; bottom: 4px; left: calc(4px + var(--activitybar-width) + var(--activitybar-lane)); width: 22%; }
-.workbench-panel-drop-target.is-right { top: 4px; right: 8px; bottom: 4px; width: 22%; }
-.workbench-panel-drop-target.is-bottom { right: 8px; bottom: 4px; left: calc(4px + var(--activitybar-width) + var(--activitybar-lane)); height: 26%; }
+.workbench-panel-drop-target.is-right { top: 4px; right: 4px; bottom: 4px; width: 22%; }
+.workbench-panel-drop-target.is-bottom { right: 4px; bottom: 4px; left: calc(4px + var(--activitybar-width) + var(--activitybar-lane)); height: 26%; }
 .is-panel-align-center .workbench-panel-drop-target.is-bottom,
 .is-panel-align-right .workbench-panel-drop-target.is-bottom { left: calc(4px + var(--activitybar-width) + var(--activitybar-lane) + var(--dock-primary-size) + var(--dock-primary-track)); }
 .is-panel-align-center .workbench-panel-drop-target.is-bottom,
-.is-panel-align-left .workbench-panel-drop-target.is-bottom { right: calc(8px + var(--dock-secondary-size) + var(--dock-secondary-track)); }
+.is-panel-align-left .workbench-panel-drop-target.is-bottom { right: calc(4px + var(--dock-secondary-size) + var(--dock-secondary-track)); }
 .workbench-dock-drop-position { width: 2px; height: 20px; flex: 0 0 2px; align-self: center; background: var(--accent); border-radius: 2px; }
 /* Tool Tabs join their content like Editor Tabs: a 28px tab starts 4px into
  * the raised strip and reaches its foot. The selected surface covers the

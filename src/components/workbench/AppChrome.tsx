@@ -75,6 +75,16 @@ export function AppChrome({
       window.removeEventListener("blur", deactivate);
     };
   }, []);
+  // The shell gutters and the status bar follow the Window's focus as well
+  // (tokens.css), so the state is mirrored on the root every plane reads.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    root.dataset.windowActive = String(windowActive);
+    return () => {
+      delete root.dataset.windowActive;
+    };
+  }, [windowActive]);
   return (
     <header
       className={cx(

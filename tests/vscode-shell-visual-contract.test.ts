@@ -380,6 +380,26 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(/\.customize-layout-menu > button \{[^}]*width: var\(--titlebar-control-size\); height: var\(--titlebar-control-size\)/);
   });
 
+  test("joins only the Activity rail and the Primary Side Bar into one surface", () => {
+    // Code-OSS Modern UI (floatingPanels.css): the rail keeps a border on all
+    // four sides and its facing edge is the one seam, which the Primary card
+    // gives up together with its two facing corners.
+    expect(styles).toMatch(/\.activity-bar \{[^}]*border: 1px solid var\(--card-border\);[^}]*border-radius: var\(--card-radius\) 0 0 var\(--card-radius\)/);
+    expect(styles).toMatch(/\.is-rail-joined \.workbench-dock-region\.is-primarySidebar,\s*\.is-rail-joined \.workbench-activity-sidebar\.is-primarySidebar \{ border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; \}/);
+    // With no Primary card beside it the rail closes up as a card of its own.
+    expect(styles).toMatch(/\.workspace-shell:not\(\.is-rail-joined\) \.activity-bar \{ border-radius: var\(--card-radius\); \}/);
+    // Every other card stands apart; a Panel under the Primary card keeps the
+    // 4px card gap from the rail's seam rather than joining it.
+    expect(styles).toMatch(/\.workspace-shell\.is-rail-joined\.is-panel-bottom\.is-panel-align-justify \.workbench-dock-region\.is-bottomPanel,\s*\.workspace-shell\.is-rail-joined\.is-panel-bottom\.is-panel-align-left \.workbench-dock-region\.is-bottomPanel \{ margin-left: 4px; \}/);
+    // The title row belongs to the shell, so nothing separates it from the
+    // cards but their own top edges.
+    const titleRow = rules.filter((rule) => rule.selector === ".app-chrome").map((rule) => rule.declarations).join(";");
+    expect(titleRow).toContain("background: var(--surface-titlebar)");
+    expect(titleRow).not.toMatch(/border-bottom|box-shadow/);
+    // The selected View is drawn in the colour VS Code renders for it.
+    expect(styles).toMatch(/\.activity-bar__item\.is-active::before \{ background: var\(--activity-bar-active-bg\); \}/);
+  });
+
   test("draws choices and lone actions as the editor Tabs are", () => {
     // Words alone on the page did not read as controls until hovered, and the
     // Plan's switches each spent accent their own way. One control language
