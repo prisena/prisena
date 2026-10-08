@@ -46,6 +46,7 @@ function fixture(blocked = false, nativeGeometry?: Pick<WorkspaceWindowPlatform,
   const host = createEditorWindowHost({
     detach(tab, id) { calls.push(`detach:${tab}:${id}`); return true; },
     restore(id) { calls.push(`restore:${id}`); },
+    closeTabs(id) { calls.push(`closeTabs:${id}`); },
     moveTab(tab, id) { calls.push(`move:${tab}:${id ?? "main"}`); },
     focus(id) { calls.push(`focused:${id ?? "main"}`); },
     reportError() { calls.push("error"); },
@@ -134,10 +135,11 @@ test("only the exact opened child may accept a Tab, and reconnecting never moves
   f.bridge.connect("editor-1", f.childWindow, () => {})();
   f.bridge.connect("editor-1", f.childWindow, () => {});
   expect(opened(f.calls)).toEqual(["detach:tab:editor-1", "focused:editor-1"]);
-  f.bridge.returnToMain("editor-1", f.childWindow);
-  f.bridge.returnToMain("editor-1", f.childWindow);
+  // The reader closing the window closes its Tabs once (ADR-0172).
+  f.bridge.windowClosing("editor-1", f.childWindow);
+  f.bridge.windowClosing("editor-1", f.childWindow);
   expect(opened(f.calls)).toEqual([
-    "detach:tab:editor-1", "focused:editor-1", "restore:editor-1", "close",
+    "detach:tab:editor-1", "focused:editor-1", "closeTabs:editor-1", "close",
   ]);
   f.stop();
 });
@@ -160,7 +162,7 @@ test("the focused window is the one a new Tab is meant for, and a closed child s
   expect(f.calls).toEqual(["focused:main"]);
   f.child.raise("focus");
   expect(f.calls).toEqual(["focused:main", "focused:editor-1"]);
-  f.bridge.returnToMain("editor-1", f.childWindow);
+  f.bridge.windowClosing("editor-1", f.childWindow);
   f.child.raise("focus");
   expect(f.calls.filter((call) => call === "focused:editor-1")).toHaveLength(1);
   f.stop();
@@ -258,7 +260,7 @@ test("a child names its own native window, and that name goes away with the chil
   f.bridge.connect("editor-1", f.childWindow, () => {});
   expect(f.host.nativeLabel("editor-1")).toBeNull();
   f.bridge.connect("editor-1", f.childWindow, () => {}, { nativeLabel: "prisena-editor-3" });
-  f.bridge.returnToMain("editor-1", f.childWindow);
+  f.bridge.windowClosing("editor-1", f.childWindow);
   expect(f.host.nativeLabel("editor-1")).toBeNull();
   f.stop();
 });

@@ -1,5 +1,11 @@
 # ADR-0124: Manage Workspace Editor Windows as independent native windows
 
+> [!WARNING]
+> **Close policy superseded by
+> [ADR-0172](0172-close-an-editor-windows-tabs-with-the-window.md).** Closing
+> an Editor Window now closes its Tabs; only a Tab that cannot close then
+> returns to the main window. The rest of this record remains current.
+
 - **Status:** Implemented on 2026-09-10; complete automated gates, debug bundle
   and native independent-window functional checks pass; physical pointer and
   fullscreen/tiling gesture acceptance remains separate

@@ -130,6 +130,11 @@ export function editorWindowHostFixture({ tabs = ["tab", "other"], nativeSlot = 
       events.push({ kind: "restore", id });
       for (const [tab, source] of sources) if (source === `${id}-pane`) sources.set(tab, "main-pane");
     },
+    // Closing a window by hand closes the Tabs it holds (ADR-0172).
+    closeTabs(id) {
+      events.push({ kind: "closeTabs", id });
+      for (const [tab, source] of sources) if (source === `${id}-pane`) sources.delete(tab);
+    },
     moveTab(tab, id) {
       events.push({ kind: "move", tab, id: id ?? "main" });
       sources.set(tab, id ? `${id}-pane` : "main-pane");

@@ -29,6 +29,7 @@ import type {
   WorkbenchProps,
 } from "./types";
 import { editorTabPlacement, projectEditorWindowState } from "./workbench/editorWindowState";
+import { closeEditorWindowTabs } from "./workbench/closeEditorWindow";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
@@ -84,6 +85,8 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
   }, [capabilityStore, dispatch]);
   const reportWindowError = useRef(() => {});
   reportWindowError.current = () => { dispatch({ type: "workspace/set-error", error: t("workspace.editorWindowUnavailable") }); };
+  // Bound below, once the Workspace's own Tab close exists (ADR-0172).
+  const closeEditorWindow = useRef((_windowId: string): Promise<void> => Promise.resolve());
   const nativeTabDrag = useMemo(() => createNativeWorkspaceTabDrag((source) => {
     const state = workspaceRef.current;
     const tab = state.tabs[source.tabId];
@@ -93,6 +96,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
   const editorWindows = useMemo(() => createEditorWindowHost({
     detach: (tabId, windowId) => dispatch({ type: "editor-window/detach", tabId, windowId }),
     restore: (windowId) => { dispatch({ type: "editor-window/return", windowId }); },
+    closeTabs: (windowId) => { void closeEditorWindow.current(windowId); },
     moveTab: (tabId, windowId) => { dispatch({ type: "editor-window/move-tab", tabId, windowId }); },
     // The window adapter filters explicitly tagged programmatic focus. Every
     // remaining report is an actual user/legacy focus, even if its destination
@@ -170,6 +174,11 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     workspaceRef,
     dispatch,
     initializeSession,
+  });
+  closeEditorWindow.current = (windowId) => closeEditorWindowTabs(windowId, {
+    read: () => workspaceRef.current,
+    closeTab,
+    returnRemaining: (id) => { dispatch({ type: "editor-window/return", windowId: id }); },
   });
   useEffect(() => {
     if (browser) return;

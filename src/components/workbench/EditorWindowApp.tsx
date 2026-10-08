@@ -58,7 +58,9 @@ export function EditorWindowApp({ id }: { id: string }) {
     let disposed = false;
     let disconnect: (() => void) | undefined;
     const label = nativeWindowLabel();
-    const closing = () => host.returnToMain(id, window);
+    // Closing this window closes its Tabs, as closing an upstream auxiliary
+    // window closes its editors (ADR-0172); dragging a Tab out keeps it.
+    const closing = () => host.windowClosing(id, window);
     window.addEventListener("beforeunload", closing);
     // Preparation includes the child's editor and deferred view modules, not a
     // second SQL document, query or Run read. A moved Query, Plans or Generate

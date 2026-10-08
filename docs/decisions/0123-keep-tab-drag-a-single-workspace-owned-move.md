@@ -1,5 +1,11 @@
 # ADR-0123: Keep Tab drag a single Workspace-owned move
 
+> [!WARNING]
+> **Close policy superseded by
+> [ADR-0172](0172-close-an-editor-windows-tabs-with-the-window.md).** Closing
+> an Editor Window now closes its Tabs; only a Tab that cannot close then
+> returns to the main window. The rest of this record remains current.
+
 **Native-window correction:** [ADR-0124](0124-manage-workspace-editor-windows-as-independent-native-windows.md)
 supersedes this record's AppKit parent/child relationship. That relationship
 incorrectly coupled independent desktop windows. Its dated parent-relationship

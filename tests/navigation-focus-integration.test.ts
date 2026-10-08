@@ -66,6 +66,7 @@ async function fixture(targetWindow: "child" | "owner") {
     source: tabId => editorTabPlacement(state, tabId),
     detach: (tabId, windowId) => dispatch({ type: "editor-window/detach", tabId, windowId }),
     restore: windowId => { dispatch({ type: "editor-window/return", windowId }); },
+    closeTabs: windowId => { dispatch({ type: "editor-window/return", windowId }); },
     moveTab: (tabId, windowId) => { dispatch({ type: "editor-window/move-tab", tabId, windowId }); },
     // Like App, every callback is ordinary user focus; the Host filters tagged native feedback.
     focus(windowId) {

@@ -150,7 +150,11 @@ export interface EditorWindowHost {
      */
     options?: { nativeLabel?: string | null; onPresented?(): void; onPerformanceState?(state: PerformanceCaptureStateView): void },
   ): () => void;
-  returnToMain(id: string, child: Window): void;
+  /**
+   * The child's window is going away without the owner having asked: the
+   * reader closed it. Its Tabs close with it (ADR-0172).
+   */
+  windowClosing(id: string, child: Window): void;
   /**
    * The Tab's first content commit, not a hidden-window animation frame. The
    * window is already on screen by then; this only acknowledges that what it
@@ -170,11 +174,17 @@ export function parentEditorWindowHost(documentWindow: Window = window): EditorW
 /** The opener retains all evidence and actions. Children mount their own UI
  * realm so focus, menus, CodeMirror and drag sensors use their own document. */
 export function createEditorWindowHost({
-  detach, restore, moveTab, focus, reportError, nativeWindows, source,
+  detach, restore, closeTabs, moveTab, focus, reportError, nativeWindows, source,
   performance = globalThis.performance,
 }: {
   detach(tabId: string, windowId: string): boolean;
+  /** Return every Tab of a window the owner is taking away, to the main window. */
   restore(windowId: string): void;
+  /**
+   * The reader closed this window: close its Tabs as their Close would, and
+   * return to the main window only those that cannot close now (ADR-0172).
+   */
+  closeTabs(windowId: string): void;
   moveTab(tabId: string, windowId: string | null): void;
   focus(windowId: string | null): void;
   reportError(): void;
@@ -240,7 +250,13 @@ export function createEditorWindowHost({
     if (staging === entry) staging = null;
     entry.settle();
   };
-  const close = (id: string, returnTabs: boolean, closePresentation = true) => {
+  /**
+   * Release a window. `outcome` says what becomes of its Tabs: `return` sends
+   * them to the main window (an explicit return, a window that never filled,
+   * the owner going away), `close` closes them because the reader closed the
+   * window (ADR-0172), and `keep` leaves them where the reducer has them.
+   */
+  const close = (id: string, outcome: "return" | "close" | "keep", closePresentation = true) => {
     const entry = entries.get(id);
     if (!entry) return;
     entries.delete(id);
@@ -259,7 +275,10 @@ export function createEditorWindowHost({
     entry.snapshot = null;
     entry.listener?.(null);
     entry.listener = null;
-    if (returnTabs && entry.assignment?.applied) restore(id);
+    if (entry.assignment?.applied) {
+      if (outcome === "return") restore(id);
+      else if (outcome === "close") closeTabs(id);
+    }
     if (!closePresentation) { releaseStage(entry); return; }
     if (nativeWindows && entry.nativeLabel) {
       const requestedInLifetime = lifetime;
@@ -292,7 +311,7 @@ export function createEditorWindowHost({
     entry.timeout = owner.setTimeout(() => {
       if (entries.get(entry.id) !== entry || entry.rendered) return;
       const requested = entry.assignment !== null;
-      close(entry.id, true);
+      close(entry.id, "return");
       if (requested && !stopping) {
         reportError();
         // A revealed window that never filled is gone; keep a warm one ready.
@@ -322,7 +341,7 @@ export function createEditorWindowHost({
     void nativeWindows.present(entry.nativeLabel, assignment.pointer, assignment.grab).then((shown) => {
       if (stopping || lifetime !== presentedInLifetime || entries.get(entry.id) !== entry) return;
       if (!shown || (source && source(assignment.tabId) !== assignment.destinationPlacement)) {
-        close(entry.id, true);
+        close(entry.id, "return");
         if (!shown) reportError();
         return;
       }
@@ -337,7 +356,7 @@ export function createEditorWindowHost({
       // would compete with the render that is about to fill this window.
     }).catch(() => {
       if (stopping || lifetime !== presentedInLifetime || entries.get(entry.id) !== entry) return;
-      close(entry.id, true);
+      close(entry.id, "return");
       reportError();
     });
   };
@@ -346,7 +365,7 @@ export function createEditorWindowHost({
     if (!entry.connected || !assignment || assignment.applied) return false;
     if ((source && source(assignment.tabId) !== assignment.sourcePlacement)
       || !detach(assignment.tabId, entry.id)) {
-      close(entry.id, false);
+      close(entry.id, "keep");
       return false;
     }
     assignment.applied = true;
@@ -521,8 +540,10 @@ export function createEditorWindowHost({
       // The Tab is on screen; the JS thread is free for the next warm document.
       prepareWhenIdle();
     },
-    returnToMain(id, child) {
-      if (entries.get(id)?.window === child) close(id, !stopping);
+    windowClosing(id, child) {
+      // Only a window the owner did not take away is still registered here;
+      // the owner's own closes have already released it.
+      if (entries.get(id)?.window === child) close(id, stopping ? "keep" : "close");
     },
   };
   const stop = () => {
@@ -535,7 +556,7 @@ export function createEditorWindowHost({
     unlistenNative?.();
     unlistenNative = undefined;
     owner.clearInterval(poll);
-    for (const id of entries.keys()) close(id, true);
+    for (const id of entries.keys()) close(id, "return");
     if (staging?.retryClose) void staging.retryClose();
     if ((owner as OwnerWindow)[HOST_KEY] === host) delete (owner as OwnerWindow)[HOST_KEY];
     owner.removeEventListener("beforeunload", stop);
@@ -626,7 +647,7 @@ export function createEditorWindowHost({
             if (event.nativeLabel !== nativeWindows.ownerLabel && !target?.[1].presented && !target?.[1].presenting) return;
             focusedNativeLabel = event.nativeLabel;
             nativeFocus(event.nativeLabel);
-          } else if (target) close(target[0], true, false);
+          } else if (target) close(target[0], "close", false);
           else if (staging?.nativeLabel === event.nativeLabel) releaseStage(staging);
         }).then((unlisten) => {
           if (stopping || startedInLifetime !== lifetime) unlisten();
@@ -636,7 +657,7 @@ export function createEditorWindowHost({
         prepareWhenIdle();
       } else owner.addEventListener("focus", ownerFocused);
       poll = owner.setInterval(() => {
-        for (const [id, entry] of entries) if (entry.window.closed) close(id, true, false);
+        for (const [id, entry] of entries) if (entry.window.closed) close(id, "close", false);
         if (staging?.window.closed) releaseStage(staging);
       }, 500);
       return stop;
@@ -725,7 +746,7 @@ export function createEditorWindowHost({
       for (const { entry, snapshot, build } of changes.filter((change) => change.withdrawal)) {
         if (publication !== currentPublication) return;
         if (entries.get(entry.id) !== entry) continue;
-        if (!snapshot) close(entry.id, true);
+        if (!snapshot) close(entry.id, "return");
         else { entry.snapshot = snapshot; sendProjection(entry,snapshot,build); }
       }
       for (const { entry, snapshot, withdrawal, build } of changes) {
@@ -738,7 +759,7 @@ export function createEditorWindowHost({
     returnWindow(id: string) {
       if (stopping || !entries.has(id)) return;
       const hadTab = entries.get(id)?.assignment?.applied;
-      close(id, true);
+      close(id, "return");
       if (hadTab) focusPresentation(null);
     },
   };

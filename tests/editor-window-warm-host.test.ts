@@ -221,11 +221,13 @@ test("a warm slot is not replenished until its native close completes", async ()
   await f.warm();
   const closing = deferred<void>();
   f.closeWith(() => closing.promise);
-  f.bridge.returnToMain("editor-1", f.children[0].window);
+  f.bridge.windowClosing("editor-1", f.children[0].window);
   f.host.prepare();
   await settle();
   expect(f.children).toHaveLength(1);
+  // A warm window holds no Tab, so closing it neither returns nor closes one.
   expect(f.calls("restore")).toHaveLength(0);
+  expect(f.calls("closeTabs")).toHaveLength(0);
   closing.resolve();
   await settle();
   f.host.prepare();
@@ -427,8 +429,9 @@ test("actual owner publication attaches bounded generated diagnostics without ch
     expect(f.calls("close").length).toBe(closeBefore);
     expect(pluginPerformanceLog.snapshot().records.some(r=>r.stage==="editorProjectionExpired")).toBe(false);
     f.publish(f.snapshot("tab",2));expect(token?.sequence).toBeGreaterThan(1);
-    disconnect();f.bridge.returnToMain(child.id,child.window);await settle();
-    expect(f.sources.get("tab")).toBe("main-pane");
+    disconnect();f.bridge.windowClosing(child.id,child.window);await settle();
+    expect(f.calls("closeTabs")).toEqual([{ kind: "closeTabs", id: child.id }]);
+    expect(f.sources.has("tab")).toBe(false);
   } finally {pluginPerformanceLog.setEnabled(false);f.stop();}
 });
 

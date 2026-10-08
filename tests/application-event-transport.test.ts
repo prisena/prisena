@@ -40,7 +40,7 @@ test("application listeners register warm Editor callbacks in the authenticated 
   try {
     use(a); const offA = await listenApplicationRealmEvent("prisena://application-settings/changed", payload => seen.a.push(payload), a as unknown as Window);
     const nativeWindows = createNativeWorkspaceWindowPlatform("a");
-    const host = createEditorWindowHost({ nativeWindows, detach: () => true, restore() {}, moveTab() {}, focus() {}, reportError() {} }, a as unknown as Window);
+    const host = createEditorWindowHost({ nativeWindows, detach: () => true, restore() {}, closeTabs() {}, moveTab() {}, focus() {}, reportError() {} }, a as unknown as Window);
     stop = host.start(); host.prepare(); for (let i=0;i<20;i++) await Promise.resolve();
     const bridge = a.__prisenaEditorWindows!;
     // Bootstrap listeners are needed before EditorWindowApp connects its projection.
@@ -71,7 +71,7 @@ test("application listeners register warm Editor callbacks in the authenticated 
     };
     const late = bridge.listenApplicationEvent("editor-1", child as unknown as Window, "prisena://application-settings/changed", () => { throw Error("closed child received an event"); });
     for (let turn = 0; turn < 12; turn++) await Promise.resolve();
-    bridge.returnToMain("editor-1", child as unknown as Window);
+    bridge.windowClosing("editor-1", child as unknown as Window);
     completeInstall(); await late;
     for (let turn = 0; turn < 12; turn++) await Promise.resolve();
     expect(lateUnlistens).toBe(1);

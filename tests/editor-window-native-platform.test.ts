@@ -48,6 +48,7 @@ function fixture(overrides: Partial<WorkspaceWindowPlatform> = {}) {
     source: () => placement,
     detach(_tab, id) { calls.push(`detach:${id}`); placement = `pane-${id}`; return true; },
     restore: () => { calls.push("restore"); placement = "pane-1"; },
+    closeTabs: () => { calls.push("closeTabs"); placement = null; },
     moveTab: (_tab, id) => calls.push(`move:${id ?? "main"}`),
     focus: (id) => calls.push(`active:${id ?? "main"}`),
     reportError: () => calls.push("error"),
@@ -112,7 +113,7 @@ test("the explicit move-to-main command restores and focuses the main native Win
   f.stop();
 });
 
-test("native destruction returns one Tab even without DOM unload or closed changing", async () => {
+test("native destruction closes the window's Tabs once even without DOM unload or closed changing", async () => {
   const f = fixture();
   await f.host.open("tab");
   const received: unknown[] = [];
@@ -121,7 +122,7 @@ test("native destruction returns one Tab even without DOM unload or closed chang
   received.length = 0;
   f.fire({ kind: "closed", nativeLabel: "prisena-editor-1" });
   f.fire({ kind: "closed", nativeLabel: "prisena-editor-1" });
-  expect(f.calls).toEqual(["restore"]);
+  expect(f.calls).toEqual(["closeTabs"]);
   expect(received).toEqual([null]);
   f.stop();
 });

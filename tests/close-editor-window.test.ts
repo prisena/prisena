@@ -1,0 +1,86 @@
+import { expect, test } from "bun:test";
+import { mockOverview } from "./documentFixtures";
+import { mockQueryRun } from "./tabularFixtures";
+import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
+import { closeEditorWindowTabs } from "../src/workbench/closeEditorWindow";
+import { editorWindowTabIds } from "../src/workbench/editorWindowState";
+import { findTabPaneId } from "../src/workbench/workspaceSelectors";
+import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
+
+/** Three File Tabs, each its Session's only Tab, all moved into one Editor Window. */
+function workspaceWithWindow(): InspectorWorkspaceState {
+  let state = createInspectorWorkspaceState();
+  for (const id of ["a", "b", "c", "main"]) {
+    state = reduce(state, { type: "session/opened", placement: "current", session: {
+      overview: { ...mockOverview, sessionId: id, sourcePath: `/data/${id}.parquet` },
+      openedAt: mockOverview.modifiedAt, queryDraft: "SELECT 1", latestRun: mockQueryRun,
+    } });
+  }
+  state = reduce(state, { type: "editor-window/detach", tabId: "a", windowId: "editor-1" });
+  state = reduce(state, { type: "editor-window/move-tab", tabId: "b", windowId: "editor-1" });
+  return reduce(state, { type: "editor-window/move-tab", tabId: "c", windowId: "editor-1" });
+}
+
+/** A Session's last Tab closes once its Worker has released it, as `closeTab` does. */
+function releaseSession(state: InspectorWorkspaceState, id: string): InspectorWorkspaceState {
+  const requestId = `close-${id}`;
+  const started = reduce(state, { type: "session/close-started", sessionId: id, tabId: id, requestId });
+  return reduce(started, { type: "session/close-succeeded", sessionId: id, tabId: id, requestId });
+}
+
+test("closing an Editor Window closes its Tabs in turn and returns only those that stay", async () => {
+  let state = workspaceWithWindow();
+  expect(editorWindowTabIds(state, "editor-1")).toEqual(["a", "b", "c"]);
+  const asked: string[] = [];
+  const returned: string[][] = [];
+  await closeEditorWindowTabs("editor-1", {
+    read: () => state,
+    async closeTab(tabId) {
+      asked.push(tabId);
+      // The Worker release is asynchronous, and the next Tab waits for it.
+      await Promise.resolve();
+      if (tabId === "b") return; // Close refuses, e.g. while its Query runs.
+      if (tabId === "c") throw new Error("The Worker could not release the Session");
+      state = releaseSession(state, tabId);
+    },
+    returnRemaining(windowId) {
+      returned.push(editorWindowTabIds(state, windowId));
+      state = reduce(state, { type: "editor-window/return", windowId });
+    },
+  });
+  expect(asked).toEqual(["a", "b", "c"]);
+  expect(state.tabs.a).toBeUndefined();
+  expect(state.sessions.a).toBeUndefined();
+  // What could not close goes back to the main window together, once.
+  expect(returned).toEqual([["b", "c"]]);
+  expect(findTabPaneId(state, "b")).toBe(findTabPaneId(state, "main"));
+  expect(findTabPaneId(state, "c")).toBe(findTabPaneId(state, "main"));
+  expect(Object.keys(state.editorWindows)).toEqual([]);
+});
+
+test("a window whose Tabs all close is released without moving anything to the main window", async () => {
+  let state = workspaceWithWindow();
+  const mainTabs = state.panes[findTabPaneId(state, "main")!].tabIds;
+  await closeEditorWindowTabs("editor-1", {
+    read: () => state,
+    async closeTab(tabId) { state = releaseSession(state, tabId); },
+    returnRemaining(windowId) { state = reduce(state, { type: "editor-window/return", windowId }); },
+  });
+  expect(state.panes[findTabPaneId(state, "main")!].tabIds).toEqual(mainTabs);
+  expect(Object.keys(state.editorWindows)).toEqual([]);
+  for (const id of ["a", "b", "c"]) expect(state.tabs[id]).toBeUndefined();
+});
+
+test("an unknown or already released window asks nothing to close", async () => {
+  const state = workspaceWithWindow();
+  const asked: string[] = [];
+  const returned: string[] = [];
+  await closeEditorWindowTabs("editor-9", {
+    read: () => state,
+    async closeTab(tabId) { asked.push(tabId); },
+    returnRemaining(windowId) { returned.push(windowId); },
+  });
+  expect(asked).toEqual([]);
+  expect(returned).toEqual(["editor-9"]);
+  expect(reduce(state, { type: "editor-window/return", windowId: "editor-9" })).toBe(state);
+});
