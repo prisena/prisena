@@ -5,6 +5,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Tool Tabs are buttons again, apart from the Editor's connected Tabs: as
+  Code-OSS 1.139.1 draws every pane tab, each is a 32px hit target holding a
+  24px pill inset 2px, filled with the list selection colour when selected and
+  the list hover colour under the pointer, with unselected labels in
+  `panelTitle.inactiveForeground` (#8C8C8C dark, #606060 light). The row sits
+  on its card with no raised strip and no rule beneath it, and keyboard focus
+  rings the pill. This reverses the folder-tab presentation the Panel Tools
+  took on 2026-10-02 (#553); segmented choices keep their own look.
+
 - The title bar's layout toggles show each part's state as Code-OSS 1.139.1
   does: the Primary Side Bar, Panel and Secondary Side Bar marks while the
   part is requested open, and their `layout-sidebar-left-off`,
