@@ -406,6 +406,21 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(/\.activity-bar__item\.is-active::before \{ background: var\(--activity-bar-active-bg\); \}/);
   });
 
+  test("draws Tool Tabs as pills, apart from the Editor's connected Tabs", () => {
+    // Code-OSS 1.139.1 connects only the editor's active tab to its document;
+    // every pane tab is a 24px pill in a 32px item, on its card with no strip
+    // or rule of its own.
+    const strip = rules.filter((rule) => rule.selector === ".workbench-dock-tabs").map((rule) => rule.declarations).join(";");
+    expect(strip).toContain("background: transparent");
+    expect(strip).not.toMatch(/box-shadow|border-bottom/);
+    expect(styles).toMatch(/\.workbench-dock-tab::before \{[^}]*inset: 4px 2px;[^}]*border-radius: var\(--radius-control\)/);
+    expect(styles).toMatch(/\.workbench-dock-tab\.is-active::before \{ background: var\(--list-inactive-selection-bg\); \}/);
+    expect(styles).toMatch(/\.workbench-dock-tab:hover:not\(\.is-active\)::before \{ background: var\(--list-hover-bg\); \}/);
+    // Nothing of the connected Tab is left on a Tool Tab.
+    const tab = rules.filter((rule) => /^\.workbench-dock-tab(?:\.is-active)?$/.test(rule.selector)).map((rule) => rule.declarations).join(";");
+    expect(tab).not.toMatch(/border|surface-workbench/);
+  });
+
   test("draws choices and lone actions as the editor Tabs are", () => {
     // Words alone on the page did not read as controls until hovered, and the
     // Plan's switches each spent accent their own way. One control language

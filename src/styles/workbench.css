@@ -227,8 +227,12 @@
 .workbench-dock-empty-region__hide { padding: 4px 8px; color: var(--button-secondary-foreground); background: var(--button-secondary-background); border: 1px solid var(--button-secondary-border); border-radius: var(--radius-control); font: inherit; font-size: 11px; }
 .workbench-dock-empty-region__hide:hover { background: var(--button-secondary-hover); }
 .workbench-dock-empty-region__hide:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.workbench-dock-tabs { min-width: 0; height: 32px; display: flex; align-items: stretch; gap: 4px; padding: 0 4px; overflow: hidden; background: var(--surface-raised); box-shadow: inset 0 -1px var(--border-subtle); cursor: grab; touch-action: none; container: dock-tabs / inline-size; }
-.workbench-dock-tabs__tablist { min-width: 0; height: 32px; display: flex; align-items: stretch; gap: 2px; padding-top: 4px; overflow: hidden; }
+/* A Tool Tab row is part of its card, as a Code-OSS 1.139.1 Modern UI pane
+ * header is: no strip of its own and no rule under it (`activityBar.css`
+ * drops the header's border). It starts 2px in so the first pill sits 4px
+ * from the card's edge (`padding.css` `.composite.title`). */
+.workbench-dock-tabs { min-width: 0; height: 32px; display: flex; align-items: stretch; gap: 4px; padding: 0 4px 0 2px; overflow: hidden; background: transparent; cursor: grab; touch-action: none; container: dock-tabs / inline-size; }
+.workbench-dock-tabs__tablist { min-width: 0; height: 32px; display: flex; align-items: stretch; gap: 0; overflow: hidden; }
 .workbench-dock-tabs__actions { min-width: max-content; margin-left: auto; padding-right: 2px; flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
 .workbench-dock-tabs__actions > button,
 .workbench-dock-tabs__actions > [aria-haspopup] > button { min-width: 24px; max-width: 24px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
@@ -247,15 +251,24 @@
 .is-panel-align-center .workbench-panel-drop-target.is-bottom,
 .is-panel-align-left .workbench-panel-drop-target.is-bottom { right: calc(4px + var(--dock-secondary-size) + var(--dock-secondary-track)); }
 .workbench-dock-drop-position { width: 2px; height: 20px; flex: 0 0 2px; align-self: center; background: var(--accent); border-radius: 2px; }
-/* Tool Tabs join their content like Editor Tabs: a 28px tab starts 4px into
- * the raised strip and reaches its foot. The selected surface covers the
- * strip's seam, with no bottom border or gap separating it from the Tool. */
-.workbench-dock-tab { position: relative; min-width: 0; max-width: 210px; height: 28px; flex: 0 1 auto; display: flex; align-items: center; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius-inner) var(--radius-inner) 0 0; }
-.workbench-dock-tab:hover:not(.is-active) { color: var(--text-primary); background: var(--surface-hover-neutral); }
-.workbench-dock-tab.is-active { z-index: 1; color: var(--text-heading); background: var(--surface-workbench); border-color: var(--border-strong); }
-.workbench-dock-tab > button[role="tab"] { min-width: 0; height: 100%; flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 8px; overflow: hidden; color: inherit; background: transparent; border-radius: inherit; line-height: 16px; }
+/* Tool Tabs are buttons, not the Editor's connected Tabs: Code-OSS 1.139.1
+ * draws every pane tab (Panel, side bars) as a 24px pill inside a 32px item
+ * that is all hit target (`tabs.css` pane-composite rules). The pill is inset
+ * 2px from the item's sides at `cornerRadius-small`; the selected one takes
+ * `modernTab.activeBackground` and its foreground, a hovered one
+ * `modernTab.hoverBackground`, and the rest keep
+ * `panelTitle.inactiveForeground`, with no fill and no underline. */
+.workbench-dock-tab { position: relative; min-width: 0; max-width: 210px; height: 32px; flex: 0 1 auto; display: flex; align-items: stretch; color: var(--panel-title-inactive-fg); background: transparent; }
+.workbench-dock-tab::before { position: absolute; z-index: 0; inset: 4px 2px; border-radius: var(--radius-control); content: ""; pointer-events: none; }
+.workbench-dock-tab:hover:not(.is-active) { color: var(--list-hover-fg); }
+.workbench-dock-tab:hover:not(.is-active)::before { background: var(--list-hover-bg); }
+.workbench-dock-tab.is-active { color: var(--list-selection-fg); }
+.workbench-dock-tab.is-active::before { background: var(--list-inactive-selection-bg); }
+.workbench-dock-tab > button[role="tab"] { position: relative; z-index: 1; min-width: 0; flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 10px; overflow: hidden; color: inherit; background: transparent; line-height: 22px; }
 .workbench-dock-tab > button[role="tab"] > span:not(.workbench-icon) { overflow: hidden; font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.workbench-dock-tab > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Keyboard focus rings the pill, not the taller hit target around it. */
+.workbench-dock-tab > button:focus-visible { outline: none; }
+.workbench-dock-tab:has(> button:focus-visible)::before { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .workbench-dock-tabs .workbench-icon { flex: 0 0 auto; }
 
 .workbench-tool-view { min-width: 0; min-height: 28px; flex: 1 1 0; display: grid; grid-template-rows: 28px minmax(0, 1fr); overflow: hidden; }

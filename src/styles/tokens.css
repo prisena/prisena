@@ -82,15 +82,18 @@
   --activitybar-item-gap: 8px; /* activitybarPart.ts FLOATING_ACTION_GAP, published as --activity-bar-action-gap */
   --activitybar-gap: 0px; /* activitybarPart.ts FLOATING_PANEL_INNER_MARGIN: the rail meets the Primary card flush */
 
-  /* Navigation selection, mapped from the 2026 themes' `list.*` ids. The rail
-   * and Explorer use these selection colours. Selected Editor and Tool Tabs
-   * use the workbench content surface so they join their content; accent stays
-   * reserved for focus, selection indicators and primary actions. */
+  /* Navigation selection, mapped from the 2026 themes' `list.*` ids. Explorer
+   * rows and the Tool Tabs' pills (`modernTab.*` defaults to these) use these
+   * selection colours; the rail's square takes `activityBar.activeBackground`
+   * and the selected Editor Tab the workbench content surface, so it joins its
+   * content. Accent stays reserved for focus, selection indicators and primary
+   * actions. */
   --list-inactive-selection-bg: #2c2d2e; /* list.inactiveSelectionBackground */
   --list-active-selection-bg: rgba(255, 255, 255, .13); /* list.activeSelectionBackground (#FFFFFF22) */
   --list-selection-fg: #ededed; /* list.activeSelectionForeground = list.inactiveSelectionForeground */
   --list-hover-bg: rgba(255, 255, 255, .08); /* list.hoverBackground (#FFFFFF14) */
   --list-hover-fg: #bfbfbf; /* list.hoverForeground */
+  --panel-title-inactive-fg: #8c8c8c; /* panelTitle.inactiveForeground: an unselected Tool Tab's label */
   --activity-bar-fg: #bfbfbf; /* activityBar.foreground */
   --activity-bar-inactive-fg: #8c8c8c; /* activityBar.inactiveForeground */
   /* activityBar.activeBackground. The rail's selected square renders this, not
@@ -363,6 +366,7 @@
   --list-selection-fg: #202020; /* list.activeSelectionForeground = list.inactiveSelectionForeground */
   --list-hover-bg: rgba(0, 0, 0, .08); /* list.hoverBackground (#00000014) */
   --list-hover-fg: #202020; /* list.hoverForeground */
+  --panel-title-inactive-fg: #606060; /* panelTitle.inactiveForeground */
   --activity-bar-fg: #202020; /* activityBar.foreground */
   --activity-bar-inactive-fg: #606060; /* activityBar.inactiveForeground */
   --activity-bar-active-bg: #d6d6d6; /* activityBar.activeBackground */

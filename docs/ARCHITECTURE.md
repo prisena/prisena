@@ -525,11 +525,14 @@ menu retain it. No source path is resolved or read to construct the label.
 
 ### Panel Tool Tab presentation
 
-The Bottom Panel retains its 32px strip. Each 28px Tool Tab has rounded top
-corners; the selected Tab shares the Tool's workbench surface and meets its
-content without a bottom border or gap. One seam remains under the inactive
-area, and keyboard focus has its own inset ring. A Panel docked to either
-side uses the same presentation.
+Tool Tabs are buttons, not the Editor's connected Tabs. Their 32px row is
+part of the region's card, with no strip colour or rule of its own. Each Tab is
+a 32px hit target holding a 24px pill inset 2px from its sides: the selected
+Tab's pill takes the list selection colour and foreground, a hovered Tab the
+list hover fill, and the rest show only their icon and label in the panel
+title's inactive foreground. Keyboard focus rings the pill. A Panel docked to
+either side, and a tabbed side bar, use the same presentation (Code-OSS
+1.139.1 pane tabs).
 
 The pure layout projection distinguishes unassigned regions from regions whose
 assigned Tools are inapplicable to the active Tab or reader-collapsed. Explicit
