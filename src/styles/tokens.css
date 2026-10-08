@@ -94,6 +94,12 @@
   --list-hover-bg: rgba(255, 255, 255, .08); /* list.hoverBackground (#FFFFFF14) */
   --list-hover-fg: #bfbfbf; /* list.hoverForeground */
   --panel-title-inactive-fg: #8c8c8c; /* panelTitle.inactiveForeground: an unselected Tool Tab's label */
+  /* Connected editor Tabs (connectedEditorTabs.css), read from the 2026 themes:
+   * the strip, an unselected Tab's label, and the hover fill — `foreground` at
+   * 6% over the strip. The selected Tab is the workbench surface itself. */
+  --editor-tabs-strip-bg: #202122; /* editorGroupHeader.tabsBackground */
+  --editor-tab-inactive-fg: #8c8c8c; /* tab.inactiveForeground */
+  --editor-tab-hover-bg: color-mix(in srgb, #bfbfbf 6%, var(--editor-tabs-strip-bg)); /* foreground #BFBFBF at 6% */
   --activity-bar-fg: #bfbfbf; /* activityBar.foreground */
   --activity-bar-inactive-fg: #8c8c8c; /* activityBar.inactiveForeground */
   /* activityBar.activeBackground. The rail's selected square renders this, not
@@ -367,6 +373,9 @@
   --list-hover-bg: rgba(0, 0, 0, .08); /* list.hoverBackground (#00000014) */
   --list-hover-fg: #202020; /* list.hoverForeground */
   --panel-title-inactive-fg: #606060; /* panelTitle.inactiveForeground */
+  --editor-tabs-strip-bg: #eaeaea; /* editorGroupHeader.tabsBackground */
+  --editor-tab-inactive-fg: #606060; /* tab.inactiveForeground */
+  --editor-tab-hover-bg: color-mix(in srgb, #202020 6%, var(--editor-tabs-strip-bg)); /* foreground #202020 at 6% */
   --activity-bar-fg: #202020; /* activityBar.foreground */
   --activity-bar-inactive-fg: #606060; /* activityBar.inactiveForeground */
   --activity-bar-active-bg: #d6d6d6; /* activityBar.activeBackground */

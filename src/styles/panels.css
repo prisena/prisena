@@ -46,16 +46,18 @@
 .tag--accent { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
 .tag--warning { color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); }
 /*
- * Controls drawn as the editor Tabs are (`.workbench-tab` in panes.css).
+ * Controls that read as controls at rest.
  *
- * A choice among a few options sits on the raised strip the Tabs sit on, and
- * the chosen option is the page's own surface inside the selected Tab's
- * hairline, so what can be chosen and what is chosen both read at rest. A
- * group of actions takes the same strip with nothing chosen. A lone action is
- * that surface and hairline by itself, and a page's actions are a row of lone
- * actions (`.control-row`). Neutral throughout: accent stays on
- * focus. A caller's own rule sizes and places its control; these own how it
- * looks, so one control never drifts from the next.
+ * A choice among a few options sits on a raised strip, and the chosen option
+ * is the page's own surface inside a hairline, so what can be chosen and what
+ * is chosen both read at rest. A group of actions takes the same strip with
+ * nothing chosen. A lone action is that surface and hairline by itself, and a
+ * page's actions are a row of lone actions (`.control-row`). The editor Tabs
+ * this look was first taken from have since become Code-OSS 1.139.1's
+ * connected Tabs, with no hairline; these keep theirs, because a control on a
+ * page has no document to join. Neutral throughout: accent stays on focus. A
+ * caller's own rule sizes and places its control; these own how it looks, so
+ * one control never drifts from the next.
  */
 .segmented-control { display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: var(--surface-raised); border: 0; border-radius: var(--radius-inner); }
 .segmented-control > button { min-height: 22px; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); padding: 0 9px; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); font-size: var(--font-size-xs); white-space: nowrap; }
