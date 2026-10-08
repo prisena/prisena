@@ -84,6 +84,7 @@ async function tearOffThroughNativeWire(
     source: () => placement,
     detach() { placement = "editor-pane"; operations.push("detach"); return true; },
     restore() { placement = "main-pane"; operations.push("restore"); },
+    closeTabs() { operations.push("closeTabs"); },
     moveTab() { operations.push("move"); },
     focus() {},
     reportError() { operations.push("error"); },

@@ -5,6 +5,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Closing an Editor Window closes its Tabs (ADR-0172). Each closes as its own
+  Close would, one after another; a Tab whose Close is refused then (a running
+  Query, an Open that cannot be cancelled) or whose release fails returns to
+  the main window once the rest have closed, as Code-OSS 1.139.1 closes an
+  auxiliary window's editors and merges back only those that must confirm.
+  Before, every Tab came back to the main window. To keep a Tab, drag it to
+  another window or use Move All Tabs Back to Main Window, which still returns
+  them all.
+
 - Editor Tabs follow Code-OSS 1.139.1's connected Tabs. The strip takes
   `editorGroupHeader.tabsBackground` (#202122 dark, #EAEAEA light) with no rule
   beneath it. The selected Tab is the document's own surface from the strip's

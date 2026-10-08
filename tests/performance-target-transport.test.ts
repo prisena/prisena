@@ -39,7 +39,7 @@ test("actual Tauri JS adapter targets each Workspace and registers Editor callba
   let stop: (() => void) | undefined;
   try {
     use(a); const offA = await listenPerformanceCaptureEvent("prisena://performance-capture/changed", payload => seen.a.push(payload), a as unknown as Window);
-    const host = createEditorWindowHost({ nativeWindows: createNativeWorkspaceWindowPlatform("a"), detach: () => true, restore() {}, moveTab() {}, focus() {}, reportError() {} }, a as unknown as Window);
+    const host = createEditorWindowHost({ nativeWindows: createNativeWorkspaceWindowPlatform("a"), detach: () => true, restore() {}, closeTabs() {}, moveTab() {}, focus() {}, reportError() {} }, a as unknown as Window);
     stop = host.start(); host.prepare(); for (let i=0;i<20;i++) await Promise.resolve();
     const bridge = a.__prisenaEditorWindows!;
     const disconnect = bridge.connect("editor-1", child as unknown as Window, () => {}, { nativeLabel: "prisena-editor-1" });

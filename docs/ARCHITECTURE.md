@@ -403,6 +403,13 @@ Panes or Editor Windows does not read the source again or create a Session.
 Editor Windows receive owner projections rather than running another Workspace
 reducer; the current same-origin connection shares their owner's WebContent
 process and does not imply payload copies proportional to window count.
+Closing an Editor Window by hand closes its Tabs through the ordinary Tab close,
+one after another, then returns to the main window only the Tabs that could not
+close (a running Query, an Open that cannot be cancelled, a failed release), as
+Code-OSS closes an auxiliary window's editors and merges back only the
+confirming ones (ADR-0172). A window the owner takes away (Move All Tabs Back to
+Main Window, a window that never received its Tab, the owner closing) returns
+every Tab.
 
 Native application-settings and capability-directory event callbacks use that
 Owner realm as well (ADR-0120). A warm or visible Editor forwards through the

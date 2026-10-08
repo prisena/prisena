@@ -1,5 +1,11 @@
 # ADR-0119: Detach Tabs into Workspace-owned Editor Windows
 
+> [!WARNING]
+> **Close policy superseded by
+> [ADR-0172](0172-close-an-editor-windows-tabs-with-the-window.md).** Closing
+> an Editor Window now closes its Tabs; only a Tab that cannot close then
+> returns to the main window. The rest of this record remains current.
+
 - **Status:** Implemented 2026-09-09–10; automated gates, required-size
   light/dark Browser Mock checks, and native File/Run pointer tear-off,
   menu/Query/return smoke pass on 2026-09-10

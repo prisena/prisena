@@ -184,7 +184,17 @@ export function detachEditorTab(
   });
 }
 
-/** Closing the presentation window returns its Tabs; it does not close Sessions. */
+/** The Tabs a window holds, Pane by Pane in layout order; none for an unknown window. */
+export function editorWindowTabIds(state: InspectorWorkspaceState, windowId: string): string[] {
+  const window = state.editorWindows[windowId];
+  return window ? getLeafPaneIds(window.layout).flatMap((id) => state.panes[id]?.tabIds ?? []) : [];
+}
+
+/**
+ * Releasing the presentation returns whatever Tabs it still holds to the main
+ * window without closing a Session: an explicit return, or what a reader's
+ * close could not close (ADR-0172).
+ */
 export function returnEditorWindow(state: InspectorWorkspaceState, windowId: string): InspectorWorkspaceState {
   const window = state.editorWindows[windowId];
   if (!window) return state;

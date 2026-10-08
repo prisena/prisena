@@ -96,7 +96,9 @@ File and Run Tabs sit in Pane-local groups arranged by a recursive directional
 Split Tree. Moving a Tab, splitting a Pane or detaching an Editor Window is a
 layout operation: it does not reread the source, create a Session or rerun SQL.
 An Editor Window presents its existing owner's work; it is not another Workspace.
-Closing it returns its work through the existing owner lifecycle.
+Closing it closes its Tabs as their own Close would; a Tab that cannot close
+then, such as one with a running Query, returns to the main window. Dragging a
+Tab out or Move All Tabs Back to Main Window keeps it (ADR-0172).
 
 Back/Forward shares at most 50 Tab/page positions across that Workspace's
 windows. It follows existing Tabs to their current window, skips unavailable
