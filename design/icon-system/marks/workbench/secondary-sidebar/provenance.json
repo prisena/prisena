@@ -1,5 +1,5 @@
 {
-  "seedNote": "Codicon \"layout-sidebar-right\" from @vscode/codicons 0.0.46-28 (artwork CC BY 4.0), the drawing WorkbenchIcon has named \"secondarySidebar\" since ADR-0032.",
+  "seedNote": "Codicon \"layout-sidebar-right\" from @vscode/codicons 0.0.46-28 (artwork CC BY 4.0), the drawing WorkbenchIcon has named \"secondarySidebar\" since ADR-0032. Its `off` variant is Codicon \"layout-sidebar-right-off\" from the same package, the hidden state Code-OSS 1.139.1's layout control toggles to.",
   "decisions": [
     "ADR-0032",
     "ADR-0105"

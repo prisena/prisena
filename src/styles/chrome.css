@@ -18,16 +18,20 @@
 .app-chrome__identity strong { font-size: var(--font-size-md); letter-spacing: .01em; white-space: nowrap; }
 .app-chrome__center { min-width: 0; width: min(38vw, 600px); display: flex; align-items: center; justify-self: center; -webkit-app-region: no-drag; }
 .app-chrome__actions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; justify-self: end; gap: 4px; -webkit-app-region: no-drag; }
+/* The title bar's action toolbar, as Code-OSS 1.139.1 draws it: icons in the
+ * title bar foreground (titlebarpart.css `.action-toolbar-container`), a
+ * `toolbar.hoverBackground` fill under the pointer and `toolbar.activeBackground`
+ * while a menu is open (style.css), the icon's colour unchanged by either. */
 .app-chrome__actions > button,
 .app-chrome__actions .appearance-menu > button,
 .app-chrome__actions .workbench-layout-controls > button,
-.app-chrome__actions .customize-layout-menu > button { width: var(--titlebar-control-size); height: var(--titlebar-control-size); display: grid; place-items: center; padding: 0; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); box-shadow: none; }
+.app-chrome__actions .customize-layout-menu > button { width: var(--titlebar-control-size); height: var(--titlebar-control-size); display: grid; place-items: center; padding: 0; color: var(--titlebar-foreground); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); box-shadow: none; }
 .app-chrome__actions > button:hover:not(:disabled),
 .app-chrome__actions .workbench-layout-controls > button:hover:not(:disabled),
 .app-chrome__actions .customize-layout-menu > button:hover:not(:disabled),
-.app-chrome__actions .appearance-menu > button:hover:not(:disabled),
+.app-chrome__actions .appearance-menu > button:hover:not(:disabled) { background: var(--toolbar-hover-bg); border-color: transparent; }
 .app-chrome__actions .customize-layout-menu > button[data-state="open"],
-.app-chrome__actions .appearance-menu > button[data-state="open"] { color: var(--text-primary); background: var(--surface-hover-neutral); border-color: transparent; }
+.app-chrome__actions .appearance-menu > button[data-state="open"] { background: var(--toolbar-active-bg); border-color: transparent; }
 .workbench-layout-controls { min-width: 0; display: flex; align-items: center; gap: 4px; -webkit-app-region: no-drag; }
 .app-chrome__actions button > .workbench-icon { width: 16px; height: 16px; font-size: 16px; line-height: 1; }
 .app-chrome__actions button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

@@ -1,13 +1,22 @@
 {
   "id": "workbench.secondary-sidebar",
   "namespace": "workbench",
-  "meaning": "The Secondary Side Bar.",
+  "meaning": "The Secondary Side Bar. The default rendition is the bar shown; the `off` variant is the bar hidden, as Code-OSS's title-bar layout control draws it (auxiliaryBarActions.ts `auxiliarybar-right-off-layout-icon`).",
   "colorOwner": null,
   "renditions": {
     "standard": {
       "kind": "provider",
       "provider": "codicon",
       "name": "layout-sidebar-right"
+    }
+  },
+  "variants": {
+    "off": {
+      "standard": {
+        "kind": "provider",
+        "provider": "codicon",
+        "name": "layout-sidebar-right-off"
+      }
     }
   }
 }

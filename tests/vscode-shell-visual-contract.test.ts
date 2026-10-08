@@ -378,6 +378,12 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(/\.command-center \{[^}]*height: var\(--titlebar-control-size\)/);
     expect(styles).toMatch(/\.workbench-navigation-controls > button \{[^}]*width: var\(--titlebar-control-size\); height: var\(--titlebar-control-size\)/);
     expect(styles).toMatch(/\.customize-layout-menu > button \{[^}]*width: var\(--titlebar-control-size\); height: var\(--titlebar-control-size\)/);
+    // The action toolbar draws its icons in the title bar's own foreground and
+    // fills only behind them: `toolbar.hoverBackground` under the pointer,
+    // `toolbar.activeBackground` while a menu is open.
+    expect(styles).toMatch(/\.app-chrome__actions \.customize-layout-menu > button \{[^}]*color: var\(--titlebar-foreground\)/);
+    expect(styles).toMatch(/\.app-chrome__actions \.appearance-menu > button:hover:not\(:disabled\) \{ background: var\(--toolbar-hover-bg\);/);
+    expect(styles).toMatch(/\.app-chrome__actions \.appearance-menu > button\[data-state="open"\] \{ background: var\(--toolbar-active-bg\);/);
   });
 
   test("joins only the Activity rail and the Primary Side Bar into one surface", () => {

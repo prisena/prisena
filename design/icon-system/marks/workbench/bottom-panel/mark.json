@@ -1,13 +1,22 @@
 {
   "id": "workbench.bottom-panel",
   "namespace": "workbench",
-  "meaning": "The Bottom Panel.",
+  "meaning": "The Bottom Panel. The default rendition is the Panel shown; the `off` variant is the Panel hidden, as Code-OSS's title-bar layout control draws it (panelActions.ts `panel-layout-icon-off`).",
   "colorOwner": null,
   "renditions": {
     "standard": {
       "kind": "provider",
       "provider": "codicon",
       "name": "layout-panel"
+    }
+  },
+  "variants": {
+    "off": {
+      "standard": {
+        "kind": "provider",
+        "provider": "codicon",
+        "name": "layout-panel-off"
+      }
     }
   }
 }

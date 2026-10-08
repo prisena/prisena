@@ -5,6 +5,20 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The title bar's layout toggles show each part's state as Code-OSS 1.139.1
+  does: the Primary Side Bar, Panel and Secondary Side Bar marks while the
+  part is requested open, and their `layout-sidebar-left-off`,
+  `layout-panel-off` and `layout-sidebar-right-off` Codicons while it is
+  closed. The hidden state is a new `off` variant of `workbench.primary-sidebar`,
+  `workbench.bottom-panel` and `workbench.secondary-sidebar` (meaning text
+  updated; no id added), and `WorkbenchIcon` takes a `variant`. The Customize
+  Layout dialog keeps the parts' fixed marks beside their stated visibility.
+  The title bar's actions draw in `titleBar.activeForeground` (#8C8C8C dark,
+  #606060 light), as do the title row's text and the Settings window header,
+  which upstream's modal header colours the same way; they fill with
+  `toolbar.hoverBackground` under the pointer and `toolbar.activeBackground`
+  while a menu is open, keeping their colour.
+
 - The Activity rail and the window shell follow Code-OSS 1.139.1 Modern UI.
   Which surfaces join is unchanged: the rail and the Primary Side Bar are one
   surface with a single seam, and the Editor, the Panel and the Secondary Side

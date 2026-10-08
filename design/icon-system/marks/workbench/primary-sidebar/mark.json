@@ -1,13 +1,22 @@
 {
   "id": "workbench.primary-sidebar",
   "namespace": "workbench",
-  "meaning": "The Primary Side Bar.",
+  "meaning": "The Primary Side Bar. The default rendition is the bar shown; the `off` variant is the bar hidden, as Code-OSS's title-bar layout control draws it (layoutActions.ts `panel-left-off`).",
   "colorOwner": null,
   "renditions": {
     "standard": {
       "kind": "provider",
       "provider": "codicon",
       "name": "layout-sidebar-left"
+    }
+  },
+  "variants": {
+    "off": {
+      "standard": {
+        "kind": "provider",
+        "provider": "codicon",
+        "name": "layout-sidebar-left-off"
+      }
     }
   }
 }

@@ -107,6 +107,10 @@
   --command-center-active-bg: rgba(255, 255, 255, .06); /* commandCenter.activeBackground (#FFFFFF0F) */
   --command-center-border: #2e3031; /* commandCenter.border */
   --command-center-active-border: #333536; /* commandCenter.activeBorder */
+  /* The title bar's action toolbar: Dark 2026 leaves `toolbar.hoverBackground`
+   * unset, so it is the registered default. */
+  --toolbar-hover-bg: rgba(90, 93, 94, .31); /* toolbar.hoverBackground (#5A5D5E50) */
+  --toolbar-active-bg: rgba(255, 255, 255, .2); /* toolbar.activeBackground (#FFFFFF33) */
   --border-widget: #2a2b2c; /* widget.border */
   --shadow-widget: 0 0 20px rgba(0, 0, 0, .15); /* --vscode-shadow-xl: the quick input's elevation, static in both themes */
   --input-background: #191a1b; /* input.background */
@@ -168,7 +172,7 @@
   --text-faint: #666666;
   --text-code: #cccccc;
   --text-heading: #eaeaea;
-  --titlebar-foreground: #cccccc;
+  --titlebar-foreground: #8c8c8c; /* titleBar.activeForeground (= inactiveForeground in Dark 2026) */
   --on-accent: #ffffff;
 
   /* The 2026 theme's `button.*` colors, which the Explorer welcome pane's
@@ -369,6 +373,8 @@
   --command-center-active-bg: rgba(218, 218, 218, .31); /* commandCenter.activeBackground (#DADADA4F) */
   --command-center-border: rgba(216, 216, 216, .67); /* commandCenter.border (#D8D8D8AA) */
   --command-center-active-border: #d8d8d8; /* commandCenter.activeBorder */
+  --toolbar-hover-bg: rgba(0, 0, 0, .12); /* toolbar.hoverBackground (#0000001F) */
+  --toolbar-active-bg: #d6d6d8; /* toolbar.activeBackground */
   --border-widget: #e2e2e5; /* widget.border */
   --shadow-widget: 0 0 20px rgba(0, 0, 0, .15); /* --vscode-shadow-xl: the quick input's elevation, static in both themes */
   --input-background: #ffffff; /* input.background */
@@ -425,7 +431,7 @@
   --text-faint: #8a8a8a;
   --text-code: #3b3b3b;
   --text-heading: #1f1f1f;
-  --titlebar-foreground: #1e1e1e;
+  --titlebar-foreground: #606060; /* titleBar.activeForeground (= inactiveForeground in Light 2026) */
 
   --button-primary-background: #0069cc; /* button.background */
   --button-primary-hover: #0063c1; /* button.hoverBackground */

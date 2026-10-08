@@ -267,7 +267,14 @@ function RegionVisibilityToggle({
       data-region={item.region}
       onClick={onToggle}
     >
-      <WorkbenchIcon name={item.icon} />
+      {/* The title-bar toggle draws the part's state as Code-OSS's layout
+          control does: the hidden part is its `off` mark. The dialog keeps the
+          part's own mark beside a stated visibility, as the upstream picker
+          keeps a fixed icon beside its check. */}
+      <WorkbenchIcon
+        name={item.icon}
+        variant={toolbar && !region.requestedVisible ? "off" : undefined}
+      />
       {!toolbar && (
         <span className="customize-layout-visibility__copy">
           <strong>{t(item.label)}</strong>

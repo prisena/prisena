@@ -106,7 +106,7 @@ reserves records for irreversible choices).
 | `target` | 2 | 4 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106 |
 | `structure` | 10 | 10 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111 |
 | `storage` | 20 | 80 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | Data Type per family; encoding/codec per sub-namespace (9 tokens) | ADR-0101, ADR-0104, ADR-0107 |
-| `workbench` | 72 (62 pinned Codicons, 10 authored, 5 variants) | 77 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
+| `workbench` | 72 (62 pinned Codicons, 10 authored, 8 variants) | 80 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
 
 [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 (2026-09-26) removed every format but Parquet. `target.apache-avro`,
@@ -426,7 +426,18 @@ registry.
   without an interior, so nothing unmapped can look like Parquet. Its
   `MarkIcon` draws a mark by its Semantic Mark ID through the same path, for
   the ids an Inspection Document names (a Page kind, a cardinality companion,
-  the stored payload); an id the catalog does not hold draws nothing.
+  the stored payload); an id the catalog does not hold draws nothing. A caller
+  may name a state with `variant`, which draws that variant's `standard`
+  rendition instead.
+- `src/components/workbench/WorkbenchLayoutControls.tsx` draws each title-bar
+  layout toggle in its part's mark (`primarySidebar`, `bottomPanel`,
+  `secondarySidebar`) while the part is requested open and in that mark's
+  `off` variant — the pinned `layout-sidebar-left-off`, `layout-panel-off` and
+  `layout-sidebar-right-off` Codicons — while it is closed, as Code-OSS
+  1.139.1's layout control toggles its icons. The Customize Layout dialog keeps
+  the default rendition beside its stated visibility, as the upstream picker
+  keeps a fixed icon beside its check. No id was added: a part hidden is a
+  state of the part's mark.
 - `src/components/workbench/NavigationControls.tsx` consumes `arrowLeft` and
   `arrowRight` for Workspace history in each Window's title bar. Availability
   comes from reachable history targets; disabled styling uses neutral Shell
