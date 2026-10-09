@@ -5,6 +5,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A View dragged by its header shows where it will land, as Code-OSS does:
+  among a Side Bar's Views the half of the View it would take lights up (a
+  collapsed View marks the edge instead), the space below the last View takes
+  it to the end, and the header's image follows the pointer while the
+  grabbing cursor holds over the whole window. Nothing lights up over the
+  dragged View itself, and a View released where it already was keeps its
+  place and stays collapsed instead of opening. The whole Side Bar used to
+  light up, so a short drag often ended without moving anything.
+
 - Every boundary in the Workbench follows the pointer, as Code-OSS's sashes do
   (ADR-0174). A sash between two Views stacked in a Side Bar resizes them,
   carrying on into the next View once one reaches its minimum, and a
