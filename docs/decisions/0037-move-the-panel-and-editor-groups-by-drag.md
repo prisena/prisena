@@ -6,6 +6,12 @@
 > Placements are now remembered across restarts. The original body is
 > preserved.
 
+> [!NOTE]
+> **Side-docked Panel bounds amended by
+> [ADR-0174](0174-let-every-workbench-boundary-follow-the-pointer.md).** Its
+> "Sidebar-like bounds" are now Code-OSS's 170px Side Bar minimum with no
+> fixed ceiling. The original body is preserved.
+
 - **Status:** Accepted; implemented; focused automated tests and frontend build
   passed 2026-08-09; Browser Mock spot check passed 2026-08-09; native
   acceptance pending

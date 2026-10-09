@@ -57,6 +57,40 @@
   outline: none;
 }
 
+/*
+ * Moved or resized, the window takes the frame its reader left it in (ADR-0174),
+ * as Code-OSS's modal editor does; the frame is already clamped to the area
+ * below the title bar.
+ */
+.settings-window { position: relative; container: settings-window / inline-size; }
+.settings-window.is-placed {
+  position: fixed;
+  max-width: none;
+  max-height: none;
+}
+
+/*
+ * Every edge and corner resizes the window (upstream `ResizableHTMLElement`
+ * sashes with corner handles), inside its frame so its rounded clip keeps
+ * them; a maximized window has none.
+ */
+.settings-window__edge { position: absolute; z-index: 3; touch-action: none; }
+.settings-window__edge.is-n,
+.settings-window__edge.is-s { right: 8px; left: 8px; height: 4px; cursor: row-resize; }
+.settings-window__edge.is-e,
+.settings-window__edge.is-w { top: 8px; bottom: 8px; width: 4px; cursor: col-resize; }
+.settings-window__edge.is-n { top: 0; }
+.settings-window__edge.is-s { bottom: 0; }
+.settings-window__edge.is-e { right: 0; }
+.settings-window__edge.is-w { left: 0; }
+.settings-window__edge:is(.is-nw, .is-ne, .is-se, .is-sw) { width: 8px; height: 8px; }
+.settings-window__edge:is(.is-nw, .is-se) { cursor: nwse-resize; }
+.settings-window__edge:is(.is-ne, .is-sw) { cursor: nesw-resize; }
+.settings-window__edge.is-nw { top: 0; left: 0; }
+.settings-window__edge.is-ne { top: 0; right: 0; }
+.settings-window__edge.is-se { right: 0; bottom: 0; }
+.settings-window__edge.is-sw { bottom: 0; left: 0; }
+
 /* Maximized keeps the upstream 16px gutter inside the area below the chrome. */
 .settings-window.is-maximized {
   width: calc(100vw - 16px);
@@ -748,12 +782,16 @@
   cursor: pointer;
 }
 
-/* Below the upstream narrow-width threshold the table of contents drops. */
-@media (max-width: 700px) {
+/* Below the upstream narrow-width threshold the table of contents drops,
+ * measured on the window itself, which the reader can now make narrow
+ * (ADR-0174). */
+@container settings-window (max-width: 700px) {
   .settings-toc {
     display: none;
   }
+}
 
+@media (max-width: 700px) {
   .settings-window {
     width: calc(100% - 16px);
   }

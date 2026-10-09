@@ -3,21 +3,30 @@ import { measureUiAction } from "../../performance/uiActionPerformance";
 import {
   Fragment,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import {
-  WORKBENCH_EDITOR_RESTORE_HEIGHT,
-  workbenchRegionSizeBounds,
+  defaultWorkbenchRegionSize,
+  equalizeWorkbenchViewStack,
+  resizeWorkbenchViewStack,
+  workbenchRegionDragBounds,
+  workbenchRegionSnapSize,
+  workbenchStackItems,
+  workbenchStackSashMovable,
+  type ProjectedWorkbenchView,
   type WorkbenchLayoutProjection,
   type WorkbenchLayoutState,
   type WorkbenchLayoutTransition,
   type WorkbenchPanelPosition,
   type WorkbenchRegionId,
   type WorkbenchSizeBounds,
+  type WorkbenchStackItem,
   type WorkbenchViewId,
 } from "../../workbenchLayout";
+import { beginSashDrag, setSashDragCursor, type SashDragCursor } from "./sashDrag";
 import {
   DropdownMenu,
   DropdownMenuItem,
@@ -168,27 +177,23 @@ export function WorkbenchDockHost({
   );
   const primaryToolVisible = primary.visible && !primaryActivity?.active;
   const primaryColumnVisible = primaryActivityVisible || primaryToolVisible;
+  const primaryBounds = workbenchRegionDragBounds(state, projection, "primarySidebar");
+  // With the Tool Region closed, the Connections or Generator activity still
+  // draws the column at the Region's requested size, which projection does not
+  // count; it takes no more than the Editor can spare.
   const primarySize = primary.effectiveSize > 0
     ? primary.effectiveSize
-    : state.regions.primarySidebar.requestedSize;
+    : Math.min(state.regions.primarySidebar.requestedSize, primaryBounds.maximum);
   const panelSize = panel.visible ? `${panel.effectiveSize}px` : "0px";
   const panelTrack = panel.visible && !projection.panelMaximized ? "4px" : "0px";
-  const panelStateBounds = workbenchRegionSizeBounds(state, "bottomPanel");
-  const panelResizeBounds = Number.isFinite(panelStateBounds.maximum)
-    ? panelStateBounds
-    : {
-        minimum: panelStateBounds.minimum,
-        // An unbounded remembered height still needs a finite DOM/ARIA edge.
-        // Projection's current Panel + Editor tracks already exclude Shell
-        // chrome and the sash. Keep only the named Editor restore strip and
-        // otherwise let this concrete viewport provide the upper edge.
-        maximum: Math.max(
-          panelStateBounds.minimum,
-          panel.effectiveSize
-            + projection.editor.height
-            - WORKBENCH_EDITOR_RESTORE_HEIGHT,
-        ),
-      };
+  // A closed Region keeps a sash at the edge it opens from, as a Code-OSS
+  // Part does: dragged out past half its minimum, the Region opens. A Region
+  // the window has no View for, or one the viewport merely cannot fit, has
+  // none.
+  const revealable = (region: WorkbenchRegionId) => {
+    const projected = projection.regions[region];
+    return projected.available && !projected.requestedVisible && !projection.panelMaximized;
+  };
   const dispatchTransition = (transition: WorkbenchLayoutTransition) => {
     if (transition.type === "view.reorder") {
       onTransition({
@@ -254,8 +259,9 @@ export function WorkbenchDockHost({
     <DockResizeHandle
       region="bottomPanel"
       panelPosition={position}
-      bounds={panelResizeBounds}
+      bounds={workbenchRegionDragBounds(state, projection, "bottomPanel")}
       value={panel.effectiveSize}
+      defaultSize={defaultWorkbenchRegionSize(state, "bottomPanel")}
       onTransition={onTransition}
     />
   );
@@ -270,7 +276,8 @@ export function WorkbenchDockHost({
         projection.panelMaximized && "is-panel-maximized",
         // Presentation only: the Activity rail joins the Primary card into one
         // connected surface, and closes up as a standalone card without it.
-        primaryColumnVisible && !projection.panelMaximized && "is-rail-joined",
+        // An Editor Window has no rail, so its Primary card keeps its frame.
+        role !== "editor" && primaryColumnVisible && !projection.panelMaximized && "is-rail-joined",
         draggedView && "is-dragging-tool-view",
         panelDragTarget && "is-moving-panel",
       )}
@@ -326,8 +333,26 @@ export function WorkbenchDockHost({
         <DockResizeHandle
           region="primarySidebar"
           panelPosition={position}
-          bounds={workbenchRegionSizeBounds(state, "primarySidebar")}
+          bounds={primaryBounds}
           value={primarySize}
+          defaultSize={defaultWorkbenchRegionSize(state, "primarySidebar")}
+          // The Connections or Generator activity borrows the column; only the
+          // Tool Region itself snaps closed.
+          snaps={primaryToolVisible}
+          onTransition={dispatchTransition}
+        />
+      )}
+      {!primaryColumnVisible && revealable("primarySidebar") && (
+        <DockResizeHandle
+          region="primarySidebar"
+          panelPosition={position}
+          bounds={primaryBounds}
+          value={0}
+          defaultSize={defaultWorkbenchRegionSize(state, "primarySidebar")}
+          revealing
+          // Beside a standalone rail the sash sits in a real gap between two
+          // cards, so it keeps its grip (Code-OSS `sashHandles.css`).
+          grip={role !== "editor"}
           onTransition={dispatchTransition}
         />
       )}
@@ -338,14 +363,37 @@ export function WorkbenchDockHost({
       </div>
       {!panelIsColumn && panelSash}
       {!panelIsColumn && panelRegion}
+      {!panelIsColumn && revealable("bottomPanel") && (
+        <DockResizeHandle
+          region="bottomPanel"
+          panelPosition={position}
+          bounds={workbenchRegionDragBounds(state, projection, "bottomPanel")}
+          value={0}
+          defaultSize={defaultWorkbenchRegionSize(state, "bottomPanel")}
+          revealing
+          onTransition={onTransition}
+        />
+      )}
       {panelIsColumn && position === "right" && panelSash}
       {panelIsColumn && position === "right" && panelRegion}
       {secondary.visible && (
         <DockResizeHandle
           region="secondarySidebar"
           panelPosition={position}
-          bounds={workbenchRegionSizeBounds(state, "secondarySidebar")}
+          bounds={workbenchRegionDragBounds(state, projection, "secondarySidebar")}
           value={secondary.effectiveSize}
+          defaultSize={defaultWorkbenchRegionSize(state, "secondarySidebar")}
+          onTransition={dispatchTransition}
+        />
+      )}
+      {revealable("secondarySidebar") && (
+        <DockResizeHandle
+          region="secondarySidebar"
+          panelPosition={position}
+          bounds={workbenchRegionDragBounds(state, projection, "secondarySidebar")}
+          value={0}
+          defaultSize={defaultWorkbenchRegionSize(state, "secondarySidebar")}
+          revealing
           onTransition={dispatchTransition}
         />
       )}
@@ -693,23 +741,33 @@ function DockRegion({
         ) : (
           projected.views
             .filter(({ collapsed }) => !tabbed || !collapsed)
-            .map(({ id: view, collapsed }, index, views) => (
-              <DockViewFrame
-                key={view}
-                view={view}
-                region={region}
-                orderIndex={index}
-                orderLength={views.length}
-                collapsed={!tabbed && collapsed}
-                hidden={tabbed && activeView !== view}
-                actions={renderViewActions?.(view)}
-                onTransition={onTransition}
-                onBeginDrag={onBeginDrag}
-              >
-                <WorkbenchSurfaceBoundary surface="tool" resetKey={viewResetKey?.(view) ?? view}>
-                  <PerformanceProfiler region="Tools"><ToolViewContent view={view} renderView={renderView} /></PerformanceProfiler>
-                </WorkbenchSurfaceBoundary>
-              </DockViewFrame>
+            .map(({ id: view, collapsed, size }, index, views) => (
+              <Fragment key={view}>
+                {!tabbed && index > 0 && workbenchStackSashMovable(views, index - 1) && (
+                  <DockStackSash
+                    region={region}
+                    sash={index - 1}
+                    views={views}
+                    onTransition={onTransition}
+                  />
+                )}
+                <DockViewFrame
+                  view={view}
+                  region={region}
+                  orderIndex={index}
+                  orderLength={views.length}
+                  collapsed={!tabbed && collapsed}
+                  size={size}
+                  hidden={tabbed && activeView !== view}
+                  actions={renderViewActions?.(view)}
+                  onTransition={onTransition}
+                  onBeginDrag={onBeginDrag}
+                >
+                  <WorkbenchSurfaceBoundary surface="tool" resetKey={viewResetKey?.(view) ?? view}>
+                    <PerformanceProfiler region="Tools"><ToolViewContent view={view} renderView={renderView} /></PerformanceProfiler>
+                  </WorkbenchSurfaceBoundary>
+                </DockViewFrame>
+              </Fragment>
             ))
         )}
       </div>
@@ -731,6 +789,7 @@ function DockViewFrame({
   orderIndex,
   orderLength,
   collapsed,
+  size,
   hidden,
   actions,
   children,
@@ -742,6 +801,8 @@ function DockViewFrame({
   orderIndex: number;
   orderLength: number;
   collapsed: boolean;
+  /** Its share of a stacked Side Bar's height. */
+  size: number;
   hidden: boolean;
   actions?: ReactNode;
   children: ReactNode;
@@ -793,6 +854,9 @@ function DockViewFrame({
       className={cx("workbench-tool-view", `is-${view}`, collapsed && "is-collapsed")}
       hidden={hidden}
       data-workbench-tool-view={view}
+      // An expanded View grows by its share; flex then hands every View its
+      // remembered height and scales them together when the Side Bar does.
+      style={{ "--workbench-tool-view-size": size } as CSSProperties}
     >
       <header
         title={t("shell.moveView", { view: t(meta.title) })}
@@ -949,24 +1013,96 @@ function DockResizeHandle({
   panelPosition,
   bounds,
   value,
+  defaultSize,
+  revealing = false,
+  snaps = true,
+  grip = !revealing,
   onTransition,
 }: {
   region: WorkbenchRegionId;
   panelPosition: WorkbenchPanelPosition;
+  /** The finite range this drag may take the Region through. */
   bounds: WorkbenchSizeBounds;
   value: number;
+  /** Where a double-click returns the Region. */
+  defaultSize: number;
+  /** The Region is closed: dragging out from its edge opens it. */
+  revealing?: boolean;
+  /** Dragging below half the minimum closes the Region. */
+  snaps?: boolean;
+  grip?: boolean;
   onTransition(transition: WorkbenchLayoutTransition): void;
 }) {
   const { t } = useI18n();
   const { axis, grow } = dockSashGeometry(region, panelPosition);
-  const setValue = (next: number) => onTransition({
+  const resize = (next: number) => onTransition({
     type: "region.resize",
     region,
     requestedSize: clamp(Math.round(next), bounds.minimum, bounds.maximum),
   });
+  // At the end of its travel the sash names the one direction left, as
+  // Code-OSS's does (`SashState.AtMinimum/AtMaximum`): a Region at its
+  // maximum can only shrink, and one that does not snap closed can only grow
+  // from its minimum. `toward` is that direction along the axis, or 0.
+  const toward = (size: number) => size >= bounds.maximum
+    ? -grow
+    : !snaps && size <= bounds.minimum ? grow : 0;
+  const axisCursor: SashDragCursor = axis === "y" ? "row-resize" : "col-resize";
+  const travelCursor = (size: number): SashDragCursor => {
+    const direction = toward(size);
+    if (direction === 0) return axisCursor;
+    return axis === "y"
+      ? direction > 0 ? "s-resize" : "n-resize"
+      : direction > 0 ? "e-resize" : "w-resize";
+  };
+  const stopped = revealing || toward(value) === 0
+    ? null
+    : toward(value) > 0 ? "is-at-minimum" : "is-at-maximum";
+  const className = cx(
+    "workbench-dock-resizer",
+    `is-${region}`,
+    axis === "y" ? "is-horizontal" : "is-vertical",
+    revealing && "is-revealing",
+    stopped,
+  );
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const closeBelow = snaps || revealing ? workbenchRegionSnapSize(bounds) : Number.NEGATIVE_INFINITY;
+    const from = revealing ? 0 : value;
+    let open = !revealing;
+    beginSashDrag({
+      pointerId: event.pointerId,
+      start: axis === "y" ? event.clientY : event.clientX,
+      axis,
+      sash: event.currentTarget,
+      onMove: (delta) => {
+        const requested = from + delta * grow;
+        // Code-OSS snap: past half the minimum the Region closes, and back
+        // over it the Region opens again, all within the one drag.
+        const opens = requested >= closeBelow;
+        if (opens !== open) {
+          open = opens;
+          onTransition({ type: "region.toggle", region });
+        }
+        setSashDragCursor(open ? travelCursor(requested) : axisCursor);
+        if (open) resize(requested);
+      },
+    });
+    if (!revealing) setSashDragCursor(travelCursor(value));
+  };
+  if (revealing) {
+    // Pointer only: the title bar's layout controls and the View menus open a
+    // Region from the keyboard, so a closed edge adds no tab stop.
+    return (
+      <div className={className} aria-hidden="true" onPointerDown={onPointerDown}>
+        {grip && <span />}
+      </div>
+    );
+  }
   return (
     <div
-      className={`workbench-dock-resizer is-${region}`}
+      className={className}
       role="separator"
       aria-label={t(REGION_META[region].resize)}
       aria-orientation={axis === "y" ? "horizontal" : "vertical"}
@@ -974,24 +1110,8 @@ function DockResizeHandle({
       aria-valuemax={bounds.maximum}
       aria-valuenow={Math.round(value)}
       tabIndex={0}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        const start = axis === "y" ? event.clientY : event.clientX;
-        const startValue = value;
-        const onMove = (move: PointerEvent) => {
-          const current = axis === "y" ? move.clientY : move.clientX;
-          setValue(startValue + ((current - start) * grow));
-        };
-        const cleanup = () => {
-          window.removeEventListener("pointermove", onMove);
-          window.removeEventListener("pointerup", cleanup);
-          window.removeEventListener("pointercancel", cleanup);
-        };
-        window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerup", cleanup);
-        window.addEventListener("pointercancel", cleanup);
-      }}
+      onPointerDown={onPointerDown}
+      onDoubleClick={() => resize(defaultSize)}
       onKeyDown={(event) => {
         // Arrow keys read as screen directions: the key that points away from
         // the Region grows it, whichever edge the Region is docked against.
@@ -999,19 +1119,112 @@ function DockResizeHandle({
         const negative = axis === "y" ? "ArrowUp" : "ArrowLeft";
         if (event.key === "Home") {
           event.preventDefault();
-          setValue(bounds.minimum);
+          resize(bounds.minimum);
           return;
         }
         if (event.key === "End") {
           event.preventDefault();
-          setValue(bounds.maximum);
+          resize(bounds.maximum);
           return;
         }
         if (event.key !== positive && event.key !== negative) return;
         event.preventDefault();
-        setValue(value + (event.key === positive ? 1 : -1) * 12 * grow);
+        resize(value + (event.key === positive ? 1 : -1) * 12 * grow);
       }}
-    ><span /></div>
+    >{grip && <span />}</div>
+  );
+}
+
+/**
+ * The sash between two stacked Views of a Side Bar, as a Code-OSS pane sash
+ * behaves (ADR-0174). It measures the stack when a drag starts and moves the
+ * boundary through every View in turn (`resizeWorkbenchViewStack`), so a View
+ * that reaches its minimum hands the rest of the drag to the next one. A
+ * double-click shares the nearest expanded Views' height equally. What it
+ * remembers is every expanded View's height, read back as its share.
+ */
+function DockStackSash({
+  region,
+  sash,
+  views,
+  onTransition,
+}: {
+  region: WorkbenchRegionId;
+  /** The sash stands below `views[sash]`. */
+  sash: number;
+  views: readonly ProjectedWorkbenchView[];
+  onTransition(transition: WorkbenchLayoutTransition): void;
+}) {
+  const { t } = useI18n();
+  const above = views[sash]!;
+  const below = views[sash + 1]!;
+  const expanded = views.filter(({ collapsed }) => !collapsed);
+  const share = (stack: readonly ProjectedWorkbenchView[]) => stack
+    .reduce((total, view) => total + (view.collapsed ? 0 : view.size), 0);
+  const position = Math.round((share(views.slice(0, sash + 1)) / Math.max(1, share(expanded))) * 100);
+  const measure = (element: HTMLElement): WorkbenchStackItem[] | null => {
+    const frames = [...(element.parentElement?.children ?? [])]
+      .filter((child): child is HTMLElement => (
+        child instanceof HTMLElement && child.dataset.workbenchToolView !== undefined
+      ));
+    if (frames.length !== views.length) return null;
+    return workbenchStackItems(frames.map((frame, index) => ({
+      size: frame.getBoundingClientRect().height,
+      collapsed: views[index]!.collapsed,
+    })));
+  };
+  const commit = (sizes: readonly number[]) => {
+    const next: Partial<Record<WorkbenchViewId, number>> = {};
+    views.forEach((view, index) => {
+      if (!view.collapsed) next[view.id] = Math.max(1, Math.round(sizes[index]!));
+    });
+    onTransition({ type: "region.resizeViews", region, sizes: next });
+  };
+  const move = (element: HTMLElement, delta: number) => {
+    const items = measure(element);
+    if (items) commit(resizeWorkbenchViewStack(items, sash, delta));
+  };
+  return (
+    <div
+      className="workbench-dock-stack-sash"
+      role="separator"
+      aria-label={t("shell.resizeStackedViews", {
+        above: t(VIEW_META[above.id].title),
+        below: t(VIEW_META[below.id].title),
+      })}
+      aria-orientation="horizontal"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={position}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        const items = measure(event.currentTarget);
+        if (!items) return;
+        beginSashDrag({
+          pointerId: event.pointerId,
+          start: event.clientY,
+          axis: "y",
+          sash: event.currentTarget,
+          onMove: (delta) => commit(resizeWorkbenchViewStack(items, sash, delta)),
+        });
+      }}
+      onDoubleClick={(event) => {
+        const items = measure(event.currentTarget);
+        if (items) commit(equalizeWorkbenchViewStack(items, sash));
+      }}
+      onKeyDown={(event) => {
+        const delta = event.key === "ArrowDown" ? 12
+          : event.key === "ArrowUp" ? -12
+            : event.key === "End" ? Number.MAX_SAFE_INTEGER
+              : event.key === "Home" ? -Number.MAX_SAFE_INTEGER
+                : null;
+        if (delta === null) return;
+        event.preventDefault();
+        move(event.currentTarget, delta);
+      }}
+    />
   );
 }
 

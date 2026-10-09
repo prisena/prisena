@@ -52,7 +52,9 @@ describe("DataToolFrame", () => {
     expect(markup).toContain('aria-label="Resize preview context"');
     expect(markup).toContain('aria-orientation="vertical"');
     expect(markup).toContain('aria-valuemin="220"');
-    expect(markup).toContain('aria-valuemax="420"');
+    // No fixed ceiling (ADR-0174): until the frame is measured the rail's
+    // own width is as far as it is known to go.
+    expect(markup).toContain('aria-valuemax="280"');
     expect(markup).toContain('aria-valuenow="280"');
     expect(markup).toContain("Preview-owned context");
     expect(markup).toContain("Preview-owned rows");

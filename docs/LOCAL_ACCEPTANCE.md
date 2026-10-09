@@ -108,17 +108,29 @@ comparison use the off state.
    and keyboard focus. Native resource pressure that cannot form reliably is
    not passed merely because a Host probe or Browser Mock covers it.
 8. Move and resize the main window, move a Tool (for example Properties into
-   the Panel), resize a Side Bar, set the Quick Look's colour, range and
+   the Panel), resize a Side Bar and the sash between the Explorer and the
+   Outline, set the Quick Look's colour, range and
    numbers, the Plan's view and its map's zoom, the metric profile's order and
    the Preview metadata rail, then quit and relaunch. The window opens where it was, the
    Welcome opens with every Region closed, the first file opens the remembered
-   layout, and every control shows the remembered choice. A torn-off Editor
+   layout with its stacked Views' heights, and every control shows the
+   remembered choice. A torn-off Editor
    Window starts from that layout but changing its own leaves the remembered
    one alone. Delete or corrupt `workbench-state.json` in the application-config
-   directory and relaunch: the defaults return (Properties under the Outline)
-   and the next change replaces the file (ADR-0173).
-9. Check the WebView and native application console/logs for errors.
-10. With the development line off, exercise ordinary Performance dialog and Help
+   directory and relaunch: the defaults return (the Outline under the
+   Explorer, Properties alone on the right) and the next change replaces the
+   file; a schema 1 file from an ADR-0173 build keeps its placements and is
+   rewritten as schema 2 by the next change (ADR-0173, ADR-0174).
+9. Drag every boundary (ADR-0174): each Side Bar and the Panel past the former
+   420px stop until the Editor keeps 220px, below half their minimum to close
+   them, and back out from the window edge; the sash between stacked Views past
+   a View's minimum and across a collapsed View; an Editor Split to its 220px
+   Group minimum and the Preview metadata rail to the rows' 180px; double-click
+   each to reset. Shrink the main window and an Editor Window to 400×270: the
+   Side Bars yield, the title bar keeps the Command Center glyph centred, the
+   Status Bar clips, and nothing scrolls sideways.
+10. Check the WebView and native application console/logs for errors.
+11. With the development line off, exercise ordinary Performance dialog and Help
    submenu: Record 60 Seconds, Record Until Jobs Finish, Stop, Watch and Save Last
    30 Seconds. Run Open/Query/Preview/Generate and fail/cancel cases; check that
    successful results and acknowledgements remain unchanged. Verify another owning
@@ -128,8 +140,9 @@ comparison use the off state.
    and confirm Watching continues. Preview and copy the bounded prefetched summary;
    save one JSON via NSSavePanel, inspect private 0600 mode, scan all bytes for planted
    path/SQL/value/error/ID/PID/label/date sentinels. Check failures leave no temporary
-   files and preserve Frozen. Check keyboard/Escape, light/dark/system and minimum
-   1080×700 layout. Passed on 2026-10-07 for the normal and explicit profiling
+   files and preserve Frozen. Check keyboard/Escape, light/dark/system and the
+   minimum window layout (1080×700 when it passed; 400×270 since ADR-0174).
+   Passed on 2026-10-07 for the normal and explicit profiling
    builds and the development line; see the
    [native record](research/observability-native-acceptance-20261007.md). Real
    spawned Worker tests and Browser Mock cannot satisfy this step.
@@ -342,7 +355,7 @@ IDs remain unattributed. The report preserves that limit and the optional
 Restore1 repeat-page gap; no warning suppression or production fix was made.
 
 The [2026-10-07 observability native record](research/observability-native-acceptance-20261007.md)
-passes step 9 on isolated `tauri build --debug` bundles at `ae1ad524` and `847ea2e3`,
+passes the Performance step (step 11 above) on isolated `tauri build --debug` bundles at `ae1ad524` and `847ea2e3`,
 plus the development line under `bun run dev`. It covers the 60-second, Jobs-settled,
 600-second and manual cutoffs, Watching snapshots, expiry, NSSavePanel cancel, save
 and failure, 0600 sentinel-clean exports, owner and Editor routing, Generate, keyboard,

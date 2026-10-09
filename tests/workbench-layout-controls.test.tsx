@@ -10,7 +10,7 @@ import {
   WORKBENCH_VIEW_IDS,
   type WorkbenchLayoutProjection,
 } from "../src/workbenchLayout";
-import { applyLayout, projectLayout, toggleRegion } from "./workbenchLayoutFixtures";
+import { applyLayout, moveView, projectLayout, toggleRegion } from "./workbenchLayoutFixtures";
 
 describe("Workbench layout controls", () => {
   test("keeps the common title-bar path compact and exposes a labelled dialog", () => {
@@ -83,7 +83,7 @@ describe("Workbench layout controls", () => {
     }
     expect(markup).toContain("Toggle Secondary Side Bar · Hidden");
     // A Region the window is too narrow to show is still requested open.
-    const suppressed = renderControls(projectLayout(createWorkbenchLayout(), { width: 900, height: 500 }));
+    const suppressed = renderControls(projectLayout(createWorkbenchLayout(), { width: 600, height: 500 }));
     expect(suppressed.match(/<button[^>]*data-region="secondarySidebar"[^>]*>/)?.[0])
       .toContain('aria-pressed="true"');
     expect(suppressed).toContain("Toggle Secondary Side Bar · Temporarily unavailable at this window size");
@@ -116,10 +116,12 @@ describe("Workbench layout controls", () => {
   });
 
   test("offers no switch for a Region this window could only open empty", () => {
-    // An Editor Window has no Explorer, so its Primary Side Bar holds nothing
-    // it could ever show — and the toggle would be the only way back out of it.
+    // An Editor Window has no Explorer, so a Primary Side Bar holding only the
+    // Explorer holds nothing it could ever show — and the toggle would be the
+    // only way back out of it.
+    const explorerAlone = applyLayout(createWorkbenchLayout(), moveView("activeTabOutline", "secondarySidebar"));
     const editorWindow = projectWorkbenchLayout(
-      createWorkbenchLayout(),
+      explorerAlone,
       { width: 1440, height: 920, activityBarVisible: false },
       WORKBENCH_VIEW_IDS,
       WORKBENCH_VIEW_IDS.filter((view) => view !== "workspaceExplorer"),
@@ -139,6 +141,20 @@ describe("Workbench layout controls", () => {
     const betweenTabs = projectLayout(createWorkbenchLayout(), undefined, ["workspaceExplorer"]);
     expect(betweenTabs.regions.bottomPanel.available).toBe(true);
     expect(renderControls(betweenTabs)).toContain('data-region="bottomPanel"');
+    // By default the Outline stands under the Explorer (ADR-0174), so an
+    // Editor Window opens that Side Bar with the Outline alone in it.
+    const outlineBeside = projectWorkbenchLayout(
+      createWorkbenchLayout(),
+      { width: 1440, height: 920, activityBarVisible: false },
+      WORKBENCH_VIEW_IDS,
+      WORKBENCH_VIEW_IDS.filter((view) => view !== "workspaceExplorer"),
+    );
+    if (!outlineBeside.ok) throw new Error(outlineBeside.error.message);
+    expect(outlineBeside.projection.regions.primarySidebar).toMatchObject({
+      available: true,
+      visible: true,
+      views: [{ id: "activeTabOutline", collapsed: false }],
+    });
   });
 
   test("keeps layout intents behind the two-prop adapter", async () => {

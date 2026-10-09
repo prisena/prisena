@@ -9,6 +9,7 @@ import {
   type WorkbenchPanelPosition,
   type WorkbenchRegionId,
   type WorkbenchViewId,
+  type WorkbenchViewSizes,
   type WorkbenchViewport,
 } from "../src/workbenchLayout";
 
@@ -72,10 +73,20 @@ export const EMPTY_BOTTOM_PANEL: readonly WorkbenchLayoutTransition[] = (
 ).map((view) => moveView(view, "secondarySidebar"));
 
 /**
- * The layout before Properties moved beside the Outline (ADR-0173): first in
- * the Panel and active there. The Dock mechanics tests drive the Panel's tabs
- * with it, as they were written against it.
+ * The layout before ADR-0173 and ADR-0174 moved the Tools: the Outline alone
+ * in the Secondary Side Bar, Properties first in the Panel and active there.
+ * The Dock mechanics tests drive the Panel's tabs with it, as they were
+ * written against it.
  */
 export function propertiesInPanelLayout(): WorkbenchLayoutState {
-  return applyLayout(createWorkbenchLayout(), moveView("properties", "bottomPanel", 0));
+  return applyLayout(
+    createWorkbenchLayout(),
+    moveView("activeTabOutline", "secondarySidebar", 0),
+    moveView("properties", "bottomPanel", 0),
+  );
 }
+
+export const resizeViews = (
+  region: WorkbenchRegionId,
+  sizes: WorkbenchViewSizes,
+): WorkbenchLayoutTransition => ({ type: "region.resizeViews", region, sizes });

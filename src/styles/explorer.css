@@ -1,8 +1,5 @@
 /* The Explorer tree and Status Bar. */
 
-.workbench-dock-resizer:hover span,
-.workbench-dock-resizer:focus-visible span { opacity: 0; }
-
 /* Explorer icon language: format candidates in their own identity colour,
  * plain folders. The identity colour is a file-icon color, not an evidence,
  * status, or coverage semantic (ADR-0099). */
@@ -19,6 +16,16 @@
 .status-bar__group { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .status-bar__group--middle { flex: 1; justify-content: center; }
 .status-bar__group--right { gap: 6px; }
+/* A narrow window clips the row rather than running items into each other,
+   as Code-OSS's status bar does: the middle reading gives way first, then the
+   two sides share what is left by their widths — the left group's text
+   truncates, and the right group loses its leftmost items first. */
+.status-bar { overflow: hidden; }
+.status-bar__group--left { flex: 0 1 auto; overflow: hidden; }
+.status-bar__group--middle { overflow: hidden; }
+.status-bar__group--right { flex: 0 1 auto; justify-content: flex-end; overflow: hidden; }
+.status-bar__group--right > * { flex-shrink: 0; }
+.status-bar__revision { display: block; overflow: hidden; text-overflow: ellipsis; }
 .status-bar__item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
 .status-bar__source { color: var(--text-primary); }
 /* A plain 16px glyph slot, as a Code-OSS status bar item draws its codicon:

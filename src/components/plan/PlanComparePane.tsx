@@ -1,6 +1,4 @@
 import {
-  useCallback,
-  useEffect,
   useId,
   useMemo,
   useRef,
@@ -28,10 +26,26 @@ import { PlanNodeInspector } from "./PlanNodeInspector";
 import { PlanRawView } from "./PlanRawView";
 import { operatorProjection } from "./planModel";
 import { cx } from "../../shared/classNames";
+import { useObservedSize } from "../../shared/useObservedSize";
+import { beginSashDrag } from "../workbench/sashDrag";
 
 type PhasePairStage = "overview" | "sideBySide";
 type PhasePairView = "map" | "raw";
 type PhasePairSide = "A" | "B";
+
+/**
+ * Each Artifact keeps at least this much of the canvas beside the 10px
+ * splitter; anywhere between, the splitter follows the pointer (ADR-0174).
+ */
+const PHASE_PAIR_PANEL_MINIMUM = 240;
+const PHASE_PAIR_SPLITTER_HALF = 5;
+
+/** The splitter's range in a canvas `width` pixels wide, or `null` when both Artifacts cannot keep their minimum. */
+function phasePairSplitBounds(width: number): { minimum: number; maximum: number } | null {
+  const edge = PHASE_PAIR_PANEL_MINIMUM + PHASE_PAIR_SPLITTER_HALF;
+  if (!(width >= 2 * edge)) return null;
+  return { minimum: (edge / width) * 100, maximum: 100 - (edge / width) * 100 };
+}
 
 type PhasePairEvidenceState =
   | {
@@ -393,42 +407,27 @@ function PhasePairCanvas({
 }) {
   const { t } = useI18n();
   const splitRef = useRef<HTMLDivElement | null>(null);
-  const draggingRef = useRef(false);
   const mapAvailable = Boolean(
     operatorProjection(leftArtifact)?.nodes.length
     && operatorProjection(rightArtifact)?.nodes.length,
   );
-  const updateFromClientX = useCallback((clientX: number) => {
-    const bounds = splitRef.current?.getBoundingClientRect();
-    if (!bounds || bounds.width === 0) return;
-    onChangeSplit(clamp(((clientX - bounds.left) / bounds.width) * 100, 32, 68));
-  }, [onChangeSplit]);
-
-  useEffect(() => {
-    const onMouseMove = (event: MouseEvent) => {
-      if (draggingRef.current) updateFromClientX(event.clientX);
-    };
-    const stopDragging = () => { draggingRef.current = false; };
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", stopDragging);
-    return () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", stopDragging);
-    };
-  }, [updateFromClientX]);
+  const { width: observedWidth } = useObservedSize(splitRef);
+  const canvasWidth = () => splitRef.current?.getBoundingClientRect().width ?? observedWidth;
+  /** Move the splitter within this canvas, never past an Artifact's minimum. */
+  const changeSplit = (next: number, width = canvasWidth()) => {
+    const bounds = phasePairSplitBounds(width);
+    if (bounds) onChangeSplit(clamp(next, bounds.minimum, bounds.maximum));
+  };
+  const ariaBounds = phasePairSplitBounds(observedWidth);
 
   const onSeparatorKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    if (event.key === "Home") {
-      onChangeSplit(32);
+    if (event.key === "Home" || event.key === "End") {
+      changeSplit(event.key === "Home" ? 0 : 100);
       return;
     }
-    if (event.key === "End") {
-      onChangeSplit(68);
-      return;
-    }
-    onChangeSplit(clamp(splitPercent + (event.key === "ArrowLeft" ? -3 : 3), 32, 68));
+    changeSplit(splitPercent + (event.key === "ArrowLeft" ? -3 : 3));
   };
 
   return (
@@ -473,21 +472,26 @@ function PhasePairCanvas({
           role="separator"
           aria-label={t("plan.phasePairResize")}
           aria-orientation="vertical"
-          aria-valuemin={32}
-          aria-valuemax={68}
+          aria-valuemin={Math.round(ariaBounds?.minimum ?? splitPercent)}
+          aria-valuemax={Math.round(ariaBounds?.maximum ?? splitPercent)}
           aria-valuenow={Math.round(splitPercent)}
           tabIndex={0}
           onKeyDown={onSeparatorKeyDown}
-          onMouseDown={() => { draggingRef.current = true; }}
+          onDoubleClick={() => changeSplit(50)}
           onPointerDown={(event) => {
-            draggingRef.current = true;
-            event.currentTarget.setPointerCapture(event.pointerId);
+            if (event.button !== 0) return;
+            event.preventDefault();
+            const width = canvasWidth();
+            if (width <= 0) return;
+            const from = splitPercent;
+            beginSashDrag({
+              pointerId: event.pointerId,
+              start: event.clientX,
+              axis: "x",
+              sash: event.currentTarget,
+              onMove: (delta) => changeSplit(from + (delta / width) * 100, width),
+            });
           }}
-          onPointerMove={(event) => {
-            if (event.currentTarget.hasPointerCapture(event.pointerId)) updateFromClientX(event.clientX);
-          }}
-          onPointerUp={() => { draggingRef.current = false; }}
-          onPointerCancel={() => { draggingRef.current = false; }}
         ><i /></div>
         <PhasePairArtifactPanel
           side="B"

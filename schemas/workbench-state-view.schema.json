@@ -52,6 +52,10 @@
         },
         "regions": {
           "$ref": "#/definitions/WorkbenchLayoutRegions"
+        },
+        "viewSizes": {
+          "$ref": "#/definitions/WorkbenchViewSizes",
+          "description": "How each Side Bar shares its height among its stacked Views."
         }
       },
       "required": [
@@ -60,7 +64,8 @@
         "panelCrossSize",
         "panelMaximized",
         "panelPosition",
-        "regions"
+        "regions",
+        "viewSizes"
       ],
       "type": "object"
     },
@@ -133,6 +138,49 @@
         "runResult"
       ],
       "type": "string"
+    },
+    "WorkbenchViewSizes": {
+      "additionalProperties": false,
+      "description": "Each stacked Tool View's height when the reader last sized it, in CSS pixels (ADR-0174). A Side Bar shares its height among its expanded Views in these proportions; a View without one takes the layout's default share.",
+      "properties": {
+        "activeTabOutline": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "physicalEntries": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "preview": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "properties": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "runResult": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "workspaceExplorer": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
     }
   },
   "description": "What a window reads at startup.",

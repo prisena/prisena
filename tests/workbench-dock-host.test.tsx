@@ -23,7 +23,9 @@ import {
   moveView,
   projectLayout,
   propertiesInPanelLayout,
+  resizeRegion,
   revealView,
+  toggleRegion,
 } from "./workbenchLayoutFixtures";
 
 const FILE_VIEWS: readonly WorkbenchViewId[] = ["workspaceExplorer", "activeTabOutline", "properties", "preview"];
@@ -54,20 +56,41 @@ function renderDock(
 const control = (markup: string, name: string) => openingTag(markup, "aria-label", name);
 
 describe("Workbench Dock host", () => {
-  test("draws Properties under the Outline beside the page by default, and only data Tools in the Panel", () => {
+  test("stacks the Outline under the Explorer, draws Properties beside the page, and keeps data Tools in the Panel", () => {
     const markup = renderDock(undefined, { views: FILE_VIEWS });
+    const primary = elementWith(markup, "data-workbench-tool-region", "primarySidebar");
     const side = elementWith(markup, "data-workbench-tool-region", "secondarySidebar");
 
-    // A stacked Side Bar: the Outline first, the Properties sheet under it.
-    const outline = side.indexOf('data-workbench-tool-view="activeTabOutline"');
-    const properties = side.indexOf('data-workbench-tool-view="properties"');
-    expect(outline).toBeGreaterThan(-1);
-    expect(properties).toBeGreaterThan(outline);
+    // A stacked Side Bar on the left: the Explorer first, the Outline under
+    // it with a sash between them; the Properties sheet alone on the right.
+    const explorer = primary.indexOf('data-workbench-tool-view="workspaceExplorer"');
+    const sash = primary.indexOf('aria-label="Resize Explorer and Outline"');
+    const outline = primary.indexOf('data-workbench-tool-view="activeTabOutline"');
+    expect(explorer).toBeGreaterThan(-1);
+    expect(sash).toBeGreaterThan(explorer);
+    expect(outline).toBeGreaterThan(sash);
+    expect(side).toContain('data-workbench-tool-view="properties"');
+    expect(side).not.toContain("activeTabOutline");
+    expect(side).not.toContain("workbench-dock-stack-sash");
     expect(side).toContain("properties-content");
     expect(markup).not.toContain('data-workbench-dock-tab-view="properties"');
     expect(markup).toContain(
       'id="workbench-dock-tab-bottomPanel-preview" type="button" role="tab" aria-selected="true"',
     );
+  });
+
+  test("keeps a borrowed Primary column within what the Editor can spare", () => {
+    // The Side Bar was dragged wide, then closed; Connections still draws the
+    // column at the Region's requested size, which projection does not count.
+    const state = applyLayout(createWorkbenchLayout(), resizeRegion("primarySidebar", 1164), toggleRegion("primarySidebar"));
+    const markup = renderDock(state, {
+      views: FILE_VIEWS,
+      primaryActivity: { active: true, label: "Connections", content: <div>connections</div> },
+    });
+    // 1440px less the standalone rail (56), the Secondary sash and Side Bar
+    // (4 + 360) leaves the Editor 1020px; the column takes all but its 220.
+    expect(markup).toContain("--dock-primary-size:800px");
+    expect(control(markup, "Resize Primary Side Bar")).toContain('aria-valuemax="800"');
   });
 
   test("renders only the File Tab's Properties and Preview Tools with a coherent tablist", () => {

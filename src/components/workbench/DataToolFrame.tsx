@@ -8,66 +8,18 @@ import {
 } from "react";
 import { clamp } from "../../shared/math";
 import { cx } from "../../shared/classNames";
+import { beginSashDrag } from "./sashDrag";
 
+/**
+ * The rail has a floor but no fixed ceiling (ADR-0174): it grows until the
+ * rows beside it keep their own minimum.
+ */
 const DATA_TOOL_RAIL_WIDTH = {
   minimum: 220,
   default: 280,
-  maximum: 420,
 } as const;
 const DATA_TOOL_CONTENT_MINIMUM = 180;
 const DATA_TOOL_SEPARATOR_WIDTH = 7;
-
-interface DataToolRailPointerResizeOptions {
-  readonly target: EventTarget;
-  readonly pointerId: number;
-  readonly startX: number;
-  readonly startWidth: number;
-  readonly onWidth: (width: number) => void;
-}
-
-/**
- * Tracks a rail drag outside the narrow separator hit target.
- *
- * Embedded browser surfaces do not consistently keep pointer capture once the
- * cursor leaves a narrow sash, so the gesture follows the same window-listener
- * pattern as the workbench dock and workspace dividers. The returned cleanup
- * is idempotent so React can also stop an in-flight gesture when the frame
- * unmounts.
- */
-function beginDataToolRailPointerResize({
-  target,
-  pointerId,
-  startX,
-  startWidth,
-  onWidth,
-}: DataToolRailPointerResizeOptions): () => void {
-  let active = true;
-
-  function handleMove(event: Event) {
-    const pointerEvent = event as PointerEvent;
-    if (pointerEvent.pointerId !== pointerId) return;
-    onWidth(startWidth + pointerEvent.clientX - startX);
-  }
-
-  function handleEnd(event: Event) {
-    const pointerEvent = event as PointerEvent;
-    if (pointerEvent.pointerId !== pointerId) return;
-    cleanup();
-  }
-
-  function cleanup() {
-    if (!active) return;
-    active = false;
-    target.removeEventListener("pointermove", handleMove);
-    target.removeEventListener("pointerup", handleEnd);
-    target.removeEventListener("pointercancel", handleEnd);
-  }
-
-  target.addEventListener("pointermove", handleMove);
-  target.addEventListener("pointerup", handleEnd);
-  target.addEventListener("pointercancel", handleEnd);
-  return cleanup;
-}
 
 /**
  * Shared presentation frame for data Tool Views.
@@ -95,13 +47,17 @@ export function DataToolFrame({
   const [uncontrolledRailWidth, setUncontrolledRailWidth] = useState<number>(
     DATA_TOOL_RAIL_WIDTH.default,
   );
-  const [maximumRailWidth, setMaximumRailWidth] = useState<number>(
-    DATA_TOOL_RAIL_WIDTH.maximum,
-  );
+  // The frame's own width sets the ceiling once it is measured; until then the
+  // requested width stands as it is.
+  const [measuredMaximum, setMeasuredMaximum] = useState<number | null>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   const railWidthIsControlled = requestedRailWidth !== undefined;
   const hasRailHeader = railHeader !== undefined && railHeader !== null;
+  const maximumRailWidth = measuredMaximum ?? Math.max(
+    DATA_TOOL_RAIL_WIDTH.default,
+    requestedRailWidth ?? uncontrolledRailWidth,
+  );
   const railWidth = clamp(
     requestedRailWidth ?? uncontrolledRailWidth,
     DATA_TOOL_RAIL_WIDTH.minimum,
@@ -122,16 +78,15 @@ export function DataToolFrame({
     if (!frame || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
-      const nextMaximum = clamp(
+      const nextMaximum = Math.max(
+        DATA_TOOL_RAIL_WIDTH.minimum,
         Math.floor(
           entry.contentRect.width
           - DATA_TOOL_SEPARATOR_WIDTH
           - DATA_TOOL_CONTENT_MINIMUM,
         ),
-        DATA_TOOL_RAIL_WIDTH.minimum,
-        DATA_TOOL_RAIL_WIDTH.maximum,
       );
-      setMaximumRailWidth(nextMaximum);
+      setMeasuredMaximum(nextMaximum);
       if (!railWidthIsControlled) {
         setUncontrolledRailWidth((current) => clamp(
           current,
@@ -184,12 +139,13 @@ export function DataToolFrame({
               if (event.button !== 0) return;
               event.preventDefault();
               resizeCleanupRef.current?.();
-              resizeCleanupRef.current = beginDataToolRailPointerResize({
-                target: window,
+              const startWidth = railWidth;
+              resizeCleanupRef.current = beginSashDrag({
                 pointerId: event.pointerId,
-                startX: event.clientX,
-                startWidth: railWidth,
-                onWidth: setWidth,
+                start: event.clientX,
+                axis: "x",
+                sash: event.currentTarget,
+                onMove: (delta) => setWidth(startWidth + delta),
               });
             }}
             onKeyDown={(event) => {
@@ -197,6 +153,7 @@ export function DataToolFrame({
                 railWidth,
                 event.key,
                 event.shiftKey,
+                maximumRailWidth,
               );
               if (next === null) return;
               event.preventDefault();
@@ -220,19 +177,16 @@ export function DataToolFrame({
 function dataToolRailWidthForKey(
   current: number,
   key: KeyboardEvent["key"] | string,
-  coarse = false,
+  coarse: boolean,
+  maximum: number,
 ): number | null {
   const step = coarse ? 40 : 12;
   let next: number | null = null;
   if (key === "ArrowLeft") next = current - step;
   if (key === "ArrowRight") next = current + step;
   if (key === "Home") next = DATA_TOOL_RAIL_WIDTH.minimum;
-  if (key === "End") next = DATA_TOOL_RAIL_WIDTH.maximum;
+  if (key === "End") next = maximum;
   return next === null
     ? null
-    : clamp(
-        Math.round(next),
-        DATA_TOOL_RAIL_WIDTH.minimum,
-        DATA_TOOL_RAIL_WIDTH.maximum,
-      );
+    : clamp(Math.round(next), DATA_TOOL_RAIL_WIDTH.minimum, maximum);
 }

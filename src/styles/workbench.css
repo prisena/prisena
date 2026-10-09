@@ -271,9 +271,11 @@
 .workbench-dock-tab:has(> button:focus-visible)::before { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .workbench-dock-tabs .workbench-icon { flex: 0 0 auto; }
 
-.workbench-tool-view { min-width: 0; min-height: 28px; flex: 1 1 0; display: grid; grid-template-rows: 28px minmax(0, 1fr); overflow: hidden; }
+/* A stacked View grows by its remembered share of the Side Bar (ADR-0174):
+ * flex hands each expanded View its height and scales them together. */
+.workbench-tool-view { min-width: 0; min-height: 28px; flex: var(--workbench-tool-view-size, 1) 1 0px; display: grid; grid-template-rows: 28px minmax(0, 1fr); overflow: hidden; }
 .workbench-tool-view.is-panel-view { min-height: 0; grid-template-rows: minmax(0, 1fr); }
-.workbench-tool-view + .workbench-tool-view > header::before { position: absolute; top: 0; right: 4px; left: 4px; height: 1px; background: var(--border-tool); content: ""; }
+.workbench-tool-view ~ .workbench-tool-view > header::before { position: absolute; top: 0; right: 4px; left: 4px; height: 1px; background: var(--border-tool); content: ""; }
 .workbench-tool-view.is-collapsed { flex: 0 0 28px; grid-template-rows: 28px; }
 .workbench-tool-view[hidden] { display: none; }
 .workbench-tool-view > header { position: relative; min-width: 0; height: 28px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px; padding: 0 4px; border-radius: var(--radius-control); cursor: grab; user-select: none; touch-action: none; container: tool-view-header / inline-size; }
@@ -311,24 +313,50 @@
 .workbench-tool-view-menu__direction.is-up { transform: rotate(-90deg); }
 .workbench-tool-view-menu__direction.is-down { transform: rotate(90deg); }
 
-/* Six-pixel Dock tracks remain visually empty until hover/focus. The centered
- * three-dot grip is presentation-only; the full track stays the hit target. */
-.workbench-dock-resizer { z-index: 5; min-width: 0; min-height: 0; display: grid; place-items: center; padding: 0; touch-action: none; background: transparent; outline: 0; }
-.workbench-dock-resizer.is-primarySidebar,
-.workbench-dock-resizer.is-secondarySidebar { cursor: col-resize; }
-.is-panel-bottom .workbench-dock-resizer.is-bottomPanel { cursor: row-resize; }
-.is-panel-left .workbench-dock-resizer.is-bottomPanel,
-.is-panel-right .workbench-dock-resizer.is-bottomPanel { cursor: col-resize; }
-.workbench-dock-resizer span { width: 2px; height: 2px; border-radius: 50%; color: var(--text-faint); background: currentColor; opacity: .55; }
-.workbench-dock-resizer.is-primarySidebar span,
-.workbench-dock-resizer.is-secondarySidebar span { box-shadow: 0 -5px currentColor, 0 5px currentColor; }
-.is-panel-bottom .workbench-dock-resizer.is-bottomPanel span { box-shadow: -5px 0 currentColor, 5px 0 currentColor; }
-.is-panel-left .workbench-dock-resizer.is-bottomPanel span,
-.is-panel-right .workbench-dock-resizer.is-bottomPanel span { box-shadow: 0 -5px currentColor, 0 5px currentColor; }
-.workbench-dock-resizer:hover,
-.workbench-dock-resizer:focus-visible { background: linear-gradient(var(--accent), var(--accent)) center / 1px 100% no-repeat; outline: 0; }
-.is-panel-bottom .workbench-dock-resizer.is-bottomPanel:hover,
-.is-panel-bottom .workbench-dock-resizer.is-bottomPanel:focus-visible { background-size: 100% 1px; }
+/* Dock sashes, as Code-OSS draws them (ADR-0174): an empty 4px track with a
+ * three-dot grip, highlighted once the pointer has rested 300ms (`sash.ts`
+ * `globalHoverDelay`) and at once while dragged or focused; the grip yields to
+ * the highlight. A sash at the end of its travel shows the one direction left
+ * (`SashState.AtMinimum/AtMaximum`). The full track stays the hit target. */
+.workbench-dock-resizer { position: relative; z-index: 5; min-width: 0; min-height: 0; display: grid; place-items: center; padding: 0; touch-action: none; background: transparent; outline: 0; }
+.workbench-dock-resizer.is-vertical { cursor: col-resize; }
+.workbench-dock-resizer.is-horizontal { cursor: row-resize; }
+.workbench-dock-resizer.is-vertical.is-at-minimum { cursor: e-resize; }
+.workbench-dock-resizer.is-vertical.is-at-maximum { cursor: w-resize; }
+.workbench-dock-resizer.is-horizontal.is-at-minimum { cursor: s-resize; }
+.workbench-dock-resizer.is-horizontal.is-at-maximum { cursor: n-resize; }
+.workbench-dock-resizer span { width: 2px; height: 2px; border-radius: 50%; color: var(--text-faint); background: currentColor; opacity: .55; transition: opacity .1s ease-out; }
+.workbench-dock-resizer.is-vertical span { box-shadow: 0 -5px currentColor, 0 5px currentColor; }
+.workbench-dock-resizer.is-horizontal span { box-shadow: -5px 0 currentColor, 5px 0 currentColor; }
+.workbench-dock-resizer::before,
+.workbench-dock-stack-sash::before { position: absolute; inset: 0; background: linear-gradient(var(--accent), var(--accent)) center / 1px 100% no-repeat; content: ""; opacity: 0; pointer-events: none; transition: opacity .1s ease-out; }
+.workbench-dock-resizer.is-horizontal::before,
+.workbench-dock-stack-sash::before { background-size: 100% 1px; }
+.workbench-dock-resizer:hover::before,
+.workbench-dock-resizer:hover span,
+.workbench-dock-stack-sash:hover::before { transition-delay: .3s; }
+.workbench-dock-resizer:is(:hover, :focus-visible, [data-sash-active])::before,
+.workbench-dock-stack-sash:is(:hover, :focus-visible, [data-sash-active])::before { opacity: 1; }
+.workbench-dock-resizer:is(:hover, :focus-visible, [data-sash-active]) span { opacity: 0; }
+.workbench-dock-resizer:is(:focus-visible, [data-sash-active])::before,
+.workbench-dock-resizer:is(:focus-visible, [data-sash-active]) span,
+.workbench-dock-stack-sash:is(:focus-visible, [data-sash-active])::before { transition-delay: 0s; }
+/* A closed Region keeps its sash in the gap it opens from, as Code-OSS keeps
+ * a hidden Part's sash at its edge: beside a standalone rail, in the window's
+ * trailing gutter, or in the gutter above the Status Bar. Its own track is
+ * empty, so the sash reaches into that gap. */
+.workbench-dock-resizer.is-revealing.is-primarySidebar { justify-self: start; width: 4px; margin-left: -4px; }
+.workbench-dock-resizer.is-revealing.is-secondarySidebar { justify-self: start; width: 4px; }
+.workbench-dock-resizer.is-revealing.is-bottomPanel { align-self: start; height: 4px; }
+/* The sash between two stacked Views takes no space: it overlaps 2px of each
+ * neighbour and draws no grip, since Code-OSS marks only the boundaries
+ * between Parts. */
+.workbench-dock-stack-sash { position: relative; z-index: 6; flex: 0 0 4px; height: 4px; margin: -2px 0; cursor: row-resize; touch-action: none; outline: 0; }
+/* While a sash is dragged the whole document keeps its cursor and selects
+ * nothing (`sash.ts`), so neither flickers as the pointer crosses the page.
+ * `sashDrag.ts` names the cursor. */
+:root.is-sash-dragging,
+:root.is-sash-dragging * { cursor: var(--sash-drag-cursor, auto) !important; -webkit-user-select: none !important; user-select: none !important; }
 
 /* Editor Windows share the Tool Dock without the Workspace Activity rail. */
 .workspace-shell.is-editor-window { --activitybar-width: 0px; --activitybar-lane: 0px; --activitybar-gap: 0px; }

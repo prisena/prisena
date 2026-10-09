@@ -249,8 +249,7 @@
 .plan-phase-pair__splitter { min-width: 10px; display: grid; place-items: center; cursor: col-resize; touch-action: none; background: var(--surface-header); border-right: 1px solid var(--border-subtle); border-left: 1px solid var(--border-subtle); }
 .plan-phase-pair__splitter:hover { background: var(--surface-hover); }
 .plan-phase-pair__splitter > i { width: 2px; height: 42px; background: var(--border-strong); border-radius: 2px; }
-.plan-phase-pair__splitter:hover > i,
-.plan-phase-pair__splitter:focus-visible > i { background: var(--accent); }
+.plan-phase-pair__splitter:is(:hover, :focus-visible, [data-sash-active]) > i { background: var(--accent); }
 .plan-phase-pair__footer { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 9px; color: var(--text-muted); background: var(--surface-table-footer); border-top: 1px solid var(--border-subtle); font-size: var(--font-size-2xs); }
 .plan-phase-pair__footer strong { color: var(--text-secondary); }
 

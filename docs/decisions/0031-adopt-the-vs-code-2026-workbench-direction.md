@@ -1,5 +1,11 @@
 # ADR-0031: Adopt the locked VS Code 2026 Workbench direction
 
+> [!NOTE]
+> **Minimum window amended by
+> [ADR-0174](0174-let-every-workbench-boundary-follow-the-pointer.md).** Windows now go down
+> to Code-OSS's 400×270; at narrow widths the title bar folds its centre
+> rather than wrapping. The original body is preserved.
+
 - **Status:** Accepted; implementation pending issues #77–#79 and native
   acceptance pending issue #80
 - **Date:** 2026-08-08

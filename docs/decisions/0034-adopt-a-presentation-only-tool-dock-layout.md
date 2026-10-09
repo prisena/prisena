@@ -7,6 +7,13 @@
 > Workbench State Document; the layout interface stays pure and validates what
 > is restored. The original body is preserved.
 
+> [!WARNING]
+> **Default Outline placement superseded by
+> [ADR-0174](0174-let-every-workbench-boundary-follow-the-pointer.md).**
+> The active-Tab Outline now stands under the Explorer in the Primary Sidebar
+> by default, and stacked Views are separated by sashes whose heights are
+> remembered. The original body is preserved.
+
 - **Status:** Implemented; native acceptance pending
 - **Date:** 2026-08-08
 - **Decision owners:** Repository owner and prototype maintainers

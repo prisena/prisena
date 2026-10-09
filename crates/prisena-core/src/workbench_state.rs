@@ -11,9 +11,10 @@
 //! Two parts, each optional:
 //!
 //! - `layout`: the Tool Dock layout a Workspace window last had — which Region
-//!   holds each Tool View, which Regions are open, their sizes and where the
-//!   Panel docks. The frontend's pure layout interface owns what a usable
-//!   layout is; this module bounds its shape.
+//!   holds each Tool View, which Regions are open, their sizes, how a Side Bar
+//!   shares its height among its stacked Views (ADR-0174) and where the Panel
+//!   docks. The frontend's pure layout interface owns what a usable layout is;
+//!   this module bounds its shape.
 //! - `presentation`: remembered presentation choices, such as how the Quick
 //!   Look picture is coloured. A key is namespaced by its owner (`workbench.…`,
 //!   or a plugin's own block kind) and a choice is a short token the owner
@@ -25,7 +26,9 @@
 //! replace discipline, as one file without a backup mirror: losing it costs a
 //! layout, never configuration. A damaged document is discarded and replaced
 //! by the next write; a document from a newer schema is left untouched and
-//! nothing is written over it.
+//! nothing is written over it. A schema 1 document (ADR-0173, before stacked
+//! Views had sizes) is read as the current schema, and the next write
+//! replaces it as one.
 
 use crate::application_settings::{open_app_config_directory, write_settings_candidate};
 use rustix::fs::{FileType, Mode, OFlags};
@@ -39,14 +42,16 @@ use std::path::Path;
 
 const FILE_NAME: &str = "workbench-state.json";
 const DOCUMENT_FORMAT: &str = "prisena.workbench-state";
-const CURRENT_SCHEMA_VERSION: u64 = 1;
+const CURRENT_SCHEMA_VERSION: u64 = 2;
+/// ADR-0173's first schema, which the current one reads.
+const LEGACY_SCHEMA_VERSION: u64 = 1;
 /// Far above what a full document serializes to (a few kilobytes).
 const MAX_DOCUMENT_BYTES: u64 = 64 * 1024;
 /// Remembered presentation choices across every owner.
 pub const MAX_PRESENTATION_CHOICES: usize = 64;
-/// A requested Region size or remembered Panel size, in CSS pixels. The layout
-/// interface applies each Region's own bounds; this only refuses a value no
-/// display could show.
+/// A requested Region size, remembered Panel size or stacked View size, in CSS
+/// pixels. The layout interface applies each Region's own bounds; this only
+/// refuses a value no display could show.
 pub const MAX_LAYOUT_SIZE: u32 = 16_384;
 pub const MAX_PRESENTATION_KEY_BYTES: usize = 128;
 pub const MAX_PRESENTATION_CHOICE_BYTES: usize = 32;
@@ -122,6 +127,45 @@ pub struct WorkbenchLayoutRegions {
     pub bottom_panel: WorkbenchRegionState,
 }
 
+/// Each stacked Tool View's height when the reader last sized it, in CSS
+/// pixels (ADR-0174). A Side Bar shares its height among its expanded Views in
+/// these proportions; a View without one takes the layout's default share.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkbenchViewSizes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
+    pub workspace_explorer: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
+    pub active_tab_outline: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
+    pub properties: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
+    pub preview: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
+    pub physical_entries: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
+    pub run_result: Option<u32>,
+}
+
+impl WorkbenchViewSizes {
+    fn sizes(&self) -> [Option<u32>; WORKBENCH_VIEW_COUNT] {
+        [
+            self.workspace_explorer,
+            self.active_tab_outline,
+            self.properties,
+            self.preview,
+            self.physical_entries,
+            self.run_result,
+        ]
+    }
+}
+
 /// The Tool Dock layout one Workspace window requests: the frontend's
 /// `WorkbenchLayoutState`, defined here because it now crosses the boundary.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -130,6 +174,8 @@ pub struct WorkbenchLayoutState {
     pub regions: WorkbenchLayoutRegions,
     #[schemars(length(max = 6))]
     pub collapsed_views: Vec<WorkbenchViewId>,
+    /// How each Side Bar shares its height among its stacked Views.
+    pub view_sizes: WorkbenchViewSizes,
     pub panel_position: WorkbenchPanelPosition,
     pub panel_alignment: WorkbenchPanelAlignment,
     /// The Panel size remembered for the orientation it is not docked in.
@@ -188,7 +234,7 @@ pub struct PresentationChoiceChanged {
 /// The persisted document. Every object rejects unknown fields.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkbenchStateDocumentV1 {
+struct WorkbenchStateDocument {
     format: String,
     schema_version: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -197,13 +243,60 @@ struct WorkbenchStateDocumentV1 {
     presentation: BTreeMap<String, String>,
 }
 
-impl WorkbenchStateDocumentV1 {
+impl WorkbenchStateDocument {
     fn empty() -> Self {
         Self {
             format: DOCUMENT_FORMAT.to_owned(),
             schema_version: CURRENT_SCHEMA_VERSION,
             layout: None,
             presentation: BTreeMap::new(),
+        }
+    }
+}
+
+/// A schema 1 document, as ADR-0173 wrote it: the same document before
+/// stacked Views had sizes.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyWorkbenchStateDocument {
+    format: String,
+    /// Already probed; named so the strict document admits it.
+    #[serde(rename = "schemaVersion")]
+    _schema_version: u64,
+    #[serde(default)]
+    layout: Option<LegacyWorkbenchLayoutState>,
+    #[serde(default)]
+    presentation: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyWorkbenchLayoutState {
+    regions: WorkbenchLayoutRegions,
+    collapsed_views: Vec<WorkbenchViewId>,
+    panel_position: WorkbenchPanelPosition,
+    panel_alignment: WorkbenchPanelAlignment,
+    panel_cross_size: u32,
+    panel_maximized: bool,
+}
+
+impl From<LegacyWorkbenchStateDocument> for WorkbenchStateDocument {
+    /// The same placements and choices; every stacked View takes its default
+    /// share until the reader sizes it.
+    fn from(legacy: LegacyWorkbenchStateDocument) -> Self {
+        Self {
+            format: legacy.format,
+            schema_version: CURRENT_SCHEMA_VERSION,
+            layout: legacy.layout.map(|layout| WorkbenchLayoutState {
+                regions: layout.regions,
+                collapsed_views: layout.collapsed_views,
+                view_sizes: WorkbenchViewSizes::default(),
+                panel_position: layout.panel_position,
+                panel_alignment: layout.panel_alignment,
+                panel_cross_size: layout.panel_cross_size,
+                panel_maximized: layout.panel_maximized,
+            }),
+            presentation: legacy.presentation,
         }
     }
 }
@@ -269,7 +362,7 @@ impl std::error::Error for WorkbenchStateError {}
 /// The one owner of the document for this process.
 pub struct WorkbenchStateStore {
     directory: File,
-    document: WorkbenchStateDocumentV1,
+    document: WorkbenchStateDocument,
     startup: WorkbenchStateStartup,
 }
 
@@ -282,12 +375,12 @@ impl WorkbenchStateStore {
         let (startup, document) = match read_document_bytes(&directory) {
             Ok(None) => (
                 WorkbenchStateStartup::FirstRun,
-                WorkbenchStateDocumentV1::empty(),
+                WorkbenchStateDocument::empty(),
             ),
             Ok(Some(bytes)) => classify_document(&bytes),
             Err(_) => (
                 WorkbenchStateStartup::Discarded,
-                WorkbenchStateDocumentV1::empty(),
+                WorkbenchStateDocument::empty(),
             ),
         };
         Ok(Self {
@@ -361,7 +454,7 @@ impl WorkbenchStateStore {
 
     /// Replace the file with `next`, then adopt it. A failed write leaves the
     /// remembered state as it was on disk.
-    fn commit(&mut self, next: WorkbenchStateDocumentV1) -> Result<(), WorkbenchStateError> {
+    fn commit(&mut self, next: WorkbenchStateDocument) -> Result<(), WorkbenchStateError> {
         if self.startup == WorkbenchStateStartup::Newer {
             return Err(WorkbenchStateError::NewerDocument);
         }
@@ -425,11 +518,11 @@ fn read_document_bytes(directory: &File) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(bytes))
 }
 
-fn classify_document(bytes: &[u8]) -> (WorkbenchStateStartup, WorkbenchStateDocumentV1) {
+fn classify_document(bytes: &[u8]) -> (WorkbenchStateStartup, WorkbenchStateDocument) {
     let discarded = || {
         (
             WorkbenchStateStartup::Discarded,
-            WorkbenchStateDocumentV1::empty(),
+            WorkbenchStateDocument::empty(),
         )
     };
     let Ok(probe) = serde_json::from_slice::<WorkbenchStateProbe>(bytes) else {
@@ -441,22 +534,25 @@ fn classify_document(bytes: &[u8]) -> (WorkbenchStateStartup, WorkbenchStateDocu
     if probe.schema_version > CURRENT_SCHEMA_VERSION {
         return (
             WorkbenchStateStartup::Newer,
-            WorkbenchStateDocumentV1::empty(),
+            WorkbenchStateDocument::empty(),
         );
     }
-    if probe.schema_version != CURRENT_SCHEMA_VERSION {
-        return discarded();
-    }
-    let Ok(document) = serde_json::from_slice::<WorkbenchStateDocumentV1>(bytes) else {
-        return discarded();
+    let document = match probe.schema_version {
+        CURRENT_SCHEMA_VERSION => serde_json::from_slice::<WorkbenchStateDocument>(bytes).ok(),
+        LEGACY_SCHEMA_VERSION => serde_json::from_slice::<LegacyWorkbenchStateDocument>(bytes)
+            .ok()
+            .map(WorkbenchStateDocument::from),
+        _ => None,
     };
-    if !is_valid_document(&document) {
-        return discarded();
+    match document {
+        Some(document) if is_valid_document(&document) => {
+            (WorkbenchStateStartup::Restored, document)
+        }
+        _ => discarded(),
     }
-    (WorkbenchStateStartup::Restored, document)
 }
 
-fn is_valid_document(document: &WorkbenchStateDocumentV1) -> bool {
+fn is_valid_document(document: &WorkbenchStateDocument) -> bool {
     document.format == DOCUMENT_FORMAT
         && document.schema_version == CURRENT_SCHEMA_VERSION
         && document.layout.as_ref().is_none_or(is_valid_layout)
@@ -500,7 +596,13 @@ fn is_valid_layout(layout: &WorkbenchLayoutState) -> bool {
             return false;
         }
     }
-    is_valid_layout_size(layout.panel_cross_size)
+    layout
+        .view_sizes
+        .sizes()
+        .into_iter()
+        .flatten()
+        .all(is_valid_layout_size)
+        && is_valid_layout_size(layout.panel_cross_size)
 }
 
 fn is_valid_layout_size(size: u32) -> bool {
@@ -576,6 +678,11 @@ mod tests {
                 bottom_panel: region(&[Preview, PhysicalEntries, RunResult], Some(Preview), 220),
             },
             collapsed_views: vec![],
+            view_sizes: WorkbenchViewSizes {
+                active_tab_outline: Some(412),
+                properties: Some(188),
+                ..WorkbenchViewSizes::default()
+            },
             panel_position: WorkbenchPanelPosition::Bottom,
             panel_alignment: WorkbenchPanelAlignment::Justify,
             panel_cross_size: 320,
@@ -691,6 +798,10 @@ mod tests {
         empty_size.regions.secondary_sidebar.requested_size = 0;
         let mut huge_cross = layout();
         huge_cross.panel_cross_size = MAX_LAYOUT_SIZE + 1;
+        let mut empty_view = layout();
+        empty_view.view_sizes.workspace_explorer = Some(0);
+        let mut huge_view = layout();
+        huge_view.view_sizes.run_result = Some(MAX_LAYOUT_SIZE + 1);
         for candidate in [
             duplicated,
             missing,
@@ -698,6 +809,8 @@ mod tests {
             collapsed_twice,
             empty_size,
             huge_cross,
+            empty_view,
+            huge_view,
         ] {
             assert!(matches!(
                 store.remember_layout(candidate),
@@ -790,6 +903,7 @@ mod tests {
             br#"{"format":"something-else","schemaVersion":1}"#,
             br#"{"format":"prisena.workbench-state","schemaVersion":0}"#,
             br#"{"format":"prisena.workbench-state","schemaVersion":1,"presentation":{"bad key":"on"}}"#,
+            br#"{"format":"prisena.workbench-state","schemaVersion":2,"extra":true}"#,
         ] {
             let directory = tempfile::tempdir().unwrap();
             fs::write(file(directory.path()), damaged).unwrap();
@@ -806,10 +920,140 @@ mod tests {
         }
     }
 
+    /// ADR-0173's schema 1 document, as the build before ADR-0174 wrote it:
+    /// its placements and choices are read, its stacked Views take their
+    /// default shares, and the next write rewrites it as schema 2.
+    #[test]
+    fn a_schema_1_document_is_read_and_rewritten_as_the_current_schema() {
+        let directory = tempfile::tempdir().unwrap();
+        let legacy = serde_json::json!({
+            "format": DOCUMENT_FORMAT,
+            "schemaVersion": 1,
+            "layout": {
+                "regions": {
+                    "primarySidebar": {
+                        "views": ["workspaceExplorer", "activeTabOutline"],
+                        "activeViewId": "workspaceExplorer",
+                        "visible": true,
+                        "requestedSize": 280,
+                    },
+                    "secondarySidebar": {
+                        "views": ["properties"],
+                        "activeViewId": "properties",
+                        "visible": true,
+                        "requestedSize": 360,
+                    },
+                    "bottomPanel": {
+                        "views": ["preview", "physicalEntries", "runResult"],
+                        "activeViewId": "preview",
+                        "visible": true,
+                        "requestedSize": 274,
+                    },
+                },
+                "collapsedViews": [],
+                "panelPosition": "bottom",
+                "panelAlignment": "justify",
+                "panelCrossSize": 320,
+                "panelMaximized": false,
+            },
+            "presentation": { "parquet.quick-look.metric": "records" },
+        });
+        fs::write(
+            file(directory.path()),
+            serde_json::to_vec_pretty(&legacy).unwrap(),
+        )
+        .unwrap();
+        let mut store = WorkbenchStateStore::open(directory.path()).unwrap();
+        assert_eq!(store.startup(), WorkbenchStateStartup::Restored);
+        let view = store.view();
+        let restored = view.layout.clone().unwrap();
+        assert_eq!(
+            restored.regions.primary_sidebar.views,
+            vec![
+                WorkbenchViewId::WorkspaceExplorer,
+                WorkbenchViewId::ActiveTabOutline
+            ]
+        );
+        assert_eq!(restored.regions.bottom_panel.requested_size, 274);
+        assert_eq!(restored.view_sizes, WorkbenchViewSizes::default());
+        assert_eq!(
+            view.presentation
+                .get("parquet.quick-look.metric")
+                .map(String::as_str),
+            Some("records")
+        );
+        // Reading is not writing: the file stays as schema 1 until a change.
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(file(directory.path())).unwrap())
+                .unwrap(),
+            legacy
+        );
+
+        let mut resized = restored;
+        resized.view_sizes.workspace_explorer = Some(300);
+        assert!(store.remember_layout(resized.clone()).unwrap());
+        let written: serde_json::Value =
+            serde_json::from_slice(&fs::read(file(directory.path())).unwrap()).unwrap();
+        assert_eq!(written["schemaVersion"], serde_json::json!(2));
+        assert_eq!(
+            written["layout"]["viewSizes"],
+            serde_json::json!({ "workspaceExplorer": 300 })
+        );
+        assert_eq!(
+            written["presentation"],
+            serde_json::json!({ "parquet.quick-look.metric": "records" })
+        );
+        let reopened = WorkbenchStateStore::open(directory.path()).unwrap();
+        assert_eq!(reopened.startup(), WorkbenchStateStartup::Restored);
+        assert_eq!(reopened.view().layout, Some(resized));
+    }
+
+    #[test]
+    fn a_schema_1_document_with_a_schema_2_field_is_damaged() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut document = WorkbenchStateDocument::empty();
+        document.layout = Some(layout());
+        document.schema_version = LEGACY_SCHEMA_VERSION;
+        fs::write(
+            file(directory.path()),
+            serde_json::to_vec(&document).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            WorkbenchStateStore::open(directory.path())
+                .unwrap()
+                .startup(),
+            WorkbenchStateStartup::Discarded
+        );
+    }
+
+    #[test]
+    fn a_view_size_for_an_unknown_view_refuses_the_document() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut document = serde_json::to_value({
+            let mut document = WorkbenchStateDocument::empty();
+            document.layout = Some(layout());
+            document
+        })
+        .unwrap();
+        document["layout"]["viewSizes"]["terminal"] = serde_json::json!(200);
+        fs::write(
+            file(directory.path()),
+            serde_json::to_vec(&document).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            WorkbenchStateStore::open(directory.path())
+                .unwrap()
+                .startup(),
+            WorkbenchStateStartup::Discarded
+        );
+    }
+
     #[test]
     fn an_invalid_remembered_layout_discards_the_document() {
         let directory = tempfile::tempdir().unwrap();
-        let mut document = WorkbenchStateDocumentV1::empty();
+        let mut document = WorkbenchStateDocument::empty();
         let mut invalid = layout();
         invalid.regions.secondary_sidebar.views.clear();
         invalid.regions.secondary_sidebar.active_view_id = None;
@@ -826,7 +1070,7 @@ mod tests {
     #[test]
     fn a_newer_document_is_neither_read_nor_overwritten() {
         let directory = tempfile::tempdir().unwrap();
-        let newer = br#"{"format":"prisena.workbench-state","schemaVersion":2,"future":{}}"#;
+        let newer = br#"{"format":"prisena.workbench-state","schemaVersion":3,"future":{}}"#;
         fs::write(file(directory.path()), newer).unwrap();
         let mut store = WorkbenchStateStore::open(directory.path()).unwrap();
         assert_eq!(store.startup(), WorkbenchStateStartup::Newer);
@@ -859,7 +1103,7 @@ mod tests {
 
         let linked = tempfile::tempdir().unwrap();
         let target = linked.path().join("elsewhere.json");
-        let mut document = WorkbenchStateDocumentV1::empty();
+        let mut document = WorkbenchStateDocument::empty();
         document.layout = Some(layout());
         fs::write(&target, serde_json::to_vec(&document).unwrap()).unwrap();
         symlink(&target, file(linked.path())).unwrap();
@@ -883,10 +1127,19 @@ mod tests {
 
     #[test]
     fn the_document_serializes_its_absent_parts_away() {
-        let document = WorkbenchStateDocumentV1::empty();
+        let document = WorkbenchStateDocument::empty();
         assert_eq!(
             serde_json::to_value(&document).unwrap(),
-            serde_json::json!({ "format": DOCUMENT_FORMAT, "schemaVersion": 1 })
+            serde_json::json!({ "format": DOCUMENT_FORMAT, "schemaVersion": 2 })
+        );
+        // A View the reader never sized is absent, not zero.
+        assert_eq!(
+            serde_json::to_value(layout().view_sizes).unwrap(),
+            serde_json::json!({ "activeTabOutline": 412, "properties": 188 })
+        );
+        assert_eq!(
+            serde_json::to_value(WorkbenchViewSizes::default()).unwrap(),
+            serde_json::json!({})
         );
         let view = WorkbenchStateView {
             layout: None,

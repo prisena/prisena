@@ -1,15 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  DEFAULT_STACKED_VIEW_SIZE,
   WORKBENCH_REGION_SIZE_BOUNDS,
   WORKBENCH_WELCOME_MASK,
   createWorkbenchLayout,
+  defaultWorkbenchRegionSize,
+  equalizeWorkbenchViewStack,
   maskWorkbenchLayout,
   projectWorkbenchLayout,
+  resizeWorkbenchViewStack,
   restoreWorkbenchLayout,
   transitionMaskedWorkbenchLayout,
   transitionWorkbenchLayout,
+  workbenchRegionDragBounds,
   workbenchRegionSizeBounds,
+  workbenchRegionSnapSize,
+  workbenchStackItems,
+  workbenchStackSashMovable,
   type MaskedWorkbenchLayout,
   type WorkbenchLayoutState,
   type WorkbenchLayoutTransition,
@@ -25,23 +33,24 @@ import {
   projectLayout,
   propertiesInPanelLayout,
   resizeRegion,
+  resizeViews,
   revealView,
   toggleRegion,
 } from "./workbenchLayoutFixtures";
 
 describe("Workbench Layout", () => {
-  test("docks Properties beside the page, under its Outline, without domain state", () => {
+  test("stacks the Outline under the Explorer and docks Properties beside the page", () => {
     expect(createWorkbenchLayout()).toEqual({
       regions: {
         primarySidebar: {
-          views: ["workspaceExplorer"],
+          views: ["workspaceExplorer", "activeTabOutline"],
           activeViewId: "workspaceExplorer",
           visible: true,
           requestedSize: 280,
         },
         secondarySidebar: {
-          views: ["activeTabOutline", "properties"],
-          activeViewId: "activeTabOutline",
+          views: ["properties"],
+          activeViewId: "properties",
           visible: true,
           requestedSize: 360,
         },
@@ -53,6 +62,7 @@ describe("Workbench Layout", () => {
         },
       },
       collapsedViews: [],
+      viewSizes: {},
       panelPosition: "bottom",
       panelAlignment: "justify",
       panelCrossSize: 320,
@@ -275,7 +285,7 @@ describe("Workbench Layout", () => {
       collapsedViews: [],
       regions: {
         primarySidebar: {
-          views: ["workspaceExplorer"],
+          views: ["workspaceExplorer", "activeTabOutline"],
           activeViewId: "workspaceExplorer",
           visible: true,
           requestedSize: 280,
@@ -355,9 +365,18 @@ describe("Workbench Layout", () => {
       ...remembered,
       regions: {
         ...remembered.regions,
-        primarySidebar: { ...remembered.regions.primarySidebar, requestedSize: 900 },
+        primarySidebar: { ...remembered.regions.primarySidebar, requestedSize: 100 },
       },
     })).toBeNull();
+    // Any finite width a sash could reach is kept (ADR-0174), and so are the
+    // stacked Views' shares.
+    const wide = applyLayout(
+      remembered,
+      resizeRegion("primarySidebar", 900),
+      resizeViews("primarySidebar", { workspaceExplorer: 180, activeTabOutline: 460 }),
+    );
+    expect(restoreWorkbenchLayout(wide)).toBe(wide);
+    expect(restoreWorkbenchLayout({ ...wide, viewSizes: { workspaceExplorer: 0 } })).toBeNull();
     // A Panel remembered maximized while closed opens in normal mode.
     const closedMaximized: WorkbenchLayoutState = {
       ...createWorkbenchLayout(),
@@ -430,11 +449,11 @@ describe("Workbench Layout", () => {
     const expanded = applyLayout(collapsed, { type: "view.toggleCollapsed", view: "activeTabOutline" });
     expect(expanded).toMatchObject({ collapsedViews: [] });
 
-    const revealed = applyLayout(expanded, toggleRegion("secondarySidebar"), revealView("activeTabOutline"));
+    const revealed = applyLayout(expanded, toggleRegion("primarySidebar"), revealView("activeTabOutline"));
     expect(revealed).toMatchObject({
       collapsedViews: [],
       regions: {
-        secondarySidebar: {
+        primarySidebar: {
           activeViewId: "activeTabOutline",
           visible: true,
         },
@@ -465,12 +484,17 @@ describe("Workbench Layout", () => {
   });
 
   test("moves and reorders Views without creating domain ownership", () => {
-    const moved = applyLayout(createWorkbenchLayout(), moveView("properties", "secondarySidebar", 0));
+    const moved = applyLayout(createWorkbenchLayout(), moveView("activeTabOutline", "secondarySidebar", 0));
     expect(moved).toMatchObject({
       regions: {
+        primarySidebar: {
+          views: ["workspaceExplorer"],
+          activeViewId: "workspaceExplorer",
+          visible: true,
+        },
         secondarySidebar: {
-          views: ["properties", "activeTabOutline"],
-          activeViewId: "properties",
+          views: ["activeTabOutline", "properties"],
+          activeViewId: "activeTabOutline",
           visible: true,
         },
         bottomPanel: {
@@ -481,11 +505,11 @@ describe("Workbench Layout", () => {
       },
     });
 
-    expect(applyLayout(moved, { type: "view.reorder", view: "activeTabOutline", toIndex: 0 })).toMatchObject({
+    expect(applyLayout(moved, { type: "view.reorder", view: "properties", toIndex: 0 })).toMatchObject({
       regions: {
         secondarySidebar: {
-          views: ["activeTabOutline", "properties"],
-          activeViewId: "properties",
+          views: ["properties", "activeTabOutline"],
+          activeViewId: "activeTabOutline",
         },
       },
     });
@@ -562,23 +586,24 @@ describe("Workbench Layout", () => {
   });
 
   test("keeps requested Region size separate and reports invalid input as data", () => {
+    // Code-OSS's Part minimums and no fixed ceiling (ADR-0174).
     expect(WORKBENCH_REGION_SIZE_BOUNDS).toEqual({
-      primarySidebar: { minimum: 180, maximum: 420 },
-      secondarySidebar: { minimum: 200, maximum: 420 },
-      bottomPanel: { minimum: 120, maximum: Number.POSITIVE_INFINITY },
+      primarySidebar: { minimum: 170, maximum: Number.POSITIVE_INFINITY },
+      secondarySidebar: { minimum: 170, maximum: Number.POSITIVE_INFINITY },
+      bottomPanel: { minimum: 77, maximum: Number.POSITIVE_INFINITY },
     });
-    const resized = applyLayout(createWorkbenchLayout(), resizeRegion("primarySidebar", 360));
-    expect(resized).toMatchObject({ regions: { primarySidebar: { requestedSize: 360 } } });
+    const resized = applyLayout(createWorkbenchLayout(), resizeRegion("primarySidebar", 960));
+    expect(resized).toMatchObject({ regions: { primarySidebar: { requestedSize: 960 } } });
 
-    expect(transitionWorkbenchLayout(createWorkbenchLayout(), resizeRegion("bottomPanel", 99))).toEqual({
+    expect(transitionWorkbenchLayout(createWorkbenchLayout(), resizeRegion("bottomPanel", 76))).toEqual({
       ok: false,
       error: {
         code: "invalid-size",
-        message: "Requested bottomPanel size 99px is outside 120..Infinitypx.",
+        message: "Requested bottomPanel size 76px is outside 77..Infinitypx.",
         region: "bottomPanel",
-        minimum: 120,
+        minimum: 77,
         maximum: Number.POSITIVE_INFINITY,
-        received: 99,
+        received: 76,
       },
     });
 
@@ -643,12 +668,12 @@ describe("Workbench Layout", () => {
   test("bounds a side-docked Panel as a width and rejects Bottom-only sizes", () => {
     const right = applyLayout(createWorkbenchLayout(), movePanel("right"));
     expect(workbenchRegionSizeBounds(right, "bottomPanel")).toEqual({
-      minimum: 200,
-      maximum: 420,
+      minimum: 170,
+      maximum: Number.POSITIVE_INFINITY,
     });
     expect(transitionWorkbenchLayout(right, resizeRegion("bottomPanel", 150))).toMatchObject({
       ok: false,
-      error: { code: "invalid-size", minimum: 200, maximum: 420 },
+      error: { code: "invalid-size", minimum: 170, maximum: Number.POSITIVE_INFINITY },
     });
   });
 
@@ -666,13 +691,17 @@ describe("Workbench Layout", () => {
 
   test("suppresses a side-docked Panel before the Explorer when width runs out", () => {
     const left = applyLayout(createWorkbenchLayout(), movePanel("left"));
-    // At 1000px the Panel only has to shrink to its 200px floor.
-    expect(projectLayout(left, { width: 1000, height: 900 })).toMatchObject({
+    // At 730px the Panel only has to shrink to its 170px floor.
+    expect(projectLayout(left, { width: 730, height: 900 })).toMatchObject({
       responsiveSuppression: ["secondarySidebar"],
-      regions: { bottomPanel: { effectiveSize: 200, visible: true } },
+      editor: { width: 220 },
+      regions: {
+        primarySidebar: { effectiveSize: 280, visible: true },
+        bottomPanel: { effectiveSize: 170, visible: true },
+      },
     });
-    // At 900px it gives up its column, and the Explorer still holds.
-    expect(projectLayout(left, { width: 900, height: 900 })).toMatchObject({
+    // At 600px it gives up its column, and the Explorer still holds.
+    expect(projectLayout(left, { width: 600, height: 900 })).toMatchObject({
       responsiveSuppression: ["secondarySidebar", "bottomPanel"],
       regions: {
         primarySidebar: { visible: true },
@@ -717,8 +746,8 @@ describe("Workbench Layout", () => {
       editor: {
         width: 740,
         height: 629,
-        minimumWidth: 520,
-        minimumHeight: 360,
+        minimumWidth: 220,
+        minimumHeight: 70,
       },
       responsiveSuppression: [],
       regions: {
@@ -752,17 +781,27 @@ describe("Workbench Layout", () => {
 
   test("shrinks then deterministically suppresses Regions without mutating requests", () => {
     expect(projectLayout(createWorkbenchLayout(), { width: 1080, height: 700 })).toMatchObject({
-      editor: { width: 520, height: 409 },
+      editor: { width: 380, height: 409 },
       responsiveSuppression: [],
       regions: {
         primarySidebar: { effectiveSize: 280, visible: true },
-        secondarySidebar: { effectiveSize: 220, visible: true },
+        secondarySidebar: { effectiveSize: 360, visible: true },
         bottomPanel: { effectiveSize: 220, visible: true },
       },
     });
-
+    // Below that the Editor holds its 220px and the Secondary Side Bar gives
+    // way first.
     expect(projectLayout(createWorkbenchLayout(), { width: 900, height: 500 })).toMatchObject({
-      editor: { width: 564, height: 209 },
+      editor: { width: 220, height: 209 },
+      responsiveSuppression: [],
+      regions: {
+        primarySidebar: { effectiveSize: 280, visible: true },
+        secondarySidebar: { effectiveSize: 340, visible: true },
+      },
+    });
+
+    expect(projectLayout(createWorkbenchLayout(), { width: 600, height: 500 })).toMatchObject({
+      editor: { width: 264, height: 209 },
       responsiveSuppression: ["secondarySidebar"],
       regions: {
         primarySidebar: { effectiveSize: 280, visible: true },
@@ -786,8 +825,8 @@ describe("Workbench Layout", () => {
   test("suppresses both Sidebars in a stable order at the minimum projection", () => {
     // With both Sidebars suppressed the rail stands alone, so the smallest
     // Window spends 52px of chrome plus the rail's 4px inter-card gap.
-    expect(projectLayout(createWorkbenchLayout(), { width: 576, height: 427 })).toMatchObject({
-      editor: { width: 520, height: 136 },
+    expect(projectLayout(createWorkbenchLayout(), { width: 276, height: 427 })).toMatchObject({
+      editor: { width: 220, height: 136 },
       responsiveSuppression: [
         "secondarySidebar",
         "primarySidebar",
@@ -800,32 +839,35 @@ describe("Workbench Layout", () => {
 
   test("returns a typed outcome when a viewport cannot preserve the Editor", () => {
     expect(projectWorkbenchLayout(createWorkbenchLayout(), {
-      width: 575,
+      width: 275,
       height: 700,
     })).toEqual({
       ok: false,
       error: {
         code: "viewport-too-small",
-        message: "Viewport cannot preserve the 520x360px Editor minimum.",
-        viewport: { width: 575, height: 700 },
-        minimumViewport: { width: 576, height: 427 },
+        message: "Viewport cannot preserve the 220x70px Editor minimum.",
+        viewport: { width: 275, height: 700 },
+        minimumViewport: { width: 276, height: 137 },
       },
     });
+    // Code-OSS's 400x270 minimum window holds the Editor with room to spare.
+    expect(projectWorkbenchLayout(createWorkbenchLayout(), { width: 400, height: 270 }))
+      .toMatchObject({ ok: true });
   });
 
   test("returns a typed outcome for an invalid reorder index", () => {
     expect(transitionWorkbenchLayout(createWorkbenchLayout(), {
       type: "view.reorder",
       view: "workspaceExplorer",
-      toIndex: 1,
+      toIndex: 2,
     })).toEqual({
       ok: false,
       error: {
         code: "invalid-index",
-        message: "Index 1 is outside the allowed range 0..0.",
+        message: "Index 2 is outside the allowed range 0..1.",
         minimum: 0,
-        maximum: 0,
-        received: 1,
+        maximum: 1,
+        received: 2,
       },
     });
   });
@@ -846,11 +888,16 @@ describe("Workbench Layout", () => {
           ...base.regions,
           bottomPanel: {
             ...base.regions.bottomPanel,
-            requestedSize: 99,
+            requestedSize: 76,
           },
         },
       },
       { ...base, collapsedViews: ["properties", "properties"] },
+      { ...base, viewSizes: { properties: 0 } },
+      { ...base, viewSizes: { properties: 12.5 } },
+      { ...base, viewSizes: { properties: 16_385 } },
+      { ...base, viewSizes: { terminal: 200 } } as unknown as WorkbenchLayoutState,
+      { ...base, viewSizes: null } as unknown as WorkbenchLayoutState,
       {
         ...base,
         panelAlignment: "stretch",
@@ -873,5 +920,144 @@ describe("Workbench Layout", () => {
         height: 920,
       })).toMatchObject({ ok: false, error: { code: "invalid-state" } });
     }
+  });
+});
+
+describe("Workbench Layout sizing (ADR-0174)", () => {
+  test("remembers stacked Views' heights as their shares of the Side Bar", () => {
+    const sized = applyLayout(
+      createWorkbenchLayout(),
+      resizeViews("primarySidebar", { workspaceExplorer: 199.6, activeTabOutline: 433 }),
+    );
+    expect(sized.viewSizes).toEqual({ workspaceExplorer: 200, activeTabOutline: 433 });
+    expect(projectLayout(sized).regions.primarySidebar.views).toEqual([
+      { id: "workspaceExplorer", collapsed: false, size: 200 },
+      { id: "activeTabOutline", collapsed: false, size: 433 },
+    ]);
+    // A View nobody sized takes the default share, and keeps its own share
+    // wherever it is moved.
+    expect(projectLayout(createWorkbenchLayout()).regions.secondarySidebar.views)
+      .toEqual([{ id: "properties", collapsed: false, size: DEFAULT_STACKED_VIEW_SIZE }]);
+    const moved = applyLayout(sized, moveView("activeTabOutline", "secondarySidebar"));
+    expect(projectLayout(moved).regions.secondarySidebar.views)
+      .toContainEqual({ id: "activeTabOutline", collapsed: false, size: 433 });
+    expect(applyLayout(sized, RESET_LAYOUT)).toEqual(createWorkbenchLayout());
+  });
+
+  test("refuses View sizes for the Panel, for another Region's View, or out of bounds", () => {
+    const layout = createWorkbenchLayout();
+    expect(transitionWorkbenchLayout(layout, resizeViews("bottomPanel", { preview: 200 })))
+      .toMatchObject({ ok: false, error: { code: "invalid-state" } });
+    expect(transitionWorkbenchLayout(layout, resizeViews("primarySidebar", { properties: 200 })))
+      .toMatchObject({
+        ok: false,
+        error: { code: "invalid-state", message: "View properties is not stacked in primarySidebar." },
+      });
+    for (const size of [0, 16_385, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(transitionWorkbenchLayout(layout, resizeViews("primarySidebar", { workspaceExplorer: size })))
+        .toMatchObject({ ok: false, error: { code: "invalid-size", minimum: 1, maximum: 16_384 } });
+    }
+  });
+
+  test("drags a pane sash the way Code-OSS SplitView does, carrying on past a View's minimum", () => {
+    const stack = workbenchStackItems([
+      { size: 300, collapsed: false },
+      { size: 200, collapsed: false },
+      { size: 200, collapsed: false },
+    ]);
+    // Down: the View above grows; the ones below give way nearest first, each
+    // to its 148px minimum, and the sash stops when none has more to give.
+    expect(resizeWorkbenchViewStack(stack, 0, 30)).toEqual([330, 170, 200]);
+    expect(resizeWorkbenchViewStack(stack, 0, 80)).toEqual([380, 148, 172]);
+    expect(resizeWorkbenchViewStack(stack, 0, 500)).toEqual([404, 148, 148]);
+    // Up: the Views above give way, the nearest first.
+    expect(resizeWorkbenchViewStack(stack, 1, -100)).toEqual([252, 148, 300]);
+    expect(resizeWorkbenchViewStack(stack, 1, -1_000)).toEqual([148, 148, 404]);
+    // A sash that does not stand between two Views moves nothing.
+    expect(resizeWorkbenchViewStack(stack, 2, 40)).toEqual([300, 200, 200]);
+    expect(resizeWorkbenchViewStack(stack, 0, Number.NaN)).toEqual([300, 200, 200]);
+  });
+
+  test("keeps collapsed headers fixed and lets a short Side Bar shrink to its headers", () => {
+    const collapsedBetween = workbenchStackItems([
+      { size: 300, collapsed: false },
+      { size: 28, collapsed: true },
+      { size: 200, collapsed: false },
+    ]);
+    expect(resizeWorkbenchViewStack(collapsedBetween, 0, 100)).toEqual([352, 28, 148]);
+    expect(resizeWorkbenchViewStack(collapsedBetween, 1, -100)).toEqual([200, 28, 300]);
+    // Two Views in 200px cannot both keep 148px, so either may shrink to its
+    // 28px header rather than the sash freezing.
+    const short = workbenchStackItems([
+      { size: 100, collapsed: false },
+      { size: 100, collapsed: false },
+    ]);
+    expect(resizeWorkbenchViewStack(short, 0, 60)).toEqual([160, 40]);
+    expect(resizeWorkbenchViewStack(short, 0, -90)).toEqual([28, 172]);
+    // A View already below its minimum is never forced to grow.
+    const uneven = workbenchStackItems([
+      { size: 420, collapsed: false },
+      { size: 120, collapsed: false },
+    ]);
+    expect(resizeWorkbenchViewStack(uneven, 0, 50)).toEqual([420, 120]);
+    expect(resizeWorkbenchViewStack(uneven, 0, -500)).toEqual([148, 392]);
+  });
+
+  test("shares the nearest expanded Views evenly on a sash double-click", () => {
+    const stack = workbenchStackItems([
+      { size: 401, collapsed: false },
+      { size: 28, collapsed: true },
+      { size: 100, collapsed: false },
+    ]);
+    expect(equalizeWorkbenchViewStack(stack, 0)).toEqual([251, 28, 250]);
+    expect(equalizeWorkbenchViewStack(stack, 1)).toEqual([251, 28, 250]);
+    expect(workbenchStackSashMovable(
+      [{ collapsed: false }, { collapsed: true }, { collapsed: false }],
+      1,
+    )).toBe(true);
+    // A collapsed View at the end has nothing to trade with.
+    expect(workbenchStackSashMovable([{ collapsed: false }, { collapsed: true }], 0)).toBe(false);
+    expect(equalizeWorkbenchViewStack(
+      workbenchStackItems([{ size: 300, collapsed: false }, { size: 28, collapsed: true }]),
+      0,
+    )).toEqual([300, 28]);
+  });
+
+  test("drags a Region until the Editor keeps its own minimum, open or closed", () => {
+    const layout = createWorkbenchLayout();
+    const projection = projectLayout(layout);
+    // 1440x920: the Editor is 740x629, and keeps 220px across or the 35px
+    // restore strip above a bottom Panel.
+    expect(workbenchRegionDragBounds(layout, projection, "primarySidebar"))
+      .toEqual({ minimum: 170, maximum: 800 });
+    expect(workbenchRegionDragBounds(layout, projection, "secondarySidebar"))
+      .toEqual({ minimum: 170, maximum: 880 });
+    expect(workbenchRegionDragBounds(layout, projection, "bottomPanel"))
+      .toEqual({ minimum: 77, maximum: 814 });
+    // A closed Region opens into the same room: its sash track and, for the
+    // Primary Side Bar, the rail's own gap are accounted for.
+    for (const region of ["primarySidebar", "secondarySidebar", "bottomPanel"] as const) {
+      const closed = applyLayout(layout, toggleRegion(region));
+      expect(workbenchRegionDragBounds(closed, projectLayout(closed), region))
+        .toEqual(workbenchRegionDragBounds(layout, projection, region));
+    }
+    // A side-docked Panel is a width like a Side Bar.
+    const right = applyLayout(layout, movePanel("right"));
+    expect(workbenchRegionDragBounds(right, projectLayout(right), "bottomPanel"))
+      .toEqual({ minimum: 170, maximum: 320 + 416 - 220 });
+    // A Region with no room left to grow keeps what it has.
+    const crowded = projectLayout(layout, { width: 900, height: 500 });
+    expect(workbenchRegionDragBounds(layout, crowded, "secondarySidebar"))
+      .toEqual({ minimum: 170, maximum: 340 });
+  });
+
+  test("snaps a Region closed below half its minimum and resets it to its default", () => {
+    expect(workbenchRegionSnapSize(WORKBENCH_REGION_SIZE_BOUNDS.primarySidebar)).toBe(85);
+    expect(workbenchRegionSnapSize(WORKBENCH_REGION_SIZE_BOUNDS.bottomPanel)).toBe(38);
+    const layout = createWorkbenchLayout();
+    expect(defaultWorkbenchRegionSize(layout, "primarySidebar")).toBe(280);
+    expect(defaultWorkbenchRegionSize(layout, "secondarySidebar")).toBe(360);
+    expect(defaultWorkbenchRegionSize(layout, "bottomPanel")).toBe(220);
+    expect(defaultWorkbenchRegionSize(applyLayout(layout, movePanel("left")), "bottomPanel")).toBe(320);
   });
 });

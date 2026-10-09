@@ -1,5 +1,13 @@
 # ADR-0046: Let the Bottom Panel use the viewport
 
+> [!WARNING]
+> **The side-docked Panel's 200–420px bounds superseded by
+> [ADR-0174](0174-let-every-workbench-boundary-follow-the-pointer.md).** Every
+> Region now has Code-OSS's minimum and no fixed ceiling, and every sash takes
+> its range from the current viewport, as this record's bottom Panel already
+> did. The 35px restore strip and the explicit Maximize stand. The original
+> body is preserved.
+
 - **Status:** Accepted and implemented in the working tree on 2026-08-12; 457
   frontend tests across 47 files with 2,641 `expect()` calls, the production
   frontend build, and a focused 1280×720 Browser Mock interaction check pass;

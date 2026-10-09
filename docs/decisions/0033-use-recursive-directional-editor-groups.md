@@ -1,5 +1,12 @@
 # ADR-0033: Use recursive directional Editor Groups
 
+> [!WARNING]
+> **Decision 5's 10–90 percent ratio bound superseded by
+> [ADR-0174](0174-let-every-workbench-boundary-follow-the-pointer.md).** A Split's
+> divider now stops only where a side would leave its Editor Groups less than
+> their pixel minimum, and a double-click shares the Split evenly. The
+> original body is preserved.
+
 - **Status:** Accepted
 - **Date:** 2026-08-08
 - **Decision owners:** Repository owner and prototype maintainers
