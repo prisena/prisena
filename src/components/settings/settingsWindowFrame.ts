@@ -107,13 +107,16 @@ export function moveSettingsWindow(
   };
 }
 
-/** Centred in the whole window, but never above the title bar. */
+/**
+ * Centred in the area below the title bar, where the stylesheet centres the
+ * default window, so settling into the centre never moves it from there.
+ */
 function centred(area: SettingsWindowArea, width: number, height: number): SettingsWindowFrame {
   return {
     width,
     height,
     left: (area.width - width) / 2,
-    top: Math.max(area.top, (area.height - height) / 2),
+    top: area.top + Math.max(0, (area.height - area.top - height) / 2),
   };
 }
 

@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { act } from "react";
+import { act, useState } from "react";
 import { WorkbenchDockHost } from "../src/components/workbench/WorkbenchDockHost";
 import { I18nProvider } from "../src/i18n";
 import {
   createWorkbenchLayout,
+  transitionWorkbenchLayout,
   type WorkbenchLayoutState,
   type WorkbenchLayoutTransition,
   type WorkbenchViewId,
@@ -33,6 +34,26 @@ async function mountDock(state: WorkbenchLayoutState = createWorkbenchLayout()) 
     </I18nProvider>,
   );
   return { dom, transitions };
+}
+
+/** A Dock that applies what it asks for, so every drag re-renders it. */
+function StatefulDock() {
+  const [state, setState] = useState(createWorkbenchLayout);
+  return (
+    <I18nProvider locale="en">
+      <WorkbenchDockHost
+        state={state}
+        projection={projectLayout(state, undefined, FILE_VIEWS)}
+        activity={null}
+        editor={<div>Editor</div>}
+        renderView={(view) => <div>{view}-content</div>}
+        onTransition={(transition) => setState((current) => {
+          const outcome = transitionWorkbenchLayout(current, transition);
+          return outcome.ok ? outcome.state : current;
+        })}
+      />
+    </I18nProvider>
+  );
 }
 
 /** Give each element the height a laid-out page would. */
@@ -82,14 +103,14 @@ describe("the Dock's sashes", () => {
       });
       expect(document.documentElement.classList.contains("is-sash-dragging")).toBe(true);
       expect(document.documentElement.style.getPropertyValue("--sash-drag-cursor")).toBe("row-resize");
-      expect(sash.classList.contains("is-active")).toBe(true);
+      expect(sash.hasAttribute("data-sash-active")).toBe(true);
       await act(async () => {
         window.dispatchEvent(new window.PointerEvent("pointermove", { pointerId: 3, clientY: 460 }));
         window.dispatchEvent(new window.PointerEvent("pointerup", { pointerId: 3, clientY: 460 }));
       });
       expect(document.documentElement.classList.contains("is-sash-dragging")).toBe(false);
       expect(document.documentElement.style.getPropertyValue("--sash-drag-cursor")).toBe("");
-      expect(sash.classList.contains("is-active")).toBe(false);
+      expect(sash.hasAttribute("data-sash-active")).toBe(false);
       // Past the Outline's 148px minimum the drag stops.
       await drag(sash, "y", 400, 900);
       expect(transitions).toEqual([
@@ -136,6 +157,40 @@ describe("the Dock's sashes", () => {
         { type: "region.toggle", region: "primarySidebar" },
         { type: "region.resize", region: "primarySidebar", requestedSize: 170 },
       ]);
+    } finally {
+      await dom.dispose();
+    }
+  });
+
+  test("a Region's sash names the one direction left at the end of its travel", async () => {
+    const dom = await mountReactDom(<StatefulDock />);
+    try {
+      const sash = sashNamed(dom.container, "Resize Primary Side Bar");
+      const cursor = () => document.documentElement.style.getPropertyValue("--sash-drag-cursor");
+      await act(async () => {
+        sash.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 9, clientX: 500 }));
+      });
+      expect(cursor()).toBe("col-resize");
+      // 280px wide with room to 800: past the stop only shrinking is left.
+      await act(async () => {
+        window.dispatchEvent(new window.PointerEvent("pointermove", { pointerId: 9, clientX: 1100 }));
+      });
+      expect(cursor()).toBe("w-resize");
+      // The Side Bar re-rendered at its stop, its sash class with it, and the
+      // highlight is still there.
+      expect(sash.getAttribute("aria-valuenow")).toBe("800");
+      expect(sash.classList.contains("is-at-maximum")).toBe(true);
+      expect(sash.hasAttribute("data-sash-active")).toBe(true);
+      await act(async () => {
+        window.dispatchEvent(new window.PointerEvent("pointermove", { pointerId: 9, clientX: 600 }));
+      });
+      expect(cursor()).toBe("col-resize");
+      expect(sash.classList.contains("is-at-maximum")).toBe(false);
+      expect(sash.hasAttribute("data-sash-active")).toBe(true);
+      await act(async () => {
+        window.dispatchEvent(new window.PointerEvent("pointerup", { pointerId: 9, clientX: 600 }));
+      });
+      expect(cursor()).toBe("");
     } finally {
       await dom.dispose();
     }

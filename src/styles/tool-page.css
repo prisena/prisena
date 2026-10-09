@@ -80,7 +80,7 @@
 .data-tool-frame__separator { position: relative; z-index: 2; min-width: 0; min-height: 0; display: grid; place-items: center; padding: 0; cursor: col-resize; touch-action: none; background: var(--surface-workbench); outline: 0; }
 .data-tool-frame__separator::before { position: absolute; inset-block: 0; inset-inline-start: calc(50% - .5px); width: 1px; background: var(--border-subtle); content: ""; pointer-events: none; }
 .data-tool-frame__separator > span { position: relative; width: 2px; height: 20px; background: var(--text-faint); border-radius: 2px; opacity: .55; }
-.data-tool-frame__separator:is(:hover, :focus-visible, .is-active) > span { height: 28px; background: var(--accent); opacity: 1; }
+.data-tool-frame__separator:is(:hover, :focus-visible, [data-sash-active]) > span { height: 28px; background: var(--accent); opacity: 1; }
 
 /* Hidden metadata leaves a compact strip: the emblem, then each control as its
  * icon. Words stay with assistive technology through each control's name. */

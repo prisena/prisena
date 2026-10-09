@@ -103,9 +103,11 @@ export const EDITOR_GROUP_MINIMUM_SIZE = { width: 220, height: 90 } as const;
 export const SPLIT_GUTTER = 8;
 
 /**
- * The least room a subtree takes along one axis: Groups beside each other
- * along it add up with the gutter between them; Groups across it need only
- * the largest of them.
+ * The least room a subtree takes along one axis without any Group falling
+ * below its minimum. Across the axis that is the largest side's. Along it a
+ * nested Split keeps its own share as its room grows or shrinks — the
+ * divider above it does not rebalance it — so it needs enough room for the
+ * side its share squeezes most.
  */
 export function minimumSplitExtent(
   node: WorkspaceSplitNode,
@@ -114,15 +116,17 @@ export function minimumSplitExtent(
   if (node.kind === "pane") return EDITOR_GROUP_MINIMUM_SIZE[axis];
   const first = minimumSplitExtent(node.first, axis);
   const second = minimumSplitExtent(node.second, axis);
-  return (node.orientation === "vertical") === (axis === "width")
-    ? first + SPLIT_GUTTER + second
-    : Math.max(first, second);
+  if ((node.orientation === "vertical") !== (axis === "width")) return Math.max(first, second);
+  const share = node.ratio / 100;
+  return SPLIT_GUTTER + Math.max(first / share, second / (1 - share));
 }
 
 /**
- * Where a Split's divider may stand in a container `extent` pixels long, as
- * a share of the room beside the gutter, so that each side keeps its own
- * minimum; `null` when the container cannot hold both minimums.
+ * Where a Split's divider may stand in a container `extent` pixels long, as a
+ * share of the room beside the gutter: never past where a side would fall
+ * below its minimum. A side the window already squeezed below it may still
+ * grow — the divider only refuses to squeeze it further — so a cramped Split
+ * never freezes. `null` when the container has no room at all.
  */
 export function splitRatioBounds(
   node: Extract<WorkspaceSplitNode, { kind: "split" }>,
@@ -130,8 +134,8 @@ export function splitRatioBounds(
 ): { readonly minimum: number; readonly maximum: number } | null {
   const axis = node.orientation === "vertical" ? "width" : "height";
   const room = extent - SPLIT_GUTTER;
-  const first = minimumSplitExtent(node.first, axis);
-  const second = minimumSplitExtent(node.second, axis);
-  if (!Number.isFinite(room) || room <= 0 || first + second > room) return null;
-  return { minimum: (first / room) * 100, maximum: 100 - (second / room) * 100 };
+  if (!Number.isFinite(room) || room <= 0) return null;
+  const first = (minimumSplitExtent(node.first, axis) / room) * 100;
+  const second = 100 - (minimumSplitExtent(node.second, axis) / room) * 100;
+  return { minimum: Math.min(node.ratio, first), maximum: Math.max(node.ratio, second) };
 }

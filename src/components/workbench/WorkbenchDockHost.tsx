@@ -26,7 +26,7 @@ import {
   type WorkbenchStackItem,
   type WorkbenchViewId,
 } from "../../workbenchLayout";
-import { beginSashDrag } from "./sashDrag";
+import { beginSashDrag, setSashDragCursor, type SashDragCursor } from "./sashDrag";
 import {
   DropdownMenu,
   DropdownMenuItem,
@@ -177,9 +177,13 @@ export function WorkbenchDockHost({
   );
   const primaryToolVisible = primary.visible && !primaryActivity?.active;
   const primaryColumnVisible = primaryActivityVisible || primaryToolVisible;
+  const primaryBounds = workbenchRegionDragBounds(state, projection, "primarySidebar");
+  // With the Tool Region closed, the Connections or Generator activity still
+  // draws the column at the Region's requested size, which projection does not
+  // count; it takes no more than the Editor can spare.
   const primarySize = primary.effectiveSize > 0
     ? primary.effectiveSize
-    : state.regions.primarySidebar.requestedSize;
+    : Math.min(state.regions.primarySidebar.requestedSize, primaryBounds.maximum);
   const panelSize = panel.visible ? `${panel.effectiveSize}px` : "0px";
   const panelTrack = panel.visible && !projection.panelMaximized ? "4px" : "0px";
   // A closed Region keeps a sash at the edge it opens from, as a Code-OSS
@@ -329,7 +333,7 @@ export function WorkbenchDockHost({
         <DockResizeHandle
           region="primarySidebar"
           panelPosition={position}
-          bounds={workbenchRegionDragBounds(state, projection, "primarySidebar")}
+          bounds={primaryBounds}
           value={primarySize}
           defaultSize={defaultWorkbenchRegionSize(state, "primarySidebar")}
           // The Connections or Generator activity borrows the column; only the
@@ -342,7 +346,7 @@ export function WorkbenchDockHost({
         <DockResizeHandle
           region="primarySidebar"
           panelPosition={position}
-          bounds={workbenchRegionDragBounds(state, projection, "primarySidebar")}
+          bounds={primaryBounds}
           value={0}
           defaultSize={defaultWorkbenchRegionSize(state, "primarySidebar")}
           revealing
@@ -1036,11 +1040,24 @@ function DockResizeHandle({
     region,
     requestedSize: clamp(Math.round(next), bounds.minimum, bounds.maximum),
   });
-  // Where the sash stands when the Region cannot grow: Code-OSS turns the
-  // cursor into the one direction left (`SashState.AtMinimum/AtMaximum`).
-  const stopped = !revealing && value >= bounds.maximum
-    ? grow === 1 ? "is-at-maximum" : "is-at-minimum"
-    : null;
+  // At the end of its travel the sash names the one direction left, as
+  // Code-OSS's does (`SashState.AtMinimum/AtMaximum`): a Region at its
+  // maximum can only shrink, and one that does not snap closed can only grow
+  // from its minimum. `toward` is that direction along the axis, or 0.
+  const toward = (size: number) => size >= bounds.maximum
+    ? -grow
+    : !snaps && size <= bounds.minimum ? grow : 0;
+  const axisCursor: SashDragCursor = axis === "y" ? "row-resize" : "col-resize";
+  const travelCursor = (size: number): SashDragCursor => {
+    const direction = toward(size);
+    if (direction === 0) return axisCursor;
+    return axis === "y"
+      ? direction > 0 ? "s-resize" : "n-resize"
+      : direction > 0 ? "e-resize" : "w-resize";
+  };
+  const stopped = revealing || toward(value) === 0
+    ? null
+    : toward(value) > 0 ? "is-at-minimum" : "is-at-maximum";
   const className = cx(
     "workbench-dock-resizer",
     `is-${region}`,
@@ -1068,9 +1085,11 @@ function DockResizeHandle({
           open = opens;
           onTransition({ type: "region.toggle", region });
         }
+        setSashDragCursor(open ? travelCursor(requested) : axisCursor);
         if (open) resize(requested);
       },
     });
+    if (!revealing) setSashDragCursor(travelCursor(value));
   };
   if (revealing) {
     // Pointer only: the title bar's layout controls and the View menus open a

@@ -199,7 +199,8 @@ registry, or detached window.
   too short for every one to, and a double-click shares the nearest two
   evenly. Their heights are remembered per View as shares of the Side Bar
   (`viewSizes`). Editor Splits stop only at their Editor Groups' 220×90
-  minimum (`splitRatioBounds`).
+  minimum, counted through nested Splits at their own shares
+  (`splitRatioBounds`); a side already below it may still grow.
 - The default stacks the Outline under the Explorer in the Primary Side Bar,
   docks Properties alone in the Secondary Side Bar and keeps Preview, Physical
   entries and Run Result in the Panel (ADR-0174). A Workspace window's

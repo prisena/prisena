@@ -66,18 +66,23 @@ describe("Editor Split divider bounds (ADR-0174)", () => {
     orientation: "horizontal" | "vertical",
     first: WorkspaceSplitNode,
     second: WorkspaceSplitNode,
+    ratio = 50,
   ): Extract<WorkspaceSplitNode, { kind: "split" }> => ({
-    kind: "split", id: "split", orientation, ratio: 50, first, second,
+    kind: "split", id: "split", orientation, ratio, first, second,
   });
 
   test("measures a subtree's least room from Code-OSS's Editor Group minimum", () => {
     expect(EDITOR_GROUP_MINIMUM_SIZE).toEqual({ width: 220, height: 90 });
-    // Side by side they add up with the 8px gutter; stacked they take the
-    // largest of them.
-    const columns = split("vertical", pane("a"), split("vertical", pane("b"), pane("c")));
-    expect(minimumSplitExtent(columns, "width")).toBe(220 * 3 + 8 * 2);
-    expect(minimumSplitExtent(columns, "height")).toBe(90);
-    const rows = split("horizontal", pane("a"), split("vertical", pane("b"), pane("c")));
+    // Two Groups side by side at an even share need both minimums and the
+    // gutter; stacked across the axis they need only the largest.
+    const pair = split("vertical", pane("b"), pane("c"));
+    expect(minimumSplitExtent(pair, "width")).toBe(220 + 8 + 220);
+    expect(minimumSplitExtent(pair, "height")).toBe(90);
+    // A nested Split keeps its share when its room changes, so an uneven one
+    // needs room for the side its share squeezes.
+    const uneven = split("vertical", pane("b"), pane("c"), 62.6);
+    expect(minimumSplitExtent(uneven, "width")).toBeCloseTo(8 + 220 / 0.374, 6);
+    const rows = split("horizontal", pane("a"), pair);
     expect(minimumSplitExtent(rows, "width")).toBe(448);
     expect(minimumSplitExtent(rows, "height")).toBe(188);
   });
@@ -95,11 +100,27 @@ describe("Editor Split divider bounds (ADR-0174)", () => {
     );
     expect(nested?.minimum).toBe(22);
     expect(nested?.maximum).toBeCloseTo(55.2, 10);
+    // Nested unevenly, its narrow side still keeps 220px at the stop: at
+    // 1200px the outer divider stops where C, at 37.4% of its side, has 220.
+    const uneven = split("vertical", pane("a"), split("vertical", pane("b"), pane("c"), 62.6), 30);
+    const stop = splitRatioBounds(uneven, 1200)!.maximum;
+    expect(stop).toBeLessThan(50);
+    const nestedRoom = (1192 * (100 - stop)) / 100 - 8;
+    expect(nestedRoom * 0.374).toBeCloseTo(220, 6);
+  });
+
+  test("lets a side the window squeezed below its minimum grow again", () => {
     // Too small for both minimums, the divider stays where it is.
-    expect(splitRatioBounds(split("vertical", pane("a"), pane("b")), 447)).toBeNull();
-    expect(splitRatioBounds(split("horizontal", pane("a"), pane("b")), 188)).toEqual({
+    expect(splitRatioBounds(split("vertical", pane("a"), pane("b")), 447)).toEqual({
       minimum: 50,
       maximum: 50,
     });
+    // A first side at 10% of 1000px is below 220px: the divider may move
+    // right to give it room, never further left.
+    expect(splitRatioBounds(split("vertical", pane("a"), pane("b"), 10), 1008)).toEqual({
+      minimum: 10,
+      maximum: 78,
+    });
+    expect(splitRatioBounds(split("vertical", pane("a"), pane("b")), 8)).toBeNull();
   });
 });

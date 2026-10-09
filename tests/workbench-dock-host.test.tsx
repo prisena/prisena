@@ -23,7 +23,9 @@ import {
   moveView,
   projectLayout,
   propertiesInPanelLayout,
+  resizeRegion,
   revealView,
+  toggleRegion,
 } from "./workbenchLayoutFixtures";
 
 const FILE_VIEWS: readonly WorkbenchViewId[] = ["workspaceExplorer", "activeTabOutline", "properties", "preview"];
@@ -75,6 +77,20 @@ describe("Workbench Dock host", () => {
     expect(markup).toContain(
       'id="workbench-dock-tab-bottomPanel-preview" type="button" role="tab" aria-selected="true"',
     );
+  });
+
+  test("keeps a borrowed Primary column within what the Editor can spare", () => {
+    // The Side Bar was dragged wide, then closed; Connections still draws the
+    // column at the Region's requested size, which projection does not count.
+    const state = applyLayout(createWorkbenchLayout(), resizeRegion("primarySidebar", 1164), toggleRegion("primarySidebar"));
+    const markup = renderDock(state, {
+      views: FILE_VIEWS,
+      primaryActivity: { active: true, label: "Connections", content: <div>connections</div> },
+    });
+    // 1440px less the standalone rail (56), the Secondary sash and Side Bar
+    // (4 + 360) leaves the Editor 1020px; the column takes all but its 220.
+    expect(markup).toContain("--dock-primary-size:800px");
+    expect(control(markup, "Resize Primary Side Bar")).toContain('aria-valuemax="800"');
   });
 
   test("renders only the File Tab's Properties and Preview Tools with a coherent tablist", () => {

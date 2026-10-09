@@ -335,12 +335,12 @@
 .workbench-dock-resizer:hover::before,
 .workbench-dock-resizer:hover span,
 .workbench-dock-stack-sash:hover::before { transition-delay: .3s; }
-.workbench-dock-resizer:is(:hover, :focus-visible, .is-active)::before,
-.workbench-dock-stack-sash:is(:hover, :focus-visible, .is-active)::before { opacity: 1; }
-.workbench-dock-resizer:is(:hover, :focus-visible, .is-active) span { opacity: 0; }
-.workbench-dock-resizer:is(:focus-visible, .is-active)::before,
-.workbench-dock-resizer:is(:focus-visible, .is-active) span,
-.workbench-dock-stack-sash:is(:focus-visible, .is-active)::before { transition-delay: 0s; }
+.workbench-dock-resizer:is(:hover, :focus-visible, [data-sash-active])::before,
+.workbench-dock-stack-sash:is(:hover, :focus-visible, [data-sash-active])::before { opacity: 1; }
+.workbench-dock-resizer:is(:hover, :focus-visible, [data-sash-active]) span { opacity: 0; }
+.workbench-dock-resizer:is(:focus-visible, [data-sash-active])::before,
+.workbench-dock-resizer:is(:focus-visible, [data-sash-active]) span,
+.workbench-dock-stack-sash:is(:focus-visible, [data-sash-active])::before { transition-delay: 0s; }
 /* A closed Region keeps its sash in the gap it opens from, as Code-OSS keeps
  * a hidden Part's sash at its edge: beside a standalone rail, in the window's
  * trailing gutter, or in the gutter above the Status Bar. Its own track is

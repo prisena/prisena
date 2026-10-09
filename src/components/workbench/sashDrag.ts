@@ -4,15 +4,22 @@
  * browser surfaces do not reliably keep pointer capture once the cursor
  * leaves it; the whole document shows the drag's cursor while the drag lasts,
  * so the cursor never flickers back to whatever passes under it; and no text
- * is selected along the way. The sash keeps its highlight until release.
+ * is selected along the way. The sash keeps its highlight until release,
+ * marked by an attribute React does not render, so a re-render mid-drag
+ * cannot take it away.
  */
+export type SashDragCursor =
+  | "col-resize" | "row-resize"
+  | "e-resize" | "w-resize" | "n-resize" | "s-resize"
+  | "nwse-resize" | "nesw-resize" | "grabbing";
+
 export interface PointerDragOptions {
   readonly pointerId: number;
   /** Where the pointer went down. */
   readonly startX: number;
   readonly startY: number;
   /** The cursor the whole document shows until release. */
-  readonly cursor: "col-resize" | "row-resize" | "nwse-resize" | "nesw-resize" | "grabbing";
+  readonly cursor: SashDragCursor;
   /** The handle, marked active until the drag ends; it may unmount meanwhile. */
   readonly sash?: Element | null;
   /** The pointer's travel since it went down, on every move. */
@@ -33,6 +40,16 @@ export interface SashDragOptions {
 
 const DRAGGING = "is-sash-dragging";
 const CURSOR = "--sash-drag-cursor";
+const ACTIVE = "data-sash-active";
+
+/**
+ * Change the cursor the document shows for the drag in progress: a sash at
+ * the end of its travel shows the one direction left (`sash.ts` `updateStyle`).
+ */
+export function setSashDragCursor(cursor: SashDragCursor): void {
+  const root = document.documentElement;
+  if (root.classList.contains(DRAGGING)) root.style.setProperty(CURSOR, cursor);
+}
 
 /** Follow one drag in two dimensions; the returned cleanup is idempotent. */
 export function beginPointerDrag({
@@ -47,7 +64,7 @@ export function beginPointerDrag({
   const root = document.documentElement;
   root.classList.add(DRAGGING);
   root.style.setProperty(CURSOR, cursor);
-  sash?.classList.add("is-active");
+  sash?.setAttribute(ACTIVE, "");
   let active = true;
   const move = (event: PointerEvent) => {
     if (event.pointerId !== pointerId) return;
@@ -65,7 +82,7 @@ export function beginPointerDrag({
     window.removeEventListener("blur", cleanup);
     root.classList.remove(DRAGGING);
     root.style.removeProperty(CURSOR);
-    sash?.classList.remove("is-active");
+    sash?.removeAttribute(ACTIVE);
     onEnd?.();
   };
   window.addEventListener("pointermove", move);

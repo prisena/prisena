@@ -86,8 +86,9 @@ Outline stands under the Explorer.
 4. **Editor Splits measured in pixels.** A Split's divider stops only where a
    side would leave its Editor Groups less than 220px across or 90px high
    (Prisena's 54px Tab band with a little of its page), counted through every
-   nested Split; anywhere between, the share is kept to a hundredth. A
-   double-click shares the Split evenly.
+   nested Split at the share that Split keeps; anywhere between, the share is
+   kept to a hundredth. A side the window already squeezed below its minimum
+   may still grow. A double-click shares the Split evenly.
 5. **Inner rails and the Settings window.** The Preview and Physical entries
    metadata rail grows until the rows beside it keep 180px, and the Phase Pair
    splitter until each Artifact keeps 240px; a double-click resets either. The
