@@ -1007,9 +1007,11 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
     key: `${position}:${column.id}`,
     label: column.label,
     ...documentColumnTint(column),
-    // As wide as what the column holds, so a wide window shows more of itself.
+    // As wide as what the column holds, so a wide window shows more of itself;
+    // the frozen leading column starts narrower, so a narrow Pane keeps room
+    // for the columns that scroll beside it.
     width: documentColumnWidth(column.label, block.rows.map((row) => row[position]), t, formats,
-      position === 0 ? 320 : column.kind === "list" ? 360 : 280),
+      position === 0 ? 240 : column.kind === "list" ? 360 : 280),
     minWidth: 72,
     maxWidth: block.tool === "physical" && position === block.columns.length - 1 ? 1600 : 480,
     grow: position === block.columns.length - 1 ? 1 : undefined,

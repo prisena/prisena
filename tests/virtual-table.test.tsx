@@ -212,6 +212,9 @@ describe("VirtualTable's scroll", () => {
     expect(stylesheet).not.toMatch(/\.data-tool-view\) \.virtual-table__cell \{ border-right: 0; \}/);
     // A literal straight inside a cell carries its own ellipsis.
     expect(stylesheet).toContain(".virtual-table__cell > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }");
+    // A listing's frozen leading column (its toned way in) keeps its row's
+    // band: the toned column's `background: none` must not clear it.
+    expect(stylesheet).toMatch(/\.data-tool-view\) \.virtual-table__cell\.is-frozen \{[^}]*background-image: linear-gradient\(var\(--virtual-table-row-tint, transparent\)/);
   });
 });
 
