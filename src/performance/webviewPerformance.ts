@@ -22,6 +22,8 @@ export class WebviewPerformance {
   #observer: (() => void) | undefined;
   #timer: number | undefined;
   #frame: number | undefined;
+  #refreshTimer: number | undefined;
+  #refreshEpoch = 0;
   #unsubscribe: (() => void) | undefined;
   #expected = 0;
   #foregroundEpoch = 0;
@@ -29,7 +31,6 @@ export class WebviewPerformance {
   #refreshFrames = 0;
   #refreshPrevious: number | undefined;
   #refreshIntervals: number[] = [];
-  #refreshDone = false;
   #eventBudget = { at: 0, count: 0 };
   #windowBudget = { at: 0, count: 0 };
   #environment: PerformanceWebviewEnvironmentV1 = { build: REACT_PROFILING ? "profiling" : "normal", eventTiming: "unavailable", occlusion: "unavailable" };
@@ -41,11 +42,8 @@ export class WebviewPerformance {
     this.stop();
     if (!context || context.samplerLive?.() === false || context.lifetimeSignal?.aborted || !this.ports.available()) return;
     this.#context = context;
-    this.#refreshDone = false;
-    this.#refreshFrames = 0;
     this.#eventBudget = { at: 0, count: 0 };
     this.#windowBudget = { at: 0, count: 0 };
-    this.#refreshIntervals = [];
     this.#environment = { build: REACT_PROFILING ? "profiling" : "normal", eventTiming: "unavailable", occlusion: "unavailable" };
     this.#unsubscribe = subscribePluginPerformanceInvalidation(context, () => this.stop());
     for (const name of ["resize", "focus", "blur", "visibilitychange", "pagehide", "pageshow"] as const) {
@@ -61,7 +59,7 @@ export class WebviewPerformance {
   }
   stop(): void {
     this.#context = undefined;
-    this.pause();
+    this.pause(false);
     this.#unsubscribe?.(); this.#unsubscribe = undefined;
     for (const unlisten of this.#unlisten) { try { unlisten(); } catch { /* diagnostic only */ } }
     this.#unlisten = [];
@@ -76,13 +74,42 @@ export class WebviewPerformance {
     if (!this.live()) return;
     recordPluginPerformanceDuration(this.#context, stage, duration, { outcome: "observed", ...(code ? { safeCode: code } : {}), ...(calls === undefined ? {} : { calls }) }, at);
   }
-  private pause(): void {
+  private pause(invalidateEstimate = true): void {
     this.#foregroundEpoch += 1;
     if (this.#timer !== undefined) { try { this.ports.cancelTimer(this.#timer); } catch { /* diagnostic only */ } }
-    if (this.#frame !== undefined) { try { this.ports.cancelFrame(this.#frame); } catch { /* diagnostic only */ } }
     try { this.#observer?.(); } catch { /* diagnostic only */ }
-    this.#timer = this.#frame = undefined; this.#observer = undefined;
+    this.#timer = undefined; this.#observer = undefined;
+    this.clearRefresh(invalidateEstimate);
+  }
+  private clearRefresh(invalidateEstimate = true): void {
+    this.#refreshEpoch += 1;
+    if (this.#frame !== undefined) { try { this.ports.cancelFrame(this.#frame); } catch { /* diagnostic only */ } }
+    if (this.#refreshTimer !== undefined) { try { this.ports.cancelTimer(this.#refreshTimer); } catch { /* diagnostic only */ } }
+    this.#frame = this.#refreshTimer = undefined;
+    this.#refreshFrames = 0;
     this.#refreshPrevious = undefined;
+    this.#refreshIntervals = [];
+    if (invalidateEstimate) {
+      const environment = { ...this.#environment };
+      delete environment.refreshIntervalUs;
+      this.#environment = environment;
+    }
+  }
+  private beginRefresh(): void {
+    if (!this.foreground()) return;
+    this.scheduleRefresh();
+  }
+  private resized(): void {
+    // Resize may move the document to another display. Never export an old
+    // interval while waiting for a stable window, or mix the two samples.
+    this.clearRefresh();
+    if (!this.foreground()) return;
+    const context = this.#context, epoch = this.#refreshEpoch;
+    this.#refreshTimer = this.ports.timer(() => {
+      if (this.#context !== context || this.#refreshEpoch !== epoch) return;
+      this.#refreshTimer = undefined;
+      this.guard(() => this.beginRefresh());
+    }, 250);
   }
   private resume(): void {
     this.pause();
@@ -97,12 +124,12 @@ export class WebviewPerformance {
     this.record("eventTimingSupport", 0, this.#observer ? "available" : "unavailable", at);
     this.#expected = at + 100;
     this.scheduleHeartbeat();
-    if (this.live() && !this.#refreshDone) this.scheduleRefresh();
+    this.beginRefresh();
   }
   private changed(name: "resize" | "focus" | "blur" | "visibilitychange" | "pagehide" | "pageshow"): void {
     if (!this.live()) return;
     // Cancel first, even before clocks or instant records; no gap survives a resume.
-    if (name !== "resize") this.pause();
+    if (name === "resize") this.resized(); else this.pause();
     const at = this.now(); if (at === undefined) return;
     if (this.take(this.#windowBudget, at, 8)) {
       this.record(name === "resize" ? "windowResize" : name === "focus" || name === "blur" ? "windowFocus" : "windowVisibility", 0,
@@ -132,30 +159,34 @@ export class WebviewPerformance {
     });
   }
   private scheduleRefresh(): void {
-    const context = this.#context, epoch = this.#foregroundEpoch;
+    const context = this.#context, epoch = this.#refreshEpoch;
     this.guard(() => {
-      this.#frame = this.ports.frame(() => {
-        if (this.#context === context && this.#foregroundEpoch === epoch) this.guard(() => this.refresh());
+      this.#frame = this.ports.frame(at => {
+        if (this.#context === context && this.#refreshEpoch === epoch) this.guard(() => this.refresh(at));
       });
     });
   }
-  private refresh(): void {
+  private refresh(frameAt: number): void {
     this.#frame = undefined;
     if (!this.foreground()) return;
     this.#refreshFrames += 1;
-    if (this.#refreshFrames > 64) { this.#refreshDone = true; return; }
-    const at = this.now(); if (at === undefined) return;
-    if (this.#refreshPrevious !== undefined) {
-      const interval = at - this.#refreshPrevious;
-      if (interval >= 1 && interval <= 100) this.#refreshIntervals.push(interval);
-      else this.#refreshIntervals = [];
+    if (this.#refreshFrames > 64) return;
+    if (!Number.isFinite(frameAt) || frameAt < 0) {
+      this.#refreshPrevious = undefined;
+      this.#refreshIntervals = [];
+    } else {
+      if (this.#refreshPrevious !== undefined) {
+        const interval = frameAt - this.#refreshPrevious;
+        if (interval >= 1 && interval <= 100) this.#refreshIntervals.push(interval);
+        else this.#refreshIntervals = [];
+      }
+      this.#refreshPrevious = frameAt;
     }
-    this.#refreshPrevious = at;
     if (this.#refreshIntervals.length >= 16) {
+      const at = this.now(); if (at === undefined) return;
       const sorted = [...this.#refreshIntervals].sort((a,b) => a-b);
       const interval = (sorted[7]! + sorted[8]!) / 2;
       this.#environment = { ...this.#environment, refreshIntervalUs: Math.round(interval * 1000) };
-      this.#refreshDone = true;
       this.record("refreshIntervalSupport", 0, "available", at);
       this.record("refreshInterval", interval, undefined, at, 16);
     } else this.scheduleRefresh();

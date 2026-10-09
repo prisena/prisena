@@ -92,11 +92,14 @@ export function attemptSummary(reading: DevAttemptReading, t: Translate, formats
 export function frameSummary(second: FrameSecond | null, t: Translate, formats: Formatters): string {
   if (second === null) return t("devStatus.framesMeasuring");
   if (second.sampleLimitExceeded) return t("devStatus.framesUnavailable");
-  const interval = (value: number | null) => value === null ? "—" : formats.duration(value);
+  const interval = (value: number | null) => value === null ? "—"
+    : t("devStatus.frameInterval", { value: formats.decimal(value, 2) });
   return t("devStatus.frames", {
     callbacks: formats.number(second.callbacks),
     p95: interval(second.p95Ms),
     max: interval(second.maxMs),
+    reference: interval(second.referenceMs),
+    overReference: second.overReference === null ? "—" : formats.number(second.overReference),
     over16: formats.number(second.over16Ms),
     over33: formats.number(second.over33Ms),
     over50: formats.number(second.over50Ms),

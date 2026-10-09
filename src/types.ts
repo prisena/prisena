@@ -1146,10 +1146,14 @@ export interface FrameSecond {
   readonly sampleLimitExceeded?: true;
   /** Callbacks whose timestamp is in the window. */
   readonly callbacks: number;
-  /** Nearest-rank 95th percentile of the second's intervals, whole ms; null without one. */
+  /** Nearest-rank 95th percentile of the second's intervals, retaining timestamp precision. */
   readonly p95Ms: number | null;
-  /** The longest interval, whole ms; null without one. */
+  /** The longest interval, retaining timestamp precision; null without one. */
   readonly maxMs: number | null;
+  /** Recent positive callback intervals' median; an observed reference, not a display period. */
+  readonly referenceMs: number | null;
+  /** Intervals above 1.5 times the reference; null until the reference has enough samples. */
+  readonly overReference: number | null;
   readonly over16Ms: number;
   readonly over33Ms: number;
   readonly over50Ms: number;

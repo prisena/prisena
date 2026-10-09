@@ -159,6 +159,194 @@ than relabelling an older report as fresh. The earlier startup and frontend
 regression checklists are archived under [research](research/) as historical
 inputs.
 
+## High-refresh experiment, 2026-10-09
+
+Scoped native verification of the debug-only
+[high-refresh experiment](BUILD.md#experimental-native-high-refresh), based on
+`3b9d7072` plus the uncommitted implementation. This is callback scheduling
+evidence, not compositor FPS, an energy baseline or release acceptance.
+
+The native Host was built with an isolated application identifier and the
+development URL `http://127.0.0.1:1436/`, then copied into local ad-hoc-signed
+On/Off test bundles. Their distinct LaunchServices identifiers end in
+`refresh-probe-20261009.on` and `.off`; `LSEnvironment` sets the experiment to
+`1` and `0`, respectively. Both embedded URL and configuration identifier were
+verified before launch. Earlier ambiguous shared-identifier launches are
+excluded. The development status line was on throughout. macOS was 27.0.1
+(26A434), Apple M2 Max, with the main external display configured at 240 Hz.
+
+| Case | Observed result |
+| --- | --- |
+| Default, empty native Workspace | 60 rAF/s; p95 17 ms; max 17 ms in the recorded one-second reading |
+| Experiment, empty native Workspace | 240 rAF/s; p95 5 ms; max 6 ms in the recorded reading |
+| Experiment, real `test-data/prisena-demo.parquet` | Native picker Open succeeded; the default read-only Query produced a retained Run; subsequent reading returned to 240 rAF/s |
+| Experiment, independent Editor | Move into New Window retained that Run and its result; Editor reading was 240 rAF/s, p95 5 ms, max 8 ms |
+| Frontend presentation | Browser Mock light/dark at 1080×700 retained the leading rAF count with ellipsis and full tooltip; System restored. Browser observability fixture passed all 13 checks with no console errors/warnings |
+
+Native source binding: SHA-256
+`890edcf3d95800977014b81cdfbd9c0954c5b7f9deb46f9ec9fbe4a58f5e821a`
+over sorted UTF-8 repository paths followed by NUL, file bytes and NUL for
+`src-tauri/Cargo.toml`, `src-tauri/src/{host,lib,webview_frame_policy}.rs`,
+`src/diagnostics/{devStatusLine,frameStats}.ts`, `src/i18n/en.ts`,
+`src/performance/webviewPerformance.ts` and `src/types.ts`.
+The signed On/Off Host SHA-256 values were respectively
+`7f65416171342914f9b2da3ca2a7e868c05b963104ed4690fa00b6c9b472c1ca` and
+`33fbde938ec42949729de339b1e3ab9af030a25aba5435eafb16263c7396d3fd`;
+their Worker was `6bd2f04f4e18641a3ad6d9a059ce036779bad718fdf724e7772f9e775b9eb2b0`
+(build `84811fb1204a23dc`, `parquet`).
+
+Automated checks passed: frontend build and Bun suite (the icon test required
+an unsandboxed retry for Xcode services), Rust workspace tests (807 passed,
+20 ignored), workspace format/Clippy, wire/plugin/mark drift checks, and a
+locked release Host check. The nine frame-policy unit tests cover real
+Objective-C message dispatch and unavailable, no-op, exception and rollback
+paths using Foundation test objects. Local-server Rust tests required an
+unsandboxed run. Browser and synthetic timestamp tests are not native evidence.
+Cross-screen movement, 120/165 Hz native displays, async-created additional
+Workspace Windows, sustained scrolling/dragging performance, energy use,
+native theme/size matrices and distribution remain unverified in this run.
+
+Follow-up preparation on 2026-10-09, based on `479c8459` plus this implementation:
+four additional frontend boundary cases verify the 19/20-positive-interval
+reference threshold, duplicate timestamps, clock reversal and integer-millisecond
+quantization at 120/144/240 Hz. All 27 development-status tests passed; no new
+production defect was found. A fresh isolated debug Host/Worker bundle was built
+for the remaining native cases, but those cases were **not run**: the display
+inventory reported both connected displays asleep. This preparation adds no
+cross-screen or stability acceptance and does not change the debug-only scope.
+
+### Resumed native checks, 2026-10-09
+
+After the owner unlocked the Mac, the prepared `479c8459`-based debug bundle
+ran under the isolated identifier `app.prisena.refresh-followup-20261009`,
+with the experiment and development line on. Its Host SHA-256 was
+`33cfb215f17ef5834f4a05c6063584f4e0c1c3425d186460856777199dfd4e26`;
+the Worker was the same `6bd2f04f…` / `84811fb1204a23dc` build above. Native
+window-menu actions moved the same Workspace among the three actual displays.
+After at least ten seconds at each destination, the recorded one-second
+callback readings were:
+
+| Destination | rAF/s | p95 / max interval |
+| --- | ---: | ---: |
+| 32X1UE META, configured 240 Hz | 240 | 5 / 5 ms |
+| Odyssey G7, configured 165 Hz | 165 | 7 / 7 ms |
+| Built-in Retina display | 120 | 9 / 16 ms |
+| Back to 32X1UE META | 240 | 5 / 9 ms |
+
+Open Folder first bound disposable Root A, then opened a different Root B
+from that bound owner. The native Window menu contained two owning Windows,
+the new window named Root B and read 240 rAF/s, and closing it returned to
+Root A. This exercises the async-created local-owner path; the remote path
+was not exercised.
+
+Real Parquet Open, Preview and the default read-only Query passed. Four
+two-page Preview scroll gestures alternated down/up without losing the
+table, and a pointer drag changed the Panel height from 220 to 320. The
+scrolling observations included 191–214 rAF/s and 91–109 ms maximum intervals,
+then returned to 239–240 rAF/s when idle. These GUI-automation samples include
+accessibility inspection overhead and do **not** establish sustained smooth
+240-Hz rendering or attribute the long intervals to a particular module.
+
+This run exposed a diagnostic reference issue: a stable 240-callback reading
+could have a 3-ms lower-decile reference and count ordinary 5-ms intervals as
+relatively long. A synthetic 3/4/4/4/5/5-ms cycle reproduced it before the fix.
+The reference now uses the bounded recent median; regression cases retain
+4 ms and count zero such intervals, or one when a 9-ms interval is inserted.
+The updated frontend was then checked in the native app and after a cold
+restart. The final implementation source digest, using the path/byte recipe
+above, is `d2edbb76a7fe508cc27f932cbf2b2fb302e236d193fbe57dae0765c528e5fa63`.
+All 55 focused development-status/WebView-observability tests and the frontend
+build passed. Rust/native policy code did not change in this follow-up.
+
+A reveal attempted after Vite's source hot reload failed with the existing
+Editor-open error; that attempt is retained as a failure, not acceptance.
+After cold restart, moving Run 1 revealed `editor-1&warm`, then moving its
+File Tab revealed the replacement `editor-2&warm`. Both retained their Tab
+content and read about 120 rAF/s on the built-in display. The second Editor
+was minimized; subsequently opening the fixture again presented that same
+Editor with an additional File Tab and a visible 120-rAF/s reading. This does
+not prove ordinary Window-menu/Dock restoration or file-open deduplication.
+Explicit Light and Dark were visually checked at the Editor's 1080×700 size.
+
+The desktop locked again before the remaining native cases finished. A resize
+gesture did not establish the current 400×270 native minimum, so that size,
+ordinary Window-menu/Dock restoration, column-width dragging, energy use and
+distribution remain unverified. The final attempt to restore the isolated
+test app's System theme was blocked by the lock; no system-wide or normal
+Prisena appearance setting was changed. Test processes were cleaned up. The
+experiment remains opt-in and debug-only; no release or persisted product
+setting was added.
+
+### Editor reload and scroll fixes, 2026-10-09
+
+The subsequent fix pass remains based on `479c8459` plus the working changes.
+The Editor regression first failed in the real native directory/MockRuntime
+seam: a replacement owner document could not reserve a new warm Editor while
+the previous document's warm slot remained registered. The native owner now
+retires only its old Editors at Wry's `Started` page event (`didCommitNavigation`
+on the pinned Cocoa adapter). Foreign owners and the replacement document's
+new warm Editor at `Finished` are covered by passing tests.
+
+This was also verified in the actual native app, not only the mock runtime:
+`Prisena Reload Probe` (isolated `app.prisena.reload-probe-20261009`, Host SHA-256
+`fd0b2a71b057364b15189b65c34513b4155bf9b9eafc1284e97fc70967d51fd4`)
+opened the real fixture while a warm Editor was prepared. A temporary Vite
+entry-file comment triggered a genuine full owner reload, clearing the old
+File Tab. Open and the default Query then succeeded again; moving the Run
+presented `editor-1&warm`, and moving the remaining File presented replacement
+`editor-2&warm`. The first visible Editor read 239 rAF/s. The temporary comment
+was removed after this test app quit. No debug probe remains in the entry file.
+
+For timing attribution, a separate native `Prisena Scroll Probe` loaded the
+production VirtualTable test page with illustrative 50-row/15-column data and
+12 actually visible rows, at 1440×920 with scale 2. Its Host SHA-256 was
+`b58a22cd74020522cbfb269562def6be4b53022c404c7aaa8afbecacbfba1217`.
+The frozen measurement fixture's TSX SHA-256 was
+`29bf7c3e7f197122a60b11e72d9807b989ae20cc2581dde198d9c38c3aa0ed3a`.
+Each arm sampled three seconds after a 5.25-second preparation interval.
+The app used WebKit/605.1.15, reported its native bridge present, remained
+focused/visible, and overflowed no buffers. These are component/scheduling
+measurements, not Worker, full Workbench or compositor measurements.
+
+| Pre-optimization condition | Idle rAF/s / max gap | Scroll rAF/s / max gap | Scroll work |
+| --- | --- | --- | --- |
+| No AX reads during sampling | 240 / 7 ms | 239.667 / 11 ms | 718 events, 717 React renders, 273,825 cell renders; 0→1,214 px |
+| Second no-AX sample | 240 / 9 ms | 239.427 / 14 ms | 718 events, 717 React renders, 273,735 cell renders; 0→1,215 px |
+| Repeated full AX reads overlapping both arms | 189.911 / 54 ms | 208.458 / 56 ms | 622 events, 617 React renders, 235,635 cell renders; 0→1,215 px |
+
+The AX arm recorded 28 request start/end timestamps. Reads covered the idle
+and scroll intervals; idle performed zero React renders and still developed
+54-ms gaps. This establishes inspection interference but does not fully
+attribute the earlier full-Workbench 91–109-ms gaps or prove a 240-Hz SLA.
+An earlier attempted AX arm started its reads after the sample ended; its
+measurements are the second **no-AX** row above, not evidence of interference.
+
+The table optimization addresses independently observed redundant rendering:
+exact offsets stay in the viewport/ref, while React state changes only when
+the virtual row window changes. The real DOM regression failed before the
+change (eight micro-scrolls rebuilt 2,280 cells), then passed with zero cell
+reconstructions. All 15 scroll-contract and nine existing focus checks passed.
+All 19 existing grid-observability checks passed on two repeats, one with no
+intermediate DOM/AX inspection. One earlier geometry-read assertion failed but
+did not recur with temporary stack instrumentation; no specific caller was
+established and the assertion was not weakened. That instrumentation was removed.
+
+The locked desktop blocked the final native post-optimization timing run. A
+browser timing attempt made while locked also developed large **idle** gaps
+with no React renders, despite its page focus/visibility flags remaining true;
+it is excluded from before/after performance claims. The native timing table
+therefore deliberately contains pre-optimization measurements only.
+
+Automated verification passed: 1,787 Bun tests, 812 Rust workspace tests
+(20 ignored), frontend build, workspace format/Clippy, wire drift check and
+the locked release Host check, plus the real browser regressions above.
+The focused fix-source digest is
+`3a04941f950124ff3e307bb6428fdd3ba578bbb29f5cf170e1f758c23ca6482b`,
+using the same path/NUL/bytes/NUL recipe over
+`src-tauri/src/editor_windows.rs`, `src/components/table/VirtualTable.tsx`,
+`tests/editor-window-warm-races.test.ts` and the HTML/TSX pairs for
+`tests/browser/grid-scroll-performance` and `tests/browser/virtual-table-scroll`.
+
 ## Historical evidence
 
 The [#596 resource-policy review attempt](research/plugin-followup-resource-policy-native-acceptance-20261005.md#596-复核后的新配对与桌面检查) binds a newly paired app to clean `3ec7f7333b3a85e09664402009dc2e8dbdef8496`. The console check at `2026-10-05T20:46:26.023755+08:00` was locked: every native case was **not run in that attempt**. The 17:36 attempt and old bindings remain in the report. Compatible spawned release Workers establish that CPU cancellation followed by same-Session sourceChanged also occurs before B2; this is [Host-path baseline evidence](research/plugin-followup-resource-policy-cancel-baseline-20261005.md), not native acceptance or same-Session recovery.

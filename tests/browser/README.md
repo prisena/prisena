@@ -60,7 +60,39 @@ after window blur. It also checks that pointer focus on a scrolled table does
 not move the pressed row and that the following click selects that row.
 This is a real client DOM regression, not native WKWebView acceptance.
 
+Open `/tests/browser/virtual-table-scroll.html` for the scroll-window contract.
+Its report must contain 15 `PASS` entries and `data-result="passed"`. It checks
+that micro-scrolling does not reconstruct unchanged cells while every exact
+offset is delivered, then covers window transitions, active-descendant identity,
+keyboard focus/navigation, restoration, sorting, row-height/viewport changes,
+replacement evidence and pending/completed visibility probes. The optimized
+micro-scroll case reports zero cell reconstructions; this is a functional
+render-work assertion, not an FPS guarantee.
+
 ## Grid performance diagnostics
+
+For a bounded timing feedback loop, open
+`/tests/browser/grid-scroll-performance.html?rows=50&columns=15&visibleRows=12&axis=vertical&startDelayMs=5000`
+and choose **Run idle + scroll sample**. The default run waits 5.25 seconds,
+measures three seconds idle, then three seconds of real DOM scrolling after
+a 250-ms gap. Read the final report after at least 12.5 seconds without AX,
+screenshots or other external inspection during the baseline. The short
+summary is accessible to native AX readers; the full JSON remains in `#report`.
+`axis=horizontal` changes the scroll axis and `mode=burst` applies four spaced
+offset changes. Rows, columns, duration and sample retention remain bounded.
+
+The report states callback intervals, genuine React render observations,
+cell-render and scroll counts, actual offset travel and visibility/focus/loss
+flags. `failed` means the configured gap threshold was exceeded; `unavailable`
+means foreground, actual visible rows, scrolling or retention requirements
+were not met. It uses illustrative values through the production VirtualTable.
+A native WKWebView loading this test page establishes that component's
+scheduling only, not Worker or full-Workbench acceptance. For an AX-interference
+arm, keep the same build, viewport, workload and timing and record the actual
+AX request times; reads after the sample ended are not an interference arm.
+Visibility/focus flags do not prove an unlocked or unoccluded desktop. Record
+external display/lock conditions separately and exclude locked/sleeping runs
+from timing comparisons even when the page still reports focus and visibility.
 
 Open `/tests/browser/grid-performance.html` on the local development server.
 The report must have `data-result="passed"` and 19 `PASS` lines. Run it on

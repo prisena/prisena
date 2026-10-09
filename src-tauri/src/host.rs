@@ -1692,8 +1692,10 @@ pub fn run() {
     let setup_host = host.clone();
     let window_host = host.clone();
     let shutdown_host = host.clone();
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    let builder = builder.plugin(crate::webview_frame_policy::init());
+    builder
         .manage(format_plugins)
         .manage(host)
         .manage(Arc::clone(crate::performance_capture::recorder()))

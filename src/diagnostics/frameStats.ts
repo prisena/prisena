@@ -1,9 +1,8 @@
 /**
  * Animation-frame intervals summarized per second for the development line.
- * WebKit's clock reads whole milliseconds here, so a 60 Hz frame reads 16 or
- * 17 ms: the `> 16.7 ms` count includes that jitter, while `> 33 ms` means at
- * least one frame was missed. A callback interval is a scheduling
- * opportunity, not a compositor or pixel timestamp.
+ * Keep the precision supplied by the browser; absolute thresholds are not
+ * refresh-rate budgets. A callback interval is a scheduling opportunity,
+ * not a compositor or pixel timestamp.
  */
 
 import type { FrameSecond } from "../types";
@@ -12,16 +11,24 @@ export type { FrameSecond } from "../types";
 const SECOND_MS = 1_000;
 /** At most this many callbacks are retained for a one-second window. */
 export const MAX_FRAME_CALLBACKS_PER_SECOND = 1_024;
+/** The reference uses at most ten seconds and 1,024 positive intervals. */
+const REFERENCE_WINDOW_MS = 10_000;
+const MIN_REFERENCE_INTERVALS = 20;
+const MAX_REFERENCE_INTERVALS = 1_024;
 
 /** Summarize one second's callback intervals. */
-export function summarizeFrameSecond(intervals: readonly number[], callbacks: number): FrameSecond {
+export function summarizeFrameSecond(
+  intervals: readonly number[], callbacks: number, referenceMs: number | null = null,
+): FrameSecond {
   const sorted = [...intervals].sort((left, right) => left - right);
   const p95 = sorted.length === 0 ? null : sorted[Math.ceil(sorted.length * 0.95) - 1];
   const max = sorted.length === 0 ? null : sorted[sorted.length - 1];
   return Object.freeze({
     callbacks,
-    p95Ms: p95 === null ? null : Math.round(p95),
-    maxMs: max === null ? null : Math.round(max),
+    p95Ms: p95,
+    maxMs: max,
+    referenceMs,
+    overReference: referenceMs === null ? null : intervals.filter((interval) => interval > referenceMs * 1.5).length,
     over16Ms: intervals.filter((interval) => interval > 16.7).length,
     over33Ms: intervals.filter((interval) => interval > 33).length,
     over50Ms: intervals.filter((interval) => interval > 50).length,
@@ -38,6 +45,7 @@ export class FrameSecondAggregator {
   #publishedAt: number | null = null;
   #previous: number | null = null;
   #frames: { timestamp: number; interval: number | null }[] = [];
+  #referenceIntervals: { timestamp: number; interval: number }[] = [];
   #overflowUntil = 0;
 
   frame(timestamp: number): FrameSecond | null {
@@ -51,6 +59,10 @@ export class FrameSecondAggregator {
     }
     const interval = timestamp - this.#previous;
     this.#previous = timestamp;
+    if (interval > 0) {
+      if (this.#referenceIntervals.length === MAX_REFERENCE_INTERVALS) this.#referenceIntervals.shift();
+      this.#referenceIntervals.push({ timestamp, interval });
+    }
     this.#frames = this.#frames.filter((frame) => frame.timestamp > timestamp - SECOND_MS);
     if (this.#frames.length === MAX_FRAME_CALLBACKS_PER_SECOND) {
       const dropped = this.#frames.shift()!;
@@ -61,10 +73,20 @@ export class FrameSecondAggregator {
     this.#publishedAt = timestamp;
     if (timestamp < this.#overflowUntil) return Object.freeze({
       sampleLimitExceeded: true, callbacks: 0, p95Ms: null, maxMs: null,
+      referenceMs: null, overReference: null,
       over16Ms: 0, over33Ms: 0, over50Ms: 0,
     });
+    // A recent median resists both short-interval jitter and isolated stalls,
+    // without claiming to know the display's target.
+    // The interval must start inside the window, so a long pause cannot
+    // become the only "normal" interval after the history expires.
+    this.#referenceIntervals = this.#referenceIntervals.filter((frame) =>
+      frame.timestamp - frame.interval >= timestamp - REFERENCE_WINDOW_MS);
+    const recent = this.#referenceIntervals.map((frame) => frame.interval).sort((left, right) => left - right);
+    const referenceMs = recent.length < MIN_REFERENCE_INTERVALS ? null
+      : (recent[Math.floor((recent.length - 1) / 2)] + recent[Math.floor(recent.length / 2)]) / 2;
     return summarizeFrameSecond(this.#frames.flatMap((frame) => frame.interval === null ? [] : [frame.interval]),
-      this.#frames.length);
+      this.#frames.length, referenceMs);
   }
 
   /** Forget the current window, as when the document stops being visible. */
@@ -72,7 +94,13 @@ export class FrameSecondAggregator {
     this.#publishedAt = null;
     this.#previous = null;
     this.#frames = [];
+    this.#referenceIntervals = [];
     this.#overflowUntil = 0;
+  }
+
+  /** Relearn the reference while continuing to observe the current second. */
+  resetReference(): void {
+    this.#referenceIntervals = [];
   }
 }
 
@@ -80,8 +108,8 @@ export interface FrameMonitorPorts {
   requestFrame(callback: FrameRequestCallback): number;
   cancelFrame(handle: number): void;
   visible(): boolean;
-  /** Calls `listener` when the document's visibility changes; returns its removal. */
-  watchVisibility(listener: () => void): () => void;
+  /** Visibility, focus and resize changes invalidate the observed cadence. */
+  watchEnvironment(listener: () => void): () => void;
 }
 
 /**
@@ -94,7 +122,7 @@ export class FrameMonitor {
   readonly #aggregator = new FrameSecondAggregator();
   readonly #listeners = new Set<() => void>();
   #handle: number | undefined;
-  #stopWatchingVisibility: (() => void) | undefined;
+  #stopWatchingEnvironment: (() => void) | undefined;
   #latest: FrameSecond | null = null;
 
   constructor(ports: FrameMonitorPorts) {
@@ -108,16 +136,16 @@ export class FrameMonitor {
     this.#listeners.add(listener);
     if (this.#listeners.size === 1) {
       try {
-        this.#stopWatchingVisibility = this.#ports.watchVisibility(() => this.#followVisibility());
+        this.#stopWatchingEnvironment = this.#ports.watchEnvironment(() => this.#environmentChanged());
       } catch {
-        this.#stopWatchingVisibility = undefined;
+        this.#stopWatchingEnvironment = undefined;
       }
       this.#followVisibility();
     }
     return () => {
       if (!this.#listeners.delete(listener) || this.#listeners.size > 0) return;
-      this.#stopWatchingVisibility?.();
-      this.#stopWatchingVisibility = undefined;
+      this.#stopWatchingEnvironment?.();
+      this.#stopWatchingEnvironment = undefined;
       this.#stop();
     };
   };
@@ -134,6 +162,20 @@ export class FrameMonitor {
   #followVisibility(): void {
     if (this.#listeners.size > 0 && this.#visible()) this.#start();
     else this.#stop();
+  }
+
+  #environmentChanged(): void {
+    if (this.#listeners.size === 0 || !this.#visible()) {
+      this.#stop();
+      return;
+    }
+    // Live window resizing must remain measurable. Only the reference is
+    // invalidated; repeated events do not republish an already empty one.
+    this.#aggregator.resetReference();
+    if (this.#latest !== null && (this.#latest.referenceMs !== null || this.#latest.overReference !== null)) {
+      this.#publish(Object.freeze({ ...this.#latest, referenceMs: null, overReference: null }));
+    }
+    this.#start();
   }
 
   #start(): void {
@@ -182,8 +224,14 @@ export const frameMonitor = /* @__PURE__ */ new FrameMonitor({
   requestFrame: (callback) => window.requestAnimationFrame(callback),
   cancelFrame: (handle) => window.cancelAnimationFrame(handle),
   visible: () => document.visibilityState === "visible",
-  watchVisibility: (listener) => {
+  watchEnvironment: (listener) => {
     document.addEventListener("visibilitychange", listener);
-    return () => document.removeEventListener("visibilitychange", listener);
+    window.addEventListener("focus", listener);
+    window.addEventListener("resize", listener);
+    return () => {
+      document.removeEventListener("visibilitychange", listener);
+      window.removeEventListener("focus", listener);
+      window.removeEventListener("resize", listener);
+    };
   },
 });
