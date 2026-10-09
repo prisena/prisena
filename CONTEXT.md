@@ -647,7 +647,7 @@ The File-Tab-only read-only projection of that Tab's single logical-row Preview 
 _Avoid_: combined Results Tool, Run result, Preview owner
 
 **Physical entries Tool View**:
-The File-Tab-only Tool identity that projects the native variant of bounded entries from the matching Detail a page's Detail Read returned: decoded positions for a Parquet Page. It is contextual to that exact physical subject and separate from Preview. Preview and Physical entries share application-session presentation preferences for the metadata rail's visibility and width and for whether their tables include structural/provenance metadata columns. Hiding table metadata columns does not hide, resize, or remove the rail; hiding the rail leaves a restore action in the Tool's current region.
+The File-Tab-only Tool identity that projects the native variant of bounded entries from the matching Detail a page's Detail Read returned: decoded positions for a Parquet Page. It is contextual to that exact physical subject and separate from Preview, and draws no context rail: its page is its name and the Structural Breadcrumb's last entry (ADR-0175). Preview keeps the remembered presentation preferences for the metadata rail's visibility and width and for whether its table includes structural/provenance metadata columns. Hiding table metadata columns does not hide, resize, or remove the rail; hiding the rail leaves a restore action in the Tool's current region.
 _Avoid_: Preview mode, Detail owner, universal entry model, logical rows
 
 **Run Result Tool View**:

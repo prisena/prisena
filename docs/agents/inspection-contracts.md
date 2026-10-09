@@ -251,10 +251,10 @@ registry, or detached window.
 - Physical entries is a contextual Tool View beside Preview, not a Preview
   mode, and never occupies the Preview window. It draws the current page's
   `physical` blocks, which only an explicit read projected; mounting or
-  rendering it performs no I/O. Preview and Physical entries share ephemeral
-  metadata-rail visibility/requested-width and table metadata-column
-  preferences; rail restore remains reachable in the Tool's current region and
-  this is presentation state only.
+  rendering it performs no I/O, and it draws no context rail (ADR-0175).
+  Preview's metadata-rail visibility/requested-width and table metadata-column
+  preferences are remembered presentation state only; rail restore remains
+  reachable in the Tool's current region.
 
 ## Plan presentation
 

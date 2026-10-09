@@ -572,8 +572,9 @@ title's inactive foreground. Keyboard focus rings the pill. A Panel docked to
 either side, and a tabbed side bar, use the same presentation (Code-OSS
 1.139.1 pane tabs).
 
-The default layout docks Properties alone in the Secondary Side Bar and keeps Preview, Physical entries and Run Result in the Panel; Reset
-Layout returns to it. A window starts from the remembered layout when the
+The default layout docks Properties alone in the Secondary Side Bar and keeps
+Preview, Physical entries and Run Result in the Panel; Reset Layout returns to
+it. A window starts from the remembered layout when the
 layout module accepts it (`restoreWorkbenchLayout`), else the default. The
 empty startup Welcome closes every Region over that request without rewriting
 it (`transitionMaskedWorkbenchLayout`): the first Tab opens the remembered
@@ -652,8 +653,8 @@ At Tool widths up to 460px, a visible context rail stacks above the content:
 the context takes the height its readings need, the work area at least 260px,
 and the stack is not stretched to the page, so the page itself scrolls rather
 than a box inside it, in the Panel and in a Side Bar alike. The separator is
-hidden; one section rule divides the two, and Physical entries uses its first
-account's own section rule. Without a seam the work area's text shares the
+hidden; one section rule divides the two. Physical entries, which has no
+rail, sets its subject header over its accounts at every width. Without a seam the work area's text shares the
 rail's 15px edge, and bands and the table reach 6px past it on both sides. A hidden rail without a header leaves one content
 track; one with a header retains the compact strip. This is internal
 presentation, not a new Dock size bound. `ToolPage` owns no evidence, reads or
