@@ -249,20 +249,23 @@ export function WorkbenchDockHost({
       return;
     }
     if (transition.type === "view.move" && transition.toIndex !== undefined) {
-      const toIndex = projectedInsertionIndexToStateIndex(
-        state,
-        projection,
-        transition.view,
-        transition.toRegion,
-        transition.toIndex,
-      );
-      // A View dropped back into its own slot stays as it was, collapsed or
-      // not, as Code-OSS leaves a pane dropped beside itself.
-      if (
-        findAssignedRegion(state, transition.view) === transition.toRegion
-        && state.regions[transition.toRegion].views.indexOf(transition.view) === toIndex
-      ) return;
-      onTransition({ ...transition, toIndex });
+      // A View dropped back into its own slot among the Views the reader sees
+      // stays as it was, collapsed or not, as Code-OSS leaves a pane dropped
+      // beside itself, even past Views this context does not show.
+      const shown = projection.regions[transition.toRegion].views
+        .filter(({ collapsed }) => transition.toRegion !== "bottomPanel" || !collapsed)
+        .map(({ id }) => id);
+      if (shown.indexOf(transition.view) === transition.toIndex) return;
+      onTransition({
+        ...transition,
+        toIndex: projectedInsertionIndexToStateIndex(
+          state,
+          projection,
+          transition.view,
+          transition.toRegion,
+          transition.toIndex,
+        ),
+      });
       return;
     }
     onTransition(transition);
