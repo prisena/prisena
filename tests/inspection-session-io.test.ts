@@ -236,8 +236,10 @@ describe("frontend document walk: Open → Row Groups → Row Group → Column C
     const preview = h.tab().preview;
     expect(preview?.pageId).toBe("row-group:0");
     expect(preview?.rows.data?.table.numRows).toBeGreaterThan(0);
-    // The plugin states what its rows are; the Workbench never relabels them.
-    expect(preview?.rows.data?.notes).toContain("Rows are logical rows of this scope, in file order.");
+    // The rows block's own title says what its rows are, so the plugin adds
+    // no note restating it (ADR-0175); the Workbench never relabels them.
+    expect(preview?.title).toBe("Logical rows of this Row Group");
+    expect(preview?.rows.data?.notes ?? []).not.toContain("Rows are logical rows of this scope, in file order.");
   });
 
   test("navigation never runs a live page read; its own Read does", async () => {

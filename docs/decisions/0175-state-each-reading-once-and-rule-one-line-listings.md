@@ -110,8 +110,9 @@ stays read; and the compound cells split into columns of their own.
    guard; the flow notes, the byte sample's note and the ordinals' explanation
    on a Page; the Plan's evidence labels at rest and its profile's subtitle;
    the Arrow page's subtitle; the Quick Look layout's "every byte accounted
-   for"; the standing caveat every Open repeated; and the Open account's echo
-   of the Open budget's Settings. A reason stays wherever something is
+   for"; a rows window's note restating its own title ("Rows are logical rows
+   of this scope"); the standing caveat every Open repeated; and the Open
+   account's echo of the Open budget's Settings. A reason stays wherever something is
    unavailable, partial or refused, and a caption wherever it adds a reading
    ("of 419 KiB uncompressed", "of 19 declared nodes", a share of nulls).
 3. **Listings between column rules.** Every table — a page's listing, a Tool's
