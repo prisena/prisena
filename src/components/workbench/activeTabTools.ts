@@ -9,7 +9,6 @@ import {
 import type {
   DocumentBlock,
   DocumentBlockTool,
-  DocumentBreadcrumb,
   DocumentPreviewSlot,
   InspectionSessionBinding,
 } from "../../types";
@@ -61,8 +60,9 @@ export interface ActivePhysicalContext extends ActivePageIdentity {
  * down.
  *
  * A route whose page states no properties of its own (a listing, a picture,
- * the Query or Revision root) states the file's and says so. A page still
- * being read states nothing yet, rather than another level's properties.
+ * the Query or Revision root) states the file's, under the file's name
+ * (ADR-0175). A page still being read states nothing yet, rather than
+ * another level's properties.
  */
 export interface ActivePropertiesContext {
   readonly kind: "properties";
@@ -73,15 +73,12 @@ export interface ActivePropertiesContext {
   readonly pageId: string;
   /** The subject is the file: these are the landing page's blocks. */
   readonly isFile: boolean;
-  /** The routed page states none of its own, so these are the file's. */
-  readonly fellBack: boolean;
   /** The routed page is being read: its properties are not here yet. */
   readonly pending: boolean;
-  /** The subject's page: its title, the icon and kind it names, its trail. */
+  /** The subject's page: its title and the icon and kind it names. */
   readonly title: string;
   readonly icon: string | null;
   readonly pageKind: string | null;
-  readonly crumbs: readonly DocumentBreadcrumb[];
   readonly blocks: readonly ActivePageBlock[];
 }
 
@@ -176,26 +173,23 @@ function projectProperties(
       title: resolved.title,
       icon: resolved.icon,
       pageKind: resolved.kind,
-      crumbs: resolved.breadcrumbs,
     } as const;
     if (resolved.page === null && resolved.state?.status !== "failed") {
-      return { ...common, ...subject, fellBack: false, pending: true, blocks: [] };
+      return { ...common, ...subject, pending: true, blocks: [] };
     }
     const blocks = blocksFor(routed.blocks, "properties");
-    if (blocks.length > 0) return { ...common, ...subject, fellBack: false, pending: false, blocks };
+    if (blocks.length > 0) return { ...common, ...subject, pending: false, blocks };
   }
+  // The landing page's own route, and any route whose page states none of
+  // its own, state the file's.
   return {
     ...common,
     pageId: landing.id,
     isFile: true,
-    // Only the landing page's own route states the file's properties as its
-    // own; anywhere else they stand in for the page's.
-    fellBack: page === null ? session.route.root !== "file" : routed !== null,
     pending: false,
     title: landing.title,
     icon: landing.icon ?? null,
     pageKind: landing.kind ?? null,
-    crumbs: [],
     blocks: blocksFor(landing.blocks, "properties"),
   };
 }

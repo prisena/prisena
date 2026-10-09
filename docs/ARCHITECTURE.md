@@ -605,23 +605,24 @@ Run Result, whose Run Tab has no breadcrumb or Properties naming its file. A
 kind or source the name already says is omitted, and an empty or ready page
 states one short line or its reads, never an explanation (ADR-0175).
 
-Loaded data Tools place that subject and their controls at the top of the left
-context rail, with no global header row above the work area. The right Arrow
-table or physical accounts use the full work area height. These split pages
-have a 10px top inset and no bottom inset; the rail's text sits on the
-Document's 15px edge, and its fact bands reach 6px past it. The work area's
-text starts 12px from the seam, matching the rail's trailing room. Physical
-accounts scroll inside the work area, so the deepest account's whole window
-stays reachable. One resize separator divides context from content.
+Loaded Preview and Run Result place that subject and their controls at the top
+of the left context rail, with no global header row above the work area. The
+right Arrow table uses the full work area height. These split pages have a
+10px top inset and no bottom inset; the rail's text sits on the Document's
+15px edge, and its fact bands reach 6px past it. The work area's text starts
+12px from the seam, matching the rail's trailing room. One resize separator
+divides context from content. Physical entries has no rail: its subject header
+sits over its accounts, which scroll inside the Tool, so the deepest account's
+whole window stays reachable.
 
 The rail's facts are a two-column ledger: muted terms in a column sized to
 their words up to 36% of the rail, then values at reading size, one line each
 in rows at least 24px high with alternating faint bands; a term or reading
 too long for its line ends in an ellipsis, its words its tooltip (ADR-0175).
-Preview states the window's own scope, its columns and notes, and its range
-only where its Pager cannot; what the rows are of is the page the Tool names
-and the breadcrumb above it, and the Revision the Properties Tool's. Physical
-entries draws no rail: its subject header sits above its accounts. Run
+Preview states what its rows are — the page's own rows block names them, and
+a read through a link to another subject names that subject by its scope
+trail, cut in its middle — its columns and notes, and its range only where no
+Pager states it; the Revision is the Properties Tool's. Run
 Result states its capture, bounds, duration and Revision, then its whole SQL
 statement, wrapped. Its context toggle is a remembered presentation choice
 (ADR-0173), kept across Tab and Tool remounts, windows and restarts, without

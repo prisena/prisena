@@ -176,5 +176,8 @@ describe("the Properties list's sheet", () => {
     expect(rule(".path-text__head")).toContain("flex: 0 1 auto;");
     expect(rule(".path-text__tail")).toContain("flex: 0 0 auto;");
     expect(rule(".path-text__tail")).toContain("max-width: calc(100% - 2ch);");
+    // The subject line wraps its tags under the name rather than squeezing it.
+    expect(rule(".properties-tool-view .properties-tool__identity")).toContain("flex-wrap: wrap;");
+    expect(rule(".properties-tool-view .properties-tool__status")).toContain("flex-wrap: wrap;");
   });
 });

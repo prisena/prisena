@@ -9,7 +9,7 @@ import {
   recordedOperation,
 } from "../src/api/browserMockRecordings";
 import { decodeDocumentRowsPayload } from "../src/api/tabularPayload";
-import { CustomBlockBoundary, DocumentRenderer, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
+import { CustomBlockBoundary, DocumentRenderer, kindRepeatsTitle, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
 import { validateBlockRenderers, type DocumentBlockRenderer } from "../src/components/document/documentBlockRenderer";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkbench";
@@ -802,9 +802,13 @@ describe("the Document renderer", () => {
     const listing = subject(renderPage({ pageId: "row-groups", documentView: view({ overview }) }));
     expect(listing).not.toContain('class="eyebrow"');
     expect(listing).toContain(">Row Groups</h1>");
-    // A title that does not say its kind keeps the eyebrow.
+    // A title that does not say its kind keeps the eyebrow, and so does one
+    // that merely begins with the kind's words.
     const chunk = subject(renderPage({ pageId: "chunk", documentView: view({ overview }) }));
     expect(chunk).toContain('<span class="eyebrow">Column chunk</span>');
+    expect(kindRepeatsTitle("Parquet file", "Parquet file 2024.parquet")).toBe(false);
+    expect(kindRepeatsTitle("Row group", "Row Group #10")).toBe(true);
+    expect(kindRepeatsTitle("Row groups", "Row  Groups")).toBe(true);
   });
 
   test("draws each of a table's columns as its own one-line cell, the first frozen", () => {

@@ -215,6 +215,15 @@ describe("VirtualTable's scroll", () => {
     // A listing's frozen leading column (its toned way in) keeps its row's
     // band: the toned column's `background: none` must not clear it.
     expect(stylesheet).toMatch(/\.data-tool-view\) \.virtual-table__cell\.is-frozen \{[^}]*background-image: linear-gradient\(var\(--virtual-table-row-tint, transparent\)/);
+    // ...and hover and keyboard focus still outrank that band there.
+    const band = stylesheet.indexOf(".data-tool-view) .virtual-table.has-frozen-columns .virtual-table__row.is-alternate {");
+    const hover = stylesheet.indexOf(".data-tool-view) .virtual-table.has-frozen-columns .virtual-table__row:hover { --virtual-table-row-tint: var(--surface-row-hover); }");
+    const focus = stylesheet.indexOf(".data-tool-view) .virtual-table.has-frozen-columns:focus-visible .virtual-table__row.is-focused:not(.is-selected) { --virtual-table-row-tint: var(--surface-row-hover); }");
+    expect(band).toBeGreaterThan(0);
+    expect(hover).toBeGreaterThan(band);
+    expect(focus).toBeGreaterThan(band);
+    // A path in a cell keeps its middle cut over the cell value's own display.
+    expect(stylesheet).toContain(".path-text.document-cell { display: flex; }");
   });
 });
 

@@ -258,19 +258,6 @@ export function evidenceShareWords(
 }
 
 /**
- * One typed reading, rendered without the grid around it.
- *
- * The ledger is the right frame for a route's evidence, but the same readings
- * also appear where a full table cannot go — a context rail beside a tool, a
- * summary strip a few characters wide. Those surfaces had been re-deciding what
- * a count or an absent value looks like, which is how the same fact came to
- * read three ways in one window. Exporting the value renderer alone lets a
- * cramped surface keep its own layout and still spell evidence the one way.
- *
- * Deliberately not exported with the magnitude mark: a mark is a comparison
- * against the column it sits in, and outside the ledger there is no column.
- */
-/**
  * A reading in words, as its view draws it: the tooltip of a value too long
  * for its one line (ADR-0175), and what a copy of it carries.
  */
@@ -294,6 +281,19 @@ export function evidenceValueWords(value: EvidenceValue, formats: ReturnType<typ
   }
 }
 
+/**
+ * One typed reading, rendered without the grid around it.
+ *
+ * The ledger is the right frame for a route's evidence, but the same readings
+ * also appear where a full table cannot go — a context rail beside a tool, a
+ * summary strip a few characters wide. Those surfaces had been re-deciding what
+ * a count or an absent value looks like, which is how the same fact came to
+ * read three ways in one window. Exporting the value renderer alone lets a
+ * cramped surface keep its own layout and still spell evidence the one way.
+ *
+ * Deliberately not exported with the magnitude mark: a mark is a comparison
+ * against the column it sits in, and outside the ledger there is no column.
+ */
 export function EvidenceValueView({ value }: { value: EvidenceValue }): ReactNode {
   const { formats } = useI18n();
 

@@ -480,19 +480,3 @@
   .document-bytes__swatch > i,
   .document-flow__stage { border-color: CanvasText; }
 }
-
-/* A compound cell (ADR-0156): its first reading on a line in the reading's
- * own voice, the related readings on a quieter second line, each with the
- * words its table declares. The last reading of a line is the one that
- * yields to an ellipsis, so an ordinal or a count before it stays whole. */
-.document-compound { width: 100%; min-width: 0; display: grid; gap: 2px; }
-.document-compound.is-end { justify-items: end; text-align: right; }
-.document-compound__line { max-width: 100%; min-width: 0; display: flex; align-items: baseline; gap: 5px; overflow: hidden; white-space: nowrap; }
-.document-compound.is-end > .document-compound__line { justify-content: flex-end; }
-.document-compound__line.is-primary { color: var(--text-primary); font-size: var(--font-size-sm); }
-.document-compound__line.is-secondary { column-gap: 10px; color: var(--text-muted); font-size: var(--font-size-2xs); }
-.document-compound__part { min-width: 0; display: inline-flex; align-items: baseline; gap: 4px; }
-.document-compound__line > .document-compound__part:not(:last-child) { flex: 0 0 auto; }
-.document-compound__line > .document-compound__part:last-child { flex: 0 1 auto; overflow: hidden; }
-.document-compound__words { flex: 0 0 auto; color: var(--text-faint); }
-.document-compound__line.is-secondary :is(.document-link, .document-marked.is-tag, .document-cell) { color: var(--text-secondary); font-size: var(--font-size-2xs); }

@@ -749,8 +749,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   account's provenance other than the default `decoderNative` is its chip; a scoped
   `warnings` block is the page's boundary account at its foot; a page's
   `kind` is its subject bar's eyebrow (else the descriptor's), left out when
-  the title already says it — the whole title, or its first words ("Row
-  group" over "Row Group #0") — its `tags` sit on the title's line, and its
+  the title already says it — the whole title, or the kind and its ordinal
+  ("Row group" over "Row Group #0") — its `tags` sit on the title's line, and its
   `actions` are the `link` values the bar offers as its reads. After the
   page's own data reads the bar
   offers the Workbench's reads, which no document states: **Physical entries**,
@@ -852,10 +852,12 @@ Runs, Documents and Arrow tables, never a format's pages:
   the Tool's kind as an eyebrow ("Data preview", "Physical entries", "Run
   Result") and the name the page's subject bar gives (the file's name on its
   landing page, else the page's title; the Workspace Run display name for Run Result), whichever
-  read opened the Tool. The Preview Tool's rail states the window's own
-  title as its scope (what the rows are of is the page the Tool names and the
-  breadcrumb above it), its range only where its Pager cannot state it (an
-  open-ended, empty, loading or failed window), its columns and, for a
+  read opened the Tool. The Preview Tool's rail states what the window's rows
+  are: the page's own rows block names them (read from the block or from the
+  subject bar's read of the same rows), and a read through a link to another
+  subject names that subject by the window's `scope` trail, cut in its middle
+  so its last level stays read. It states the window's range only where no
+  Pager does (a loading, failed or unreadable window), its columns and, for a
   one-column window, the column and its type after its Data Type family mark,
   the pages an
   annotation's values name ("Row Groups in this window", each a way into its
@@ -869,13 +871,14 @@ Runs, Documents and Arrow tables, never a format's pages:
   reachable.
   Preview, Physical entries and Run Result share one contained `ToolPage`
   inside the Dock's outer frame, continuing the selected Tab's workbench
-  surface around its context and evidence. A loaded Tool's subject and
-  controls head the context rail, leaving the right Arrow table or physical
-  accounts the full work area height. The metadata choices are one segmented
+  surface around its context and evidence. A loaded Preview's or Run
+  Result's subject and controls head the context rail, leaving the right
+  Arrow table the full work area height; Physical entries' subject heads its
+  accounts. The metadata choices are one segmented
   strip whose toggles keep their names and state their choice with
-  `aria-pressed`; hiding metadata leaves a compact strip with the emblem,
-  Preview Close where present, the Metadata toggle and, in Preview, Metadata
-  columns, beside the data without a context separator. The rail's facts read as the Document's fact lines do:
+  `aria-pressed`; in Preview, hiding metadata leaves a compact strip with
+  the emblem, Close, the Metadata toggle and Metadata columns, beside the
+  data without a context separator. The rail's facts read as the Document's fact lines do:
   muted terms, one line a fact — a term or a reading too long for the rail
   ends in an ellipsis, its words its tooltip — one row rhythm and
   alternating faint bands; Run Result's SQL wraps in full after its facts, and
@@ -917,10 +920,12 @@ Runs, Documents and Arrow tables, never a format's pages:
     without adding an empty pointer account.
   - **Subject line.** The subject's emblem in a box tinted with its level's
     colour, its kind (left out when the name already says it, as on the
-    page) and its name, then only what nothing else on screen says: a remote
-    source's access tag, a provenance every group shares when it is not the
-    decoder's own default (said once rather than on each group), and a read
-    in flight; a ready Session says nothing
+    page) and its name, then only what nothing else on screen says — a
+    provenance every group shares when it is not the decoder's own default
+    (said once rather than on each group) and a read in flight; a ready
+    Session says nothing — and a remote source's access tag, a security
+    reading it states even beside the landing page's bar. Where the tags would
+    leave the name no room they wrap under it
     ([ADR-0175](decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)).
     The file's path and Revision are its Source facts, where a subject sits
     is the breadcrumb's, and the Revision page is reached from its Outline

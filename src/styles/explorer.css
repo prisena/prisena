@@ -230,13 +230,14 @@
 /* The subject on one line, in its page's subject-bar grammar: its emblem in
  * a box tinted with its level's colour, its kind, its name, then only what
  * nothing else on screen says — how it is reached, a provenance other than
- * the decoder's own and a read in flight (ADR-0175). The name gives way first. */
-.properties-tool-view .properties-tool__identity { min-height: 26px; display: flex; align-items: center; column-gap: var(--space-2); padding-block-end: 6px; border-bottom: 1px solid var(--border-editor); }
+ * the decoder's own and a read in flight (ADR-0175). Where a tag would leave
+ * the name no room, the tags take their own line under it. */
+.properties-tool-view .properties-tool__identity { min-height: 26px; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); row-gap: 2px; padding-block-end: 6px; border-bottom: 1px solid var(--border-editor); }
 .properties-tool-view .properties-tool__emblem { width: 22px; height: 22px; flex: 0 0 auto; display: grid; place-items: center; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--properties-tone) 36%, transparent); border-radius: var(--radius-control); background: color-mix(in srgb, var(--properties-tone) 11%, transparent); color: var(--properties-tone); }
 .properties-tool-view .properties-tool__emblem > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
 .properties-tool-view .properties-tool__identity > .eyebrow { flex: 0 0 auto; }
 .properties-tool-view .properties-tool__name { min-width: 0; flex: 0 1 auto; margin: 0; overflow: hidden; line-height: inherit; color: var(--text-heading); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.properties-tool-view .properties-tool__status { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; }
+.properties-tool-view .properties-tool__status { min-width: 0; max-width: 100%; flex: 0 1 auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px var(--space-2); margin-inline-start: auto; }
 
 /* Docked in a side bar the Tool reads like an Inspector: a caveat's title
  * sits over its words. The list is one column by its own measure. */

@@ -218,6 +218,10 @@
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__row.is-alternate { background: color-mix(in srgb, var(--account-tone, var(--text-muted)) 6%, transparent); }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__row:hover { background: var(--surface-row-hover); }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table.has-frozen-columns .virtual-table__row.is-alternate { --virtual-table-row-tint: color-mix(in srgb, var(--account-tone, var(--text-muted)) 6%, transparent); }
+/* Hover and keyboard focus outrank a band in the frozen cells as across the
+ * rest of the row (the band rule above is more specific than the base ones). */
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table.has-frozen-columns .virtual-table__row:hover { --virtual-table-row-tint: var(--surface-row-hover); }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table.has-frozen-columns:focus-visible .virtual-table__row.is-focused:not(.is-selected) { --virtual-table-row-tint: var(--surface-row-hover); }
 /* A frozen cell carries its row's band itself (a toned column's `background:
  * none` above would otherwise clear it), and its own rule is its boundary. */
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell.is-frozen { background-color: var(--surface-workbench); background-image: linear-gradient(var(--virtual-table-row-tint, transparent), var(--virtual-table-row-tint, transparent)); box-shadow: none; }

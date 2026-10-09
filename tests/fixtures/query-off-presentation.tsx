@@ -64,6 +64,7 @@ const contextRail = render(<PreviewContextRail
   slot={slot}
   pager={<PreviewPager slot={slot} onPageChange={noop} />}
 />);
-assert.match(contextRail, /more rows may follow/);
+// The open-ended window's range is the Pager's ("more rows"), not a fact.
+assert.match(contextRail, /more rows/);
 assert.doesNotMatch(contextRail, /Use Query to continue|Query for a full scan/);
 

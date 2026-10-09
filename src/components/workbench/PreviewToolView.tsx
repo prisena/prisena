@@ -14,6 +14,8 @@ import { DocumentRowsGrid, documentRowsNotes } from "../document/DocumentRowsGri
 import { MarkedWords } from "../document/documentMarks";
 import { DocumentLink, documentReadRefusalCopy, type DocumentLinkOpener } from "../document/documentValues";
 import { ContextRail, type ContextRailFact } from "../primitives/ContextRail";
+import { MiddleCutText } from "../primitives/PathText";
+import type { EvidenceValue } from "../primitives/structureEvidence";
 import { storageMarkFor } from "../primitives/storageMarkAdapter";
 import { Tag } from "../primitives/Tag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
@@ -266,13 +268,12 @@ export function PreviewContextRail({ context, slot, pager, openLink }: {
   // A one-column window is one column's values: it names the column and its
   // type, after the type's Data Type family mark.
   const column = data?.columns.length === 1 ? data.columns[0]! : null;
-  // What the rows are of is the page the Tool names and the breadcrumb above
-  // it, and the Session's Revision is the Properties Tool's: the rail states
-  // the window's own scope and only the bound its Pager does not (ADR-0175).
-  const exactWindow = data !== null && data.total !== null && data.table.numRows > 0;
+  // The Session's Revision is the Properties Tool's, and a window the Pager
+  // states needs no Window fact; the rail states what only it can (ADR-0175).
+  const pagerShown = data !== null && pager !== undefined && pager !== null;
   const facts: ContextRailFact[] = [
-    { label: t("preview.scope"), value: { kind: "text", value: slot.title } },
-    ...(exactWindow ? [] : [
+    { label: t("preview.scope"), value: previewScopeValue(context, slot) },
+    ...(pagerShown ? [] : [
       { label: t("preview.window"), value: { kind: "text" as const, value: windowLabel(slot, t, formats.number) } },
     ]),
     ...(data ? [
@@ -342,6 +343,30 @@ export function PreviewContextRail({ context, slot, pager, openLink }: {
       ) : undefined}
     />
   );
+}
+
+/**
+ * What a window's rows are. A read of the page's own rows block — or of the
+ * same rows through the page's subject bar — is named by that block, which
+ * says what its rows are ("Logical rows of this Row Group"). A read through
+ * a link to another subject, such as a Page's rows from its Column Chunk's
+ * listing, names that subject by the window's scope trail, cut in its middle
+ * so its last level stays read (ADR-0175).
+ */
+function previewScopeValue(context: ActivePreviewContext, slot: DocumentPreviewSlot): EvidenceValue {
+  const own = context.blocks.find(({ block }) => (
+    block.type === "rows" && sameOperation(block.operation, slot.operation)
+  ));
+  if (own?.block.type === "rows") return { kind: "text", value: own.block.title ?? context.pageTitle };
+  const labels = (slot.rows.data?.scope ?? []).map((segment) => segment.label);
+  const last = labels.at(-1);
+  if (last === undefined) return { kind: "text", value: slot.title };
+  const trail = labels.join(" / ");
+  return {
+    kind: "rendered",
+    label: trail,
+    content: <MiddleCutText head={labels.slice(0, -1).join(" / ")} tail={labels.length > 1 ? ` / ${last}` : last} title={trail} />,
+  };
 }
 
 function windowLabel(

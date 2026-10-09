@@ -141,6 +141,45 @@ describe("Preview context rail", () => {
   });
 });
 
+describe("Preview context rail's scope and range", () => {
+  const data = { ...recordedRows(parquetDocument, PARQUET_PAGES.rowGroupPreview, 0, 50), evidenceOrigin: "browserMock" as const };
+  const context = (blocks: ActivePreviewContext["blocks"], slot: ActivePreviewContext["slot"]): ActivePreviewContext => ({
+    kind: "filePreview", sessionId: "s", tabId: "t", pageId: "column-chunk:0:0", pageTitle: "vendor_id",
+    subjectName: "vendor_id", blocks, slot,
+  });
+  const linkSlot = {
+    pageId: "column-chunk:0:0",
+    title: "Preview rows",
+    operation: PARQUET_PAGES.rowGroupPreview,
+    rows: { requestId: "r", offset: 0, limit: 50, loading: false, data: { ...data, scope: [
+      { label: "Row Group #0", icon: "rowGroup" }, { label: "vendor_id", icon: "columnChunk" }, { label: "Page #1", icon: "page" },
+    ] }, error: null },
+  };
+
+  test("names a link read's rows by their scope trail, cut in its middle", () => {
+    // ADR-0175: a link to another subject (a Page's rows from its Column
+    // Chunk's listing) is named by what the window says it read, not by the
+    // link's label.
+    const markup = englishMarkup(<PreviewContextRail context={context([], linkSlot)} slot={linkSlot} pager={null} />);
+    expect(markup).toContain('title="Row Group #0 / vendor_id / Page #1"');
+    expect(markup).toContain('<span class="path-text__tail"> / Page #1</span>');
+    expect(markup).not.toContain(">Preview rows<");
+    // No Pager states the range, so the rail does.
+    expect(markup).toContain(">Window<");
+  });
+
+  test("names a read of the page's own rows by that block, and leaves the range to the Pager", () => {
+    const block = { type: "rows" as const, title: "Logical rows of this Row Group", operation: PARQUET_PAGES.rowGroupPreview };
+    const ownSlot = { ...linkSlot, title: "Preview data" };
+    const markup = englishMarkup(
+      <PreviewContextRail context={context([{ index: 3, block }], ownSlot)} slot={ownSlot}
+        pager={<PreviewPager slot={ownSlot} onPageChange={() => {}} />} />,
+    );
+    expect(markup).toContain('<dd title="Logical rows of this Row Group">Logical rows of this Row Group</dd>');
+    expect(markup).not.toContain(">Window<");
+  });
+});
+
 describe("File data Tool presentation", () => {
   const initial = {
     metadataVisible: true,

@@ -400,14 +400,14 @@ const PAGE_VISUAL: DocumentVisual<OverviewDetailTone> = { icon: "page", tone: "p
 /**
  * Whether a page's kind would only repeat its title — a listing page called
  * "Row Groups" of the kind "Row groups", or "Row Group #0" of the kind "Row
- * group" — so its eyebrow says nothing new (ADR-0175). The kind's words must
- * be the title's whole first words, so "Row group" says something over
- * "Row groupings".
+ * group", the kind and its ordinal — so its eyebrow says nothing new
+ * (ADR-0175). A name that merely begins with the kind's words, such as a file
+ * called "Parquet file 2024.parquet", keeps its eyebrow.
  */
 export function kindRepeatsTitle(kind: string, title: string): boolean {
   const words = (text: string) => text.trim().replace(/\s+/g, " ").toLocaleLowerCase();
   const [said, named] = [words(kind), words(title)];
-  return said === named || named.startsWith(`${said} `);
+  return said === named || named.startsWith(`${said} #`);
 }
 
 type KeyValuesBlock = Extract<DocumentBlock, { type: "keyValues" }>;

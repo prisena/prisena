@@ -83,8 +83,11 @@ stays read; and the compound cells split into columns of their own.
      Command Center keeps it as its search scope. The status bar no longer
      restates the file, its size or its modification time.
    - The Properties Tool's subject line is the subject's emblem, its kind and
-     its name, then only what nothing else says: a remote source's access tag,
-     a provenance other than the decoder's own, and a read in flight. The path
+     its name, then only what nothing else says — a provenance other than the
+     decoder's own and a read in flight — and a remote source's access tag,
+     which, being a security reading, it states even beside the landing
+     page's bar. Where they leave the name no room, the tags take their own
+     line under it. The path
      and the Revision are the file's Source facts, its `Name` fact is gone (the
      line names it), where a subject sits is the breadcrumb's, and the Revision
      page is reached from its Outline leaf and breadcrumb. A page without
@@ -100,9 +103,11 @@ stays read; and the compound cells split into columns of their own.
    - The Source Revision page names the Revision and states its scheme, a
      remote object's inputs and the Session that holds it. A local file's
      inputs are its Source facts, and the guard is the contract's.
-   - The Preview rail states the window's own scope, its columns and notes,
-     and its range only where the Pager cannot (an open-ended window, a
-     loading or failed read); the Physical entries Tool has no rail.
+   - The Preview rail states what the window's rows are — named by the page's
+     own rows block, or, for a read through a link to another subject, by the
+     window's scope trail cut in its middle — its columns and notes, and its
+     range only where no Pager states it; the Physical entries Tool has no
+     rail.
 2. **No explanatory prose.** A page or Tool states readings and offers its
    actions; an action's words say what it does. What goes: figure captions
    that restate their labels; the Preview, Explorer, generator and Connections
