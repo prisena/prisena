@@ -359,7 +359,11 @@ Settings is a floating card over the Workbench, opened from Command Center,
 ⌘, the native menu or the Appearance menu. It starts at 80% of each viewport
 axis, bounded by 1400×900 and 400×300, with an explicit maximize/restore action
 and a 16px maximized gutter. Close, Esc or background click dismisses it; header
-double-click toggles maximize. It is not a draggable/resizable native Window.
+double-click toggles maximize. Like Code-OSS's modal editor (ADR-0174), every
+edge and corner resizes it down to 400×300 and up to the area below the title
+bar, its header moves it within that area and settles it back into the centre
+within 20px of it, and a double-clicked edge restores the default; the size and
+place last until the process exits. It is still a card, not a native Window.
 
 One search/Modified-filter header sits above a category TOC and flat grouped
 list. The TOC drops below 700px. Rows show a title, description, effect timing,

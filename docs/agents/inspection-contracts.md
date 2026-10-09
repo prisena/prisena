@@ -21,7 +21,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
 | Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own the one open Root's generation/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
-| Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, `restoreWorkbenchLayout`, `transitionMaskedWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own six fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, responsive suppression, transient maximize/occlusion, reset defaults, which remembered layout it accepts, and the startup Welcome's mask; never own active-Tab policy, Workspace, Editor subroutes, evidence state, or the I/O that remembers a layout (`src/workbenchState.ts`, ADR-0173) |
+| Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, `restoreWorkbenchLayout`, `transitionMaskedWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own six fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, stacked Views' shares and every sash's range, snap line and reset (ADR-0174), responsive suppression, transient maximize/occlusion, reset defaults, which remembered layout it accepts, and the startup Welcome's mask; never own active-Tab policy, Workspace, Editor subroutes, evidence state, or the I/O that remembers a layout (`src/workbenchState.ts`, ADR-0173) |
 | Workbench Tab state | Discriminated File/Run/generation/opening Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route over its Session's document pages, its bounded inline `rows` windows and one replaceable page-local Preview window; let a Run Tab own one immutable successful Run snapshot and mutable Run Route; let a generation Tab (ADR-0092) own one Session-less copy of a generation snapshot that follows the live job only while it runs |
 | Opening Tab state | Correlation-bound `opening` Tab and source Open transitions under `src/workbench/` (ADR-0116) | Own the pending source's Tab placement, progress projection, cancellability and failure surface without a Session; replace that exact moved/reordered slot on successful publication, release the placeholder on every terminal path, and remove canceled Tabs only after native drain. Carry name, path, remoteness and a replayable origin as request-time display hints, never derived from progress. Display requested local metadata bytes separately from received remote bytes; only the latter supports average download speed |
 | Inspection Session state | The one typed Document state (`src/workbench/documentState.ts`) under Workbench-owned bindings | Own one Revision, the Inspection Document and the pages, deferred-page descriptors and outline listings projected from it, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
@@ -184,16 +184,28 @@ registry, or detached window.
 
 ## Tools and layout
 
-- A bottom-positioned Panel may remember any finite requested height but has no
-  fixed state-level maximum. Its normal effective size remains within the
-  current viewport, leaves the 35px Editor restore strip and finite separator
-  semantics, and never exposes infinity through pointer, keyboard, or ARIA.
-  Side-positioned Panel widths retain their finite 200–420px bounds.
-- The default docks Properties in the Secondary Side Bar under the Outline and
-  keeps Preview, Physical entries and Run Result in the Panel. A Workspace
-  window's requested layout is remembered across restarts in the Workbench
-  State Document (ADR-0173); a remembered layout the layout module refuses is
-  ignored whole. The empty startup Welcome masks every Region without
+- No Region has a fixed state-level maximum (ADR-0174): a Side Bar and a
+  side-positioned Panel keep Code-OSS's 170px minimum, a bottom Panel 77px, and
+  any finite larger request is remembered. Effective sizes stay within the
+  current viewport so the Editor keeps 220×70 — a bottom Panel may still leave
+  it only the 35px restore strip — and every sash exposes that finite range
+  through pointer, keyboard and ARIA, never infinity. Below half its minimum a
+  dragged Side Bar or Panel closes; a closed Side Bar or bottom Panel keeps a
+  pointer-only sash at its edge, and a double-click returns a Region to its
+  default size.
+- Views stacked in a Side Bar are separated by sashes that drag through the
+  stack the way Code-OSS's SplitView does (`resizeWorkbenchViewStack`); each
+  expanded View keeps its 28px header and a 120px body unless the Side Bar is
+  too short for every one to, and a double-click shares the nearest two
+  evenly. Their heights are remembered per View as shares of the Side Bar
+  (`viewSizes`). Editor Splits stop only at their Editor Groups' 220×90
+  minimum (`splitRatioBounds`).
+- The default stacks the Outline under the Explorer in the Primary Side Bar,
+  docks Properties alone in the Secondary Side Bar and keeps Preview, Physical
+  entries and Run Result in the Panel (ADR-0174). A Workspace window's
+  requested layout is remembered across restarts in the Workbench State
+  Document (ADR-0173, schema 2 since ADR-0174); a remembered layout the layout
+  module refuses is ignored whole. The empty startup Welcome masks every Region without
   rewriting the request, until the first Tab or the reader opens one. An
   Editor Window starts from its owner's current layout, asked through the
   opener when its Workbench mounts, and keeps none of its own.

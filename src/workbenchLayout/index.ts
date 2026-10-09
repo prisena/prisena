@@ -5,6 +5,7 @@ import type {
   WorkbenchPanelPosition,
   WorkbenchRegionState,
   WorkbenchViewId,
+  WorkbenchViewSizes,
 } from "../generated/wire/types";
 
 /**
@@ -18,6 +19,8 @@ import type {
  *   original height instead of reinterpreting a width as a height.
  * - `panelMaximized`: whether the Panel temporarily replaces the Editor along
  *   its dock axis.
+ * - `viewSizes`: each stacked View's height when the reader last sized it,
+ *   read as its share of its Side Bar (ADR-0174).
  */
 export type {
   WorkbenchLayoutState,
@@ -25,6 +28,7 @@ export type {
   WorkbenchPanelPosition,
   WorkbenchRegionState,
   WorkbenchViewId,
+  WorkbenchViewSizes,
 };
 
 export type WorkbenchRegionId = keyof WorkbenchLayoutRegions;
@@ -49,6 +53,12 @@ export type WorkbenchLayoutTransition =
       readonly type: "region.resize";
       readonly region: WorkbenchRegionId;
       readonly requestedSize: number;
+    }
+  | {
+      /** Remember stacked Views' heights; each is read as its share of the stack. */
+      readonly type: "region.resizeViews";
+      readonly region: WorkbenchRegionId;
+      readonly sizes: WorkbenchViewSizes;
     }
   | {
       readonly type: "panel.move";
@@ -97,6 +107,12 @@ export interface WorkbenchViewport {
 export interface ProjectedWorkbenchView {
   readonly id: WorkbenchViewId;
   readonly collapsed: boolean;
+  /**
+   * Its share of a stacked Side Bar's height: the height the reader last gave
+   * it, or the default share. A tabbed Panel shows one View at a time and
+   * ignores it.
+   */
+  readonly size: number;
 }
 
 export interface ProjectedWorkbenchRegion {
@@ -157,37 +173,63 @@ export type WorkbenchProjectionOutcome =
   | { readonly ok: true; readonly projection: WorkbenchLayoutProjection }
   | { readonly ok: false; readonly error: WorkbenchProjectionError };
 
+/** Where Reset Layout and a double-clicked sash put each Region. */
+const DEFAULT_REGION_SIZES = {
+  primarySidebar: 280,
+  secondarySidebar: 360,
+  bottomPanel: 220,
+} as const satisfies Readonly<Record<WorkbenchRegionId, number>>;
+/** The default width of a Panel docked beside the Editor. */
+const DEFAULT_SIDE_PANEL_SIZE = 320;
+
 export function createWorkbenchLayout(): WorkbenchLayoutState {
   return {
     regions: {
+      // The Outline navigates the page the way Code-OSS's Outline sits under
+      // its Explorer: on the left, beneath the files it came from (ADR-0174).
       primarySidebar: {
-        views: ["workspaceExplorer"],
+        views: ["workspaceExplorer", "activeTabOutline"],
         activeViewId: "workspaceExplorer",
         visible: true,
-        requestedSize: 280,
+        requestedSize: DEFAULT_REGION_SIZES.primarySidebar,
       },
-      // The Properties Tool reads beside the page, under its Outline, as a
-      // property sheet docks to the right; the Panel keeps the data Tools that
-      // want the Editor's full width.
+      // The Properties sheet reads beside the page, as a property sheet docks
+      // to the right; the Panel keeps the data Tools that want the Editor's
+      // full width.
       secondarySidebar: {
-        views: ["activeTabOutline", "properties"],
-        activeViewId: "activeTabOutline",
+        views: ["properties"],
+        activeViewId: "properties",
         visible: true,
-        requestedSize: 360,
+        requestedSize: DEFAULT_REGION_SIZES.secondarySidebar,
       },
       bottomPanel: {
         views: ["preview", "physicalEntries", "runResult"],
         activeViewId: "preview",
         visible: true,
-        requestedSize: 220,
+        requestedSize: DEFAULT_REGION_SIZES.bottomPanel,
       },
     },
     collapsedViews: [],
+    viewSizes: {},
     panelPosition: "bottom",
     panelAlignment: "justify",
-    panelCrossSize: 320,
+    panelCrossSize: DEFAULT_SIDE_PANEL_SIZE,
     panelMaximized: false,
   };
+}
+
+/**
+ * The size Reset Layout gives a Region, and the one a double-clicked sash
+ * returns it to: Code-OSS's sash reset asks its Part for a preferred size.
+ */
+export function defaultWorkbenchRegionSize(
+  state: WorkbenchLayoutState,
+  region: WorkbenchRegionId,
+): number {
+  if (region !== "bottomPanel") return DEFAULT_REGION_SIZES[region];
+  return state.panelPosition === "bottom"
+    ? DEFAULT_REGION_SIZES.bottomPanel
+    : DEFAULT_SIDE_PANEL_SIZE;
 }
 
 /**
@@ -364,6 +406,41 @@ export function transitionWorkbenchLayout(
       ...region,
       requestedSize: transition.requestedSize,
     })));
+  }
+
+  if (transition.type === "region.resizeViews") {
+    if (transition.region === "bottomPanel") {
+      return {
+        ok: false,
+        error: invalidState("The Panel shows one View at a time; only a Side Bar stacks Views."),
+      };
+    }
+    const sizes: Partial<Record<WorkbenchViewId, number>> = {};
+    for (const [view, size] of Object.entries(transition.sizes)) {
+      if (size === undefined) continue;
+      if (!isWorkbenchViewId(view) || !state.regions[transition.region].views.includes(view)) {
+        return {
+          ok: false,
+          error: invalidState(`View ${view} is not stacked in ${transition.region}.`),
+        };
+      }
+      const rounded = Math.round(size);
+      if (!Number.isFinite(size) || rounded < 1 || rounded > MAXIMUM_STACKED_VIEW_SIZE) {
+        return {
+          ok: false,
+          error: {
+            code: "invalid-size",
+            message: `Requested ${view} size ${size}px is outside 1..${MAXIMUM_STACKED_VIEW_SIZE}px.`,
+            region: transition.region,
+            minimum: 1,
+            maximum: MAXIMUM_STACKED_VIEW_SIZE,
+            received: size,
+          },
+        };
+      }
+      sizes[view] = rounded;
+    }
+    return success({ ...state, viewSizes: { ...state.viewSizes, ...sizes } });
   }
 
   const regionId = findViewRegion(state, transition.view);
@@ -637,6 +714,7 @@ export function projectWorkbenchLayout(
       .map((view) => ({
         id: view,
         collapsed: state.collapsedViews.includes(view),
+        size: state.viewSizes[view] ?? DEFAULT_STACKED_VIEW_SIZE,
       }));
     const activeCandidates = regionId === "bottomPanel"
       ? views.filter(({ collapsed }) => !collapsed)
@@ -715,8 +793,11 @@ const SIDE_REGION_SUPPRESSION_ORDER = [
   "bottomPanel",
   "primarySidebar",
 ] as const satisfies readonly WorkbenchRegionId[];
-const MINIMUM_EDITOR_WIDTH = 520;
-const MINIMUM_EDITOR_HEIGHT = 360;
+// Code-OSS's `DEFAULT_EDITOR_MIN_DIMENSIONS` (220x70): the Editor every sash
+// and every narrow window leaves standing before a Tool Region yields
+// (ADR-0174). A bottom Panel drag may still go down to the restore strip.
+const MINIMUM_EDITOR_WIDTH = 220;
+const MINIMUM_EDITOR_HEIGHT = 70;
 // Keep the 32px Pane tab strip plus its boundary reachable while the user
 // deliberately drags a bottom-docked Panel upward. Maximize is the distinct
 // mode that replaces this final Editor restore strip as well.
@@ -855,20 +936,185 @@ export interface WorkbenchSizeBounds {
   readonly maximum: number;
 }
 
+/**
+ * Code-OSS's Part minimums — 170px Side Bars, a 77px Panel — and no fixed
+ * ceiling (ADR-0174): a requested size may be anything finite, and projection
+ * clamps the effective size to the current viewport so the Editor keeps its
+ * own minimum. An explicit maximize transition is the only mode that replaces
+ * the Editor.
+ */
 export const WORKBENCH_REGION_SIZE_BOUNDS = {
-  primarySidebar: { minimum: 180, maximum: 420 },
-  secondarySidebar: { minimum: 200, maximum: 420 },
-  // Bottom-docked height has no state-level ceiling. Projection still clamps
-  // the effective height to the current viewport's Shell/Editor budget; an
-  // explicit maximize transition is the only mode that replaces the Editor.
-  bottomPanel: { minimum: 120, maximum: Number.POSITIVE_INFINITY },
+  primarySidebar: { minimum: 170, maximum: Number.POSITIVE_INFINITY },
+  secondarySidebar: { minimum: 170, maximum: Number.POSITIVE_INFINITY },
+  bottomPanel: { minimum: 77, maximum: Number.POSITIVE_INFINITY },
 } as const satisfies Readonly<Record<WorkbenchRegionId, WorkbenchSizeBounds>>;
 
 /** A side-docked Panel is measured as a width, so it takes Sidebar bounds. */
 export const WORKBENCH_PANEL_SIDE_SIZE_BOUNDS: WorkbenchSizeBounds = {
-  minimum: 200,
-  maximum: 420,
+  minimum: 170,
+  maximum: Number.POSITIVE_INFINITY,
 };
+
+/**
+ * The finite range a Region's sash drags it through in this projection: from
+ * its minimum to the size that leaves the Editor its own minimum, or the 35px
+ * restore strip above a bottom Panel (ADR-0046). A Region that is not shown
+ * is measured as it would be once opened. Dragged below half its minimum, a
+ * Region snaps closed, as a Code-OSS Part does.
+ */
+export function workbenchRegionDragBounds(
+  state: WorkbenchLayoutState,
+  projection: WorkbenchLayoutProjection,
+  region: WorkbenchRegionId,
+): WorkbenchSizeBounds {
+  const { minimum } = workbenchRegionSizeBounds(state, region);
+  const projected = projection.regions[region];
+  const current = projected.visible ? projected.effectiveSize : 0;
+  const opening = projected.visible ? 0 : regionOpeningCost(region, projection.viewport);
+  const spare = region === "bottomPanel" && state.panelPosition === "bottom"
+    ? projection.editor.height - WORKBENCH_EDITOR_RESTORE_HEIGHT - opening
+    : projection.editor.width - MINIMUM_EDITOR_WIDTH - opening;
+  return { minimum, maximum: Math.max(minimum, current, Math.floor(current + spare)) };
+}
+
+/**
+ * The Shell space opening a closed Region spends besides the Region itself:
+ * its 4px sash track, less the 4px the Activity rail stops spending on
+ * standing alone once the Primary Side Bar joins it.
+ */
+function regionOpeningCost(
+  region: WorkbenchRegionId,
+  viewport: WorkbenchViewport,
+): number {
+  if (region !== "primarySidebar") return REGION_GAP;
+  return viewport.activityBarVisible === false ? REGION_GAP : REGION_GAP - RAIL_STANDALONE_GAP;
+}
+
+/** Below this a dragged Region snaps closed, and above it it opens again. */
+export function workbenchRegionSnapSize(bounds: WorkbenchSizeBounds): number {
+  return Math.floor(bounds.minimum / 2);
+}
+
+/** The Workbench State Document's display bound on any one size. */
+const MAXIMUM_STACKED_VIEW_SIZE = 16_384;
+/** A stacked View's header, as the Dock draws it. */
+export const WORKBENCH_STACKED_VIEW_HEADER_SIZE = 28;
+/**
+ * The smallest a sash drags an expanded stacked View: its header and
+ * Code-OSS's 120px pane body.
+ */
+export const WORKBENCH_STACKED_VIEW_MINIMUM_SIZE = WORKBENCH_STACKED_VIEW_HEADER_SIZE + 120;
+/**
+ * The share of a stacked View the reader has not sized yet, so equal shares
+ * split a Side Bar evenly until the first drag.
+ */
+export const DEFAULT_STACKED_VIEW_SIZE = 240;
+
+/** One stacked View as a sash drag measures it, in CSS pixels. */
+export interface WorkbenchStackItem {
+  readonly size: number;
+  readonly minimum: number;
+  readonly maximum: number;
+}
+
+/**
+ * A stack's Views as one drag measures them: a collapsed View keeps its
+ * header; an expanded one grows without limit and shrinks to its minimum, or
+ * not at all while already below it. A Side Bar too short to give every
+ * expanded View that minimum lets each shrink to its header instead, so its
+ * sashes still move.
+ */
+export function workbenchStackItems(
+  views: readonly { readonly size: number; readonly collapsed: boolean }[],
+): WorkbenchStackItem[] {
+  const expanded = views.filter(({ collapsed }) => !collapsed);
+  const room = expanded.reduce((total, { size }) => total + size, 0);
+  const floor = room >= expanded.length * WORKBENCH_STACKED_VIEW_MINIMUM_SIZE
+    ? WORKBENCH_STACKED_VIEW_MINIMUM_SIZE
+    : WORKBENCH_STACKED_VIEW_HEADER_SIZE;
+  return views.map(({ size, collapsed }) => collapsed
+    ? { size, minimum: size, maximum: size }
+    : { size, minimum: Math.min(size, floor), maximum: Number.POSITIVE_INFINITY });
+}
+
+/**
+ * Code-OSS SplitView's sash drag over a Side Bar's stacked Views. The sash
+ * below item `sash` moves by `delta`: the Views above it take the change
+ * nearest first and the Views below give it nearest first, each within its
+ * own bounds, so a drag that meets one View's minimum carries on into the
+ * next. Returns every View's new size.
+ */
+export function resizeWorkbenchViewStack(
+  items: readonly WorkbenchStackItem[],
+  sash: number,
+  delta: number,
+): number[] {
+  const sizes = items.map(({ size }) => size);
+  if (!Number.isInteger(sash) || sash < 0 || sash >= items.length - 1 || !Number.isFinite(delta)) {
+    return sizes;
+  }
+  const up = [...items.keys()].slice(0, sash + 1).reverse();
+  const down = [...items.keys()].slice(sash + 1);
+  const sum = (indexes: readonly number[], term: (item: WorkbenchStackItem) => number) => (
+    indexes.reduce((total, index) => total + term(items[index]!), 0)
+  );
+  const minimum = Math.max(
+    sum(up, (item) => item.minimum - item.size),
+    sum(down, (item) => item.size - item.maximum),
+  );
+  const maximum = Math.min(
+    sum(up, (item) => item.maximum - item.size),
+    sum(down, (item) => item.size - item.minimum),
+  );
+  const moved = Math.min(maximum, Math.max(minimum, delta));
+  let growing = moved;
+  for (const index of up) {
+    const item = items[index]!;
+    const size = Math.min(item.maximum, Math.max(item.minimum, item.size + growing));
+    growing -= size - item.size;
+    sizes[index] = size;
+  }
+  let shrinking = moved;
+  for (const index of down) {
+    const item = items[index]!;
+    const size = Math.min(item.maximum, Math.max(item.minimum, item.size - shrinking));
+    shrinking += size - item.size;
+    sizes[index] = size;
+  }
+  return sizes;
+}
+
+/**
+ * Code-OSS's double-click on a pane sash: the nearest expanded Views on
+ * either side of it share their heights equally, the one above taking the odd
+ * pixel. Collapsed Views in between keep their headers.
+ */
+export function equalizeWorkbenchViewStack(
+  items: readonly WorkbenchStackItem[],
+  sash: number,
+): number[] {
+  const sizes = items.map(({ size }) => size);
+  const resizable = (index: number) => items[index]!.maximum > items[index]!.minimum;
+  const above = [...items.keys()].slice(0, sash + 1).reverse().find(resizable);
+  const below = [...items.keys()].slice(sash + 1).find(resizable);
+  if (above === undefined || below === undefined) return sizes;
+  const total = sizes[above]! + sizes[below]!;
+  sizes[above] = Math.ceil(total / 2);
+  sizes[below] = Math.floor(total / 2);
+  return sizes;
+}
+
+/**
+ * Whether the sash below stacked View `sash` can move anything: an expanded
+ * View must stand on each side of it.
+ */
+export function workbenchStackSashMovable(
+  views: readonly Pick<ProjectedWorkbenchView, "collapsed">[],
+  sash: number,
+): boolean {
+  return views.slice(0, sash + 1).some(({ collapsed }) => !collapsed)
+    && views.slice(sash + 1).some(({ collapsed }) => !collapsed);
+}
 
 /** Size bounds for a Region given where the Panel is currently docked. */
 export function workbenchRegionSizeBounds(
@@ -1028,6 +1274,22 @@ function validateWorkbenchLayoutState(
   for (const view of WORKBENCH_VIEW_IDS) {
     if (assignments[view] !== 1) {
       return invalidState(`View ${view} must be assigned exactly once.`);
+    }
+  }
+
+  const viewSizes: unknown = state.viewSizes;
+  if (typeof viewSizes !== "object" || viewSizes === null || Array.isArray(viewSizes)) {
+    return invalidState("View sizes must be an object.");
+  }
+  for (const [view, size] of Object.entries(viewSizes)) {
+    if (!isWorkbenchViewId(view)) return invalidState("View sizes name an unknown View.");
+    if (
+      typeof size !== "number"
+      || !Number.isInteger(size)
+      || size < 1
+      || size > MAXIMUM_STACKED_VIEW_SIZE
+    ) {
+      return invalidState(`View ${view} size must be a whole number within 1..${MAXIMUM_STACKED_VIEW_SIZE}px.`);
     }
   }
 

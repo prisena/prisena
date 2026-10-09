@@ -117,6 +117,7 @@ import { WorkbenchDockHost } from "./WorkbenchDockHost";
 import { ContextMenuProvider } from "../overlays/ContextMenu";
 import { WorkerAvailabilityPanelProvider } from "./workerAvailabilityPanel";
 import { useNoTextSelectionGuard } from "../../shared/textSelection";
+import { useObservedSize } from "../../shared/useObservedSize";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
 import { OpenPluginProgress } from "./OpenPluginProgress";
@@ -371,9 +372,13 @@ function InspectorWorkbenchLayout({
       || (regionId === "bottomPanel" && !explorerIsActive)
     ) {
       applyDockTransition({ type: "view.reveal", view: "workspaceExplorer" });
-    } else if (region.views.length === 1) {
+    } else if (region.views.length === 1 || regionId !== "bottomPanel") {
+      // Code-OSS: the active Explorer item closes the Side Bar the Explorer
+      // stands in, with the Outline stacked under it, rather than folding the
+      // Explorer away inside it.
       applyDockTransition({ type: "region.toggle", region: regionId });
     } else {
+      // Among the Panel's tabs only the Explorer itself is hidden.
       applyDockTransition({
         type: "view.toggleCollapsed",
         view: "workspaceExplorer",
@@ -769,6 +774,9 @@ function WorkspaceSplit({ node }: { node: WorkspaceSplitNode }) {
   if (node.kind !== "split") return null;
   const workspaceActions = useWorkbenchActions();
   const containerRef = useRef<HTMLDivElement>(null);
+  // Measured here, where the container's ref is attached before the effect
+  // runs; the divider's own effects would run before it.
+  const size = useObservedSize(containerRef);
   return (
     <div
       ref={containerRef}
@@ -777,9 +785,9 @@ function WorkspaceSplit({ node }: { node: WorkspaceSplitNode }) {
     >
       <SplitNodeView node={node.first} />
       <WorkspaceDivider
-        orientation={node.orientation}
-        ratio={node.ratio}
+        node={node}
         containerRef={containerRef}
+        extent={node.orientation === "vertical" ? size.width : size.height}
         onChange={(ratio) => workspaceActions.setSplitRatio(node.id, ratio)}
       />
       <SplitNodeView node={node.second} />

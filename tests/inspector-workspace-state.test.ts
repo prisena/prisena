@@ -754,13 +754,18 @@ describe("Inspector Workspace state", () => {
   });
 
   test("resizes a nested split by id without changing unrelated branches", () => {
-    let state = reduce(openSessions("session-a", "session-b"), split("session-b", "pane-1", "right"));
+    const state = reduce(openSessions("session-a", "session-b"), split("session-b", "pane-1", "right"));
     const splitId = state.layout.kind === "split" ? state.layout.id : "missing";
-    state = reduce(
-      state,
-      { type: "layout/set-split-ratio", splitId, ratio: 95 },
-    );
-    expect(state.layout.kind === "split" ? state.layout.ratio : null).toBe(90);
+    const ratioAfter = (ratio: number) => {
+      const next = reduce(state, { type: "layout/set-split-ratio", splitId, ratio });
+      return next.layout.kind === "split" ? next.layout.ratio : null;
+    };
+    // The divider keeps each side's Editor Group minimum in pixels (ADR-0174);
+    // the reducer refuses only a share no layout could draw.
+    expect(ratioAfter(95)).toBe(95);
+    expect(ratioAfter(37.256)).toBe(37.26);
+    expect(ratioAfter(100)).toBe(99);
+    expect(ratioAfter(Number.NaN)).toBe(50);
   });
 
   test("projects one active Session's document without leaking another's", () => {

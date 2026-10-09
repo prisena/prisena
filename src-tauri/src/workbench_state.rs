@@ -233,11 +233,12 @@ mod tests {
         };
         let layout = serde_json::json!({
             "regions": {
-                "primarySidebar": region(serde_json::json!(["workspaceExplorer"]), "workspaceExplorer", 280),
-                "secondarySidebar": region(serde_json::json!(["activeTabOutline", "properties"]), "activeTabOutline", 360),
+                "primarySidebar": region(serde_json::json!(["workspaceExplorer", "activeTabOutline"]), "workspaceExplorer", 280),
+                "secondarySidebar": region(serde_json::json!(["properties"]), "properties", 360),
                 "bottomPanel": region(serde_json::json!(["preview", "physicalEntries", "runResult"]), "preview", 220),
             },
             "collapsedViews": [],
+            "viewSizes": { "workspaceExplorer": 236, "activeTabOutline": 412 },
             "panelPosition": "right",
             "panelAlignment": "justify",
             "panelCrossSize": 220,
@@ -261,6 +262,12 @@ mod tests {
         unusable["regions"]["bottomPanel"]["views"] = serde_json::json!([]);
         assert_eq!(
             remember(&workspace, &unusable).unwrap_err(),
+            serde_json::json!("workbenchLayoutInvalid")
+        );
+        let mut zero_sized = layout.clone();
+        zero_sized["viewSizes"]["properties"] = serde_json::json!(0);
+        assert_eq!(
+            remember(&workspace, &zero_sized).unwrap_err(),
             serde_json::json!("workbenchLayoutInvalid")
         );
 

@@ -120,10 +120,14 @@ layout are presentation state. Breadcrumbs and structural quick navigation remai
 inside their owning Tab. Tools do not create source authority or another evidence
 owner. The UI has light, dark and system appearance and currently English copy.
 
-Properties reads in the Secondary Side Bar under the Outline by default; the
-Panel holds Preview, Physical entries and Run Result. A restart keeps the Tool
-Dock layout, the main window's position and size, and the reader's
-presentation choices — the Quick Look's colour, range and numbers, the
+The Outline stands under the Explorer on the left by default, Properties
+reads alone in the Secondary Side Bar, and the Panel holds Preview, Physical
+entries and Run Result (ADR-0174). Every boundary — Side Bars, the Panel, the
+Views stacked in a Side Bar, Editor Splits, the data Tools' metadata rail,
+the Plan's Phase Pair and the Settings window — drags freely down to its
+minimum and up to what the window can give, and windows go down to 400×270. A restart keeps the Tool
+Dock layout, including each stacked View's height, the main window's position
+and size, and the reader's presentation choices — the Quick Look's colour, range and numbers, the
 Plan's view and its map's zoom and Fit width, the metric profile's order, the data Tools' metadata
 rail and columns, and the Run Result's context — in the Workbench State
 Document and AppKit's frame autosave (ADR-0173). The empty startup Welcome

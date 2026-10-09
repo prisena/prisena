@@ -81,7 +81,57 @@ export function setSplitRatio(
   };
 }
 
+/**
+ * A Split's share for its first side, in percent: any finite share strictly
+ * inside the Split, to a hundredth. Where the divider may actually go is
+ * measured in pixels — each side keeps its Editor Groups' minimum
+ * (`splitRatioBounds`, ADR-0174) — so this only refuses a share no layout
+ * could draw.
+ */
 function clampSplitRatio(ratio: number): number {
   if (!Number.isFinite(ratio)) return 50;
-  return Math.min(90, Math.max(10, Math.round(ratio)));
+  return Math.min(99, Math.max(1, Math.round(ratio * 100) / 100));
+}
+
+/**
+ * The smallest Editor Group a divider leaves: Code-OSS's
+ * `DEFAULT_EDITOR_MIN_DIMENSIONS` width, and a height that keeps Prisena's
+ * 54px Tab band with a little of its page under it.
+ */
+export const EDITOR_GROUP_MINIMUM_SIZE = { width: 220, height: 90 } as const;
+/** The Split track between two sides (`--shell-gutter`). */
+export const SPLIT_GUTTER = 8;
+
+/**
+ * The least room a subtree takes along one axis: Groups beside each other
+ * along it add up with the gutter between them; Groups across it need only
+ * the largest of them.
+ */
+export function minimumSplitExtent(
+  node: WorkspaceSplitNode,
+  axis: "width" | "height",
+): number {
+  if (node.kind === "pane") return EDITOR_GROUP_MINIMUM_SIZE[axis];
+  const first = minimumSplitExtent(node.first, axis);
+  const second = minimumSplitExtent(node.second, axis);
+  return (node.orientation === "vertical") === (axis === "width")
+    ? first + SPLIT_GUTTER + second
+    : Math.max(first, second);
+}
+
+/**
+ * Where a Split's divider may stand in a container `extent` pixels long, as
+ * a share of the room beside the gutter, so that each side keeps its own
+ * minimum; `null` when the container cannot hold both minimums.
+ */
+export function splitRatioBounds(
+  node: Extract<WorkspaceSplitNode, { kind: "split" }>,
+  extent: number,
+): { readonly minimum: number; readonly maximum: number } | null {
+  const axis = node.orientation === "vertical" ? "width" : "height";
+  const room = extent - SPLIT_GUTTER;
+  const first = minimumSplitExtent(node.first, axis);
+  const second = minimumSplitExtent(node.second, axis);
+  if (!Number.isFinite(room) || room <= 0 || first + second > room) return null;
+  return { minimum: (first / room) * 100, maximum: 100 - (second / room) * 100 };
 }

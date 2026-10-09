@@ -65,9 +65,11 @@ const regionOf = (container: ParentNode, view: string) => container
   ?.closest("[data-workbench-tool-region]")
   ?.getAttribute("data-workbench-tool-region") ?? null;
 
-// The reader closed the Primary Side Bar and docked Properties in the Panel.
+// The reader moved the Outline to the right, closed the Primary Side Bar and
+// docked Properties in the Panel.
 const remembered = applyLayout(
   createWorkbenchLayout(),
+  moveView("activeTabOutline", "secondarySidebar"),
   toggleRegion("primarySidebar"),
   moveView("properties", "bottomPanel", 0),
 );
@@ -98,13 +100,17 @@ describe("the remembered Tool Dock layout", () => {
     await loadWorkbenchState();
     const dom = await mountReactDom(workbench([paneOf(sessionBinding())]));
     try {
-      // With nothing remembered, Properties reads under the Outline.
+      // With nothing remembered, the Outline stands under the Explorer and
+      // Properties beside the page.
+      expect(regionOf(dom.container, "activeTabOutline")).toBe("primarySidebar");
       expect(regionOf(dom.container, "properties")).toBe("secondarySidebar");
       await dom.click(buttonNamed(dom.container, "Close Panel"));
       flushWorkbenchState();
       expect(fake.written).toHaveLength(1);
       expect(fake.written[0]!.regions.bottomPanel.visible).toBe(false);
-      expect(fake.written[0]!.regions.secondarySidebar.views).toEqual(["activeTabOutline", "properties"]);
+      expect(fake.written[0]!.regions.primarySidebar.views).toEqual(["workspaceExplorer", "activeTabOutline"]);
+      expect(fake.written[0]!.regions.secondarySidebar.views).toEqual(["properties"]);
+      expect(fake.written[0]!.viewSizes).toEqual({});
     } finally {
       await dom.dispose();
     }

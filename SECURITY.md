@@ -488,8 +488,9 @@ automated and Browser Mock checks cover distinct scopes.
 - Workspace Roots, listings, and Explorer state are Window-owned and
   process-local. There is no filesystem watcher or Workspace persistence
   interface.
-- The Workbench State Document (ADR-0173) persists only the Tool Dock layout
-  and at most 64 bounded presentation tokens, in an owner-only, no-follow,
+- The Workbench State Document (ADR-0173) persists only the Tool Dock layout,
+  with at most one height per stacked View (ADR-0174), and at most 64 bounded
+  presentation tokens, in an owner-only, no-follow,
   64 KiB-bounded file beside the settings mirrors. It carries no path, Root,
   Session, evidence or secret, grants no authority, and a damaged document is
   discarded rather than repaired. AppKit keeps the main window's frame in the

@@ -266,6 +266,7 @@ export const en = {
   "shell.resizePrimarySidebar": "Resize Primary Side Bar",
   "shell.resizeSecondarySidebar": "Resize Secondary Side Bar",
   "shell.resizeBottomPanel": "Resize Bottom Panel",
+  "shell.resizeStackedViews": "Resize {above} and {below}",
   "shell.movePanel": "Move Panel",
   "shell.movePanelLeft": "Move Panel Left",
   "shell.movePanelBottom": "Move Panel to Bottom",

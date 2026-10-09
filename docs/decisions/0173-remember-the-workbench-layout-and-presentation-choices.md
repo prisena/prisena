@@ -1,5 +1,13 @@
 # ADR-0173: Remember the Workbench layout and presentation choices across restarts
 
+> [!WARNING]
+> **Schema 1 and the Properties-under-Outline default superseded by
+> [ADR-0174](0174-let-every-workbench-boundary-follow-the-pointer.md).** The
+> document is now schema 2: the layout also remembers each stacked View's
+> height, and a schema 1 document is read and rewritten as schema 2. The
+> default stacks the Outline under the Explorer and leaves Properties alone
+> in the Secondary Side Bar. The original body is preserved.
+
 - **Status:** Accepted and implemented 2026-10-09; automated gates, a Browser
   Mock check, the three commands over Tauri's mock IPC and a native relaunch
   of the development app (main window frame restored, an off-screen frame

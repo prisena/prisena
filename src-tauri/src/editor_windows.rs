@@ -26,6 +26,12 @@ use tauri::{LogicalPosition, TitleBarStyle};
 /// both which Windows the popup handler mints and which chrome they may use.
 const EDITOR_WINDOW_LABEL_PREFIX: &str = "prisena-editor-";
 
+/// The smallest content size any Prisena window takes, Workspace owner and
+/// Editor Window alike: Code-OSS's `WindowMinimumSize` (400x270). The Tool
+/// Dock yields Regions as a window narrows, so the Editor keeps its own
+/// minimum down to here (ADR-0174).
+const WINDOW_MINIMUM_SIZE: (f64, f64) = (400.0, 270.0);
+
 /// True for a Window that is an Editor Window rather than a Workspace owner.
 pub(crate) fn is_editor_window_label(label: &str) -> bool {
     label.starts_with(EDITOR_WINDOW_LABEL_PREFIX)
@@ -145,7 +151,7 @@ pub(crate) fn owner_window_builder<'a, R: Runtime>(
             .window_features(features)
             .title(&popup_title)
             .inner_size(1080.0, 700.0)
-            .min_inner_size(720.0, 500.0)
+            .min_inner_size(WINDOW_MINIMUM_SIZE.0, WINDOW_MINIMUM_SIZE.1)
             .visible(false)
             .focused(false)
             .resizable(true)
@@ -254,7 +260,7 @@ pub(crate) fn owner_window_builder<'a, R: Runtime>(
         })
         .title(title)
         .inner_size(1440.0, 920.0)
-        .min_inner_size(1080.0, 700.0)
+        .min_inner_size(WINDOW_MINIMUM_SIZE.0, WINDOW_MINIMUM_SIZE.1)
         .resizable(true)
         .decorations(true);
     // ADR-0055's overlay title bar and inset traffic lights, offered by Tauri

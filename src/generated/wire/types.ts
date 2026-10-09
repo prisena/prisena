@@ -4215,6 +4215,10 @@ export interface WorkbenchLayoutState {
     readonly panelMaximized: boolean;
     readonly panelPosition: WorkbenchPanelPosition;
     readonly regions: WorkbenchLayoutRegions;
+    /**
+     * How each Side Bar shares its height among its stacked Views.
+     */
+    readonly viewSizes: WorkbenchViewSizes;
 }
 /**
  * One Region's requested intent: its Tool Views in order, the active one, whether it is open and its requested size.
@@ -4248,6 +4252,20 @@ export interface WorkbenchStateView {
     readonly presentation: {
         readonly [k: string]: string;
     };
+}
+/**
+ * Each stacked Tool View's height when the reader last sized it, in CSS pixels (ADR-0174). A Side Bar shares its height among its expanded Views in these proportions; a View without one takes the layout's default share.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "WorkbenchViewSizes".
+ */
+export interface WorkbenchViewSizes {
+    readonly activeTabOutline?: number;
+    readonly physicalEntries?: number;
+    readonly preview?: number;
+    readonly properties?: number;
+    readonly runResult?: number;
+    readonly workspaceExplorer?: number;
 }
 export interface WorkerCapabilityEntryV1 {
     /**

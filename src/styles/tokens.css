@@ -590,9 +590,9 @@
 
 * { box-sizing: border-box; }
 html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-body { min-width: 980px; background: var(--surface-canvas); color: var(--text-primary); font-size: var(--font-size-base); -webkit-font-smoothing: antialiased; }
-/* Match the native Editor Window's minimum without widening its viewport. */
-body:has(.editor-window-root) { min-width: 720px; }
+/* Every window's native minimum (Code-OSS's 400x270, ADR-0174), Workspace
+ * owner and Editor Window alike; below that the Shell would only clip. */
+body { min-width: 400px; background: var(--surface-canvas); color: var(--text-primary); font-size: var(--font-size-base); -webkit-font-smoothing: antialiased; }
 button, textarea, input { font: inherit; }
 button { color: inherit; border: 0; }
 button:not(:disabled), summary { cursor: default; }

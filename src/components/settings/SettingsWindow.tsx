@@ -1,9 +1,11 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -36,6 +38,16 @@ import { PendingCommit } from "./pendingCommit";
 import { PluginCapabilityMatrix } from "./PluginCapabilityMatrix";
 import { createSettingsViewSource } from "./settingsViewSource";
 import { WorkerQueryResources } from "./WorkerQueryResources";
+import {
+  moveSettingsWindow,
+  resizeSettingsWindow,
+  settingsWindowFrame,
+  type SettingsWindowArea,
+  type SettingsWindowEdges,
+  type SettingsWindowFrame,
+  type SettingsWindowGeometry,
+} from "./settingsWindowFrame";
+import { beginPointerDrag, type PointerDragOptions } from "../workbench/sashDrag";
 
 const GUARDED_DOMAINS: ReadonlySet<SettingsDomain> = new Set(
   SETTINGS_DOMAINS.filter((domain) => domain.guarded).map((domain) => domain.id),
@@ -47,6 +59,28 @@ const GUARDED_DOMAINS: ReadonlySet<SettingsDomain> = new Set(
  * button unnecessary without ever losing what the user typed.
  */
 const TYPED_COMMIT_DEBOUNCE_MS = 1000;
+
+/**
+ * Where the reader last left the window, for as long as the process runs:
+ * Code-OSS reopens a modal editor at its last size, and so does this.
+ */
+let rememberedGeometry: SettingsWindowGeometry | null = null;
+
+/** Every edge and corner resizes the window, as upstream's resizable modal does. */
+const SETTINGS_WINDOW_EDGES: readonly {
+  readonly id: string;
+  readonly edges: SettingsWindowEdges;
+  readonly cursor: PointerDragOptions["cursor"];
+}[] = [
+  { id: "n", edges: { north: true }, cursor: "row-resize" },
+  { id: "s", edges: { south: true }, cursor: "row-resize" },
+  { id: "e", edges: { east: true }, cursor: "col-resize" },
+  { id: "w", edges: { west: true }, cursor: "col-resize" },
+  { id: "nw", edges: { north: true, west: true }, cursor: "nwse-resize" },
+  { id: "se", edges: { south: true, east: true }, cursor: "nwse-resize" },
+  { id: "ne", edges: { north: true, east: true }, cursor: "nesw-resize" },
+  { id: "sw", edges: { south: true, west: true }, cursor: "nesw-resize" },
+];
 
 /**
  * The application settings surface: one floating window layered over the
@@ -66,6 +100,51 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [revealed, setRevealed] = useState<ReadonlySet<SettingsDomain>>(new Set());
   const dialogRef = useRef<HTMLElement | null>(null);
+  const blockRef = useRef<HTMLDivElement | null>(null);
+  const [geometry, setGeometry] = useState<SettingsWindowGeometry | null>(() => rememberedGeometry);
+  const [area, setArea] = useState<SettingsWindowArea | null>(null);
+  // The area the window may take: the viewport below the title bar, which the
+  // block keeps clear with its top padding.
+  const measureArea = useCallback((): SettingsWindowArea | null => {
+    const block = blockRef.current;
+    if (!block) return null;
+    return {
+      width: block.clientWidth,
+      height: block.clientHeight,
+      top: Number.parseFloat(getComputedStyle(block).paddingTop) || 0,
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const measure = () => setArea(measureArea());
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measureArea]);
+  const frame = !maximized && geometry && area ? settingsWindowFrame(geometry, area) : null;
+  const placeWindow = (next: SettingsWindowGeometry | null) => {
+    rememberedGeometry = next;
+    setGeometry(next);
+  };
+  /** Follow one resize or move from where the window stands now. */
+  const beginFrameDrag = (
+    event: ReactPointerEvent<HTMLElement>,
+    cursor: PointerDragOptions["cursor"],
+    next: (start: SettingsWindowFrame, deltaX: number, deltaY: number, zone: SettingsWindowArea) => SettingsWindowGeometry,
+  ) => {
+    const bounds = dialogRef.current?.getBoundingClientRect();
+    const zone = measureArea();
+    if (!bounds || !zone) return;
+    event.preventDefault();
+    const start = { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height };
+    beginPointerDrag({
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      cursor,
+      sash: event.currentTarget,
+      onMove: (deltaX, deltaY) => placeWindow(next(start, deltaX, deltaY, zone)),
+    });
+  };
 
   useEffect(() => {
     viewSource.start();
@@ -156,6 +235,7 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
 
   return (
     <div
+      ref={blockRef}
       className="settings-modal-block"
       // Clicking the dimmed Workbench behind the window dismisses it, the way
       // the surrounding block behaves upstream.
@@ -164,7 +244,7 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
       }}
     >
       <section
-        className={cx("settings-window", maximized && "is-maximized")}
+        className={cx("settings-window", maximized && "is-maximized", frame && "is-placed")}
         role="dialog"
         aria-modal="false"
         aria-label={t("settings.title")}
@@ -172,10 +252,35 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
         ref={(node) => {
           dialogRef.current = node;
         }}
+        style={frame
+          ? { left: frame.left, top: frame.top, width: frame.width, height: frame.height }
+          : undefined}
       >
+      {!maximized && SETTINGS_WINDOW_EDGES.map(({ id, edges, cursor }) => (
+        <div
+          key={id}
+          className={`settings-window__edge is-${id}`}
+          aria-hidden="true"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            beginFrameDrag(event, cursor, (start, deltaX, deltaY, zone) => (
+              resizeSettingsWindow(start, edges, deltaX, deltaY, zone)
+            ));
+          }}
+          // Upstream's sash reset: back to the default size, centred.
+          onDoubleClick={() => placeWindow(null)}
+        />
+      ))}
       <header
         className="settings-window__header"
         onDoubleClick={() => setMaximized((previous) => !previous)}
+        onPointerDown={(event) => {
+          // The header moves the window, as upstream's modal header does;
+          // its buttons stay buttons and a maximized window stays put.
+          if (event.button !== 0 || maximized) return;
+          if (event.target instanceof Element && event.target.closest("button")) return;
+          beginFrameDrag(event, "grabbing", moveSettingsWindow);
+        }}
       >
         <span className="settings-window__title">
           <WorkbenchIcon name="settings" />

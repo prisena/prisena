@@ -86,10 +86,16 @@
 .workspace-split-divider span { display: block; background: var(--card-border); }
 .workspace-split-divider.is-vertical span { width: 1px; height: 100%; }
 .workspace-split-divider.is-horizontal span { width: 100%; height: 1px; }
+/* Highlighted once the pointer has rested 300ms, at once while dragged or
+ * focused (Code-OSS `sash.ts`); Editor Group sashes draw no grip. */
+.workspace-split-divider,
+.workspace-split-divider span { transition: background-color .1s ease-out; }
 .workspace-split-divider:hover,
-.workspace-split-divider:focus-visible { background: var(--accent-soft); }
-.workspace-split-divider:hover span,
-.workspace-split-divider:focus-visible span { background: var(--accent); }
+.workspace-split-divider:hover span { transition-delay: .3s; }
+.workspace-split-divider:is(:hover, :focus-visible, .is-active) { background: var(--accent-soft); }
+.workspace-split-divider:is(:hover, :focus-visible, .is-active) span { background: var(--accent); }
+.workspace-split-divider:is(:focus-visible, .is-active),
+.workspace-split-divider:is(:focus-visible, .is-active) span { transition-delay: 0s; }
 .new-column-drop-layer { position: absolute; z-index: 80; inset: 9px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 1fr); gap: var(--space-2); padding: var(--space-2); pointer-events: none; background: color-mix(in srgb, var(--surface-canvas) 68%, transparent); border: 1px solid var(--border-strong); border-radius: var(--radius-outer); box-shadow: var(--shadow-popover); backdrop-filter: blur(5px); }
 .new-column-drop-layer__existing { background: color-mix(in srgb, var(--surface-code) 70%, transparent); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
 .new-column-drop-layer > .document-tab-drop-target { display: grid; place-items: center; pointer-events: auto; background: color-mix(in srgb, var(--accent-soft) 54%, var(--surface-panel)); border: 2px dashed var(--accent-border); border-radius: var(--radius-inner); }

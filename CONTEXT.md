@@ -623,7 +623,7 @@ The presentation-only arrangement of Prisena's fixed Tool Views among Primary Si
 _Avoid_: Dock Tree, Editor Split Tree, Workspace state, Workspace restoration
 
 **Workbench State Document**:
-The native, Host-owned record of what the reader left the Workbench looking like (ADR-0173): the Tool Dock Layout a Workspace window last requested and the remembered Presentation Choices. It is state, not configuration — last writer wins, outside the Application Settings Document's revision, concurrency and export — and it holds no path, Root, Session, Tab, Run, evidence or secret.
+The native, Host-owned record of what the reader left the Workbench looking like (ADR-0173): the Tool Dock Layout a Workspace window last requested, with each stacked View's height as its share of its Side Bar (schema 2, ADR-0174), and the remembered Presentation Choices. It is state, not configuration — last writer wins, outside the Application Settings Document's revision, concurrency and export — and it holds no path, Root, Session, Tab, Run, evidence or secret.
 _Avoid_: settings, Workspace restoration, session store, localStorage
 
 **Presentation Choice**:

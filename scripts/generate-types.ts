@@ -227,21 +227,27 @@ function readonlyTypes(source: string): string {
   }
 }
 
-/** A schema as the validators read it: no annotations, tagged unions dispatched by tag. */
-function validatorSchema(value: Json, key = ""): Json {
+/**
+ * A schema as the validators read it: no annotations, tagged unions dispatched
+ * by tag. `named` marks a `properties` or `definitions` map, whose keys are
+ * names rather than keywords — a field may itself be called `properties`.
+ */
+function validatorSchema(value: Json, named = false): Json {
   if (Array.isArray(value)) return value.map((item) => validatorSchema(item));
   if (!isObject(value)) return value;
+  if (named) {
+    return Object.fromEntries(Object.entries(value).map(([name, child]) => [name, validatorSchema(child)]));
+  }
   const out: JsonObject = {};
   for (const [name, child] of Object.entries(value)) {
-    if (ANNOTATIONS.has(name) && key !== "properties" && key !== "definitions") continue;
-    if (name === "format" && typeof child === "string" && !["properties", "definitions"].includes(key)) {
+    if (ANNOTATIONS.has(name)) continue;
+    if (name === "format" && typeof child === "string") {
       // Widths are enforced by `minimum`/`maximum`; floats need no format.
       if (!WIDTH_FORMATS.includes(child) && !FLOAT_FORMATS.includes(child)) fail(`unsupported format ${child}`);
       continue;
     }
-    out[name] = validatorSchema(child, name);
+    out[name] = validatorSchema(child, name === "properties" || name === "definitions");
   }
-  if (key === "properties" || key === "definitions") return out;
   const oneOf = out.oneOf;
   // A documented Rust unit enum is a `oneOf` of one-value string enums; a
   // validator needs only the value set.

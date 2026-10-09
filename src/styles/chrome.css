@@ -3,7 +3,7 @@
 /* App chrome and appearance. The row is part of the shell: no line or shadow
  * under it, because Code-OSS 1.139.1 Modern UI drops the main window's
  * `titleBar.border` and the cards below draw their own top edges. */
-.app-chrome { position: relative; z-index: 2; height: var(--titlebar-height); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: 0 12px; color: var(--titlebar-foreground); background: var(--surface-titlebar); -webkit-app-region: drag; }
+.app-chrome { position: relative; z-index: 2; height: var(--titlebar-height); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: 0 12px; color: var(--titlebar-foreground); background: var(--surface-titlebar); -webkit-app-region: drag; container: app-chrome / inline-size; }
 .app-chrome.is-compact { height: 44px; }
 /* Upstream `.part.titlebar.inactive > *`: the whole strip dims with the Window. */
 .app-chrome.is-inactive > * { opacity: .6; }
@@ -47,6 +47,18 @@
 .command-center > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; }
 /* Upstream `.command-center.hide`: the trigger yields to the widget above it. */
 .command-center.is-hidden { visibility: hidden; }
+/* Down to the 400px window minimum (ADR-0174) the three columns stay centred
+ * on the Window: the centre folds first, so the actions never run over it.
+ * The Command Center keeps only its search glyph, then the history arrows
+ * step aside; both stay reachable from the keyboard. */
+@container app-chrome (max-width: 600px) {
+  .app-chrome__center { width: auto; }
+  .app-chrome__center .command-center { flex: 0 0 auto; }
+  .app-chrome__center .command-center > span:not(.workbench-icon) { display: none; }
+}
+@container app-chrome (max-width: 460px) {
+  .app-chrome__center .workbench-navigation-controls { display: none; }
+}
 .toolbar-button, .primary-button { -webkit-app-region: no-drag; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 29px; padding: 0 11px; color: var(--control-text); background: linear-gradient(var(--control-top), var(--control-bottom)); border: 1px solid var(--control-border); border-radius: var(--radius-inner); box-shadow: var(--shadow-control); font-weight: 600; font-size: var(--font-size-md); }
 .toolbar-button:hover, .primary-button:hover { background: var(--control-hover); }
 .toolbar-button svg, .primary-button svg { width: 14px; height: 14px; }

@@ -5,6 +5,40 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Every boundary in the Workbench follows the pointer, as Code-OSS's sashes do
+  (ADR-0174). A sash between two Views stacked in a Side Bar resizes them,
+  carrying on into the next View once one reaches its minimum, and a
+  double-click shares them evenly; their heights are remembered across
+  restarts. Side Bars and a side-docked Panel no longer stop at 420px and every
+  sash runs until the Editor keeps 220px (bottom Panel: down to its restore
+  strip). A Side Bar or Panel dragged below half its minimum closes, and a
+  closed one can be dragged back out from its edge; a double-click on a
+  Region's sash returns it to its default size. Editor Splits stop only at
+  their Editor Groups' minimum instead of 10–90 percent and even out on a
+  double-click; the Preview metadata rail and the Plan's Phase Pair splitter
+  lost their fixed limits too. The Settings window resizes from any edge or
+  corner and moves by its header, as Code-OSS's modal editor does, settling
+  back into the centre near it; a double-clicked edge restores its default. While a sash is dragged the whole page keeps its
+  resize cursor and selects nothing, and a sash highlights after the pointer
+  rests on it, as upstream's do.
+
+- The Outline stands under the Explorer on the left by default, and Properties
+  reads alone in the Secondary Side Bar. Clicking the selected Explorer item in
+  the Activity rail closes that Side Bar, Outline and all, as Code-OSS does. A
+  remembered layout keeps its own placement; Reset Layout returns to the new
+  default.
+
+- Windows go down to Code-OSS's 400×270 (the main window stopped at 1080×700,
+  Editor Windows at 720×500). A narrow title bar keeps the Command Center
+  centred by showing only its search glyph, then hiding the history arrows; a
+  narrow Status Bar clips instead of running items into each other.
+
+- The Workbench State Document is schema 2: the layout also keeps each stacked
+  View's height. A schema 1 document is read as before and rewritten as schema
+  2 by the next change; the previous build leaves a schema 2 document
+  untouched. The wire type generator no longer mistakes a field named
+  `properties` for the JSON Schema keyword.
+
 - The Workbench remembers how the reader left it (ADR-0173). A restart keeps
   the Tool Dock layout — which Region holds each Tool, which Regions are open,
   their sizes, the Panel's position, alignment and maximized mode — and the
