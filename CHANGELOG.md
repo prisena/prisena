@@ -19,9 +19,9 @@ interfaces are still experimental.
   figures; and a page titled "Row Group #0" no longer says "Row group" above
   it. Figure captions that restated their labels, the Preview, Explorer,
   Query, generator and Connections explanations, the Plan's evidence labels
-  at rest, the Physical entries' context rail and the caveat every Open
-  repeated are gone; a reason stays wherever something is unavailable,
-  partial or refused.
+  at rest, the Physical entries' context rail, a rows window's note
+  restating its own title and the caveat every Open repeated are gone; a
+  reason stays wherever something is unavailable, partial or refused.
 - Tables draw a hairline between columns, head and body, and every column is
   its own cell: the two-line compound cells ("16.6 KiB / of 34.9 KiB 2.11×")
   are split into columns of their own, the row's way in frozen while a wide
