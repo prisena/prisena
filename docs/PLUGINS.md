@@ -1017,8 +1017,15 @@ Session is `live`, three scoped reads: `project` (one retained projection
 of one of the producer's own Functions), `rows` (one Arrow window of one of
 its live reads) and `openLink` (follow a link as a page link would), and the
 Tab's `pointer` (the page the reader points at, shared with the Outline; it
-reads nothing). It keeps its UI state as React state and adds no Workbench
-state or action; the Host's authority checks apply to every read.
+reads nothing), and `memory`: the reader's remembered choices for its kind's
+own controls (ADR-0173), scoped by the Workbench so a renderer reads and writes
+only `<kind>.<name>`. A choice is a short token the renderer checks against its
+own closed set — `usePresentationChoice(memory, name, choices, default)` in
+`src/shared/presentationMemory.ts` reads a token it does not offer as its
+default — and it survives Tabs, windows and restarts; the Quick Look keeps its
+colour, range and numbers this way. It keeps every other UI state as React
+state and adds no Workbench state or action; the Host's authority checks apply
+to every read.
 `plugins/formats/parquet/frontend/` (`parquet.ts`, `parquetQuickLook.tsx`) is
 the worked example. A replacement page delivers new block presentation
 identities and remounts their local state. Its inline rows slots survive only

@@ -1678,6 +1678,9 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         editor_windows::present_editor_window,
         editor_windows::focus_workspace_window,
         editor_windows::close_editor_window,
+        crate::workbench_state::read_workbench_state,
+        crate::workbench_state::remember_workbench_layout,
+        crate::workbench_state::remember_presentation_choice,
     ])
 }
 
@@ -1698,6 +1701,7 @@ pub fn run() {
         .manage(remote_roots::BucketCursorRegistry::default())
         .setup(move |app| {
             connection_runtime::install_application_registry(app);
+            crate::workbench_state::install_workbench_state(app);
             crate::performance_capture::install(app.handle().clone());
             let registry = app.state::<connection_runtime::ApplicationRegistryState>();
             let _ = tauri::async_runtime::block_on(registry.reconcile_credential_cleanup());

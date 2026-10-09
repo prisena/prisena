@@ -28,6 +28,10 @@ use prisena_core::host_api::{
     SessionPresentationResponse, SessionSourceReopenRequest, WorkspaceSourceRequest,
     WorkspaceWindowEvent, WorkspaceWindowGeometry,
 };
+use prisena_core::workbench_state::{
+    PresentationChoiceChanged, RememberPresentationChoiceRequest, RememberWorkbenchLayoutRequest,
+    WorkbenchStateView,
+};
 use prisena_core::workspace_root::{
     WorkspaceEntryPage, WorkspaceEntryRecognitionBatch, WorkspaceRootSummary,
 };
@@ -119,6 +123,11 @@ pub fn roots() -> Vec<Root> {
         Root::input::<CredentialVaultAction>(),
         Root::output::<CredentialVaultOutcome>(),
         Root::output::<CredentialVaultChanged>(),
+        // The Workbench State Document: the remembered layout and presentation choices.
+        Root::output::<WorkbenchStateView>(),
+        Root::input::<RememberWorkbenchLayoutRequest>(),
+        Root::input::<RememberPresentationChoiceRequest>(),
+        Root::output::<PresentationChoiceChanged>(),
         // Workspace windows.
         Root::input::<NativeHoverRequest>(),
         Root::input::<FocusWorkspaceWindowRequest>(),

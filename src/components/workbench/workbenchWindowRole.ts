@@ -21,6 +21,11 @@ export interface WorkbenchWindowCapabilities {
   readonly explorer: boolean;
   /** Commands that pick or replace this Workspace's Root. */
   readonly workspaceRootActions: boolean;
+  /**
+   * Whether its Tool Dock layout is remembered across restarts (ADR-0173). An
+   * Editor Window starts from the remembered layout but keeps none of its own.
+   */
+  readonly keepsLayout: boolean;
 }
 
 export function windowCapabilities(
@@ -32,5 +37,6 @@ export function windowCapabilities(
     activityBar: owner,
     explorer: owner,
     workspaceRootActions: owner,
+    keepsLayout: owner,
   };
 }

@@ -1,5 +1,11 @@
 # ADR-0037: Move the Panel and Editor Groups by drag, on corrected Modern UI metrics
 
+> [!WARNING]
+> **"Layout still does not persist" superseded by
+> [ADR-0173](0173-remember-the-workbench-layout-and-presentation-choices.md).**
+> Placements are now remembered across restarts. The original body is
+> preserved.
+
 - **Status:** Accepted; implemented; focused automated tests and frontend build
   passed 2026-08-09; Browser Mock spot check passed 2026-08-09; native
   acceptance pending

@@ -10,8 +10,10 @@ import {
 import { describePlanShortfall } from "./planShortfalls";
 import { PlanNodeShortfalls } from "./PlanNodeShortfalls";
 import { useI18n } from "../../i18n";
+import { usePresentationChoice } from "../../shared/presentationMemory";
 import { useObservedSize } from "../../shared/useObservedSize";
 import type { PlanProjection } from "../../types";
+import { WORKBENCH_PRESENTATION } from "../../workbenchState";
 import {
   createMetricProfileModel,
   type MetricProfileModel,
@@ -23,6 +25,8 @@ import { dataFusionPresentationTone } from "./planModel";
 import { cx } from "../../shared/classNames";
 import { SearchGlyph } from "../primitives/Glyphs";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+
+const METRIC_PROFILE_SORTS: readonly MetricProfileSort[] = ["planOrder", "valueDescending"];
 
 export interface MetricProfileViewProps {
   projection: PlanProjection;
@@ -52,7 +56,13 @@ export function MetricProfileSequenceView({
   const profile = useMemo(() => compiledProfile ?? createMetricProfileModel(projection), [compiledProfile, projection]);
   const [metricId, setMetricId] = useState(profile.metricKeys[0]?.id ?? "");
   const [metricQuery, setMetricQuery] = useState("");
-  const [sort, setSort] = useState<MetricProfileSort>("planOrder");
+  // The order the reader reads every profile in, kept across Runs and restarts (ADR-0173).
+  const [sort, setSort] = usePresentationChoice<MetricProfileSort>(
+    WORKBENCH_PRESENTATION,
+    "metric-profile.sort",
+    METRIC_PROFILE_SORTS,
+    "planOrder",
+  );
   const [selectedObservation, setSelectedObservation] = useState<{
     id: string;
     nodeId: string;
@@ -116,9 +126,10 @@ export function MetricProfileSequenceView({
     setScrollTop(target.centeredScrollTop);
   }, [frame.navigation.current, frame.rowHeight, revealSelectionKey]);
 
+  // The remembered order carries to the next metric; one that cannot be read
+  // by value falls back to plan order in the frame, without forgetting it.
   const selectMetric = (nextMetricId: string) => {
     setMetricId(nextMetricId);
-    setSort("planOrder");
     setSelectedObservation(null);
     setActiveObservationId(null);
     setScrollTop(0);

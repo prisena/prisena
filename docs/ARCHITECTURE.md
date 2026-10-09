@@ -553,6 +553,18 @@ title's inactive foreground. Keyboard focus rings the pill. A Panel docked to
 either side, and a tabbed side bar, use the same presentation (Code-OSS
 1.139.1 pane tabs).
 
+The default layout docks Properties in the Secondary Side Bar under the
+Outline and keeps Preview, Physical entries and Run Result in the Panel; Reset
+Layout returns to it. A window starts from the remembered layout when the
+layout module accepts it (`restoreWorkbenchLayout`), else the default. The
+empty startup Welcome closes every Region over that request without rewriting
+it (`transitionMaskedWorkbenchLayout`): the first Tab opens the remembered
+Regions, and a Region the reader opens meanwhile leaves the Welcome alone. A
+Workspace window hands its request back to `src/workbenchState.ts` about
+400 ms after the last change. An Editor Window starts from the layout its
+owner requests when the Editor Window's Workbench mounts, asked through the
+opener's Editor Window host, and keeps none of its own.
+
 The pure layout projection distinguishes unassigned regions from regions whose
 assigned Tools are inapplicable to the active Tab or reader-collapsed. Explicit
 region visibility and requested size remain intact (ADR-0035). The adapter
@@ -586,9 +598,10 @@ The rail's facts are a two-column ledger: muted terms in a column sized to
 their words up to 36% of the rail, then values at reading size that wrap
 rather than elide, in rows at least 24px high with alternating faint bands.
 Run Result states its capture, bounds, duration and Revision, then its whole
-SQL statement, wrapped. Its context toggle retains the reader's choice in the
-Workbench window session, including across Tab and Tool remounts, without
-persistence or changes to the immutable Run. A compact strip keeps the restore
+SQL statement, wrapped. Its context toggle is a remembered presentation choice
+(ADR-0173), kept across Tab and Tool remounts, windows and restarts, without
+changing the immutable Run. The metadata rail's visibility and width and the
+metadata columns are remembered the same way. A compact strip keeps the restore
 control reachable and focused while the rail and separator are hidden.
 The metadata choices are a segmented strip, grouped as
 "Metadata display" where Preview adds Metadata columns; each toggle keeps one
@@ -683,6 +696,24 @@ Settings persist non-secret Connections/Mounts, appearance, engine/Open/Worker
 policies and the whole-plugin defaults, one per format. They do not persist runtime Tabs,
 Sessions, Runs, Root references or Workspace layout. Secret material belongs
 only to the vault.
+
+The Workbench State Document (ADR-0173, `prisena-core::workbench_state`)
+remembers Workbench state, not configuration: the Tool Dock layout a Workspace
+window last requested and at most 64 presentation choices keyed
+`<owner>.<name>` with short tokens. It is `workbench-state.json` beside the
+settings mirrors: owner-only, read without following links, bounded to 64 KiB,
+strict, and replaced through a synchronized same-directory candidate without a
+backup mirror. A damaged document is discarded and replaced by the next write;
+a newer schema's document is neither read nor overwritten; the last writer
+wins. `read_workbench_state` returns it, `remember_workbench_layout` keeps a
+Workspace window's layout (an Editor Window's Workbench never sends one: its
+`invoke` arrives as its owner's) and `remember_presentation_choice` broadcasts
+`prisena://workbench-state/presentation-choice-changed` to every window. It
+holds no path, Root, Session, Tab, Run, evidence or secret. AppKit's frame
+autosave keeps the main Workspace window's frame (`NSWindow Frame
+PrisenaWorkspaceWindow`), restored before the window first draws and recentred
+when no attached screen shows it; further Workspace windows open at the
+default frame.
 
 The trust model remains one trusted local user. The build identity, scoped
 commands, read-only SQL and process separation do not revoke copied

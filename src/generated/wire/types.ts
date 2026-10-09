@@ -1311,6 +1311,27 @@ export type SettingsDomain = ("appearance" | "queryEngine" | "openBudget" | "evi
  */
 export type StartupAdmissionDiagnosticCode = ("invalidIdentifier" | "descriptionBoundsExceeded" | "missingWorkerArtifact" | "platformMismatch" | "functionOwnerMismatch" | "functionNotProvided" | "incompleteFunctionClosure" | "invalidRecognitionRule" | "recognitionBoundsExceeded" | "missingRecognitionRule" | "workerLaunchFailed" | "workerHelloTimeout" | "workerProtocolFailure" | "workerIdentityMismatch" | "workerShutdownFailure");
 export type TransportSecurity = ("httpsSystemTrust" | "httpCleartext");
+/**
+ * How a bottom-docked Panel spans or anchors within the Workbench width.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "WorkbenchPanelAlignment".
+ */
+export type WorkbenchPanelAlignment = ("left" | "center" | "right" | "justify");
+/**
+ * Where the Panel Region docks.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "WorkbenchPanelPosition".
+ */
+export type WorkbenchPanelPosition = ("bottom" | "left" | "right");
+/**
+ * One Tool View the Workbench owns.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "WorkbenchViewId".
+ */
+export type WorkbenchViewId = ("workspaceExplorer" | "activeTabOutline" | "properties" | "preview" | "physicalEntries" | "runResult");
 export type WorkerAvailabilityStatusV1 = ("notStarted" | "starting" | "ready" | "failed" | "stopping");
 export type WorkerJobCatalogState = ("verified" | "unresolved");
 export type WorkerJobPolicyConstraint = ("catalogUnresolved" | "workerUnavailable" | "acknowledgementPending" | "acknowledgementTimedOut" | "policyRejected" | "workerProtocolFailed");
@@ -1418,6 +1439,7 @@ export interface WireRoots {
     readonly PluginPerformanceSnapshot: PluginPerformanceSnapshot;
     readonly PortableSettingsExportResponse: PortableSettingsExportResponse;
     readonly PreferenceMutationRequest: PreferenceMutationRequest;
+    readonly PresentationChoiceChanged: PresentationChoiceChanged;
     readonly PublishedGenerationDirectoryRequest: PublishedGenerationDirectoryRequest;
     readonly PublishedGenerationOutputRequest: PublishedGenerationOutputRequest;
     readonly QueryRequestV1: QueryRequestV1;
@@ -1426,6 +1448,8 @@ export interface WireRoots {
     readonly QuickLookRequest: QuickLookRequest;
     readonly QuickLookSeedV1: QuickLookSeedV1;
     readonly RegistryReplacementResponse: RegistryReplacementResponse;
+    readonly RememberPresentationChoiceRequest: RememberPresentationChoiceRequest;
+    readonly RememberWorkbenchLayoutRequest: RememberWorkbenchLayoutRequest;
     readonly RemoteCommandError: RemoteCommandError;
     readonly RetainedProjectionEnvelope: RetainedProjectionEnvelope;
     readonly RetainedProjectionRequest: RetainedProjectionRequest;
@@ -1433,6 +1457,7 @@ export interface WireRoots {
     readonly SelectedHostError: SelectedHostError;
     readonly SessionPresentationResponse: SessionPresentationResponse;
     readonly SessionSourceReopenRequest: SessionSourceReopenRequest;
+    readonly WorkbenchStateView: WorkbenchStateView;
     readonly WorkerDescriptionV1: WorkerDescriptionV1;
     readonly WorkspaceEntryPage: WorkspaceEntryPage;
     readonly WorkspaceEntryRecognitionBatch: WorkspaceEntryRecognitionBatch;
@@ -3402,6 +3427,16 @@ export interface PluginRecognitionV1 {
     readonly magicExtensionless?: boolean;
     readonly magicStartHex?: string;
 }
+/**
+ * Every window hears a remembered choice change, so a picture on screen in any of them follows it.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "PresentationChoiceChanged".
+ */
+export interface PresentationChoiceChanged {
+    readonly choice: (string | null);
+    readonly key: string;
+}
 export interface PublishedGeneratedOutput {
     readonly byteCount: number;
     readonly format: string;
@@ -3926,6 +3961,25 @@ export interface RegistryReplacementResponse {
     readonly registry: ConnectionRegistrySnapshot;
 }
 /**
+ * Remember one presentation choice, or forget it with `null`.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RememberPresentationChoiceRequest".
+ */
+export interface RememberPresentationChoiceRequest {
+    readonly choice: (string | null);
+    readonly key: string;
+}
+/**
+ * Remember a Workspace window's Tool Dock layout.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RememberWorkbenchLayoutRequest".
+ */
+export interface RememberWorkbenchLayoutRequest {
+    readonly layout: WorkbenchLayoutState;
+}
+/**
  * One sanitized remote failure: a fixed code, whether a retry may succeed, and a sentence.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -4130,6 +4184,70 @@ export interface Uint64Setting {
     readonly default: number;
     readonly modified: boolean;
     readonly value: number;
+}
+/**
+ * The three fixed Regions.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "WorkbenchLayoutRegions".
+ */
+export interface WorkbenchLayoutRegions {
+    readonly bottomPanel: WorkbenchRegionState;
+    readonly primarySidebar: WorkbenchRegionState;
+    readonly secondarySidebar: WorkbenchRegionState;
+}
+/**
+ * The Tool Dock layout one Workspace window requests: the frontend's `WorkbenchLayoutState`, defined here because it now crosses the boundary.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "WorkbenchLayoutState".
+ */
+export interface WorkbenchLayoutState {
+    /**
+     * @maxItems 6
+     */
+    readonly collapsedViews: readonly WorkbenchViewId[];
+    readonly panelAlignment: WorkbenchPanelAlignment;
+    /**
+     * The Panel size remembered for the orientation it is not docked in.
+     */
+    readonly panelCrossSize: number;
+    readonly panelMaximized: boolean;
+    readonly panelPosition: WorkbenchPanelPosition;
+    readonly regions: WorkbenchLayoutRegions;
+}
+/**
+ * One Region's requested intent: its Tool Views in order, the active one, whether it is open and its requested size.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "WorkbenchRegionState".
+ */
+export interface WorkbenchRegionState {
+    readonly activeViewId: (WorkbenchViewId | null);
+    readonly requestedSize: number;
+    /**
+     * @maxItems 6
+     */
+    readonly views: readonly WorkbenchViewId[];
+    readonly visible: boolean;
+}
+/**
+ * What a window reads at startup.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "WorkbenchStateView".
+ */
+export interface WorkbenchStateView {
+    /**
+     * The last remembered Tool Dock layout, or `null` before one was kept.
+     */
+    readonly layout: (WorkbenchLayoutState | null);
+    /**
+     * Remembered presentation choices by namespaced key.
+     */
+    readonly presentation: {
+        readonly [k: string]: string;
+    };
 }
 export interface WorkerCapabilityEntryV1 {
     /**

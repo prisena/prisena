@@ -5,6 +5,29 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The Workbench remembers how the reader left it (ADR-0173). A restart keeps
+  the Tool Dock layout — which Region holds each Tool, which Regions are open,
+  their sizes, the Panel's position, alignment and maximized mode — and the
+  main window's position and size (AppKit's frame autosave, recentred when its
+  screen is gone). Presentation choices are kept too, in every window: the
+  Quick Look's colour, range and numbers, the Plan's Map, Profile or Raw view
+  and its map's zoom and Fit width, the metric profile's order (now kept when another metric is chosen, and read
+  in plan order where a metric cannot be read by value), the Preview and
+  Physical entries metadata rail, its width and the metadata columns, and the
+  Run Result's context rail. The empty startup Welcome still opens with every
+  Region closed; the first Tab opens the remembered ones. The state lives in a
+  native `workbench-state.json` beside the settings, not in Settings or its
+  export; a torn-off Editor Window starts from its main window's current
+  layout but keeps none of its own.
+
+- Properties reads beside the page by default: the Secondary Side Bar holds
+  the Outline with the Properties Tool under it, and the Panel holds Preview,
+  Physical entries and Run Result. Reset Layout returns to this.
+
+- Hiding the Panel's last Tool while the Panel is maximized also leaves
+  maximized mode; before, the closed Panel kept the Editor replaced by an empty
+  area.
+
 - Detached Tabs keep rendering through the native window's reveal growth. The
   React fallback now uses the Tool Dock's own minimum viewport instead of a
   stale 422px height that could throw and clear the entire Editor Window.

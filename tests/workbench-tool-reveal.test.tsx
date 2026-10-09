@@ -70,7 +70,10 @@ describe("Page Tool reveal through the Workbench", () => {
     test(`revealing Properties in the ${region} preserves ${activity}`, async () => {
       const dom = await mountWorkbench(false);
       try {
-        if (region === "Secondary Side Bar") await moveProperties(dom, region);
+        // Properties starts in the Secondary Side Bar (ADR-0173).
+        if (region !== "Secondary Side Bar") await moveProperties(dom, region);
+        expect(properties(dom.container)!.closest("[data-workbench-tool-region]")!.getAttribute("data-workbench-tool-region"))
+          .toBe(region === "Secondary Side Bar" ? "secondarySidebar" : "bottomPanel");
         await dom.click(buttonNamed(dom.container, activity === "Generator" ? "Data generator" : activity));
         await dom.click(buttonNamed(dom.container, "Properties"));
         expect(properties(dom.container)).not.toBeNull();

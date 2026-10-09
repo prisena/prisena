@@ -6,7 +6,12 @@ import {
   useState,
 } from "react";
 import { clamp } from "../../shared/math";
+import {
+  usePresentationInteger,
+  usePresentationSwitch,
+} from "../../shared/presentationMemory";
 import { useObservedSize } from "../../shared/useObservedSize";
+import { WORKBENCH_PRESENTATION } from "../../workbenchState";
 import {
   calculateFitWidthScale,
   calculatePlanMapWindow,
@@ -21,6 +26,11 @@ import {
   PLAN_MAP_OVERSCAN,
   roundScale,
 } from "./planMapViewGeometry";
+
+const PLAN_MAP_ZOOM_PERCENT_BOUNDS = {
+  minimum: Math.round(PLAN_MAP_MINIMUM_SCALE * 100),
+  maximum: Math.round(PLAN_MAP_MAXIMUM_SCALE * 100),
+} as const;
 
 export function usePlanMapViewport({
   contentWidth,
@@ -37,8 +47,21 @@ export function usePlanMapViewport({
   selectedDepth: number;
   foldable: boolean;
 }) {
-  const [scale, setScale] = useState(1);
-  const [fitWidth, setFitWidth] = useState(false);
+  // The reader's zoom and Fit width are remembered across maps and restarts
+  // (ADR-0173); the scale Fit width computes is this map's own.
+  const [zoomPercent, setZoomPercent] = usePresentationInteger(
+    WORKBENCH_PRESENTATION,
+    "plan-map.zoom",
+    PLAN_MAP_ZOOM_PERCENT_BOUNDS,
+    100,
+  );
+  const [fitWidth, setFitWidth] = usePresentationSwitch(
+    WORKBENCH_PRESENTATION,
+    "plan-map.fit-width",
+    false,
+  );
+  const [fittedScale, setFittedScale] = useState(1);
+  const scale = fitWidth ? fittedScale : zoomPercent / 100;
   const [scrollTop, setScrollTop] = useState(0);
   const treeRef = useRef<HTMLDivElement | null>(null);
   const viewport = useObservedSize(treeRef);
@@ -120,7 +143,7 @@ export function usePlanMapViewport({
 
   useEffect(() => {
     if (!fitWidth || viewport.width <= 0) return;
-    setScale(roundScale(calculateFitWidthScale({
+    setFittedScale(roundScale(calculateFitWidthScale({
       contentWidth,
       viewportWidth: viewport.width,
       padding: 16,
@@ -144,16 +167,16 @@ export function usePlanMapViewport({
 
   const applyScale = useCallback((nextScale: number) => {
     setFitWidth(false);
-    setScale(roundScale(clamp(
+    setZoomPercent(Math.round(roundScale(clamp(
       nextScale,
       PLAN_MAP_MINIMUM_SCALE,
       PLAN_MAP_MAXIMUM_SCALE,
-    )));
-  }, []);
+    )) * 100));
+  }, [setFitWidth, setZoomPercent]);
 
   const toggleFitWidth = useCallback(() => {
-    setFitWidth((current) => !current);
-  }, []);
+    setFitWidth(!fitWidth);
+  }, [fitWidth, setFitWidth]);
 
   const queueScrollTop = useCallback((nextScrollTop: number) => {
     pendingScrollTopRef.current = nextScrollTop;

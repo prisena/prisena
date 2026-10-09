@@ -1,47 +1,33 @@
-export type WorkbenchViewId =
-  | "workspaceExplorer"
-  | "activeTabOutline"
-  | "properties"
-  | "preview"
-  | "physicalEntries"
-  | "runResult";
-
-export type WorkbenchRegionId =
-  | "primarySidebar"
-  | "secondarySidebar"
-  | "bottomPanel";
+import type {
+  WorkbenchLayoutRegions,
+  WorkbenchLayoutState,
+  WorkbenchPanelAlignment,
+  WorkbenchPanelPosition,
+  WorkbenchRegionState,
+  WorkbenchViewId,
+} from "../generated/wire/types";
 
 /**
- * Where the Panel Region docks. `bottom` keeps it below the Editor as a row;
- * `left` and `right` turn it into a column between the Editor and the matching
- * Sidebar, mirroring how Code-OSS reorders its middle grid section.
+ * The requested layout crosses the native boundary since the Workbench State
+ * Document remembers it (ADR-0173), so its shape is the Rust definition:
+ * - `WorkbenchPanelPosition`: `bottom` keeps the Panel below the Editor as a
+ *   row; `left` and `right` turn it into a column between the Editor and the
+ *   matching Sidebar, mirroring how Code-OSS reorders its middle grid section.
+ * - `panelCrossSize`: the Panel size remembered for the orientation it is
+ *   *not* docked in, so a bottom → right → bottom round trip restores the
+ *   original height instead of reinterpreting a width as a height.
+ * - `panelMaximized`: whether the Panel temporarily replaces the Editor along
+ *   its dock axis.
  */
-export type WorkbenchPanelPosition = "bottom" | "left" | "right";
+export type {
+  WorkbenchLayoutState,
+  WorkbenchPanelAlignment,
+  WorkbenchPanelPosition,
+  WorkbenchRegionState,
+  WorkbenchViewId,
+};
 
-/** How a bottom-docked Panel spans or anchors within the Workbench width. */
-export type WorkbenchPanelAlignment = "left" | "center" | "right" | "justify";
-
-export interface WorkbenchRegionState {
-  readonly views: readonly WorkbenchViewId[];
-  readonly activeViewId: WorkbenchViewId | null;
-  readonly visible: boolean;
-  readonly requestedSize: number;
-}
-
-export interface WorkbenchLayoutState {
-  readonly regions: Readonly<Record<WorkbenchRegionId, WorkbenchRegionState>>;
-  readonly collapsedViews: readonly WorkbenchViewId[];
-  readonly panelPosition: WorkbenchPanelPosition;
-  readonly panelAlignment: WorkbenchPanelAlignment;
-  /**
-   * The Panel size remembered for the orientation it is *not* docked in, so a
-   * bottom → right → bottom round trip restores the original height instead of
-   * reinterpreting a width as a height.
-   */
-  readonly panelCrossSize: number;
-  /** Whether the Panel temporarily replaces the Editor along its dock axis. */
-  readonly panelMaximized: boolean;
-}
+export type WorkbenchRegionId = keyof WorkbenchLayoutRegions;
 
 export type WorkbenchLayoutTransition =
   | { readonly type: "view.reveal"; readonly view: WorkbenchViewId }
@@ -180,15 +166,18 @@ export function createWorkbenchLayout(): WorkbenchLayoutState {
         visible: true,
         requestedSize: 280,
       },
+      // The Properties Tool reads beside the page, under its Outline, as a
+      // property sheet docks to the right; the Panel keeps the data Tools that
+      // want the Editor's full width.
       secondarySidebar: {
-        views: ["activeTabOutline"],
+        views: ["activeTabOutline", "properties"],
         activeViewId: "activeTabOutline",
         visible: true,
         requestedSize: 360,
       },
       bottomPanel: {
-        views: ["properties", "preview", "physicalEntries", "runResult"],
-        activeViewId: "properties",
+        views: ["preview", "physicalEntries", "runResult"],
+        activeViewId: "preview",
         visible: true,
         requestedSize: 220,
       },
@@ -202,19 +191,92 @@ export function createWorkbenchLayout(): WorkbenchLayoutState {
 }
 
 /**
- * Startup-only preset for the empty Welcome surface. View assignment and
- * remembered sizes stay identical to Reset Layout; only the three Regions are
- * initially closed. Once mounted, normal Tool Dock transitions own visibility.
+ * A remembered layout this build can use (ADR-0173), or `null` for the
+ * defaults. It passes the same validation every transition does — a layout
+ * from a build with other Views or other size bounds is refused whole rather
+ * than repaired — and a Panel remembered as maximized while closed opens in
+ * normal mode.
  */
-export function createWelcomeWorkbenchLayout(): WorkbenchLayoutState {
-  const reset = createWorkbenchLayout();
+export function restoreWorkbenchLayout(
+  candidate: WorkbenchLayoutState | null,
+): WorkbenchLayoutState | null {
+  if (candidate === null || validateWorkbenchLayoutState(candidate) !== null) return null;
+  return candidate.panelMaximized && !candidate.regions.bottomPanel.visible
+    ? { ...candidate, panelMaximized: false }
+    : candidate;
+}
+
+/**
+ * The Regions the empty startup Welcome keeps closed. The requested layout —
+ * remembered or the default — keeps its own visibility underneath, so the
+ * Welcome surface starts clear without forgetting where the reader keeps the
+ * Tools: the mask ends when the first Tab opens, and a transition that opens a
+ * masked Region ends it for that Region alone.
+ */
+export type WorkbenchWelcomeMask = readonly WorkbenchRegionId[];
+
+export const WORKBENCH_WELCOME_MASK: WorkbenchWelcomeMask = [
+  "primarySidebar",
+  "secondarySidebar",
+  "bottomPanel",
+];
+
+/** The requested layout and the Regions the Welcome still keeps closed over it. */
+export interface MaskedWorkbenchLayout {
+  readonly state: WorkbenchLayoutState;
+  readonly mask: WorkbenchWelcomeMask;
+}
+
+/** What the Workbench shows: `state` with every masked Region closed. */
+export function maskWorkbenchLayout(
+  state: WorkbenchLayoutState,
+  mask: WorkbenchWelcomeMask,
+): WorkbenchLayoutState {
+  const closed = mask.reduce(
+    (current, region) => current.regions[region].visible
+      ? updateRegion(current, region, (requested) => ({ ...requested, visible: false }))
+      : current,
+    state,
+  );
+  // A maximized Panel needs to be open; it maximizes again once unmasked.
+  return closed.panelMaximized && mask.includes("bottomPanel")
+    ? { ...closed, panelMaximized: false }
+    : closed;
+}
+
+/**
+ * Apply a transition under the Welcome. What the reader sees decides which
+ * masked Regions the transition opens: those leave the mask and take what the
+ * reader now sees, maximized Panel included. Everything else follows the same
+ * transition applied to the request itself, so a Region that stays masked
+ * keeps its requested visibility and a rule such as "aligning the Panel leaves
+ * maximized mode" holds as it does without a mask. An invalid transition
+ * changes nothing.
+ */
+export function transitionMaskedWorkbenchLayout(
+  current: MaskedWorkbenchLayout,
+  transition: WorkbenchLayoutTransition,
+): MaskedWorkbenchLayout {
+  const shown = transitionWorkbenchLayout(
+    maskWorkbenchLayout(current.state, current.mask),
+    transition,
+  );
+  if (!shown.ok) return current;
+  if (current.mask.length === 0) return { state: shown.state, mask: current.mask };
+  const requested = transitionWorkbenchLayout(current.state, transition);
+  // The mask touches only visibility and maximized mode, which no transition
+  // validates, so the request accepts whatever the shown layout accepted.
+  const base = requested.ok ? requested.state : shown.state;
+  const opened = current.mask.filter((region) => shown.state.regions[region].visible);
+  const state = opened.reduce(
+    (merged, region) => updateRegion(merged, region, () => shown.state.regions[region]),
+    opened.includes("bottomPanel")
+      ? { ...base, panelMaximized: shown.state.panelMaximized }
+      : base,
+  );
   return {
-    ...reset,
-    regions: {
-      primarySidebar: { ...reset.regions.primarySidebar, visible: false },
-      secondarySidebar: { ...reset.regions.secondarySidebar, visible: false },
-      bottomPanel: { ...reset.regions.bottomPanel, visible: false },
-    },
+    state,
+    mask: current.mask.filter((region) => !opened.includes(region)),
   };
 }
 
@@ -416,11 +478,16 @@ export function transitionWorkbenchLayout(
   const nextActive = available.length === 0
     ? null
     : available[Math.min(currentIndex, available.length - 1)];
-  return success(updateRegion(collapsedState, "bottomPanel", (current) => ({
+  const collapsedPanel = updateRegion(collapsedState, "bottomPanel", (current) => ({
     ...current,
     activeViewId: nextActive,
     visible: nextActive === null ? false : current.visible,
-  })));
+  }));
+  // Hiding the last Tool closes the Panel, and a closed Panel is never
+  // maximized: the Editor would otherwise stay replaced by nothing.
+  return success(nextActive === null
+    ? { ...collapsedPanel, panelMaximized: false }
+    : collapsedPanel);
 }
 
 /** The smallest viewport that preserves the Editor after suppressing Tools. */

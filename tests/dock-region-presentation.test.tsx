@@ -50,7 +50,7 @@ test("the inapplicable Panel explains itself and Hide Panel sends only the exist
     expect(panel.textContent).not.toContain("Move a Tool View here");
     await dom.click(buttonNamed(panel, "Hide Panel"));
     expect(transitions).toEqual([{ type: "region.toggle", region: "bottomPanel" }]);
-    expect(state.regions.bottomPanel.views).toEqual(["properties", "preview", "physicalEntries", "runResult"]);
+    expect(state.regions.bottomPanel.views).toEqual(["preview", "physicalEntries", "runResult"]);
     expect(state.regions.bottomPanel.visible).toBe(true);
   } finally { await dom.dispose(); }
 });

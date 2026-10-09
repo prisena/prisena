@@ -48,7 +48,7 @@ test("application listeners register warm Editor callbacks in the authenticated 
     const flush: unknown[] = [];
     await listenApplicationRealmEvent("format-capability-directory-changed", payload => flush.push(payload), child as unknown as Window);
     await expect(bridge.listenApplicationEvent("editor-1", {} as Window, "prisena://application-settings/changed", () => {})).rejects.toThrow();
-    const extra = await Promise.all(Array.from({ length: 3 }, () => bridge.listenApplicationEvent("editor-1", child as unknown as Window, "prisena://application-settings/changed", () => {})));
+    const extra = await Promise.all(Array.from({ length: 4 }, () => bridge.listenApplicationEvent("editor-1", child as unknown as Window, "prisena://application-settings/changed", () => {})));
     await expect(bridge.listenApplicationEvent("editor-1", child as unknown as Window, "prisena://application-settings/changed", () => {})).rejects.toThrow("applicationEventUnavailable");
     for (const off of extra) { off(); off(); }
     for (let turn = 0; turn < 12; turn++) await Promise.resolve();

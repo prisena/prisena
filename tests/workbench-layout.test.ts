@@ -2,11 +2,15 @@ import { describe, expect, test } from "bun:test";
 
 import {
   WORKBENCH_REGION_SIZE_BOUNDS,
+  WORKBENCH_WELCOME_MASK,
   createWorkbenchLayout,
-  createWelcomeWorkbenchLayout,
+  maskWorkbenchLayout,
   projectWorkbenchLayout,
+  restoreWorkbenchLayout,
+  transitionMaskedWorkbenchLayout,
   transitionWorkbenchLayout,
   workbenchRegionSizeBounds,
+  type MaskedWorkbenchLayout,
   type WorkbenchLayoutState,
   type WorkbenchLayoutTransition,
 } from "../src/workbenchLayout";
@@ -19,13 +23,14 @@ import {
   movePanel,
   moveView,
   projectLayout,
+  propertiesInPanelLayout,
   resizeRegion,
   revealView,
   toggleRegion,
 } from "./workbenchLayoutFixtures";
 
 describe("Workbench Layout", () => {
-  test("creates owner-approved Variant A without domain state", () => {
+  test("docks Properties beside the page, under its Outline, without domain state", () => {
     expect(createWorkbenchLayout()).toEqual({
       regions: {
         primarySidebar: {
@@ -35,14 +40,14 @@ describe("Workbench Layout", () => {
           requestedSize: 280,
         },
         secondarySidebar: {
-          views: ["activeTabOutline"],
+          views: ["activeTabOutline", "properties"],
           activeViewId: "activeTabOutline",
           visible: true,
           requestedSize: 360,
         },
         bottomPanel: {
-          views: ["properties", "preview", "physicalEntries", "runResult"],
-          activeViewId: "properties",
+          views: ["preview", "physicalEntries", "runResult"],
+          activeViewId: "preview",
           visible: true,
           requestedSize: 220,
         },
@@ -56,9 +61,9 @@ describe("Workbench Layout", () => {
     expect(projectLayout(createWorkbenchLayout())).toMatchObject({ panelCanMaximize: true });
   });
 
-  test("creates a closed Welcome preset without rewriting Reset placement", () => {
+  test("draws the Welcome with every Region closed without rewriting the requested layout", () => {
     const reset = createWorkbenchLayout();
-    const welcome = createWelcomeWorkbenchLayout();
+    const welcome = maskWorkbenchLayout(reset, WORKBENCH_WELCOME_MASK);
 
     expect(welcome).toEqual({
       ...reset,
@@ -101,7 +106,7 @@ describe("Workbench Layout", () => {
   });
 
   test("filters contextually unavailable Views without rewriting layout memory", () => {
-    const state = applyLayout(createWorkbenchLayout(), alignPanel("center"));
+    const state = applyLayout(propertiesInPanelLayout(), alignPanel("center"));
     const fileProjection = projectLayout(
       state,
       undefined,
@@ -263,9 +268,10 @@ describe("Workbench Layout", () => {
   });
 
   test("reveals from Welcome locally while Reset restores every default Region", () => {
-    const welcome = createWelcomeWorkbenchLayout();
+    const welcome: MaskedWorkbenchLayout = { state: createWorkbenchLayout(), mask: WORKBENCH_WELCOME_MASK };
 
-    expect(applyLayout(welcome, revealView("workspaceExplorer"))).toMatchObject({
+    const revealed = transitionMaskedWorkbenchLayout(welcome, revealView("workspaceExplorer"));
+    expect(maskWorkbenchLayout(revealed.state, revealed.mask)).toMatchObject({
       collapsedViews: [],
       regions: {
         primarySidebar: {
@@ -278,7 +284,90 @@ describe("Workbench Layout", () => {
         bottomPanel: { visible: false },
       },
     });
-    expect(applyLayout(welcome, RESET_LAYOUT)).toEqual(createWorkbenchLayout());
+    // Only the opened Region left the mask; the others keep their requested
+    // visibility underneath for when the first Tab ends the Welcome.
+    expect(revealed.mask).toEqual(["secondarySidebar", "bottomPanel"]);
+    expect(revealed.state).toEqual(createWorkbenchLayout());
+    expect(transitionMaskedWorkbenchLayout(welcome, RESET_LAYOUT)).toEqual({
+      state: createWorkbenchLayout(),
+      mask: [],
+    });
+  });
+
+  test("keeps a masked Region's remembered visibility and maximized Panel under the Welcome", () => {
+    const remembered = applyLayout(
+      createWorkbenchLayout(),
+      toggleRegion("primarySidebar"),
+      MAXIMIZE_PANEL,
+    );
+    const welcome: MaskedWorkbenchLayout = { state: remembered, mask: WORKBENCH_WELCOME_MASK };
+    // The Welcome draws nothing maximized over itself.
+    expect(maskWorkbenchLayout(remembered, WORKBENCH_WELCOME_MASK)).toMatchObject({
+      panelMaximized: false,
+      regions: {
+        primarySidebar: { visible: false },
+        secondarySidebar: { visible: false },
+        bottomPanel: { visible: false },
+      },
+    });
+    // Resizing a Side Bar and opening the Secondary Side Bar change only what
+    // they touch; the Panel stays masked and keeps its maximized mode.
+    const moved = transitionMaskedWorkbenchLayout(
+      transitionMaskedWorkbenchLayout(welcome, resizeRegion("primarySidebar", 300)),
+      toggleRegion("secondarySidebar"),
+    );
+    expect(moved.mask).toEqual(["primarySidebar", "bottomPanel"]);
+    expect(moved.state).toEqual(applyLayout(remembered, resizeRegion("primarySidebar", 300)));
+    // Ending the Welcome shows the remembered layout exactly.
+    expect(maskWorkbenchLayout(moved.state, [])).toEqual(moved.state);
+    // A transition's own rules hold under the mask: aligning or turning the
+    // Panel leaves maximized mode even while the Panel is masked.
+    for (const transition of [alignPanel("center"), movePanel("right")]) {
+      const changed = transitionMaskedWorkbenchLayout(welcome, transition);
+      expect(changed.mask).toEqual(WORKBENCH_WELCOME_MASK);
+      expect(changed.state).toEqual(applyLayout(remembered, transition));
+      expect(changed.state.panelMaximized).toBe(false);
+    }
+    // Opening the masked Panel through Maximize takes what the reader sees.
+    const maximized = transitionMaskedWorkbenchLayout(welcome, MAXIMIZE_PANEL);
+    expect(maximized.mask).toEqual(["primarySidebar", "secondarySidebar"]);
+    expect(maximized.state).toMatchObject({ panelMaximized: true, regions: { bottomPanel: { visible: true } } });
+    const reopened = transitionMaskedWorkbenchLayout(welcome, toggleRegion("bottomPanel"));
+    expect(reopened.state).toMatchObject({ panelMaximized: false, regions: { bottomPanel: { visible: true } } });
+    // An invalid transition changes nothing, mask included.
+    expect(transitionMaskedWorkbenchLayout(welcome, resizeRegion("primarySidebar", 10))).toBe(welcome);
+  });
+
+  test("restores a remembered layout only when every transition could have produced it", () => {
+    const remembered = applyLayout(createWorkbenchLayout(), movePanel("right"), resizeRegion("bottomPanel", 300));
+    expect(restoreWorkbenchLayout(remembered)).toBe(remembered);
+    expect(restoreWorkbenchLayout(null)).toBeNull();
+    // Another build's View set, or a size this build's Region refuses, is
+    // refused whole rather than repaired.
+    expect(restoreWorkbenchLayout({
+      ...remembered,
+      regions: {
+        ...remembered.regions,
+        secondarySidebar: { ...remembered.regions.secondarySidebar, views: ["activeTabOutline"] },
+      },
+    })).toBeNull();
+    expect(restoreWorkbenchLayout({
+      ...remembered,
+      regions: {
+        ...remembered.regions,
+        primarySidebar: { ...remembered.regions.primarySidebar, requestedSize: 900 },
+      },
+    })).toBeNull();
+    // A Panel remembered maximized while closed opens in normal mode.
+    const closedMaximized: WorkbenchLayoutState = {
+      ...createWorkbenchLayout(),
+      panelMaximized: true,
+      regions: {
+        ...createWorkbenchLayout().regions,
+        bottomPanel: { ...createWorkbenchLayout().regions.bottomPanel, visible: false },
+      },
+    };
+    expect(restoreWorkbenchLayout(closedMaximized)).toEqual({ ...closedMaximized, panelMaximized: false });
   });
 
   test("maximizes a center-aligned Panel without rewriting its remembered size", () => {
@@ -403,7 +492,7 @@ describe("Workbench Layout", () => {
   });
 
   test("activates the revealed View in a tabbed Bottom Panel", () => {
-    const moved = applyLayout(createWorkbenchLayout(), moveView("activeTabOutline", "bottomPanel"));
+    const moved = applyLayout(propertiesInPanelLayout(), moveView("activeTabOutline", "bottomPanel"));
     expect(moved).toMatchObject({
       regions: {
         bottomPanel: {
@@ -423,9 +512,30 @@ describe("Workbench Layout", () => {
     });
   });
 
+  test("closes a maximized Panel in normal mode when its last Tool is hidden", () => {
+    const maximized = applyLayout(
+      createWorkbenchLayout(),
+      MAXIMIZE_PANEL,
+      { type: "view.toggleCollapsed", view: "preview" },
+      { type: "view.toggleCollapsed", view: "physicalEntries" },
+    );
+    expect(maximized).toMatchObject({
+      panelMaximized: true,
+      regions: { bottomPanel: { visible: true, activeViewId: "runResult" } },
+    });
+    const closed = applyLayout(maximized, { type: "view.toggleCollapsed", view: "runResult" });
+    expect(closed).toMatchObject({
+      panelMaximized: false,
+      regions: { bottomPanel: { visible: false, activeViewId: null } },
+    });
+    // A closed Panel never keeps the Editor replaced, which a remembered
+    // layout would otherwise carry into the next launch.
+    expect(projectLayout(closed).editor.height).toBeGreaterThan(0);
+  });
+
   test("hides one Bottom Panel View without hiding its siblings", () => {
     const hidden = applyLayout(
-      createWorkbenchLayout(),
+      propertiesInPanelLayout(),
       moveView("workspaceExplorer", "bottomPanel"),
       { type: "view.toggleCollapsed", view: "workspaceExplorer" },
     );

@@ -393,7 +393,9 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup.match(/data-workspace-tab=/g)).toHaveLength(2);
     expect(markup.match(/role="tablist"/g)).toHaveLength(3);
-    expect(markup.match(/role="tabpanel"/g)).toHaveLength(3);
+    // The Editor's panel and the Panel's Preview: Properties reads in the
+    // Secondary Side Bar, as a stacked section rather than a tab.
+    expect(markup.match(/role="tabpanel"/g)).toHaveLength(2);
     expect(markup).toContain('aria-label="File and Run tabs in workspace column 1"');
     expect(markup).toContain('aria-label="More Editor actions"');
     expect(markup).toContain('aria-haspopup="menu"');
@@ -559,7 +561,10 @@ describe("Inspector Workbench shell", () => {
     expect(outline).not.toContain("Summary");
     expect(outline).not.toContain("Plans");
     expect(toolOf(markup, "preview")).toContain("No preview open");
-    expect(markup).toContain('data-workbench-dock-tab-view="properties"');
+    // Properties reads beside the page, under the Outline; the Panel keeps Preview.
+    expect(elementWith(markup, "data-workbench-tool-region", "secondarySidebar"))
+      .toContain('data-workbench-tool-view="properties"');
+    expect(markup).not.toContain('data-workbench-dock-tab-view="properties"');
     expect(markup).toContain('data-workbench-dock-tab-view="preview"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
 

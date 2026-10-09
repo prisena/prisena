@@ -25,8 +25,16 @@ import type {
 /** Where the reader let go of a Tab, in screen coordinates. */
 export type EditorWindowPointer = EditorWindowScreenPoint;
 
-export type ApplicationRealmEventName = "format-capability-directory-changed" | "prisena://application-settings/changed";
-const MAX_APPLICATION_LISTENERS_PER_EDITOR = 5;
+export type ApplicationRealmEventName =
+  | "format-capability-directory-changed"
+  | "prisena://application-settings/changed"
+  | "prisena://workbench-state/presentation-choice-changed";
+const APPLICATION_REALM_EVENTS: ReadonlySet<string> = new Set<ApplicationRealmEventName>([
+  "format-capability-directory-changed",
+  "prisena://application-settings/changed",
+  "prisena://workbench-state/presentation-choice-changed",
+]);
+const MAX_APPLICATION_LISTENERS_PER_EDITOR = 6;
 
 export type PerformanceCaptureEventName = "prisena://performance-capture/changed" | "prisena://performance-capture/flush";
 
@@ -162,6 +170,13 @@ export interface EditorWindowHost {
    */
   didRender(id: string, child: Window, snapshot: WorkbenchProps): void;
   didCommitProjection(id: string, child: Window, snapshot: WorkbenchProps, diagnostic: PerformanceEditorProjectionV1): void;
+  /**
+   * The Tool Dock layout the owner requests now (ADR-0173), which the child's
+   * Workbench starts from. A warm window is prepared long before a Tab is torn
+   * off into it, so what its own realm read then may be stale. `null` when the
+   * owner has none to offer.
+   */
+  workbenchLayout?(id: string, child: Window): unknown;
 }
 
 type OwnerWindow = Window & { [HOST_KEY]?: EditorWindowHost };
@@ -174,7 +189,7 @@ export function parentEditorWindowHost(documentWindow: Window = window): EditorW
 /** The opener retains all evidence and actions. Children mount their own UI
  * realm so focus, menus, CodeMirror and drag sensors use their own document. */
 export function createEditorWindowHost({
-  detach, restore, closeTabs, moveTab, focus, reportError, nativeWindows, source,
+  detach, restore, closeTabs, moveTab, focus, reportError, nativeWindows, source, workbenchLayout,
   performance = globalThis.performance,
 }: {
   detach(tabId: string, windowId: string): boolean;
@@ -191,6 +206,8 @@ export function createEditorWindowHost({
   nativeWindows?: WorkspaceWindowPlatform;
   /** A movable Tab's current Pane, or null after close/revocation. */
   source?(tabId: string): string | null;
+  /** The owner's requested Tool Dock layout, which a child's Workbench starts from. */
+  workbenchLayout?(): unknown;
   /** The owner realm's timeline. Injected so a test can read the sequence. */
   performance?: Pick<Performance, "mark" | "measure">;
 }, owner: Window = window) {
@@ -435,8 +452,8 @@ export function createEditorWindowHost({
     async listenApplicationEvent(id, child, name, receive) {
       const entry = entries.get(id);
       // Bootstrap precedes projection connect. The retained popup identity is
-      // already authenticated, and these two application events carry no secrets.
-      if ((name !== "format-capability-directory-changed" && name !== "prisena://application-settings/changed")
+      // already authenticated, and these application events carry no secrets.
+      if (!APPLICATION_REALM_EVENTS.has(name)
         || !entry || entry.window !== child || child.closed || stopping || !nativeWindows?.listenApplicationEvent
         || entry.applicationListeners.size >= MAX_APPLICATION_LISTENERS_PER_EDITOR) throw new Error("applicationEventUnavailable");
       let disposed = false;
@@ -544,6 +561,11 @@ export function createEditorWindowHost({
       // Only a window the owner did not take away is still registered here;
       // the owner's own closes have already released it.
       if (entries.get(id)?.window === child) close(id, stopping ? "keep" : "close");
+    },
+    workbenchLayout(id, child) {
+      const entry = entries.get(id);
+      if (!entry || entry.window !== child || child.closed || stopping) return null;
+      return workbenchLayout?.() ?? null;
     },
   };
   const stop = () => {

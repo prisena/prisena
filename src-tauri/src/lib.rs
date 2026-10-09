@@ -26,6 +26,7 @@ mod plugin_performance;
 mod remote_roots;
 #[cfg(test)]
 mod test_worker;
+mod workbench_state;
 mod workspace_webview;
 
 pub(crate) use host::SelectedHostState;

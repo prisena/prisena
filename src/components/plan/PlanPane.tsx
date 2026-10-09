@@ -29,13 +29,17 @@ import { PlanEvidenceBadge } from "./PlanEvidenceBadge";
 import { PlanRawView } from "./PlanRawView";
 import { usePlanInspectorPublisher } from "./PlanInspectorProjectionContext";
 import {
+  PLAN_REPRESENTATIONS,
   operatorProjection,
   rememberPlanRepresentation,
   rememberPlanProjectionNode,
+  resolvePlanRepresentation,
   selectedPlanRepresentation,
   selectedPlanProjectionNode,
   type PlanRepresentation,
 } from "./planModel";
+import { usePresentationChoice } from "../../shared/presentationMemory";
+import { WORKBENCH_PRESENTATION } from "../../workbenchState";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
@@ -92,8 +96,16 @@ function PopulatedPlanPane({
     string,
     PlanRepresentation
   >>(() => new Map());
+  // The representation the reader last chose for any Plan, kept across Runs
+  // and restarts (ADR-0173). "profile" resolves exactly as no choice does.
+  const [preferredView, setPreferredView] = usePresentationChoice(
+    WORKBENCH_PRESENTATION,
+    "plan.representation",
+    PLAN_REPRESENTATIONS,
+    "profile",
+  );
   const activeView = artifact
-    ? selectedPlanRepresentation(artifact, representations)
+    ? selectedPlanRepresentation(artifact, representations, preferredView)
     : "raw";
   const [selectedNodeIds, setSelectedNodeIds] = useState<ReadonlyMap<string, string>>(
     () => new Map(),
@@ -175,6 +187,7 @@ function PopulatedPlanPane({
     setRepresentations((current) => (
       rememberPlanRepresentation(current, artifact, nextView)
     ));
+    if (resolvePlanRepresentation(artifact, nextView) === nextView) setPreferredView(nextView);
   };
   const selectNode = (nodeId: string) => {
     setSelectedNodeIds((current) => (

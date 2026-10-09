@@ -37,6 +37,12 @@ its own inline surface; Settings links to it rather than absorbing its forms.
 | `nextAdmission` | Apply shared concurrency, queue and result-pool limits by acknowledged revision. Reductions drain down; accepted work/results are not canceled, evicted or resized. |
 | `nextCall` | Freeze a control/transfer timeout when that exchange starts; do not shorten an outstanding call or receipt allowance. |
 
+The Tool Dock layout and remembered presentation choices (a picture's colour,
+a map's zoom, a rail's visibility) are Workbench state, not settings: they live
+in the separate Workbench State Document (ADR-0173), outside this document's
+revision, optimistic concurrency, broadcast, Settings surface and portable
+export.
+
 Fixed parser/wire ceilings, read-only SQL guards and evidence semantics are not
 settings. Every configurable value is admitted within the verified catalog range;
 invalid or contradictory input is rejected, never clamped. The scope and effect

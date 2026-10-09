@@ -6,6 +6,8 @@ import type {
 
 export type PlanRepresentation = "map" | "profile" | "raw";
 
+export const PLAN_REPRESENTATIONS: readonly PlanRepresentation[] = ["map", "profile", "raw"];
+
 export interface OrderedPlanNode {
   node: PlanProjectionNode;
   depth: number;
@@ -74,13 +76,19 @@ export function resolvePlanRepresentation(
   return "raw";
 }
 
+/**
+ * What one artifact shows: the representation chosen for it in this pane,
+ * else the one the reader last chose for any Plan (`preferred`, ADR-0173),
+ * else its own default — each only where the artifact can draw it.
+ */
 export function selectedPlanRepresentation(
   artifact: PlanArtifact,
   representations: ReadonlyMap<string, PlanRepresentation>,
+  preferred?: PlanRepresentation,
 ): PlanRepresentation {
   return resolvePlanRepresentation(
     artifact,
-    representations.get(artifact.artifactId),
+    representations.get(artifact.artifactId) ?? preferred,
   );
 }
 

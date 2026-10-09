@@ -65,6 +65,7 @@ import {
   t,
 } from "./quickLookFixtures";
 import { elementWith, elements, englishMarkup, labelled } from "./markupQueries";
+import { createPresentationMemory } from "../src/shared/presentationMemory";
 import { stylesheet } from "./stylesheet";
 
 /**
@@ -363,6 +364,28 @@ describe("the Quick Look card", () => {
       expect(markup).toContain(`>${factor}×</button>`);
     }
     expect(markup).toContain('aria-pressed="true" aria-label="Red at 4×');
+  });
+
+  test("starts from the reader's remembered choices and refuses one it does not offer", () => {
+    // ADR-0173: the block's memory holds what the reader last chose above any
+    // picture, so a new card, Tab or launch starts there.
+    const remembered = render({
+      folded: state(target),
+      memory: createPresentationMemory({ metric: "records", span: "8x", numbers: "on" }),
+    });
+    expect(remembered).toContain('class="is-active" aria-pressed="true">Values</button>');
+    expect(remembered).toContain('aria-pressed="true" aria-label="Red at 8×');
+    expect(labelled(remembered, "Numbers")).toContain('aria-pressed="true">On</button>');
+    expect(remembered).toContain('data-numbers="on"');
+
+    // A token this build does not offer, or no longer does, is the default.
+    const unknown = render({
+      folded: state(target),
+      memory: createPresentationMemory({ metric: "pages", span: "16x", numbers: "sometimes" }),
+    });
+    expect(unknown).toContain('class="is-active" aria-pressed="true">Bytes</button>');
+    expect(unknown).toContain('aria-pressed="true" aria-label="Red at 4×');
+    expect(labelled(unknown, "Numbers")).toContain('aria-pressed="true">Off</button>');
   });
 
   test("moves every hint behind one ⓘ and keeps the states in the flow", () => {

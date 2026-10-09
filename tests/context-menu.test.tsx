@@ -41,7 +41,7 @@ import {
   type WorkbenchLayoutTransition,
 } from "../src/workbenchLayout";
 import { stylesheet as styles } from "./stylesheet";
-import { applyLayout, projectLayout } from "./workbenchLayoutFixtures";
+import { applyLayout, projectLayout, propertiesInPanelLayout } from "./workbenchLayoutFixtures";
 
 const t = (key: MessageKey, params?: Record<string, string | number>) => (
   en[key].replace(/\{(\w+)\}/g, (match, name: string) => String(params?.[name] ?? match))
@@ -508,7 +508,7 @@ describe("Bottom Panel context menu", () => {
   }
 
   test("lists the Panel's views as toggles, then upstream's Panel title actions", () => {
-    const { entries, transitions } = menu(createWorkbenchLayout());
+    const { entries, transitions } = menu(propertiesInPanelLayout());
     expect(labels(entries)).toEqual([
       "properties", "preview", "—", "Panel Position", "Align Panel", "Maximize Panel", "Close Panel",
     ]);
@@ -524,7 +524,7 @@ describe("Bottom Panel context menu", () => {
   });
 
   test("will not hide the last showing view, as upstream keeps one composite pinned", () => {
-    const state = applyLayout(createWorkbenchLayout(), { type: "view.collapse", view: "preview" });
+    const state = applyLayout(propertiesInPanelLayout(), { type: "view.collapse", view: "preview" });
     const { entries } = menu(state);
     expect(action(entries, "panel.view.preview").checked).toBe(false);
     expect(action(entries, "panel.view.preview").enabled).toBe(true);
