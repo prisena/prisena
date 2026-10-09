@@ -77,7 +77,10 @@ function ProfileMetricList({ metrics, limit }: { metrics: readonly RunMetric[]; 
   // A qualifier every metric of the list shares is stated once, above it,
   // rather than on every row (ADR-0175); rows that differ keep their own.
   const qualifier = (metric: RunMetric) => `${metric.scope} · ${metric.mode} · ${metric.aggregation}`;
-  const shared = metrics.every((metric) => qualifier(metric) === qualifier(metrics[0]!)) ? qualifier(metrics[0]!) : null;
+  const first = metrics[0];
+  const shared = first !== undefined && metrics.every((metric) => qualifier(metric) === qualifier(first))
+    ? qualifier(first)
+    : null;
   return <div className="plan-profile-metric-list">
     {shared !== null && <small className="plan-profile-metric-list__qualifier"><code>{shared}</code></small>}
     <ul>{visible.map((metric, index) => <li key={offset + index}>

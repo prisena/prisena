@@ -113,6 +113,10 @@
 .data-tool-view__context dt { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-2xs); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
 .data-tool-view__context dd { min-width: 0; margin: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
 .data-tool-view__context dd .document-link { text-align: inherit; }
+/* Notes and caveats are prose, not readings: each wraps, as the Properties
+ * Tool's caveats under its list do, and a fact of several ways in lays them
+ * out side by side, wrapping between them (`.preview-window-targets`). */
+.data-tool-view__context dd :is(.document-rows__notes, .evidence-warnings) { white-space: normal; }
 .data-tool-view__context code { color: var(--text-code); font: var(--font-size-2xs)/16px var(--font-mono); }
 /* Mono's taller ascent would raise a code value's line by a pixel. */
 .data-tool-view__context dd code { vertical-align: top; }

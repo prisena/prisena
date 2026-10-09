@@ -54,3 +54,34 @@ function renderProfile(
     />,
   );
 }
+
+describe("the operator reading's metric lists", () => {
+  test("state a qualifier every metric of a list shares once, above the list", async () => {
+    const { MetricProfileView: OperatorReading } = await import("../src/components/plan/MetricProfileView");
+    const projection = executedProjection();
+    const markup = englishMarkup(
+      <OperatorReading
+        projection={projection}
+        selectedNodeId={null}
+        onSelectNode={() => {}}
+        durationMs={1_840}
+        totalRows={1_200}
+        totalBatches={12}
+      />,
+    );
+    // ADR-0175: "operatorPartition · actual · engineDefined" is said once per
+    // list, not under every metric of it.
+    const lists = markup.split('<div class="plan-profile-metric-list">').slice(1);
+    expect(lists.length).toBeGreaterThan(0);
+    for (const list of lists) {
+      const body = list.slice(0, list.indexOf("</ul>"));
+      const items = body.split("<li").slice(1);
+      if (body.includes("plan-profile-metric-list__qualifier")) {
+        for (const item of items) expect(item).not.toMatch(/<code>[^<]* · [^<]* · [^<]*<\/code>/);
+      } else {
+        for (const item of items) expect(item).toMatch(/<code>[^<]* · [^<]* · [^<]*<\/code>/);
+      }
+    }
+    expect(markup).toContain("plan-profile-metric-list__qualifier");
+  });
+});

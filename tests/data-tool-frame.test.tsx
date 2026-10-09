@@ -339,6 +339,8 @@ describe("Tool page stylesheet", () => {
       expect(declarations).not.toContain("overflow-wrap: anywhere");
     }
     expect(rule(".data-tool-view__context dt")).toContain("color: var(--text-muted)");
+    // Notes and caveats are prose and wrap; the statement wraps in full.
+    expect(rule(".data-tool-view__context dd :is(.document-rows__notes, .evidence-warnings)")).toContain("white-space: normal");
     expect(rule(".data-tool-view__sql-scroll")).toContain("white-space: pre-wrap");
   });
 
