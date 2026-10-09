@@ -280,6 +280,7 @@
 /* Every fact is one row (ADR-0175): a reading too long for its column ends
  * in an ellipsis, its whole words the row's tooltip, and a path gives way in
  * its middle so its file's name stays read (`PathText`). */
+.properties-tool-view .properties-tool__value .path-text { justify-content: flex-end; }
 .properties-tool-view .properties-tool__fact.is-rank-lead .properties-tool__value { color: var(--text-primary); font-weight: 620; }
 .properties-tool-view .properties-tool__fact.is-rank-trace :is(.properties-tool__term, .properties-tool__value) { color: var(--text-faint); }
 .properties-tool-view .properties-tool__value .structure-ledger__chips { flex-wrap: nowrap; }

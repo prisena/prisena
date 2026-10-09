@@ -166,8 +166,15 @@ describe("the Properties list's sheet", () => {
     }
   });
 
-  test("wraps an identifier rather than clipping it", () => {
-    expect(rule(".properties-tool-view .properties-tool__value:has(code)")).toContain("white-space: normal;");
-    expect(rule(".properties-tool-view .properties-tool__value code")).toContain("overflow-wrap: anywhere;");
+  test("keeps every fact to one row, a long reading ending in an ellipsis and a path cut in its middle", () => {
+    // ADR-0175: a row never grows to hold its reading, so the packing's
+    // one-row-per-fact measure holds; the row's tooltip carries the words.
+    const value = rule(".properties-tool-view .properties-tool__value");
+    expect(value).toContain("white-space: nowrap;");
+    expect(value).toContain("text-overflow: ellipsis;");
+    expect(rule(".properties-tool-view .properties-tool__value:has(code)")).toBe("");
+    expect(rule(".path-text__head")).toContain("flex: 0 1 auto;");
+    expect(rule(".path-text__tail")).toContain("flex: 0 0 auto;");
+    expect(rule(".path-text__tail")).toContain("max-width: calc(100% - 2ch);");
   });
 });

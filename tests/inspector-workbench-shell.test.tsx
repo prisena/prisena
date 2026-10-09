@@ -101,7 +101,8 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('aria-label="Bottom Panel"');
     expect(markup).not.toContain('aria-label="Bottom Panel · Tool Views"');
     expect(markup).toContain('aria-label="Status Bar"');
-    expect(markup).toContain("No source selected");
+    // Nothing is opening or running, and the strip says nothing of it (ADR-0175).
+    expect(markup).not.toContain("No source selected");
     expect(markup).not.toContain("Running query…");
   });
 
@@ -311,21 +312,24 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Resize Secondary Side Bar"');
     expect(markup).toContain('aria-label="Resize Bottom Panel"');
     expect(markup).toContain("Running query…");
-    expect(markup).toContain(">guarded<");
+    // The open file is its Tab's, breadcrumb's and Properties Tool's to name;
+    // the status bar no longer restates it (ADR-0175).
+    expect(markup).not.toContain(">guarded<");
+    expect(labelled(markup, "Status Bar")).not.toContain(mockOverview.sourceName);
     expect(markup).toContain("Browser mock");
     // With a route to name, the trigger's tooltip still carries the keybinding.
     expect(openingTag(markup, "aria-keyshortcuts", "Meta+P"))
       .toContain(`title="Search ${mockOverview.sourceName} (⌘P) — Overview"`);
     // The landing page is the file's own: a subject bar naming the file, its
     // figures, and the Structure overview its custom block draws. The file's
-    // facts and the Open Attempt's caveats are the Properties Tool's (ADR-0156,
-    // ADR-0158), and
-    // its rows are the subject bar's Preview data, so no other account and no
+    // facts are the Properties Tool's (ADR-0156, ADR-0158) — and the demo
+    // file's footer leaves no caveat to state with them (ADR-0175) — and its
+    // rows are the subject bar's Preview data, so no other account and no
     // boundary is drawn here.
     const editor = editorOf(markup);
     const blocks = mockOverview.document.pages[0]!.blocks;
     expect(blocks.filter((block) => block.tool === "properties").map((block) => block.type))
-      .toEqual(["keyValues", "keyValues", "keyValues", "keyValues", "keyValues", "warnings"]);
+      .toEqual(["keyValues", "keyValues", "keyValues", "keyValues", "keyValues"]);
     expect(editor).toContain(`<h1 title="${mockOverview.sourceName}">${mockOverview.sourceName}</h1>`);
     expect(editor).toContain('<span class="eyebrow">Parquet file</span>');
     expect(editor).not.toContain('<footer class="account-boundary"');
@@ -361,21 +365,14 @@ describe("Inspector Workbench shell", () => {
     // collapsible toggle.
     expect(elements(explorer, (tag) => tag.startsWith("<button") && tag.includes('aria-expanded="true"'))
       .some((toggle) => textOf(toggle) === "No Folder Opened")).toBe(true);
-    // The welcome column, in upstream's order: lead, primary action, the
-    // discovery sentence, the Connection lead, the Connection action.
+    // The welcome column, in upstream's order: the lead, then its actions,
+    // which say what they open without a sentence explaining them (ADR-0175).
     const welcome = explorer.slice(explorer.indexOf("<p>You have not yet opened a folder.</p>"));
-    expect(welcome).toContain(
-      "<p>Open a local folder to discover supported candidates without reading them yet.</p>",
-    );
-    expect(welcome).toContain(
-      "<p>You can also open a mounted S3 path from a Connection.</p>",
-    );
+    expect(welcome.match(/<p>/g)).toHaveLength(1);
     expect(elements(welcome, (tag) => tag.startsWith("<button")).map(textOf))
       .toEqual(["Open Folder", "Open from Connection"]);
     expect(welcome.indexOf("You have not yet opened a folder."))
       .toBeLessThan(welcome.indexOf("Open Folder"));
-    expect(welcome.indexOf("You can also open a mounted S3 path from a Connection."))
-      .toBeLessThan(welcome.indexOf("Open from Connection"));
     // The heading keeps its own open-folder control and its focus target.
     expect(markup).toContain('id="workspace-open-folder-button"');
   });
@@ -583,14 +580,12 @@ describe("Inspector Workbench shell", () => {
     // breaks and every group's facts follow its head in reading order.
     expect(file).toContain("--properties-columns:1");
     expect(file).not.toContain("is-continued");
-    // Every group rests on the decoder's own account, so that is said once,
-    // on the subject line, rather than on every head.
-    expect(file.match(/account-chip--provenance/g) ?? []).toHaveLength(1);
-    expect(elementWith(file, "class", "properties-tool__identity is-file")).toContain("account-chip--provenance");
-    // Caveats are prose under the list, not a group of numbered facts.
-    const notes = labelled(file, "Caveats");
-    expect(notes).toContain('<span class="properties-tool__note-title">Open Attempt caveats</span>');
-    expect(notes).not.toContain("Caveat 1");
+    // Every group rests on the decoder's own account, the default reading,
+    // which is said nowhere: not on the subject line and not on a head
+    // (ADR-0175).
+    expect(file).not.toContain("account-chip--provenance");
+    // The demo file's footer leaves nothing unsettled, so no caveat is stated.
+    expect(file).not.toContain('aria-label="Caveats"');
     // A share of a declared whole is a gauge in the group's colour before its
     // reading, with the share in words for assistive technology.
     const [compressed] = elements(labelled(file, "Storage"), (tag) => tag.includes(' title="Compressed: '));
@@ -609,18 +604,26 @@ describe("Inspector Workbench shell", () => {
     expect(file).not.toContain("overview-metric");
   });
 
-  test("names the file, where it lives and the Revision it is bound to on the Properties Tool's identity line", () => {
+  test("names the file on the Properties Tool's identity line, and leaves its path and Revision to its facts", () => {
     const file = toolOf(renderOne(session("session-without-run", { root: "query" })), "properties");
     const identity = elementWith(file, "class", "properties-tool__identity is-file");
     expect(identity).toContain('<span class="eyebrow">Parquet file</span>');
     expect(identity).toContain(`<h2 class="properties-tool__name" title="${mockOverview.sourceName}">${mockOverview.sourceName}</h2>`);
-    // The Query root states no properties of its own, so the file's stand in.
-    expect(identity).toContain("This page states no properties of its own; these are the file&#x27;s.");
-    expect(identity).toContain(`title="${mockOverview.sourcePath}"`);
-    // The hash is the way to the Revision page (ADR-0109).
-    expect(identity).toContain('aria-label="Open Revision"');
-    expect(identity).toContain(mockOverview.sourceRevision);
-    expect(identity).toContain(">Ready<");
+    // The Query root states no properties of its own, so the file's stand in,
+    // under the file's own name rather than a sentence saying so (ADR-0175).
+    expect(identity).not.toContain("properties of its own");
+    // The path and the Revision are the file's Source facts, stated once
+    // there; the Outline's Revision leaf is the way to the Revision page.
+    expect(identity).not.toContain(mockOverview.sourcePath);
+    expect(identity).not.toContain(mockOverview.sourceRevision);
+    expect(identity).not.toContain('aria-label="Open Revision"');
+    const source = labelled(file, "Source");
+    expect(source).toContain(`title="${mockOverview.sourcePath}"`);
+    expect(source).toContain('class="path-text"');
+    expect(source).toContain(mockOverview.sourceRevision);
+    expect(source).not.toContain(">Name<");
+    // A ready Session is the rest state and says nothing.
+    expect(identity).not.toContain(">Ready<");
   });
 
   test("labels Query as single-file and maps data to the active file Revision", () => {
@@ -640,7 +643,9 @@ describe("Inspector Workbench shell", () => {
     expect(binding).toContain("Table binding");
     expect(binding).toContain("<code>data</code>");
     expect(binding).toContain(mockOverview.sourceName);
-    expect(binding).toContain("Current file Revision");
+    // The binding states what `data` is; it does not explain it (ADR-0175).
+    expect(binding).not.toContain("Current file Revision");
+    expect(header).not.toContain("fully drained");
     // The tables the Open stated beside `data` are named under it.
     expect(binding).toContain("Metadata tables");
     expect(binding).toContain(`data-query-tables="${tables.join(" ")}"`);
@@ -764,13 +769,14 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('role="table" aria-label="Column Chunks"');
     // All fifteen are on screen: a complete account draws no coverage chip.
     expect(labelled(markup, "Column Chunks")).not.toContain("account-chip--coverage");
-    // Related columns share one two-line cell under one head (ADR-0156),
-    // and a head sorts the window by its first line's value.
-    for (const head of ["Column", "Stored", "Range", "Index"]) {
+    // Each reading is its own one-line cell under its own head (ADR-0175),
+    // and every head sorts the window by its column.
+    for (const head of ["Column", "#", "Compressed", "Uncompressed", "Ratio", "Codec", "Minimum", "Maximum", "Data offset"]) {
       expect(markup).toContain(`aria-label="Sort current window by ${head}"`);
     }
-    expect(markup).not.toContain('aria-label="Sort current window by Data offset"');
-    expect(markup).toContain('class="document-compound__words">data at</span>');
+    expect(markup).not.toContain("document-compound");
+    // The Column Chunk's name leads and stays in view while the table scrolls sideways.
+    expect(labelled(markup, "Column Chunks")).toContain("virtual-table has-frozen-columns");
     // Each Column Chunk is a link to its own deferred page.
     expect(markup).toContain('aria-label="Open vendor_id"');
   });
@@ -808,7 +814,8 @@ describe("Inspector Workbench shell", () => {
       // to the Tool, with no duplicate pointer section on any page.
       expect(editor).not.toContain("read into the Preview Tool on request");
       expect(editor).not.toContain('role="grid"');
-      expect(previewTool).toContain("Preview this page");
+      // The read says what it reads; nothing explains it (ADR-0175).
+      expect(previewTool).not.toContain("Preview this page");
       expect(readButtons(previewTool)).toHaveLength(1);
       expect(readButtons(previewTool)[0]).not.toContain("disabled");
       expect(previewTool).not.toContain('role="grid"');
@@ -932,14 +939,16 @@ describe("Inspector Workbench shell", () => {
     // columns are the plugin's own words, and positions are not rows.
     expect(labelled(previewTool, "Data preview")).toContain("Data preview");
     // The subject is the page whose window this is, whichever read opened it;
-    // the window's own title heads its scope trail in the rail.
+    // the window's own title is its scope in the rail, and where that page
+    // sits is the breadcrumb's, its Revision the Properties Tool's (ADR-0175).
     const subject = elementWith(previewTool, "class", "tool-page__subject is-data");
     expect(subject).toContain('<span class="eyebrow">Data preview</span>');
     expect(subject).toContain("Page #1");
     expect(subject).not.toContain("Logical rows of this Page");
-    expect(previewRail).toContain('<span class="preview-scope__title">Logical rows of this Page</span>');
+    expect(previewRail).toContain('<dd title="Logical rows of this Page">Logical rows of this Page</dd>');
     expect(previewRail).toContain("Page-to-row mapping from the Parquet Offset Index.");
-    expect(previewRail).toContain(mockOverview.sourceRevision);
+    expect(previewRail).not.toContain("preview-scope-trail");
+    expect(previewRail).not.toContain(mockOverview.sourceRevision);
     expect(previewTool).toContain('aria-label="Sort current window by Page row"');
     expect(previewTool).toContain('aria-label="Sort current window by vendor_id"');
     expect(previewTool).toContain('aria-label="Close preview"');
@@ -955,12 +964,14 @@ describe("Inspector Workbench shell", () => {
 
     // The Page's facts and its Page Detail's, each stated once, are the
     // Properties Tool's (ADR-0158, ADR-0160), under the Page's own subject
-    // line and the trail to it; the page keeps its bytes, flow and layout.
+    // line; where it sits is the breadcrumb's (ADR-0175). The page keeps its
+    // bytes, flow and layout.
     expect(editor).not.toContain('aria-label="Page header"');
     const subject = elementWith(properties, "class", "properties-tool__identity is-level-3");
     expect(subject).toContain('<span class="eyebrow">Physical Page</span>');
     expect(subject).toContain(">Page #1</h2>");
-    expect(textOf(labelled(subject, "Where it sits"))).toContain("Row Group #0");
+    expect(subject).not.toContain("Where it sits");
+    expect(subject).not.toContain("Row Group #0");
     expect(subject).not.toContain(mockOverview.sourcePath);
     expect(properties.match(/<section [^>]*aria-label="([^"]+)"/g)?.map((section) => section.replace(/^.*aria-label="|"$/g, "")))
       .toEqual(["Page identity", "Physical layout", "Stored payload", "Levels", "Row evidence", "Inline data preview"]);
@@ -1100,8 +1111,8 @@ describe("a delivered Run stays readable through its own snapshot", () => {
     const older = mockParquetPluginRun("run-older", { totalRows: 111 });
     const newer = mockParquetPluginRun("run-newer", { totalRows: 222 });
     const markup = renderOne(runTabSession("session-older", older, "summary", newer));
-    expect(markup).toContain("111 fully drained output rows");
-    expect(markup).not.toContain("222 fully drained output rows");
+    expect(markup).toContain('<strong title="111">111</strong>');
+    expect(markup).not.toContain('<strong title="222">222</strong>');
     expect(markup).toContain("Run result context");
     expect(markup).toContain('aria-label="Run result rows"');
   });
@@ -1334,17 +1345,19 @@ describe("Explorer indentation and open-path highlighting", () => {
   }
 });
 
-describe("the Source Revision drill", () => {
-  test("makes the Properties Tool's hash the way to the Revision page", () => {
-    // ADR-0109, drawn by the File Tool since ADR-0156 and by the Properties
-    // Tool since ADR-0158: the landing page's bar names the file, and its
-    // address — the path and the Revision — is the Properties Tool's. Inside the shell the hash is a control, because the shell
-    // is the one host that can say where it leads.
+describe("the Source Revision page", () => {
+  test("is reached from the Outline, with the hash stated once among the file's Source facts", () => {
+    // ADR-0109's page. The landing page's bar names the file, and the path
+    // and the Revision are the Properties Tool's Source facts; since ADR-0175
+    // the identity line no longer repeats them as a drill, and the Outline's
+    // Revision leaf and the breadcrumb are the ways to the page.
     const markup = renderOne(session("session-1", page()));
     expect(editorOf(markup)).not.toContain(mockOverview.sourceRevision);
     const file = toolOf(markup, "properties");
-    expect(labelled(file, "Open Revision")).toStartWith("<button");
-    expect(file).toContain(mockOverview.sourceRevision);
+    expect(file).not.toContain('aria-label="Open Revision"');
+    expect(file.match(new RegExp(mockOverview.sourceRevision, "g"))?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(labelled(file, "Source")).toContain(mockOverview.sourceRevision);
+    expect(outlineOf(markup)).toContain(">Revision</button>");
   });
 
   test("renders the page, the breadcrumb and the Outline leaf at the Revision root", () => {
@@ -1354,10 +1367,10 @@ describe("the Source Revision drill", () => {
     expect(breadcrumbs).toContain(mockOverview.sourceName);
     expect(breadcrumbs).toContain("Revision");
     expect(outlineOf(markup)).toContain(">Revision</button>");
-    // The page itself: its subject, and the four accounts it states.
+    // The page itself: its subject, and what only it states.
     expect(markup).toContain("Source Revision");
     expect(markup).toContain("Local file stamp");
-    expect(markup).toContain("What the Revision guards");
+    expect(markup).not.toContain("What the Revision guards");
     // The page names the hash rather than printing it as an address, so it
     // offers no drill back to itself.
     expect(markup).not.toContain('aria-label="Open Revision"');

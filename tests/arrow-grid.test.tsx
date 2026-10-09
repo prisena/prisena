@@ -103,8 +103,13 @@ describe("the shared Arrow grid", () => {
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.length).toBeLessThan(table.numRows);
     const readers = arrowColumnReaders(table, english);
-    expect(rows[0]).toEqual(readers.map((reader) => reader.isNull(0)
-      ? '<span class="null-value">NULL</span>' : escaped(reader.text(0, 4_096).text)));
+    // One line a cell: a value wider than its column ends in an ellipsis,
+    // its whole text its tooltip (ADR-0175).
+    expect(rows[0]).toEqual(readers.map((reader) => {
+      if (reader.isNull(0)) return '<span class="null-value">NULL</span>';
+      const text = escaped(reader.text(0, 4_096).text);
+      return `<span class="arrow-cell" title="${text}">${text}</span>`;
+    }));
     // Engine output renders as delivered: 64-bit integers exactly, zoned
     // microsecond timestamps in ISO form, and nested lists structurally.
     const byName = new Map(readers.map((reader) => [reader.name, reader]));

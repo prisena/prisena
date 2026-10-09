@@ -277,7 +277,8 @@ describe("resolving a drawn slot", () => {
 
   test("every surface that draws a level draws every slot, in the colours Parquet's levels had", () => {
     const families = new Set([...stylesheet.matchAll(/([.\w\s:(),>-]*?\.is-(?:tone-)?level-)1\b/g)].map((match) => match[1]!.trim()));
-    expect(families.size).toBeGreaterThanOrEqual(12);
+    // Ten since ADR-0175 retired the Properties trail's and the scope trail's crumbs.
+    expect(families.size).toBeGreaterThanOrEqual(10);
     for (const family of families) {
       for (let slot = 2; slot <= LEVEL_SLOTS; slot += 1) expect(stylesheet).toContain(`${family}${slot}`);
     }

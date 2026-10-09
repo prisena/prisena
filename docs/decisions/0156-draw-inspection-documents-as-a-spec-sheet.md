@@ -1,6 +1,9 @@
 # ADR-0156: Draw Inspection Documents as a spec sheet, with a File tool, compound rows and the file's layout
 
 > [!WARNING]
+> **Partly superseded by [ADR-0175](0175-state-each-reading-once-and-rule-one-line-listings.md) on 2026-10-09:** decision 1's listings draw a hairline between their columns, head and body, every row one line; a figure draws a caption only where it adds a reading. Decision 4's compound rows are withdrawn: a table draws one reading per cell, and the Document contract no longer carries column groups. The body below is preserved verbatim.
+
+> [!WARNING]
 > **Partly superseded by [ADR-0157](0157-state-coverage-only-where-it-falls-short.md) on 2026-09-30:** decision 1's "mandatory coverage chip" is drawn only where the coverage falls short of the whole, and the Structure overview draws no provenance chip. The body below is preserved verbatim.
 
 > [!WARNING]

@@ -4024,7 +4024,7 @@ mod tests {
                     provenance: None,
                 },
                 Block::Table {
-                            title: None,
+                    title: None,
                     columns: vec![TableColumn {
                         id: "kind".into(),
                         label: "Page kind".into(),

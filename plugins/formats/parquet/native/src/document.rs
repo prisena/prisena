@@ -57,8 +57,8 @@ use prisena_model::document::{
     ListJoint, MAX_BREADCRUMBS, MAX_BYTE_SAMPLE_HEX, MAX_EXACT_INTEGER, MAX_LABEL_BYTES,
     MAX_LIST_ITEMS, MAX_REQUEST_BYTES, MAX_SORT_KEYS, MAX_TABLE_ROWS, MAX_TEXT_BYTES,
     MAX_TREE_DEPTH, NullPlacement, OperationRef, OutlineNode, Page, PageDescriptor, SortDirection,
-    SortKey, StatusTone, TableColumn, TreeTableExpansion,
-    TreeTableRow, TypeLayer, Value, ValueKind,
+    SortKey, StatusTone, TableColumn, TreeTableExpansion, TreeTableRow, TypeLayer, Value,
+    ValueKind,
 };
 use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
 use prisena_parquet::{
@@ -2082,31 +2082,29 @@ pub(crate) fn row_groups_page(page: &RowGroupPage) -> Page {
         icon: Some(icon::ROW_GROUP.into()),
         breadcrumbs: vec![crumb("Row Groups", icon::ROW_GROUP)],
         tags: Vec::new(),
-        blocks: vec![
-            Block::Table {
-                title: Some("Row Groups".into()),
-                columns: vec![
-                    leveled("ordinal", "Row Group", ValueKind::Link, level::ROW_GROUP),
-                    column("rows", "Rows", ValueKind::Number),
-                    column("compressed", "Compressed", ValueKind::Bytes),
-                    column("uncompressed", "Uncompressed", ValueKind::Bytes),
-                    column("ratio", "Ratio", ValueKind::CompressionRatio),
-                    column("offset", "File offset", ValueKind::Bytes),
-                    column("index", "Page indexes", ValueKind::Coverage),
-                    column("bloom", "Bloom filters", ValueKind::Coverage),
-                    column("sorting", "Sorting", ValueKind::SortOrder),
-                ],
-                offset: Some(page.offset as u64),
-                total: Some(page.total as u64),
-                rows,
-                more,
-                previous,
-                tool: None,
-                icon: Some(icon::ROW_GROUP.into()),
-                tone: None,
-                provenance: None,
-            },
-        ],
+        blocks: vec![Block::Table {
+            title: Some("Row Groups".into()),
+            columns: vec![
+                leveled("ordinal", "Row Group", ValueKind::Link, level::ROW_GROUP),
+                column("rows", "Rows", ValueKind::Number),
+                column("compressed", "Compressed", ValueKind::Bytes),
+                column("uncompressed", "Uncompressed", ValueKind::Bytes),
+                column("ratio", "Ratio", ValueKind::CompressionRatio),
+                column("offset", "File offset", ValueKind::Bytes),
+                column("index", "Page indexes", ValueKind::Coverage),
+                column("bloom", "Bloom filters", ValueKind::Coverage),
+                column("sorting", "Sorting", ValueKind::SortOrder),
+            ],
+            offset: Some(page.offset as u64),
+            total: Some(page.total as u64),
+            rows,
+            more,
+            previous,
+            tool: None,
+            icon: Some(icon::ROW_GROUP.into()),
+            tone: None,
+            provenance: None,
+        }],
         load: None,
         detail: None,
         kind: Some(kind::ROW_GROUPS.into()),
@@ -2443,12 +2441,10 @@ pub(crate) fn column_chunk_page(chunk: &ColumnChunk, pages: &ParquetPagePage) ->
         pages.limit.max(1),
         pages.total,
     );
-    let mut blocks = vec![
-        quick_look(QuickLookSubject::ParquetColumnChunk {
-            row_group,
-            column: column_ordinal,
-        }),
-    ];
+    let mut blocks = vec![quick_look(QuickLookSubject::ParquetColumnChunk {
+        row_group,
+        column: column_ordinal,
+    })];
     blocks.extend(column_chunk_facts(chunk));
     // What reading this chunk's Page headers could not settle.
     blocks.extend(scoped_warnings(&pages.warnings, Some("Page metadata read")));
@@ -2888,12 +2884,10 @@ fn page_detail_blocks(detail: &ParquetPageDetail) -> Vec<Block> {
         ));
     }
     if detail.max_definition_level > 0 {
-        provenance.push(
-            key(
-                "Definition-level stream",
-                not_reported(&header.definition_level_encoding),
-            ),
-        );
+        provenance.push(key(
+            "Definition-level stream",
+            not_reported(&header.definition_level_encoding),
+        ));
     }
     provenance.push(key(
         "Page value stream",
@@ -4266,8 +4260,7 @@ mod tests {
         assert!(previous.is_none());
         assert_eq!(deferred_ids(&page), ["row-group:0", "row-group:1"]);
         let second = get_row_groups(&subject, 2, 2).unwrap();
-        let Block::Table { previous, .. } = &whole(row_groups_page(&second)).blocks[0]
-        else {
+        let Block::Table { previous, .. } = &whole(row_groups_page(&second)).blocks[0] else {
             panic!("the Row Groups page holds one window");
         };
         assert_eq!(

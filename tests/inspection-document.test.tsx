@@ -787,10 +787,12 @@ describe("the Document renderer", () => {
         tags: [{ kind: "text", value: "sorted" }],
       }),
       pageJson("row-groups", [], { title: "Row Groups", kind: "Row groups" }),
+      pageJson("chunk", [], { title: "pickup_at", kind: "Column chunk" }),
     ]));
     const subject = (html: string) => html.slice(html.indexOf('class="account-subject'), html.indexOf('class="account-page__grid"'));
     const named = subject(renderPage({ pageId: "row-group", documentView: view({ overview }) }));
-    expect(named).toContain('<span class="eyebrow">Row group</span>');
+    // "Row Group #0" already says it is a Row group (ADR-0175).
+    expect(named).not.toContain('class="eyebrow"');
     // The crumbs above the page are its address; the bar does not print them again.
     expect(named).not.toContain("account-subject__address");
     expect(named).not.toContain("Row Groups / Row Group #0");
@@ -800,6 +802,9 @@ describe("the Document renderer", () => {
     const listing = subject(renderPage({ pageId: "row-groups", documentView: view({ overview }) }));
     expect(listing).not.toContain('class="eyebrow"');
     expect(listing).toContain(">Row Groups</h1>");
+    // A title that does not say its kind keeps the eyebrow.
+    const chunk = subject(renderPage({ pageId: "chunk", documentView: view({ overview }) }));
+    expect(chunk).toContain('<span class="eyebrow">Column chunk</span>');
   });
 
   test("draws each of a table's columns as its own one-line cell, the first frozen", () => {

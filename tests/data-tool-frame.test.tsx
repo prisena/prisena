@@ -124,10 +124,15 @@ describe("Preview context rail", () => {
     );
 
     // The Tool page's header names the subject; the rail draws no heading of
-    // its own, and the window's own title heads its scope trail.
+    // its own. The window's scope is its own title: what the rows are of is
+    // the page the Tool names and the breadcrumb above it (ADR-0175).
     expect(markup).not.toContain("<header");
     expect(markup).not.toContain('aria-label="Close preview"');
-    expect(markup).toContain('<span class="preview-scope__title">Logical rows of the file</span>');
+    expect(markup).toContain('<dd title="Logical rows of the file">Logical rows of the file</dd>');
+    expect(markup).not.toContain("preview-scope-trail");
+    // An exact window is the Pager's to state, and the Revision the Properties Tool's.
+    expect(markup).not.toContain(">Window<");
+    expect(markup).not.toContain(">Target Revision<");
     expect(markup).toContain("Browser mock");
     expect(markup).toContain('aria-label="Next window of Data preview"');
     // The plugin's own notes about its rows are stated, never rewritten.
@@ -325,11 +330,14 @@ describe("Tool page stylesheet", () => {
     expect(blocks).toContain("overflow: auto");
   });
 
-  test("rail readings wrap rather than elide, as the Document's fact values do", () => {
-    const value = rule(".data-tool-view__context dd");
-    expect(value).toContain("overflow-wrap: anywhere");
-    expect(value).not.toContain("nowrap");
-    expect(value).not.toContain("ellipsis");
+  test("a rail fact is one line, its reading ending in an ellipsis as the Document's fact values do", () => {
+    // ADR-0175: the words are the fact's tooltip (ContextRail).
+    for (const part of ["dt", "dd"]) {
+      const declarations = rule(`.data-tool-view__context ${part}`);
+      expect(declarations).toContain("white-space: nowrap");
+      expect(declarations).toContain("text-overflow: ellipsis");
+      expect(declarations).not.toContain("overflow-wrap: anywhere");
+    }
     expect(rule(".data-tool-view__context dt")).toContain("color: var(--text-muted)");
     expect(rule(".data-tool-view__sql-scroll")).toContain("white-space: pre-wrap");
   });

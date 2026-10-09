@@ -170,16 +170,17 @@ describe("middle-page composition", () => {
     // bar and a wall of rows, and every number in those rows is a quantity with
     // no size: `#0 · 401,315 rows · 29.2 MiB` says nothing until the reader
     // knows the file holds 128.4M rows in 9.14 GiB. The claims band is where
-    // the whole those rows are parts of belongs — except on a listing of the
-    // file's own members, which states no subject of its own: there the
-    // Properties Tool beside it states the file's whole, and repeating the
-    // Overview's figures over it was the duplication ADR-0175 removed.
-    const fileListings = new Set(["row-groups"]);
+    // the whole those rows are parts of belongs — except where the whole is
+    // already on screen and the figures only repeated another page's
+    // (ADR-0175): a listing of the file's own members, beside the Properties
+    // Tool's file facts, and a Run's Arrow batches, whose card counts what it
+    // holds of the Run's total under the Run Summary's figures.
+    const restated = new Set(["row-groups (document:parquet)", "ArrowAccountPage (src/components/run/RunAccountPages.tsx)"]);
     const offenders = compositions
       .filter((composition) => composition.kinds.length === 1)
       .filter((composition) => composition.kinds[0] === "collection")
       .filter((composition) => !composition.claims)
-      .filter((composition) => !(composition.module === "document:parquet" && fileListings.has(composition.page)))
+      .filter((composition) => !restated.has(`${composition.page} (${composition.module})`))
       .map((composition) => `${composition.page} (${composition.module})`);
 
     expect(offenders).toEqual([]);

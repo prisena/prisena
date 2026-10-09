@@ -22,7 +22,7 @@ Numbered navigation notices are not decision bodies.
 | Credentials, settings and S3 access | [Credential Vault](docs/CREDENTIAL_VAULT.md), [S3 remote reading](docs/S3_REMOTE_READING.md) | [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md), [ADR-0053](docs/decisions/0053-persist-connections-and-issue-native-access-capabilities.md), [ADR-0054](docs/decisions/0054-guard-remote-objects-at-one-native-capability-boundary.md), [ADR-0102](docs/decisions/0102-adopt-application-settings-across-three-domains.md) |
 | Capture, budgets and evidence | [Inspection contracts](docs/agents/inspection-contracts.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0041](docs/decisions/0041-add-bounded-parquet-page-detail-evidence.md), [ADR-0050](docs/decisions/0050-publish-structure-snapshots-at-one-validated-boundary.md), [ADR-0051](docs/decisions/0051-freeze-format-native-structure-arenas-behind-a-capture-runtime.md), [ADR-0052](docs/decisions/0052-admit-structure-snapshots-through-a-versioned-budget-policy.md) |
 | Workbench, Tabs, Tools and Windows | [Inspection contracts](docs/agents/inspection-contracts.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0018](docs/decisions/0018-bind-tabs-to-files-and-runs.md), [ADR-0034](docs/decisions/0034-adopt-a-presentation-only-tool-dock-layout.md), [ADR-0035](docs/decisions/0035-refine-tool-regions-and-active-context-projections.md), [ADR-0040](docs/decisions/0040-split-preview-and-run-result-tool-views.md), [ADR-0119](docs/decisions/0119-detach-tabs-into-workspace-owned-editor-windows.md), [ADR-0124](docs/decisions/0124-manage-workspace-editor-windows-as-independent-native-windows.md), [ADR-0172](docs/decisions/0172-close-an-editor-windows-tabs-with-the-window.md), [ADR-0173](docs/decisions/0173-remember-the-workbench-layout-and-presentation-choices.md), [ADR-0174](docs/decisions/0174-let-every-workbench-boundary-follow-the-pointer.md) |
-| Document pages, Properties and detail reads | [Plugin Document contract](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0157](docs/decisions/0157-state-coverage-only-where-it-falls-short.md), [ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md), [ADR-0159](docs/decisions/0159-drop-the-structure-overviews-table-twin.md), [ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md) |
+| Document pages, Properties and detail reads | [Plugin Document contract](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0157](docs/decisions/0157-state-coverage-only-where-it-falls-short.md), [ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md), [ADR-0159](docs/decisions/0159-drop-the-structure-overviews-table-twin.md), [ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md), [ADR-0175](docs/decisions/0175-state-each-reading-once-and-rule-one-line-listings.md) |
 | Semantic marks and application icon source | [Semantic Mark System](docs/SEMANTIC_MARK_SYSTEM.md), [App Icon Specification](docs/APP_ICON_SPEC.md) | [ADR-0047](docs/decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md), [ADR-0058](docs/decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md), [ADR-0098](docs/decisions/0098-own-semantic-marks-through-a-compiled-source-graph.md), [ADR-0105](docs/decisions/0105-admit-the-workbench-marks-into-the-registry.md), [ADR-0111](docs/decisions/0111-give-every-outline-concept-its-own-structure-glyph.md) |
 
 ## Partially superseded records that still carry constraints
@@ -57,7 +57,8 @@ Numbered navigation notices are not decision bodies.
   receipts stand.
 - ADR-0041/0045 and ADR-0075/0087/0131 retain bounded evidence, account identity
   and honest pictures. ADR-0156–0160 own the spec-sheet presentation, shortfall
-  coverage, Properties Tool and Page detail reads.
+  coverage, Properties Tool and Page detail reads; ADR-0175 states each
+  reading once and draws every listing one line a row between column rules.
 - ADR-0140 retains source forms, Session-bound authority, remote scope,
   credentials and revocation; ADR-0165 owns local delivery: the Host opens the
   source and the Worker reads only the descriptor it delivers.
@@ -168,6 +169,7 @@ successor notes above and the owning contract before applying an older clause.
 - [ADR-0158: State the routed subject's properties in a Properties tool, as one balanced list](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)
 - [ADR-0159: Drop the Structure overview's table twin](docs/decisions/0159-drop-the-structure-overviews-table-twin.md)
 - [ADR-0160: Read a page's detail when it opens](docs/decisions/0160-read-a-pages-detail-when-it-opens.md)
+- [ADR-0175: State each reading once, and draw every listing one line a row between column rules](docs/decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)
 
 ### Parquet generation
 

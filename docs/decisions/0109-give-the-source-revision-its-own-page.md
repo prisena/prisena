@@ -1,5 +1,8 @@
 # ADR-0109: Give the Source Revision its own page
 
+> [!WARNING]
+> **Partly superseded by [ADR-0175](0175-state-each-reading-once-and-rule-one-line-listings.md) on 2026-10-09:** the hash is no longer a drill on the Properties Tool's identity line (R2(a)); the Outline leaf and the breadcrumb remain the ways in. The page has no source path as its address (R3), and of R5's accounts it keeps the Revision's scheme (and a remote object's revision), a remote object's inputs and the Session without its Tab: a local file's inputs are its Source facts, and the recipe and the guard are the contract's. The body below is preserved verbatim.
+
 - **Status:** Accepted by the repository owner through UI review on 2026-09-06
 - **Amends:** ADR-0075's identity bar — the Source Revision hash on the address
   line becomes a drill into the page this ADR adds

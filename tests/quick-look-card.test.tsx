@@ -795,7 +795,7 @@ describe("the Quick Look card", () => {
     expect(markup).toContain("not retained · partitions stopped at 24 of 5,120");
     expect(markup).toContain("account-card__body");
     expect(markup).toContain('class="quick-look is-layout-only"');
-    expect(labelled(markup, "File layout")).toContain("every byte accounted for");
+    expect(labelled(markup, "File layout")).toContain("346,300 B");
     // Still no grid, no totals and no ⓘ: there is no picture to read.
     expect(markup).not.toContain('role="grid"');
     expect(markup).not.toContain("Column total");
@@ -810,12 +810,13 @@ describe("the Quick Look card", () => {
       .toContain("unavailable · the projection could not be made");
   });
 
-  test("draws the target file to scale in byte order, every byte accounted for", () => {
+  test("draws the target file to scale in byte order, stating only its bytes when every one is declared", () => {
     const recorded = recordedQuickLook(TARGET);
     const layout = recorded.layout;
     if (layout === null) throw new Error("Expected the recorded target's layout");
     const section = labelled(render({ folded: state(recorded), onDrill: noop }), "File layout");
-    expect(section).toContain("346,300 B · every byte accounted for");
+    // A whole account says nothing more (ADR-0175); a shortfall is stated.
+    expect(section).toContain('<span class="quick-look-layout__total">346,300 B</span>');
 
     // One node per region, in byte order, each as wide as its bytes.
     const strip = labelled(section, "The file in byte order, 346,300 bytes");

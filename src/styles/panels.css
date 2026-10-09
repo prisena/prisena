@@ -335,9 +335,11 @@
 .overview-detail-card__stack { display: grid; gap: 12px; padding-top: 8px; }
 
 /* A path gives way in its middle (ADR-0175, `PathText`): its directories
- * shrink first, to an ellipsis, so its last segment — the file's name — is
- * the last thing a narrow column loses. */
-.path-text { min-width: 0; max-width: 100%; display: inline-flex; vertical-align: bottom; white-space: nowrap; }
-.path-text.document-cell { display: flex; }
-.path-text__head { min-width: 2ch; flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; }
-.path-text__tail { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+ * shrink to an ellipsis and its last segment — the file's name — keeps its
+ * whole width, giving way at its own end only when it alone is wider than
+ * the box. The name never shrinks while the directories can: even a
+ * sub-pixel share of the shrink would end it in an ellipsis. */
+.path-text { min-width: 0; max-width: 100%; display: flex; overflow: hidden; white-space: nowrap; }
+.path-text__head { min-width: 2ch; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.path-text__tail { flex: 0 0 auto; max-width: calc(100% - 2ch); overflow: hidden; text-overflow: ellipsis; }
+.path-text__tail:only-child { max-width: 100%; }

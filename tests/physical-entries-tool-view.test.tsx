@@ -45,32 +45,24 @@ function renderPhysicalEntries(session: InspectionSessionBinding): string {
 }
 
 describe("PhysicalEntriesToolView", () => {
-  test("draws the page's physical blocks with the page as its scope", () => {
+  test("draws the page's physical blocks under the page's name, with no rail beside them", () => {
     const markup = renderPhysicalEntries(sessionBinding({
       route: detailRoute,
       document: { descriptors: { [detail.id]: descriptor }, pages: { [detail.id]: { status: "loaded", page: detail } } },
     }));
-    const railStart = markup.indexOf('class="data-tool-frame__rail"');
-    const contentStart = markup.indexOf('class="data-tool-frame__content"');
-    const rail = markup.slice(railStart, contentStart);
-    const content = markup.slice(contentStart);
     // The subject in the Document's grammar, in the Page level's tone: the
     // Tool's kind over the page's own name.
-    expect(rail).toContain('class="tool-page__subject is-page"');
-    expect(rail).toContain('<span class="eyebrow">Physical entries</span>');
-    expect(rail).toContain('<h2 title="Page #1">Page #1</h2>');
-    // One toggle needs no group around it; the rail names itself apart from the region.
-    expect(rail).not.toContain('role="group"');
-    expect(rail).toContain('aria-label="Physical entries context"');
+    expect(markup).toContain('class="tool-page__subject is-page"');
+    expect(markup).toContain('<span class="eyebrow">Physical entries</span>');
+    expect(markup).toContain('<h2 title="Page #1">Page #1</h2>');
     expect(markup).toContain('role="region" aria-label="Physical entries of this page"');
-    // The page is the scope, named by its trail, each level under its own icon.
-    const trail = rail.slice(rail.indexOf('class="preview-scope-trail"'));
-    for (const crumb of detail.breadcrumbs) expect(trail).toContain(`title="${crumb.label}"`);
-    expect(trail).toContain('class="preview-scope-trail__segment is-level-1"');
-    expect(trail).toContain('class="preview-scope-trail__segment is-level-2"');
-    expect(trail).toContain('class="preview-scope-trail__segment is-level-3"');
-    expect(detail.breadcrumbs.at(-1)).toEqual({ label: "Page #1 · Data Page V2", icon: "page" });
+    // Where the page sits is the breadcrumb's and its Revision the Properties
+    // Tool's, so there is no context rail to state them again (ADR-0175).
+    expect(markup).not.toContain("data-tool-frame__rail");
+    expect(markup).not.toContain("preview-scope-trail");
+    expect(markup).not.toContain("Target Revision");
     // The recorded decoded entries, verbatim, and nothing the page itself shows.
+    const content = markup.slice(markup.indexOf('class="tool-page__content"'));
     expect(content).toContain("Decoded physical entries");
     expect(content).toContain("Physical value ordinal");
     expect(content).toContain("Decoded physical value");

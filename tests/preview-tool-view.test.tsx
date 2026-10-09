@@ -85,7 +85,6 @@ describe("the Preview Tool while the Session's Query runs", () => {
     expect(buttonNamed(held, en["document.previewReadAgain"])).toContain('disabled=""');
     const after = renderPreview(landing(null, refused));
     expect(after).not.toContain(escaped(en["document.readRefused"]));
-    expect(after).toContain(escaped(en["preview.toolReadyMessage"]));
     expect(buttonNamed(after, en["document.previewReadAgain"])).not.toContain("disabled");
   });
 

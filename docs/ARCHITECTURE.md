@@ -572,8 +572,7 @@ title's inactive foreground. Keyboard focus rings the pill. A Panel docked to
 either side, and a tabbed side bar, use the same presentation (Code-OSS
 1.139.1 pane tabs).
 
-The default layout docks Properties in the Secondary Side Bar under the
-Outline and keeps Preview, Physical entries and Run Result in the Panel; Reset
+The default layout docks Properties alone in the Secondary Side Bar and keeps Preview, Physical entries and Run Result in the Panel; Reset
 Layout returns to it. A window starts from the remembered layout when the
 layout module accepts it (`restoreWorkbenchLayout`), else the default. The
 empty startup Welcome closes every Region over that request without rewriting
@@ -601,8 +600,9 @@ page's subject bar gives: the file's name on its landing page, else the page's
 title; for Run Result, the stable Run display name with its exact id in hover
 text. It never depends on which read opened
 the Tool. A source line follows only where nothing else states the source:
-Run Result and the empty or ready states. A kind or source the name already
-says is omitted.
+Run Result, whose Run Tab has no breadcrumb or Properties naming its file. A
+kind or source the name already says is omitted, and an empty or ready page
+states one short line or its reads, never an explanation (ADR-0175).
 
 Loaded data Tools place that subject and their controls at the top of the left
 context rail, with no global header row above the work area. The right Arrow
@@ -614,10 +614,15 @@ accounts scroll inside the work area, so the deepest account's whole window
 stays reachable. One resize separator divides context from content.
 
 The rail's facts are a two-column ledger: muted terms in a column sized to
-their words up to 36% of the rail, then values at reading size that wrap
-rather than elide, in rows at least 24px high with alternating faint bands.
-Run Result states its capture, bounds, duration and Revision, then its whole
-SQL statement, wrapped. Its context toggle is a remembered presentation choice
+their words up to 36% of the rail, then values at reading size, one line each
+in rows at least 24px high with alternating faint bands; a term or reading
+too long for its line ends in an ellipsis, its words its tooltip (ADR-0175).
+Preview states the window's own scope, its columns and notes, and its range
+only where its Pager cannot; what the rows are of is the page the Tool names
+and the breadcrumb above it, and the Revision the Properties Tool's. Physical
+entries draws no rail: its subject header sits above its accounts. Run
+Result states its capture, bounds, duration and Revision, then its whole SQL
+statement, wrapped. Its context toggle is a remembered presentation choice
 (ADR-0173), kept across Tab and Tool remounts, windows and restarts, without
 changing the immutable Run. The metadata rail's visibility and width and the
 metadata columns are remembered the same way. A compact strip keeps the restore
@@ -628,16 +633,17 @@ accessible name and states its choice with `aria-pressed`. Below a 270px rail
 they keep one line as icons. Preview Close sits beside the name. When metadata
 is hidden, a 40px strip keeps the emblem, Close where present, the Metadata
 toggle and, in Preview, Metadata columns as icons; the context and separator
-disappear, and the strip remains beside the data at narrow widths. In
-Physical entries a value set from the start after a number set to the end
-takes a 24px gutter, so the two never read as one figure.
+disappear, and the strip remains beside the data at narrow widths. Every
+table in a Tool draws a hairline between its columns, so a value set from the
+start after a number set to the end never reads as one figure.
 
 Empty and ready `ToolPage` surfaces retain the full-width subject header, a
 12px bottom inset and a 10px gap below the header. A refused or failed window
 is stated in the work area in the same typography; only a failure takes the
 danger colour. In the Panel, Properties takes the same 10px top and 15px side
 margins and keeps its one-line Panel subject (a 22px emblem, its kind and an
-`h2` name) above its balanced list; docked in a Side Bar it keeps the Side
+`h2` name, then only a remote access tag, an exceptional provenance or a read
+in flight) above its balanced list; docked in a Side Bar it keeps the Side
 Bar's surface and margins. Loading remains on the page's surface, with no
 raised popup or nested frame.
 

@@ -554,7 +554,7 @@ admission and links to listed pages.
 | `OutlineNode` | `id`, `label`, optional `icon`, then `pageId` (a listed page) or `deferredPage` (a `PageDescriptor`), never both, or neither for a grouping node (a lazily listed node never names `pageId`); optional `count`, `children` and `more` (a retained projection listing further children) |
 | `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb; each a `label` and an optional `icon` naming its level, so a crumb whose page the Session has not opened still draws that level), optional `tags` (at most 4 scalar values drawn on the page's subject bar beside its title, such as a physical Page's marked kind), optional `kind` (what the page is about, the subject bar's eyebrow, such as `Row group`), optional `actions` (at most 4 `link` values, the reads the page offers from its subject bar, such as Preview data), then `blocks` or a `load` operation that projects the whole page later; a page with `blocks` may name a `detail` operation, its detail read ([ADR-0160](decisions/0160-read-a-pages-detail-when-it-opens.md)): a live read returning the same page whole, completed with what only the source holds, which names no `detail` of its own |
 | `PageDescriptor` | A page the document does not list: `id`, `title`, optional `icon` and `kind`, `breadcrumbs` (as a page's) and its `load` operation (retained projection or live read) |
-| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, optional `rank` — `lead`, the reading a reader reaches for first, or `trace`, one reached for only when something looks wrong — and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, `metrics`, or `flow`: at most 16 rows as the stages of one path, each label a caption over its value, arrows between them, each `detail` a line under the path); `table` (typed columns, each with an optional `tone` — `metadata`, `encoded` or `derived` — tinting it as metadata, encoded or derived, or instead an optional `level`, the id of one of the plugin's declared `levels`, tinting it in that level's palette slot; rows, optional `offset`/`total`, `more`/`previous` operations for the next or previous window, and optional `groups`: compound cells that partition the columns, each a `label` over 1–4 `parts` — a column `id` with optional `before`/`after` words — the first part its first line and the column the group sorts by ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md))); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `bytes` (a stored-byte sample: `hex`, two lowercase digits per byte and at most 1,024 bytes; optional `total`, the stored bytes it is the first of; at most 16 `segments`, each a `label`, `offset`, `length` and `tone` — `structure`, `presence`, `values`, `dictionary` or `opaque` — in order, apart and inside the sample; optional `note`); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings` (with an optional `scope`, the read that produced them, which makes them the page's boundary account); `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload, and an optional `fallback` of at most 8 `keyValues`, `table`, `tree`, `code`, `bytes`, `badges` or `warnings` blocks that name no Tool, drawn in its place when no renderer draws it or the renderer fails; their links follow the page's link rules). Every block may name the `icon` of its card, its `tone` when not its icon's level's (`file`, `data`, `schema`) and its `provenance` when not its kind's default (`decoderNative`, `observedRead`, `sourceArtifact`) |
+| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, optional `rank` — `lead`, the reading a reader reaches for first, or `trace`, one reached for only when something looks wrong — and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, `metrics`, or `flow`: at most 16 rows as the stages of one path, each label a caption over its value, arrows between them, each `detail` a line under the path); `table` (typed columns, each with an optional `tone` — `metadata`, `encoded` or `derived` — tinting it as metadata, encoded or derived, or instead an optional `level`, the id of one of the plugin's declared `levels`, tinting it in that level's palette slot; rows, and optional `offset`/`total`, `more`/`previous` operations for the next or previous window; each column is its own cell, in the order `columns` lists them, the row's way in first ([ADR-0175](decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)), and a table that names column `groups` is refused); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `bytes` (a stored-byte sample: `hex`, two lowercase digits per byte and at most 1,024 bytes; optional `total`, the stored bytes it is the first of; at most 16 `segments`, each a `label`, `offset`, `length` and `tone` — `structure`, `presence`, `values`, `dictionary` or `opaque` — in order, apart and inside the sample; optional `note`); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings` (with an optional `scope`, the read that produced them, which makes them the page's boundary account); `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload, and an optional `fallback` of at most 8 `keyValues`, `table`, `tree`, `code`, `bytes`, `badges` or `warnings` blocks that name no Tool, drawn in its place when no renderer draws it or the renderer fails; their links follow the page's link rules). Every block may name the `icon` of its card, its `tone` when not its icon's level's (`file`, `data`, `schema`) and its `provenance` when not its kind's default (`decoderNative`, `observedRead`, `sourceArtifact`) |
 | Block `tool` | Where it appears instead of its page ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)): `properties` (the Properties Tool, which states the page's own facts about its subject — the landing page's are the target's; any page's `keyValues`, `badges` and `warnings` blocks may name it, no other kind), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (the page; default for every other block). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
 | `Value`, tagged `kind` | `text` (optional `mark`), `number` and `bytes` (each with an optional `of`, the whole it is a part of, which the Workbench draws as a share), `duration`, `timestamp`, `boolean`, `path`, `revision`; `coverage` (a share from 0 to 1, a bar and its percentage); `status` (a `label` and `tone`: `positive` or `warning` draw a tag, `neutral` the plain words); `code` (a literal of the source, verbatim in the monospace face, with an optional `note` saying where it comes from); `hex` (stored bytes, at most 1,024, with an optional byte `tone`); `type` (a data type label, its `family` and its `layer`, `physical` or `logical`, which the tag's shape tells apart); `link` (label, a target: `page` by id, `deferredPage` by descriptor, `rows` by operation, and an optional `icon` or `mark`, never both); `compressionRatio` (uncompressed over stored bytes, finite and not negative, read as a factor, `3.21×`, beside its observational band: below one, low, moderate, elevated, high); `sortOrder` (1–16 `keys`, most significant first, each a `column` label, a `direction` — `ascending` or `descending` — and an optional `nulls` — `first` or `last` — drawn as the column beside its direction and null-placement marks, the SQL notation its accessible name); `list` (1–16 scalar `items`, each drawn as itself — a text beside its own mark — and never a list, link, sort order or absent value; an optional `joint`: `flow`, each item becoming the next with an arrow between them, or `dot`, one summary); `absent` with the reason it is not stated |
 | `OperationRef` | `functionId`, one of the plugin's own `<formatId>.<name>` Functions, and a private `request` object |
@@ -564,7 +564,6 @@ admission and links to listed pages.
 | --- | --- |
 | Pages; blocks per page | 256; 64 |
 | Table and tree-table rows; their columns; key-value rows; parts of one composed detail | 4,096; 64; 256; 8 |
-| Parts of one compound cell; words before or after one of its values (bytes) | 4; 32 |
 | Outline nodes (per document and per listing) and depth; tree nodes and depth; tree-table depth | 1,024 and 8; 4,096 and 32; 32 |
 | Items of one `list` value; keys of one `sortOrder` value; tags and actions of one page; stages of one `flow` | 16; 16; 4 each; 16 |
 | A `bytes` sample and a `hex` value; named ranges of one sample | 1,024 bytes; 16 |
@@ -594,7 +593,9 @@ by), how far the ramp reaches (Range) and whether every cell prints its
 number (Numbers), which widens every column to the number's width so a
 picture of many columns scrolls sideways; the card has no footer, ADR-0157),
 whose Source, Format, Storage, Encoding and
-indexes, Open account and Open Attempt caveats are `properties` blocks, a
+indexes, Open account (the structure it retained) and any Open Attempt
+caveats (what this file's footer leaves unsettled: no Bloom filter declared,
+external Column Chunk files) are `properties` blocks, a
 Schema column catalog with field pages (below),
 Row Groups → Row Group → Column Chunk → Page, each physical Page completed
 by its Page detail read (below), lazily listed outline children, and rows
@@ -631,18 +632,23 @@ the CSV file `csvFile`), a type label marked with its Data Type family
 (`prisena_model::storage_mark`), a Page kind with its Structure mark (and as
 the physical Page's subject-bar tag) and a repetition with
 its cardinality companion. Its Row Groups, Column Chunks, Physical Pages, Storage across Row Groups
-and payload layout tables declare compound `groups` (a Row Group and its
-rows; a stored size of its uncompressed size, its ratio and codec; a range's
-minimum and maximum; its indexes). Every compression ratio is a `compressionRatio`
+and payload layout tables list one reading per column in the order a row is
+read: the row's way in, then what it holds, its stored size beside its
+uncompressed size and ratio, its range, indexes and offsets (Column Chunks:
+column, ordinal, types, values, sizes, ratio, codec, range, index, data
+offset). Its figures caption only what their label and number do not
+(a stored size's whole and ratio, the schema's declared nodes, a field's share
+of nulls), and no page draws a Location the breadcrumb states
+([ADR-0175](decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)).
+Every compression ratio is a `compressionRatio`
 value, and a Row Group's declared `sorting_columns` a `sortOrder` (the Row
 Groups table and the Row Group's Structure facts); an order longer than 16
 keys is stated as its SQL notation text.
 
 The Parquet Schema page (`parquet.schema {}`, a retained projection) is the
 worked example of a `treeTable`. Its metric strip states the schema's shape
-(top-level fields, leaf columns, nested groups, maximum depth) and a Stored
-tile: every leaf's compressed bytes, "of {uncompressed} uncompressed ·
-{ratio}×". Its Columns table has one row per schema node, every group
+(top-level fields of its declared nodes, leaf columns, nested groups, maximum
+depth); the file's stored bytes are the Overview's figure. Its Columns table has one row per schema node, every group
 expanded and a filter: the name after its group (`workbench.schema`) or leaf
 (`structure.symbol-field`) mark with its repetition's companion as the row
 icon; logical and physical type beside their Data Type family marks
@@ -689,8 +695,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   ordered by the depth of what it states.
   - A facts account is one spec line: its head (icon, title, coverage), its
     facts as name–value pairs across the width, then any exceptional provenance.
-    The default `decoderNative` origin has no repeated card footer; the
-    Properties Tool still states its shared origin once. Below 820px of page
+    The default `decoderNative` origin is stated nowhere, on a page or in the
+    Properties Tool (ADR-0175). Below 820px of page
     width the head and exceptional provenance sit over the facts.
   - An account's coverage is a chip only where it falls short of the whole —
     a window, a sample, a reason, a wait, or a complete account drawn from a
@@ -712,17 +718,18 @@ Runs, Documents and Arrow tables, never a format's pages:
   figures, above its accounts. Each row becomes one figure:
   - its label under the row's icon (else the block's);
   - its value through the formatters, at figure size;
-  - its detail line as the caption (`detail` as written, or `detailParts`
-    with each reading through the formatters);
+  - its detail line, where the row states one, as the caption (`detail` as
+    written, or `detailParts` with each reading through the formatters); a
+    figure without one draws no caption line;
   - a 2px edge in its level's colour behind it.
 
   A link value is the figure's way in, its number underlined in that colour
   (the Physical entries Tool draws a physical strip inside its card).
   Figures share the width in columns of at least 140px: four to a row beside
-  both side bars, fewer as the Pane narrows. Every figure is three one-line
-  rows (label, value, caption), so the figures of a row share one height at
-  any width: a caption's words give way to an ellipsis, with the whole
-  caption as its tooltip and accessible name. A compression ratio that closes
+  both side bars, fewer as the Pane narrows. A figure is at most three
+  one-line rows (label, value and its caption), and the figures of a row
+  stretch to one height at any width: a caption's words give way to an
+  ellipsis, with the whole caption as its tooltip and accessible name. A compression ratio that closes
   the caption becomes a badge after the number, and the ` · ` that only
   joined it to the words is left out; a figure too narrow for both draws the
   badge at the end of the caption instead.
@@ -742,7 +749,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   account's provenance other than the default `decoderNative` is its chip; a scoped
   `warnings` block is the page's boundary account at its foot; a page's
   `kind` is its subject bar's eyebrow (else the descriptor's), left out when
-  it only repeats the title, its `tags` sit on the title's line, and its
+  the title already says it — the whole title, or its first words ("Row
+  group" over "Row Group #0") — its `tags` sit on the title's line, and its
   `actions` are the `link` values the bar offers as its reads. After the
   page's own data reads the bar
   offers the Workbench's reads, which no document states: **Physical entries**,
@@ -774,16 +782,23 @@ Runs, Documents and Arrow tables, never a format's pages:
   its icon and clips its words, which stay its accessible name. A read inside
   a section (a pointer's, or a rows account's) stays a link behind a 2px edge
   in the colour of what it reads. The crumbs above
-  the bar are the page's address; the bar does not repeat them. A spec line's
-  facts wrap between pairs, and a reading wraps inside itself rather than
-  eliding. On a page a listing is drawn in its level's colour: a tinted head,
-  rows in alternating bands and no rules, the row's identity link in that
-  colour. A table that declares `groups` draws each as one compound cell
-  under its head: the first part's value on the first line, the others on
-  a quieter second line with their words (`of 34 KiB`, `500 rows`), the words
-  left out beside an absent value, which states its reason alone. Rows are a
-  fixed two-line height, so the table stays virtualised; a group sorts by its
-  first part and is set against the end edge when that is a magnitude. A
+  the bar are the page's address; the bar does not repeat them, and no page
+  draws a Location pointer. Nothing on a page explains itself: a page states
+  readings and offers its reads, and a reason stays only where something is
+  unavailable, partial or refused
+  ([ADR-0175](decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)).
+  A spec line's facts wrap between pairs, never inside a reading: a reading
+  longer than a readable measure ends in an ellipsis, its words its tooltip.
+  On a page a listing is drawn in its level's colour: a tinted head, rows in
+  alternating bands with no rule between them, a hairline between columns,
+  head and body, each cell's words 11px from it, and the row's identity link
+  in that colour. Each column is its own one-line cell, under its own head
+  and sorted by its own values, the leading column frozen while the table
+  scrolls sideways; rows are one fixed height, so the table stays
+  virtualised, and a reading too long for its column ends in an ellipsis with
+  its whole words as its tooltip (a selection copies all of it). A path gives
+  way in its middle (`PathText`): its directories shrink to an ellipsis while
+  its last segment keeps its width. A
   column set against the end edge ends its head's words on the same edge, its
   sort mark leading them; every other head's sort mark follows its words. A
   toned column keeps its tone in its head's words; in a Tool, only an Arrow
@@ -837,17 +852,21 @@ Runs, Documents and Arrow tables, never a format's pages:
   the Tool's kind as an eyebrow ("Data preview", "Physical entries", "Run
   Result") and the name the page's subject bar gives (the file's name on its
   landing page, else the page's title; the Workspace Run display name for Run Result), whichever
-  read opened the Tool. The Preview Tool's rail heads its scope with the
-  window's own title, then states the scope trail (the source, then each scope
-  crumb under its level's icon and tone) and, for a one-column window, the
-  column and its type after its Data Type family mark, the pages an
+  read opened the Tool. The Preview Tool's rail states the window's own
+  title as its scope (what the rows are of is the page the Tool names and the
+  breadcrumb above it), its range only where its Pager cannot state it (an
+  open-ended, empty, loading or failed window), its columns and, for a
+  one-column window, the column and its type after its Data Type family mark,
+  the pages an
   annotation's values name ("Row Groups in this window", each a way into its
   page), a byte-bounded window's Capture as a warning tag and its warnings
   behind their own disclosure; in the grid, an annotation value that names a
   page opens it. A scope the plugin marks `unavailable` is a tile stating its
-  reason under its code. The Physical entries Tool's rail states the page's
-  trail. Its content uses the same spec-sheet accounts and depth order as the
-  Document, and scrolls inside the Tool so the whole window stays reachable.
+  reason under its code. The Physical entries Tool draws no rail: its page is
+  the Tool's name and the breadcrumb's last crumb, and its Revision the
+  Properties Tool's. Its content uses the same spec-sheet accounts and depth
+  order as the Document, and scrolls inside the Tool so the whole window stays
+  reachable.
   Preview, Physical entries and Run Result share one contained `ToolPage`
   inside the Dock's outer frame, continuing the selected Tab's workbench
   surface around its context and evidence. A loaded Tool's subject and
@@ -857,10 +876,10 @@ Runs, Documents and Arrow tables, never a format's pages:
   `aria-pressed`; hiding metadata leaves a compact strip with the emblem,
   Preview Close where present, the Metadata toggle and, in Preview, Metadata
   columns, beside the data without a context separator. The rail's facts read as the Document's fact lines do:
-  muted terms, values that wrap rather than elide, one row rhythm and
+  muted terms, one line a fact — a term or a reading too long for the rail
+  ends in an ellipsis, its words its tooltip — one row rhythm and
   alternating faint bands; Run Result's SQL wraps in full after its facts, and
-  SQL code and scope chips retain tint without outlines; a chip's tint is
-  mixed into transparent, so it reads over a band in either scheme. A capture that falls
+  SQL code retains its tint without an outline. A capture that falls
   short says so in its facts; a complete one states no bound
   ([ADR-0157](decisions/0157-state-coverage-only-where-it-falls-short.md)).
   Empty and ready pages retain their full-width header; loading remains inside
@@ -871,9 +890,10 @@ Runs, Documents and Arrow tables, never a format's pages:
   Tool ownership and Dock bounds remain unchanged. An empty Dock has no inner
   dashed frame, and its note fills the region rather than the Tab strip's
   track; keyboard focus remains visible. The tables share the
-  Document's tinted headers and alternating bands; only an Arrow window's
-  metadata columns keep their level tint, and the physical listings carry no
-  column fills, as on the page.
+  Document's tinted headers, alternating bands and column hairlines; an Arrow
+  value too long for its column ends in an ellipsis with its whole text as
+  its tooltip; only an Arrow window's metadata columns keep their level tint,
+  and the physical listings carry no column fills, as on the page.
   Arrow column headers keep the native type label after its family mark.
   `physical` blocks are drawn only by the Physical entries Tool, offered while
   the page has any, and leave no pointer section on the page. A page's
@@ -888,19 +908,24 @@ Runs, Documents and Arrow tables, never a format's pages:
   physical layout, row evidence and inline preview, joined once its detail
   read has run by its stored payload and levels (ADR-0160); a schema field's
   declaration and storage summary. Figures, flows, listings, pictures, byte
-  samples, rows and pointers (Location) stay on the page.
+  samples and rows stay on the page.
   - **Subject.** A route whose page states no properties of its own (Schema,
-    Row Groups, Revision, Query) states the file's and says so. While the
-    routed page is still being read the Tool says that, rather than stating
-    another level's properties. A page left with nothing of its own retains
-    its subject bar and actions without adding an empty pointer account.
+    Row Groups, Revision, Query) states the file's, under the file's name and
+    without a sentence saying so. While the routed page is still being read
+    the Tool says that, rather than stating another level's properties. A
+    page left with nothing of its own retains its subject bar and actions
+    without adding an empty pointer account.
   - **Subject line.** The subject's emblem in a box tinted with its level's
-    colour, its kind and its name. For the file, then its path and the bound
-    Revision as the way into the Revision page; below the file, the Tab's
-    trail up to the subject's page, the breadcrumb's crumbs with their ways
-    there. Then remote-access tags, the provenance every group shares (said
-    once rather than on each group) and the Session's state. The page's
-    Properties read takes the page's own colour.
+    colour, its kind (left out when the name already says it, as on the
+    page) and its name, then only what nothing else on screen says: a remote
+    source's access tag, a provenance every group shares when it is not the
+    decoder's own default (said once rather than on each group), and a read
+    in flight; a ready Session says nothing
+    ([ADR-0175](decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)).
+    The file's path and Revision are its Source facts, where a subject sits
+    is the breadcrumb's, and the Revision page is reached from its Outline
+    leaf and breadcrumb. The page's Properties read takes the page's own
+    colour.
   - **One balanced list.** A `keyValues` or `badges` block is a group, its
     own listing: its head, then its facts, a 22px row each. In a column a
     12px gap sets each group apart from the one above it. The list is packed
@@ -916,15 +941,14 @@ Runs, Documents and Arrow tables, never a format's pages:
     names, or of its `tone`: a head tinted at 16% with its words in the
     colour, its rows alternating 7% bands as a page listing's do, and no
     rules.
-  - **Readings.** A reading sits at its column's end. A share of a declared
-    whole is a 36px gauge in the group's colour before it, the share in
-    words for assistive technology. An identifier (a path, a Revision, a
-    literal) wraps rather than being clipped, and its row grows to hold
-    it.
+  - **Readings.** A reading sits at its column's end, one row each: one too
+    long for it ends in an ellipsis, its words the row's tooltip, and a path
+    gives way in its middle so its file's name stays read. A share of a
+    declared whole is a 36px gauge in the group's colour before it, the share
+    in words for assistive technology.
   - **Caveats.** A `warnings` block is a note under the list, in the
     warning grammar, titled by its scope.
-  - **Side bar.** Docked there, the Tool is one column and its path and
-    Revision take their own lines.
+  - **Side bar.** Docked there, the Tool is one column.
 - A read the producer cannot serve now (Function undeclared or not
   requestable) is explained where it would be offered, with no native call.
   A lost Session keeps its delivered pages and windows and offers no read.
