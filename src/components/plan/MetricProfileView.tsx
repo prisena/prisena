@@ -34,7 +34,7 @@ export function MetricProfileView(props: MetricProfileViewProps) {
   const visible = operators.slice(offset, offset + OPERATORS_PER_PAGE);
   return <div className="plan-profile-reading">
     <div className="plan-profile-reading__header">
-      <div><strong>{t("plan.profileKeyMetrics")}</strong><small>{t("plan.profileKeyMetricsDetail")}</small></div>
+      <div><strong>{t("plan.profileKeyMetrics")}</strong></div>
       <button type="button" className="control-button" aria-expanded={sequences} aria-controls={id} onClick={() => setSequences(value => !value)}>
         {sequences ? t("plan.profileShowOperators") : t("plan.profileExploreSequences", { count: formats.number(model.summary.metricKeyCount) })}
       </button>
@@ -74,10 +74,18 @@ function ProfileMetricList({ metrics, limit }: { metrics: readonly RunMetric[]; 
   const { t, formats } = useI18n();
   const [offset, setOffset] = useState(0);
   const visible = metrics.slice(offset, offset + limit);
+  // A qualifier every metric of the list shares is stated once, above it,
+  // rather than on every row (ADR-0175); rows that differ keep their own.
+  const qualifier = (metric: RunMetric) => `${metric.scope} · ${metric.mode} · ${metric.aggregation}`;
+  const first = metrics[0];
+  const shared = first !== undefined && metrics.every((metric) => qualifier(metric) === qualifier(first))
+    ? qualifier(first)
+    : null;
   return <div className="plan-profile-metric-list">
+    {shared !== null && <small className="plan-profile-metric-list__qualifier"><code>{shared}</code></small>}
     <ul>{visible.map((metric, index) => <li key={offset + index}>
       <div><code>{metric.name}</code><strong><code>{metric.value}</code></strong><code>{metric.unit}</code></div>
-      <small><code>{metric.scope} · {metric.mode} · {metric.aggregation}</code>
+      <small>{shared === null && <code>{qualifier(metric)}</code>}
         {metric.partition !== undefined && <span>{t("plan.partition", { partition: formats.number(metric.partition) })}</span>}
         {metric.labels.map((label, labelIndex) => <code key={labelIndex}>{label.name}={label.value}</code>)}
       </small>

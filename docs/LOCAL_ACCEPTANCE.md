@@ -75,7 +75,12 @@ comparison use the off state.
    Parquet file). Confirm source identity, Revision, schema/counts and
    producer; browse Overview, Schema, Row Groups, Column Chunks and Pages
    through Outline and Breadcrumb; exercise Preview, and open a Page to see
-   its Page detail read as it opens (ADR-0160).
+   its Page detail read as it opens (ADR-0160). On every page and Tool
+   (ADR-0175): tables rule their columns, head and body, and keep every row
+   one line; a value too long for its column ends in an ellipsis whose
+   tooltip shows it whole; the Properties Tool's Path keeps the file's name
+   while its directories give way, and its subject line repeats neither the
+   path nor the Revision.
 4. Open **Query** and run `SELECT COUNT(*) FROM data;` against the open file.
    Confirm success opens a new immutable Run Tab with Summary, Plans, Results
    and Arrow evidence, and that a failing statement leaves the prior Run

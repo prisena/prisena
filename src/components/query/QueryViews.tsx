@@ -55,7 +55,6 @@ export function QueryEditor({
   return (
     <Panel
       title={t("query.title")}
-      subtitle={t("query.subtitle")}
       className="query-editor-panel"
       presentation="editorSection"
       collapsible={false}
@@ -84,7 +83,6 @@ export function QueryEditor({
         <span className="query-source-binding__arrow" aria-hidden="true"><WorkbenchIcon name="flow" /></span>
         <span className="query-source-binding__target">
           <strong title={sourceLabel}>{sourceLabel}</strong>
-          <small>{t("query.currentFileRevision")}</small>
         </span>
         {tables.length > 0 && (
           <>

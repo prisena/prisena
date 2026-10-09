@@ -1,6 +1,9 @@
 # ADR-0158: State the routed subject's properties in a Properties tool, as one balanced list
 
 > [!WARNING]
+> **Partly superseded by [ADR-0175](0175-state-each-reading-once-and-rule-one-line-listings.md) on 2026-10-09:** decision 2's subject line is the subject's emblem, kind and name, then only a remote source's access tag, a provenance other than the decoder's own and a read in flight; the path and the Revision are the file's Source facts, where the subject sits is the breadcrumb's, a page without properties of its own shows the file's without saying so, and no page keeps a Location pointer. Decision 4's shared provenance is not stated where it is the decoder's own default. The body below is preserved verbatim.
+
+> [!WARNING]
 > **Partly superseded by [ADR-0160](0160-read-a-pages-detail-when-it-opens.md) on 2026-09-30:** the Parquet adapter has no Introspect page. A physical Page's detail read completes its own page, whose properties include the Page Detail's facts, and the Page keeps no Page detail pointer. The change lands in two stages. The body below is preserved verbatim.
 
 - **Status:** Accepted on 2026-09-30 by the repository owner after a throwaway

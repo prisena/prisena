@@ -150,7 +150,8 @@ export function AccountFacts({
 
 /**
  * A spec line's facts: each a term and its value, flowing across the line and
- * wrapping between pairs, never inside a term.
+ * wrapping between pairs, never inside a term or a value. A value too long
+ * for its line ends in an ellipsis, its whole words its tooltip (ADR-0175).
  *
  * A description list rather than a restyled table, because a line has no
  * columns: `display: flex` on table rows is where engines have disagreed about
@@ -182,7 +183,7 @@ function AccountFactsLine({ rows, label, className }: {
               )}
               {row.term}
             </dt>
-            <dd className="account-fact__value">
+            <dd className="account-fact__value" title={evidenceValueWords(row.value, formats)}>
               <EvidenceValueView value={row.value} />
               {share !== null && <span className="visually-hidden">{share}</span>}
             </dd>
@@ -254,6 +255,30 @@ export function evidenceShareWords(
   return Number(rounded) === 0
     ? t("ledger.shareBelow", { share: "0.1" })
     : t("ledger.share", { share: rounded });
+}
+
+/**
+ * A reading in words, as its view draws it: the tooltip of a value too long
+ * for its one line (ADR-0175), and what a copy of it carries.
+ */
+export function evidenceValueWords(value: EvidenceValue, formats: ReturnType<typeof useI18n>["formats"]): string {
+  switch (value.kind) {
+    case "count":
+      return formats.number(value.value);
+    case "bytes":
+      return formats.bytes(value.value);
+    case "coverage":
+      return `${formats.decimal(value.value * 100, value.value === 0 || value.value === 1 ? 0 : 1)}%`;
+    case "text":
+    case "code":
+      return value.value;
+    case "chips":
+      return value.values.join(", ");
+    case "status":
+    case "rendered":
+    case "missing":
+      return value.label;
+  }
 }
 
 /**

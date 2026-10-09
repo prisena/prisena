@@ -140,8 +140,10 @@ describe("middle-page composition", () => {
     expect(compositions.filter((item) => item.module === "document:parquet").map((item) => item.page))
       .toEqual(expect.arrayContaining(["overview", "schema", "row-groups", "row-group:0",
         "column-chunk:0:0", "page:0:0:1"]));
-    // A physical Page as projected, and as its detail read completes it (ADR-0160).
-    expect(compositions.filter((item) => item.page === "page:0:0:1")).toHaveLength(2);
+    // A physical Page as its detail read completes it (ADR-0160). Projected,
+    // it draws no account: its facts are the Properties Tool's and where it
+    // sits is the breadcrumb's (ADR-0175).
+    expect(compositions.filter((item) => item.page === "page:0:0:1")).toHaveLength(1);
   });
 
   test("gives each page exactly one most-detailed account", () => {
@@ -168,11 +170,17 @@ describe("middle-page composition", () => {
     // bar and a wall of rows, and every number in those rows is a quantity with
     // no size: `#0 · 401,315 rows · 29.2 MiB` says nothing until the reader
     // knows the file holds 128.4M rows in 9.14 GiB. The claims band is where
-    // the whole those rows are parts of belongs.
+    // the whole those rows are parts of belongs — except where the whole is
+    // already on screen and the figures only repeated another page's
+    // (ADR-0175): a listing of the file's own members, beside the Properties
+    // Tool's file facts, and a Run's Arrow batches, whose card counts what it
+    // holds of the Run's total under the Run Summary's figures.
+    const restated = new Set(["row-groups (document:parquet)", "ArrowAccountPage (src/components/run/RunAccountPages.tsx)"]);
     const offenders = compositions
       .filter((composition) => composition.kinds.length === 1)
       .filter((composition) => composition.kinds[0] === "collection")
       .filter((composition) => !composition.claims)
+      .filter((composition) => !restated.has(`${composition.page} (${composition.module})`))
       .map((composition) => `${composition.page} (${composition.module})`);
 
     expect(offenders).toEqual([]);

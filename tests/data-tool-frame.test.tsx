@@ -109,12 +109,9 @@ describe("Preview context rail", () => {
       kind: "filePreview",
       sessionId: "session-preview",
       tabId: "tab-preview",
-      sourceName: "events.parquet",
-      sourceRevision: "rev-preview",
       pageId: "overview",
       pageTitle: "Overview",
       subjectName: "events.parquet",
-      pageCrumbs: [],
       blocks: [],
       slot,
     };
@@ -127,15 +124,59 @@ describe("Preview context rail", () => {
     );
 
     // The Tool page's header names the subject; the rail draws no heading of
-    // its own, and the window's own title heads its scope trail.
+    // its own. The window's scope is its own title: what the rows are of is
+    // the page the Tool names and the breadcrumb above it (ADR-0175).
     expect(markup).not.toContain("<header");
     expect(markup).not.toContain('aria-label="Close preview"');
-    expect(markup).toContain('<span class="preview-scope__title">Logical rows of the file</span>');
+    expect(markup).toContain('<dd title="Logical rows of the file">Logical rows of the file</dd>');
+    expect(markup).not.toContain("preview-scope-trail");
+    // An exact window is the Pager's to state, and the Revision the Properties Tool's.
+    expect(markup).not.toContain(">Window<");
+    expect(markup).not.toContain(">Target Revision<");
     expect(markup).toContain("Browser mock");
     expect(markup).toContain('aria-label="Next window of Data preview"');
     // The plugin's own notes about its rows are stated, never rewritten.
     for (const note of data.notes) expect(markup).toContain(note);
     expect(markup).not.toContain("data-tool-view__context-actions");
+  });
+});
+
+describe("Preview context rail's scope and range", () => {
+  const data = { ...recordedRows(parquetDocument, PARQUET_PAGES.rowGroupPreview, 0, 50), evidenceOrigin: "browserMock" as const };
+  const context = (blocks: ActivePreviewContext["blocks"], slot: ActivePreviewContext["slot"]): ActivePreviewContext => ({
+    kind: "filePreview", sessionId: "s", tabId: "t", pageId: "column-chunk:0:0", pageTitle: "vendor_id",
+    subjectName: "vendor_id", blocks, slot,
+  });
+  const linkSlot = {
+    pageId: "column-chunk:0:0",
+    title: "Preview rows",
+    operation: PARQUET_PAGES.rowGroupPreview,
+    rows: { requestId: "r", offset: 0, limit: 50, loading: false, data: { ...data, scope: [
+      { label: "Row Group #0", icon: "rowGroup" }, { label: "vendor_id", icon: "columnChunk" }, { label: "Page #1", icon: "page" },
+    ] }, error: null },
+  };
+
+  test("names a link read's rows by their scope trail, cut in its middle", () => {
+    // ADR-0175: a link to another subject (a Page's rows from its Column
+    // Chunk's listing) is named by what the window says it read, not by the
+    // link's label.
+    const markup = englishMarkup(<PreviewContextRail context={context([], linkSlot)} slot={linkSlot} pager={null} />);
+    expect(markup).toContain('title="Row Group #0 / vendor_id / Page #1"');
+    expect(markup).toContain('<span class="path-text__tail"> / Page #1</span>');
+    expect(markup).not.toContain(">Preview rows<");
+    // No Pager states the range, so the rail does.
+    expect(markup).toContain(">Window<");
+  });
+
+  test("names a read of the page's own rows by that block, and leaves the range to the Pager", () => {
+    const block = { type: "rows" as const, title: "Logical rows of this Row Group", operation: PARQUET_PAGES.rowGroupPreview };
+    const ownSlot = { ...linkSlot, title: "Preview data" };
+    const markup = englishMarkup(
+      <PreviewContextRail context={context([{ index: 3, block }], ownSlot)} slot={ownSlot}
+        pager={<PreviewPager slot={ownSlot} onPageChange={() => {}} />} />,
+    );
+    expect(markup).toContain('<dd title="Logical rows of this Row Group">Logical rows of this Row Group</dd>');
+    expect(markup).not.toContain(">Window<");
   });
 });
 
@@ -328,12 +369,17 @@ describe("Tool page stylesheet", () => {
     expect(blocks).toContain("overflow: auto");
   });
 
-  test("rail readings wrap rather than elide, as the Document's fact values do", () => {
-    const value = rule(".data-tool-view__context dd");
-    expect(value).toContain("overflow-wrap: anywhere");
-    expect(value).not.toContain("nowrap");
-    expect(value).not.toContain("ellipsis");
+  test("a rail fact is one line, its reading ending in an ellipsis as the Document's fact values do", () => {
+    // ADR-0175: the words are the fact's tooltip (ContextRail).
+    for (const part of ["dt", "dd"]) {
+      const declarations = rule(`.data-tool-view__context ${part}`);
+      expect(declarations).toContain("white-space: nowrap");
+      expect(declarations).toContain("text-overflow: ellipsis");
+      expect(declarations).not.toContain("overflow-wrap: anywhere");
+    }
     expect(rule(".data-tool-view__context dt")).toContain("color: var(--text-muted)");
+    // Notes and caveats are prose and wrap; the statement wraps in full.
+    expect(rule(".data-tool-view__context dd :is(.document-rows__notes, .evidence-warnings)")).toContain("white-space: normal");
     expect(rule(".data-tool-view__sql-scroll")).toContain("white-space: pre-wrap");
   });
 

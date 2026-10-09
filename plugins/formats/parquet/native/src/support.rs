@@ -21,7 +21,7 @@ use prisena_model::document::{
 };
 use prisena_parquet::{
     ParquetCaptureControl, ParquetDataPreview, ParquetOpenBudget, ParquetPreviewScope,
-    PreviewSemantics, RowRangeSource,
+    RowRangeSource,
 };
 use prisena_plugin_sdk::document_support::{RowsWindow, encode_rows_frame};
 
@@ -279,7 +279,6 @@ pub(crate) fn encode_preview_rows(
             )
         }
         ParquetDataPreview::Rows {
-            semantics,
             offset: first,
             total,
             schema,
@@ -361,20 +360,10 @@ pub(crate) fn encode_preview_rows(
                 ParquetPreviewScope::ColumnChunk { .. } => vec![pages(), chunk_rows(), page_rows()],
                 ParquetPreviewScope::Page { .. } => vec![page_rows()],
             };
-            let mut notes = vec![
-                match semantics {
-                    PreviewSemantics::LogicalRows => {
-                        "Rows are logical rows of this scope, in file order."
-                    }
-                    PreviewSemantics::ColumnValues => {
-                        "Rows are this Column Chunk's values, in Row Group order."
-                    }
-                    PreviewSemantics::PageRows => {
-                        "Rows are the logical rows this physical Page holds."
-                    }
-                }
-                .to_owned(),
-            ];
+            // What the rows are is the window's own title (the rows block's);
+            // a note states only what the window rests on or falls short of
+            // (ADR-0175).
+            let mut notes = Vec::new();
             if let Some(source) = row_range_source {
                 notes.push(format!(
                     "Page-to-row mapping from {}.",

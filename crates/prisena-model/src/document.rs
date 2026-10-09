@@ -148,10 +148,6 @@ pub const MAX_PAGE_BLOCKS: usize = 64;
 pub const MAX_TABLE_ROWS: usize = 4_096;
 /// Columns of one `table` or `treeTable` block.
 pub const MAX_TABLE_COLUMNS: usize = 64;
-/// Columns one compound cell of a table draws (ADR-0156).
-pub const MAX_GROUP_PARTS: usize = 4;
-/// UTF-8 bytes of the words before or after one value of a compound cell.
-pub const MAX_GROUP_WORD_BYTES: usize = 32;
 /// Rows of one `keyValues` block.
 pub const MAX_KEY_VALUE_ROWS: usize = 256;
 /// Parts of one key-value row's composed detail.
@@ -504,9 +500,8 @@ pub enum Block {
     /// population: `offset` is the population position of the first row
     /// (0 when absent) and `total` counts the whole population when the rows
     /// do not cover it. `more` and `previous` name the operations that
-    /// return this page again with the next or the previous window.
-    /// `groups`, when present, partitions the columns into compound cells,
-    /// each drawn as one two-line cell under one head (ADR-0156).
+    /// return this page again with the next or the previous window. Each
+    /// column is its own cell, in the order `columns` lists them (ADR-0175).
     #[serde(rename_all = "camelCase")]
     Table {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -514,9 +509,6 @@ pub enum Block {
         title: Option<String>,
         #[schemars(length(min = 1, max = "MAX_TABLE_COLUMNS"))]
         columns: Vec<TableColumn>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[schemars(length(min = 1, max = "MAX_TABLE_COLUMNS"))]
-        groups: Option<Vec<TableColumnGroup>>,
         #[schemars(
             length(max = "MAX_TABLE_ROWS"),
             inner(length(max = "MAX_TABLE_COLUMNS"))
@@ -869,71 +861,6 @@ pub struct TableColumn {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "LEVEL_ID_PATTERN")]
     pub level: Option<String>,
-}
-
-/// One compound cell of a `table` (ADR-0156): several of its columns drawn as
-/// one two-line cell under one head. The first part is the cell's first line
-/// and the column a sort orders the group by; the others share its second
-/// line. A part may carry a few words before and after its value — "of",
-/// "rows", "min" — which are drawn only beside a stated value: an absent one
-/// states its reason alone. A table's groups name each of its columns once.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[schemars(rename = "DocumentTableColumnGroup")]
-pub struct TableColumnGroup {
-    /// The cell's head.
-    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
-    pub label: String,
-    #[schemars(length(min = 1, max = "MAX_GROUP_PARTS"))]
-    pub parts: Vec<TableGroupPart>,
-}
-
-/// One column of a compound cell, by its `id`, with the words around it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[schemars(rename = "DocumentTableGroupPart")]
-pub struct TableGroupPart {
-    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
-    pub column: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_GROUP_WORD_BYTES"))]
-    pub before: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_GROUP_WORD_BYTES"))]
-    pub after: Option<String>,
-}
-
-impl TableColumnGroup {
-    /// A compound cell headed `label` over `parts`, the first its first line.
-    pub fn new(label: impl Into<String>, parts: impl IntoIterator<Item = TableGroupPart>) -> Self {
-        Self {
-            label: label.into(),
-            parts: parts.into_iter().collect(),
-        }
-    }
-}
-
-impl TableGroupPart {
-    /// The column `id`'s value, with no words around it.
-    pub fn of(column: impl Into<String>) -> Self {
-        Self {
-            column: column.into(),
-            before: None,
-            after: None,
-        }
-    }
-
-    /// With `words` before the value, such as "of".
-    pub fn before(mut self, words: impl Into<String>) -> Self {
-        self.before = Some(words.into());
-        self
-    }
-
-    /// With `words` after the value, such as "rows".
-    pub fn after(mut self, words: impl Into<String>) -> Self {
-        self.after = Some(words.into());
-        self
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -2410,41 +2337,6 @@ fn optional_title(title: &Option<String>) -> Checked {
         .map_or(Ok(()), |title| label(title, "block title"))
 }
 
-/// A table's compound cells name each of its columns exactly once, the words
-/// around a value are short labels, and a cell draws at most a few columns.
-fn table_groups(groups: &[TableColumnGroup], columns: &[TableColumn]) -> Checked {
-    if groups.is_empty() {
-        return Err(DocumentError::new("documentTableShape", "table groups"));
-    }
-    limit(groups.len(), MAX_TABLE_COLUMNS, "table groups")?;
-    let mut named = BTreeSet::new();
-    for group in groups {
-        label(&group.label, "group label")?;
-        if group.parts.is_empty() {
-            return Err(DocumentError::new(
-                "documentTableShape",
-                "table group parts",
-            ));
-        }
-        limit(group.parts.len(), MAX_GROUP_PARTS, "table group parts")?;
-        for part in &group.parts {
-            for words in [&part.before, &part.after].into_iter().flatten() {
-                label(words, "group words")?;
-                limit(words.len(), MAX_GROUP_WORD_BYTES, "group words")?;
-            }
-            if !columns.iter().any(|column| column.id == part.column)
-                || !named.insert(part.column.as_str())
-            {
-                return Err(DocumentError::new("documentTableShape", "table groups"));
-            }
-        }
-    }
-    if named.len() != columns.len() {
-        return Err(DocumentError::new("documentTableShape", "table groups"));
-    }
-    Ok(())
-}
-
 fn table_columns(columns: &[TableColumn], maximum: usize, subject: &str) -> Checked {
     limit(columns.len(), maximum, subject)?;
     let mut ids = BTreeSet::new();
@@ -2634,7 +2526,6 @@ impl Block {
             Self::Table {
                 title,
                 columns,
-                groups,
                 rows,
                 offset,
                 total,
@@ -2647,9 +2538,6 @@ impl Block {
                     return Err(DocumentError::new("documentTableShape", "table columns"));
                 }
                 table_columns(columns, MAX_TABLE_COLUMNS, "table columns")?;
-                if let Some(groups) = groups {
-                    table_groups(groups, columns)?;
-                }
                 limit(rows.len(), MAX_TABLE_ROWS, "table rows")?;
                 for row in rows {
                     if row.len() != columns.len() {
@@ -3313,7 +3201,6 @@ mod tests {
             ))
         };
         Block::Table {
-            groups: None,
             title: None,
             columns: vec![TableColumn {
                 id: "n".into(),
@@ -3514,7 +3401,6 @@ mod tests {
         assert!(Value::text("bell\u{7}").validate("t").is_err());
 
         let mismatched = Block::Table {
-            groups: None,
             title: None,
             columns: vec![TableColumn {
                 id: "n".into(),
@@ -3790,128 +3676,14 @@ mod tests {
     }
 
     #[test]
-    fn a_tables_compound_cells_name_each_of_its_columns_once() {
-        let grouped = |groups: Vec<TableColumnGroup>| match table(1) {
-            Block::Table {
-                title,
-                columns,
-                rows,
-                offset,
-                total,
-                more,
-                previous,
-                tool,
-                icon,
-                tone,
-                provenance,
-                ..
-            } => {
-                let mut columns = columns;
-                columns.push(TableColumn {
-                    id: "rows".into(),
-                    label: "Rows".into(),
-                    kind: ValueKind::Number,
-                    tone: None,
-                    level: None,
-                });
-                let rows = rows
-                    .into_iter()
-                    .map(|mut row| {
-                        row.push(Value::count(7));
-                        row
-                    })
-                    .collect();
-                Block::Table {
-                    title,
-                    columns,
-                    groups: Some(groups),
-                    rows,
-                    offset,
-                    total,
-                    more,
-                    previous,
-                    tool,
-                    icon,
-                    tone,
-                    provenance,
-                }
-            }
-            _ => unreachable!(),
-        };
-        let Block::Table { columns, .. } = table(1) else {
-            unreachable!()
-        };
-        let first = columns[0].id.clone();
-        let whole = TableColumnGroup::new(
-            "Name",
-            [
-                TableGroupPart::of(&first),
-                TableGroupPart::of("rows").after("rows"),
-            ],
-        );
-        grouped(vec![whole.clone()]).validate().unwrap();
-        let wire = serde_json::to_value(grouped(vec![whole])).unwrap();
-        assert_eq!(
-            wire["groups"][0]["parts"][1],
-            serde_json::json!({ "column": "rows", "after": "rows" })
-        );
-
-        let shape = |groups| grouped(groups).validate().unwrap_err().code;
-        // A column left out, named twice, or not the table's is refused.
-        assert_eq!(
-            shape(vec![TableColumnGroup::new(
-                "Name",
-                [TableGroupPart::of(&first)]
-            )]),
-            "documentTableShape"
-        );
-        assert_eq!(
-            shape(vec![
-                TableColumnGroup::new(
-                    "Name",
-                    [TableGroupPart::of(&first), TableGroupPart::of("rows")]
-                ),
-                TableColumnGroup::new("Again", [TableGroupPart::of("rows")]),
-            ]),
-            "documentTableShape"
-        );
-        assert_eq!(
-            shape(vec![TableColumnGroup::new(
-                "Name",
-                [
-                    TableGroupPart::of(&first),
-                    TableGroupPart::of("rows"),
-                    TableGroupPart::of("elsewhere")
-                ]
-            )]),
-            "documentTableShape"
-        );
-        // A group draws at least one column and at most a few; its words are short labels.
-        assert_eq!(
-            shape(vec![TableColumnGroup::new("Empty", [])]),
-            "documentTableShape"
-        );
-        assert_eq!(shape(Vec::new()), "documentTableShape");
-        assert_eq!(
-            shape(vec![TableColumnGroup::new(
-                "Name",
-                [
-                    TableGroupPart::of(&first),
-                    TableGroupPart::of("rows").before("x".repeat(MAX_GROUP_WORD_BYTES + 1))
-                ]
-            )]),
-            "documentLimitExceeded"
-        );
-        assert_eq!(
-            shape(vec![TableColumnGroup::new(
-                "Name",
-                [
-                    TableGroupPart::of(&first),
-                    TableGroupPart::of("rows").after("")
-                ]
-            )]),
-            "documentInvalidText"
-        );
+    fn a_table_draws_each_column_as_its_own_cell() {
+        // ADR-0175 withdrew ADR-0156's compound cells: a table that still
+        // names column groups is refused rather than read without them.
+        let mut wire = serde_json::to_value(table(1)).unwrap();
+        wire["groups"] = serde_json::json!([
+            { "label": "n", "parts": [{ "column": "n" }] }
+        ]);
+        assert!(serde_json::from_value::<Block>(wire).is_err());
     }
 
     #[test]
@@ -4252,7 +4024,6 @@ mod tests {
                     provenance: None,
                 },
                 Block::Table {
-                    groups: None,
                     title: None,
                     columns: vec![TableColumn {
                         id: "kind".into(),

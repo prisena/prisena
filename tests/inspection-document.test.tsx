@@ -9,7 +9,7 @@ import {
   recordedOperation,
 } from "../src/api/browserMockRecordings";
 import { decodeDocumentRowsPayload } from "../src/api/tabularPayload";
-import { CustomBlockBoundary, DocumentRenderer, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
+import { CustomBlockBoundary, DocumentRenderer, kindRepeatsTitle, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
 import { validateBlockRenderers, type DocumentBlockRenderer } from "../src/components/document/documentBlockRenderer";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkbench";
@@ -225,8 +225,6 @@ describe("Inspection Document decoding", () => {
       pageBlocks: constant("MAX_PAGE_BLOCKS"),
       tableRows: constant("MAX_TABLE_ROWS"),
       tableColumns: constant("MAX_TABLE_COLUMNS"),
-      groupParts: constant("MAX_GROUP_PARTS"),
-      groupWordBytes: constant("MAX_GROUP_WORD_BYTES"),
       keyValueRows: constant("MAX_KEY_VALUE_ROWS"),
       detailParts: constant("MAX_DETAIL_PARTS"),
       outlineNodes: constant("MAX_OUTLINE_NODES"),
@@ -789,10 +787,12 @@ describe("the Document renderer", () => {
         tags: [{ kind: "text", value: "sorted" }],
       }),
       pageJson("row-groups", [], { title: "Row Groups", kind: "Row groups" }),
+      pageJson("chunk", [], { title: "pickup_at", kind: "Column chunk" }),
     ]));
     const subject = (html: string) => html.slice(html.indexOf('class="account-subject'), html.indexOf('class="account-page__grid"'));
     const named = subject(renderPage({ pageId: "row-group", documentView: view({ overview }) }));
-    expect(named).toContain('<span class="eyebrow">Row group</span>');
+    // "Row Group #0" already says it is a Row group (ADR-0175).
+    expect(named).not.toContain('class="eyebrow"');
     // The crumbs above the page are its address; the bar does not print them again.
     expect(named).not.toContain("account-subject__address");
     expect(named).not.toContain("Row Groups / Row Group #0");
@@ -802,9 +802,16 @@ describe("the Document renderer", () => {
     const listing = subject(renderPage({ pageId: "row-groups", documentView: view({ overview }) }));
     expect(listing).not.toContain('class="eyebrow"');
     expect(listing).toContain(">Row Groups</h1>");
+    // A title that does not say its kind keeps the eyebrow, and so does one
+    // that merely begins with the kind's words.
+    const chunk = subject(renderPage({ pageId: "chunk", documentView: view({ overview }) }));
+    expect(chunk).toContain('<span class="eyebrow">Column chunk</span>');
+    expect(kindRepeatsTitle("Parquet file", "Parquet file 2024.parquet")).toBe(false);
+    expect(kindRepeatsTitle("Row group", "Row Group #10")).toBe(true);
+    expect(kindRepeatsTitle("Row groups", "Row  Groups")).toBe(true);
   });
 
-  test("draws a table's compound cells as two lines under one head, sorted by the first", () => {
+  test("draws each of a table's columns as its own one-line cell, the first frozen", () => {
     const table: Json = {
       type: "table",
       title: "Row Groups",
@@ -814,10 +821,6 @@ describe("the Document renderer", () => {
         { id: "compressed", label: "Compressed", kind: "bytes" },
         { id: "uncompressed", label: "Uncompressed", kind: "bytes" },
       ],
-      groups: [
-        { label: "Row Group", parts: [{ column: "ordinal" }, { column: "rows", after: "rows" }] },
-        { label: "Stored", parts: [{ column: "compressed" }, { column: "uncompressed", before: "of" }] },
-      ],
       rows: [
         [{ kind: "text", value: "#0" }, { kind: "number", value: 500 }, { kind: "bytes", value: 2048 }, { kind: "bytes", value: 4096 }],
         [{ kind: "text", value: "#1" }, { kind: "number", value: 20 }, { kind: "bytes", value: 1024 }, { kind: "absent", reason: "not declared" }],
@@ -826,36 +829,26 @@ describe("the Document renderer", () => {
     const sample: Json = { type: "bytes", title: "Payload", hex: "00ff" };
     const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("layout", [table, sample])]));
     const html = renderPage({ pageId: "layout", documentView: view({ overview }) });
-    // One head per group, each sorting by its first line's value.
-    expect(html).toContain('aria-label="Sort current window by Row Group"');
-    expect(html).toContain('aria-label="Sort current window by Stored"');
-    expect(html).not.toContain('aria-label="Sort current window by Uncompressed"');
-    // The words go beside a stated value, and never beside an absent one.
-    expect(html).toContain('500</span><span class="document-compound__words">rows</span>');
-    expect(html).toContain('<span class="document-compound__words">of</span><span class="document-cell is-bytes" title="4.00 KiB">4.00 KiB</span>');
-    expect(html.match(/document-compound__words">of</g)).toHaveLength(1);
+    // Every column heads and sorts its own readings (ADR-0175).
+    for (const label of ["Row Group", "Rows", "Compressed", "Uncompressed"]) {
+      expect(html).toContain(`aria-label="Sort current window by ${label}"`);
+    }
+    expect(html).not.toContain("document-compound");
+    expect(html).toContain('<span class="document-cell is-bytes" title="4.00 KiB">4.00 KiB</span>');
     expect(html).toContain("not declared");
-    // A magnitude's cell is set against its end edge; two lines make a 46px row.
-    expect(html).toContain('class="document-compound is-end"');
-    expect(html).toContain('class="virtual-table__viewport" style="height:92px"');
+    // The row's way in stays in view while the table scrolls sideways.
+    expect(html).toContain("virtual-table has-frozen-columns");
+    // Two one-line rows make a 64px body.
+    expect(html).toContain('class="virtual-table__viewport" style="height:64px');
   });
 
-  test("holds a table's compound cells to its columns, each named once", () => {
+  test("refuses a table that still names ADR-0156's compound cells", () => {
     const columns = [{ id: "a", label: "A", kind: "number" }, { id: "b", label: "B", kind: "number" }];
     const row = [[{ kind: "number", value: 1 }, { kind: "number", value: 2 }]];
-    const table = (groups: Json) => ({ type: "table", columns, rows: row, groups });
-    expect(decodeDocumentBlock(table([{ label: "AB", parts: [{ column: "a" }, { column: "b", before: "of" }] }])))
-      .toMatchObject({ groups: [{ label: "AB" }] });
-    expect(() => decodeDocumentBlock(table([{ label: "A", parts: [{ column: "a" }] }])))
-      .toThrow("table groups leave a column out");
-    expect(() => decodeDocumentBlock(table([
-      { label: "A", parts: [{ column: "a" }, { column: "b" }] }, { label: "B", parts: [{ column: "b" }] },
-    ]))).toThrow("table groups name the column b twice");
-    expect(() => decodeDocumentBlock(table([{ label: "A", parts: [{ column: "a" }, { column: "b" }, { column: "c" }] }])))
-      .toThrow("table group names the unknown column c");
-    expect(() => decodeDocumentBlock(table([
-      { label: "A", parts: [{ column: "a" }, { column: "b", after: "ü".repeat(DOCUMENT_BOUNDS.groupWordBytes) }] },
-    ]))).toThrow("group words exceeds its bound");
+    expect(decodeDocumentBlock({ type: "table", columns, rows: row })).toMatchObject({ type: "table" });
+    expect(() => decodeDocumentBlock({
+      type: "table", columns, rows: row, groups: [{ label: "AB", parts: [{ column: "a" }, { column: "b" }] }],
+    })).toThrow();
   });
 
   test("draws a listing that a deeper account follows at its own length, up to six rows", () => {
@@ -870,7 +863,7 @@ describe("the Document renderer", () => {
     for (const [rows, height] of [[1, 32], [3, 96], [8, 192]] as const) {
       const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("layout", [table(rows), sample])]));
       const html = renderPage({ pageId: "layout", documentView: view({ overview }) });
-      expect(html, `${rows} rows`).toContain(`class="virtual-table__viewport" style="height:${height}px"`);
+      expect(html, `${rows} rows`).toContain(`class="virtual-table__viewport" style="height:${height}px`);
     }
   });
 

@@ -5,6 +5,31 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Pages say each thing once and stop explaining themselves
+  ([ADR-0175](docs/decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)).
+  The Properties Tool, now alone on the right, names its subject by kind and
+  name only: the file's path and Revision are its Source facts (the path cut
+  in its middle so the file's name stays read), where a subject sits is the
+  breadcrumb's, and "Ready" and "decoder native" no longer sit on every
+  subject line. The status bar no longer repeats the file, its size and
+  modification time; the Revision page no longer repeats the path, size and
+  modification time or explains the hash and the guard; Column Chunk and Page
+  pages lose the Location the breadcrumb states; the Row Groups listing and
+  the Arrow page no longer repeat the Overview's and the Run Summary's
+  figures; and a page titled "Row Group #0" no longer says "Row group" above
+  it. Figure captions that restated their labels, the Preview, Explorer,
+  Query, generator and Connections explanations, the Plan's evidence labels
+  at rest, the Physical entries' context rail, a rows window's note
+  restating its own title and the caveat every Open repeated are gone; a
+  reason stays wherever something is unavailable, partial or refused.
+- Tables draw a hairline between columns, head and body, and every column is
+  its own cell: the two-line compound cells ("16.6 KiB / of 34.9 KiB 2.11×")
+  are split into columns of their own, the row's way in frozen while a wide
+  table scrolls sideways. No table row, fact or rail reading grows past one
+  line any more: a value too long for its column ends in an ellipsis, with
+  its whole text on hover and in a copy. The Document contract drops its
+  column `groups`, and the Browser Mock is re-recorded.
+
 - Virtual tables no longer rebuild their rows for every pixel of scrolling.
   The browser retains the exact scroll position while React updates only when
   the virtual row window changes. Precise scroll callbacks, keyboard focus,

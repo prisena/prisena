@@ -617,8 +617,12 @@ where
     overview.source_path = provenance.source_path;
     overview.source_revision = provenance.source_revision;
     overview.modified_at = provenance.modified_at;
-    overview.warnings[0] = "Remote Overview metadata was read only through revision-guarded byte ranges. A complete remote structure arena and live Query capability are not published by this tracer."
-        .to_owned();
+    // What this tracer leaves out is a shortfall of the Overview it publishes.
+    overview.warnings.insert(
+        0,
+        "Remote Overview metadata was read only through revision-guarded byte ranges. A complete remote structure arena and live Query capability are not published by this tracer."
+            .to_owned(),
+    );
     Ok(overview)
 }
 
@@ -761,8 +765,6 @@ where
     overview.source_path = provenance.source_path;
     overview.source_revision = provenance.source_revision;
     overview.modified_at = provenance.modified_at;
-    overview.warnings[0] = "Remote Open retained the complete admitted Overview, Schema, Row Group, Column Chunk, and physical Page structure through revision-guarded byte ranges. Later Preview, Page Detail, Stored payload, Open Latest, and Query remain live reads through the Session's bound source."
-        .to_owned();
     if let Some(warning) = retention.warning {
         overview.warnings.push(warning);
     }
@@ -1593,10 +1595,7 @@ fn build_overview(
         }
     }
 
-    let mut warnings = vec![
-        "Live data is read through the selected path. Retained Overview, Schema, Row Group, Column Chunk, and Page structure remains available after later mutation; Preview, Page Detail, standalone refresh, and Query may fail until Open Latest Revision."
-            .to_string(),
-    ];
+    let mut warnings = Vec::new();
     if !has_bloom_filter {
         warnings.push("No Bloom filter locations are declared in the footer.".to_string());
     }

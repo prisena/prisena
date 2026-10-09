@@ -117,8 +117,11 @@ describe("one Run presentation for every plugin", () => {
   test("the recorded Run's rows, batches and statement come from its frame", () => {
     const run = recordedQueryRun;
     const [summary, arrow, results, rail, grid] = pages(run);
-    expect(summary).toContain(`${run.totalRows} fully drained output rows`);
+    // A total is no share: its figure needs no caption (ADR-0175).
+    expect(summary).not.toContain("fully drained");
     expect(arrow).toContain("run-arrow-page");
+    // The Run's figures are the Summary's; the Arrow page does not repeat them.
+    expect(arrow).not.toContain("account-page__claims");
     expect(results).toContain("This Run&#x27;s rows are shown in the Run Result Tool View.");
     expect(rail).toContain(`${run.coverage.retainedRows} captured of ${run.totalRows} rows`);
     expect(grid).toContain(`aria-rowcount="${run.table.numRows + 1}"`);

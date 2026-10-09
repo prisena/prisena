@@ -141,7 +141,6 @@
   .plan-phase-tabs { flex: 1 1 100%; width: 100%; }
   .plan-pane__view-controls { margin-left: auto; }
   .plan-node-inspector { padding: 10px; }
-  .plan-pane__view-description { display: none; }
   .pane-file-tab { flex-basis: 205px; }
   .session-revision-badge { max-width: 112px; }
 }

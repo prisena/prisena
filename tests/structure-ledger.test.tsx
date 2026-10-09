@@ -161,7 +161,9 @@ describe("a spec line's facts", () => {
     // A description list, not a restyled table: a line has no columns.
     expect(line).toContain('<dl class="account-facts is-line" aria-label="Values">');
     expect(line).not.toContain("<table");
-    expect(line).toContain('<div class="account-fact is-rank-lead"><dt class="account-fact__term">Values</dt><dd class="account-fact__value">500</dd></div>');
+    // One line a fact: a reading too long for it ends in an ellipsis, its
+    // words its tooltip (ADR-0175).
+    expect(line).toContain('<div class="account-fact is-rank-lead"><dt class="account-fact__term">Values</dt><dd class="account-fact__value" title="500">500</dd></div>');
     expect(line).toContain('<div class="account-fact is-rank-trace">');
     // Outside a page the account is still the ledger.
     expect(englishMarkup(<AccountFacts label="Values" rows={rows} />)).toContain("<table");

@@ -53,7 +53,6 @@
 .plan-evidence-badge--derived { --badge-tone: var(--evidence-derived); color: var(--evidence-derived); }
 .plan-evidence-badge--mock, .plan-evidence-badge--legacy { --badge-tone: var(--evidence-mock); color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); }
 .plan-evidence-badge--truncated { --badge-tone: var(--evidence-incomplete); color: var(--status-danger-fg); }
-.plan-pane__view-description { margin-left: auto; padding-left: 8px; font-size: var(--font-size-xs); }
 .plan-pane__warnings { min-width: 0; min-height: 27px; display: flex; align-items: center; gap: 7px; padding: var(--space-1) 9px; color: var(--status-warning-fg); background: var(--status-warning-soft); border-bottom: 1px solid var(--status-warning-border); font-size: var(--font-size-xs); }
 .plan-pane__warnings strong { flex: 0 0 auto; }
 .plan-pane__warnings span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -411,5 +410,7 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .plan-profile-metric-list code { overflow-wrap: anywhere; }
 .plan-profile-metric-list small { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 2px; color: var(--text-muted); font-size: 11px; }
 .plan-profile-metric-list .pager { margin-top: 4px; }
+/* The qualifier every metric of a list shares, stated once over it. */
+.plan-profile-metric-list > .plan-profile-metric-list__qualifier { margin: 0 0 2px; }
 .plan-profile-other-metrics { margin-top: 6px; }
 .plan-profile-other-metrics summary { color: var(--text-secondary); cursor: pointer; font-size: var(--font-size-xs); }

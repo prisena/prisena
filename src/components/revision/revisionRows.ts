@@ -1,8 +1,7 @@
 import type { Formatters } from "../../format";
-import { BUILD_QUERY } from "../../buildSelection";
 import type { useI18n } from "../../i18n";
 import type { AccountProvenance } from "../primitives/accountEvidence";
-import type { EvidenceRow, EvidenceValue } from "../primitives/structureEvidence";
+import type { EvidenceRow } from "../primitives/structureEvidence";
 import type {
   DocumentOverview,
   InspectionTabBinding,
@@ -16,10 +15,11 @@ import type {
  * projection of facts the Session already holds — the overview, the Tab
  * binding — so there is nothing to render against and everything to assert.
  * The one rule this module exists to hold is that the hash is never
- * recomputed. The page states the recipe and shows the inputs the recipe names
- * and the string the native side produced; deriving it here would need the
- * canonical path and the nanosecond stamp the browser does not have, and would
- * turn a statement of the contract into a claim about it.
+ * recomputed. The page states what only it states: the scheme, a guarded
+ * object's own revision and Connection, and the Session that holds the
+ * Revision. The file's path, size and modification time are its Source facts
+ * in the Properties Tool beside the page, and the recipe and guard are the
+ * contract's, not readings (ADR-0175).
  */
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -42,26 +42,20 @@ export function remoteAccess(
 }
 
 /**
- * What the Revision is: the string, its scheme, what it was derived from, and
- * how the digest was formed.
+ * What the Revision is: its scheme and, for a guarded remote object, the
+ * object revision it was built from. The string itself is the page's name.
  *
- * Provenance is `applicationContract` for both schemes because the recipe is
+ * Provenance is `applicationContract` for both schemes because the scheme is
  * Prisena's own — no decoder declares it and no source artifact carries it.
  */
 export function revisionAccountRows(
   overview: DocumentOverview,
   t: Translate,
 ): EvidenceRow[] {
-  const scheme = revisionScheme(overview);
+  const remote = remoteAccess(overview);
   return [
-    {
-      term: t("revision.term"),
-      rank: "lead",
-      value: { kind: "code", value: overview.sourceRevision },
-    },
-    { term: t("revision.scheme"), value: { kind: "text", value: schemeLabel(scheme, t) } },
-    { term: t("revision.derivedFrom"), value: { kind: "text", value: derivedFrom(scheme, t) } },
-    { term: t("revision.digest"), value: digest(overview, t) },
+    { term: t("revision.scheme"), value: { kind: "text", value: schemeLabel(revisionScheme(overview), t) } },
+    ...(remote ? [{ term: t("revision.digest"), value: { kind: "code" as const, value: remote.targetRevisionId } }] : []),
   ];
 }
 
@@ -70,27 +64,6 @@ function schemeLabel(scheme: RevisionScheme, t: Translate): string {
     case "localFileStamp": return t("revision.schemeLocalFile");
     case "remoteObject": return t("revision.schemeRemoteObject");
   }
-}
-
-function derivedFrom(scheme: RevisionScheme, t: Translate): string {
-  switch (scheme) {
-    case "localFileStamp": return t("revision.derivedFromLocalFile");
-    case "remoteObject": return t("revision.derivedFromRemoteObject");
-  }
-}
-
-/**
- * The digest half of the recipe.
- *
- * A local stamp has one sentence — `source_revision` in `prisena-model`,
- * quoted rather than reimplemented. A guarded remote object's digest *is* the
- * object revision the guard was built from.
- */
-function digest(overview: DocumentOverview, t: Translate): EvidenceValue {
-  const remote = remoteAccess(overview);
-  return remote
-    ? { kind: "code", value: remote.targetRevisionId }
-    : { kind: "text", value: t("revision.digestLocalFile") };
 }
 
 /** Which origin the Inputs account reports, which follows its scheme. */
@@ -102,14 +75,17 @@ export function revisionInputsProvenance(overview: DocumentOverview): AccountPro
   }
 }
 
-/** The values the recipe names, in the order the recipe names them. */
+/**
+ * What a guarded remote object's Revision was built from. A local file's
+ * stamp is its path, size and modification time, which its Source facts
+ * state, so it has none here.
+ */
 export function revisionInputRows(
   overview: DocumentOverview,
   t: Translate,
-  formats: Formatters,
 ): EvidenceRow[] {
   const remote = remoteAccess(overview);
-  if (!remote) return localStampRows(overview, t, formats);
+  if (!remote) return [];
   return [
     { term: t("revision.connection"), value: { kind: "text", value: remote.connectionName } },
     {
@@ -140,38 +116,6 @@ export function revisionInputRows(
         ? { kind: "status", label: t("source.httpCleartext"), tone: "warning" }
         : { kind: "text", value: t("connections.httpsSystemTrust") },
     },
-    // The stamp rows come along when the overview carries them: a guarded
-    // object still has an address, and a size and a time it reported.
-    ...localStampRows(overview, t, formats),
-  ];
-}
-
-/**
- * The three readings `source_revision` hashes, stated separately so a reader
- * can check the recipe against its own inputs.
- */
-function localStampRows(
-  overview: DocumentOverview,
-  t: Translate,
-  formats: Formatters,
-): EvidenceRow[] {
-  return [
-    {
-      term: t("revision.canonicalPath"),
-      value: { kind: "code", value: overview.sourcePath },
-    },
-    ...(Number.isFinite(overview.fileSize) && overview.fileSize > 0
-      ? [{
-          term: t("overview.fileSize"),
-          value: { kind: "bytes" as const, value: overview.fileSize },
-        }]
-      : []),
-    ...(overview.modifiedAt
-      ? [{
-          term: t("workspace.modifiedAt"),
-          value: { kind: "text" as const, value: formats.sourceDateTime(overview.modifiedAt) },
-        }]
-      : []),
   ];
 }
 
@@ -185,7 +129,6 @@ function localStampRows(
 export function revisionSessionRows(
   tab: InspectionTabBinding,
   overview: DocumentOverview,
-  tabTitle: string,
   t: Translate,
   formats: Formatters,
 ): EvidenceRow[] {
@@ -196,7 +139,6 @@ export function revisionSessionRows(
       term: t("workspace.openedAt"),
       value: { kind: "text", value: formats.sourceDateTime(tab.openedAt) },
     },
-    { term: t("revision.tab"), value: { kind: "text", value: tabTitle } },
     {
       term: t("overview.sourceAccess"),
       value: {
@@ -204,25 +146,5 @@ export function revisionSessionRows(
         value: remote?.connectionName ?? t("overview.localSource"),
       },
     },
-  ];
-}
-
-/**
- * What the Revision is for.
- *
- * The live-read guard applies to every target kind. A Run target binding is
- * stated only when this application includes public Query and can create Runs.
- */
-export function revisionGuardRows(t: Translate): EvidenceRow[] {
-  return [
-    { term: t("revision.checkedBy"), value: { kind: "text", value: t(BUILD_QUERY
-      ? "revision.checkedByValue"
-      : "revision.checkedByWithoutQuery") } },
-    { term: t("revision.onMismatch"), value: { kind: "text", value: t("revision.onMismatchValue") } },
-    { term: t("revision.renewedBy"), value: { kind: "text", value: t("revision.renewedByValue") } },
-    ...(BUILD_QUERY ? [{
-      term: t("revision.recordedBy"),
-      value: { kind: "text" as const, value: t("revision.recordedByValue") },
-    }] : []),
   ];
 }

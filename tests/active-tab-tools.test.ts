@@ -69,11 +69,11 @@ describe("active Tab Tool availability", () => {
 
   test("the Properties Tool states the file on its landing page and stands it in where a route states none of its own", () => {
     const onLanding = fileTools(sessionBinding());
-    expect(onLanding.properties).toMatchObject({ isFile: true, fellBack: false, pending: false, pageId: "overview", crumbs: [] });
+    expect(onLanding.properties).toMatchObject({ isFile: true, pending: false, pageId: "overview" });
     // The Query root is the file's; it has no subject of its own.
     const onQuery = fileTools(sessionBinding({ route: { root: "query" } }));
     expect(onQuery.availableViews).toContain("properties");
-    expect(onQuery.properties).toMatchObject({ isFile: true, fellBack: true, pending: false });
+    expect(onQuery.properties).toMatchObject({ isFile: true, pending: false, pageId: "overview" });
     expect(onQuery.properties.blocks).toEqual(onLanding.properties.blocks);
     // Nor has the Schema page, which lists the file's fields.
     const schema = recordedPage(parquetDocument, PARQUET_PAGES.schema, "schema");
@@ -81,7 +81,7 @@ describe("active Tab Tool availability", () => {
       route: route("schema"),
       document: { pages: { schema: { status: "loaded", page: schema } } },
     }));
-    expect(onSchema.properties).toMatchObject({ isFile: true, fellBack: true, pending: false });
+    expect(onSchema.properties).toMatchObject({ isFile: true, pending: false, pageId: "overview" });
     expect(onSchema.properties.blocks).toEqual(onLanding.properties.blocks);
   });
 
@@ -97,10 +97,9 @@ describe("active Tab Tool availability", () => {
       },
     }));
     expect(read.properties).toMatchObject({
-      isFile: false, fellBack: false, pending: false,
+      isFile: false, pending: false,
       pageId: "row-group:0", title: "Row Group #0", icon: "rowGroup", pageKind: "Row group",
     });
-    expect(read.properties.crumbs.map((crumb) => crumb.label)).toEqual(["Row Groups", "Row Group #0"]);
     expect(read.properties.blocks.map(({ block }) => block.type === "keyValues" ? block.title : block.type))
       .toEqual(["Structure", "Physical layout", "Auxiliary structures"]);
     // Before its read the page states nothing yet, rather than the file's.
@@ -108,7 +107,7 @@ describe("active Tab Tool availability", () => {
       route: route("row-group:0"),
       document: { descriptors: { "row-group:0": descriptor } },
     }));
-    expect(unread.properties).toMatchObject({ isFile: false, fellBack: false, pending: true, blocks: [] });
+    expect(unread.properties).toMatchObject({ isFile: false, pending: true, blocks: [] });
   });
 
   test("the Preview slot belongs only to the page it was read from", () => {
@@ -124,7 +123,7 @@ describe("active Tab Tool availability", () => {
   test("a Tool names the page's subject as its subject bar does: the file on the landing page, else the page", () => {
     const landing = projectActiveTabTools(sessionBinding());
     if (landing.activeTabKind !== "file" || !landing.preview) throw new Error("Expected the landing page's Preview");
-    expect(landing.preview.subjectName).toBe(landing.preview.sourceName);
+    expect(landing.preview.subjectName).toBe(sessionBinding().tab.sourceName);
     expect(landing.preview.subjectName).not.toBe(landing.preview.pageTitle);
     const page = projectActiveTabTools(sessionBinding({
       route: route("page:0:0:1"),

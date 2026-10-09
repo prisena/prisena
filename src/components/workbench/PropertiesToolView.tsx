@@ -4,7 +4,6 @@ import type { TargetKind } from "../../types";
 import { cx } from "../../shared/classNames";
 import { useObservedSize } from "../../shared/useObservedSize";
 import { ProvenanceChip } from "../primitives/AccountCard";
-import { DrillLink } from "../primitives/DrillLink";
 import { EvidenceValueView, evidenceShareWords } from "../primitives/StructureLedger";
 import { Tag } from "../primitives/Tag";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
@@ -13,18 +12,13 @@ import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
 import type { AccountProvenance } from "../primitives/accountEvidence";
 import { evidenceMagnitude, type EvidenceRow } from "../primitives/structureEvidence";
 import { inspectorBusyMessageKey } from "./inspectorBusyLabels";
-import {
-  useWorkbenchActions,
-  useWorkbenchLayout,
-} from "./WorkbenchProjectionContext";
+import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { projectActiveTabTools, type ActivePageBlock } from "./activeTabTools";
-import { lostSessionAllowsRoute } from "./SessionRoute";
-import { breadcrumbTrail } from "./PaneNavigation";
 import { balanceLattice, latticeColumnCount, type LatticeSegment } from "./propertiesLattice";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { targetKindLabelKey } from "../../formats/frontend/targetPresentation";
 import { documentDetailText, documentEvidenceValue, documentValueText } from "../document/documentValues";
-import { blockProvenance, documentBlockTitle, documentBlockVisual } from "../document/DocumentRenderer";
+import { blockProvenance, documentBlockTitle, documentBlockVisual, kindRepeatsTitle } from "../document/DocumentRenderer";
 import { boundIcon, cardVisual } from "../document/documentIcons";
 import type { Formatters } from "../../format";
 
@@ -66,12 +60,12 @@ interface PropertiesNote {
  * Parquet file its Source, Format, Storage, Encoding and indexes, Open account
  * and the Open Attempt's caveats — and a Row Group, Column Chunk, Page or
  * schema field page its own. The Tool states the routed page's under one
- * subject line: the subject's emblem, kind and name, then where it sits (the
- * file's path and the Revision the Session is bound to, the way into the
- * Revision page, ADR-0109; below the file, the Tab's trail to it), how it is
- * reached and the Session's state. Where a page states none of its own — a
- * listing, a picture, the Query or Revision root — it states the file's and
- * says so.
+ * subject line: the subject's emblem, kind and name, and only what nothing
+ * else on screen says — how it is reached when that is remote, a provenance
+ * other than the decoder's own, and a read in flight (ADR-0175). Where it
+ * sits is the breadcrumb's, and the file's path and Revision are its Source
+ * facts. Where a page states none of its own — a listing, a picture, the
+ * Query or Revision root — it states the file's, under the file's name.
  *
  * The groups are one list balanced across the Tool's width (ADR-0158): each
  * group is its own listing in its level's colour, a gap apart from the one
@@ -82,7 +76,6 @@ interface PropertiesNote {
 export function PropertiesToolView() {
   const { t, formats } = useI18n();
   const formatCapabilities = useFormatCapabilities();
-  const workspaceActions = useWorkbenchActions();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
   const tools = session ? projectActiveTabTools(session, formatCapabilities) : null;
@@ -113,26 +106,16 @@ export function PropertiesToolView() {
     ? fileKindLabel(session.tab.targetKind, t)
     : properties.pageKind ?? t("document.pageKind");
   const subjectName = properties.isFile ? overview.sourceName : properties.title;
-  // Where a subject below the file sits: the Tab's own trail, as its
-  // breadcrumb draws it, up to the subject's page.
-  const capabilities = session.producer ? formatCapabilities.forProvider(session.producer) : formatCapabilities;
-  const trail = properties.isFile ? [] : breadcrumbTrail(session, t, capabilities).slice(0, -1);
   const remoteAccess = overview.sourceAccess?.kind === "remote" ? overview.sourceAccess : null;
-  const stateLabel = sessionStateLabel(session.ui.busy, t);
-  // The hash is the way to the Revision page (ADR-0109). It stays a span
-  // where there is nowhere to go: on that page itself, which names the hash
-  // rather than printing it as an address, and for a lost Session, which
-  // admits no route.
-  const lost = session.tab.presentation.state === "lost";
-  const revision = { root: "revision" } as const;
-  const openRevision = session.route.root === "revision" || (lost && !lostSessionAllowsRoute(session.tab.kind, revision))
-    ? null
-    : () => workspaceActions.navigate(session.tab.tabId, revision);
   const { groups, notes } = propertiesOf(properties.blocks, properties.pageId, targetIcon, t, formats);
   // A provenance every group shares is said once, on the subject line
-  // (ADR-0158); where they differ, each group's head says its own.
+  // (ADR-0158); where they differ, each group's head says its own. The
+  // decoder's own reading is the default and, as on the page, goes unsaid
+  // (ADR-0175).
   const provenances = new Set(groups.map((group) => group.provenance));
   const shared = provenances.size === 1 ? groups[0]!.provenance : null;
+  const statedShared = shared !== null && shared !== DEFAULT_PROVENANCE ? shared : null;
+  const status = remoteAccess !== null || statedShared !== null || session.ui.busy !== null;
 
   return (
     <div className="properties-tool-view" role="region" aria-label={t("propertiesTool.ariaLabel")}>
@@ -140,58 +123,20 @@ export function PropertiesToolView() {
         <span className="properties-tool__emblem" aria-hidden="true">
           <WorkbenchIcon name={subjectVisual.icon} />
         </span>
-        <span className="eyebrow">{subjectKind}</span>
+        {!kindRepeatsTitle(subjectKind, subjectName) && <span className="eyebrow">{subjectKind}</span>}
         <h2 className="properties-tool__name" title={subjectName}>{subjectName}</h2>
-        {properties.isFile ? (
-          <>
-            <span className="properties-tool__path" title={overview.sourcePath}>{overview.sourcePath}</span>
-            {openRevision ? (
-              <DrillLink className="properties-tool__revision" aria-label={t("source.openRevision")} onClick={openRevision}>
-                {overview.sourceRevision}
-              </DrillLink>
-            ) : (
-              <span className="properties-tool__revision">{overview.sourceRevision}</span>
+        {status && (
+          <span className="properties-tool__status">
+            {remoteAccess && (
+              <Tag tone={remoteAccess.httpWarning ? "warning" : "accent"}>
+                {remoteAccess.httpWarning ? t("source.httpCleartext") : t("source.remoteGuarded")}
+              </Tag>
             )}
-          </>
-        ) : (
-          <nav className="properties-tool__trail" aria-label={t("propertiesTool.trail")}>
-            <ol>
-              {trail.map(({ key, label, tone, icon, route }, index) => {
-                const content = (
-                  <>
-                    <WorkbenchIcon name={icon} />
-                    <span className="properties-tool__crumb-label">{label}</span>
-                  </>
-                );
-                return (
-                  <li key={key} className={cx("properties-tool__crumb", `is-tone-${tone}`)}>
-                    {index > 0 && (
-                      <span className="properties-tool__crumb-separator" aria-hidden="true">
-                        <WorkbenchIcon name="chevron" />
-                      </span>
-                    )}
-                    {route ? (
-                      <button type="button" title={t("propertiesTool.openCrumb", { label })}
-                        onClick={() => workspaceActions.navigate(session.tab.tabId, route)}>
-                        {content}
-                      </button>
-                    ) : <span>{content}</span>}
-                  </li>
-                );
-              })}
-            </ol>
-          </nav>
+            {statedShared !== null && <ProvenanceChip provenance={statedShared} />}
+            {/* A read in flight; a ready Session is the rest state and says nothing. */}
+            {session.ui.busy !== null && <Tag tone="neutral">{t(inspectorBusyMessageKey(session.ui.busy))}</Tag>}
+          </span>
         )}
-        {properties.fellBack && <span className="properties-tool__fell-back">{t("propertiesTool.fellBack")}</span>}
-        <span className="properties-tool__status">
-          {remoteAccess && (
-            <Tag tone={remoteAccess.httpWarning ? "warning" : "accent"}>
-              {remoteAccess.httpWarning ? t("source.httpCleartext") : t("source.remoteGuarded")}
-            </Tag>
-          )}
-          {shared !== null && <ProvenanceChip provenance={shared} />}
-          <Tag tone={session.ui.busy === null ? "positive" : "neutral"}>{stateLabel}</Tag>
-        </span>
       </header>
 
       {/* A Session error is a read state, and the grammar already has a surface
@@ -275,7 +220,8 @@ function PropertiesSegment({ segment, shared, continuedLabel }: {
       {/* A group is its block's rows, always whole, so its coverage draws no
         * chip (ADR-0157); its provenance is on its head only where the groups'
         * differ. */}
-      {!continued && shared === null && <ProvenanceChip provenance={group.provenance} />}
+      {!continued && shared === null && group.provenance !== DEFAULT_PROVENANCE
+        && <ProvenanceChip provenance={group.provenance} />}
     </div>
   );
   const facts = segment.facts.length === 0 ? null : (
@@ -389,7 +335,7 @@ function propertiesOf(
       title: documentBlockTitle(block, t),
       icon: visual.icon,
       tone: visual.tone,
-      provenance: blockProvenance(block, "decoderNative"),
+      provenance: blockProvenance(block, DEFAULT_PROVENANCE),
     };
     switch (block.type) {
       case "keyValues":
@@ -446,13 +392,5 @@ function fileKindLabel(targetKind: TargetKind, t: (key: MessageKey) => string): 
  */
 export const TARGET_IDENTITY_TONE: OverviewDetailTone = "file";
 
-/**
- * One sentence for the Session's state, said the same way on the subject
- * line wherever the Tool is docked.
- */
-function sessionStateLabel(
-  busy: Parameters<typeof inspectorBusyMessageKey>[0] | null,
-  t: Translate,
-): string {
-  return busy === null ? t("propertiesTool.ready") : t(inspectorBusyMessageKey(busy));
-}
+/** The provenance a block has when it names none, which nothing restates. */
+const DEFAULT_PROVENANCE: AccountProvenance = "decoderNative";

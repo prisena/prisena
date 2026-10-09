@@ -343,47 +343,6 @@
 :is(.document-marked, .document-glyph)[data-mark="structure.symbol-field"],
 :is(.document-marked, .document-glyph)[data-mark="workbench.schema"] { --document-mark-color: var(--level-schema); }
 
-/*
- * What a rows window, or a Tool's page, is read from: one chip per level, in
- * that level's icon and tone, chevrons between them (`DocumentScopeTrail`).
- * In a narrow rail the trail stacks, each level indented under the one that
- * holds it.
- */
-/* The rows a Preview window holds, over the trail they were read from. */
-.preview-scope { min-width: 0; display: grid; gap: 5px; justify-items: start; }
-.preview-scope__title { min-width: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
-.preview-scope-trail { width: 100%; min-width: 0; container-name: structural-scope; container-type: inline-size; }
-.preview-scope-trail__list { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 3px 2px; margin: 0; padding: 0; list-style: none; }
-.preview-scope-trail__part { min-width: 0; display: inline-flex; align-items: center; gap: 2px; }
-.preview-scope-trail__part > .workbench-icon { width: 11px; height: 11px; flex: 0 0 auto; color: var(--text-faint); font-size: 11px; }
-.preview-scope-trail__segment { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border-radius: var(--radius-control); }
-.preview-scope-trail__segment > .workbench-icon { width: 12px; height: 12px; flex: 0 0 auto; font-size: 12px; }
-.preview-scope-trail__segment > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-/* Each level's tint is mixed into transparent, so a chip reads the same on
- * the page and over a rail's band in either scheme; the source file is a
- * faint neutral, never an opaque box darker than the band it sits on. */
-.preview-scope-trail__segment.is-file { color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
-.preview-scope-trail__segment.is-data { color: var(--semantic-data); background: color-mix(in srgb, var(--semantic-data) 9%, transparent); }
-.preview-scope-trail__segment.is-data-file { color: var(--level-data-file); background: color-mix(in srgb, var(--level-data-file) 9%, transparent); }
-.preview-scope-trail__segment.is-schema { color: var(--type-text); background: color-mix(in srgb, var(--type-text) 9%, transparent); }
-.preview-scope-trail__segment.is-level-1 { color: var(--level-1); background: color-mix(in srgb, var(--level-1) 9%, transparent); }
-.preview-scope-trail__segment.is-level-2 { color: color-mix(in srgb, var(--level-2) 85%, var(--text-primary)); background: color-mix(in srgb, var(--level-2) 9%, transparent); }
-.preview-scope-trail__segment.is-level-3 { color: var(--level-3); background: color-mix(in srgb, var(--level-3) 9%, transparent); }
-.preview-scope-trail__segment.is-level-4 { color: var(--level-4); background: color-mix(in srgb, var(--level-4) 9%, transparent); }
-/* The Column Chunk tone is the lightest level: its words take a little of the
- * text colour so they clear 4.5:1 over a rail's band. */
-.preview-scope-trail__segment.is-page { color: var(--level-page); background: color-mix(in srgb, var(--level-page) 9%, transparent); }
-@container structural-scope (max-width: 220px) {
-  .preview-scope-trail__list { display: grid; justify-items: start; gap: 4px; }
-  .preview-scope-trail__part { width: 100%; display: grid; grid-template-columns: 11px minmax(0, 1fr); align-items: center; }
-  .preview-scope-trail__part:first-child > .preview-scope-trail__segment { grid-column: 1 / -1; }
-  .preview-scope-trail__part[data-scope-depth="1"] { padding-inline-start: 8px; }
-  .preview-scope-trail__part[data-scope-depth="2"] { padding-inline-start: 16px; }
-  .preview-scope-trail__part[data-scope-depth="3"] { padding-inline-start: 24px; }
-  .preview-scope-trail__part[data-scope-depth="4"] { padding-inline-start: 32px; }
-  .preview-scope-trail__segment { justify-self: start; }
-}
-
 /* A one-column window's type: the Column Chunk icon, then the type after its
  * Data Type family mark. */
 .preview-data-type { min-width: 0; display: inline-flex; align-items: center; gap: 5px; }
@@ -521,19 +480,3 @@
   .document-bytes__swatch > i,
   .document-flow__stage { border-color: CanvasText; }
 }
-
-/* A compound cell (ADR-0156): its first reading on a line in the reading's
- * own voice, the related readings on a quieter second line, each with the
- * words its table declares. The last reading of a line is the one that
- * yields to an ellipsis, so an ordinal or a count before it stays whole. */
-.document-compound { width: 100%; min-width: 0; display: grid; gap: 2px; }
-.document-compound.is-end { justify-items: end; text-align: right; }
-.document-compound__line { max-width: 100%; min-width: 0; display: flex; align-items: baseline; gap: 5px; overflow: hidden; white-space: nowrap; }
-.document-compound.is-end > .document-compound__line { justify-content: flex-end; }
-.document-compound__line.is-primary { color: var(--text-primary); font-size: var(--font-size-sm); }
-.document-compound__line.is-secondary { column-gap: 10px; color: var(--text-muted); font-size: var(--font-size-2xs); }
-.document-compound__part { min-width: 0; display: inline-flex; align-items: baseline; gap: 4px; }
-.document-compound__line > .document-compound__part:not(:last-child) { flex: 0 0 auto; }
-.document-compound__line > .document-compound__part:last-child { flex: 0 1 auto; overflow: hidden; }
-.document-compound__words { flex: 0 0 auto; color: var(--text-faint); }
-.document-compound__line.is-secondary :is(.document-link, .document-marked.is-tag, .document-cell) { color: var(--text-secondary); font-size: var(--font-size-2xs); }

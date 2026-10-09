@@ -116,7 +116,7 @@ describe("Worker Availability summary", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
         <FormatFrontendProvider store={store}>
-          <StatusBar overview={null} queryRunning={false} browserPreview />
+          <StatusBar queryRunning={false} browserPreview />
         </FormatFrontendProvider>
       </I18nProvider>,
     );

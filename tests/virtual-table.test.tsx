@@ -197,12 +197,33 @@ describe("VirtualTable's scroll", () => {
 
   test("ends a number column's head where its numbers end, every sort mark beside its words", () => {
     expect(stylesheet).toContain(".virtual-table__cell--header.is-number .virtual-table__sort-indicator { order: -1; }");
-    expect(stylesheet).toContain(".virtual-table__cell--header.is-number .virtual-table__sort-button { justify-content: flex-end; padding-inline: 9px; }");
+    expect(stylesheet).toContain(".virtual-table__cell--header.is-number .virtual-table__sort-button { justify-content: flex-end; padding-inline: var(--virtual-table-cell-inset); }");
     expect(stylesheet).toContain(".virtual-table__cell--header.is-number .result-header { align-items: flex-end; }");
     expect(stylesheet).toContain(".virtual-table__cell--header.is-number > .virtual-table__header-label { width: 100%; text-align: right; }");
     expect(stylesheet).not.toMatch(/\.virtual-table__sort-indicator \{[^}]*margin-left: auto/);
     // A name wider than its column ends in an ellipsis rather than losing its start.
     expect(stylesheet).toContain(".result-header > span:first-child { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }");
+  });
+
+  test("rules every column off from the next, on a page and in a Tool as anywhere else", () => {
+    // ADR-0175: a hairline between columns, head and body; no listing takes it away.
+    expect(stylesheet).toMatch(/\.virtual-table__cell \{[^}]*padding: 0 var\(--virtual-table-cell-inset\); border-right: 1px solid var\(--border-cell\);/);
+    expect(stylesheet).toContain(".virtual-table__cell:last-child { border-right: 0; }");
+    expect(stylesheet).not.toMatch(/\.data-tool-view\) \.virtual-table__cell \{ border-right: 0; \}/);
+    // A literal straight inside a cell carries its own ellipsis.
+    expect(stylesheet).toContain(".virtual-table__cell > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }");
+    // A listing's frozen leading column (its toned way in) keeps its row's
+    // band: the toned column's `background: none` must not clear it.
+    expect(stylesheet).toMatch(/\.data-tool-view\) \.virtual-table__cell\.is-frozen \{[^}]*background-image: linear-gradient\(var\(--virtual-table-row-tint, transparent\)/);
+    // ...and hover and keyboard focus still outrank that band there.
+    const band = stylesheet.indexOf(".data-tool-view) .virtual-table.has-frozen-columns .virtual-table__row.is-alternate {");
+    const hover = stylesheet.indexOf(".data-tool-view) .virtual-table.has-frozen-columns .virtual-table__row:hover { --virtual-table-row-tint: var(--surface-row-hover); }");
+    const focus = stylesheet.indexOf(".data-tool-view) .virtual-table.has-frozen-columns:focus-visible .virtual-table__row.is-focused:not(.is-selected) { --virtual-table-row-tint: var(--surface-row-hover); }");
+    expect(band).toBeGreaterThan(0);
+    expect(hover).toBeGreaterThan(band);
+    expect(focus).toBeGreaterThan(band);
+    // A path in a cell keeps its middle cut over the cell value's own display.
+    expect(stylesheet).toContain(".path-text.document-cell { display: flex; }");
   });
 });
 

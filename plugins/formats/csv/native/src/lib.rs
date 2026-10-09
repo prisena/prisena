@@ -408,7 +408,6 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
         Block::KeyValues {
             title: Some("Source".into()),
             rows: vec![
-                key("Name", Value::text(&facts.overview.source_name)),
                 key("Path", Value::path(&facts.overview.source_path)),
                 key("Size", Value::bytes(facts.overview.file_size)),
                 key("Revision", Value::revision(&facts.overview.source_revision)),

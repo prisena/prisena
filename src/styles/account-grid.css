@@ -493,21 +493,21 @@
 
 .account-card__body .virtual-table__cell:first-child > .virtual-table__header-label,
 .account-card__body .virtual-table__cell:first-child > .virtual-table__sort-button {
-  padding-inline-start: var(--virtual-table-edge-inset, 9px);
+  padding-inline-start: var(--virtual-table-edge-inset, var(--virtual-table-cell-inset));
 }
 
 .account-card__body .virtual-table__row > .virtual-table__cell:first-child {
-  padding-inline-start: var(--virtual-table-edge-inset, 9px);
+  padding-inline-start: var(--virtual-table-edge-inset, var(--virtual-table-cell-inset));
 }
 
 .account-card__body .virtual-table__row > .virtual-table__cell:last-child,
 .account-card__body .virtual-table__cell:last-child > .virtual-table__sort-button,
 .account-card__body .virtual-table__cell:last-child > .virtual-table__header-label {
-  padding-inline-end: var(--virtual-table-edge-inset, 9px);
+  padding-inline-end: var(--virtual-table-edge-inset, var(--virtual-table-cell-inset));
 }
 
 .account-card__body > .account-collection > .virtual-table > .virtual-table__status {
-  padding-inline: var(--virtual-table-edge-inset, 9px);
+  padding-inline: var(--virtual-table-edge-inset, var(--virtual-table-cell-inset));
 }
 
 /* The ledger's own two columns, on the same edges — the value's end inset by
@@ -606,7 +606,8 @@
 }
 
 /* A line's facts flow as name–value pairs and wrap between pairs, never
- * inside a term. A reading may wrap inside itself, up to a readable measure. */
+ * inside a term or a reading: a reading longer than a readable measure ends
+ * in an ellipsis, its whole words its tooltip (ADR-0175). */
 .account-facts.is-line {
   margin: 0;
   min-width: 0;
@@ -647,10 +648,12 @@
   min-width: 0;
   max-width: 64ch;
   margin: 0;
+  overflow: hidden;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .account-fact.is-rank-lead > .account-fact__value {

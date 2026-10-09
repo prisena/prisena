@@ -30,21 +30,26 @@ function render(overview: DocumentOverview): string {
 }
 
 describe("Revision page identity and composition", () => {
-  test("names the Revision as the subject, with the source path as its address", () => {
+  test("names the Revision as the subject, and leaves the path to the Properties Tool", () => {
     const markup = render(mockOverview);
     expect(markup).toContain("Source Revision");
     expect(markup).toContain(mockOverview.sourceRevision);
-    expect(markup).toContain(mockOverview.sourcePath);
+    // The path, size and modification time are the file's Source facts in the
+    // Properties Tool beside the page (ADR-0175).
+    expect(markup).not.toContain(mockOverview.sourcePath);
+    expect(markup).not.toContain("account-subject__address");
     // The subject bar carries the file tone for a file target, the same split
     // the Evidence view already draws.
     expect(markup).toContain("account-subject is-file");
   });
 
-  test("states four accounts and nothing it did not read", () => {
+  test("states what only it states, and nothing it did not read", () => {
     const markup = render(mockOverview);
-    for (const title of ["Revision", "Inputs", "Session", "What the Revision guards"]) {
-      expect(markup).toContain(title);
-    }
+    for (const title of ["Revision", "Session"]) expect(markup).toContain(`aria-label="${title}"`);
+    // A local stamp's inputs are the file's Source facts, and what the
+    // Revision guards is the contract's, not a reading.
+    expect(markup).not.toContain('aria-label="Inputs"');
+    expect(markup).not.toContain("What the Revision guards");
     // No claims band: a Revision has no magnitude to headline. No boundary
     // account: the page performed no read.
     expect(markup).not.toContain("account-page__claims");
@@ -53,19 +58,13 @@ describe("Revision page identity and composition", () => {
 });
 
 describe("Revision page schemes", () => {
-  test("quotes the local file stamp recipe rather than recomputing the hash", () => {
+  test("states a local file's scheme and never recomputes or explains the hash", () => {
     const markup = render(mockOverview);
     expect(markup).toContain("Local file stamp");
-    expect(markup).toContain(
-      "canonical path, file size and modified time (nanosecond precision)",
-    );
-    // Exactly `source_revision` in `crates/prisena-model/src/lib.rs`.
-    expect(markup).toContain("FNV-1a 64-bit over path:bytes:modified_nanos");
-    expect(markup).toContain("rev· followed by 16 hex digits");
-    // The three inputs the recipe names, each as its own reading.
-    expect(markup).toContain("Canonical path");
-    expect(markup).toContain("File size");
-    expect(markup).toContain("Modified");
+    expect(markup).not.toContain("FNV-1a");
+    expect(markup).not.toContain("Derived from");
+    // The string is the page's name, not a row restating it.
+    expect(markup.match(new RegExp(mockOverview.sourceRevision.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))).toHaveLength(2);
     // Stated by the application, not by any decoder.
     expect(markup).toContain("application contract");
   });
@@ -75,7 +74,6 @@ describe("Revision page schemes", () => {
     const remote = mockRemoteOverview.sourceAccess;
     if (remote?.kind !== "remote") throw new Error("remote fixture");
     expect(markup).toContain("Remote object under a Connection");
-    expect(markup).toContain("the Connection Revision and the object&#x27;s revision fingerprint");
     expect(markup).toContain(remote.connectionName);
     expect(markup).toContain(remote.connectionRevision);
     expect(markup).toContain("Version-qualified");
@@ -85,24 +83,18 @@ describe("Revision page schemes", () => {
     expect(markup).toContain("HTTPS · system trust");
     expect(markup).toContain(remote.targetRevisionId);
     expect(markup).toContain("observed read");
+    // The object's address is the Properties Tool's, as a local file's path is.
+    expect(markup).not.toContain(mockRemoteOverview.sourcePath);
   });
 });
 
 describe("Revision page Session account", () => {
-  test("reads the Session, when it opened and its Tab from the Tab binding", () => {
+  test("reads the Session and when it opened from the Tab binding", () => {
     const markup = render(mockOverview);
     expect(markup).toContain(mockOverview.sessionId);
     expect(markup).toContain("Opened");
-    expect(markup).toContain("Tab");
-    expect(markup).toContain(mockOverview.sourceName);
     expect(markup).toContain("Local file");
-  });
-
-  test("states the guard as the contract it already is", () => {
-    const markup = render(mockOverview);
-    expect(markup).toContain("Preview, Page Detail and Query, before and after each read");
-    expect(markup).toContain("this Session&#x27;s live reads are refused until Open Latest");
-    expect(markup).toContain("Open Latest, which opens a new Session at the current Revision");
-    expect(markup).toContain("every Run&#x27;s target binding");
+    // The Tab is named by its own strip; the page does not restate it.
+    expect(markup).not.toContain(">Tab<");
   });
 });

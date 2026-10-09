@@ -2,7 +2,10 @@
  * and the pager beneath it. */
 
 /* Virtualized data surfaces */
-.virtual-table { min-width: 0; color: var(--text-secondary); }
+/* Each cell's inset from the hairline between it and its neighbours: room
+ * enough that a number set against its end edge never touches the words
+ * starting the next column (ADR-0175). */
+.virtual-table { --virtual-table-cell-inset: 11px; min-width: 0; color: var(--text-secondary); }
 .virtual-table__content { max-width: none; border-right: 1px solid var(--border-strong); }
 .virtual-table__header, .virtual-table__row { display: grid; }
 /* One scroller owns both axes, so both its scrollbars sit on the table's
@@ -10,8 +13,11 @@
  * it moves sideways with the rows in the compositor, with no script between
  * them, and stays on top while the rows scroll beneath it. */
 .virtual-table__header { position: sticky; top: 0; z-index: 3; height: 29px; background: var(--surface-table-header); border-bottom: 1px solid var(--border-strong); }
-.virtual-table__cell { position: relative; display: flex; align-items: center; min-width: 0; padding: 0 9px; border-right: 1px solid var(--border-cell); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-sm); }
+.virtual-table__cell { position: relative; display: flex; align-items: center; min-width: 0; padding: 0 var(--virtual-table-cell-inset); border-right: 1px solid var(--border-cell); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-sm); }
 .virtual-table__cell:last-child { border-right: 0; }
+/* A literal straight inside a cell is a flex item, which the cell's own
+ * ellipsis cannot reach, so it carries one (ADR-0175). */
+.virtual-table__cell > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .virtual-table__cell--header { overflow: visible; padding: 0; color: var(--text-muted); font-size: 11px; font-weight: 650; }
 .virtual-table__cell[data-column-tone] { background: color-mix(in srgb, var(--virtual-column-tone) 5%, transparent); box-shadow: inset 2px 0 color-mix(in srgb, var(--virtual-column-tone) 28%, transparent); }
 .virtual-table__cell--header[data-column-tone] { color: color-mix(in srgb, var(--virtual-column-tone) 82%, var(--text-primary)); background: color-mix(in srgb, var(--virtual-column-tone) 10%, var(--surface-table-header)); }
@@ -23,8 +29,8 @@
 .virtual-table__cell.is-tone-encoded { --virtual-column-tone: var(--type-binary); }
 .virtual-table__cell.is-tone-derived { --virtual-column-tone: var(--evidence-derived); }
 .virtual-table__header-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.virtual-table__cell--header > .virtual-table__header-label { padding: 0 9px; }
-.virtual-table__sort-button { width: 100%; height: 100%; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 16px 0 9px; color: inherit; background: transparent; border: 0; border-radius: 0; font: inherit; text-align: inherit; }
+.virtual-table__cell--header > .virtual-table__header-label { padding: 0 var(--virtual-table-cell-inset); }
+.virtual-table__sort-button { width: 100%; height: 100%; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 16px 0 var(--virtual-table-cell-inset); color: inherit; background: transparent; border: 0; border-radius: 0; font: inherit; text-align: inherit; }
 .virtual-table__sort-button:hover { color: var(--text-primary); background: var(--surface-row-hover); }
 .virtual-table__sort-button:focus-visible { position: relative; z-index: 2; outline: 2px solid var(--accent-border); outline-offset: -2px; }
 /* A sort mark sits beside its own words, never at the column's far edge,
@@ -46,7 +52,7 @@
 /* A number column's head ends where its numbers end. Its sort mark leads the
  * words, so the free space falls before them rather than between, and an
  * Arrow head's name and type end on one edge. */
-.virtual-table__cell--header.is-number .virtual-table__sort-button { justify-content: flex-end; padding-inline: 9px; }
+.virtual-table__cell--header.is-number .virtual-table__sort-button { justify-content: flex-end; padding-inline: var(--virtual-table-cell-inset); }
 .virtual-table__cell--header.is-number .virtual-table__sort-indicator { order: -1; }
 .virtual-table__cell--header.is-number > .virtual-table__header-label { width: 100%; text-align: right; }
 .virtual-table__cell--header.is-number .result-header { align-items: flex-end; }
@@ -167,6 +173,8 @@
 .result-header { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.05; }
 .result-header small { color: var(--text-faint); font-size: var(--font-size-2xs); font-weight: 500; }
 .null-value { color: var(--text-muted); font-style: italic; }
+/* An Arrow value is text in a flex cell, so it carries its own ellipsis. */
+.arrow-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A cell rendered only up to its character bound; the ellipsis is the mark. */
 .arrow-cell.is-truncated { color: var(--text-muted); }
 /*
@@ -195,21 +203,28 @@
 /*
  * A listing on a page (ADR-0156): in the listed level's colour — the account's
  * own tone — with its head tinted and its rows in alternating bands of that
- * colour instead of rules, under each row or between columns. A toned column
- * keeps its tone in its head's words; its cells take the row's band, so one
- * stroke of colour runs across a row rather than two crossing it. Tools share this reading grammar; metadata columns keep their own
- * level tint so they remain distinct from data.
+ * colour instead of rules under each row. A hairline runs between columns, head
+ * and body, so a number set against its end edge never reads as the start of
+ * the words beside it (ADR-0175). A toned column keeps its tone in its head's
+ * words; its cells take the row's band, so one stroke of colour runs across a
+ * row rather than two crossing it. Tools share this reading grammar; metadata
+ * columns keep their own level tint so they remain distinct from data.
  */
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__viewport { background: transparent; }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__content { border-right: 0; }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__header { background: color-mix(in srgb, var(--account-tone, var(--text-muted)) 11%, var(--surface-workbench)); border-bottom: 0; }
-:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell { border-right: 0; }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell[data-column-tone] { background: none; box-shadow: none; }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__row { border-bottom: 0; }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__row.is-alternate { background: color-mix(in srgb, var(--account-tone, var(--text-muted)) 6%, transparent); }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__row:hover { background: var(--surface-row-hover); }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table.has-frozen-columns .virtual-table__row.is-alternate { --virtual-table-row-tint: color-mix(in srgb, var(--account-tone, var(--text-muted)) 6%, transparent); }
-:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell.is-frozen { background-color: var(--surface-workbench); box-shadow: 1px 0 0 var(--border-row); }
+/* Hover and keyboard focus outrank a band in the frozen cells as across the
+ * rest of the row (the band rule above is more specific than the base ones). */
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table.has-frozen-columns .virtual-table__row:hover { --virtual-table-row-tint: var(--surface-row-hover); }
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table.has-frozen-columns:focus-visible .virtual-table__row.is-focused:not(.is-selected) { --virtual-table-row-tint: var(--surface-row-hover); }
+/* A frozen cell carries its row's band itself (a toned column's `background:
+ * none` above would otherwise clear it), and its own rule is its boundary. */
+:is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell.is-frozen { background-color: var(--surface-workbench); background-image: linear-gradient(var(--virtual-table-row-tint, transparent), var(--virtual-table-row-tint, transparent)); box-shadow: none; }
 :is(.account-page__grid .is-body-collection, .data-tool-view) .virtual-table__cell--header.is-frozen { background-color: color-mix(in srgb, var(--account-tone, var(--text-muted)) 11%, var(--surface-workbench)); }
 /* The row's identity — its Row Group, Column Chunk or Page link — reads in
  * its level's colour, as the listing's head and bands do. */

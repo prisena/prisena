@@ -320,26 +320,23 @@ function PopulatedPlanPane({
         aria-labelledby={`${paneId}-phase-${Math.max(0, activePhaseIndex)}`}
         tabIndex={0}
       >
-      <div className="plan-pane__evidence-bar">
-        <PlanEvidenceBadge provenance="authoritative">{t("plan.rawAuthoritative")}</PlanEvidenceBadge>
-        {activeView !== "raw" && (
-          <PlanEvidenceBadge provenance="derived">{t("plan.derivedProjection")}</PlanEvidenceBadge>
-        )}
-        <PlanEvidenceBadge completeness={completeness}>
-          {completeness === "complete" ? t("plan.complete") : t("plan.truncated")}
-        </PlanEvidenceBadge>
-        <PlanEvidenceBadge>
-          {artifact.executionBinding === "sameExecutionInstance"
-            ? t("plan.sameExecutionInstance")
-            : t("plan.planOnly")}
-        </PlanEvidenceBadge>
-        {query.planEvidence.contract === "legacyText" && (
-          <PlanEvidenceBadge provenance="legacy">{t("plan.legacyFallback")}</PlanEvidenceBadge>
-        )}
-        <span className="plan-pane__view-description">
-          {activeView === "raw" ? t("plan.rawDescription") : t("plan.projectionDescription")}
-        </span>
-      </div>
+      {/* What the artifact lacks, and only that (ADR-0157, ADR-0175): a
+        * complete artifact of the executed instance, read from the engine's
+        * own capture, is the rest state and says nothing. */}
+      {(completeness !== "complete" || artifact.executionBinding !== "sameExecutionInstance"
+        || query.planEvidence.contract === "legacyText") && (
+        <div className="plan-pane__evidence-bar">
+          {completeness !== "complete" && (
+            <PlanEvidenceBadge completeness={completeness}>{t("plan.truncated")}</PlanEvidenceBadge>
+          )}
+          {artifact.executionBinding !== "sameExecutionInstance" && (
+            <PlanEvidenceBadge>{t("plan.planOnly")}</PlanEvidenceBadge>
+          )}
+          {query.planEvidence.contract === "legacyText" && (
+            <PlanEvidenceBadge provenance="legacy">{t("plan.legacyFallback")}</PlanEvidenceBadge>
+          )}
+        </div>
+      )}
 
       <PlanCaptureWarnings runWarnings={query.planEvidence.warnings} artifact={artifact}
         projection={projection} onSelectNode={nodeId => { selectNode(nodeId); if (activeView === "raw") selectView("map"); }} />

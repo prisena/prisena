@@ -547,13 +547,13 @@ export function VirtualTable<T>({
                         : "table.sortColumn", { column: accessibleName })}
                       onClick={() => toggleSort(column)}
                     >
-                      <span className="virtual-table__header-label">{column.label}</span>
+                      <span className="virtual-table__header-label" title={accessibleName}>{column.label}</span>
                       <span className={cx("virtual-table__sort-indicator", isActiveSort && "is-active")} aria-hidden="true">
                         <WorkbenchIcon name={sortDirection === "ascending" ? "arrowUp" : sortDirection === "descending" ? "arrowDown" : "sortable"} />
                       </span>
                     </button>
                   ) : (
-                    <span className="virtual-table__header-label">{column.label}</span>
+                    <span className="virtual-table__header-label" title={accessibleName}>{column.label}</span>
                   )}
                   <div
                     className="virtual-table__resize-handle"
