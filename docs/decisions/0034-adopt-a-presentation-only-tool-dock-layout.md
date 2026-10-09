@@ -1,5 +1,12 @@
 # ADR-0034: Adopt a presentation-only Tool Dock Layout
 
+> [!WARNING]
+> **Persistence clauses superseded by
+> [ADR-0173](0173-remember-the-workbench-layout-and-presentation-choices.md).**
+> The Tool Dock layout is now remembered across restarts in the native
+> Workbench State Document; the layout interface stays pure and validates what
+> is restored. The original body is preserved.
+
 - **Status:** Implemented; native acceptance pending
 - **Date:** 2026-08-08
 - **Decision owners:** Repository owner and prototype maintainers

@@ -1,5 +1,11 @@
 # ADR-0153: Keep frontend plugin state in Workbench-owned lifetime slots
 
+> [!NOTE]
+> **Amended by [ADR-0173](0173-remember-the-workbench-layout-and-presentation-choices.md).**
+> A custom block's render input now carries its kind's remembered presentation
+> choices, which the Workbench persists; no other plugin state persists. The
+> original body is preserved.
+
 - **Status:** Accepted for the Parquet-first ADR-0151 implementation on 2026-09-23; runtime migration is staged under P03–P05.
 - **Context:** [ADR-0151](0151-select-complete-format-plugins-with-isolated-processes.md) requires scoped plugin operations and private File/Run state. The current frontend module still receives `getWorkspace` and `WorkspaceDispatch`; shared Session and Run types contain format-specific fields. One Workspace can also be presented in its owner Window and detached Editor Windows. Those realms must agree on lifecycle without acquiring independent source authority.
 

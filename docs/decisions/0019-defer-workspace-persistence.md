@@ -1,5 +1,13 @@
 # ADR-0019: Defer Workspace and source persistence
 
+> [!WARNING]
+> **Layout clauses superseded by
+> [ADR-0173](0173-remember-the-workbench-layout-and-presentation-choices.md).**
+> The Tool Dock layout and remembered presentation choices now persist in the
+> native Workbench State Document, and AppKit keeps the main window's frame.
+> Tab, Session, Run, Root, evidence and source-path persistence remain
+> deferred. The original body is preserved.
+
 - **Status:** Accepted
 - **Date:** 2026-08-05
 - **Superseded in part by:** ADR-0053 for non-secret Connection metadata,

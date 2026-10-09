@@ -1,0 +1,166 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "WorkbenchLayoutRegions": {
+      "additionalProperties": false,
+      "description": "The three fixed Regions.",
+      "properties": {
+        "bottomPanel": {
+          "$ref": "#/definitions/WorkbenchRegionState"
+        },
+        "primarySidebar": {
+          "$ref": "#/definitions/WorkbenchRegionState"
+        },
+        "secondarySidebar": {
+          "$ref": "#/definitions/WorkbenchRegionState"
+        }
+      },
+      "required": [
+        "bottomPanel",
+        "primarySidebar",
+        "secondarySidebar"
+      ],
+      "type": "object"
+    },
+    "WorkbenchLayoutState": {
+      "additionalProperties": false,
+      "description": "The Tool Dock layout one Workspace window requests: the frontend's `WorkbenchLayoutState`, defined here because it now crosses the boundary.",
+      "properties": {
+        "collapsedViews": {
+          "items": {
+            "$ref": "#/definitions/WorkbenchViewId"
+          },
+          "maxItems": 6,
+          "type": "array"
+        },
+        "panelAlignment": {
+          "$ref": "#/definitions/WorkbenchPanelAlignment"
+        },
+        "panelCrossSize": {
+          "description": "The Panel size remembered for the orientation it is not docked in.",
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "panelMaximized": {
+          "type": "boolean"
+        },
+        "panelPosition": {
+          "$ref": "#/definitions/WorkbenchPanelPosition"
+        },
+        "regions": {
+          "$ref": "#/definitions/WorkbenchLayoutRegions"
+        }
+      },
+      "required": [
+        "collapsedViews",
+        "panelAlignment",
+        "panelCrossSize",
+        "panelMaximized",
+        "panelPosition",
+        "regions"
+      ],
+      "type": "object"
+    },
+    "WorkbenchPanelAlignment": {
+      "description": "How a bottom-docked Panel spans or anchors within the Workbench width.",
+      "enum": [
+        "left",
+        "center",
+        "right",
+        "justify"
+      ],
+      "type": "string"
+    },
+    "WorkbenchPanelPosition": {
+      "description": "Where the Panel Region docks.",
+      "enum": [
+        "bottom",
+        "left",
+        "right"
+      ],
+      "type": "string"
+    },
+    "WorkbenchRegionState": {
+      "additionalProperties": false,
+      "description": "One Region's requested intent: its Tool Views in order, the active one, whether it is open and its requested size.",
+      "properties": {
+        "activeViewId": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WorkbenchViewId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requestedSize": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "views": {
+          "items": {
+            "$ref": "#/definitions/WorkbenchViewId"
+          },
+          "maxItems": 6,
+          "type": "array"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "activeViewId",
+        "requestedSize",
+        "views",
+        "visible"
+      ],
+      "type": "object"
+    },
+    "WorkbenchViewId": {
+      "description": "One Tool View the Workbench owns.",
+      "enum": [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "properties",
+        "preview",
+        "physicalEntries",
+        "runResult"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "What a window reads at startup.",
+  "properties": {
+    "layout": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/WorkbenchLayoutState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The last remembered Tool Dock layout, or `null` before one was kept."
+    },
+    "presentation": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Remembered presentation choices by namespaced key.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "layout",
+    "presentation"
+  ],
+  "title": "WorkbenchStateView",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

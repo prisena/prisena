@@ -192,8 +192,9 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
 - Current product support is local-only. S3-compatible Connections remain a
   development capability with separate native, credential, and distribution
   acceptance gates; see [remote-reading status](docs/S3_REMOTE_READING.md).
-- Workspace layout, open Sessions, and Run history are held in memory and are
-  not restored after quitting.
+- Open Tabs, Sessions, Roots and Run history are held in memory and are not
+  restored after quitting. The Tool layout, the main window's frame and view
+  choices such as the Quick Look's colouring are remembered (ADR-0173).
 - Result capture retains up to 500 rows and 64 Arrow batch summaries. These
   are evidence windows, not complete result exports or a whole-app memory cap.
 - Directory datasets, writes to opened files/tables, semantic comparison, and

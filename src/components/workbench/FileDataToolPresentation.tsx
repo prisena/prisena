@@ -2,15 +2,25 @@ import {
   createContext,
   useContext,
   useMemo,
-  useReducer,
   type ReactNode,
 } from "react";
 import { useI18n } from "../../i18n";
+import {
+  usePresentationInteger,
+  usePresentationSwitch,
+  type PresentationMemory,
+} from "../../shared/presentationMemory";
+import { WORKBENCH_PRESENTATION } from "../../workbenchState";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { DataToolFrame } from "./DataToolFrame";
 import { ToolPage } from "./ToolPage";
 
 const DEFAULT_METADATA_WIDTH = 280;
+/**
+ * What a remembered rail width may be. The frame still bounds the rail to its
+ * own limits and to the room the Tool has when it draws.
+ */
+const REMEMBERED_METADATA_WIDTH = { minimum: 1, maximum: 4096 } as const;
 export type FileDataToolViewId = "preview" | "physicalEntries";
 
 function metadataControlId(
@@ -44,11 +54,6 @@ const INITIAL_PRESENTATION: FileDataToolPresentationState = {
   metadataWidth: DEFAULT_METADATA_WIDTH,
 };
 
-export type FileDataToolPresentationTransition =
-  | { readonly type: "metadata.visibility.set"; readonly visible: boolean }
-  | { readonly type: "metadata-columns.visibility.set"; readonly visible: boolean }
-  | { readonly type: "metadata.width.set"; readonly width: number };
-
 interface FileDataToolPresentation extends FileDataToolPresentationState {
   readonly setMetadataVisible: (visible: boolean) => void;
   readonly setMetadataColumnsVisible: (visible: boolean) => void;
@@ -60,53 +65,55 @@ const FileDataToolPresentationContext = createContext<
 >(null);
 
 /**
- * Pure transition for the ephemeral Preview/Physical render preferences: the
- * metadata rail's geometry. Visibility changes deliberately retain the
- * requested width.
- */
-export function transitionFileDataToolPresentation(
-  state: FileDataToolPresentationState,
-  transition: FileDataToolPresentationTransition,
-): FileDataToolPresentationState {
-  if (transition.type === "metadata.visibility.set") {
-    return { ...state, metadataVisible: transition.visible };
-  }
-  if (transition.type === "metadata-columns.visibility.set") {
-    return { ...state, metadataColumnsVisible: transition.visible };
-  }
-  return { ...state, metadataWidth: transition.width };
-}
-
-/**
- * Owns the application-session render preferences shared by the File-owned
- * Preview and Physical entries Tool Views: the metadata rail's geometry. It
- * never owns evidence, route identity, Tool placement, a read's lifecycle,
- * or persistence.
+ * Owns the render preferences shared by the File-owned Preview and Physical
+ * entries Tool Views: whether the metadata rail and the metadata columns show,
+ * and the rail's requested width. Each is a remembered presentation choice
+ * (ADR-0173), so they hold across restarts and in every window; the three are
+ * independent, so hiding the rail keeps its width for when it returns. It
+ * never owns evidence, route identity, Tool placement or a read's lifecycle.
  */
 export function FileDataToolPresentationProvider({
   children,
   initial = INITIAL_PRESENTATION,
+  memory = WORKBENCH_PRESENTATION,
 }: {
   children: ReactNode;
-  /** The preferences a new application session starts from. */
+  /** The preferences that stand in while nothing is remembered. */
   initial?: FileDataToolPresentationState;
+  /** Where the choices are remembered: the Workbench's own, by default. */
+  memory?: PresentationMemory;
 }) {
-  const [state, dispatch] = useReducer(transitionFileDataToolPresentation, initial);
+  const [metadataVisible, setMetadataVisible] = usePresentationSwitch(
+    memory,
+    "data-tool.metadata",
+    initial.metadataVisible,
+  );
+  const [metadataColumnsVisible, setMetadataColumnsVisible] = usePresentationSwitch(
+    memory,
+    "data-tool.metadata-columns",
+    initial.metadataColumnsVisible,
+  );
+  const [metadataWidth, resizeMetadata] = usePresentationInteger(
+    memory,
+    "data-tool.metadata-width",
+    REMEMBERED_METADATA_WIDTH,
+    initial.metadataWidth,
+  );
   const value = useMemo<FileDataToolPresentation>(() => ({
-    ...state,
-    setMetadataVisible: (visible) => dispatch({
-      type: "metadata.visibility.set",
-      visible,
-    }),
-    setMetadataColumnsVisible: (visible) => dispatch({
-      type: "metadata-columns.visibility.set",
-      visible,
-    }),
-    resizeMetadata: (width) => dispatch({
-      type: "metadata.width.set",
-      width,
-    }),
-  }), [state]);
+    metadataVisible,
+    metadataColumnsVisible,
+    metadataWidth,
+    setMetadataVisible,
+    setMetadataColumnsVisible,
+    resizeMetadata,
+  }), [
+    metadataColumnsVisible,
+    metadataVisible,
+    metadataWidth,
+    resizeMetadata,
+    setMetadataColumnsVisible,
+    setMetadataVisible,
+  ]);
 
   return (
     <FileDataToolPresentationContext.Provider value={value}>

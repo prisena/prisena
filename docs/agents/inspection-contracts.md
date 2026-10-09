@@ -21,7 +21,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
 | Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own the one open Root's generation/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
-| Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own six fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, responsive suppression, transient maximize/occlusion, and reset defaults; never own active-Tab policy, Workspace, Editor subroutes, or evidence state |
+| Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, `restoreWorkbenchLayout`, `transitionMaskedWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own six fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, responsive suppression, transient maximize/occlusion, reset defaults, which remembered layout it accepts, and the startup Welcome's mask; never own active-Tab policy, Workspace, Editor subroutes, evidence state, or the I/O that remembers a layout (`src/workbenchState.ts`, ADR-0173) |
 | Workbench Tab state | Discriminated File/Run/generation/opening Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route over its Session's document pages, its bounded inline `rows` windows and one replaceable page-local Preview window; let a Run Tab own one immutable successful Run snapshot and mutable Run Route; let a generation Tab (ADR-0092) own one Session-less copy of a generation snapshot that follows the live job only while it runs |
 | Opening Tab state | Correlation-bound `opening` Tab and source Open transitions under `src/workbench/` (ADR-0116) | Own the pending source's Tab placement, progress projection, cancellability and failure surface without a Session; replace that exact moved/reordered slot on successful publication, release the placeholder on every terminal path, and remove canceled Tabs only after native drain. Carry name, path, remoteness and a replayable origin as request-time display hints, never derived from progress. Display requested local metadata bytes separately from received remote bytes; only the latter supports average download speed |
 | Inspection Session state | The one typed Document state (`src/workbench/documentState.ts`) under Workbench-owned bindings | Own one Revision, the Inspection Document and the pages, deferred-page descriptors and outline listings projected from it, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
@@ -189,6 +189,13 @@ registry, or detached window.
   current viewport, leaves the 35px Editor restore strip and finite separator
   semantics, and never exposes infinity through pointer, keyboard, or ARIA.
   Side-positioned Panel widths retain their finite 200–420px bounds.
+- The default docks Properties in the Secondary Side Bar under the Outline and
+  keeps Preview, Physical entries and Run Result in the Panel. A Workspace
+  window's requested layout is remembered across restarts in the Workbench
+  State Document (ADR-0173); a remembered layout the layout module refuses is
+  ignored whole. The empty startup Welcome masks every Region without
+  rewriting the request, until the first Tab or the reader opens one. An
+  Editor Window starts from the remembered layout and keeps none of its own.
 - Bottom Panel Maximize is explicit and available from Left, Center, Right, and
   Justify. It temporarily ignores the normal Alignment footprint and occludes
   Primary Sidebar, Secondary Sidebar, Activity rail, and Editor while
@@ -213,8 +220,9 @@ registry, or detached window.
   unassigned, inapplicable and reader-collapsed states. The adapter offers
   `region.toggle` to hide an inapplicable region; a genuinely empty region and
   Tool drags retain the drop invitation. Run Result labels the existing Panel
-  maximize intent and keeps its context disclosure choice for the window
-  session, without persistence, ownership changes or changes to Arrow paging.
+  maximize intent and keeps its context disclosure as a remembered
+  presentation choice (ADR-0173), without ownership changes or changes to
+  Arrow paging. Hiding the Panel's last Tool also leaves maximized mode.
 - Physical entries is a contextual Tool View beside Preview, not a Preview
   mode, and never occupies the Preview window. It draws the current page's
   `physical` blocks, which only an explicit read projected; mounting or

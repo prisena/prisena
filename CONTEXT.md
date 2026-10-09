@@ -619,8 +619,16 @@ What one member crossing of a Picture's two axes would carry if the layer's decl
 _Avoid_: average cell, baseline, normalisation, heaviest cell, expected value
 
 **Tool Dock Layout**:
-The presentation-only arrangement of Prisena's fixed Tool Views among Primary Sidebar, Secondary Sidebar, and Bottom Panel. It is orthogonal to the Editor Split Tree and owns no Tab, Pane, Session, Route, Run, evidence, or native lifetime.
-_Avoid_: Dock Tree, Editor Split Tree, Workspace state, persisted layout
+The presentation-only arrangement of Prisena's fixed Tool Views among Primary Sidebar, Secondary Sidebar, and Bottom Panel. It is orthogonal to the Editor Split Tree and owns no Tab, Pane, Session, Route, Run, evidence, or native lifetime. A Workspace window's requested layout is remembered in the Workbench State Document; the layout module decides whether a remembered one is usable.
+_Avoid_: Dock Tree, Editor Split Tree, Workspace state, Workspace restoration
+
+**Workbench State Document**:
+The native, Host-owned record of what the reader left the Workbench looking like (ADR-0173): the Tool Dock Layout a Workspace window last requested and the remembered Presentation Choices. It is state, not configuration — last writer wins, outside the Application Settings Document's revision, concurrency and export — and it holds no path, Root, Session, Tab, Run, evidence or secret.
+_Avoid_: settings, Workspace restoration, session store, localStorage
+
+**Presentation Choice**:
+One remembered setting of a view control, such as how the Quick Look is coloured or whether a rail shows, keyed `<owner>.<name>` and stored as a short token its owner checks against its own closed set; a token the owner does not offer reads as its default. A plugin's renderer receives only its block kind's choices.
+_Avoid_: setting, preference, Effect Timing, evidence
 
 **Panel Alignment**:
 The Bottom Panel's normal horizontal span relative to the Primary Sidebar, Editor Part, and Secondary Sidebar: Left spans Primary plus Editor, Center spans Editor only, Right spans Editor plus Secondary, and Justify spans all three. Maximize temporarily ignores that footprint and occludes the other Workbench content surfaces without changing their requested state; Restore returns to the normal Alignment.

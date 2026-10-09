@@ -11,14 +11,16 @@ describe("Workbench window role", () => {
       activityBar: true,
       explorer: true,
       workspaceRootActions: true,
+      keepsLayout: true,
     });
-    // An Editor Window presents someone else's Workspace: no rail, no Explorer
-    // and no command that would replace that Root.
+    // An Editor Window presents someone else's Workspace: no rail, no Explorer,
+    // no command that would replace that Root and no layout of its own to keep.
     expect(windowCapabilities("editor")).toEqual({
       role: "editor",
       activityBar: false,
       explorer: false,
       workspaceRootActions: false,
+      keepsLayout: false,
     });
   });
 
@@ -33,6 +35,7 @@ describe("Workbench window role", () => {
       const capabilities = windowCapabilities(role);
       expect(capabilities.explorer).toBe(capabilities.activityBar);
       expect(capabilities.explorer).toBe(capabilities.workspaceRootActions);
+      expect(capabilities.explorer).toBe(capabilities.keepsLayout);
     }
   });
 
@@ -45,6 +48,7 @@ describe("Workbench window role", () => {
         "activityBar",
         "explorer",
         "workspaceRootActions",
+        "keepsLayout",
       ]);
       expect(windowCapabilities(role)).not.toHaveProperty("nativeTitlebar");
     }

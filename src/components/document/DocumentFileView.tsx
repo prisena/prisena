@@ -19,6 +19,7 @@ import type {
   InspectionSessionBinding,
 } from "../../types";
 import { documentPagePointer } from "../../workbench/documentPointer";
+import { workbenchPresentationMemory } from "../../workbenchState";
 import type { DocumentBlockRenderer } from "./documentBlockRenderer";
 import { DocumentRenderer, type DocumentPageActions } from "./DocumentRenderer";
 
@@ -116,8 +117,9 @@ export function DocumentFileView({ session, route }: {
   // Where the reader points is shared with the Outline whether or not the
   // Session can still read: it is presentation, never a read.
   const pointer = documentPagePointer(session.tab.tabId);
+  const memory = workbenchPresentationMemory;
   const actions = useMemo((): DocumentPageActions => {
-    if (!readable || pageId === null) return { pointer };
+    if (!readable || pageId === null) return { pointer, memory };
     const canRead = (operation: DocumentOperationRef) => module !== null
       && documentFunctionIsRequestable(capabilities, module, operation.functionId);
     const waitFor = (operation: DocumentOperationRef) => liveReadWait(queryRunning, capabilities, operation);
@@ -133,8 +135,9 @@ export function DocumentFileView({ session, route }: {
       project: (operation) => sessionActions.projectDocument(operation),
       rows: (operation, offset, limit) => sessionActions.readDocumentRows(operation, offset, limit),
       pointer,
+      memory,
     };
-  }, [capabilities, detail, load, module, pageId, pointer, queryRunning, readable, sessionActions]);
+  }, [capabilities, detail, load, memory, module, pageId, pointer, queryRunning, readable, sessionActions]);
   if (!resolved || pageId === null) {
     return (
       <div className="empty-table document-state" role="status">

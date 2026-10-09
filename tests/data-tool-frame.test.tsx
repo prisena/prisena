@@ -7,8 +7,8 @@ import {
   FileDataToolFrame,
   FileDataToolPresentationProvider,
   scheduleFileDataToolFocus,
-  transitionFileDataToolPresentation,
 } from "../src/components/workbench/FileDataToolPresentation";
+import { createPresentationMemory } from "../src/shared/presentationMemory";
 import { ToolPage } from "../src/components/workbench/ToolPage";
 import { PARQUET_PAGES, parquetDocument, recordedRows } from "./documentFixtures";
 import { englishMarkup } from "./markupQueries";
@@ -146,7 +146,7 @@ describe("File data Tool presentation", () => {
 
   test("keeps Preview and Physical metadata visible at one shared default width", () => {
     const markup = englishMarkup(
-      <FileDataToolPresentationProvider>
+      <FileDataToolPresentationProvider memory={createPresentationMemory()}>
         <FileDataToolFrame view="preview" kind="Data preview" title="Overview" rail={<aside>Preview metadata</aside>}>
           <section>Preview rows</section>
         </FileDataToolFrame>
@@ -177,7 +177,7 @@ describe("File data Tool presentation", () => {
 
   test("names its subject in the Document's identity grammar at the top of the rail", () => {
     const markup = englishMarkup(
-      <FileDataToolPresentationProvider>
+      <FileDataToolPresentationProvider memory={createPresentationMemory()}>
         <FileDataToolFrame view="preview" kind="Data preview" title="Page #1"
           dismiss={<button type="button" aria-label="Close preview">x</button>}
           rail={<aside>Scope and bounds</aside>}>
@@ -208,7 +208,8 @@ describe("File data Tool presentation", () => {
 
   test("keeps the subject and the same toggle in the compact strip while metadata is hidden", () => {
     const markup = englishMarkup(
-      <FileDataToolPresentationProvider initial={{ ...initial, metadataVisible: false }}>
+      <FileDataToolPresentationProvider memory={createPresentationMemory()}
+        initial={{ ...initial, metadataVisible: false }}>
         <FileDataToolFrame view="preview" kind="Data preview" title="Page #1" rail={<aside>Scope and bounds</aside>}>
           <section>Retained rows</section>
         </FileDataToolFrame>
@@ -228,43 +229,50 @@ describe("File data Tool presentation", () => {
     expect(markup).toContain("Retained rows");
   });
 
-  test("shares visibility while preserving the requested width across hide and restore", () => {
-    const hidden = transitionFileDataToolPresentation(initial, {
-      type: "metadata.visibility.set",
-      visible: false,
-    });
-    const resizedWhileHidden = transitionFileDataToolPresentation(hidden, {
-      type: "metadata.width.set",
-      width: 356,
-    });
-    const restored = transitionFileDataToolPresentation(resizedWhileHidden, {
-      type: "metadata.visibility.set",
-      visible: true,
-    });
+  /** Both Tools under one provider, as the Workbench draws them. */
+  function bothTools(memory: ReturnType<typeof createPresentationMemory>) {
+    return englishMarkup(
+      <FileDataToolPresentationProvider memory={memory} initial={initial}>
+        <FileDataToolFrame view="preview" kind="Data preview" title="Overview" rail={<aside>Preview metadata</aside>}>
+          <section>Preview rows</section>
+        </FileDataToolFrame>
+        <FileDataToolFrame view="physicalEntries" kind="Physical entries" title="Page #1" rail={<aside>Physical metadata</aside>}>
+          <section>Physical entries</section>
+        </FileDataToolFrame>
+      </FileDataToolPresentationProvider>,
+    );
+  }
 
-    expect(hidden).toEqual({
-      metadataVisible: false,
-      metadataColumnsVisible: true,
-      metadataWidth: 318,
-    });
-    expect(restored).toEqual({
-      metadataVisible: true,
-      metadataColumnsVisible: true,
-      metadataWidth: 356,
-    });
+  test("remembers visibility and the requested width apart, so a hidden rail returns at its width", () => {
+    const memory = createPresentationMemory();
+    memory.remember("data-tool.metadata", "off");
+    memory.remember("data-tool.metadata-width", "356");
+    const hidden = bothTools(memory);
+    expect(hidden.match(/data-rail-visible="false"/g)).toHaveLength(2);
+    expect(hidden.match(/aria-label="Metadata" aria-pressed="false"/g)).toHaveLength(2);
+
+    memory.remember("data-tool.metadata", "on");
+    const restored = bothTools(memory);
+    expect(restored.match(/data-rail-visible="true"/g)).toHaveLength(2);
+    expect(restored.match(/data-rail-width="356"/g)).toHaveLength(2);
   });
 
-  test("shares table metadata-column visibility independently of the rail", () => {
-    const hidden = transitionFileDataToolPresentation(initial, {
-      type: "metadata-columns.visibility.set",
-      visible: false,
-    });
+  test("remembers table metadata-column visibility independently of the rail", () => {
+    const memory = createPresentationMemory({ "data-tool.metadata-columns": "off" });
+    const markup = bothTools(memory);
+    expect(markup).toContain('aria-pressed="false" aria-label="Metadata columns" title="Show metadata columns"');
+    expect(markup.match(/data-rail-visible="true"/g)).toHaveLength(2);
+    expect(markup.match(/data-rail-width="318"/g)).toHaveLength(2);
+  });
 
-    expect(hidden).toEqual({
-      metadataVisible: true,
-      metadataColumnsVisible: false,
-      metadataWidth: 318,
+  test("reads a remembered choice it does not know as its default", () => {
+    const memory = createPresentationMemory({
+      "data-tool.metadata": "sometimes",
+      "data-tool.metadata-width": "wide",
     });
+    const markup = bothTools(memory);
+    expect(markup.match(/data-rail-visible="true"/g)).toHaveLength(2);
+    expect(markup.match(/data-rail-width="318"/g)).toHaveLength(2);
   });
 
   test("hands focus back to the moved toggle after a visibility transition", () => {

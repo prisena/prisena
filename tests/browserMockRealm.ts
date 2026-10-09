@@ -1,3 +1,4 @@
+import { beforeEach } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { Window } from "happy-dom";
 
@@ -40,3 +41,12 @@ globalThis.fetch = Object.assign(
   },
   networkFetch,
 );
+
+// Every test starts from an empty Workbench State Document, as a new
+// application realm does: a layout or presentation choice one test remembers
+// must never become the next test's starting point (ADR-0173). Imported per
+// test, after the Document above exists.
+beforeEach(async () => {
+  const { resetWorkbenchStateForTests } = await import("../src/workbenchState");
+  resetWorkbenchStateForTests();
+});

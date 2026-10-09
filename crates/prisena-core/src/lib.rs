@@ -15,6 +15,8 @@ pub mod performance_capture_file;
 pub mod performance_recorder;
 pub mod remote_discovery;
 mod source_authority;
+/// The Workbench State Document: the remembered layout and presentation choices.
+pub mod workbench_state;
 pub mod workspace_root;
 
 pub use host::*;

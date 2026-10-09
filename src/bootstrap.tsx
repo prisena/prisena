@@ -20,6 +20,7 @@ import { I18nProvider } from "./i18n";
 import { ThemeProvider } from "./theme";
 import { followPluginDefaults } from "./formats/frontend/pluginDefaults";
 import { loadBrowserMockSeed, type BrowserMockSeed } from "./api";
+import { flushWorkbenchState, loadWorkbenchState } from "./workbenchState";
 
 export interface PrisenaBootstrapDependencies {
   /** Test seam. Production validates the bundled plugins against their manifests. */
@@ -28,6 +29,8 @@ export interface PrisenaBootstrapDependencies {
   readonly createStore?: () => FormatCapabilityStore;
   readonly mount?: (content: ReactNode) => void;
   readonly currentEditorWindowId?: () => string | null;
+  /** Test seam. Production reads the Workbench State Document once (ADR-0173). */
+  readonly loadWorkbenchState?: () => Promise<void>;
 }
 
 /**
@@ -60,6 +63,9 @@ export async function bootstrapPrisena(
   const browserMockSeed = isNativeRealm()
     ? null
     : loadBrowserMockSeed().catch(() => null);
+  // Asked for before mounting, so the Workbench's first frame already has the
+  // remembered layout. It never rejects and gives up after a short wait.
+  const workbenchState = (dependencies.loadWorkbenchState ?? loadWorkbenchState)();
   const store = (dependencies.createStore ?? createRealmFormatCapabilityStore)();
   const stopDefaults = followPluginDefaults(store);
   bindNativeFormatCapabilities(() => store.getSnapshot().capabilities);
@@ -72,6 +78,7 @@ export async function bootstrapPrisena(
             <ReadyApplication
               currentEditorWindowId={currentEditorWindowId}
               browserMockSeed={browserMockSeed}
+              workbenchState={workbenchState}
             />
           </ThemeProvider>
         </FormatFrontendProvider>
@@ -79,7 +86,11 @@ export async function bootstrapPrisena(
     </StrictMode>,
   );
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("beforeunload", () => { stopDefaults(); store.stop(); });
+    window.addEventListener("beforeunload", () => {
+      flushWorkbenchState();
+      stopDefaults();
+      store.stop();
+    });
   }
   await store.start();
 }
@@ -115,21 +126,31 @@ export function createRealmFormatCapabilityStore(): FormatCapabilityStore {
   };
 }
 
-function ReadyApplication({
-  currentEditorWindowId,
-  browserMockSeed,
-}: {
+interface ReadyApplicationProps {
   currentEditorWindowId(): string | null;
   browserMockSeed: Promise<BrowserMockSeed | null> | null;
-}) {
+  workbenchState: Promise<void>;
+}
+
+function ReadyApplication(props: ReadyApplicationProps) {
+  return (
+    <Suspense fallback={null}>
+      <StartedApplication {...props} />
+    </Suspense>
+  );
+}
+
+/** Suspends until the remembered Workbench state has been read, or given up on. */
+function StartedApplication({
+  currentEditorWindowId,
+  browserMockSeed,
+  workbenchState,
+}: ReadyApplicationProps) {
+  use(workbenchState);
   const editorId = currentEditorWindowId();
   if (editorId) return <EditorWindowApp id={editorId} />;
   if (!browserMockSeed) return <App />;
-  return (
-    <Suspense fallback={null}>
-      <BrowserMockSeededApp seed={browserMockSeed} />
-    </Suspense>
-  );
+  return <BrowserMockSeededApp seed={browserMockSeed} />;
 }
 
 /** Suspends the Browser Mock Workbench until its recorded seed settles. */

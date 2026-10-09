@@ -107,8 +107,18 @@ comparison use the off state.
    refusal and recovery; check the new rows/card in light/dark, minimum Window
    and keyboard focus. Native resource pressure that cannot form reliably is
    not passed merely because a Host probe or Browser Mock covers it.
-8. Check the WebView and native application console/logs for errors.
-9. With the development line off, exercise ordinary Performance dialog and Help
+8. Move and resize the main window, move a Tool (for example Properties into
+   the Panel), resize a Side Bar, set the Quick Look's colour, range and
+   numbers, the Plan's view and its map's zoom, the metric profile's order and
+   the Preview metadata rail, then quit and relaunch. The window opens where it was, the
+   Welcome opens with every Region closed, the first file opens the remembered
+   layout, and every control shows the remembered choice. A torn-off Editor
+   Window starts from that layout but changing its own leaves the remembered
+   one alone. Delete or corrupt `workbench-state.json` in the application-config
+   directory and relaunch: the defaults return (Properties under the Outline)
+   and the next change replaces the file (ADR-0173).
+9. Check the WebView and native application console/logs for errors.
+10. With the development line off, exercise ordinary Performance dialog and Help
    submenu: Record 60 Seconds, Record Until Jobs Finish, Stop, Watch and Save Last
    30 Seconds. Run Open/Query/Preview/Generate and fail/cancel cases; check that
    successful results and acknowledgements remain unchanged. Verify another owning

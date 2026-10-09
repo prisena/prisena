@@ -12,6 +12,7 @@ import {
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
 import { csvDocument, recordedRows } from "./documentFixtures";
+import { createPresentationMemory, type PresentationMemory } from "../src/shared/presentationMemory";
 
 const PAGE_ID = "subject";
 type RowsBlock = Extract<DocumentBlock, { readonly type: "rows" }>;
@@ -200,5 +201,35 @@ describe("Document block identity across whole-page replacement", () => {
     expect(replaced[0]).not.toBe(first[0]);
     expect(replaced[1]).not.toBe(first[1]);
     expect(renderKeys(replacement)).toEqual(replaced);
+  });
+
+  test("hands each custom block only its own kind's remembered choices", () => {
+    // ADR-0173: one memory for the page, scoped per kind before a renderer
+    // sees it, so two kinds never read or overwrite each other's choices.
+    const memory = createPresentationMemory({ "csv.probe.order": "byValue", "csv.gauge.order": "byName" });
+    const blocks: DocumentBlock[] = [
+      { type: "custom", kind: "csv.probe", payload: {} },
+      { type: "custom", kind: "csv.gauge", payload: {} },
+    ];
+    const view: DocumentSessionView = {
+      overview: overview(blocks), descriptors: {}, outline: {}, rows: {}, preview: null, pages: {},
+    };
+    const seen: Record<string, PresentationMemory> = {};
+    renderToStaticMarkup(<I18nProvider><DocumentRenderer
+      view={view} page={resolveDocumentPage(view, PAGE_ID)!} landing actions={{ memory }} sessionKey="test-session"
+      readCost={null}
+      renderers={{
+        "csv.probe": (input) => { seen.probe = input.memory; return null; },
+        "csv.gauge": (input) => { seen.gauge = input.memory; return null; },
+      }}
+    /></I18nProvider>);
+    expect(seen.probe?.read("order")).toBe("byValue");
+    expect(seen.gauge?.read("order")).toBe("byName");
+    seen.probe?.remember("order", "byName");
+    expect(memory.read("csv.probe.order")).toBe("byName");
+    expect(memory.read("csv.gauge.order")).toBe("byName");
+    seen.gauge?.remember("order", null);
+    expect(memory.read("csv.gauge.order")).toBeNull();
+    expect(memory.read("csv.probe.order")).toBe("byName");
   });
 });

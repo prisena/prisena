@@ -20,6 +20,11 @@ import { nativeHover } from "../../../../../src/api/nativeHover";
 import type { Formatters } from "../../../../../src/format";
 import { useI18n } from "../../../../../src/i18n";
 import { cx } from "../../../../../src/shared/classNames";
+import {
+  createPresentationMemory,
+  usePresentationChoice,
+  type PresentationMemory,
+} from "../../../../../src/shared/presentationMemory";
 import { AccountCard } from "../../../../../src/components/primitives/AccountCard";
 import type { AccountBodyKind, AccountCoverage } from "../../../../../src/components/primitives/accountEvidence";
 import { CollapseGlyph, ExpandGlyph } from "../../../../../src/components/primitives/Glyphs";
@@ -172,6 +177,13 @@ export interface QuickLookCardProps {
   canDrill?(identity: QuickLookIdentity): boolean;
   /** How the host names a destination; a generic word stands in without one. */
   identityLabel?(identity: QuickLookIdentity): string;
+  /**
+   * Where the reader's choices above the picture are remembered: the block's
+   * own memory, so every picture starts as the reader last set one, across
+   * Tabs and restarts (ADR-0173). A card drawn without one keeps its choices
+   * for as long as it is drawn.
+   */
+  memory?: PresentationMemory;
   wide?: boolean;
 }
 
@@ -185,9 +197,12 @@ export function QuickLookCard({
   onDrill,
   canDrill,
   identityLabel,
+  memory: givenMemory,
   wide = true,
 }: QuickLookCardProps) {
   const { t, formats } = useI18n();
+  const [ownMemory] = useState(createPresentationMemory);
+  const memory = givenMemory ?? ownMemory;
   const state = drawnQuickLookState({ folded, all, expanded });
   const account = state?.data ?? null;
   const coverage = cardCoverage(state, t, formats);
@@ -195,11 +210,11 @@ export function QuickLookCard({
   // (ADR-0087, Phase 11): the ⓘ in the card's header states what 1× is and
   // where the ramp's ends are for the choice on screen, and it can only state
   // that choice if the choice sits above both of them.
-  const [metric, setMetric] = useState<QuickLookMetric>("bytes");
-  const [span, setSpan] = useState<QuickLookSpan>("4x");
+  const [metric, setMetric] = usePresentationChoice<QuickLookMetric>(memory, "metric", QUICK_LOOK_METRICS, "bytes");
+  const [span, setSpan] = usePresentationChoice<QuickLookSpan>(memory, "span", QUICK_LOOK_SPANS, "4x");
   // Whether every cell prints its number, which the reader asks for beside the
   // other two: off, the colour is the reading and the picture fits its card.
-  const [numbers, setNumbers] = useState<QuickLookNumbers>("off");
+  const [numbers, setNumbers] = usePresentationChoice<QuickLookNumbers>(memory, "numbers", QUICK_LOOK_NUMBERS, "off");
   // A picture needs two axes to cross. An account that is `complete` with no
   // rows is not a failure and not a bug — it is a subject whose structure is
   // empty — so it states its coverage and draws nothing.

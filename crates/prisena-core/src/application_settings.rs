@@ -1817,7 +1817,10 @@ enum SettingsCommitError {
     AfterCommit(io::Error),
 }
 
-struct SettingsCandidate<'a> {
+/// A fully written, synchronized same-directory candidate that replaces one
+/// fixed child by rename, or unlinks itself when dropped unused. The Workbench
+/// State document (`workbench_state`) commits through the same discipline.
+pub(crate) struct SettingsCandidate<'a> {
     directory: &'a File,
     name: String,
     file: File,
@@ -1825,7 +1828,7 @@ struct SettingsCandidate<'a> {
 }
 
 impl SettingsCandidate<'_> {
-    fn replace(mut self, target_name: &str) -> io::Result<()> {
+    pub(crate) fn replace(mut self, target_name: &str) -> io::Result<()> {
         rustix::fs::renameat(
             self.directory,
             self.name.as_str(),
@@ -1886,7 +1889,7 @@ fn commit_settings_document(
     Ok(())
 }
 
-fn write_settings_candidate<'a>(
+pub(crate) fn write_settings_candidate<'a>(
     app_config_directory: &'a File,
     target_name: &str,
     serialized: &[u8],
@@ -1929,7 +1932,7 @@ fn random_file_identity() -> io::Result<String> {
     Ok(format!("{:032x}", u128::from_be_bytes(random)))
 }
 
-fn open_app_config_directory(app_config_directory: &Path) -> io::Result<File> {
+pub(crate) fn open_app_config_directory(app_config_directory: &Path) -> io::Result<File> {
     let mut builder = DirBuilder::new();
     builder.mode(0o700);
     match builder.create(app_config_directory) {

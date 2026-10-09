@@ -1,4 +1,5 @@
 import {
+  createWorkbenchLayout,
   projectWorkbenchLayout,
   transitionWorkbenchLayout,
   type WorkbenchLayoutProjection,
@@ -67,5 +68,14 @@ export const revealView = (view: WorkbenchViewId): WorkbenchLayoutTransition => 
 
 /** Every Bottom Panel View moved to the Secondary Side Bar, emptying the Panel. */
 export const EMPTY_BOTTOM_PANEL: readonly WorkbenchLayoutTransition[] = (
-  ["properties", "preview", "physicalEntries", "runResult"] as const
+  ["preview", "physicalEntries", "runResult"] as const
 ).map((view) => moveView(view, "secondarySidebar"));
+
+/**
+ * The layout before Properties moved beside the Outline (ADR-0173): first in
+ * the Panel and active there. The Dock mechanics tests drive the Panel's tabs
+ * with it, as they were written against it.
+ */
+export function propertiesInPanelLayout(): WorkbenchLayoutState {
+  return applyLayout(createWorkbenchLayout(), moveView("properties", "bottomPanel", 0));
+}

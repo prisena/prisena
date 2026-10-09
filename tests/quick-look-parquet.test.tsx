@@ -12,6 +12,7 @@ import {
 import { decodeQuickLookAccount } from "../plugins/formats/parquet/frontend/quicklook/quickLookDecode";
 import { layoutRegionKey } from "../plugins/formats/parquet/frontend/quicklook/quickLookFileLayout";
 import { DETACHED_PAGE_POINTER, documentPagePointer } from "../src/workbench/documentPointer";
+import { createPresentationMemory } from "../src/shared/presentationMemory";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import type { DocumentBlock, DocumentOperationRef, DocumentPage, DocumentPageDescriptor } from "../src/types";
 import {
@@ -133,6 +134,7 @@ describe("the renderer", () => {
       rows: () => Promise.reject(new Error("no rows")),
       openLink: () => {},
       pointer: DETACHED_PAGE_POINTER,
+      memory: createPresentationMemory(),
       ...overrides,
     };
   }

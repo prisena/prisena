@@ -20,6 +20,11 @@ import type {
 } from "../../types";
 import { documentRowsKey } from "../../workbench/documentState";
 import { DETACHED_PAGE_POINTER, type DocumentPagePointer } from "../../workbench/documentPointer";
+import {
+  DETACHED_PRESENTATION_MEMORY,
+  scopePresentationMemory,
+  type PresentationMemory,
+} from "../../shared/presentationMemory";
 import type { Formatters } from "../../format";
 import { AccountCard } from "../primitives/AccountCard";
 import { AccountAction } from "../primitives/AccountAction";
@@ -112,6 +117,12 @@ export interface DocumentPageActions {
   readonly waitFor?: (operation: DocumentOperationRef) => DocumentReadRefusal | null;
   /** The page the reader points at in the Tab, shared with the Outline; presentation only. */
   readonly pointer?: DocumentPagePointer;
+  /**
+   * Every remembered presentation choice (ADR-0173). A custom block receives
+   * only its kind's part; presentation only, present whether or not the
+   * Session can read.
+   */
+  readonly memory?: PresentationMemory;
 }
 
 /** Whether the page offers one operation's read: the Session reads and the producer serves it. */
@@ -883,6 +894,7 @@ function DocumentBlockContents({
               rows: actions.rows ?? NO_ROWS,
               openLink: actions.openLink ?? NO_LINK,
               pointer: actions.pointer ?? DETACHED_PAGE_POINTER,
+              memory: scopePresentationMemory(actions.memory ?? DETACHED_PRESENTATION_MEMORY, block.kind),
             }} />
           </div>
         </CustomBlockBoundary>

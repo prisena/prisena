@@ -32,7 +32,8 @@ import type { DocumentPageDescriptor } from "../../../../src/types";
  * plugin's `parquet.quick-look` retained projection for the account through
  * the Session's scoped runtime (zero source I/O), and keeps everything the
  * reader does with the picture as its own React state: whether the full layer
- * was asked for and the one hovered node. A drill opens the node's page as
+ * was asked for and the one hovered node. The choices above the picture are
+ * the reader's own and outlive the Tab: they live in the block's memory. A drill opens the node's page as
  * the document's own links do; a rested node points the Tab at its page, which
  * the Outline rings, and the Outline's pointer lights its node here.
  */
@@ -274,6 +275,7 @@ function ParquetQuickLookBlock({ input, subject }: {
         ) : undefined}
         canDrill={() => live}
         identityLabel={(identity) => parquetIdentityLabel(identity, t, formats)}
+        memory={input.memory}
       />
     </div>
   );

@@ -295,6 +295,11 @@ pub(crate) fn prepare_owner_window<R: Runtime>(window: &WebviewWindow<R>) -> tau
                 // keeps the Window alive for the duration of the callback.
                 let native = unsafe { &*pointer.cast::<objc2_app_kit::NSWindow>() };
                 crate::native_window_management::prepare_independent_window(native);
+                if native_window.label()
+                    == crate::native_window_management::REMEMBERED_FRAME_WINDOW_LABEL
+                {
+                    crate::native_window_management::remember_window_frame(native);
+                }
                 install_native_focus_observer(&native_window, native);
             }
         })?;

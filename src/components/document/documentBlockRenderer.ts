@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { PresentationMemory } from "../../shared/presentationMemory";
 import type { DocumentLinkTarget, DocumentOperationRef, DocumentRowsWindow } from "../../types";
 import type { DocumentPagePointer } from "../../workbench/documentPointer";
 
@@ -10,9 +11,10 @@ import type { DocumentPagePointer } from "../../workbench/documentPointer";
  * declares the renderer for the kind (`<formatId>.<name>`), so a producer
  * draws only its own payloads. The renderer keeps its own UI state as React
  * state; it reads only through the Session's scoped runtime, whose Host
- * authority checks still apply, and it adds no Workbench state or action. The
- * one thing it shares is presentation: the page the reader points at in the
- * Tab, which the Outline shares too.
+ * authority checks still apply, and it adds no Workbench state or action. What
+ * it shares is presentation: the page the reader points at in the Tab, which
+ * the Outline shares too, and the choices the reader makes on its controls,
+ * which the Workbench remembers for its kind (ADR-0173).
  */
 export interface DocumentBlockRenderInput {
   /** The block's own payload, bounded by the model and otherwise unchecked. */
@@ -34,6 +36,14 @@ export interface DocumentBlockRenderInput {
    * nothing.
    */
   readonly pointer: DocumentPagePointer;
+  /**
+   * The reader's remembered choices for this block kind's own controls, kept
+   * across Tabs, windows and restarts. Names are the renderer's; the Workbench
+   * scopes them by kind, so a renderer reads only its own. A choice is a short
+   * token the renderer checks against its own closed set (see
+   * `usePresentationChoice`). It reads nothing.
+   */
+  readonly memory: PresentationMemory;
 }
 
 export type DocumentBlockRenderer = (input: DocumentBlockRenderInput) => ReactNode;

@@ -32,17 +32,26 @@ import type {
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import {
   createWorkbenchLayout,
-  createWelcomeWorkbenchLayout,
+  maskWorkbenchLayout,
   projectWorkbenchLayout,
   minimumWorkbenchViewport,
-  transitionWorkbenchLayout,
+  restoreWorkbenchLayout,
+  transitionMaskedWorkbenchLayout,
   WORKBENCH_VIEW_IDS,
+  WORKBENCH_WELCOME_MASK,
+  type MaskedWorkbenchLayout,
   type WorkbenchLayoutProjection,
   type WorkbenchLayoutState,
   type WorkbenchLayoutTransition,
   type WorkbenchRegionId,
   type WorkbenchViewId,
 } from "../../workbenchLayout";
+import {
+  WORKBENCH_PRESENTATION,
+  rememberWorkbenchLayout,
+  rememberedWorkbenchLayout,
+} from "../../workbenchState";
+import { usePresentationSwitch } from "../../shared/presentationMemory";
 import {
   DocumentTabDropTarget,
   type WorkspaceEntryDragPayload,
@@ -238,17 +247,33 @@ function InspectorWorkbenchLayout({
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [activeActivity, setActiveActivity] = useState<WorkbenchActivity>("explorer");
-  // Window-session presentation survives contextual Tool unmounts, never persists.
-  const [runResultContextVisible, setRunResultContextVisible] = useState(true);
+  // Survives contextual Tool unmounts and restarts, in every window (ADR-0173).
+  const [runResultContextVisible, setRunResultContextVisible] = usePresentationSwitch(
+    WORKBENCH_PRESENTATION,
+    "run-result.context",
+    true,
+  );
   const [connectionPickerRequest, setConnectionPickerRequest] = useState(0);
   const workbenchRef = useRef<HTMLDivElement>(null);
-  const startsOnWelcome = workspaceRoot === null
-    && [...paneMap.values()].every((pane) => pane.tabs.length === 0);
-  const [dockLayout, dispatchDockLayout] = useReducer(
-    workbenchLayoutReducer,
+  const hasTabs = [...paneMap.values()].some((pane) => pane.tabs.length > 0);
+  const startsOnWelcome = workspaceRoot === null && !hasTabs;
+  const [dock, dispatchDock] = useReducer(
+    workbenchDockReducer,
     startsOnWelcome,
-    createInitialWorkbenchLayout,
+    createInitialWorkbenchDock,
   );
+  // The first Tab ends the startup Welcome: every Region the reader has not
+  // opened meanwhile takes its requested visibility. Adjusted while rendering,
+  // so the Tab never draws a frame without its Tools.
+  if (hasTabs && dock.mask.length > 0) dispatchDock({ type: "welcome.end" });
+  const dockLayout = useMemo(() => maskWorkbenchLayout(dock.state, dock.mask), [dock]);
+  // A Workspace window keeps what it requests, never the Welcome's mask; the
+  // layout it started from is already what is remembered.
+  const startingDockState = useRef(dock.state);
+  useEffect(() => {
+    if (!capabilities.keepsLayout || dock.state === startingDockState.current) return;
+    rememberWorkbenchLayout(dock.state);
+  }, [capabilities.keepsLayout, dock.state]);
   const [workbenchViewport, setWorkbenchViewport] = useState(
     DEFAULT_WORKBENCH_VIEWPORT,
   );
@@ -303,7 +328,7 @@ function InspectorWorkbenchLayout({
     ],
   );
   const applyDockTransition = useCallback((transition: WorkbenchLayoutTransition) => {
-    dispatchDockLayout(transition);
+    dispatchDock({ type: "transition", transition });
   }, []);
   // A page's Properties read shows the Properties Tool through the Dock's own intent.
   const revealTool = useCallback((view: WorkbenchViewId) => {
@@ -978,20 +1003,29 @@ const SPLIT_DIRECTIONS: readonly WorkspaceSplitDirection[] = [
   "down",
 ];
 
-function workbenchLayoutReducer(
-  state: WorkbenchLayoutState,
-  transition: WorkbenchLayoutTransition,
-): WorkbenchLayoutState {
-  const outcome = transitionWorkbenchLayout(state, transition);
-  return outcome.ok ? outcome.state : state;
+type WorkbenchDockAction =
+  | { readonly type: "transition"; readonly transition: WorkbenchLayoutTransition }
+  | { readonly type: "welcome.end" };
+
+function workbenchDockReducer(
+  dock: MaskedWorkbenchLayout,
+  action: WorkbenchDockAction,
+): MaskedWorkbenchLayout {
+  if (action.type === "welcome.end") {
+    return dock.mask.length === 0 ? dock : { state: dock.state, mask: [] };
+  }
+  return transitionMaskedWorkbenchLayout(dock, action.transition);
 }
 
-function createInitialWorkbenchLayout(
-  startsOnWelcome: boolean,
-): WorkbenchLayoutState {
-  return startsOnWelcome
-    ? createWelcomeWorkbenchLayout()
-    : createWorkbenchLayout();
+/**
+ * The remembered layout (ADR-0173), else the default. An empty startup
+ * Workbench draws the Welcome over it with every Region closed.
+ */
+function createInitialWorkbenchDock(startsOnWelcome: boolean): MaskedWorkbenchLayout {
+  return {
+    state: restoreWorkbenchLayout(rememberedWorkbenchLayout()) ?? createWorkbenchLayout(),
+    mask: startsOnWelcome ? WORKBENCH_WELCOME_MASK : [],
+  };
 }
 
 function projectWorkbenchLayoutOrMinimum(

@@ -119,7 +119,16 @@ Tool placement, region visibility, Bottom Panel alignment/maximize and Editor
 layout are presentation state. Breadcrumbs and structural quick navigation remain
 inside their owning Tab. Tools do not create source authority or another evidence
 owner. The UI has light, dark and system appearance and currently English copy.
-Workspace layout, open Tabs, Sessions and Runs remain process-local.
+
+Properties reads in the Secondary Side Bar under the Outline by default; the
+Panel holds Preview, Physical entries and Run Result. A restart keeps the Tool
+Dock layout, the main window's position and size, and the reader's
+presentation choices — the Quick Look's colour, range and numbers, the
+Plan's view and its map's zoom and Fit width, the metric profile's order, the data Tools' metadata
+rail and columns, and the Run Result's context — in the Workbench State
+Document and AppKit's frame autosave (ADR-0173). The empty startup Welcome
+opens with every Region closed; the first Tab restores them. Editor layout,
+open Tabs, Sessions and Runs remain process-local.
 
 ## Generation
 
@@ -213,7 +222,8 @@ The following are not current product capabilities or accepted guarantees:
 - Independent multi-source Query Contexts and their Current Run lifecycle,
   explicit multi-table bindings and evidenced scan-to-storage navigation.
   These are accepted directions, not the current Session-local SQL model.
-- Saved Session/Run history, Workspace restoration, semantic cross-Run or
+- Saved Session/Run history, Workspace restoration (reopening Roots, Tabs or
+  Sessions; each Editor Window's own layout), semantic cross-Run or
   cross-Session comparison, synchronized navigation, export or collaboration.
 - Complete Page binary inspection, deep Arrow buffer inspection and lossless
   paged access to arbitrarily large Plan artifacts.

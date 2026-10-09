@@ -25,8 +25,16 @@ import type {
 /** Where the reader let go of a Tab, in screen coordinates. */
 export type EditorWindowPointer = EditorWindowScreenPoint;
 
-export type ApplicationRealmEventName = "format-capability-directory-changed" | "prisena://application-settings/changed";
-const MAX_APPLICATION_LISTENERS_PER_EDITOR = 5;
+export type ApplicationRealmEventName =
+  | "format-capability-directory-changed"
+  | "prisena://application-settings/changed"
+  | "prisena://workbench-state/presentation-choice-changed";
+const APPLICATION_REALM_EVENTS: ReadonlySet<string> = new Set<ApplicationRealmEventName>([
+  "format-capability-directory-changed",
+  "prisena://application-settings/changed",
+  "prisena://workbench-state/presentation-choice-changed",
+]);
+const MAX_APPLICATION_LISTENERS_PER_EDITOR = 6;
 
 export type PerformanceCaptureEventName = "prisena://performance-capture/changed" | "prisena://performance-capture/flush";
 
@@ -435,8 +443,8 @@ export function createEditorWindowHost({
     async listenApplicationEvent(id, child, name, receive) {
       const entry = entries.get(id);
       // Bootstrap precedes projection connect. The retained popup identity is
-      // already authenticated, and these two application events carry no secrets.
-      if ((name !== "format-capability-directory-changed" && name !== "prisena://application-settings/changed")
+      // already authenticated, and these application events carry no secrets.
+      if (!APPLICATION_REALM_EVENTS.has(name)
         || !entry || entry.window !== child || child.closed || stopping || !nativeWindows?.listenApplicationEvent
         || entry.applicationListeners.size >= MAX_APPLICATION_LISTENERS_PER_EDITOR) throw new Error("applicationEventUnavailable");
       let disposed = false;

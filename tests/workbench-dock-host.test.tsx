@@ -22,6 +22,7 @@ import {
   movePanel,
   moveView,
   projectLayout,
+  propertiesInPanelLayout,
   revealView,
 } from "./workbenchLayoutFixtures";
 
@@ -53,8 +54,24 @@ function renderDock(
 const control = (markup: string, name: string) => openingTag(markup, "aria-label", name);
 
 describe("Workbench Dock host", () => {
-  test("renders only the File Tab's Properties and Preview Tools with a coherent tablist", () => {
+  test("draws Properties under the Outline beside the page by default, and only data Tools in the Panel", () => {
     const markup = renderDock(undefined, { views: FILE_VIEWS });
+    const side = elementWith(markup, "data-workbench-tool-region", "secondarySidebar");
+
+    // A stacked Side Bar: the Outline first, the Properties sheet under it.
+    const outline = side.indexOf('data-workbench-tool-view="activeTabOutline"');
+    const properties = side.indexOf('data-workbench-tool-view="properties"');
+    expect(outline).toBeGreaterThan(-1);
+    expect(properties).toBeGreaterThan(outline);
+    expect(side).toContain("properties-content");
+    expect(markup).not.toContain('data-workbench-dock-tab-view="properties"');
+    expect(markup).toContain(
+      'id="workbench-dock-tab-bottomPanel-preview" type="button" role="tab" aria-selected="true"',
+    );
+  });
+
+  test("renders only the File Tab's Properties and Preview Tools with a coherent tablist", () => {
+    const markup = renderDock(propertiesInPanelLayout(), { views: FILE_VIEWS });
 
     expect(markup).toContain('data-workbench-dock-tab-view="properties"');
     expect(markup).toContain('data-workbench-dock-tab-view="preview"');
@@ -107,7 +124,7 @@ describe("Workbench Dock host", () => {
   });
 
   test("maps contextual insertion slots without rewriting hidden View order", () => {
-    const state = createWorkbenchLayout();
+    const state = propertiesInPanelLayout();
 
     expect(projectedInsertionIndexToStateIndex(
       state,
@@ -124,7 +141,7 @@ describe("Workbench Dock host", () => {
   });
 
   test("uses one Panel title row with View, maximize, and close actions", () => {
-    const panel = labelled(renderDock(), "Bottom Panel");
+    const panel = labelled(renderDock(propertiesInPanelLayout()), "Bottom Panel");
 
     expect(panel).toContain('role="tablist"');
     expect(panel).toContain('aria-label="Move Properties"');
