@@ -195,7 +195,8 @@ registry, or detached window.
   State Document (ADR-0173); a remembered layout the layout module refuses is
   ignored whole. The empty startup Welcome masks every Region without
   rewriting the request, until the first Tab or the reader opens one. An
-  Editor Window starts from the remembered layout and keeps none of its own.
+  Editor Window starts from its owner's current layout, asked through the
+  opener when its Workbench mounts, and keeps none of its own.
 - Bottom Panel Maximize is explicit and available from Left, Center, Right, and
   Justify. It temporarily ignores the normal Alignment footprint and occludes
   Primary Sidebar, Secondary Sidebar, Activity rail, and Editor while

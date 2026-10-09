@@ -17,8 +17,8 @@ interfaces are still experimental.
   Run Result's context rail. The empty startup Welcome still opens with every
   Region closed; the first Tab opens the remembered ones. The state lives in a
   native `workbench-state.json` beside the settings, not in Settings or its
-  export; an Editor Window starts from the remembered layout but keeps none of
-  its own.
+  export; a torn-off Editor Window starts from its main window's current
+  layout but keeps none of its own.
 
 - Properties reads beside the page by default: the Secondary Side Bar holds
   the Outline with the Properties Tool under it, and the Panel holds Preview,

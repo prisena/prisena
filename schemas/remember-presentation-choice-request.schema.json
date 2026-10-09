@@ -15,7 +15,7 @@
     "key": {
       "maxLength": 128,
       "minLength": 3,
-      "pattern": "^[a-z][a-z0-9]*(\\.[A-Za-z0-9][A-Za-z0-9-]*)+$",
+      "pattern": "^[a-z][a-z0-9]*\\.[A-Za-z0-9.-]+$",
       "type": "string"
     }
   },

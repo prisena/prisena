@@ -43,6 +43,7 @@ import {
   sessionTabRoute,
 } from "./workbench/workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workbench/workspaceState";
+import { rememberedWorkbenchLayout } from "./workbenchState";
 
 const browser = !isTauri();
 
@@ -104,6 +105,8 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     focus: (windowId) => { dispatch({ type: "editor-window/focus", windowId }); },
     reportError: () => reportWindowError.current(),
     source: (tabId) => editorTabPlacement(workspaceRef.current, tabId),
+    // An Editor Window starts from the layout this window requests now.
+    workbenchLayout: rememberedWorkbenchLayout,
     nativeWindows: isTauri() ? createNativeWorkspaceWindowPlatform(nativeWindowLabel()!) : undefined,
   }), [dispatch, workspaceRef]);
   useEffect(() => {

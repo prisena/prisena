@@ -82,9 +82,13 @@ the window bounds.
    reader opens meanwhile leaves the Welcome alone.
 4. **Keeping.** A Workspace window hands its requested layout back about
    400 ms after the last change; an unchanged layout is not written. An Editor
-   Window starts from the remembered layout but keeps none of its own, and the
-   Host refuses a layout from one. A presentation choice applies in its window
-   at once, reaches the Host about 250 ms later and is broadcast to every
+   Window starts from the layout its owner requests when the Editor Window's
+   Workbench mounts — asked of the owner through the opener, because a warm
+   window is prepared long before a Tab is torn off into it — and keeps none of
+   its own. Its Workbench never hands one back; the Host could not tell such a
+   call from its owner's, since WebKit routes a popup's `invoke` through its
+   opener. A presentation choice applies in its window at once, reaches the
+   Host about 250 ms after that key last changed and is broadcast to every
    window (`prisena://workbench-state/presentation-choice-changed`, admitted to
    Editor Windows' application events), so a control on screen anywhere
    follows it; a window ignores an echo older than its own unacknowledged

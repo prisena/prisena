@@ -2,19 +2,20 @@
 //!
 //! One store per process, read once at startup. Every window reads it when it
 //! starts; a Workspace window remembers its Tool Dock layout, and any window
-//! remembers a presentation choice, which every window then hears. Editor
-//! Windows present someone else's Workspace, so their layout is never kept.
+//! remembers a presentation choice, which every window then hears. An Editor
+//! Window's Workbench never hands its layout back. The Host could not refuse
+//! one itself: WebKit routes a popup's `invoke` through its opener, so the call
+//! would arrive as the Workspace owner (see `editor_windows`).
 //! Writes run on a blocking worker: each is one small synchronized file
 //! replacement, but it must never stall the async runtime or the AppKit thread.
 
-use crate::editor_windows::is_editor_window_label;
 use prisena_core::workbench_state::{
     PresentationChoiceChanged, RememberPresentationChoiceRequest, RememberWorkbenchLayoutRequest,
     WorkbenchStateStore, WorkbenchStateView,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use tauri::{App, AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
+use tauri::{App, AppHandle, Emitter, Manager, Runtime, State};
 
 pub(crate) const PRESENTATION_CHOICE_CHANGED_EVENT: &str =
     "prisena://workbench-state/presentation-choice-changed";
@@ -77,14 +78,10 @@ pub(crate) async fn read_workbench_state(
 }
 
 #[tauri::command]
-pub(crate) async fn remember_workbench_layout<R: Runtime>(
-    window: WebviewWindow<R>,
+pub(crate) async fn remember_workbench_layout(
     state: State<'_, WorkbenchStateRuntime>,
     request: RememberWorkbenchLayoutRequest,
 ) -> Result<(), String> {
-    if is_editor_window_label(window.label()) {
-        return Err("workbenchLayoutOwnerOnly".to_owned());
-    }
     state
         .write(move |store| {
             store
@@ -169,7 +166,7 @@ mod tests {
     }
 
     /// The commands over IPC, with the exact bodies `src/workbenchState.ts`
-    /// sends: a Workspace window keeps its layout, an Editor Window cannot,
+    /// sends: the last Workspace window to change its layout is the one kept,
     /// and a changed choice is heard by every window once.
     #[test]
     fn the_commands_take_the_frontends_bodies_and_keep_what_they_are_given() {
@@ -194,7 +191,7 @@ mod tests {
         let workspace = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
             .build()
             .unwrap();
-        let editor = WebviewWindowBuilder::new(&app, "prisena-editor-1", WebviewUrl::default())
+        let second = WebviewWindowBuilder::new(&app, "prisena-window-2", WebviewUrl::default())
             .build()
             .unwrap();
         let request = |command: &str, body: serde_json::Value| InvokeRequest {
@@ -246,27 +243,30 @@ mod tests {
             "panelCrossSize": 220,
             "panelMaximized": false,
         });
-        get_ipc_response(
-            &workspace,
-            request(
-                "remember_workbench_layout",
-                serde_json::json!({ "request": { "layout": layout } }),
-            ),
-        )
-        .unwrap();
-        let refused = get_ipc_response(
-            &editor,
-            request(
-                "remember_workbench_layout",
-                serde_json::json!({ "request": { "layout": layout } }),
-            ),
-        )
-        .unwrap_err();
-        assert_eq!(refused, serde_json::json!("workbenchLayoutOwnerOnly"));
+        let remember = |window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+                        layout: &serde_json::Value| {
+            get_ipc_response(
+                window,
+                request(
+                    "remember_workbench_layout",
+                    serde_json::json!({ "request": { "layout": layout } }),
+                ),
+            )
+        };
+        let mut earlier = layout.clone();
+        earlier["panelPosition"] = serde_json::json!("bottom");
+        remember(&workspace, &earlier).unwrap();
+        remember(&second, &layout).unwrap();
+        let mut unusable = layout.clone();
+        unusable["regions"]["bottomPanel"]["views"] = serde_json::json!([]);
+        assert_eq!(
+            remember(&workspace, &unusable).unwrap_err(),
+            serde_json::json!("workbenchLayoutInvalid")
+        );
 
         let choose = |choice: serde_json::Value| {
             get_ipc_response(
-                &editor,
+                &second,
                 request(
                     "remember_presentation_choice",
                     serde_json::json!({
@@ -291,7 +291,7 @@ mod tests {
             "layout": layout,
             "presentation": { "parquet.quick-look.metric": "records" },
         });
-        assert_eq!(read(&editor), expected);
+        assert_eq!(read(&workspace), expected);
         // What a restart reads back.
         let restarted = WorkbenchStateStore::open(directory.path()).unwrap();
         assert_eq!(restarted.startup(), WorkbenchStateStartup::Restored);

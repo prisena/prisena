@@ -33054,9 +33054,9 @@ return errors === 0;
 }
 
 export const validatePresentationChoiceChanged = validate612 as unknown as WireValidator<PresentationChoiceChanged>;
-const schema264 = {"additionalProperties":false,"properties":{"choice":{"maxLength":32,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$","type":["string","null"]},"key":{"maxLength":128,"minLength":3,"pattern":"^[a-z][a-z0-9]*(\\.[A-Za-z0-9][A-Za-z0-9-]*)+$","type":"string"}},"required":["choice","key"],"type":"object"};
+const schema264 = {"additionalProperties":false,"properties":{"choice":{"maxLength":32,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$","type":["string","null"]},"key":{"maxLength":128,"minLength":3,"pattern":"^[a-z][a-z0-9]*\\.[A-Za-z0-9.-]+$","type":"string"}},"required":["choice","key"],"type":"object"};
 const pattern204 = new RegExp("^[A-Za-z0-9][A-Za-z0-9._-]*$", "u");
-const pattern205 = new RegExp("^[a-z][a-z0-9]*(\\.[A-Za-z0-9][A-Za-z0-9-]*)+$", "u");
+const pattern205 = new RegExp("^[a-z][a-z0-9]*\\.[A-Za-z0-9.-]+$", "u");
 
 function validate612(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -33127,7 +33127,7 @@ return false;
 }
 else {
 if(!pattern205.test(data1)){
-validate612.errors = [wireIssue(instancePath+"/key","pattern",{pattern: "^[a-z][a-z0-9]*(\\.[A-Za-z0-9][A-Za-z0-9-]*)+$"})];
+validate612.errors = [wireIssue(instancePath+"/key","pattern",{pattern: "^[a-z][a-z0-9]*\\.[A-Za-z0-9.-]+$"})];
 return false;
 }
 }

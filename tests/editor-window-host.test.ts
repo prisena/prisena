@@ -18,7 +18,11 @@ function listeners() {
   };
 }
 
-function fixture(blocked = false, nativeGeometry?: Pick<WorkspaceWindowPlatform, "ownerLabel" | "read">) {
+function fixture(
+  blocked = false,
+  nativeGeometry?: Pick<WorkspaceWindowPlatform, "ownerLabel" | "read">,
+  workbenchLayout?: () => unknown,
+) {
   const calls: string[] = [];
   const timers = new Map<number, () => void>();
   let nextTimer = 0;
@@ -50,6 +54,7 @@ function fixture(blocked = false, nativeGeometry?: Pick<WorkspaceWindowPlatform,
     moveTab(tab, id) { calls.push(`move:${tab}:${id ?? "main"}`); },
     focus(id) { calls.push(`focused:${id ?? "main"}`); },
     reportError() { calls.push("error"); },
+    workbenchLayout,
     nativeWindows: nativeGeometry && {
       ...nativeGeometry,
       focus: async (label) => { (label === nativeGeometry.ownerLabel ? owner : child).focus(); return true; },
@@ -69,6 +74,24 @@ function fixture(blocked = false, nativeGeometry?: Pick<WorkspaceWindowPlatform,
 function opened(calls: readonly string[]): string[] {
   return calls.filter((call) => !call.startsWith("open:"));
 }
+
+test("hands its own child the layout the owner requests when the child asks, and nobody else (ADR-0173)", async () => {
+  let requested: unknown = { panelPosition: "bottom" };
+  const f = fixture(false, undefined, () => requested);
+  await f.host.open("tab");
+  expect(f.bridge.workbenchLayout?.("editor-1", f.childWindow)).toEqual({ panelPosition: "bottom" });
+  // The owner moved its Panel after this window was prepared: the child asks
+  // when its Workbench mounts, so it starts from the owner's layout then.
+  requested = { panelPosition: "right" };
+  expect(f.bridge.workbenchLayout?.("editor-1", f.childWindow)).toEqual({ panelPosition: "right" });
+  expect(f.bridge.workbenchLayout?.("editor-1", {} as Window)).toBeNull();
+  expect(f.bridge.workbenchLayout?.("editor-2", f.childWindow)).toBeNull();
+  requested = undefined;
+  expect(f.bridge.workbenchLayout?.("editor-1", f.childWindow)).toBeNull();
+  f.stop();
+  requested = { panelPosition: "left" };
+  expect(f.bridge.workbenchLayout?.("editor-1", f.childWindow)).toBeNull();
+});
 
 test("blocked and unresponsive windows leave the source Tab in place", () => {
   const blocked = fixture(true);

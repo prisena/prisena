@@ -52,7 +52,7 @@ pub const MAX_PRESENTATION_KEY_BYTES: usize = 128;
 pub const MAX_PRESENTATION_CHOICE_BYTES: usize = 32;
 const WORKBENCH_VIEW_COUNT: usize = 6;
 
-const PRESENTATION_KEY_PATTERN: &str = r"^[a-z][a-z0-9]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+$";
+const PRESENTATION_KEY_PATTERN: &str = r"^[a-z][a-z0-9]*\.[A-Za-z0-9.-]+$";
 const PRESENTATION_CHOICE_PATTERN: &str = r"^[A-Za-z0-9][A-Za-z0-9._-]*$";
 
 /// One Tool View the Workbench owns.
@@ -507,36 +507,27 @@ fn is_valid_layout_size(size: u32) -> bool {
     (1..=MAX_LAYOUT_SIZE).contains(&size)
 }
 
-/// `<owner>.<segment>…`: a lowercase owner, then at least one segment of
-/// ASCII letters, digits and hyphens that starts with a letter or digit.
+/// `<owner>.<rest>`: a lowercase owner (`workbench`, or a custom block kind's
+/// format), a dot, then the rest in a block kind's own characters — ASCII
+/// letters, digits, `.` and `-` — so every kind a plugin may declare
+/// (`<formatId>.<name>`) can scope its renderer's choices.
 fn is_valid_presentation_key(key: &str) -> bool {
     if key.len() < 3 || key.len() > MAX_PRESENTATION_KEY_BYTES {
         return false;
     }
-    let mut segments = key.split('.');
-    let owner = segments.next().unwrap_or_default();
+    let Some((owner, rest)) = key.split_once('.') else {
+        return false;
+    };
     let mut owner_characters = owner.chars();
-    if !owner_characters
+    owner_characters
         .next()
         .is_some_and(|first| first.is_ascii_lowercase())
-        || !owner_characters
+        && owner_characters
             .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit())
-    {
-        return false;
-    }
-    let mut segment_count = 0;
-    for segment in segments {
-        segment_count += 1;
-        let mut characters = segment.chars();
-        if !characters
-            .next()
-            .is_some_and(|first| first.is_ascii_alphanumeric())
-            || !characters.all(|character| character.is_ascii_alphanumeric() || character == '-')
-        {
-            return false;
-        }
-    }
-    segment_count > 0
+        && !rest.is_empty()
+        && rest
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '-'))
 }
 
 /// A short token: ASCII letters, digits, `.`, `_` and `-`, starting with a
@@ -718,10 +709,14 @@ mod tests {
 
     #[test]
     fn keys_and_choices_keep_their_grammar() {
+        // Every custom block kind a plugin may declare can scope a key,
+        // including the dots and hyphens its grammar admits.
         for key in [
             "workbench.plan-map.zoom",
             "parquet.quick-look.metric",
             "csv.someBlock.order",
+            "parquet.x..y.metric",
+            "parquet.-gauge.order",
             "a1.b",
         ] {
             assert!(is_valid_presentation_key(key), "{key}");
@@ -730,13 +725,13 @@ mod tests {
             "",
             "ab",
             "workbench",
+            "workbench.",
             "Workbench.zoom",
             "1x.zoom",
-            "workbench..zoom",
-            "workbench.-zoom",
-            "workbench.zoom.",
+            "work-bench.zoom",
             "workbench.zo om",
             "workbench.zoom/x",
+            "workbench.zoom_x",
             &format!("workbench.{}", "a".repeat(MAX_PRESENTATION_KEY_BYTES)),
         ] {
             assert!(!is_valid_presentation_key(key), "{key}");

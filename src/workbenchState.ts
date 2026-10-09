@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listenApplicationRealmEvent } from "./api/applicationRealmEvents";
 import { isTauri } from "./api/realm";
 import { validateWire } from "./api/wire";
+import { editorWindowId, parentEditorWindowHost } from "./editorWindows";
 import type {
   WorkbenchLayoutState,
   WorkbenchStateView,
@@ -87,8 +88,9 @@ interface WorkbenchStateRealm {
   readonly choices: Map<string, string>;
   /** Choices this window changed that the Host has not acknowledged yet. */
   readonly pendingChoices: Map<string, string | null>;
+  /** One timer per key, so a dragged rail never holds back another choice. */
+  readonly choiceTimers: Map<string, ReturnType<typeof setTimeout>>;
   readonly unacknowledged: Map<string, number>;
-  choiceTimer: ReturnType<typeof setTimeout> | null;
   stopListening: (() => void) | null;
 }
 
@@ -105,8 +107,8 @@ function createRealm(bridge: WorkbenchStateBridge): WorkbenchStateRealm {
     layoutTimer: null,
     choices: new Map(),
     pendingChoices: new Map(),
+    choiceTimers: new Map(),
     unacknowledged: new Map(),
-    choiceTimer: null,
     stopListening: null,
   };
 }
@@ -185,9 +187,33 @@ function notify(): void {
   for (const listener of [...listeners]) listener();
 }
 
-/** The layout a Workspace window last kept, as the Host bounds it, or `null`. */
+/**
+ * The layout a window's Workbench starts from, or `null` for the defaults: in
+ * a Workspace window, the layout it last kept, as the Host bounds it; in an
+ * Editor Window, the layout its owner requests now, since this realm may have
+ * been prepared long before a Tab was torn off into it.
+ */
 export function rememberedWorkbenchLayout(): WorkbenchLayoutState | null {
-  return realm.layout;
+  const owner = ownerWorkbenchLayout();
+  return owner === undefined ? realm.layout : owner;
+}
+
+/**
+ * The owner's layout as this realm's own copy, or `undefined` outside an
+ * Editor Window or whenever the owner cannot be asked: this realm's own read
+ * then stands in.
+ */
+function ownerWorkbenchLayout(): WorkbenchLayoutState | null | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const id = editorWindowId(window.location?.hash ?? "");
+    const host = id ? parentEditorWindowHost(window) : null;
+    if (!id || !host?.workbenchLayout) return undefined;
+    const layout = structuredClone(host.workbenchLayout(id, window) ?? null);
+    return validateWire({ layout, presentation: {} }, validateWorkbenchStateView, "Owner layout").layout;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -214,27 +240,26 @@ function flushLayout(target: WorkbenchStateRealm): void {
   void target.bridge.rememberLayout(layout).catch(() => undefined);
 }
 
-function flushChoices(target: WorkbenchStateRealm): void {
-  if (target.choiceTimer !== null) clearTimeout(target.choiceTimer);
-  target.choiceTimer = null;
-  const pending = [...target.pendingChoices];
-  target.pendingChoices.clear();
-  for (const [key, choice] of pending) {
-    target.unacknowledged.set(key, (target.unacknowledged.get(key) ?? 0) + 1);
-    void target.bridge.rememberChoice(key, choice)
-      .catch(() => undefined)
-      .finally(() => {
-        const remaining = (target.unacknowledged.get(key) ?? 1) - 1;
-        if (remaining > 0) target.unacknowledged.set(key, remaining);
-        else target.unacknowledged.delete(key);
-      });
-  }
+function flushChoice(target: WorkbenchStateRealm, key: string): void {
+  clearTimeout(target.choiceTimers.get(key));
+  target.choiceTimers.delete(key);
+  if (!target.pendingChoices.has(key)) return;
+  const choice = target.pendingChoices.get(key) ?? null;
+  target.pendingChoices.delete(key);
+  target.unacknowledged.set(key, (target.unacknowledged.get(key) ?? 0) + 1);
+  void target.bridge.rememberChoice(key, choice)
+    .catch(() => undefined)
+    .finally(() => {
+      const remaining = (target.unacknowledged.get(key) ?? 1) - 1;
+      if (remaining > 0) target.unacknowledged.set(key, remaining);
+      else target.unacknowledged.delete(key);
+    });
 }
 
 /** Send what is waiting now: the window is going away. */
 export function flushWorkbenchState(): void {
   flushLayout(realm);
-  flushChoices(realm);
+  for (const key of [...realm.pendingChoices.keys()]) flushChoice(realm, key);
 }
 
 /**
@@ -250,8 +275,11 @@ export const workbenchPresentationMemory: PresentationMemory = Object.freeze({
     else target.choices.set(key, choice);
     target.pendingChoices.set(key, choice);
     notify();
-    if (target.choiceTimer !== null) clearTimeout(target.choiceTimer);
-    target.choiceTimer = setTimeout(() => flushChoices(target), PRESENTATION_CHOICE_WRITE_DELAY_MS);
+    clearTimeout(target.choiceTimers.get(key));
+    target.choiceTimers.set(
+      key,
+      setTimeout(() => flushChoice(target, key), PRESENTATION_CHOICE_WRITE_DELAY_MS),
+    );
   },
   subscribe(listener: () => void) {
     listeners.add(listener);
@@ -270,7 +298,7 @@ export function resetWorkbenchStateForTests(
 ): void {
   const previous = realm;
   if (previous.layoutTimer !== null) clearTimeout(previous.layoutTimer);
-  if (previous.choiceTimer !== null) clearTimeout(previous.choiceTimer);
+  for (const timer of previous.choiceTimers.values()) clearTimeout(timer);
   previous.stopListening?.();
   realm = createRealm(bridge);
   notify();

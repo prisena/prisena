@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { WorkbenchLayoutState } from "../src/generated/wire/types";
 import { createWorkbenchLayout } from "../src/workbenchLayout";
 import {
+  PRESENTATION_CHOICE_WRITE_DELAY_MS,
   WORKBENCH_LAYOUT_WRITE_DELAY_MS,
   WORKBENCH_PRESENTATION,
   createBrowserMockWorkbenchStateBridge,
@@ -162,6 +163,61 @@ describe("Workbench state", () => {
       expect(WORKBENCH_PRESENTATION.read("plan-map.zoom")).toBeNull();
     } finally {
       stop();
+    }
+  });
+
+  test("a run of one choice never holds back another", async () => {
+    const fake = fakeBridge(async () => ({ layout: null, presentation: {} }));
+    resetWorkbenchStateForTests(fake.bridge);
+    await loadWorkbenchState();
+    workbenchPresentationMemory.remember("parquet.quick-look.metric", "records");
+    // A rail drag remembers its width on every pointer move.
+    for (let step = 0; step < 6; step += 1) {
+      WORKBENCH_PRESENTATION.remember("data-tool.metadata-width", String(240 + step * 10));
+      await Bun.sleep(PRESENTATION_CHOICE_WRITE_DELAY_MS / 2);
+    }
+    expect(fake.choices).toEqual([["parquet.quick-look.metric", "records"]]);
+    await Bun.sleep(PRESENTATION_CHOICE_WRITE_DELAY_MS + 50);
+    expect(fake.choices).toEqual([
+      ["parquet.quick-look.metric", "records"],
+      ["workbench.data-tool.metadata-width", "290"],
+    ]);
+  });
+
+  test("an Editor Window starts from the layout its owner requests now, as its own copy", async () => {
+    const fake = fakeBridge(async () => ({ layout: remembered, presentation: {} }));
+    resetWorkbenchStateForTests(fake.bridge);
+    await loadWorkbenchState();
+    const owned = applyLayout(remembered, movePanel("bottom"));
+    let offered: unknown = owned;
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        location: { hash: "#editor-window=editor-1&warm" },
+        opener: {
+          __prisenaEditorWindows: {
+            workbenchLayout: (id: string) => (id === "editor-1" ? offered : null),
+          },
+        },
+      },
+    });
+    try {
+      // Not what this realm read when the warm window was prepared.
+      expect(rememberedWorkbenchLayout()).toEqual(owned);
+      expect(rememberedWorkbenchLayout()).not.toBe(owned);
+      offered = null;
+      expect(rememberedWorkbenchLayout()).toBeNull();
+      // A layout that is not one is never handed on; this realm's read stands in.
+      offered = { regions: "everything" };
+      expect(rememberedWorkbenchLayout()).toEqual(remembered);
+      // So does it where no owner can be asked at all, such as a window
+      // without a location while the Shell renders on the server.
+      Object.defineProperty(globalThis, "window", { configurable: true, value: { matchMedia: () => null } });
+      expect(rememberedWorkbenchLayout()).toEqual(remembered);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
     }
   });
 

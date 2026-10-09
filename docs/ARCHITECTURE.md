@@ -561,7 +561,9 @@ empty startup Welcome closes every Region over that request without rewriting
 it (`transitionMaskedWorkbenchLayout`): the first Tab opens the remembered
 Regions, and a Region the reader opens meanwhile leaves the Welcome alone. A
 Workspace window hands its request back to `src/workbenchState.ts` about
-400 ms after the last change; an Editor Window keeps none of its own.
+400 ms after the last change. An Editor Window starts from the layout its
+owner requests when the Editor Window's Workbench mounts, asked through the
+opener's Editor Window host, and keeps none of its own.
 
 The pure layout projection distinguishes unassigned regions from regions whose
 assigned Tools are inapplicable to the active Tab or reader-collapsed. Explicit
@@ -703,8 +705,9 @@ settings mirrors: owner-only, read without following links, bounded to 64 KiB,
 strict, and replaced through a synchronized same-directory candidate without a
 backup mirror. A damaged document is discarded and replaced by the next write;
 a newer schema's document is neither read nor overwritten; the last writer
-wins. `read_workbench_state` returns it, `remember_workbench_layout` refuses
-an Editor Window and `remember_presentation_choice` broadcasts
+wins. `read_workbench_state` returns it, `remember_workbench_layout` keeps a
+Workspace window's layout (an Editor Window's Workbench never sends one: its
+`invoke` arrives as its owner's) and `remember_presentation_choice` broadcasts
 `prisena://workbench-state/presentation-choice-changed` to every window. It
 holds no path, Root, Session, Tab, Run, evidence or secret. AppKit's frame
 autosave keeps the main Workspace window's frame (`NSWindow Frame
