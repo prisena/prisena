@@ -34,6 +34,7 @@ import {
   createWorkbenchLayout,
   createWelcomeWorkbenchLayout,
   projectWorkbenchLayout,
+  minimumWorkbenchViewport,
   transitionWorkbenchLayout,
   WORKBENCH_VIEW_IDS,
   type WorkbenchLayoutProjection,
@@ -116,7 +117,6 @@ import { PlanInspectorProjectionProvider } from "../plan/PlanInspectorProjection
 import { cx } from "../../shared/classNames";
 
 const DEFAULT_WORKBENCH_VIEWPORT = { width: 1440, height: 920 };
-const MINIMUM_WORKBENCH_VIEWPORT = { width: 576, height: 422 };
 interface WorkspaceEntryDragProjection {
   entry: WorkspaceEntryDragPayload | null;
   dropTarget: string | null;
@@ -1002,16 +1002,20 @@ function projectWorkbenchLayoutOrMinimum(
 ): WorkbenchLayoutProjection {
   const projected = projectWorkbenchLayout(state, viewport, availableViews, windowViews);
   if (projected.ok) return projected.projection;
+  // A native tear-off briefly measures only its Tab band. The Dock owns the
+  // current chrome/minimum arithmetic; a second copy here can become invalid
+  // after a Shell change and turn that transient measurement into a root crash.
+  const minimumViewport = minimumWorkbenchViewport(viewport.activityBarVisible);
   const boundedViewport = {
     activityBarVisible: viewport.activityBarVisible,
-    width: Math.max(MINIMUM_WORKBENCH_VIEWPORT.width, viewport.width),
-    height: Math.max(MINIMUM_WORKBENCH_VIEWPORT.height, viewport.height),
+    width: Math.max(minimumViewport.width, viewport.width),
+    height: Math.max(minimumViewport.height, viewport.height),
   };
   const bounded = projectWorkbenchLayout(state, boundedViewport, availableViews, windowViews);
   if (bounded.ok) return bounded.projection;
   const fallback = projectWorkbenchLayout(
     createWorkbenchLayout(),
-    MINIMUM_WORKBENCH_VIEWPORT,
+    { ...minimumViewport, activityBarVisible: viewport.activityBarVisible },
     availableViews,
     windowViews,
   );
