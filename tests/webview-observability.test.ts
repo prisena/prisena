@@ -20,11 +20,11 @@ function capture(dev = false) {
 }
 function scheduler() {
   let next = 0;
-  const timers = new Map<number, () => void>(), frames = new Map<number, FrameRequestCallback>();
+  const timers = new Map<number, () => void>(), delays = new Map<number, number>(), frames = new Map<number, FrameRequestCallback>();
   return { timers, frames,
-    timer: (run: () => void, _delay: number) => { timers.set(++next,run); return next; }, cancel: (id: number) => { timers.delete(id); },
+    timer: (run: () => void, delay: number) => { timers.set(++next,run); delays.set(next,delay); return next; }, cancel: (id: number) => { timers.delete(id); delays.delete(id); },
     frame: (run: FrameRequestCallback) => { frames.set(++next,run); return next; }, cancelFrame: (id: number) => { frames.delete(id); },
-    tick() { const entry = timers.entries().next().value; if (entry) { timers.delete(entry[0]); entry[1](); } },
+    tick(delay?: number) { const entry = [...timers].find(([id]) => delay === undefined || delays.get(id) === delay); if (entry) { timers.delete(entry[0]); delays.delete(entry[0]); entry[1](); } },
     paint(at: number) { const entry = frames.entries().next().value; if (entry) { frames.delete(entry[0]); entry[1](at); } },
   };
 }
@@ -96,6 +96,63 @@ describe("foreground WebView observations", () => {
     expect(f.runtime.environment().eventTiming).toBe("unavailable"); expect(f.runtime.environment().occlusion).toBe("unavailable");
     for (let i=0;i<17;i++) { f.c.at = 20+i*16; f.s.paint(f.c.at); }
     expect(f.runtime.environment().refreshIntervalUs).toBe(16000); expect(f.s.frames.size).toBe(0); f.runtime.stop();
+  });
+  test("refresh estimates frame timestamps rather than callback execution delays", () => {
+    const f = collector(); f.runtime.update(f.c.context());
+    for (let i=0;i<17;i++) { const frameAt = 20+i*1000/120; f.c.at = frameAt+(i%2)*4; f.s.paint(frameAt); }
+    expect(f.runtime.environment().refreshIntervalUs).toBe(8333);
+    const record = f.c.log.timedSnapshot().find(entry => entry.record.stage === "refreshInterval")!;
+    expect(record.record.durationMs).toBeCloseTo(1000/120); expect(record.recordedAtMs).toBe(f.c.at);
+    f.runtime.stop();
+    // Final capture submission may read the completed environment after Off.
+    expect(f.runtime.environment().refreshIntervalUs).toBe(8333);
+  });
+  for (const completed of [false,true]) test(`foreground resume discards ${completed ? "completed" : "partial"} old-display samples and late frames`, () => {
+    const f = collector(); f.runtime.update(f.c.context());
+    for (let i=0;i<(completed ? 17 : 10);i++) { f.c.at = 20+i*1000/60; f.s.paint(f.c.at); }
+    const oldFrame = f.s.frames.values().next().value;
+    f.focus(false); expect(f.runtime.environment().refreshIntervalUs).toBeUndefined();
+    f.c.at = 1000; f.focus(true);
+    const count = f.c.log.snapshot().records.length, reads = f.clockReads;
+    oldFrame?.(500); expect(f.clockReads).toBe(reads); expect(f.c.log.snapshot().records.length).toBe(count);
+    expect(f.s.frames.size).toBe(1);
+    for (let i=0;i<16;i++) { f.c.at = 1020+i*1000/144; f.s.paint(f.c.at); }
+    expect(f.runtime.environment().refreshIntervalUs).toBeUndefined();
+    f.c.at = 1020+16*1000/144; f.s.paint(f.c.at);
+    expect(f.runtime.environment().refreshIntervalUs).toBe(6944); expect(f.s.frames.size).toBe(0); f.runtime.stop();
+  });
+  test("resize bursts invalidate the estimate, debounce one sample and preserve heartbeat deadlines", () => {
+    const f = collector(); f.runtime.update(f.c.context());
+    for (let i=0;i<17;i++) { f.c.at = 20+i*16; f.s.paint(f.c.at); }
+    f.listeners.get("resize")!(); const oldResize = [...f.s.timers.values()].at(-1)!;
+    for (let i=0;i<1000;i++) f.listeners.get("resize")!();
+    expect(f.runtime.environment().refreshIntervalUs).toBeUndefined();
+    expect(f.s.timers.size).toBe(2); expect(f.s.frames.size).toBe(0);
+    const reads = f.clockReads; oldResize(); expect(f.clockReads).toBe(reads); expect(f.s.frames.size).toBe(0);
+    f.c.at = 300; f.s.tick(100);
+    expect(f.c.log.snapshot().records.find(r => r.stage === "mainThreadDelayLowerBound")?.durationMs).toBe(190);
+    expect(f.s.timers.size).toBe(2); f.s.tick(250);
+    expect(f.s.timers.size).toBe(1); expect(f.s.frames.size).toBe(1);
+    for (let i=0;i<17;i++) { f.c.at = 600+i*1000/120; f.s.paint(f.c.at); }
+    expect(f.runtime.environment().refreshIntervalUs).toBe(8333); expect(f.s.frames.size).toBe(0); f.runtime.stop();
+  });
+  test("visibility and Off cancel pending resize work; stale timers cannot revive a replacement capture", () => {
+    const f = collector(); f.runtime.update(f.c.context()); f.listeners.get("resize")!();
+    const hiddenTimer = [...f.s.timers.values()].at(-1)!;
+    f.visible(false); expect(f.s.timers.size).toBe(0); hiddenTimer(); expect(f.s.frames.size).toBe(0);
+    f.visible(true); f.listeners.get("resize")!(); const oldTimer = [...f.s.timers.values()].at(-1)!;
+    f.c.log.setEnabled(false); expect(f.s.timers.size).toBe(0); expect(f.s.frames.size).toBe(0);
+    f.c.log.setEnabled(true); f.runtime.update(f.c.context());
+    const reads = f.clockReads; oldTimer(); hiddenTimer(); expect(f.clockReads).toBe(reads);
+    expect(f.s.timers.size).toBe(1); expect(f.s.frames.size).toBe(1); f.runtime.stop();
+  });
+  test("invalid frame timestamps cannot create an estimate and a foreground epoch gets a fresh callback budget", () => {
+    const f = collector(); f.runtime.update(f.c.context());
+    for (let i=0;i<80;i++) f.s.paint([NaN,Infinity,-1][i%3]!);
+    expect(f.runtime.environment().refreshIntervalUs).toBeUndefined(); expect(f.s.frames.size).toBe(0);
+    f.visible(false); f.visible(true);
+    for (let i=0;i<17;i++) { f.c.at = 20+i*1000/240; f.s.paint(f.c.at); }
+    expect(f.runtime.environment().refreshIntervalUs).toBe(4167); expect(f.s.frames.size).toBe(0); f.runtime.stop();
   });
   test("late observer or scheduler failures retire diagnostic resources without escaping callbacks", () => {
     for (const source of ["observer", "timer", "frame", "focus"] as const) {

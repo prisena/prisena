@@ -38,8 +38,8 @@ getrandom = "0.3.4"
 rustix = { version = "1.1.4", features = ["fs"] }
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
-objc2 = "0.6.4"
-objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "WKWebView", "WKWebViewConfiguration", "WKUserContentController"] }
+objc2 = { version = "0.6.4", features = ["exception"] }
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "WKWebView", "WKWebViewConfiguration", "WKUserContentController", "WKPreferences"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSAppearance", "NSBox", "NSColor", "NSFont", "NSFontDescriptor", "NSPanel", "NSParagraphStyle", "NSText", "NSAnimation", "NSAnimationContext", "NSApplication", "NSApplicationScripting", "NSButton", "NSControl", "NSDragging", "NSDraggingSession", "NSEvent", "NSGraphics", "NSPasteboard", "NSScreen", "NSResponder", "NSSecureTextField", "NSTextField", "NSView", "NSWindow", "block2"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSProcessInfo", "NSNotification", "NSObject", "NSOperation", "NSString", "block2", "objc2-core-foundation"] }
 

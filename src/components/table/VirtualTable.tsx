@@ -150,9 +150,8 @@ export function VirtualTable<T>({
   performanceKind = "document",
 }: VirtualTableProps<T>) {
   const { t } = useI18n();
-  const [internalScrollTop, setInternalScrollTop] = useState(
-    () => restoredScrollTop ?? 0,
-  );
+  // Native scrolling keeps its exact offset; React only owns which rows exist.
+  const scrollTopRef = useRef(restoredScrollTop ?? 0);
   const [sort, setSort] = useState<SortState | null>(null);
   const [activeRowKey, setActiveRowKey] = useState<string | number | null>(
     () => selectedKey ?? null,
@@ -197,7 +196,22 @@ export function VirtualTable<T>({
   // The rows' own height: a sized body's is its `height`; a filling body's is
   // what its header leaves.
   const rowsHeight = fillsContainer ? Math.max(rowHeight, viewportHeight - chrome.header) : viewportHeight;
-  const scrollTop = internalScrollTop;
+  const visibleCount = Math.ceil(rowsHeight / rowHeight) + VIRTUAL_TABLE_OVERSCAN * 2;
+  const windowAt = (offset: number) => {
+    const start = Math.max(0, Math.floor(offset / rowHeight) - VIRTUAL_TABLE_OVERSCAN);
+    return { start, end: Math.min(rows.length, start + visibleCount) };
+  };
+  const [rowWindow, setRowWindow] = useState(() => windowAt(restoredScrollTop ?? 0));
+  const requestedWindowRef = useRef(rowWindow);
+  const updateScrollWindow = (offset: number): boolean => {
+    scrollTopRef.current = offset;
+    const next = windowAt(offset);
+    const previous = requestedWindowRef.current;
+    if (next.start === previous.start && next.end === previous.end) return false;
+    requestedWindowRef.current = next;
+    setRowWindow(next);
+    return true;
+  };
   useEffect(() => {
     const owner = tableRef.current?.ownerDocument;
     if (!owner) return;
@@ -254,13 +268,14 @@ export function VirtualTable<T>({
     if (viewportRef.current.scrollTop !== restoredScrollTop) {
       viewportRef.current.scrollTop = restoredScrollTop;
     }
-    setInternalScrollTop((current) => (
-      current === restoredScrollTop ? current : restoredScrollTop
-    ));
+    updateScrollWindow(viewportRef.current.scrollTop);
   }, [restoredScrollTop]);
-  const overscan = VIRTUAL_TABLE_OVERSCAN;
-  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
-  const visibleCount = Math.ceil(rowsHeight / rowHeight) + overscan * 2;
+  // Geometry and a replacement page can change the window without a scroll
+  // event. Read the browser's current (possibly clamped) offset before paint.
+  useLayoutEffect(() => {
+    updateScrollWindow(viewportRef.current?.scrollTop ?? scrollTopRef.current);
+  }, [rowHeight, rowsHeight, rows.length]);
+  const { start, end } = rowWindow;
   const activeSortColumn = sort
     ? columns.find((column) => column.key === sort.key && column.sortValue)
     : undefined;
@@ -274,12 +289,11 @@ export function VirtualTable<T>({
     }),
     [activeSortColumn, hierarchicalSort, rowKey, rows, sort?.direction],
   );
-  const end = Math.min(orderedRows.length, start + visibleCount);
   const visible = useMemo(
     () => orderedRows.slice(start, end),
     [orderedRows, start, end],
   );
-  useLayoutEffect(() => {
+  const observeVisibleRows = () => {
     try {
       // Parent props can survive completion/expiry while child-only scrolls
       // rerender. Check the live probe before touching any DOM geometry.
@@ -294,7 +308,8 @@ export function VirtualTable<T>({
         visibleRowsProbe.committed();
       }
     } catch { /* diagnostics only: DOM inspection cannot fail a render */ }
-  });
+  };
+  useLayoutEffect(observeVisibleRows);
   useEffect(() => {
     const key = scrollPerformanceKey.current;
     return () => scrollGesturePerformance.dispose(key);
@@ -344,12 +359,13 @@ export function VirtualTable<T>({
 
   const resetScroll = () => {
     if (viewportRef.current) viewportRef.current.scrollTop = 0;
-    setInternalScrollTop(0);
+    updateScrollWindow(0);
     onScrollTopChange?.(0);
   };
 
   const materializeRow = (index: number) => {
     const viewport = viewportRef.current;
+    const scrollTop = viewport?.scrollTop ?? scrollTopRef.current;
     // What the rows can show: the body below its sticky header.
     const measuredHeight = viewport ? viewport.clientHeight - chrome.header : rowsHeight;
     const rowTop = index * rowHeight;
@@ -362,9 +378,10 @@ export function VirtualTable<T>({
     if (viewport && viewport.scrollTop !== nextScrollTop) {
       viewport.scrollTop = nextScrollTop;
     }
-    if (nextScrollTop !== scrollTop) {
-      setInternalScrollTop(nextScrollTop);
-      onScrollTopChange?.(nextScrollTop);
+    const actualScrollTop = viewport?.scrollTop ?? nextScrollTop;
+    updateScrollWindow(actualScrollTop);
+    if (actualScrollTop !== scrollTop) {
+      onScrollTopChange?.(actualScrollTop);
     }
   };
 
@@ -487,7 +504,8 @@ export function VirtualTable<T>({
         }}
         onScroll={(event) => {
           const next = event.currentTarget.scrollTop;
-          setInternalScrollTop(next);
+          // Existing overscan rows can become visible without another commit.
+          if (!updateScrollWindow(next)) observeVisibleRows();
           onScrollTopChange?.(next);
           const context = scrollContexts.get(performanceKind === "runResult" ? "query"
             : performanceKind === "preview" ? "dataPreview" : "metadataPreview");

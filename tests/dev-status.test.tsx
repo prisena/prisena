@@ -239,6 +239,7 @@ describe("animation-frame seconds", () => {
     for (let timestamp = 0; timestamp <= 992; timestamp += 16) aggregator.frame(timestamp);
     expect(aggregator.frame(3_000)).toEqual({
       callbacks: 1, p95Ms: 2_008, maxMs: 2_008, over16Ms: 1, over33Ms: 1, over50Ms: 1,
+      referenceMs: 16, overReference: 1,
     });
   });
 
@@ -255,12 +256,139 @@ describe("animation-frame seconds", () => {
   test("summarize a second's intervals with a nearest-rank p95", () => {
     expect(summarizeFrameSecond([16, 17, 17, 34, 51], 6)).toEqual({
       callbacks: 6, p95Ms: 51, maxMs: 51, over16Ms: 4, over33Ms: 2, over50Ms: 1,
+      referenceMs: null, overReference: null,
     });
     expect(summarizeFrameSecond(Array.from({ length: 40 }, (_, index) => index < 38 ? 16 : 40), 41))
       .toMatchObject({ p95Ms: 16, maxMs: 40, over16Ms: 2, over33Ms: 2, over50Ms: 0 });
     expect(summarizeFrameSecond([], 1)).toEqual({
       callbacks: 1, p95Ms: null, maxMs: null, over16Ms: 0, over33Ms: 0, over50Ms: 0,
+      referenceMs: null, overReference: null,
     });
+  });
+
+  test.each([60, 120, 144, 240])("retains callback precision and a relative reference at %i callbacks/s", (rate) => {
+    const aggregator = new FrameSecondAggregator();
+    const period = 1_000 / rate;
+    let closed: FrameSecond | null = null;
+    let timestamp = 0;
+    for (let callback = 0; closed === null; callback += 1) {
+      timestamp = callback * period;
+      closed = aggregator.frame(timestamp);
+    }
+    expect(closed.callbacks).toBeGreaterThanOrEqual(rate - 1);
+    expect(closed.callbacks).toBeLessThanOrEqual(rate + 1);
+    expect(closed.referenceMs).toBeCloseTo(period, 8);
+    expect(closed.p95Ms).toBeCloseTo(period, 8);
+    expect(closed.maxMs).toBeCloseTo(period, 8);
+    expect(closed.overReference).toBe(0);
+
+    // A doubled interval is visible relative to the recent callback cadence,
+    // including at 144/240 where it is still below the old 16.7 ms threshold.
+    timestamp += period * 2;
+    closed = aggregator.frame(timestamp);
+    while (closed === null) {
+      timestamp += period;
+      closed = aggregator.frame(timestamp);
+    }
+    expect(closed.referenceMs).toBeCloseTo(period, 8);
+    expect(closed.overReference).toBe(1);
+    if (rate >= 144) expect(closed.over16Ms).toBe(0);
+  });
+
+  test("a reference needs twenty positive intervals, including after the clock moves backwards", () => {
+    const aggregator = new FrameSecondAggregator();
+    for (const { start, period } of [{ start: 0, period: 50 }, { start: 100, period: 40 }]) {
+      // The second pass reverses the clock after a reference was established;
+      // its earlier samples must not make the new reference available sooner.
+      expect(aggregator.frame(start)).toBeNull();
+      aggregator.frame(start);
+      for (let interval = 1; interval <= 18; interval += 1) {
+        const timestamp = start + interval * period;
+        aggregator.frame(timestamp);
+        // Equal timestamps produce callbacks but no positive interval.
+        aggregator.frame(timestamp);
+      }
+      expect(aggregator.frame(start + 1_000)).toMatchObject({ referenceMs: null, overReference: null });
+      aggregator.frame(start + 1_000);
+      expect(aggregator.frame(start + 2_000)).toMatchObject({ referenceMs: period, overReference: 1 });
+    }
+  });
+
+  test.each([120, 144, 240])("whole-millisecond timestamps at %i callbacks/s do not report normal jitter as slow", (rate) => {
+    for (const quantize of [Math.floor, Math.round]) {
+      const aggregator = new FrameSecondAggregator();
+      const seconds: FrameSecond[] = [];
+      const period = 1_000 / rate;
+      for (let callback = 0; callback <= rate * 2; callback += 1) {
+        const second = aggregator.frame(quantize(callback * period));
+        if (second) seconds.push(second);
+      }
+      expect(seconds).toHaveLength(2);
+      for (const second of seconds) {
+        expect(second.callbacks).toBe(rate);
+        expect(second.referenceMs).toBeGreaterThanOrEqual(Math.floor(period));
+        expect(second.referenceMs).toBeLessThanOrEqual(Math.ceil(period));
+        expect(second.p95Ms).toBe(Math.ceil(period));
+        expect(second.maxMs).toBe(Math.ceil(period));
+        expect(second.overReference).toBe(0);
+      }
+    }
+  });
+
+  for (const stall of [false, true]) test(`240 callbacks/s with short-interval jitter ${stall ? "still exposes one 9 ms stall" : "does not report ordinary 5 ms intervals as slow"}`, () => {
+    const aggregator = new FrameSecondAggregator();
+    // A synthetic scheduling/quantization pattern, not a recording: six
+    // callbacks every 25 ms is 240/s, with both shorter and longer intervals.
+    const pattern = [3, 4, 4, 4, 5, 5];
+    let timestamp = 0;
+    let callback = 0;
+    let second: FrameSecond | null = null;
+    aggregator.frame(timestamp);
+    const advanceUntil = (end: number) => {
+      while (timestamp < end) {
+        timestamp += pattern[callback % pattern.length]!;
+        callback += 1;
+        second = aggregator.frame(timestamp) ?? second;
+      }
+    };
+    advanceUntil(11_000);
+    if (stall) {
+      timestamp += 9;
+      aggregator.frame(timestamp);
+      advanceUntil(12_000);
+    }
+    expect(second).toMatchObject({
+      referenceMs: 4, p95Ms: 5, maxMs: stall ? 9 : 5, overReference: stall ? 1 : 0,
+    });
+    if (!stall) expect(second).toMatchObject({ callbacks: 240 });
+  });
+
+  test("keeps the recent fast reference through a slow second, then ages out old observations", () => {
+    const aggregator = new FrameSecondAggregator();
+    for (let timestamp = 0; timestamp <= 1_000; timestamp += 8) aggregator.frame(timestamp);
+    let slow: FrameSecond | null = null;
+    for (let timestamp = 1_000; timestamp <= 2_000; timestamp += 20) {
+      slow = aggregator.frame(timestamp) ?? slow;
+    }
+    expect(slow).toMatchObject({ referenceMs: 8, overReference: 50 });
+    // A long pause drops the earlier reference; the one resumed interval
+    // cannot establish an invented normal cadence on its own.
+    expect(aggregator.frame(20_000)).toMatchObject({ referenceMs: null, overReference: null, maxMs: 18_000 });
+    let changed: FrameSecond | null = null;
+    for (let timestamp = 20_020; timestamp <= 21_000; timestamp += 20) {
+      changed = aggregator.frame(timestamp) ?? changed;
+    }
+    expect(changed).toMatchObject({ referenceMs: 20, overReference: 0 });
+  });
+
+  test("the reference sample cap follows a sustained new callback cadence", () => {
+    const aggregator = new FrameSecondAggregator();
+    for (let timestamp = 0; timestamp <= 1_000; timestamp += 2) aggregator.frame(timestamp);
+    let changed: FrameSecond | null = null;
+    for (let timestamp = 1_004; timestamp <= 6_000; timestamp += 4) {
+      changed = aggregator.frame(timestamp) ?? changed;
+    }
+    expect(changed).toMatchObject({ referenceMs: 4, overReference: 0 });
   });
 
   test("close each second at its first callback past it, and restart after a reset", () => {
@@ -271,28 +399,31 @@ describe("animation-frame seconds", () => {
       if (second) closed.push(second);
     }
     // 59 callbacks before 1,000 ms; the 60th, at 1,003 ms, closes the second.
-    expect(closed).toEqual([{ callbacks: 59, p95Ms: 17, maxMs: 17, over16Ms: 59, over33Ms: 0, over50Ms: 0 }]);
+    expect(closed).toEqual([{
+      callbacks: 59, p95Ms: 17, maxMs: 17, over16Ms: 59, over33Ms: 0, over50Ms: 0,
+      referenceMs: 17, overReference: 0,
+    }]);
     // The interval ending at the publishing callback is part of the latest second.
     expect(aggregator.frame(1_263)).toBeNull();
     expect(aggregator.frame(2_010)).toMatchObject({ callbacks: 2, maxMs: 747, over50Ms: 2 });
     aggregator.reset();
     expect(aggregator.frame(5_000)).toBeNull();
-    expect(aggregator.frame(6_000)).toMatchObject({ callbacks: 1, p95Ms: 1_000 });
+    expect(aggregator.frame(6_000)).toMatchObject({ callbacks: 1, p95Ms: 1_000, referenceMs: null, overReference: null });
   });
 
   test("run the frame loop only while watched and visible", () => {
     let visible = true;
     let pending: FrameRequestCallback | undefined;
-    let visibilityListener: (() => void) | undefined;
+    let environmentListener: (() => void) | undefined;
     const canceled: number[] = [];
     let handles = 0;
     const monitor = new FrameMonitor({
       requestFrame: (callback) => { pending = callback; return ++handles; },
       cancelFrame: (handle) => { canceled.push(handle); pending = undefined; },
       visible: () => visible,
-      watchVisibility: (listener) => {
-        visibilityListener = listener;
-        return () => { visibilityListener = undefined; };
+      watchEnvironment: (listener) => {
+        environmentListener = listener;
+        return () => { environmentListener = undefined; };
       },
     });
     const frame = (timestamp: number) => {
@@ -311,25 +442,76 @@ describe("animation-frame seconds", () => {
 
     // Hidden: the loop stops and forgets the open second and the last reading.
     visible = false;
-    visibilityListener?.();
+    environmentListener?.();
     expect(monitor.running).toBe(false);
-    expect(canceled).toEqual([handles]);
+    expect(canceled).toHaveLength(1);
+    expect(canceled.at(-1)).toBe(handles);
     expect(monitor.getSnapshot()).toBeNull();
     // Visible again: the loop resumes from a fresh second.
     visible = true;
-    visibilityListener?.();
+    environmentListener?.();
     expect(monitor.running).toBe(true);
     frame(50_000);
     expect(monitor.getSnapshot()).toBeNull();
 
     stop();
     expect(monitor.running).toBe(false);
-    expect(visibilityListener).toBeUndefined();
+    expect(environmentListener).toBeUndefined();
     // A hidden document starts no loop for a new watcher.
     visible = false;
     const again = monitor.subscribe(() => {});
     expect(monitor.running).toBe(false);
     again();
+  });
+
+  test("continuous visible resize keeps publishing callback statistics while relearning the reference", () => {
+    let pending: FrameRequestCallback | undefined;
+    let environmentListener: (() => void) | undefined;
+    let handles = 0;
+    const canceled: number[] = [];
+    const monitor = new FrameMonitor({
+      requestFrame: (callback) => { pending = callback; return ++handles; },
+      cancelFrame: (handle) => { canceled.push(handle); pending = undefined; },
+      visible: () => true,
+      watchEnvironment: (listener) => { environmentListener = listener; return () => {}; },
+    });
+    const frame = (timestamp: number) => {
+      const callback = pending;
+      pending = undefined;
+      callback?.(timestamp);
+    };
+    let updates = 0;
+    const stop = monitor.subscribe(() => { updates += 1; });
+    for (let timestamp = 0; timestamp <= 1_000; timestamp += 4) frame(timestamp);
+    expect(monitor.getSnapshot()).toMatchObject({ callbacks: 250, referenceMs: 4, overReference: 0 });
+
+    // Focus/resize invalidates the reference without erasing the latest
+    // callback window or notifying React again for repeated invalidations.
+    environmentListener?.();
+    const invalidated = monitor.getSnapshot();
+    expect(invalidated).toMatchObject({ callbacks: 250, p95Ms: 4, referenceMs: null, overReference: null });
+    expect(updates).toBe(2);
+    environmentListener?.();
+    expect(monitor.getSnapshot()).toBe(invalidated);
+    expect(updates).toBe(2);
+
+    for (let timestamp = 1_008; timestamp <= 3_000; timestamp += 8) {
+      environmentListener?.();
+      frame(timestamp);
+    }
+    expect(monitor.getSnapshot()).toMatchObject({
+      callbacks: 125, p95Ms: 8, maxMs: 8, referenceMs: null, overReference: null,
+    });
+    expect(updates).toBe(4);
+    expect(canceled).toEqual([]);
+    expect(monitor.running).toBe(true);
+
+    // Once resizing stops, only new samples establish the reference.
+    for (let timestamp = 3_008; timestamp <= 4_000; timestamp += 8) frame(timestamp);
+    expect(monitor.getSnapshot()).toMatchObject({ callbacks: 125, referenceMs: 8, overReference: 0 });
+    expect(updates).toBe(5);
+    stop();
+    expect(canceled).toEqual([handles]);
   });
 });
 
@@ -339,9 +521,12 @@ describe("development status line", () => {
     decodeMs: 1, publishMs: 0, commitMs: 178, frameMs: 197, resultBytes: 12_595,
     worker: { executionMicros: 37_583, finalizationMicros: 812, privateResultBytes: 61 },
   } as const;
-  const second: FrameSecond = { callbacks: 60, p95Ms: 17, maxMs: 52, over16Ms: 21, over33Ms: 1, over50Ms: 1 };
+  const second: FrameSecond = {
+    callbacks: 60, p95Ms: 17, maxMs: 52, over16Ms: 21, over33Ms: 1, over50Ms: 1,
+    referenceMs: 16.6666667, overReference: 1,
+  };
 
-  test("states what was measured, in whole milliseconds, and omits the rest", () => {
+  test("uses whole milliseconds for operation stages and precise callback intervals", () => {
     expect(attemptSummary(reading, t, formats)).toBe(
       "Query 164 ms · worker 38 ms · finalize 1 ms · fetch 3 ms · parse 1 ms · decode 1 ms · publish 0 ms"
       + " · commit 178 ms · frame 197 ms · 12.3 KiB",
@@ -364,9 +549,9 @@ describe("development status line", () => {
       operation: "open", sequence: 5,
       worker: { openSourceMicros: 31, openReadMicros: 12_400, openDecodeMicros: 30_000, openCaptureMicros: 1_402_116 },
     }, t, formats)).toBe("Open · source 0 ms · read 12 ms · metadata 30 ms · capture 1.40 s");
-    expect(frameSummary(null, t, formats)).toBe("Measuring frames…");
+    expect(frameSummary(null, t, formats)).toBe("Measuring rAF callbacks…");
     expect(frameSummary(second, t, formats))
-      .toBe("60 frames/s · p95 17 ms · max 52 ms · >16.7 ms 21 · >33 ms 1 · >50 ms 1");
+      .toBe("60 rAF/s · ref 16.67 ms · >1.5×ref 1 · p95 17.00 ms · max 52.00 ms · >16.7 ms 21 · >33 ms 1 · >50 ms 1");
     const status: DevStatusSnapshot = { latest: [reading, { operation: "open", sequence: 1, terminalMs: 1_686 }] };
     expect(devStatusDetail(status, second, t, formats).split("\n")).toEqual([
       "Development performance",
@@ -414,6 +599,6 @@ describe("development status line", () => {
     );
     expect(empty).not.toContain("data-tone");
     expect(empty).toContain("No Open, Preview or Query yet");
-    expect(empty).toContain("Measuring frames…");
+    expect(empty).toContain("Measuring rAF callbacks…");
   });
 });

@@ -303,7 +303,7 @@ export const en = {
   "devStatus.show": "Show the development performance line (⌥⌘P)",
   "devStatus.collapsed": "Perf",
   "devStatus.noJob": "No Open, Preview or Query yet",
-  "devStatus.help": "Development build only; click or press ⌥⌘P to hide. Each value is a whole-millisecond reading of its own process's clock. Commit and frame count from the Query's start or from the File's publication; a frame is an animation-frame opportunity, not a painted pixel.",
+  "devStatus.help": "Development build only; click or press ⌥⌘P to hide. Operation times use whole milliseconds of each process's clock; commit and frame count from the Query's start or File's publication. rAF/s counts animation-frame callbacks, not painted frames or display Hz. Callback intervals retain the browser's timestamp precision, displayed to two decimals. Ref is the median of up to 10 seconds and 1,024 positive intervals, available after 20 samples; >1.5×ref counts longer intervals, not dropped frames. Focus and resize changes restart the reference while callback statistics continue. Hiding resets all samples. Absolute thresholds are durations, not refresh-rate budgets.",
   "devStatus.operation.job": "Job",
   "devStatus.operation.open": "Open",
   "devStatus.operation.metadataPreview": "Metadata preview",
@@ -333,9 +333,10 @@ export const en = {
   "devStatus.publish": "publish {value}",
   "devStatus.commit": "commit {value}",
   "devStatus.frame": "frame {value}",
-  "devStatus.frames": "{callbacks} frames/s · p95 {p95} · max {max} · >16.7 ms {over16} · >33 ms {over33} · >50 ms {over50}",
-  "devStatus.framesUnavailable": "Frame statistics unavailable: over 1,024 callbacks in one second",
-  "devStatus.framesMeasuring": "Measuring frames…",
+  "devStatus.frames": "{callbacks} rAF/s · ref {reference} · >1.5×ref {overReference} · p95 {p95} · max {max} · >16.7 ms {over16} · >33 ms {over33} · >50 ms {over50}",
+  "devStatus.frameInterval": "{value} ms",
+  "devStatus.framesUnavailable": "rAF statistics unavailable: over 1,024 callbacks in one second",
+  "devStatus.framesMeasuring": "Measuring rAF callbacks…",
   "devStatus.framesTitle": "Last second: {summary}",
   // Context menus (ADR-0118). The vocabulary is upstream's: `MenuId.EditorTitleContext`
   // for a Tab, `EditorTabsBarContext` for the strip beside the Tabs, the

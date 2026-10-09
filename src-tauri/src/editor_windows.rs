@@ -111,6 +111,7 @@ pub(crate) fn owner_window_builder<'a, R: Runtime>(
     let owner_label = label.to_owned();
     let popup_title = title.to_owned();
     let builder = workspace_webview_builder(app, label, WebviewUrl::default())
+        .on_page_load(|window, payload| observe_owner_page_load(&window, payload.event()))
         .on_new_window(move |url, features| {
             let Some(owner) = popup_app.get_webview_window(&owner_label) else {
                 return tauri::webview::NewWindowResponse::Deny;
@@ -274,6 +275,24 @@ pub(crate) fn owner_window_builder<'a, R: Runtime>(
         .hidden_title(true)
         .traffic_light_position(LogicalPosition::new(14.0, 17.0));
     builder
+}
+
+/// A replacement owner document has no connection to the old popup realms.
+/// Its beforeunload IPC may never finish, so the native load boundary must
+/// release those presentations before the new document prepares its warm slot.
+/// Wry's Cocoa Started event is didCommitNavigation, not provisional start:
+/// canceled navigations cannot retire the still-current document's Editors.
+fn observe_owner_page_load<R: Runtime>(
+    window: &WebviewWindow<R>,
+    event: tauri::webview::PageLoadEvent,
+) {
+    if !matches!(event, tauri::webview::PageLoadEvent::Started)
+        || is_editor_window_label(window.label())
+    {
+        return;
+    }
+    let directory = window.state::<EditorWindowDirectory>();
+    directory.close_editor_windows(window.app_handle(), window.label());
 }
 
 /// The native preparation of a freshly built Workspace owner: the shared drag
@@ -1182,6 +1201,92 @@ mod tests {
         assert!(directory.register_warm_editor_window("prisena-editor-4".into(), "main".into()));
         directory.begin_owner_close("main");
         assert!(!directory.can_present_editor_window("main", "prisena-editor-4"));
+    }
+
+    #[test]
+    fn reloading_owner_releases_old_warm_slot_before_replacement_document_prepares() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        use tauri::webview::PageLoadEvent;
+
+        let directory = EditorWindowDirectory::default();
+        let app = mock_builder()
+            .manage(directory.clone())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let owner = owner_window_builder(app.handle(), "main", "test owner")
+            .build()
+            .unwrap();
+        assert!(
+            directory.register_warm_editor_window("prisena-editor-old-warm".into(), "main".into())
+        );
+        directory.register_editor_window("prisena-editor-old-visible".into(), "main".into());
+        assert!(
+            directory
+                .register_warm_editor_window("prisena-editor-other-warm".into(), "other".into())
+        );
+        for label in [
+            "prisena-editor-old-warm",
+            "prisena-editor-old-visible",
+            "prisena-editor-other-warm",
+        ] {
+            WebviewWindowBuilder::new(&app, label, WebviewUrl::default())
+                .build()
+                .unwrap();
+        }
+        assert!(!directory.can_register_warm_editor_window("main"));
+
+        // The old renderer may lose its asynchronous IPC cleanup during reload.
+        // Drive the same native page-load callback installed on every owner.
+        observe_owner_page_load(&owner, PageLoadEvent::Started);
+        assert!(directory.can_register_warm_editor_window("main"));
+        assert_eq!(
+            directory.editor_window_owner("prisena-editor-old-warm"),
+            None
+        );
+        assert_eq!(
+            directory.editor_window_owner("prisena-editor-old-visible"),
+            None
+        );
+        assert_eq!(
+            directory
+                .editor_window_owner("prisena-editor-other-warm")
+                .as_deref(),
+            Some("other")
+        );
+        assert!(
+            directory
+                .register_warm_editor_window("prisena-editor-replacement".into(), "main".into())
+        );
+        assert!(directory.can_present_editor_window("main", "prisena-editor-replacement"));
+
+        // Finishing the new document must not destroy the warm popup it opened.
+        observe_owner_page_load(&owner, PageLoadEvent::Finished);
+        assert!(directory.can_present_editor_window("main", "prisena-editor-replacement"));
+    }
+
+    #[test]
+    fn initial_and_child_page_loads_do_not_retire_another_documents_editors() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        use tauri::webview::PageLoadEvent;
+
+        let directory = EditorWindowDirectory::default();
+        let app = mock_builder()
+            .manage(directory.clone())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let owner = owner_window_builder(app.handle(), "main", "test owner")
+            .build()
+            .unwrap();
+        observe_owner_page_load(&owner, PageLoadEvent::Started);
+        observe_owner_page_load(&owner, PageLoadEvent::Started);
+        assert!(directory.register_warm_editor_window("prisena-editor-1".into(), "main".into()));
+        let editor = WebviewWindowBuilder::new(&app, "prisena-editor-1", WebviewUrl::default())
+            .build()
+            .unwrap();
+        observe_owner_page_load(&editor, PageLoadEvent::Started);
+        observe_owner_page_load(&owner, PageLoadEvent::Finished);
+        assert!(directory.can_present_editor_window("main", "prisena-editor-1"));
+        assert!(!directory.can_register_warm_editor_window("main"));
     }
 
     #[test]

@@ -151,7 +151,21 @@ Vite's dev server (`bun run dev`, `bun run dev:browser`) defines
 `__PRISENA_DIAGNOSTICS__` true (`vite.config.ts`), so each Workbench
 Window's Status Bar shows one performance line: the last Open, Preview or
 Query attempt's measured stages and the Worker's own timing, and the last
-second of that Window's animation frames ([diagnostics](PLUGINS.md#shutdown-and-diagnostics)).
+second of that Window's rAF callbacks ([diagnostics](PLUGINS.md#shutdown-and-diagnostics)).
+`rAF/s` counts callback opportunities, not compositor frames or screen refreshes.
+The line keeps timestamp precision (displayed to two decimal places) for p95/max
+intervals and retains the absolute >16.7, >33 and >50 ms counts. `ref` is the
+median of at least 20 positive callback intervals from at most the
+last ten seconds / 1,024 intervals; `>1.5×ref` counts longer intervals in the
+latest second, not dropped display frames. This observed reference is not a
+display's advertised refresh rate. Visibility, focus and resize events reset
+it; otherwise old intervals age out, including after a cross-screen move that
+produces no such event.
+The median resists both short-interval timing jitter and isolated stalls;
+using a low percentile can classify ordinary 5-ms intervals as relatively
+long when a 240-Hz trace also contains 3-ms intervals. A sustained cadence
+change eventually changes this reference, so it remains an observation rather
+than a fixed frame budget.
 Clicking the line or pressing ⌥⌘P hides or shows it for the session; a
 hidden line runs no animation-frame loop, and nothing is persisted.
 `PRISENA_DEV_STATUS=0` defines it false for a dev server, for a native
@@ -166,6 +180,45 @@ defines it false. Rollup then removes everything under `src/diagnostics/`
 from the bundle; `bun run frontend-selection:check` fails a profile that
 renders any of it. Only the line's message catalog entries and its few CSS
 rules remain. Browser Mock numbers measure presentation only.
+
+### Experimental native high refresh
+
+An opt-in macOS **debug-build-only** experiment requests more frequent WebKit
+page updates for each Workspace and Editor Window:
+
+```sh
+PRISENA_EXPERIMENTAL_HIGH_REFRESH=1 bun run dev
+```
+
+Only the exact value `1` enables it. Quit and restart without the variable (or
+with `0`) to restore the default. This is a process-local launch option, not a
+persisted preference. Release builds exclude the experiment and its private
+selectors, even if the environment variable is set.
+
+`src-tauri/src/webview_frame_policy.rs` checks WebKit's private feature API and
+the exact `PreferPageRenderingUpdatesNear60FPSEnabled` key. Its WebView-ready
+hook dispatches onto the main thread and changes only that live preference,
+then checks readback. It covers async-created Workspace Windows as well as
+Editors without replacing their configurations, openers or handlers. Missing
+interfaces/features do nothing. A setter exception or failed readback attempts
+to restore and verify the previous value. A debug log reports applied, already
+disabled, unavailable, failed or restoration unconfirmed (restart without the
+experiment in that last case); applied is not evidence of 120 Hz. No display setting,
+Safari preference, background-throttling policy, Tauri permission or Worker
+contract changes. This unsupported WebKit API is an experiment, not a release
+high-refresh guarantee; compare its energy cost as well as responsiveness.
+
+Compare default and enabled launches on the same high-refresh display and
+power mode. Measure at least ten seconds of idle rAF cadence, then Document,
+Preview/Query scrolling and splitter/column dragging. Repeat in an Editor
+Window, at the minimum window size, after hiding/restoring, and across 60 Hz
+and high-refresh displays. Separate rAF opportunity intervals from compositor
+frames. Use the same build flavor and diagnostics state in each comparison;
+Browser Mock cannot verify this native policy. An 8.33 ms interval is roughly
+120 opportunities/second, not a promise that every frame reaches the screen.
+
+See the [WebKit interface request](https://bugs.webkit.org/show_bug.cgi?id=294338)
+and [macOS reproduction](https://github.com/wailsapp/wails/issues/6056).
 
 ## Where the Worker lives
 

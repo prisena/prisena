@@ -103,6 +103,15 @@ The independent Preview slot remains bound to its operation. The page a reader p
 picture share, is presentation outside that state: a subscribable value per
 Tab on screen, never persisted, never reduced and never a read.
 
+`VirtualTable` keeps exact scrolling in the browser viewport (with a ref
+fallback) and stores only the materialized row window in React state. Pixel
+movement inside that window does not reconstruct its cells; every actual
+scroll still reports its exact offset to the caller. Keyboard navigation reads
+the live viewport, and restoration, row-height/viewport changes and replacement
+rows reproject the window. A pending first-visible probe also runs when an
+already committed overscan row scrolls into view without a React commit;
+completed or expired probes perform no extra visibility geometry reads.
+
 The build identity (the plugin contract crate's deterministic `BUILD_ID`) is
 the only cross-process identity: it is exchanged with the protocol version,
 plugin id and operation catalog in `--describe` and every startup Hello. There
@@ -409,6 +418,16 @@ calculated by the pure Tool Dock Layout module, retaining requested placement
 and the existing Tab instead of treating the animation size as a render failure.
 An Editor startup failure displays its error independently of the successful
 presentation callback; only the loading explanation waits for presentation.
+An owning document's full reload retires its old warm and visible Editor
+presentations at the native page-load **Started** boundary. The old document's
+asynchronous `beforeunload` cleanup cannot be relied on to release the one warm
+slot before the replacement document connects. This cleanup is owner-scoped;
+neither another Workspace's Editors nor the replacement document's new warm
+window are retired at **Finished**. Opener connections belong to one document
+lifetime and are not reused by the replacement document.
+In the pinned Wry Cocoa adapter, **Started** is `didCommitNavigation`, so a
+provisional navigation that is canceled or fails before committing does not
+retire the current document's Editors.
 Closing an Editor Window by hand closes its Tabs through the ordinary Tab close,
 one after another, then returns to the main window only the Tabs that could not
 close (a running Query, an Open that cannot be cancelled, a failed release), as
@@ -836,11 +855,25 @@ Native GUI acceptance is pending; Browser Mock proves presentation only.
 
 Phase 3b's focused `src/performance/` modules add enabled foreground Event Timing,
 registered-action/feedback observation, 10-Hz main-thread-delay lower bounds, bounded
-refresh estimation and Editor projection correlation. Off/background cancellation
+refresh estimation and Editor projection correlation. A refresh estimate uses
+16 focused/visible rAF timestamp intervals, with at most 65 callbacks per
+sampling attempt. Backgrounding/resize invalidate the old estimate; foreground
+restoration or 250 ms without another resize starts a new attempt, using at
+most one extra debounce timer. This observes callback opportunities, not the
+screen's refresh rate, and cannot detect every same-size cross-screen move.
+Off/background cancellation
 invalidates queued callbacks. Real React callbacks exist only in the explicit profiling
 build; the current enabled-period monotonic anchor prevents an old render entering a
 new capture even when only descendants render. The five fixed regions carry closed
 region/phase codes, with actual/base elapsed rather than CPU/commit durations.
+
+The optional macOS debug-only `webview_frame_policy` plugin applies the
+[high-refresh experiment](BUILD.md#experimental-native-high-refresh) to every
+new WebView on the main thread, including async-created owning Windows and
+Editors. It changes one detected private WebKit preference and verifies it,
+with best-effort verified rollback on failure; it does not replace the live
+configuration or alter opener/Workspace authority. It registers no commands or
+permissions. Release builds exclude this module and its private selectors.
 
 The Editor's diagnostic correlation is generated separately from Workbench props;
 owner construction/send and child receipt/actual layout commit have genuine local

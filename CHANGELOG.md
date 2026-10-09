@@ -5,6 +5,30 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Virtual tables no longer rebuild their rows for every pixel of scrolling.
+  The browser retains the exact scroll position while React updates only when
+  the virtual row window changes. Precise scroll callbacks, keyboard focus,
+  restored positions, resizing, page replacement and first-visible evidence
+  retain their existing behavior.
+
+- A full Workspace page reload, including Vite's full-reload fallback, no
+  longer leaves an old hidden Editor occupying the warm-window slot. The
+  native owner now releases its old Editor presentations when the replacement
+  document starts loading, so subsequent Tab tear-offs can connect again.
+  Other Workspaces and the replacement document's new Editor are unaffected.
+
+- macOS debug builds can opt into a native high-refresh experiment with
+  `PRISENA_EXPERIMENTAL_HIGH_REFRESH=1`. Workspace and Editor Windows request
+  WebKit's unrestricted page-update preference when available; unsupported
+  private interfaces fall back without blocking startup. Release builds omit
+  the experiment. The development line now labels callback counts `rAF/s`,
+  preserves sub-millisecond interval precision and compares long intervals
+  with a bounded recent median interval, avoiding a low reference caused by
+  short-interval timing jitter. Performance captures re-estimate
+  callback cadence after foreground restoration and a settled resize. None of
+  these readings claims the screen's actual refresh rate. See
+  [build instructions](docs/BUILD.md#experimental-native-high-refresh).
+
 - A View dragged by its header shows where it will land, as Code-OSS does:
   among a Side Bar's Views the half of the View it would take lights up (a
   collapsed View marks the edge instead), the space below the last View takes

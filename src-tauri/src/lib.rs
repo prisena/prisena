@@ -26,6 +26,8 @@ mod plugin_performance;
 mod remote_roots;
 #[cfg(test)]
 mod test_worker;
+#[cfg(all(target_os = "macos", debug_assertions))]
+mod webview_frame_policy;
 mod workbench_state;
 mod workspace_webview;
 

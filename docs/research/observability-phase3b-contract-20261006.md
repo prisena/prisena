@@ -8,7 +8,8 @@ upload, HUD or Job authority. Phases 4 and 5 remain separate.
 ## Collection and definitions
 
 `WebviewPerformance` owns one foreground collector per document. All observers, six
-window/document listeners, its one heartbeat timer and at most one refresh rAF exist
+window/document listeners, its one heartbeat timer, at most one 250-ms resize
+debounce timer and at most one refresh rAF exist
 only during an enabled capture lifetime. Off, generation replacement and disposal
 release them synchronously. Blur, hidden, pagehide and resume invalidate queued
 callbacks before taking another diagnostic clock reading; resume primes a fresh
@@ -41,9 +42,14 @@ The 10-Hz heartbeat reports `mainThreadDelayLowerBound`, the nonnegative delay b
 its 100-ms deadline. Gaps of 1 second or more, or clock reversal, are discarded as
 `suspendedGap`; hidden/unfocused intervals never become stall samples. This conservative
 lower bound is not LongTask counts or CPU time. Refresh estimation retains sixteen
-visible/focused rAF intervals in [1,100] ms and reports their median in microseconds;
+visible/focused rAF timestamp intervals in [1,100] ms and reports their median in microseconds;
 it stops after at most 65 callbacks if no estimate can be established. This is an
 observed frame-opportunity interval, not an advertised or verified display refresh rate.
+The 2026-10-09 follow-up invalidates the old estimate on backgrounding or resize,
+and starts a fresh bounded sample after foreground restoration or 250 ms without
+another resize. These triggers do not detect every same-size cross-screen move.
+Off retains the last completed environment reading for the final capture flush
+while canceling all collection resources; queued callbacks cannot revive it.
 
 ## Real React callbacks and build flavor
 

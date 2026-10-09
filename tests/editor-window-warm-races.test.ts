@@ -120,3 +120,17 @@ test("a tear-off already waiting on staging can be retried after that stage fail
   f.connect(1);
   expect(f.sources.get("B")).toBe(`${f.children[1].id}-pane`);
 });
+
+test("an old Editor effect cleanup cannot disconnect a replacement connection", async () => {
+  const f = fixture();
+  await f.warm();
+  const previousCleanup = f.connect();
+  const received: Array<WorkbenchProps | null> = [];
+  f.connect(0, value => received.push(value));
+  previousCleanup();
+  await f.host.open("A");
+  const current = f.snapshot("A");
+  f.host.publish(() => current);
+  expect(received.at(-1)).toBe(current);
+  expect(f.calls("error")).toHaveLength(0);
+});
