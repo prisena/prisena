@@ -423,6 +423,14 @@ export function transitionWorkbenchLayout(
   })));
 }
 
+/** The smallest viewport that preserves the Editor after suppressing Tools. */
+export function minimumWorkbenchViewport(activityBarVisible = true): WorkbenchViewport {
+  return {
+    width: horizontalChrome(false, activityBarVisible) + MINIMUM_EDITOR_WIDTH,
+    height: VERTICAL_CHROME + MINIMUM_EDITOR_HEIGHT,
+  };
+}
+
 export function projectWorkbenchLayout(
   requested: WorkbenchLayoutState,
   viewport: WorkbenchViewport,
@@ -470,10 +478,7 @@ export function projectWorkbenchLayout(
   }
 
   // The smallest Window keeps only the Editor, so the rail stands alone.
-  const minimumViewport = {
-    width: horizontalChrome(false, viewport.activityBarVisible) + MINIMUM_EDITOR_WIDTH,
-    height: VERTICAL_CHROME + MINIMUM_EDITOR_HEIGHT,
-  };
+  const minimumViewport = minimumWorkbenchViewport(viewport.activityBarVisible);
   if (
     viewport.width < minimumViewport.width
     || viewport.height < minimumViewport.height

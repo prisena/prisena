@@ -108,7 +108,7 @@ export function EditorWindowApp({ id }: { id: string }) {
   }, [id, props, t]);
   return <div className="app-root editor-window-root">
     {props ? <PerformanceProfiler region="EditorProjection"><InspectorWorkbench {...props} auxiliaryWindow /></PerformanceProfiler>
-      : explaining ? <div className="empty-table" role="status">{t(failed ? "workspace.editorWindowUnavailable" : "workspace.editorWindowLoading")}</div>
+      : failed || explaining ? <div className="empty-table" role="status">{t(failed ? "workspace.editorWindowUnavailable" : "workspace.editorWindowLoading")}</div>
       : null}
   </div>;
 }

@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Detached Tabs keep rendering through the native window's reveal growth. The
+  React fallback now uses the Tool Dock's own minimum viewport instead of a
+  stale 422px height that could throw and clear the entire Editor Window.
+  Failed Editor Window startup also displays its error without waiting for a
+  presentation callback that a failed connection cannot receive.
+
 - Closing an Editor Window closes its Tabs (ADR-0172). Each closes as its own
   Close would, one after another; a Tab whose Close is refused then (a running
   Query, an Open that cannot be cancelled) or whose release fails returns to
