@@ -2,16 +2,21 @@ import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
 import { measureUiAction } from "../../performance/uiActionPerformance";
 import {
   Fragment,
+  useLayoutEffect,
+  useRef,
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { useI18n, type MessageKey } from "../../i18n";
 import {
   defaultWorkbenchRegionSize,
   equalizeWorkbenchViewStack,
   resizeWorkbenchViewStack,
+  WORKBENCH_STACKED_VIEW_HEADER_SIZE,
   workbenchRegionDragBounds,
   workbenchRegionSnapSize,
   workbenchStackItems,
@@ -26,7 +31,12 @@ import {
   type WorkbenchStackItem,
   type WorkbenchViewId,
 } from "../../workbenchLayout";
-import { beginSashDrag, setSashDragCursor, type SashDragCursor } from "./sashDrag";
+import {
+  beginSashDrag,
+  holdDocumentDragCursor,
+  setSashDragCursor,
+  type SashDragCursor,
+} from "./sashDrag";
 import {
   DropdownMenu,
   DropdownMenuItem,
@@ -68,6 +78,27 @@ interface WorkbenchDockHostProps {
 interface ToolViewDropPlacement {
   readonly region: WorkbenchRegionId;
   readonly index: number;
+  /**
+   * Where a Side Bar holding Views shows the drop, as Code-OSS's
+   * `ViewPaneDropOverlay` does, instead of lighting the whole Region.
+   */
+  readonly overlay?: ToolViewDropOverlay;
+}
+
+/** A rectangle inside the Region, in CSS pixels from its padding edge. */
+interface ToolViewDropOverlay {
+  readonly top: number;
+  readonly left: number;
+  readonly width: number;
+  readonly height: number;
+  /** The edge a View no taller than its header marks, where the drop lands. */
+  readonly edge: "top" | "bottom" | null;
+}
+
+/** The View dragged by its header and the width its image keeps. */
+interface ToolViewDrag {
+  readonly view: WorkbenchViewId;
+  readonly width: number;
 }
 
 const REGION_ORDER = [
@@ -164,9 +195,18 @@ export function WorkbenchDockHost({
   renderViewActions,
   onTransition,
 }: WorkbenchDockHostProps) {
-  const [draggedView, setDraggedView] = useState<WorkbenchViewId | null>(null);
+  const [viewDrag, setViewDrag] = useState<ToolViewDrag | null>(null);
   const [dropPlacement, setDropPlacement] = useState<ToolViewDropPlacement | null>(null);
   const [panelDragTarget, setPanelDragTarget] = useState<WorkbenchPanelPosition | null>(null);
+  const draggedView = viewDrag?.view ?? null;
+  // The dragged header's image follows the pointer outside React, so a move
+  // that changes no drop renders nothing.
+  const dragImageRef = useRef<HTMLDivElement>(null);
+  const dragPointer = useRef({ x: 0, y: 0 });
+  const placeDragImage = (x: number, y: number) => {
+    dragPointer.current = { x, y };
+    dragImageRef.current?.style.setProperty("transform", `translate3d(${x}px, ${y}px, 0)`);
+  };
   const primary = projection.regions.primarySidebar;
   const secondary = projection.regions.secondarySidebar;
   const panel = projection.regions.bottomPanel;
@@ -209,6 +249,13 @@ export function WorkbenchDockHost({
       return;
     }
     if (transition.type === "view.move" && transition.toIndex !== undefined) {
+      // A View dropped back into its own slot among the Views the reader sees
+      // stays as it was, collapsed or not, as Code-OSS leaves a pane dropped
+      // beside itself, even past Views this context does not show.
+      const shown = projection.regions[transition.toRegion].views
+        .filter(({ collapsed }) => transition.toRegion !== "bottomPanel" || !collapsed)
+        .map(({ id }) => id);
+      if (shown.indexOf(transition.view) === transition.toIndex) return;
       onTransition({
         ...transition,
         toIndex: projectedInsertionIndexToStateIndex(
@@ -223,13 +270,32 @@ export function WorkbenchDockHost({
     }
     onTransition(transition);
   };
+  const beginViewDrag = (
+    view: WorkbenchViewId,
+    event: ReactPointerEvent<HTMLElement>,
+    allowInteractiveTarget?: boolean,
+  ) => beginToolViewPointerDrag(event, view, {
+    start: (width) => setViewDrag({ view, width }),
+    follow: placeDragImage,
+    place: setDropPlacement,
+    end: () => {
+      setViewDrag(null);
+      setDropPlacement(null);
+    },
+    drop: (destination) => dispatchTransition({
+      type: "view.move",
+      view,
+      toRegion: destination.region,
+      toIndex: destination.index,
+    }),
+  }, allowInteractiveTarget);
 
   const panelRegion = panel.visible && (
     <DockRegion
       region="bottomPanel"
       projection={projection}
       toolDragging={draggedView !== null}
-      dropIndex={dropPlacement?.region === "bottomPanel" ? dropPlacement.index : null}
+      drop={dropPlacement?.region === "bottomPanel" ? dropPlacement : null}
       renderView={renderView}
       viewResetKey={viewResetKey}
       renderViewActions={renderViewActions}
@@ -240,19 +306,7 @@ export function WorkbenchDockHost({
         setPanelDragTarget,
         (next) => dispatchTransition({ type: "panel.move", position: next }),
       )}
-      onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
-        event,
-        view,
-        setDraggedView,
-        setDropPlacement,
-        (destination) => dispatchTransition({
-          type: "view.move",
-          view,
-          toRegion: destination.region,
-          toIndex: destination.index,
-        }),
-        allowInteractiveTarget,
-      )}
+      onBeginDrag={beginViewDrag}
     />
   );
   const panelSash = panel.visible && !projection.panelMaximized && (
@@ -309,24 +363,12 @@ export function WorkbenchDockHost({
           region="primarySidebar"
           projection={projection}
           toolDragging={draggedView !== null}
-          dropIndex={dropPlacement?.region === "primarySidebar" ? dropPlacement.index : null}
+          drop={dropPlacement?.region === "primarySidebar" ? dropPlacement : null}
           renderView={renderView}
           viewResetKey={viewResetKey}
           renderViewActions={renderViewActions}
           onTransition={dispatchTransition}
-          onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
-            event,
-            view,
-            setDraggedView,
-            setDropPlacement,
-            (destination) => dispatchTransition({
-              type: "view.move",
-              view,
-              toRegion: destination.region,
-              toIndex: destination.index,
-            }),
-            allowInteractiveTarget,
-          )}
+          onBeginDrag={beginViewDrag}
         />
       )}
       {primaryColumnVisible && (
@@ -402,24 +444,12 @@ export function WorkbenchDockHost({
           region="secondarySidebar"
           projection={projection}
           toolDragging={draggedView !== null}
-          dropIndex={dropPlacement?.region === "secondarySidebar" ? dropPlacement.index : null}
+          drop={dropPlacement?.region === "secondarySidebar" ? dropPlacement : null}
           renderView={renderView}
           viewResetKey={viewResetKey}
           renderViewActions={renderViewActions}
           onTransition={dispatchTransition}
-          onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
-            event,
-            view,
-            setDraggedView,
-            setDropPlacement,
-            (destination) => dispatchTransition({
-              type: "view.move",
-              view,
-              toRegion: destination.region,
-              toIndex: destination.index,
-            }),
-            allowInteractiveTarget,
-          )}
+          onBeginDrag={beginViewDrag}
         />
       )}
       {draggedView && REGION_ORDER.map((region) => (
@@ -449,7 +479,47 @@ export function WorkbenchDockHost({
           aria-hidden="true"
         />
       ))}
+      {viewDrag && (
+        <ToolViewDragImage
+          drag={viewDrag}
+          imageRef={dragImageRef}
+          pointer={dragPointer}
+        />
+      )}
     </main>
+  );
+}
+
+/**
+ * The dragged header's image, hanging from the pointer by its top-left corner
+ * as Code-OSS's view drag image does (`setDragImage(header, 0, 0)`). It lives
+ * on the document body so no Shell track or maximized Panel can hide it, and
+ * it takes no pointer events, so hit testing still finds the Region beneath.
+ */
+function ToolViewDragImage({ drag, imageRef, pointer }: {
+  drag: ToolViewDrag;
+  imageRef: RefObject<HTMLDivElement | null>;
+  /** The pointer's latest position, which the drag keeps current. */
+  pointer: RefObject<{ x: number; y: number }>;
+}) {
+  const { t } = useI18n();
+  const meta = VIEW_META[drag.view];
+  // Placed where the pointer is on mount; the drag moves it from then on.
+  useLayoutEffect(() => {
+    const { x, y } = pointer.current;
+    imageRef.current?.style.setProperty("transform", `translate3d(${x}px, ${y}px, 0)`);
+  }, [imageRef, pointer]);
+  return createPortal(
+    <div
+      ref={imageRef}
+      className="workbench-tool-view-drag-image"
+      style={{ width: drag.width }}
+      aria-hidden="true"
+    >
+      <WorkbenchIcon name={meta.icon} />
+      <span>{t(meta.title)}</span>
+    </div>,
+    document.body,
   );
 }
 
@@ -507,7 +577,7 @@ export function projectedInsertionIndexToStateIndex(
 function DockRegion({
   region,
   projection,
-  dropIndex,
+  drop,
   toolDragging,
   renderView,
   viewResetKey,
@@ -518,7 +588,8 @@ function DockRegion({
 }: {
   region: WorkbenchRegionId;
   projection: WorkbenchLayoutProjection;
-  dropIndex: number | null;
+  /** Where a dragged View would land in this Region, if here. */
+  drop: ToolViewDropPlacement | null;
   toolDragging: boolean;
   renderView(view: WorkbenchViewId): ReactNode;
   viewResetKey?(view: WorkbenchViewId): string;
@@ -540,6 +611,8 @@ function DockRegion({
         .map(({ id }) => id)
     : projected.views.map(({ id }) => id);
   const activeView = projected.activeViewId;
+  const dropIndex = drop?.index ?? null;
+  const dropOverlay = drop?.overlay ?? null;
   const contextualEmpty = !toolDragging && (projected.emptyReason === "inapplicable" || projected.emptyReason === "collapsed");
   const emptyMessage: MessageKey = contextualEmpty
     ? projected.emptyReason === "collapsed" ? "shell.regionToolsHidden" : "shell.regionToolsInapplicable"
@@ -575,7 +648,9 @@ function DockRegion({
         `is-${region}`,
         tabbed ? "is-tabbed" : "is-stacked",
         visibleViews.length === 0 && "is-empty",
-        dropIndex !== null && "is-drop-target",
+        // A Region with Views to drop beside shows the half it lands in; only
+        // the Panel's Tab strip and a Region with none light up whole.
+        dropIndex !== null && dropOverlay === null && "is-drop-target",
       )}
       aria-label={t(REGION_META[region].label)}
       data-workbench-tool-region={region}
@@ -771,6 +846,21 @@ function DockRegion({
             ))
         )}
       </div>
+      {dropOverlay && (
+        <div
+          className={cx(
+            "workbench-dock-drop-overlay",
+            dropOverlay.edge && `is-${dropOverlay.edge}-edge`,
+          )}
+          style={{
+            top: dropOverlay.top,
+            left: dropOverlay.left,
+            width: dropOverlay.width,
+            height: dropOverlay.height,
+          }}
+          aria-hidden="true"
+        />
+      )}
     </section>
   );
 }
@@ -1330,12 +1420,21 @@ function beginPanelPositionDrag(
   window.addEventListener("keydown", onKeyDown);
 }
 
+interface ToolViewDragHandlers {
+  /** The pointer passed the drag threshold; the header's image keeps `width`. */
+  start(width: number): void;
+  /** Where the pointer is, on every move of a started drag. */
+  follow(x: number, y: number): void;
+  /** Where the View would land now, each time that changes. */
+  place(placement: ToolViewDropPlacement | null): void;
+  end(): void;
+  drop(placement: ToolViewDropPlacement): void;
+}
+
 function beginToolViewPointerDrag(
   event: ReactPointerEvent<HTMLElement>,
   view: WorkbenchViewId,
-  setDraggedView: (view: WorkbenchViewId | null) => void,
-  setDropPlacement: (placement: ToolViewDropPlacement | null) => void,
-  move: (placement: ToolViewDropPlacement) => void,
+  handlers: ToolViewDragHandlers,
   allowInteractiveTarget = false,
 ) {
   if (
@@ -1349,6 +1448,7 @@ function beginToolViewPointerDrag(
   const startX = event.clientX;
   const startY = event.clientY;
   let active = false;
+  let releaseCursor: (() => void) | null = null;
   // Remembered across moves so the sticky band in dockInsertionIndex has a
   // previous slot to hold on to.
   let placement: ToolViewDropPlacement | null = null;
@@ -1362,17 +1462,10 @@ function beginToolViewPointerDrag(
       ? value
       : null;
     if (region !== null && regionElement) {
-      return {
-        region,
-        index: toolViewInsertionIndex(
-          regionElement,
-          region,
-          view,
-          x,
-          y,
-          placement?.region === region ? placement.index : null,
-        ),
-      };
+      const previousIndex = placement?.region === region ? placement.index : null;
+      return region === "bottomPanel"
+        ? { region, index: dockTabInsertionIndex(regionElement, view, x, previousIndex) }
+        : stackedViewDropPlacement(regionElement, region, view, y, previousIndex);
     }
 
     // React may not have painted the visual empty-Region target before a fast
@@ -1402,11 +1495,16 @@ function beginToolViewPointerDrag(
       moveEvent.clientY - startY,
     ) >= 5) {
       active = true;
-      setDraggedView(view);
+      // Until release the whole document shows the grabbing hand and selects
+      // nothing, as a sash drag holds its cursor.
+      releaseCursor = holdDocumentDragCursor("grabbing");
+      handlers.start(captureTarget.getBoundingClientRect().width);
     }
     if (!active) return;
-    placement = placementAt(moveEvent.clientX, moveEvent.clientY);
-    setDropPlacement(placement);
+    handlers.follow(moveEvent.clientX, moveEvent.clientY);
+    const next = placementAt(moveEvent.clientX, moveEvent.clientY);
+    if (!sameDropPlacement(next, placement)) handlers.place(next);
+    placement = next;
   };
   const cleanup = () => {
     window.removeEventListener("pointermove", onMove);
@@ -1417,14 +1515,15 @@ function beginToolViewPointerDrag(
     if (captureTarget.hasPointerCapture?.(pointerId)) {
       captureTarget.releasePointerCapture(pointerId);
     }
-    setDraggedView(null);
-    setDropPlacement(null);
+    releaseCursor?.();
+    releaseCursor = null;
+    handlers.end();
   };
   const onUp = (up: PointerEvent) => {
     if (up.pointerId !== pointerId) return;
     const destination = active ? placementAt(up.clientX, up.clientY) : null;
     cleanup();
-    if (destination) move(destination);
+    if (destination) handlers.drop(destination);
   };
   const onCancel = (cancel: PointerEvent) => {
     if (cancel.pointerId !== pointerId) return;
@@ -1442,31 +1541,139 @@ function beginToolViewPointerDrag(
   window.addEventListener("keydown", onKeyDown);
 }
 
-function toolViewInsertionIndex(
+function sameDropPlacement(
+  next: ToolViewDropPlacement | null,
+  current: ToolViewDropPlacement | null,
+): boolean {
+  if (next === null || current === null) return next === current;
+  const a = next.overlay;
+  const b = current.overlay;
+  return next.region === current.region
+    && next.index === current.index
+    && (a === b || (
+      a !== undefined && b !== undefined
+      && a.top === b.top && a.left === b.left && a.width === b.width
+      && a.height === b.height && a.edge === b.edge
+    ));
+}
+
+/** The slot between the Panel's Tool Tabs nearest the pointer. */
+function dockTabInsertionIndex(
+  regionElement: HTMLElement,
+  draggedView: WorkbenchViewId,
+  x: number,
+  previousIndex: number | null,
+): number {
+  const tabs = [...regionElement.querySelectorAll<HTMLElement>("[data-workbench-dock-tab-view]")]
+    .filter((tab) => tab.dataset.workbenchDockTabView !== draggedView && !tab.hidden);
+  return dockInsertionIndex(x, tabs.map((tab) => {
+    const bounds = tab.getBoundingClientRect();
+    return { start: bounds.left, end: bounds.right };
+  }), previousIndex);
+}
+
+/**
+ * Where a View dragged over a Side Bar lands, read from the frames of the
+ * Views it holds (`dockStackDrop`), with the overlay placed inside the Region.
+ * A Region without a View to drop beside takes it whole.
+ */
+function stackedViewDropPlacement(
   regionElement: HTMLElement,
   region: WorkbenchRegionId,
   draggedView: WorkbenchViewId,
-  x: number,
   y: number,
   previousIndex: number | null,
-): number {
-  const selector = region === "bottomPanel"
-    ? "[data-workbench-dock-tab-view]"
-    : "[data-workbench-tool-view]";
-  const items = [...regionElement.querySelectorAll<HTMLElement>(selector)]
-    .filter((item) => {
-      const itemView = region === "bottomPanel"
-        ? item.dataset.workbenchDockTabView
-        : item.dataset.workbenchToolView;
-      return itemView !== draggedView && !item.hidden;
-    });
-  const coordinate = region === "bottomPanel" ? x : y;
-  return dockInsertionIndex(coordinate, items.map((item) => {
-    const bounds = item.getBoundingClientRect();
-    return region === "bottomPanel"
-      ? { start: bounds.left, end: bounds.right }
-      : { start: bounds.top, end: bounds.bottom };
-  }), previousIndex);
+): ToolViewDropPlacement | null {
+  const frames = [...regionElement.querySelectorAll<HTMLElement>("[data-workbench-tool-view]")]
+    .filter((frame) => !frame.hidden);
+  if (frames.length === 0) return { region, index: 0 };
+  const boxes = frames.map((frame) => frame.getBoundingClientRect());
+  const body = regionElement.querySelector<HTMLElement>(".workbench-dock-region__body");
+  const drop = dockStackDrop(
+    y,
+    frames.map((frame, index) => ({
+      view: frame.dataset.workbenchToolView ?? "",
+      start: boxes[index]!.top,
+      end: boxes[index]!.bottom,
+    })),
+    draggedView,
+    previousIndex,
+    (body ?? regionElement).getBoundingClientRect().bottom,
+  );
+  if (drop === null) return null;
+  const regionBox = regionElement.getBoundingClientRect();
+  return {
+    region,
+    index: drop.index,
+    overlay: {
+      top: drop.start - regionBox.top - regionElement.clientTop,
+      left: boxes[0]!.left - regionBox.left - regionElement.clientLeft,
+      width: boxes[0]!.width,
+      height: drop.end - drop.start,
+      edge: drop.edge === "start" ? "top" : drop.edge === "end" ? "bottom" : null,
+    },
+  };
+}
+
+export interface DockStackFrame {
+  /** The View the frame draws. */
+  readonly view: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+export interface DockStackDrop {
+  /** The slot among the other Views, as `view.move` takes it. */
+  readonly index: number;
+  /** The stretch of the stack that shows the drop. */
+  readonly start: number;
+  readonly end: number;
+  /** The edge a View no taller than its header marks; otherwise none. */
+  readonly edge: "start" | "end" | null;
+}
+
+/**
+ * A View no taller than this (its header and Code-OSS's 3px of slack) cannot
+ * show a half, so it is covered whole and the edge the drop takes is marked.
+ */
+const DOCK_DROP_EDGE_LIMIT = WORKBENCH_STACKED_VIEW_HEADER_SIZE + 3;
+
+/**
+ * Where a View dragged along a stack of View frames lands and the stretch
+ * that shows it, after Code-OSS's `ViewPaneDropOverlay`: the half of the View
+ * under the pointer on the side the dragged View takes; the whole of a View
+ * no taller than its header, with that edge marked; or the free space below
+ * the last View. The slot itself is `dockInsertionIndex`'s, committing in a
+ * neighbour's leading or trailing 40% and holding through its middle
+ * (ADR-0037). Over the dragged View's own frame there is no drop at all.
+ */
+export function dockStackDrop(
+  coordinate: number,
+  frames: readonly DockStackFrame[],
+  draggedView: string,
+  previousIndex: number | null,
+  stackEnd: number,
+): DockStackDrop | null {
+  const own = frames.find(({ view }) => view === draggedView);
+  if (own && coordinate >= own.start && coordinate < own.end) return null;
+  const others = frames.filter(({ view }) => view !== draggedView);
+  const index = dockInsertionIndex(coordinate, others, previousIndex);
+  const lastEnd = Math.max(...frames.map(({ end }) => end));
+  if (index === others.length && coordinate >= lastEnd && stackEnd > lastEnd) {
+    return { index, start: lastEnd, end: stackEnd, edge: null };
+  }
+  const over = others.findIndex(({ start, end }) => coordinate >= start && coordinate < end);
+  const beside = over >= 0 ? over : Math.min(index, others.length - 1);
+  const frame = others[beside];
+  if (frame === undefined) return null;
+  const before = index <= beside;
+  if (frame.end - frame.start <= DOCK_DROP_EDGE_LIMIT) {
+    return { index, start: frame.start, end: frame.end, edge: before ? "start" : "end" };
+  }
+  const middle = (frame.start + frame.end) / 2;
+  return before
+    ? { index, start: frame.start, end: middle, edge: null }
+    : { index, start: middle, end: frame.end, edge: null };
 }
 
 export interface DockItemSpan {

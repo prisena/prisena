@@ -126,7 +126,10 @@ comparison use the off state.
    them, and back out from the window edge; the sash between stacked Views past
    a View's minimum and across a collapsed View; an Editor Split to its 220px
    Group minimum and the Preview metadata rail to the rows' 180px; double-click
-   each to reset. Shrink the main window and an Editor Window to 400×270: the
+   each to reset. Drag a View's header up and down its Side Bar and into the
+   other: the half of the View it lands beside lights up (a collapsed View's
+   edge), its image follows the pointer, and a release beside itself changes
+   nothing. Shrink the main window and an Editor Window to 400×270: the
    Side Bars yield, the title bar keeps the Command Center glyph centred, the
    Status Bar clips, and nothing scrolls sideways.
 10. Check the WebView and native application console/logs for errors.

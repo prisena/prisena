@@ -201,6 +201,16 @@ registry, or detached window.
   (`viewSizes`). Editor Splits stop only at their Editor Groups' 220×90
   minimum, counted through nested Splits at their own shares
   (`splitRatioBounds`); a side already below it may still grow.
+- A View dragged by its header shows where it lands as Code-OSS's
+  `ViewPaneDropOverlay` does (`dockStackDrop`): among a Side Bar's Views, the
+  half of the View under the pointer that it would take — all of a View no
+  taller than its header, with that edge ruled — or the free space below the
+  last View. ADR-0037's 40% commit and sticky middle band choose the slot.
+  Over the dragged View itself there is no drop, and a View released into its
+  own slot is left as it was, collapsed or not. The Panel keeps its marker
+  between Tool Tabs, and a Region with no View to drop beside lights up whole.
+  The header's image hangs from the pointer and the grabbing cursor holds over
+  the whole window until release.
 - The default stacks the Outline under the Explorer in the Primary Side Bar,
   docks Properties alone in the Secondary Side Bar and keeps Preview, Physical
   entries and Run Result in the Panel (ADR-0174). A Workspace window's

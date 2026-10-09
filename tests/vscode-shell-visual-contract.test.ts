@@ -263,7 +263,8 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(dockHost).not.toContain("inspectorApi");
     expect(dockHost).toContain('t("shell.resetToolLayout")');
     expect(dockHost).toContain('onTransition({ type: "reset" })');
-    expect(dockHost).toContain("toolViewInsertionIndex");
+    expect(dockHost).toContain("dockStackDrop(");
+    expect(dockHost).toContain("dockTabInsertionIndex(");
     expect(dockHost).toContain("toIndex: destination.index");
   });
 

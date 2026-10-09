@@ -51,6 +51,21 @@ export function setSashDragCursor(cursor: SashDragCursor): void {
   if (root.classList.contains(DRAGGING)) root.style.setProperty(CURSOR, cursor);
 }
 
+/**
+ * Show one cursor over the whole document and select no text until the
+ * returned release runs; a View dragged by its header holds it the way a
+ * sash drag does.
+ */
+export function holdDocumentDragCursor(cursor: SashDragCursor): () => void {
+  const root = document.documentElement;
+  root.classList.add(DRAGGING);
+  root.style.setProperty(CURSOR, cursor);
+  return () => {
+    root.classList.remove(DRAGGING);
+    root.style.removeProperty(CURSOR);
+  };
+}
+
 /** Follow one drag in two dimensions; the returned cleanup is idempotent. */
 export function beginPointerDrag({
   pointerId,
@@ -61,33 +76,30 @@ export function beginPointerDrag({
   onMove,
   onEnd,
 }: PointerDragOptions): () => void {
-  const root = document.documentElement;
-  root.classList.add(DRAGGING);
-  root.style.setProperty(CURSOR, cursor);
+  const release = holdDocumentDragCursor(cursor);
   sash?.setAttribute(ACTIVE, "");
   let active = true;
   const move = (event: PointerEvent) => {
     if (event.pointerId !== pointerId) return;
     onMove(event.clientX - startX, event.clientY - startY);
   };
-  const release = (event: PointerEvent) => {
+  const up = (event: PointerEvent) => {
     if (event.pointerId === pointerId) cleanup();
   };
   const cleanup = () => {
     if (!active) return;
     active = false;
     window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", release);
-    window.removeEventListener("pointercancel", release);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
     window.removeEventListener("blur", cleanup);
-    root.classList.remove(DRAGGING);
-    root.style.removeProperty(CURSOR);
+    release();
     sash?.removeAttribute(ACTIVE);
     onEnd?.();
   };
   window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", release);
-  window.addEventListener("pointercancel", release);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
   window.addEventListener("blur", cleanup);
   return cleanup;
 }

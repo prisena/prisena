@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   WorkbenchDockHost,
   dockInsertionIndex,
+  dockStackDrop,
   projectedInsertionIndexToStateIndex,
 } from "../src/components/workbench/WorkbenchDockHost";
 import { I18nProvider } from "../src/i18n";
@@ -275,6 +276,70 @@ describe("Workbench Dock host", () => {
     expect(dockInsertionIndex(55, spans, null)).toBe(1);
     // A remembered slot that does not neighbour this View is ignored.
     expect(dockInsertionIndex(55, spans, 2)).toBe(1);
+  });
+
+  test("shows a stacked drop on the half of the View it lands beside, as Code-OSS does", () => {
+    const frames = [
+      { view: "workspaceExplorer", start: 0, end: 200 },
+      { view: "activeTabOutline", start: 200, end: 400 },
+    ];
+    // Properties arrives from another Region: each View's leading half puts
+    // it before that View, the trailing half after it.
+    expect(dockStackDrop(30, frames, "properties", null, 400))
+      .toEqual({ index: 0, start: 0, end: 100, edge: null });
+    expect(dockStackDrop(170, frames, "properties", null, 400))
+      .toEqual({ index: 1, start: 100, end: 200, edge: null });
+    expect(dockStackDrop(230, frames, "properties", null, 400))
+      .toEqual({ index: 1, start: 200, end: 300, edge: null });
+    expect(dockStackDrop(390, frames, "properties", null, 400))
+      .toEqual({ index: 2, start: 300, end: 400, edge: null });
+    // Across a View's middle band the half already shown holds (ADR-0037).
+    expect(dockStackDrop(100, frames, "properties", 1, 400))
+      .toEqual({ index: 1, start: 100, end: 200, edge: null });
+    expect(dockStackDrop(100, frames, "properties", 0, 400))
+      .toEqual({ index: 0, start: 0, end: 100, edge: null });
+  });
+
+  test("drops nothing over the dragged View itself and counts slots without it", () => {
+    const frames = [
+      { view: "workspaceExplorer", start: 0, end: 200 },
+      { view: "activeTabOutline", start: 200, end: 400 },
+    ];
+    expect(dockStackDrop(300, frames, "activeTabOutline", null, 400)).toBeNull();
+    // The Outline taking the Explorer's top half moves above it; its bottom
+    // half is the Outline's own slot, still shown, which the host leaves be.
+    expect(dockStackDrop(30, frames, "activeTabOutline", null, 400))
+      .toEqual({ index: 0, start: 0, end: 100, edge: null });
+    expect(dockStackDrop(170, frames, "activeTabOutline", null, 400))
+      .toEqual({ index: 1, start: 100, end: 200, edge: null });
+  });
+
+  test("covers a View no taller than its header whole and marks the edge the drop takes", () => {
+    const frames = [
+      { view: "workspaceExplorer", start: 0, end: 28 },
+      { view: "activeTabOutline", start: 28, end: 400 },
+    ];
+    expect(dockStackDrop(4, frames, "properties", null, 400))
+      .toEqual({ index: 0, start: 0, end: 28, edge: "start" });
+    expect(dockStackDrop(25, frames, "properties", null, 400))
+      .toEqual({ index: 1, start: 0, end: 28, edge: "end" });
+  });
+
+  test("offers the free space below the last View, as the container's own drop target", () => {
+    const frames = [
+      { view: "workspaceExplorer", start: 0, end: 28 },
+      { view: "activeTabOutline", start: 28, end: 56 },
+    ];
+    expect(dockStackDrop(200, frames, "properties", null, 400))
+      .toEqual({ index: 2, start: 56, end: 400, edge: null });
+    // The dragged View's own frame still bounds the space it would leave.
+    expect(dockStackDrop(200, frames, "workspaceExplorer", null, 400))
+      .toEqual({ index: 1, start: 56, end: 400, edge: null });
+    // A full stack has no such space: below it reads as after the last View.
+    expect(dockStackDrop(420, frames, "properties", null, 56))
+      .toEqual({ index: 2, start: 28, end: 56, edge: "end" });
+    // Alone in its Region, a View has nowhere else to go.
+    expect(dockStackDrop(420, frames.slice(0, 1), "workspaceExplorer", null, 28)).toBeNull();
   });
 
   test("renders an origin Region as a drop destination after its final View moves", () => {
