@@ -243,7 +243,7 @@ impl ParquetFunctions for ParquetAdapter {
             let (nodes, more) = row_group_outline(&window);
             encode_outline_children(nodes, more)?
         } else {
-            encode_document_page(row_groups_page(&session.overview, &window))?
+            encode_document_page(row_groups_page(&window))?
         }))
     }
 
@@ -502,12 +502,6 @@ impl ParquetAdapter {
                 &overview,
                 &arrow_schema,
                 &OpenAccount {
-                    policy_revision: &job.policy_revision,
-                    session_retained_mib: job.read_policy.session_retained_mib,
-                    process_retained_mib: job.read_policy.process_retained_mib,
-                    process_sessions: job.read_policy.process_sessions,
-                    open_deadline_seconds: job.read_policy.open_deadline_seconds,
-                    evidence_window_rows: job.read_policy.evidence_window_rows,
                     retained_bytes,
                     counts: subject.structure_counts(),
                 },

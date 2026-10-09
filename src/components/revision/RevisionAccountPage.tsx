@@ -4,10 +4,8 @@ import { AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPag
 import { AccountFacts } from "../primitives/StructureLedger";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { TARGET_IDENTITY_TONE } from "../workbench/PropertiesToolView";
-import { workbenchTabTitle } from "../workbench/workbenchTabPresentation";
 import {
   revisionAccountRows,
-  revisionGuardRows,
   revisionInputRows,
   revisionInputsProvenance,
   revisionSessionRows,
@@ -17,11 +15,13 @@ import type { InspectionSessionBinding } from "../../types";
 /**
  * The Source Revision, given its own page (ADR-0109).
  *
- * One module for every target kind, because the four questions the page
- * answers — what this Revision is, what went into it, which Session holds it,
- * what it guards — are the same four whatever was opened. Format differences
- * are rows, which is why the only format-aware thing here is the emblem: the
- * builders in `revisionRows` decide the words.
+ * One module for every target kind, because the questions the page answers —
+ * what this Revision is, what a remote object's was built from, which Session
+ * holds it — are the same whatever was opened. The file's path, size and
+ * modification time are the Properties Tool's beside it, and what the
+ * Revision guards is the contract's, not a reading (ADR-0175). Format
+ * differences are rows, which is why the only format-aware thing here is the
+ * emblem: the builders in `revisionRows` decide the words.
  *
  * The page performs no read, so it declares no boundary account, and it
  * headlines no claim: a Revision has no magnitude to put in a claims band.
@@ -37,15 +37,8 @@ export function RevisionAccountPage({
 
   const tone = TARGET_IDENTITY_TONE;
   const revision = revisionAccountRows(overview, t);
-  const inputs = revisionInputRows(overview, t, formats);
-  const held = revisionSessionRows(
-    session.tab,
-    overview,
-    workbenchTabTitle(session.tab, t),
-    t,
-    formats,
-  );
-  const guards = revisionGuardRows(t);
+  const inputs = revisionInputRows(overview, t);
+  const held = revisionSessionRows(session.tab, overview, t, formats);
 
   return (
     <AccountGridPage
@@ -56,7 +49,6 @@ export function RevisionAccountPage({
           tone={tone}
           kind={t("revision.subjectKind")}
           name={overview.sourceRevision}
-          address={overview.sourcePath}
         />
       )}
     >
@@ -72,17 +64,19 @@ export function RevisionAccountPage({
         <AccountFacts label={t("revision.revisionAccount")} rows={revision} />
       </AccountCard>
 
-      <AccountCard
-        id="revision-inputs"
-        icon={targetKindIcon(overview.targetKind)}
-        tone={tone}
-        title={t("revision.inputsAccount")}
-        bodyKind="facts"
-        coverage={{ kind: "complete", retained: inputs.length }}
-        provenance={revisionInputsProvenance(overview)}
-      >
-        <AccountFacts label={t("revision.inputsAccount")} rows={inputs} />
-      </AccountCard>
+      {inputs.length > 0 && (
+        <AccountCard
+          id="revision-inputs"
+          icon={targetKindIcon(overview.targetKind)}
+          tone={tone}
+          title={t("revision.inputsAccount")}
+          bodyKind="facts"
+          coverage={{ kind: "complete", retained: inputs.length }}
+          provenance={revisionInputsProvenance(overview)}
+        >
+          <AccountFacts label={t("revision.inputsAccount")} rows={inputs} />
+        </AccountCard>
+      )}
 
       <AccountCard
         id="revision-session"
@@ -94,22 +88,6 @@ export function RevisionAccountPage({
         provenance="applicationContract"
       >
         <AccountFacts label={t("revision.sessionAccount")} rows={held} />
-      </AccountCard>
-
-      {/* Last because it is the only account about the future rather than
-        * about what was read: what re-checks this string, and what happens
-        * when the check fails. */}
-      <AccountCard
-        id="revision-guards"
-        icon="preview"
-        tone="data"
-        title={t("revision.guardsAccount")}
-        bodyKind="facts"
-        coverage={{ kind: "complete", retained: guards.length }}
-        provenance="applicationContract"
-        wide
-      >
-        <AccountFacts label={t("revision.guardsAccount")} rows={guards} />
       </AccountCard>
     </AccountGridPage>
   );

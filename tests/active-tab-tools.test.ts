@@ -124,7 +124,7 @@ describe("active Tab Tool availability", () => {
   test("a Tool names the page's subject as its subject bar does: the file on the landing page, else the page", () => {
     const landing = projectActiveTabTools(sessionBinding());
     if (landing.activeTabKind !== "file" || !landing.preview) throw new Error("Expected the landing page's Preview");
-    expect(landing.preview.subjectName).toBe(landing.preview.sourceName);
+    expect(landing.preview.subjectName).toBe(sessionBinding().tab.sourceName);
     expect(landing.preview.subjectName).not.toBe(landing.preview.pageTitle);
     const page = projectActiveTabTools(sessionBinding({
       route: route("page:0:0:1"),

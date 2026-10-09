@@ -121,7 +121,9 @@ function ArrowCellValue({ reader, row, limit }: {
   const { formats, t } = useI18n();
   if (reader.isNull(row)) return <span className="null-value">{t("common.nullValue")}</span>;
   const cell = reader.text(row, limit);
-  if (!cell.truncated) return <>{cell.text}</>;
+  // One line a cell (ADR-0175): a value wider than its column ends in an
+  // ellipsis, its whole text its tooltip and what a selection copies.
+  if (!cell.truncated) return <span className="arrow-cell" title={cell.text}>{cell.text}</span>;
   return (
     <span
       className="arrow-cell is-truncated"

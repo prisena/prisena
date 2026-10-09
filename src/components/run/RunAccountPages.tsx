@@ -64,7 +64,6 @@ function runClaims({
       tone: "data",
       label: t("run.rows"),
       value: formats.compact(query.totalRows),
-      of: t("run.rowsDetail", { count: formats.number(query.totalRows) }),
     },
     {
       id: "batches",
@@ -72,10 +71,14 @@ function runClaims({
       tone: "data-file",
       label: t("run.batches"),
       value: formats.compact(query.totalBatches),
-      of: t(withheld("arrow") ? "run.arrowSummaryNotOffered" : "run.arrowSummary", {
-        captured: formats.number(query.batches.length),
-        total: formats.number(query.totalBatches),
-      }),
+      // A caption only where the reading is partial or has no way in
+      // (ADR-0175): a Run that retained every batch says so by its number.
+      ...(withheld("arrow") || query.batches.length < query.totalBatches ? {
+        of: t(withheld("arrow") ? "run.arrowSummaryNotOffered" : "run.arrowSummary", {
+          captured: formats.number(query.batches.length),
+          total: formats.number(query.totalBatches),
+        }),
+      } : {}),
       action: onNavigate && (canNavigate?.("arrow") ?? true) ? {
         label: t("run.openArrow", { count: formats.number(query.batches.length) }),
         onActivate: () => onNavigate({ root: "run", page: "arrow" }),
@@ -87,8 +90,9 @@ function runClaims({
       tone: "manifest",
       label: t("run.artifacts"),
       value: formats.compact(artifacts),
-      of: t(withheld("plans") ? "run.planSummaryNotOffered" : "run.planSummary",
-        { count: formats.number(artifacts) }),
+      ...(withheld("plans") ? {
+        of: t("run.planSummaryNotOffered", { count: formats.number(artifacts) }),
+      } : {}),
       action: onNavigate && (canNavigate?.("plans") ?? true) ? {
         label: t("run.openPlans", { count: formats.number(artifacts) }),
         onActivate: () => onNavigate({ root: "run", page: "plans" }),
@@ -200,9 +204,9 @@ export function RunSummaryPage({
           <AccountCollection ariaLabel={t("run.settingsTitle")}
             page={{ offset: 0, limit: query.settings.values.length, total: query.settings.values.length, items: [...query.settings.values] }}
             columns={[
-              { key: "key", label: t("run.settingKey"), width: "320px", minWidth: 200, grow: 2, render: (setting) => <code>{setting.key}</code> },
+              { key: "key", label: t("run.settingKey"), width: "320px", minWidth: 200, grow: 2, render: (setting) => <code title={setting.key}>{setting.key}</code> },
               { key: "value", label: t("run.settingValue"), width: "140px", minWidth: 100, grow: 1,
-                render: (setting) => typeof setting.value === "number" ? formats.number(setting.value) : <code>{String(setting.value)}</code> },
+                render: (setting) => typeof setting.value === "number" ? formats.number(setting.value) : <code title={String(setting.value)}>{String(setting.value)}</code> },
             ]}
             rowKey={(setting) => setting.key} emptyLabel={t("run.settingsEmpty")} />
         </AccountCard>
@@ -232,9 +236,6 @@ export function RunResultsPage({ query }: { query: QueryRun | null }) {
           kind={t("results.title")}
           name={query ? runDisplayName(query, t) : t("run.emptyTitle")}
           nameHint={query?.runId}
-          address={query
-            ? t("run.rowsDetail", { count: formats.number(query.totalRows) })
-            : undefined}
         />
       }
     >
@@ -302,10 +303,8 @@ export function ArrowAccountPage({ query }: { query: QueryRun | null }) {
           kind={t("arrow.observationsTitle")}
           name={runDisplayName(query, t)}
           nameHint={query.runId}
-          address={t("arrow.subtitle")}
         />
       }
-      claims={runClaims({ query, formats, t })}
     >
       <AccountCard
         id="run-arrow"
@@ -314,7 +313,6 @@ export function ArrowAccountPage({ query }: { query: QueryRun | null }) {
         wide
         title={t("arrow.observationsTitle")}
         bodyKind="collection"
-        question={t("arrow.subtitle")}
         coverage={captured === 0
           ? { kind: "notRetained", reason: t("arrow.empty") }
           : hidden > 0
@@ -354,7 +352,7 @@ function arrowColumns(
 ): VirtualColumn<ArrowBatchSummary>[] {
   const column = evidenceColumns(formats);
   return [
-    { key: "id", label: t("arrow.batch"), width: "150px", minWidth: 110, maxWidth: 280, grow: 2, sortValue: (batch) => batch.id, render: (batch) => <code>{batch.id}</code> },
+    { key: "id", label: t("arrow.batch"), width: "150px", minWidth: 110, maxWidth: 280, grow: 2, sortValue: (batch) => batch.id, render: (batch) => <code title={batch.id}>{batch.id}</code> },
     column.number({ key: "partition", label: t("arrow.partition"), width: "100px", minWidth: 72, maxWidth: 130, value: (batch) => batch.partition }),
     column.number({ key: "sequence", label: t("arrow.sequence"), width: "72px", minWidth: 56, maxWidth: 110, value: (batch) => batch.sequence }),
     column.number({ key: "rows", label: t("arrow.rows"), width: "96px", minWidth: 74, maxWidth: 150, value: (batch) => batch.rows }),
@@ -362,8 +360,8 @@ function arrowColumns(
     column.bytes({ key: "span", label: t("arrow.logicalSpan"), width: "118px", minWidth: 92, maxWidth: 180, value: (batch) => batch.logicalBytes }),
     column.bytes({ key: "allocation", label: t("arrow.knownAllocation"), width: "138px", minWidth: 104, maxWidth: 210, value: (batch) => batch.allocationBytes }),
     column.number({ key: "nulls", label: t("arrow.physicalNulls"), width: "116px", minWidth: 92, maxWidth: 180, value: (batch) => batch.nullCount }),
-    { key: "schema", label: t("arrow.schemaFingerprint"), width: "166px", minWidth: 120, maxWidth: 260, grow: 1, sortValue: (batch) => batch.schemaFingerprint, render: (batch) => <code>{batch.schemaFingerprint}</code> },
-    { key: "layout", label: t("arrow.layoutSignature"), width: "154px", minWidth: 120, maxWidth: 260, sortValue: (batch) => batch.layoutSignature, render: (batch) => <code>{batch.layoutSignature}</code> },
+    { key: "schema", label: t("arrow.schemaFingerprint"), width: "166px", minWidth: 120, maxWidth: 260, grow: 1, sortValue: (batch) => batch.schemaFingerprint, render: (batch) => <code title={batch.schemaFingerprint}>{batch.schemaFingerprint}</code> },
+    { key: "layout", label: t("arrow.layoutSignature"), width: "154px", minWidth: 120, maxWidth: 260, sortValue: (batch) => batch.layoutSignature, render: (batch) => <code title={batch.layoutSignature}>{batch.layoutSignature}</code> },
   ];
 }
 

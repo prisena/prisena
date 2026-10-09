@@ -1,13 +1,11 @@
 import { useI18n } from "../../i18n";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { targetKindIcon } from "../primitives/targetKindIcon";
-import { ContextRail } from "../primitives/ContextRail";
 import { AccountGridPage } from "../primitives/AccountGridPage";
 import { DocumentBlockBody, documentBlockTitle } from "../document/DocumentRenderer";
-import { DocumentScopeTrail } from "../document/DocumentRowsGrid";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { projectActiveTabTools } from "./activeTabTools";
-import { FileDataToolFrame } from "./FileDataToolPresentation";
+import { ToolPage } from "./ToolPage";
 
 const NO_RENDERERS = Object.freeze({});
 
@@ -28,29 +26,10 @@ export function PhysicalEntriesToolView() {
   const targetIcon = targetKindIcon(session.tab.targetKind);
   return (
     <div className="data-tool-view is-physical-entries" role="region" aria-label={t("physical.ariaLabel")}>
-      <FileDataToolFrame view="physicalEntries" kind={t("shell.physicalEntriesView")} title={context.subjectName} rail={(
-        <ContextRail
-          ariaLabel={t("physical.context")}
-          facts={[
-            {
-              label: t("preview.scope"),
-              value: {
-                kind: "rendered",
-                label: `${context.pageTitle}: ${[context.sourceName, ...context.pageCrumbs.map((crumb) => crumb.label)].join(" / ")}`,
-                // The entries' page, then its trail, each level under its own icon.
-                content: (
-                  <span className="preview-scope">
-                    <DocumentScopeTrail sourceName={context.sourceName} sourceIcon="dataFile"
-                      scope={context.pageCrumbs.length > 0 ? context.pageCrumbs : [{ label: context.pageTitle }]}
-                      label={t("preview.scope")} />
-                  </span>
-                ),
-              },
-            },
-            { label: t("evidence.revision"), value: { kind: "code", value: context.sourceRevision } },
-          ]}
-        />
-      )}>
+      {/* The entries' page is the Tool's name and the breadcrumb's last crumb,
+        * and the Session's Revision is the Properties Tool's, so the entries
+        * have no context of their own to rail beside them (ADR-0175). */}
+      <ToolPage icon="introspect" tone="page" kind={t("shell.physicalEntriesView")} title={context.subjectName}>
         <AccountGridPage className="physical-entries-sheet data-tool-view__blocks">
           {context.blocks.map(({ index, block }) => (
             <DocumentBlockBody
@@ -69,7 +48,7 @@ export function PhysicalEntriesToolView() {
             />
           ))}
         </AccountGridPage>
-      </FileDataToolFrame>
+      </ToolPage>
     </div>
   );
 }

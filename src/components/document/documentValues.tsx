@@ -17,6 +17,7 @@ import {
 } from "../primitives/StorageEvidenceSemantics";
 import type { EvidenceValue } from "../primitives/structureEvidence";
 import { Tag } from "../primitives/Tag";
+import { PathText } from "../primitives/PathText";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { DocumentLinkGlyph, DocumentTypeTag, MarkedWords } from "./documentMarks";
 import { boundIcon, boundMark, cardVisual } from "./documentIcons";
@@ -104,6 +105,8 @@ export function documentEvidenceValue(
     case "boolean":
       return { kind: "text", value: t(value.value ? "document.valueTrue" : "document.valueFalse") };
     case "path":
+      // Cut in its middle, so a narrow fact still names the file (ADR-0175).
+      return { kind: "rendered", label: value.value, content: <PathText path={value.value} /> };
     case "revision":
       return { kind: "code", value: value.value };
     case "link":
@@ -473,54 +476,10 @@ export function DocumentValueView({ value, openLink }: {
   }
   if (value.kind === "hex") return <DocumentHex value={value.value} tone={value.tone} />;
   if (value.kind === "absent") return <span className="document-cell is-absent" title={text}>{text}</span>;
-  if (value.kind === "path" || value.kind === "revision") {
-    return <code className="document-cell" title={text}>{text}</code>;
-  }
+  if (value.kind === "path") return <PathText path={text} className="document-cell" />;
+  if (value.kind === "revision") return <code className="document-cell" title={text}>{text}</code>;
   if (value.kind === "compressionRatio") return <CompressionRatioIndicator ratio={value.value} value={text} />;
   if (value.kind === "sortOrder") return <SortingDirectionLabel keys={value.keys} />;
   if (value.kind === "text") return <MarkedWords text={text} mark={value.mark} className="document-cell is-text" />;
   return <span className={`document-cell is-${value.kind}`} title={text}>{text}</span>;
-}
-
-/** One column of a compound cell, by its position in the row, with the words around it. */
-export interface DocumentCompoundPart {
-  readonly column: number;
-  readonly before?: string;
-  readonly after?: string;
-}
-
-/**
- * One compound cell (ADR-0156): its first part's value on the first line and
- * the rest on a quieter second line, each with the words its table declares
- * around it — "of 34 KiB", "12 rows". The words go only beside a stated
- * value: an absent one states its reason alone, since "of not declared" would
- * read as a value. A reading too long for the cell ends in an ellipsis and
- * keeps its full words as its title, as a table cell does.
- */
-export function DocumentCompoundCell({ parts, cells, end, openLink }: {
-  parts: readonly DocumentCompoundPart[];
-  cells: readonly DocumentValue[];
-  /** The cell's readings are magnitudes, set against its end edge. */
-  end: boolean;
-  openLink?: DocumentLinkOpener;
-}): ReactNode {
-  const [first, ...rest] = parts;
-  const part = (item: DocumentCompoundPart) => {
-    const value = cells[item.column];
-    if (value === undefined) return null;
-    const stated = value.kind !== "absent";
-    return (
-      <span key={item.column} className="document-compound__part">
-        {stated && item.before !== undefined && <span className="document-compound__words">{item.before}</span>}
-        <DocumentValueView value={value} openLink={openLink} />
-        {stated && item.after !== undefined && <span className="document-compound__words">{item.after}</span>}
-      </span>
-    );
-  };
-  return (
-    <span className={`document-compound${end ? " is-end" : ""}`}>
-      <span className="document-compound__line is-primary">{first === undefined ? null : part(first)}</span>
-      {rest.length > 0 && <span className="document-compound__line is-secondary">{rest.map(part)}</span>}
-    </span>
-  );
 }

@@ -88,14 +88,17 @@ function OverviewMetric({
         <strong title={value}>{value}</strong>
         {badge && <span className="kpi__badge" aria-hidden="true">{badge}</span>}
       </span>
-      <small title={detailContent ? undefined : detail}>
-        {detailContent ? (
-          <>
-            <span className="visually-hidden">{detail}</span>
-            <span aria-hidden="true" title={detail}>{detailContent}</span>
-          </>
-        ) : detail}
-      </small>
+      {/* A figure without a caption draws no empty line under its number. */}
+      {detail && (
+        <small title={detailContent ? undefined : detail}>
+          {detailContent ? (
+            <>
+              <span className="visually-hidden">{detail}</span>
+              <span aria-hidden="true" title={detail}>{detailContent}</span>
+            </>
+          ) : detail}
+        </small>
+      )}
     </>
   );
 

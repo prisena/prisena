@@ -29,8 +29,6 @@ export interface ActivePageBlock {
 interface ActivePageIdentity {
   readonly sessionId: string;
   readonly tabId: string;
-  readonly sourceName: string;
-  readonly sourceRevision: string;
   readonly pageId: string;
   readonly pageTitle: string;
   /**
@@ -38,8 +36,6 @@ interface ActivePageIdentity {
    * page, else the page's title — so a Tool names the subject as the page does.
    */
   readonly subjectName: string;
-  /** The page's trail, each crumb with its level's icon. */
-  readonly pageCrumbs: readonly DocumentBreadcrumb[];
 }
 
 /**
@@ -145,13 +141,10 @@ function activePage(session: InspectionSessionBinding): {
     identity: {
       sessionId: session.tab.sessionId,
       tabId: session.tab.tabId,
-      sourceName: session.tab.sourceName,
-      sourceRevision: session.tab.sourceRevision,
       pageId,
       pageTitle: resolved.title,
       // The same rule as the page's subject bar (DocumentRenderer).
       subjectName: pageId === landingPageId(view.overview) ? view.overview.sourceName : resolved.title,
-      pageCrumbs: resolved.breadcrumbs,
     },
     blocks: resolved.page?.blocks ?? [],
     resolved,

@@ -1,12 +1,12 @@
 import { useMemo, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
-import type { DocumentBreadcrumb, DocumentRowsAnnotation, DocumentRowsWindow } from "../../types";
+import type { DocumentRowsAnnotation, DocumentRowsWindow } from "../../types";
 import { DocumentLink, type DocumentLinkOpener } from "./documentValues";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { ArrowGrid } from "../table/ArrowGrid";
 import type { ViewportHeight, VirtualColumn, VirtualColumnTone } from "../table/VirtualTable";
 import { isLevelTone } from "../primitives/levelTone";
-import { boundIcon, crumbVisual, iconLevel } from "./documentIcons";
+import { boundIcon, iconLevel } from "./documentIcons";
 
 /**
  * The tone of an annotation column: the declared level its values count in,
@@ -172,42 +172,5 @@ export function DocumentRowsNotes({ window }: { window: DocumentRowsWindow }) {
     <ul className="document-rows__notes">
       {notes.map((note, index) => <li key={index}>{note}</li>)}
     </ul>
-  );
-}
-
-/**
- * What a rows window is rows of, as a trail of the levels it was read from:
- * the source first, under the target's own icon, then each segment the
- * plugin names under its level's icon and in its level's tone, chevrons
- * between them. A segment names its level, never a route: the trail says
- * where the rows come from, the crumbs above the page say where it sits.
- */
-export function DocumentScopeTrail({ sourceName, sourceIcon, scope, label }: {
-  sourceName: string;
-  sourceIcon: WorkbenchIconName;
-  scope: readonly DocumentBreadcrumb[];
-  label: string;
-}) {
-  const segments = [
-    { key: "source", label: sourceName, icon: sourceIcon, tone: "file" as const },
-    ...scope.map((segment, index) => {
-      const visual = crumbVisual(segment.icon);
-      return { key: `${index}:${segment.label}`, label: segment.label, icon: visual.icon, tone: visual.tone };
-    }),
-  ];
-  return (
-    <div className="preview-scope-trail" aria-label={label}>
-      <ol className="preview-scope-trail__list">
-        {segments.map((segment, index) => (
-          <li key={segment.key} className="preview-scope-trail__part" data-scope-depth={index}>
-            {index > 0 && <WorkbenchIcon name="chevron" />}
-            <span className={`preview-scope-trail__segment is-${segment.tone}`} title={segment.label}>
-              <WorkbenchIcon name={segment.icon} />
-              <span>{segment.label}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
-    </div>
   );
 }

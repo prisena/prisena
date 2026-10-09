@@ -123,7 +123,6 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
             <>
               <div className="generator-sidebar__intro">
                 <strong id="generator-flow-title">{t("generator.flowTitle")}</strong>
-                <p>{t("generator.flowDescription")}</p>
               </div>
               <fieldset disabled={disabled} className="generator-flow__fieldset">
                 <legend className="visually-hidden">{t("generator.configuration")}</legend>
@@ -136,7 +135,6 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
                         if (scaleFactor) edit((current) => transitionGenerationDraft(current, { type: "scale", scaleFactor }));
                       }}>{GENERATION_SCALES.map((scale) => <option key={scale} value={scale}>{t(GENERATION_SCALE_LABELS[scale])}</option>)}</select>
                     </label>
-                    <p className="generator-sidebar__hint">{t("generator.description")}</p>
                   </FlowStepSection>
                   <FlowStepSection step="tables" ordinal={2} state={stepState("tables")} summary={stepSummary("tables")} open={openStep === "tables"} onOpen={setOpenStep} onNext={() => setOpenStep(next("tables"))}>
                     <div className="generator-sidebar__selection-actions">
@@ -157,7 +155,6 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
                           <span>{t(generationFormatLabelKey(choice))}</span>
                         </label>
                       ))}</div>
-                      <p className="generator-sidebar__hint">{t("generator.formatOptionsHint")}</p>
                     </fieldset>
                     <GeneratorFormatOptions draft={draft} problems={optionProblems} onEdit={edit} />
                     {optionProblems.length > 0 ? <p className="generator-sidebar__option-error" role="status">{t("generator.options.fixBeforeGenerating")}</p> : null}
@@ -205,7 +202,6 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
           </div>
         ) : null}
       </form>
-      <footer className="generator-sidebar__footer">{t("generator.localOutput")}</footer>
     </div>
   );
 }

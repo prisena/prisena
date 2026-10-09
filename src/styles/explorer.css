@@ -25,7 +25,6 @@
 .status-bar__group--middle { overflow: hidden; }
 .status-bar__group--right { flex: 0 1 auto; justify-content: flex-end; overflow: hidden; }
 .status-bar__group--right > * { flex-shrink: 0; }
-.status-bar__revision { display: block; overflow: hidden; text-overflow: ellipsis; }
 .status-bar__item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
 .status-bar__source { color: var(--text-primary); }
 /* A plain 16px glyph slot, as a Code-OSS status bar item draws its codicon:
@@ -35,7 +34,6 @@
 .status-bar__kind > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
 /* Each format keeps its own identity colour. */
 .status-bar__kind.is-parquet { color: var(--icon-parquet); }
-.status-bar__revision { color: var(--text-muted); }
 .status-bar__busy { color: var(--text-primary); }
 .status-bar .tag { font-size: 11px; }
 /* The development build's performance line: one muted line that truncates
@@ -230,58 +228,19 @@
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-page { --properties-tone: var(--level-page); }
 
 /* The subject on one line, in its page's subject-bar grammar: its emblem in
- * a box tinted with its level's colour, its kind, its name, where it lives,
- * the Revision the Session is bound to (the way into the Revision page), then
- * how it is reached, the provenance every group shares and the Session's
- * state. It wraps rather than clips, so the path gives way first and the
- * Revision is never lost. */
-.properties-tool-view .properties-tool__identity { min-height: 26px; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); row-gap: 2px; padding-block-end: 6px; border-bottom: 1px solid var(--border-editor); }
+ * a box tinted with its level's colour, its kind, its name, then only what
+ * nothing else on screen says — how it is reached, a provenance other than
+ * the decoder's own and a read in flight (ADR-0175). The name gives way first. */
+.properties-tool-view .properties-tool__identity { min-height: 26px; display: flex; align-items: center; column-gap: var(--space-2); padding-block-end: 6px; border-bottom: 1px solid var(--border-editor); }
 .properties-tool-view .properties-tool__emblem { width: 22px; height: 22px; flex: 0 0 auto; display: grid; place-items: center; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--properties-tone) 36%, transparent); border-radius: var(--radius-control); background: color-mix(in srgb, var(--properties-tone) 11%, transparent); color: var(--properties-tone); }
 .properties-tool-view .properties-tool__emblem > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
 .properties-tool-view .properties-tool__identity > .eyebrow { flex: 0 0 auto; }
 .properties-tool-view .properties-tool__name { min-width: 0; flex: 0 1 auto; margin: 0; overflow: hidden; line-height: inherit; color: var(--text-heading); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.properties-tool-view .properties-tool__path { min-width: 0; flex: 1 1 160px; overflow: hidden; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--font-size-2xs); text-overflow: ellipsis; white-space: nowrap; }
-/* The hash is a drill (ADR-0109), and the drill grammar is written for a
- * table cell: full width and a chevron pushed to the far edge. Here it is an
- * inline reading beside the path, the chevron against the hash it belongs to. */
-.properties-tool-view .properties-tool__revision { flex: 0 0 auto; color: var(--text-muted); font: var(--font-size-2xs) var(--font-mono); white-space: nowrap; }
-.properties-tool-view .properties-tool__revision.table-drill-link { width: auto; height: auto; padding: 0; }
-.properties-tool-view .properties-tool__revision.table-drill-link > .workbench-icon { margin-left: 0; }
 .properties-tool-view .properties-tool__status { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; }
 
-/* Where a subject below the file sits: the Tab's trail up to the subject's
- * page, the breadcrumb's crumbs at the line's size. A crumb is a way there
- * as the breadcrumb's is — plain words that underline under the pointer, its
- * icon in its level's colour — not a reading in that colour. */
-.properties-tool-view .properties-tool__trail { min-width: 0; flex: 1 1 200px; color: var(--text-muted); font-size: var(--font-size-2xs); }
-.properties-tool-view .properties-tool__trail > ol { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin: 0; padding: 0; list-style: none; }
-.properties-tool-view .properties-tool__crumb { --crumb-tone: var(--text-muted); min-width: 0; display: inline-flex; align-items: center; }
-.properties-tool-view .properties-tool__crumb.is-tone-file { --crumb-tone: var(--level-file); }
-.properties-tool-view .properties-tool__crumb.is-tone-data { --crumb-tone: var(--semantic-data); }
-.properties-tool-view .properties-tool__crumb.is-tone-data-file { --crumb-tone: var(--level-data-file); }
-.properties-tool-view .properties-tool__crumb.is-tone-schema { --crumb-tone: var(--level-schema); }
-.properties-tool-view .properties-tool__crumb.is-tone-level-1 { --crumb-tone: var(--level-1); }
-.properties-tool-view .properties-tool__crumb.is-tone-level-2 { --crumb-tone: var(--level-2); }
-.properties-tool-view .properties-tool__crumb.is-tone-level-3 { --crumb-tone: var(--level-3); }
-.properties-tool-view .properties-tool__crumb.is-tone-level-4 { --crumb-tone: var(--level-4); }
-.properties-tool-view .properties-tool__crumb.is-tone-page { --crumb-tone: var(--level-page); }
-.properties-tool-view .properties-tool__crumb > :is(button, span:not(.properties-tool__crumb-separator)) { min-width: 0; display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; color: var(--text-secondary); background: none; border: 0; font: inherit; white-space: nowrap; }
-.properties-tool-view .properties-tool__crumb > button { cursor: pointer; }
-.properties-tool-view .properties-tool__crumb > button:is(:hover, :focus-visible) { color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; }
-.properties-tool-view .properties-tool__crumb .workbench-icon { width: 12px; height: 12px; font-size: 12px; color: var(--crumb-tone); }
-.properties-tool-view .properties-tool__crumb-separator { display: inline-flex; padding: 0 2px; }
-.properties-tool-view .properties-tool__crumb-separator > .workbench-icon { color: var(--text-faint); }
-.properties-tool-view .properties-tool__crumb-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* The words that say the file stands in for a page with no properties of
- * its own. */
-.properties-tool-view .properties-tool__fell-back { min-width: 0; color: var(--text-muted); font-size: var(--font-size-2xs); font-style: italic; }
-
-/* Docked in a side bar the Tool reads like an Inspector: the path and the
- * Revision take their own lines under the name, and a caveat's title sits
- * over its words. The list is one column by its own measure. */
+/* Docked in a side bar the Tool reads like an Inspector: a caveat's title
+ * sits over its words. The list is one column by its own measure. */
 @container workspace-pane (max-width: 520px) {
-  .properties-tool-view .properties-tool__path, .properties-tool-view .properties-tool__revision { flex-basis: 100%; order: 10; }
-  .properties-tool-view .properties-tool__revision.table-drill-link { justify-content: flex-start; }
   .properties-tool-view .properties-tool__note { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -318,12 +277,9 @@
 .properties-tool-view .properties-tool__term-icon { display: inline-flex; flex: 0 0 auto; color: var(--properties-tone); }
 .properties-tool-view .properties-tool__term-icon > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
 .properties-tool-view .properties-tool__value { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; color: var(--text-secondary); font-variant-numeric: tabular-nums; line-height: 20px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
-/* An identifier wraps rather than truncates: a clipped file name or key is
- * not a shorter reading of the evidence, it is a different one. It breaks
- * where its own seams are, and anywhere only when a run between seams is
- * itself too long for the column; its row grows to hold it. */
-.properties-tool-view .properties-tool__value:has(code) { padding-block: 2px; line-height: 16px; white-space: normal; }
-.properties-tool-view .properties-tool__value code { overflow-wrap: anywhere; }
+/* Every fact is one row (ADR-0175): a reading too long for its column ends
+ * in an ellipsis, its whole words the row's tooltip, and a path gives way in
+ * its middle so its file's name stays read (`PathText`). */
 .properties-tool-view .properties-tool__fact.is-rank-lead .properties-tool__value { color: var(--text-primary); font-weight: 620; }
 .properties-tool-view .properties-tool__fact.is-rank-trace :is(.properties-tool__term, .properties-tool__value) { color: var(--text-faint); }
 .properties-tool-view .properties-tool__value .structure-ledger__chips { flex-wrap: nowrap; }

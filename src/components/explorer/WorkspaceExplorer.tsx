@@ -351,10 +351,9 @@ function WorkspaceExplorerWelcomePane({
               {t("explorer.openFolder")}
             </button>
           </div>
-          <p>{t("explorer.emptyMessage")}</p>
+          {/* The buttons say what they open (ADR-0175). */}
           {onOpenConnection && (
             <>
-              <p>{t("explorer.emptyConnectionLead")}</p>
               <div className="workspace-explorer__welcome-actions">
                 <button
                   type="button"

@@ -109,12 +109,9 @@ describe("Preview context rail", () => {
       kind: "filePreview",
       sessionId: "session-preview",
       tabId: "tab-preview",
-      sourceName: "events.parquet",
-      sourceRevision: "rev-preview",
       pageId: "overview",
       pageTitle: "Overview",
       subjectName: "events.parquet",
-      pageCrumbs: [],
       blocks: [],
       slot,
     };

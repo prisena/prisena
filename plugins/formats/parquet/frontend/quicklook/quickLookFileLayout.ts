@@ -173,16 +173,15 @@ export function litRegions(
 }
 
 /**
- * What the layout's head says of the whole file: its bytes, then that every
- * one is declared — or how many are not, and how many structures the footer
- * placed without a length.
+ * What the layout's head says of the whole file: its bytes, then only what
+ * falls short — how many are not declared, and how many structures the footer
+ * placed without a length (ADR-0175: a whole account says nothing more).
  */
 export function layoutStatement(layout: QuickLookFileLayout, t: Translate, formats: Formatters): string {
   const undeclared = kindTotal(layout, "undeclared").bytes;
   const unknown = layout.totals.reduce((sum, total) => sum + total.unknownLengths, 0);
   return [
     t("quickLook.layout.fileBytes", { bytes: formats.number(layout.fileBytes) }),
-    ...(undeclared === 0 && unknown === 0 ? [t("quickLook.layout.accounted")] : []),
     ...(undeclared === 0 ? [] : [t("quickLook.layout.notDeclared", { bytes: formats.bytes(undeclared) })]),
     ...(unknown === 0 ? [] : [unknown === 1
       ? t("quickLook.layout.lengthsNotDeclaredOne")

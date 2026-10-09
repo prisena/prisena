@@ -102,15 +102,17 @@
 
 /* ---- the context rail --------------------------------------------------------
  * The rail states its readings as the Document's fact lines do: a muted term
- * that takes its words, a value at reading size that wraps rather than elides,
- * one row rhythm, and faint alternating bands instead of rules. */
+ * that takes its words, a value at reading size, one row rhythm, and faint
+ * alternating bands instead of rules. Each fact is one line: a term or a
+ * reading too long for the rail ends in an ellipsis, its whole words its
+ * tooltip (ADR-0175). */
 .data-tool-view__context { width: 100%; height: 100%; min-width: 0; min-height: 0; box-sizing: border-box; display: grid; grid-auto-rows: max-content; align-content: start; overflow: auto; padding: 0 var(--tool-page-seam-inset) 0 var(--tool-page-band-bleed); background: transparent; }
 .data-tool-view__context dl { min-width: 0; display: grid; grid-template-columns: fit-content(36%) minmax(0, 1fr); column-gap: 10px; margin: 0 calc(-1 * var(--tool-page-band-bleed)); }
 .data-tool-view__context dl > div { grid-column: 1 / -1; min-width: 0; min-height: 24px; box-sizing: border-box; display: grid; grid-template-columns: subgrid; align-items: baseline; padding: 4px var(--tool-page-band-bleed); }
 .data-tool-view__context dl > div:nth-child(odd) { background: color-mix(in srgb, var(--text-primary) 3.5%, transparent); }
-.data-tool-view__context dt { min-width: 0; color: var(--text-muted); font-size: var(--font-size-2xs); line-height: 16px; }
-.data-tool-view__context dd { min-width: 0; margin: 0; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; line-height: 16px; overflow-wrap: anywhere; }
-.data-tool-view__context dd .document-link { white-space: normal; text-align: inherit; }
+.data-tool-view__context dt { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-2xs); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.data-tool-view__context dd { min-width: 0; margin: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.data-tool-view__context dd .document-link { text-align: inherit; }
 .data-tool-view__context code { color: var(--text-code); font: var(--font-size-2xs)/16px var(--font-mono); }
 /* Mono's taller ascent would raise a code value's line by a pixel. */
 .data-tool-view__context dd code { vertical-align: top; }
@@ -135,10 +137,6 @@
  * stays reachable (ADR-0079). */
 .data-tool-view__blocks { --page-inset: var(--tool-page-seam-inset); height: 100%; min-height: 0; box-sizing: border-box; overflow: auto; padding: 0; scrollbar-gutter: stable; }
 .data-tool-view__blocks .account-page__grid { gap: 0; }
-/* A value set from the start after a number set to the end gets a wider
- * gutter, so the two never read as one figure ("0 1"). */
-.data-tool-view__blocks .virtual-table__row > .virtual-table__cell.is-number + .virtual-table__cell:not(.is-number),
-.data-tool-view__blocks .virtual-table__cell--header.is-number + .virtual-table__cell--header:not(.is-number) > :is(.virtual-table__header-label, .virtual-table__sort-button) { padding-inline-start: var(--space-6); }
 .data-tool-view__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 /* ---- empty, ready and reading states ---------------------------------------- */

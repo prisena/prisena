@@ -65,7 +65,6 @@ export const parquetMessages = {
   // fields a region is located by are the format's own names, not copy.
   "quickLook.layout.title": "File layout",
   "quickLook.layout.fileBytes": "{bytes} B",
-  "quickLook.layout.accounted": "every byte accounted for",
   "quickLook.layout.notDeclared": "{bytes} not declared",
   "quickLook.layout.lengthsNotDeclared": "{count} lengths not declared",
   "quickLook.layout.lengthsNotDeclaredOne": "1 length not declared",

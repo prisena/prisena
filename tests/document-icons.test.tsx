@@ -347,7 +347,8 @@ describe("the Document renderer draws what a document names", () => {
     // The links are the tiles' ways in, named by where they lead.
     expect(strip).toContain('aria-label="Open Row Groups"');
     expect(strip).toContain('aria-label="Open Schema"');
-    expect(strip).toContain("declared logical rows");
+    // A caption states only what its label and number do not (ADR-0175).
+    expect(strip).not.toContain("declared logical rows");
     // The stored bytes read against what they decode to: the Worker states
     // both numbers and the ratio, the byte formatter spells them, and the
     // ratio is drawn beside its band.
@@ -375,7 +376,7 @@ describe("the Document renderer draws what a document names", () => {
     // A figure with no ratio keeps its caption as written and no badge.
     const rows = strip.slice(strip.indexOf("overview-metric is-data"), strip.indexOf("overview-metric is-level-1"));
     expect(rows).not.toContain("kpi__badge");
-    expect(rows).toContain('<small title="declared logical rows">declared logical rows</small>');
+    expect(rows).not.toContain("<small");
     // The file's own facts are the Properties Tool's (ADR-0156, ADR-0158):
     // the page draws none of them, and each keeps the icon it names for its
     // group there — Source the data file, Format the target, Encoding and
@@ -400,10 +401,10 @@ describe("the Document renderer draws what a document names", () => {
     const page = recordedPage(parquetDocument, PARQUET_PAGES.rowGroup0, "row-group:0");
     const table = page.blocks.find((block) => block.type === "table" && block.title === "Column Chunks");
     if (table?.type !== "table") throw new Error("the Row Group page lists its Column Chunks");
-    expect(table.columns.map((column) => column.label).slice(5, 8)).toEqual(["Compressed", "Uncompressed", "Ratio"]);
-    expect(table.columns[7]!.kind).toBe("compressionRatio");
+    expect(table.columns.map((column) => column.label).slice(4, 7)).toEqual(["Compressed", "Uncompressed", "Ratio"]);
+    expect(table.columns[6]!.kind).toBe("compressionRatio");
     const formats = createFormatters("en");
-    const [compressed, uncompressed] = [table.rows[0]![5]!, table.rows[0]![6]!];
+    const [compressed, uncompressed] = [table.rows[0]![4]!, table.rows[0]![5]!];
     if (compressed.kind !== "bytes" || uncompressed.kind !== "bytes") throw new Error("sizes are byte counts");
     // The Row Group's own facts are the Properties Tool's: the page draws its
     // listing, not its structure or physical layout (ADR-0158).
@@ -418,7 +419,7 @@ describe("the Document renderer draws what a document names", () => {
     if (layout?.type !== "keyValues") throw new Error("the Row Group page states its physical layout");
     expect(layout.rows.map((row) => row.label).slice(0, 3)).toEqual(["Compressed", "Uncompressed", "Compression ratio"]);
     // Every ratio is drawn beside its band, in the table and in the facts.
-    const ratio = table.rows[0]![7]!;
+    const ratio = table.rows[0]![6]!;
     if (ratio.kind !== "compressionRatio") throw new Error("a ratio is a compression ratio");
     const band = `compression-ratio-indicator--${compressionRatioBand(ratio.value)}`;
     expect(html.split(band).length - 1).toBeGreaterThanOrEqual(2);
@@ -475,9 +476,10 @@ describe("the Document renderer draws what a document names", () => {
   test("the Schema catalog draws each field's cardinality, its group or leaf mark, its types and its storage", () => {
     const page = recordedPage(parquetDocument, PARQUET_PAGES.schema, "schema");
     const html = render(mockOverview, page);
-    // Five tiles: the schema's shape and what its leaves store.
-    expect(html.match(/class="kpi overview-metric/g)).toHaveLength(5);
-    expect(html).toContain(">Stored<");
+    // Four tiles, the schema's shape: what its leaves store is the Overview's
+    // figure, not repeated here (ADR-0175).
+    expect(html.match(/class="kpi overview-metric/g)).toHaveLength(4);
+    expect(html).not.toContain(">Stored<");
     const catalog = openingTag(html, "role", "treegrid");
     expect(catalog).toContain('aria-label="Columns"');
     // Each row's companion is drawn before its name, which follows its mark.
@@ -509,7 +511,8 @@ describe("the Document renderer draws what a document names", () => {
     expect(html).toContain('<ol class="document-flow__stages" aria-label="Physical value provenance">');
     expect(html).toContain('class="document-flow__joint" aria-hidden="true"');
     expect(html).toMatch(/data-stage="last"><small>Decoded value<\/small><span class="document-marked is-tag is-type is-physical/);
-    expect(html).toContain('class="document-flow__notes"');
+    // The stages are the reading; no note explains them (ADR-0175).
+    expect(html).not.toContain('class="document-flow__notes"');
     // Each section's first bytes in its tone.
     expect(html).toMatch(/<code class="document-hex is-(structure|presence|values|dictionary)" title="[0-9a-f ]+">/);
   });
@@ -532,10 +535,11 @@ describe("the Document renderer draws what a document names", () => {
   test("the Workbench's Query and Properties sit between a page's data reads and the pages it opens", () => {
     const recorded = recordedPage(parquetDocument, PARQUET_PAGES.page001, "page:0:0:1");
     // A way on to another page, as a page may offer from its subject bar:
-    // here its Location's way up to its Row Group.
-    const location = recorded.blocks.find((block) => block.type === "keyValues" && block.title === "Location");
-    const up = location?.type === "keyValues" ? location.rows[0]!.value : null;
-    if (up?.kind !== "link") throw new Error("A Page's Location leads up to its Row Group");
+    // here a way up to its Row Group, as the Row Groups listing links it.
+    const listing = recordedPage(parquetDocument, PARQUET_PAGES.rowGroups, "row-groups");
+    const groups = listing.blocks.find((block) => block.type === "table");
+    const up = groups?.type === "table" ? groups.rows[0]![0]! : null;
+    if (up?.kind !== "link") throw new Error("The Row Groups listing leads to its first Row Group");
     const page = { ...recorded, actions: [...(recorded.actions ?? []), { ...up, label: "Row Group" }] };
     const reads = (workbench: DocumentWorkbenchReads) => {
       const html = render(mockOverview, page, { openLink: () => {}, canRead: () => true },

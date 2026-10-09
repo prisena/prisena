@@ -710,7 +710,6 @@ function InspectorWorkbenchLayout({
           : undefined}
       />
       <StatusBar
-        overview={activeSession?.document.overview ?? null}
         openingTab={activeOpeningTab?.kind === "opening" ? activeOpeningTab : null}
         queryRunning={runningSessionIds.length > 0}
         generating={generating}

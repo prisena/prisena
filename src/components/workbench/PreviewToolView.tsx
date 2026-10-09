@@ -10,7 +10,7 @@ import {
   documentSessionCanRead,
   useDocumentProducer,
 } from "../document/DocumentFileView";
-import { DocumentRowsGrid, DocumentScopeTrail, documentRowsNotes } from "../document/DocumentRowsGrid";
+import { DocumentRowsGrid, documentRowsNotes } from "../document/DocumentRowsGrid";
 import { MarkedWords } from "../document/documentMarks";
 import { DocumentLink, documentReadRefusalCopy, type DocumentLinkOpener } from "../document/documentValues";
 import { ContextRail, type ContextRailFact } from "../primitives/ContextRail";
@@ -47,8 +47,7 @@ export function PreviewToolView() {
       <div className="data-tool-view" role="region" aria-label={t("preview.toolAriaLabel")}>
         <ToolPage icon="preview" title={t("preview.title")}>
           <div className="tool-page__empty">
-            <strong>{t("preview.toolEmptyTitle")}</strong>
-            <p>{t("preview.toolEmptyMessage")}</p>
+            <p>{t("preview.toolEmptyTitle")}</p>
           </div>
         </ToolPage>
       </div>
@@ -70,9 +69,8 @@ function PreviewReady({ session, context }: {
   if (context.blocks.length === 0) {
     return (
       <div className="data-tool-view" role="region" aria-label={t("preview.toolAriaLabel")}>
-        <ToolPage icon="preview" kind={t("preview.title")} title={context.subjectName} source={context.sourceName}>
+        <ToolPage icon="preview" kind={t("preview.title")} title={context.subjectName}>
           <div className="tool-page__empty">
-            <strong>{t("preview.toolEmptyTitle")}</strong>
             <p>{t("preview.toolNothing")}</p>
           </div>
         </ToolPage>
@@ -90,10 +88,10 @@ function PreviewReady({ session, context }: {
   const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
   return (
     <div className="data-tool-view" role="region" aria-label={t("preview.toolAriaLabel")}>
-      <ToolPage icon="preview" kind={t("preview.title")} title={context.subjectName} source={context.sourceName}>
+      {/* The read's own words say what it reads (ADR-0175): the page offers
+        * its reads and nothing that explains them. */}
+      <ToolPage icon="preview" kind={t("preview.title")} title={context.subjectName}>
         <div className="tool-page__empty">
-          <strong>{t("preview.toolReadyTitle")}</strong>
-          <p>{t("preview.toolReadyMessage")}</p>
           {readable && offered.length < context.blocks.length && <p>{t("document.readUnavailable")}</p>}
           {waitCopy !== null && <p role="status">{t(waitCopy.full)}</p>}
           {offered.length > 0 && (
@@ -198,7 +196,7 @@ function PreviewWindow({ session, context, slot }: {
           ) : refused ? (
             <div className="preview-tool-surface__state" role="status">
               <strong>{t("preview.title")}</strong>
-              <span>{t(waitCopy !== null ? "document.readRefused" : "preview.toolReadyMessage")}</span>
+              {waitCopy !== null && <span>{t("document.readRefused")}</span>}
               {readable && (
                 <button type="button" className="document-action" onClick={() => page(slot.rows.offset)}
                   disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
@@ -268,26 +266,15 @@ export function PreviewContextRail({ context, slot, pager, openLink }: {
   // A one-column window is one column's values: it names the column and its
   // type, after the type's Data Type family mark.
   const column = data?.columns.length === 1 ? data.columns[0]! : null;
+  // What the rows are of is the page the Tool names and the breadcrumb above
+  // it, and the Session's Revision is the Properties Tool's: the rail states
+  // the window's own scope and only the bound its Pager does not (ADR-0175).
+  const exactWindow = data !== null && data.total !== null && data.table.numRows > 0;
   const facts: ContextRailFact[] = [
-    {
-      label: t("preview.scope"),
-      value: data
-        ? {
-            kind: "rendered",
-            label: `${slot.title}: ${[context.sourceName, ...data.scope.map((segment) => segment.label)].join(" / ")}`,
-            // The rows the reader asked for, then what they are rows of, each
-            // level under its own icon.
-            content: (
-              <span className="preview-scope">
-                <span className="preview-scope__title">{slot.title}</span>
-                <DocumentScopeTrail sourceName={context.sourceName} sourceIcon="dataFile" scope={data.scope}
-                  label={t("preview.scope")} />
-              </span>
-            ),
-          }
-        : { kind: "text", value: slot.title },
-    },
-    { label: t("preview.window"), value: { kind: "text", value: windowLabel(slot, t, formats.number) } },
+    { label: t("preview.scope"), value: { kind: "text", value: slot.title } },
+    ...(exactWindow ? [] : [
+      { label: t("preview.window"), value: { kind: "text" as const, value: windowLabel(slot, t, formats.number) } },
+    ]),
     ...(data ? [
       {
         label: t("preview.columns"),
@@ -340,7 +327,6 @@ export function PreviewContextRail({ context, slot, pager, openLink }: {
       ...notesFact(documentRowsNotes(data, t, formats.number, { withWarnings: false, withByteLimit: false }), t("preview.notes")),
       ...warningsFact(data.warnings, t("preview.warningsLabel"), t("preview.warnings", { count: formats.number(data.warnings.length) })),
     ] : []),
-    { label: t("evidence.revision"), value: { kind: "code", value: context.sourceRevision } },
   ];
   return (
     <ContextRail

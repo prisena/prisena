@@ -333,3 +333,11 @@
 .overview-detail-card__open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .overview-detail-card__open .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
 .overview-detail-card__stack { display: grid; gap: 12px; padding-top: 8px; }
+
+/* A path gives way in its middle (ADR-0175, `PathText`): its directories
+ * shrink first, to an ellipsis, so its last segment — the file's name — is
+ * the last thing a narrow column loses. */
+.path-text { min-width: 0; max-width: 100%; display: inline-flex; vertical-align: bottom; white-space: nowrap; }
+.path-text.document-cell { display: flex; }
+.path-text__head { min-width: 2ch; flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; }
+.path-text__tail { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }

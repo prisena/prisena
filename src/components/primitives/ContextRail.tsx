@@ -1,6 +1,7 @@
 import type { KeyboardEvent, ReactNode } from "react";
+import { useI18n } from "../../i18n";
 import { SqlHighlightedCode } from "../sql-editor/SqlEditor";
-import { EvidenceValueView } from "./StructureLedger";
+import { EvidenceValueView, evidenceValueWords } from "./StructureLedger";
 import type { EvidenceValue } from "./structureEvidence";
 
 /**
@@ -27,14 +28,17 @@ export function ContextRail({
   navigation?: ReactNode;
   badge?: ReactNode;
 }) {
+  const { formats } = useI18n();
   return (
     <aside className="data-tool-view__context" aria-label={ariaLabel}>
       {navigation}
       <dl>
+        {/* One line a fact: a reading too long for the rail ends in an
+          * ellipsis, its whole words its tooltip (ADR-0175). */}
         {facts.map((fact) => (
           <div key={fact.label}>
-            <dt>{fact.label}</dt>
-            <dd><EvidenceValueView value={fact.value} /></dd>
+            <dt title={fact.label}>{fact.label}</dt>
+            <dd title={evidenceValueWords(fact.value, formats)}><EvidenceValueView value={fact.value} /></dd>
           </div>
         ))}
       </dl>

@@ -3,11 +3,10 @@ import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { BUILD_GENERATOR, BUILD_QUERY, BUILT_FORMAT_IDS } from "../../src/buildSelection";
-import { I18nProvider, useI18n } from "../../src/i18n";
+import { I18nProvider } from "../../src/i18n";
 import { en } from "../../src/i18n/en";
 import { WorkspaceWelcome } from "../../src/components/workbench/WorkspaceWelcome";
 import { PreviewContextRail, PreviewPager } from "../../src/components/workbench/PreviewToolView";
-import { revisionGuardRows } from "../../src/components/revision/revisionRows";
 import { SETTINGS_CATALOG, SETTINGS_DOMAINS } from "../../src/components/settings/settingsCatalog";
 import type { DocumentPreviewSlot } from "../../src/types";
 import { tableFromArrays } from "apache-arrow";
@@ -61,18 +60,10 @@ const slot: DocumentPreviewSlot = {
 };
 const contextRail = render(<PreviewContextRail
   context={{ kind: "filePreview", sessionId: "session", tabId: "tab",
-    sourceName: "events.parquet", sourceRevision: "revision-1",
-    pageId: "overview", pageTitle: "Overview", subjectName: "events.parquet", pageCrumbs: [], blocks: [], slot }}
+    pageId: "overview", pageTitle: "Overview", subjectName: "events.parquet", blocks: [], slot }}
   slot={slot}
   pager={<PreviewPager slot={slot} onPageChange={noop} />}
 />);
 assert.match(contextRail, /more rows may follow/);
 assert.doesNotMatch(contextRail, /Use Query to continue|Query for a full scan/);
 
-function GuardRows() {
-  const { t } = useI18n();
-  return <pre>{JSON.stringify(revisionGuardRows(t))}</pre>;
-}
-const revisionGuard = render(<GuardRows />);
-assert.match(revisionGuard, /Preview and detail reads where supported/);
-assert.doesNotMatch(revisionGuard, /Query|every Run/);

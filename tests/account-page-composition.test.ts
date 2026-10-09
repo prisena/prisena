@@ -140,8 +140,10 @@ describe("middle-page composition", () => {
     expect(compositions.filter((item) => item.module === "document:parquet").map((item) => item.page))
       .toEqual(expect.arrayContaining(["overview", "schema", "row-groups", "row-group:0",
         "column-chunk:0:0", "page:0:0:1"]));
-    // A physical Page as projected, and as its detail read completes it (ADR-0160).
-    expect(compositions.filter((item) => item.page === "page:0:0:1")).toHaveLength(2);
+    // A physical Page as its detail read completes it (ADR-0160). Projected,
+    // it draws no account: its facts are the Properties Tool's and where it
+    // sits is the breadcrumb's (ADR-0175).
+    expect(compositions.filter((item) => item.page === "page:0:0:1")).toHaveLength(1);
   });
 
   test("gives each page exactly one most-detailed account", () => {
@@ -168,11 +170,16 @@ describe("middle-page composition", () => {
     // bar and a wall of rows, and every number in those rows is a quantity with
     // no size: `#0 · 401,315 rows · 29.2 MiB` says nothing until the reader
     // knows the file holds 128.4M rows in 9.14 GiB. The claims band is where
-    // the whole those rows are parts of belongs.
+    // the whole those rows are parts of belongs — except on a listing of the
+    // file's own members, which states no subject of its own: there the
+    // Properties Tool beside it states the file's whole, and repeating the
+    // Overview's figures over it was the duplication ADR-0175 removed.
+    const fileListings = new Set(["row-groups"]);
     const offenders = compositions
       .filter((composition) => composition.kinds.length === 1)
       .filter((composition) => composition.kinds[0] === "collection")
       .filter((composition) => !composition.claims)
+      .filter((composition) => !(composition.module === "document:parquet" && fileListings.has(composition.page)))
       .map((composition) => `${composition.page} (${composition.module})`);
 
     expect(offenders).toEqual([]);

@@ -83,7 +83,6 @@ export function ConnectionsSidebar({
     <div className="connections-sidebar">
       <header className="connections-sidebar__header">
         <div>
-          <span>{t("connections.kicker")}</span>
           <h2>{t("connections.title")}</h2>
         </div>
         <div className="connections-sidebar__header-actions">
