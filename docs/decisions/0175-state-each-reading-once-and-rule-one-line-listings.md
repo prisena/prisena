@@ -1,5 +1,8 @@
 # ADR-0175: State each reading once, and draw every listing one line a row between column rules
 
+> [!WARNING]
+> **Partly superseded by [ADR-0177](0177-open-every-layer-page-with-figures-a-picture-then-details.md) on 2026-10-11:** decision 1's Row Groups listing states figures of its own again — how its Row Groups are sized, none of them the Overview's wholes — and every layer page opens with its figures and one picture before its details. The Arrow page keeps decision 1. The body below is preserved verbatim.
+
 - **Status:** Accepted and implemented 2026-10-09; the Rust and Bun gates and a
   Browser Mock pass over every page and Tool in light and dark pass; a native
   WKWebView click-through is the owner's

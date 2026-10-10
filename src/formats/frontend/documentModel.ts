@@ -47,8 +47,10 @@ import type {
  * order and depth, a list or a page's tags holding only scalar values, a
  * compression ratio that is not negative, Tool admission, a link naming an
  * icon and a mark at once, a row naming both a detail and detail parts, a
- * flow's stage bound, a byte sample's named ranges (in order, apart and
- * inside it) and its total, and references to listed pages. A payload the Worker
+ * flow's stage bound, a picture's bars (ADR-0177: at least one, every value
+ * a count of one kind that is never negative or absent, only bars naming a
+ * link, and drawn on the page), a byte sample's named ranges (in order,
+ * apart and inside it) and its total, and references to listed pages. A payload the Worker
  * would have refused is refused here too, before the Workbench keeps it.
  * Icon names and mark ids are held to their patterns only: whether this build
  * binds one is the renderer's question, and an unbound one draws the kind's
@@ -309,23 +311,45 @@ class DocumentRules {
     walk(root, 1);
   }
 
+  /**
+   * A picture's bars, as `bar_rows` checks them: at least one, every value a
+   * count of one kind that is never negative, or absent; each link valid.
+   */
+  bars(rows: readonly DocumentKeyValueRow[]): void {
+    if (rows.length === 0) fail("picture draws no bars");
+    let unit: "number" | "bytes" | null = null;
+    for (const row of rows) {
+      if (row.link !== undefined) this.link(row.link);
+      const value = row.value;
+      if (value.kind === "absent") continue;
+      if (value.kind !== "number" && value.kind !== "bytes") fail(`picture bar is a ${value.kind} value`);
+      if (value.kind === "number" && value.value < 0) fail("picture bar is negative");
+      unit ??= value.kind;
+      if (value.kind !== unit) fail("picture bars mix numbers and byte counts");
+    }
+  }
+
   block(block: DocumentBlock): void {
     if ("title" in block && block.title !== undefined) bytes(block.title, DOCUMENT_BOUNDS.labelBytes, "block title");
     const tool = documentBlockTool(block);
     // A rows block is read into the Preview Tool or on its page; the
-    // Properties Tool states facts, badges and caveats; nothing else names
-    // either.
+    // Properties Tool states facts, badges and caveats; a page's picture is
+    // drawn on its page; nothing else names either.
     const admitted = block.type === "rows"
       ? tool === "preview" || tool === "none"
-      : tool === "properties"
-        ? block.type === "keyValues" || block.type === "badges" || block.type === "warnings"
-        : tool !== "preview";
+      : documentBlockIsPicture(block)
+        ? tool === "none"
+        : tool === "properties"
+          ? block.type === "keyValues" || block.type === "badges" || block.type === "warnings"
+          : tool !== "preview";
     if (!admitted) fail(`${block.type} block may not name the ${tool} Tool`);
     switch (block.type) {
       case "keyValues":
         if (block.layout === "flow" && block.rows.length > DOCUMENT_BOUNDS.flowStages) {
           fail("flow exceeds its stage bound");
         }
+        if (documentBlockIsPicture(block)) this.bars(block.rows);
+        else if (block.rows.some((row) => row.link !== undefined)) fail("key-value row names a link outside a picture");
         for (const row of block.rows) {
           bytes(row.label, DOCUMENT_BOUNDS.labelBytes, "key-value label");
           if (row.detail !== undefined) bytes(row.detail, DOCUMENT_BOUNDS.labelBytes, "key-value detail");
@@ -452,6 +476,16 @@ class DocumentRules {
  */
 export function checkDocumentPageDescriptor(page: DocumentPageDescriptor): void {
   new DocumentRules(null).descriptor(page);
+}
+
+/** A page's picture drawn as bars: a `keyValues` block in the `bars` or `series` layout. */
+export type DocumentPictureBlock = Extract<DocumentBlock, { type: "keyValues" }> & {
+  readonly layout: "bars" | "series";
+};
+
+/** Whether a block is its page's picture drawn as bars (ADR-0177). */
+export function documentBlockIsPicture(block: DocumentBlock): block is DocumentPictureBlock {
+  return block.type === "keyValues" && (block.layout === "bars" || block.layout === "series");
 }
 
 /** The Tool that presents a block: its own, else its kind's default. */

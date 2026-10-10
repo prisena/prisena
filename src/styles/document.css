@@ -480,3 +480,75 @@
   .document-bytes__swatch > i,
   .document-flow__stage { border-color: CanvasText; }
 }
+/*
+ * A page's picture drawn as bars (ADR-0177): one reading across the subject's
+ * parts on one scale, under the page's figures and over its details. A bar is
+ * the part's reading in the colour of the block's level; the lighter track
+ * behind it is the whole the reading is drawn against, such as the bytes a
+ * part's stored bytes decode to. A picture body takes the card's edge, so the
+ * parts set their own inset.
+ */
+.document-bars { --bar-tone: var(--account-tone, var(--semantic-data)); display: grid; gap: 4px; padding: 6px 0 8px; min-width: 0; }
+.document-bars__list { margin: 0; padding: 0; list-style: none; }
+.document-bars__part { display: block; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: default; }
+.document-bars__part.is-drill { cursor: pointer; }
+.document-bars__part.is-waiting { cursor: not-allowed; }
+.document-bars__part:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.document-bars__track { position: relative; display: block; }
+.document-bars__track > i { position: absolute; display: block; }
+.document-bars__whole { background: color-mix(in srgb, var(--bar-tone) 20%, transparent); }
+.document-bars__bar { background: var(--bar-tone); }
+
+/* `bars`: one line a part, its name, its bar, its reading and its caption on
+ * the list's four tracks, as the Structure overview's column totals are. */
+.document-bars.is-bars .document-bars__list { display: grid; grid-template-columns: minmax(96px, min(34%, 240px)) minmax(96px, 1fr) auto minmax(44px, auto); }
+.document-bars.is-bars .document-bars__item,
+.document-bars.is-bars .document-bars__part { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
+.document-bars.is-bars .document-bars__part { column-gap: var(--space-2); height: 22px; padding: 0 var(--card-inset); color: var(--text-secondary); font-size: var(--font-size-xs); }
+.document-bars.is-bars .document-bars__item:nth-child(even) > .document-bars__part { background: color-mix(in srgb, var(--bar-tone) 5%, transparent); }
+.document-bars.is-bars .document-bars__part.is-drill:hover { background: var(--list-hover-bg); color: var(--text-primary); }
+.document-bars__name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.document-bars__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-family: var(--font-mono); }
+.document-bars__icon { display: inline-flex; flex: 0 0 auto; color: var(--text-muted); }
+.document-bars__icon > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+.document-bars__icon.is-file { color: var(--level-file); }
+.document-bars__icon.is-data { color: var(--semantic-data); }
+.document-bars__icon.is-dataFile { color: var(--level-data-file); }
+.document-bars__icon.is-schema { color: var(--level-schema); }
+.document-bars__icon.is-page { color: var(--level-page); }
+.document-bars__icon.is-level-1 { color: var(--level-1); }
+.document-bars__icon.is-level-2 { color: var(--level-2); }
+.document-bars__icon.is-level-3 { color: var(--level-3); }
+.document-bars__icon.is-level-4 { color: var(--level-4); }
+.document-bars.is-bars .document-bars__track { height: 8px; border-radius: 2px; background: var(--surface-selection-neutral); overflow: hidden; }
+.document-bars.is-bars .document-bars__track > i { inset-block: 0; inset-inline-start: 0; border-radius: 2px; }
+.document-bars.is-bars .document-bars__track.is-absent { background: none; border-block-end: 1px dashed var(--border-subtle); height: 0; }
+.document-bars__value { color: var(--text-primary); font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
+.document-bars__value.is-absent { color: var(--text-faint); font-style: italic; }
+.document-bars__detail { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; color: var(--text-muted); white-space: nowrap; }
+
+/* `series`: a column a part along the subject's own order, its height the
+ * reading; the axis names the first and last part and the scale the top
+ * stands for, and the part under the pointer or the focus states its
+ * readings under the columns. */
+.document-bars.is-series { padding-inline: var(--card-inset); }
+.document-bars.is-series .document-bars__list { position: relative; display: flex; align-items: stretch; justify-content: space-between; gap: 6px; height: 96px; border-block: 1px solid var(--border-subtle); border-block-start-style: dashed; }
+.document-bars.is-series.is-dense .document-bars__list { gap: 1px; }
+.document-bars.is-series .document-bars__item { flex: 1 1 0; min-width: 1px; max-width: 40px; }
+.document-bars.is-series .document-bars__item.is-pointed { background: var(--list-hover-bg); }
+.document-bars.is-series .document-bars__part,
+.document-bars.is-series .document-bars__track { height: 100%; }
+.document-bars.is-series .document-bars__track > i { inset-inline: 0; inset-block-end: 0; border-radius: 2px 2px 0 0; }
+.document-bars__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-height: 16px; margin: 0 0 -1px; font-size: var(--font-size-2xs); white-space: nowrap; }
+.document-bars__scale { flex: 0 0 auto; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.document-bars__axis { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin: 0; color: var(--text-muted); font-size: var(--font-size-2xs); white-space: nowrap; }
+.document-bars__axis > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.document-bars__readout { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; overflow: hidden; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.document-bars__readout strong { color: var(--text-primary); font-weight: 600; }
+/* A narrow card keeps every bar's name, bar and reading: the caption goes
+ * first (its readings stay in the bar's tooltip and accessible name), then
+ * the name gives way before the reading does. */
+@container account-card (max-width: 520px) {
+  .document-bars.is-bars .document-bars__list { grid-template-columns: minmax(64px, 40%) minmax(40px, 1fr) auto; }
+  .document-bars.is-bars .document-bars__detail { display: none; }
+}

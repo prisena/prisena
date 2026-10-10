@@ -5,6 +5,24 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Every layer page now reads as the file's landing page does: a few figures,
+  one picture of its parts, then its details
+  ([ADR-0177](docs/decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md)).
+  The Row Groups listing states how its Row Groups are sized (median rows and
+  median stored bytes with their least and most, page-index coverage of the
+  file's Column Chunks, Row Groups that declare a sort order) and draws every
+  Row Group's stored bytes in file order against their decoded size. A Row
+  Group and a Column Chunk open with their rows or values, chunks or nulls,
+  retained physical Pages (with their dictionaries) and stored bytes above
+  their Structure overview. A physical Page opens with its rows over their
+  range, its values, nulls and stored bytes, and draws where its bytes go —
+  header, stored payload, then each codec-decoded section once its detail
+  read lays it out — so a Page no longer opens empty while that read runs.
+  The Schema page draws each leaf's stored bytes largest first, a leaf field
+  its Column Chunk in every Row Group and a group its member leaves; every
+  bar opens the page it stands for, and the bars are one Tab stop walked
+  with the arrow keys. The Document contract gains the `bars` and `series`
+  layouts and a bar's row `link`, and the Browser Mock is re-recorded.
 - The macOS traffic lights sit on the title row's mid-line with the app name
   and the Command Center. tao reads `trafficLightPosition.y` as the height of
   AppKit's title-bar container less a button, not as the buttons' top, and

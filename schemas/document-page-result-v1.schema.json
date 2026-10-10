@@ -966,6 +966,14 @@
           "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
           "type": "string"
         },
+        "link": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentLinkTarget"
+            }
+          ],
+          "description": "Where a bar of the [`KeyValuesLayout::Bars`] or [`KeyValuesLayout::Series`] layout leads: the bar opens it. A row of any other layout names none, since its way in is a `link` value."
+        },
         "rank": {
           "allOf": [
             {
@@ -1005,6 +1013,20 @@
           "description": "The stages of one path, in order, one per row (at most [`MAX_FLOW_STAGES`]): each row's label a caption over its value, an arrow from each stage into the next, and each row's `detail` a line under the path saying what that stage does.",
           "enum": [
             "flow"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The page's picture of one reading across its subject's parts (ADR-0177): one labelled bar per row, in the order the rows list them, on one scale. A row's label (beside its icon) names the part, its value is the bar — every row a `number` or a `bytes` count of one kind, never negative, or absent with its reason — and the value's `of` is the whole the bar is drawn against; its detail follows the reading and its `link` is the bar's way in.",
+          "enum": [
+            "bars"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The same picture along the subject's own order, one column per row, for a long run of like parts such as a file's Row Groups: the axis names the first and last part, and each row's label, reading and detail are its column's tooltip.",
+          "enum": [
+            "series"
           ],
           "type": "string"
         }

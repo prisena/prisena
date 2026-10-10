@@ -531,7 +531,7 @@ export type DocumentDetailPart = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentKeyValuesLayout".
  */
-export type DocumentKeyValuesLayout = ("facts" | "metrics" | "flow");
+export type DocumentKeyValuesLayout = ("facts" | "metrics" | "flow" | "bars" | "series");
 /**
  * Where a [`Value::Link`] leads.
  *
@@ -1794,6 +1794,10 @@ export interface DocumentKeyValueRow {
      */
     readonly icon?: string;
     readonly label: string;
+    /**
+     * Where a bar of the [`KeyValuesLayout::Bars`] or [`KeyValuesLayout::Series`] layout leads: the bar opens it. A row of any other layout names none, since its way in is a `link` value.
+     */
+    readonly link?: DocumentLinkTarget;
     /**
      * How much a reader reaches for this fact; absent supports.
      */

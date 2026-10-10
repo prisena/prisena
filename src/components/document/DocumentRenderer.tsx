@@ -2,7 +2,7 @@ import { measureUiAction } from "../../performance/uiActionPerformance";
 import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
 import { Component, useMemo, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
-import { documentBlockTool, type ResolvedDocumentPage } from "../../formats/frontend/documentModel";
+import { documentBlockIsPicture, documentBlockTool, type ResolvedDocumentPage } from "../../formats/frontend/documentModel";
 import type { DocumentOperationClass } from "../../formats/frontend/types";
 import type {
   DocumentBlock,
@@ -42,6 +42,7 @@ import { Pager } from "../table/Pager";
 import type { VirtualColumn } from "../table/VirtualTable";
 import type { DocumentBlockRenderInput, DocumentBlockRenderer } from "./documentBlockRenderer";
 import { documentColumnTint, documentColumnWidth } from "./documentColumns";
+import { DocumentBars } from "./DocumentBars";
 import { DocumentBytes, DocumentFlow } from "./DocumentBytes";
 import { DocumentRowsGrid, DocumentRowsNotes } from "./DocumentRowsGrid";
 import { DocumentTreeTableCard, treeTableRowsIdentity } from "./DocumentTreeTable";
@@ -661,10 +662,12 @@ export function documentBlockTitle(block: DocumentBlock, t: ReturnType<typeof us
  * descent like every other Account Grid account (ADR-0076): conclusions, the
  * listings behind them, the bytes behind those, then footnotes. A block a Tool
  * presents instead leaves no section here, and a custom
- * block is its producer's own picture.
+ * block is its producer's own picture, as a `bars` or `series` block is the
+ * page's picture drawn as bars (ADR-0177).
  */
 export function documentBlockBodyKind(block: DocumentBlock): AccountBodyKind {
   if (documentBlockTool(block) !== "none") return "none";
+  if (documentBlockIsPicture(block)) return "picture";
   switch (block.type) {
     case "keyValues":
     case "badges":
@@ -784,6 +787,16 @@ function DocumentBlockContents({
                 action: claim.action,
               }))}
             />
+          </AccountCard>
+        );
+      }
+      if (documentBlockIsPicture(block)) {
+        // The page's picture: one reading across its subject's parts, wide
+        // under a slim head like every picture, listing or byte sample.
+        return (
+          <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="picture" wide
+            coverage={{ kind: "complete", retained: block.rows.length }} provenance={blockProvenance(block, "decoderNative")}>
+            <DocumentBars block={block} label={title} openLink={actions.openLink} />
           </AccountCard>
         );
       }
