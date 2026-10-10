@@ -30,7 +30,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::{App, Emitter, Manager, Runtime, State, WebviewWindow};
+use tauri::{App, AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::Mutex;
 
@@ -152,6 +152,22 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
         },
         Err(_) => ApplicationRegistryRuntime::Unavailable,
     };
+    #[cfg(target_os = "macos")]
+    {
+        // Freeze before spawning any async task or constructing the first
+        // WebView. Recovery/import later in this process takes effect next launch.
+        let startup_high_refresh_rate = match &runtime {
+            ApplicationRegistryRuntime::Ready(authority) => {
+                authority
+                    .application_settings_view(&[])
+                    .appearance
+                    .high_refresh_rate
+                    .value
+            }
+            _ => false,
+        };
+        crate::webview_frame_policy::initialize(app.handle(), startup_high_refresh_rate);
+    }
     let state = ApplicationRegistryState {
         runtime: Arc::new(Mutex::new(runtime)),
     };
@@ -160,8 +176,9 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         // Only the appearance is read here, so no plugin is projected.
-        if let Ok(view) = state.application_settings_view(&[]).await {
+        if let Ok(mut view) = state.application_settings_view(&[]).await {
             handle.set_theme(native_appearance(view.appearance.mode.value));
+            apply_native_frame_policy(&handle, &mut view).await;
         }
     });
 }
@@ -439,7 +456,8 @@ async fn read_secondary_settings_snapshot(directory: PathBuf) -> Result<Settings
 
 /// The settings view every Window receives: plugin defaults projected for the
 /// described `plugins`, and the Worker Job policy's application state.
-async fn projected_application_settings(
+async fn projected_application_settings<R: Runtime>(
+    app: &AppHandle<R>,
     state: &ApplicationRegistryState,
     host: &crate::SelectedHostState,
     plugins: &[PluginDefaultCandidate],
@@ -447,7 +465,35 @@ async fn projected_application_settings(
     let mut view = state.application_settings_view(plugins).await?;
     view.worker_jobs.application = host.worker_job_application_projection();
     view.worker_jobs.query_resources = host.worker_query_resources_projection();
+    apply_native_frame_policy(app, &mut view).await;
     Ok(view)
+}
+
+/// Check the frozen startup policy on read/retry, mutation and replacement.
+/// A different saved value is pending the next launch. This exact view receives
+/// a sequenced reading; it never changes the active process policy.
+async fn apply_native_frame_policy<R: Runtime>(
+    app: &AppHandle<R>,
+    view: &mut ApplicationSettingsView,
+) {
+    #[cfg(target_os = "macos")]
+    {
+        let (application, sequence) = crate::webview_frame_policy::check(
+            app,
+            view.document_revision,
+            view.appearance.high_refresh_rate.value,
+        )
+        .await;
+        view.appearance.high_refresh_rate_application = application;
+        view.appearance.high_refresh_rate_application_sequence = sequence;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        view.appearance.high_refresh_rate_application_sequence = 0;
+        view.appearance.high_refresh_rate_application =
+            prisena_core::application_preferences::HighRefreshRateApplication::Unavailable;
+    }
 }
 
 /// The plugins whole-plugin defaults are chosen among, from the Window's app.
@@ -510,8 +556,13 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
     let _ = host
         .apply_worker_job_settings(revision, worker_settings)
         .await;
-    let view =
-        projected_application_settings(&state, &host, &described_plugins(&owner_window)).await?;
+    let view = projected_application_settings(
+        owner_window.app_handle(),
+        &state,
+        &host,
+        &described_plugins(&owner_window),
+    )
+    .await?;
     owner_window
         .app_handle()
         .set_theme(native_appearance(view.appearance.mode.value));
@@ -523,7 +574,8 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
 }
 
 #[tauri::command]
-pub(crate) async fn read_application_settings(
+pub(crate) async fn read_application_settings<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, ApplicationRegistryState>,
     host: State<'_, crate::SelectedHostState>,
     format_plugins: State<'_, crate::format_plugin_runtime::FormatPluginRuntime>,
@@ -531,7 +583,13 @@ pub(crate) async fn read_application_settings(
     if let Ok((revision, settings)) = state.worker_job_policy().await {
         let _ = host.apply_worker_job_settings(revision, settings).await;
     }
-    projected_application_settings(&state, &host, &format_plugins.plugin_default_candidates()).await
+    projected_application_settings(
+        &app,
+        &state,
+        &host,
+        &format_plugins.plugin_default_candidates(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -580,25 +638,22 @@ pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
         }
         mutation => mutation,
     };
-    let (committed_revision, appearance, worker_settings) = {
+    let (committed_revision, worker_settings) = {
         let mut runtime = state.runtime.lock().await;
         let authority = ready_authority(&mut runtime)?;
         let view = authority
             .apply_preference_mutation(expected_document_revision, mutation.into(), &plugins)
             .map_err(safe_registry_mutation_error)?;
-        (
-            view.document_revision,
-            view.appearance.mode.value,
-            authority.worker_job_settings(),
-        )
+        (view.document_revision, authority.worker_job_settings())
     };
     let _ = host
         .apply_worker_job_settings(committed_revision, worker_settings)
         .await;
-    let view = projected_application_settings(&state, &host, &plugins).await?;
+    let view =
+        projected_application_settings(owner_window.app_handle(), &state, &host, &plugins).await?;
     owner_window
         .app_handle()
-        .set_theme(native_appearance(appearance));
+        .set_theme(native_appearance(view.appearance.mode.value));
     let _ = owner_window
         .app_handle()
         .emit(APPLICATION_SETTINGS_CHANGED_EVENT, &view);
@@ -691,8 +746,13 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
         let _ = host
             .apply_worker_job_settings(policy_revision, worker_settings)
             .await;
-        let view = projected_application_settings(&state, &host, &described_plugins(&owner_window))
-            .await?;
+        let view = projected_application_settings(
+            owner_window.app_handle(),
+            &state,
+            &host,
+            &described_plugins(&owner_window),
+        )
+        .await?;
         let _ = owner_window
             .app_handle()
             .emit(APPLICATION_SETTINGS_CHANGED_EVENT, &view);
@@ -857,8 +917,13 @@ async fn finalize_registry_replacement<R: Runtime>(
         let _ = host
             .apply_worker_job_settings(policy_revision, settings)
             .await;
-        let view =
-            projected_application_settings(state, host, &described_plugins(owner_window)).await?;
+        let view = projected_application_settings(
+            owner_window.app_handle(),
+            state,
+            host,
+            &described_plugins(owner_window),
+        )
+        .await?;
         owner_window
             .app_handle()
             .set_theme(native_appearance(view.appearance.mode.value));

@@ -18,12 +18,13 @@ replaces legacy credential sources while preserving non-secret configuration.
 ## Scope, domains and timing
 
 One application-wide native document supplies all Windows. There are no source-,
-Session- or Query-scoped overrides and no restart timing class. Connections keeps
+Session- or Query-scoped overrides. ADR-0176 adds `nextLaunch` for the native
+high-refresh choice; other Appearance settings remain immediate. Connections keeps
 its own inline surface; Settings links to it rather than absorbing its forms.
 
 | Settings Domain | Document section | Effect |
 | --- | --- | --- |
-| Appearance | `appearance` | `immediate` |
+| Appearance | `appearance` | `immediate`; high refresh uses `nextLaunch` |
 | Query Engine | `queryEngine` | `nextRun` |
 | Opening & Resources | `openBudget`, `workerJobs` | `nextOpen`, `nextJob`, `nextAdmission`, `nextCall` according to the registered setting |
 | Evidence | `evidence` | `nextOpen` |
@@ -31,7 +32,8 @@ its own inline surface; Settings links to it rather than absorbing its forms.
 
 | Effect timing | Contract |
 | --- | --- |
-| `immediate` | Apply a durably committed appearance change to all Windows and native AppKit appearance. |
+| `immediate` | Apply a durably committed theme change to all Windows and native AppKit appearance. |
+| `nextLaunch` | Freeze the saved native high-refresh choice at application startup; all Windows in that process share it. |
 | `nextRun` / `nextOpen` | Freeze the engine/Open policy for a newly accepted operation, without rewriting an existing Run or Session. |
 | `nextJob` | Freeze execution, credential wait, cancel drain, result-window and TTL policies at native request acceptance, including readiness/queue waiting. |
 | `nextAdmission` | Apply shared concurrency, queue and result-pool limits by acknowledged revision. Reductions drain down; accepted work/results are not canceled, evicted or resized. |
@@ -72,6 +74,7 @@ is kept, type-checked only, while a build describes no plugin that declares it.
 | --- | --- | --- | --- |
 | `appearance.mode` | `system` / `light` / `dark` | `system` | Closed enum; immediate |
 | `appearance.codeTheme` | `workbench` / `github` / `gruvbox` / `solarized` | `workbench` | Each has light/dark renditions; immediate |
+| `appearance.highRefreshRate` | Boolean | `false` (WebKit system policy) | Prefer high refresh when supported; next application launch, including release builds |
 | `queryEngine.memoryLimitMib` | Nullable integer | `null` (Unlimited) | At least 256 when set; next Run |
 | `queryEngine.diskSpill` | Boolean | `true` | Can spill under either per-Query or shared reservation pressure; next Run |
 | `queryEngine.executorThreads` | Integer | `1` | 1..=16; async workers per Query (1 uses the calling thread); caller, nested blocking and finalization are additional; next Run |
@@ -95,6 +98,39 @@ caps remain fixed; each is its plugin's own (`prisena_parquet::ParquetOpenBudget
 `prisena_csv::CsvOpenBudget`), and an adapter narrows its subject cap to the
 Session's retained bytes.
 These retention accounts measure admitted structures, not allocator RSS.
+
+### High-refresh policy
+
+Appearance's **Prefer high refresh rate** is stored in the native document and
+portable export (ADR-0176). Old local V5 and portable V4 documents omit it and
+resolve to false without a migration write. Null and false normalize to absence;
+a commit stores only a true override. Reset Appearance, reset all, import and
+recovery change the saved choice with the same next-launch effect. The old
+development environment variable no longer overrides Settings.
+
+The application reads and freezes this choice before creating any WebView.
+Existing and future Workspace/Editor Windows in that process use the same
+startup policy. A saved choice different from it is `restartRequired`; saving
+the startup value again cancels that requirement. Prisena does not automatically
+restart, reload an open document or close the user's work. This boundary is
+necessary because live WebKit preference readback does not reliably update its
+cached rendering schedule. Other Appearance settings remain immediate.
+
+Settings separates the saved choice from its **Latest policy check**:
+`pending`, `applied`, `restartRequired`, `unavailable` or `failed`. This status
+is transient, not a continuous monitor or an FPS reading. A native monotonic
+sequence orders same-revision observations independently of delivery order.
+Read/Refresh checks or retries the process's startup policy with one five-second
+overall wait; it does not make a saved next-launch change take effect early.
+Unsupported interfaces and failed readback preserve the saved choice and do
+not block startup. An unconfirmed rollback is failed. Off uses the default read
+from unmodified WebKit preferences rather than imposing 60 Hz.
+
+The private adapter and distribution limits are in
+[Build](BUILD.md#native-high-refresh). Cadence depends on the display, power
+policy, visibility and workload; higher cadence can consume more energy.
+Browser Mock reports unavailable native policy. Applied does not establish
+the number of frames delivered to the screen.
 
 ## Worker Job policies
 

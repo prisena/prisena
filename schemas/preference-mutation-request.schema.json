@@ -140,6 +140,28 @@
       "properties": {
         "kind": {
           "enum": [
+            "setHighRefreshRate"
+          ],
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
             "setMemoryLimitMib"
           ],
           "type": "string"

@@ -274,6 +274,19 @@ pub struct AppearanceSection {
     pub mode: Option<AppearanceMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_theme: Option<CodeTheme>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_high_refresh_rate"
+    )]
+    pub high_refresh_rate: Option<bool>,
+}
+
+fn deserialize_high_refresh_rate<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<bool>::deserialize(deserializer)?.filter(|enabled| *enabled))
 }
 
 /// The stored Query Engine section. An absent field means the default.
@@ -457,6 +470,7 @@ pub enum PreferenceValidationError {
 pub struct EffectiveAppearance {
     pub mode: AppearanceMode,
     pub code_theme: CodeTheme,
+    pub high_refresh_rate: bool,
 }
 
 /// Every Query Engine value in effect, with defaults resolved.
@@ -571,12 +585,30 @@ impl<T: Copy + PartialEq> SettingProjection<T> {
     }
 }
 
+/// The native application's latest status of the saved WebView frame policy.
+/// This is a runtime observation, never a stored preference or
+/// proof of a particular callback or display refresh rate.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum HighRefreshRateApplication {
+    #[default]
+    Pending,
+    Applied,
+    Unavailable,
+    Failed,
+    RestartRequired,
+}
+
 /// The Appearance domain as the settings surface sees it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AppearanceProjection {
     pub mode: SettingProjection<AppearanceMode>,
     pub code_theme: SettingProjection<CodeTheme>,
+    pub high_refresh_rate: SettingProjection<bool>,
+    pub high_refresh_rate_application: HighRefreshRateApplication,
+    /// Native observation order; zero until the policy runtime provides a reading.
+    pub high_refresh_rate_application_sequence: u64,
 }
 
 /// The Query Engine domain as the settings surface sees it.
@@ -721,13 +753,14 @@ impl AppearanceSection {
     /// Reports whether every field is absent, so the section itself can be
     /// dropped from the document instead of persisting as an empty object.
     pub const fn is_default(&self) -> bool {
-        self.mode.is_none() && self.code_theme.is_none()
+        self.mode.is_none() && self.code_theme.is_none() && self.high_refresh_rate.is_none()
     }
 
     pub fn effective(&self) -> EffectiveAppearance {
         EffectiveAppearance {
             mode: self.mode.unwrap_or_default(),
             code_theme: self.code_theme.unwrap_or_default(),
+            high_refresh_rate: self.high_refresh_rate.unwrap_or_default(),
         }
     }
 
@@ -735,6 +768,9 @@ impl AppearanceSection {
         AppearanceProjection {
             mode: SettingProjection::new(self.mode, AppearanceMode::default()),
             code_theme: SettingProjection::new(self.code_theme, CodeTheme::default()),
+            high_refresh_rate: SettingProjection::new(self.high_refresh_rate, false),
+            high_refresh_rate_application: HighRefreshRateApplication::Pending,
+            high_refresh_rate_application_sequence: 0,
         }
     }
 
@@ -753,6 +789,14 @@ impl AppearanceSection {
         let stored = theme.filter(|theme| *theme != CodeTheme::default());
         let changed = self.code_theme != stored;
         self.code_theme = stored;
+        changed
+    }
+
+    /// `false` and `None` restore WebKit's system policy and remove the field.
+    pub fn set_high_refresh_rate(&mut self, value: Option<bool>) -> bool {
+        let stored = value.filter(|enabled| *enabled);
+        let changed = self.high_refresh_rate != stored;
+        self.high_refresh_rate = stored;
         changed
     }
 }
@@ -1402,6 +1446,89 @@ impl std::error::Error for PreferenceValidationError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn high_refresh_rate_defaults_and_resets_without_storing_runtime_status() {
+        let old = r#"{"mode":"dark","codeTheme":"github"}"#;
+        let mut section: AppearanceSection = serde_json::from_str(old).unwrap();
+        assert!(!section.effective().high_refresh_rate);
+        assert!(!section.project().high_refresh_rate.modified);
+        assert!(!section.project().high_refresh_rate.default);
+        assert_eq!(
+            section.project().high_refresh_rate_application,
+            HighRefreshRateApplication::Pending
+        );
+        assert_eq!(section.project().high_refresh_rate_application_sequence, 0);
+        assert_eq!(serde_json::to_string(&section).unwrap(), old);
+
+        for reset in [Some(false), None] {
+            assert!(section.set_high_refresh_rate(Some(true)));
+            assert!(!section.set_high_refresh_rate(Some(true)));
+            assert!(section.effective().high_refresh_rate);
+            assert!(section.project().high_refresh_rate.modified);
+            let stored = serde_json::to_value(&section).unwrap();
+            assert_eq!(stored["highRefreshRate"], true);
+            assert!(stored.get("highRefreshRateApplication").is_none());
+            assert!(section.set_high_refresh_rate(reset));
+            assert!(!section.set_high_refresh_rate(reset));
+            assert_eq!(serde_json::to_string(&section).unwrap(), old);
+        }
+
+        for value in [serde_json::json!(false), serde_json::Value::Null] {
+            let section: AppearanceSection =
+                serde_json::from_value(serde_json::json!({"highRefreshRate": value})).unwrap();
+            assert!(section.is_default());
+            assert!(!section.project().high_refresh_rate.modified);
+            assert_eq!(
+                serde_json::to_value(&section).unwrap(),
+                serde_json::json!({})
+            );
+        }
+        for (status, expected) in [
+            (HighRefreshRateApplication::Pending, "pending"),
+            (HighRefreshRateApplication::Applied, "applied"),
+            (HighRefreshRateApplication::Unavailable, "unavailable"),
+            (HighRefreshRateApplication::Failed, "failed"),
+            (
+                HighRefreshRateApplication::RestartRequired,
+                "restartRequired",
+            ),
+        ] {
+            let wire = serde_json::to_value(status).unwrap();
+            assert_eq!(wire, expected);
+            let schema = schemars::schema_for!(HighRefreshRateApplication);
+            assert!(schema.schema.enum_values.as_ref().unwrap().contains(&wire));
+        }
+    }
+
+    #[test]
+    fn high_refresh_rate_rejects_non_boolean_values_and_runtime_fields_in_storage() {
+        for value in [
+            serde_json::json!("true"),
+            serde_json::json!(1),
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ] {
+            assert!(
+                serde_json::from_value::<AppearanceSection>(serde_json::json!({
+                    "highRefreshRate": value
+                }))
+                .is_err()
+            );
+        }
+        assert!(
+            serde_json::from_str::<AppearanceSection>(
+                r#"{"highRefreshRate":true,"highRefreshRateApplication":"restartRequired"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<AppearanceSection>(
+                r#"{"highRefreshRate":true,"highRefreshRateApplicationSequence":1}"#
+            )
+            .is_err()
+        );
+    }
 
     fn candidate(plugin_id: &str, format_id: &str, open_order: u16) -> PluginDefaultCandidate {
         PluginDefaultCandidate {

@@ -9,6 +9,7 @@ import { isTauri } from "./api/realm";
 import { validateWire } from "./api/wire";
 import { SELECTED_PLUGIN_MANIFESTS } from "./buildSelection";
 import { editableCopy, type Editable } from "./shared/editable";
+import { refreshPolicyChanges } from "./refreshPolicy";
 import type {
   ApplicationSettingsView,
   EngineOptionView,
@@ -50,10 +51,11 @@ export const APPLICATION_SETTINGS_CHANGED_EVENT =
 /**
  * When a committed change becomes observable. `immediate` lands in every
  * Window on commit, `nextRun` at the next query Run, `nextOpen` at the next
- * Open Attempt. There is deliberately no restart class.
+ * Open Attempt. `nextLaunch` is frozen at process startup for every Window.
  */
 export type EffectTimingClass =
   | "immediate"
+  | "nextLaunch"
   | "nextOpenOrGenerate"
   | "nextRun"
   | "nextOpen"
@@ -211,6 +213,9 @@ export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
   appearance: {
     mode: { value: "system", modified: false, default: "system" },
     codeTheme: { value: "workbench", modified: false, default: "workbench" },
+    highRefreshRate: { value: false, modified: false, default: false },
+    highRefreshRateApplication: "unavailable",
+    highRefreshRateApplicationSequence: 0,
   },
   queryEngine: {
     memoryLimitMib: { value: null, modified: false, default: null },
@@ -370,6 +375,10 @@ export function decodeApplicationSettingsView(value: unknown): ApplicationSettin
   }
   validateDecodedWorkerJobs(view.workerJobs);
   checkWorkerQueryResources(view);
+  const highRefreshRate = view.appearance.highRefreshRate;
+  if (highRefreshRate.default !== false || highRefreshRate.modified !== highRefreshRate.value) {
+    throw invalidSettings("highRefreshRateProjectionInvalid");
+  }
   return view;
 }
 
@@ -466,11 +475,17 @@ const mockSubscribers = new Set<(view: ApplicationSettingsView) => void>();
 
 export function resetBrowserMockSettings(): void {
   mockView = cloneView(DEFAULT_SETTINGS_VIEW);
+  refreshPolicyChanges.reset();
+}
+
+function observedSettings(view: ApplicationSettingsView): ApplicationSettingsView {
+  refreshPolicyChanges.observe(view);
+  return view;
 }
 
 export async function readApplicationSettings(): Promise<ApplicationSettingsView> {
-  if (!isTauri()) return cloneView(mockView);
-  return decodeApplicationSettingsView(await invoke<unknown>("read_application_settings"));
+  if (!isTauri()) return observedSettings(cloneView(mockView));
+  return observedSettings(decodeApplicationSettingsView(await invoke<unknown>("read_application_settings")));
 }
 
 /**
@@ -517,7 +532,7 @@ export async function applyApplicationSettingsMutation(
       "apply_application_settings_mutation",
       { expectedDocumentRevision, mutation },
     );
-    return decodeApplicationSettingsView(view);
+    return observedSettings(decodeApplicationSettingsView(view));
   } catch (error) {
     const message = typeof error === "string" ? error : String(error);
     throw new SettingsMutationError(message, message.includes("stale"));
@@ -548,7 +563,7 @@ export async function connectApplicationSettingsChanges(
     const documentRevision = Reflect.get(payload, "documentRevision");
     if (!Number.isSafeInteger(documentRevision) || documentRevision < 0) return;
     try {
-      onChanged(decodeApplicationSettingsView(payload));
+      onChanged(observedSettings(decodeApplicationSettingsView(payload)));
     } catch {
       return;
     }
@@ -645,7 +660,7 @@ function applyMockMutation(
     next.workerJobs.application.appliedDocumentRevision = next.documentRevision;
   }
   mockView = next;
-  const published = cloneView(next);
+  const published = observedSettings(cloneView(next));
   for (const subscriber of mockSubscribers) subscriber(cloneView(next));
   return Promise.resolve(published);
 }
@@ -664,6 +679,7 @@ const MOCK_MUTATION_TARGETS: Record<
 > = {
   setAppearanceMode: { domain: "appearance", section: "appearance", field: "mode" },
   setCodeTheme: { domain: "appearance", section: "appearance", field: "codeTheme" },
+  setHighRefreshRate: { domain: "appearance", section: "appearance", field: "highRefreshRate" },
   setMemoryLimitMib: { domain: "queryEngine", section: "queryEngine", field: "memoryLimitMib" },
   setDiskSpill: { domain: "queryEngine", section: "queryEngine", field: "diskSpill" },
   setExecutorThreads: { domain: "queryEngine", section: "queryEngine", field: "executorThreads" },

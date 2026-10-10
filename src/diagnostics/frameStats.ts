@@ -6,6 +6,7 @@
  */
 
 import type { FrameSecond } from "../types";
+import { refreshPolicyChanges } from "../refreshPolicy";
 export type { FrameSecond } from "../types";
 
 const SECOND_MS = 1_000;
@@ -225,10 +226,12 @@ export const frameMonitor = /* @__PURE__ */ new FrameMonitor({
   cancelFrame: (handle) => window.cancelAnimationFrame(handle),
   visible: () => document.visibilityState === "visible",
   watchEnvironment: (listener) => {
+    const stopPolicy = refreshPolicyChanges.subscribe(listener);
     document.addEventListener("visibilitychange", listener);
     window.addEventListener("focus", listener);
     window.addEventListener("resize", listener);
     return () => {
+      stopPolicy();
       document.removeEventListener("visibilitychange", listener);
       window.removeEventListener("focus", listener);
       window.removeEventListener("resize", listener);

@@ -210,7 +210,13 @@ reset and recovery behavior.
 Durable non-secret settings cover appearance, Query/Open/Worker policies,
 Connections/Mounts and the whole-plugin default. Accepted work keeps its frozen
 policy. These settings do not save a Workspace or restore prior-process Sessions
-and Runs. See [Application Settings](APPLICATION_SETTINGS.md).
+and Runs. Appearance includes a persisted high-refresh preference for native
+development and release builds. It takes effect at the next launch; all Windows
+in one process share its startup choice. Off restores WebKit's system policy. Saved intent and latest policy
+application are distinct from measured callback cadence. This opt-in private
+WebKit adapter does not establish App Store eligibility or fixed-FPS/energy
+guarantees. See [Application Settings](APPLICATION_SETTINGS.md) and
+[Build](BUILD.md#native-high-refresh).
 
 ## Deferred work and limits
 

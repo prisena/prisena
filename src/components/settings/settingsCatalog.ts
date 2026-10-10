@@ -157,6 +157,17 @@ const BASE_SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
     }),
   },
   {
+    id: "appearance.highRefreshRate",
+    domain: "appearance",
+    label: "settings.appearance.highRefreshRate",
+    description: "settings.appearance.highRefreshRateDescription",
+    scopeNote: "settings.appearance.highRefreshRateScope",
+    timing: "nextLaunch",
+    control: { kind: "boolean" },
+    read: (view) => project(view.appearance.highRefreshRate),
+    mutate: (value) => ({ kind: "setHighRefreshRate", value: value as boolean | null }),
+  },
+  {
     id: "queryEngine.memoryLimitMib",
     engineKey: "datafusion.runtime.memory_limit",
     domain: "queryEngine",
@@ -500,6 +511,9 @@ export const TIMING_BADGE: Record<
   { label: MessageKey; title: MessageKey } | null
 > = {
   immediate: null,
+  nextLaunch: {
+    label: "settings.timing.nextLaunch", title: "settings.timing.nextLaunchTitle",
+  },
   nextOpenOrGenerate: {
     label: "settings.timing.nextOpenOrGenerate", title: "settings.plugins.description",
   },

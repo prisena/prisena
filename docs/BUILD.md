@@ -181,44 +181,58 @@ from the bundle; `bun run frontend-selection:check` fails a profile that
 renders any of it. Only the line's message catalog entries and its few CSS
 rules remain. Browser Mock numbers measure presentation only.
 
-### Experimental native high refresh
+<a id="experimental-native-high-refresh"></a>
+### Native high refresh
 
-An opt-in macOS **debug-build-only** experiment requests more frequent WebKit
-page updates for each Workspace and Editor Window:
+Both macOS development and release builds expose **Settings → Appearance →
+Prefer high refresh rate**. The native Application Settings Document persists
+this choice. Restart Prisena to apply a change: every Workspace and Editor
+Window created in that process uses the same frozen startup choice, including
+warm Editors. The default is off, preserving WebKit's system policy. Turning
+it off and restarting restores that policy. The retired
+`PRISENA_EXPERIMENTAL_HIGH_REFRESH` variable has no effect.
 
-```sh
-PRISENA_EXPERIMENTAL_HIGH_REFRESH=1 bun run dev
-```
+`src-tauri/src/webview_frame_policy.rs` detects WebKit's private feature API and
+only changes `PreferPageRenderingUpdatesNear60FPSEnabled`. Startup freezes the
+choice before page creation; each WebView applies it on the main thread with
+readback and verified rollback on failure. A fresh, unmodified `WKPreferences`
+supplies the system baseline. View identity/attempt fences reject stale work.
+Missing support and failed applications do not block startup or discard the
+saved choice.
 
-Only the exact value `1` enables it. Quit and restart without the variable (or
-with `0`) to restore the default. This is a process-local launch option, not a
-persisted preference. Release builds exclude the experiment and its private
-selectors, even if the environment variable is set.
+Settings separates the saved choice from the latest native policy check.
+Changing it shows **restart required**; returning to the startup value cancels
+that requirement. Refresh rechecks the startup policy, not the future saved
+choice. Native testing established that live flag readback alone is insufficient:
+an existing page can keep its earlier cadence in either direction. The app
+therefore does not reload documents, spoof display/visibility state or insert
+animations to try to force live scheduling. Applied confirms the requested
+startup preference, not a delivered frame rate.
 
-`src-tauri/src/webview_frame_policy.rs` checks WebKit's private feature API and
-the exact `PreferPageRenderingUpdatesNear60FPSEnabled` key. Its WebView-ready
-hook dispatches onto the main thread and changes only that live preference,
-then checks readback. It covers async-created Workspace Windows as well as
-Editors without replacing their configurations, openers or handlers. Missing
-interfaces/features do nothing. A setter exception or failed readback attempts
-to restore and verify the previous value. A debug log reports applied, already
-disabled, unavailable, failed or restoration unconfirmed (restart without the
-experiment in that last case); applied is not evidence of 120 Hz. No display setting,
+This private API is available in release builds under
+[ADR-0176](decisions/0176-support-a-persisted-high-refresh-preference-on-macos.md).
+Its compatibility must be rechecked on macOS updates. It does not satisfy
+Apple's public-API-only App Store rule; local release-build acceptance is
+separate from signing, notarization and distribution. No display setting,
 Safari preference, background-throttling policy, Tauri permission or Worker
-contract changes. This unsupported WebKit API is an experiment, not a release
-high-refresh guarantee; compare its energy cost as well as responsiveness.
+contract changes. Higher callback cadence can use more energy.
 
-Compare default and enabled launches on the same high-refresh display and
-power mode. Measure at least ten seconds of idle rAF cadence, then Document,
-Preview/Query scrolling and splitter/column dragging. Repeat in an Editor
-Window, at the minimum window size, after hiding/restoring, and across 60 Hz
-and high-refresh displays. Separate rAF opportunity intervals from compositor
-frames. Use the same build flavor and diagnostics state in each comparison;
-Browser Mock cannot verify this native policy. An 8.33 ms interval is roughly
-120 opportunities/second, not a promise that every frame reaches the screen.
+Compare off and on after separate launches of the same build, on the same
+display and power mode.
+Measure idle callback cadence, Document/Preview/Query scrolling and
+splitter/column dragging. Repeat in an Editor, at minimum size, after
+hide/restore and display moves. Freeze source/build and diagnostics state;
+collect no accessibility or DOM snapshots during a timing arm. Browser Mock
+cannot verify this native policy. An 8.33-ms rAF interval is approximately
+120 callback opportunities/second, not a promise that every frame reaches the
+screen. The normal release build still excludes the development status line;
+its Performance capture provides bounded callback-interval evidence.
 
-See the [WebKit interface request](https://bugs.webkit.org/show_bug.cgi?id=294338)
-and [macOS reproduction](https://github.com/wailsapp/wails/issues/6056).
+See [Application Settings](APPLICATION_SETTINGS.md#high-refresh-policy),
+[recorded acceptance](LOCAL_ACCEPTANCE.md), the
+[WebKit interface request](https://bugs.webkit.org/show_bug.cgi?id=294338),
+[private preferences header](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/API/Cocoa/WKPreferencesPrivate.h)
+and [Apple's rule 2.5.1](https://developer.apple.com/app-store/review/guidelines/#software-requirements).
 
 ## Where the Worker lives
 

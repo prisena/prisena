@@ -779,6 +779,13 @@ export type FormatJobTarget = ({
 export type FormatPayloadKind = ("json" | "binary");
 export type GenerationOutputDispositionV1 = ("notPublished" | "published" | "unknown");
 /**
+ * The native application's latest status of the saved WebView frame policy. This is a runtime observation, never a stored preference or proof of a particular callback or display refresh rate.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HighRefreshRateApplication".
+ */
+export type HighRefreshRateApplication = ("pending" | "applied" | "unavailable" | "failed" | "restartRequired");
+/**
  * Whether a plugin's Inspection target, and its generated output, is one file or one directory tree (`targetShape` in its manifest).
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -1009,6 +1016,9 @@ export type PreferenceMutationRequest = ({
 } | {
     readonly kind: "setCodeTheme";
     readonly value: (CodeTheme | null);
+} | {
+    readonly kind: "setHighRefreshRate";
+    readonly value: (boolean | null);
 } | {
     readonly kind: "setMemoryLimitMib";
     readonly value: (number | null);
@@ -1477,6 +1487,12 @@ export interface AppearanceModeSetting {
  */
 export interface AppearanceProjection {
     readonly codeTheme: CodeThemeSetting;
+    readonly highRefreshRate: BooleanSetting;
+    readonly highRefreshRateApplication: HighRefreshRateApplication;
+    /**
+     * Native observation order; zero until the policy runtime provides a reading.
+     */
+    readonly highRefreshRateApplicationSequence: number;
     readonly mode: AppearanceModeSetting;
 }
 /**

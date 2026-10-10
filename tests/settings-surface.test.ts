@@ -41,6 +41,17 @@ const searchText = (descriptor: { id: string }) => descriptor.id;
 const byId = new Map(SETTINGS_CATALOG.map((entry) => [entry.id, entry]));
 
 describe("Settings catalog", () => {
+  test("high refresh preference is a public next-launch setting in every build selection", () => {
+    for (const query of [true, false]) for (const generate of [true, false]) {
+      const descriptor = settingsCatalogForBuild(query, generate).find(setting => setting.id === "appearance.highRefreshRate")!;
+      expect(descriptor.control.kind).toBe("boolean");
+      expect(descriptor.timing).toBe("nextLaunch");
+      expect(TIMING_BADGE[descriptor.timing]?.label).toBe("settings.timing.nextLaunch");
+      expect(descriptor.read(DEFAULT_SETTINGS_VIEW) as unknown).toMatchObject({ value: false });
+      expect(descriptor.mutate(true)).toEqual({ kind: "setHighRefreshRate", value: true });
+      expect(descriptor.mutate(null)).toEqual({ kind: "setHighRefreshRate", value: null });
+    }
+  });
   test("Query reservation controls follow Query capability, including Generate-only builds", () => {
     for (const generate of [false, true]) {
       const ids = settingsCatalogForBuild(false, generate).map((setting) => setting.id);
@@ -105,9 +116,10 @@ describe("Settings catalog", () => {
   test("every admitted setting is registered exactly once", () => {
     const ids = SETTINGS_CATALOG.map((descriptor) => descriptor.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.slice(0, 13)).toEqual([
+    expect(ids.slice(0, 14)).toEqual([
       "appearance.mode",
       "appearance.codeTheme",
+      "appearance.highRefreshRate",
       "queryEngine.memoryLimitMib",
       "queryEngine.diskSpill",
       "queryEngine.executorThreads",
@@ -121,8 +133,8 @@ describe("Settings catalog", () => {
       "evidence.windowRows",
     ]);
     // One whole-plugin default per built format, in `open.order`.
-    expect(ids.slice(13, 15)).toEqual(["pluginDefaults.parquet", "pluginDefaults.csv"]);
-    expect(ids.slice(15)).toEqual(
+    expect(ids.slice(14, 16)).toEqual(["pluginDefaults.parquet", "pluginDefaults.csv"]);
+    expect(ids.slice(16)).toEqual(
       WORKER_JOB_SETTINGS_CATALOG.settings.map(
         (setting) => `workerJobs.${setting.key}`,
       ),
@@ -148,9 +160,12 @@ describe("Settings catalog", () => {
     ]);
   });
 
-  test("only appearance applies immediately and no setting needs a restart", () => {
+  test("high refresh needs a restart while the other appearance settings remain immediate", () => {
     for (const descriptor of SETTINGS_CATALOG) {
-      if (descriptor.domain === "appearance") {
+      if (descriptor.id === "appearance.highRefreshRate") {
+        expect(descriptor.timing).toBe("nextLaunch");
+        expect(TIMING_BADGE[descriptor.timing]).not.toBeNull();
+      } else if (descriptor.domain === "appearance") {
         expect(descriptor.timing).toBe("immediate");
         expect(TIMING_BADGE[descriptor.timing]).toBeNull();
       } else if (descriptor.domain === "queryEngine") {
@@ -346,6 +361,7 @@ describe("Settings search model", () => {
     expect(result.visible.map((entry) => entry.id)).toEqual([
       "appearance.mode",
       "appearance.codeTheme",
+      "appearance.highRefreshRate",
     ]);
   });
 });
