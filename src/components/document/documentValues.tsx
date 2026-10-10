@@ -42,6 +42,11 @@ const DocumentLinkWaitContext = createContext<DocumentLinkWait | null>(null);
  */
 export const DocumentLinkWaitScope = DocumentLinkWaitContext.Provider;
 
+/** The waits of the page a view is drawn on, for a way in drawn outside a link value. */
+export function useDocumentLinkWait(): DocumentLinkWait | null {
+  return useContext(DocumentLinkWaitContext);
+}
+
 /** The words of one refusal reason: the full sentence and a coverage chip's phrase. */
 export function documentReadRefusalCopy(refusal: DocumentReadRefusal): { readonly full: MessageKey; readonly short: MessageKey } {
   switch (refusal) {

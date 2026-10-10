@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { documentBlockBodyKind } from "../src/components/document/DocumentRenderer";
+import { documentBlockBodyKind, documentBlockIsStrip } from "../src/components/document/DocumentRenderer";
 import { accountBodyDepth, type AccountBodyKind } from "../src/components/primitives/accountEvidence";
 import type { DocumentPage } from "../src/types";
 import {
@@ -122,9 +122,26 @@ function documentCompositions(): PageComposition[] {
     module: "document:parquet",
     page: page.id,
     kinds: page.blocks.map(documentBlockBodyKind).filter((kind) => kind !== "none"),
-    // A document page has no claims band; its facts blocks are its claims.
-    claims: page.blocks.some((block) => documentBlockBodyKind(block) === "facts"),
+    // A document page's figures are its claims band; its facts blocks are
+    // claims too.
+    claims: page.blocks.some((block) => documentBlockIsStrip(block) || documentBlockBodyKind(block) === "facts"),
   })).filter((composition) => composition.kinds.length > 0);
+}
+
+/**
+ * Every recorded Parquet page, as the renderer composes it: whether it opens
+ * with figures, and how many pictures it draws, in the order its accounts
+ * are drawn (figures first, then the grid's accounts by depth).
+ */
+function layerCompositions(): { page: string; figures: boolean; order: AccountBodyKind[] }[] {
+  return recordedDocumentPages(parquetDocument, "parquetFile").map((page) => {
+    const drawn = page.blocks.filter((block) => !documentBlockIsStrip(block));
+    const order = drawn.map(documentBlockBodyKind).filter((kind) => kind !== "none")
+      .map((kind, index) => ({ kind, index }))
+      .sort((left, right) => accountBodyDepth(left.kind) - accountBodyDepth(right.kind) || left.index - right.index)
+      .map(({ kind }) => kind);
+    return { page: page.id, figures: page.blocks.some(documentBlockIsStrip), order };
+  });
 }
 
 describe("middle-page composition", () => {
@@ -140,10 +157,28 @@ describe("middle-page composition", () => {
     expect(compositions.filter((item) => item.module === "document:parquet").map((item) => item.page))
       .toEqual(expect.arrayContaining(["overview", "schema", "row-groups", "row-group:0",
         "column-chunk:0:0", "page:0:0:1"]));
-    // A physical Page as its detail read completes it (ADR-0160). Projected,
-    // it draws no account: its facts are the Properties Tool's and where it
-    // sits is the breadcrumb's (ADR-0175).
-    expect(compositions.filter((item) => item.page === "page:0:0:1")).toHaveLength(1);
+    // A physical Page projected and as its detail read completes it
+    // (ADR-0160): both open with its figures and draw its bytes (ADR-0177),
+    // while its facts stay the Properties Tool's (ADR-0158).
+    expect(compositions.filter((item) => item.page === "page:0:0:1")).toHaveLength(2);
+  });
+
+  test("opens every layer page with figures, then one picture, then its details", () => {
+    // ADR-0177: every Parquet layer page reads as the landing page does — a
+    // few figures, one picture of its subject's parts, then its details. A
+    // Row Group's and a Column Chunk's picture is their Structure overview;
+    // the listing, the Schema, a field and a physical Page draw bars.
+    const layers = layerCompositions();
+    const layerPages = /^(overview|row-groups|schema|row-group:\d+|column-chunk:\d+:\d+|page:\d+:\d+:\d+|schema-field:.+)$/;
+    const held = layers.filter((layer) => layerPages.test(layer.page));
+    expect(new Set(held.map((layer) => layer.page.replace(/:.*$/, "")))).toEqual(
+      new Set(["overview", "row-groups", "schema", "row-group", "column-chunk", "page", "schema-field"]),
+    );
+    const offenders = held
+      .filter((layer) => !layer.figures || layer.order.filter((kind) => kind === "picture").length !== 1
+        || layer.order[0] !== "picture")
+      .map((layer) => `${layer.page}: ${layer.figures ? "" : "no figures; "}${layer.order.join(", ")}`);
+    expect(offenders).toEqual([]);
   });
 
   test("gives each page exactly one most-detailed account", () => {
@@ -172,10 +207,10 @@ describe("middle-page composition", () => {
     // knows the file holds 128.4M rows in 9.14 GiB. The claims band is where
     // the whole those rows are parts of belongs — except where the whole is
     // already on screen and the figures only repeated another page's
-    // (ADR-0175): a listing of the file's own members, beside the Properties
-    // Tool's file facts, and a Run's Arrow batches, whose card counts what it
-    // holds of the Run's total under the Run Summary's figures.
-    const restated = new Set(["row-groups (document:parquet)", "ArrowAccountPage (src/components/run/RunAccountPages.tsx)"]);
+    // (ADR-0175): a Run's Arrow batches, whose card counts what it holds of
+    // the Run's total under the Run Summary's figures. The Row Groups listing
+    // states its own figures since ADR-0177.
+    const restated = new Set(["ArrowAccountPage (src/components/run/RunAccountPages.tsx)"]);
     const offenders = compositions
       .filter((composition) => composition.kinds.length === 1)
       .filter((composition) => composition.kinds[0] === "collection")

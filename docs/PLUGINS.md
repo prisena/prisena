@@ -554,7 +554,7 @@ admission and links to listed pages.
 | `OutlineNode` | `id`, `label`, optional `icon`, then `pageId` (a listed page) or `deferredPage` (a `PageDescriptor`), never both, or neither for a grouping node (a lazily listed node never names `pageId`); optional `count`, `children` and `more` (a retained projection listing further children) |
 | `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb; each a `label` and an optional `icon` naming its level, so a crumb whose page the Session has not opened still draws that level), optional `tags` (at most 4 scalar values drawn on the page's subject bar beside its title, such as a physical Page's marked kind), optional `kind` (what the page is about, the subject bar's eyebrow, such as `Row group`), optional `actions` (at most 4 `link` values, the reads the page offers from its subject bar, such as Preview data), then `blocks` or a `load` operation that projects the whole page later; a page with `blocks` may name a `detail` operation, its detail read ([ADR-0160](decisions/0160-read-a-pages-detail-when-it-opens.md)): a live read returning the same page whole, completed with what only the source holds, which names no `detail` of its own |
 | `PageDescriptor` | A page the document does not list: `id`, `title`, optional `icon` and `kind`, `breadcrumbs` (as a page's) and its `load` operation (retained projection or live read) |
-| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, optional `rank` — `lead`, the reading a reader reaches for first, or `trace`, one reached for only when something looks wrong — and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, `metrics`, or `flow`: at most 16 rows as the stages of one path, each label a caption over its value, arrows between them, each `detail` a line under the path); `table` (typed columns, each with an optional `tone` — `metadata`, `encoded` or `derived` — tinting it as metadata, encoded or derived, or instead an optional `level`, the id of one of the plugin's declared `levels`, tinting it in that level's palette slot; rows, and optional `offset`/`total`, `more`/`previous` operations for the next or previous window; each column is its own cell, in the order `columns` lists them, the row's way in first ([ADR-0175](decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)), and a table that names column `groups` is refused); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `bytes` (a stored-byte sample: `hex`, two lowercase digits per byte and at most 1,024 bytes; optional `total`, the stored bytes it is the first of; at most 16 `segments`, each a `label`, `offset`, `length` and `tone` — `structure`, `presence`, `values`, `dictionary` or `opaque` — in order, apart and inside the sample; optional `note`); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings` (with an optional `scope`, the read that produced them, which makes them the page's boundary account); `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload, and an optional `fallback` of at most 8 `keyValues`, `table`, `tree`, `code`, `bytes`, `badges` or `warnings` blocks that name no Tool, drawn in its place when no renderer draws it or the renderer fails; their links follow the page's link rules). Every block may name the `icon` of its card, its `tone` when not its icon's level's (`file`, `data`, `schema`) and its `provenance` when not its kind's default (`decoderNative`, `observedRead`, `sourceArtifact`) |
+| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, optional `rank` — `lead`, the reading a reader reaches for first, or `trace`, one reached for only when something looks wrong — and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, `metrics`, `flow`: at most 16 rows as the stages of one path, each label a caption over its value, arrows between them, each `detail` a line under the path, or `bars` and `series`, the page's picture ([ADR-0177](decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md)): at least one row, each value a `number` or `bytes` count of one kind that is never negative, or `absent`, its `of` the whole its bar is drawn against, drawn on the page and never by a Tool; only a row of these two layouts may name a `link`, its bar's way in); `table` (typed columns, each with an optional `tone` — `metadata`, `encoded` or `derived` — tinting it as metadata, encoded or derived, or instead an optional `level`, the id of one of the plugin's declared `levels`, tinting it in that level's palette slot; rows, and optional `offset`/`total`, `more`/`previous` operations for the next or previous window; each column is its own cell, in the order `columns` lists them, the row's way in first ([ADR-0175](decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)), and a table that names column `groups` is refused); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `bytes` (a stored-byte sample: `hex`, two lowercase digits per byte and at most 1,024 bytes; optional `total`, the stored bytes it is the first of; at most 16 `segments`, each a `label`, `offset`, `length` and `tone` — `structure`, `presence`, `values`, `dictionary` or `opaque` — in order, apart and inside the sample; optional `note`); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings` (with an optional `scope`, the read that produced them, which makes them the page's boundary account); `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload, and an optional `fallback` of at most 8 `keyValues`, `table`, `tree`, `code`, `bytes`, `badges` or `warnings` blocks that name no Tool, drawn in its place when no renderer draws it or the renderer fails; their links follow the page's link rules). Every block may name the `icon` of its card, its `tone` when not its icon's level's (`file`, `data`, `schema`) and its `provenance` when not its kind's default (`decoderNative`, `observedRead`, `sourceArtifact`) |
 | Block `tool` | Where it appears instead of its page ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)): `properties` (the Properties Tool, which states the page's own facts about its subject — the landing page's are the target's; any page's `keyValues`, `badges` and `warnings` blocks may name it, no other kind), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (the page; default for every other block). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
 | `Value`, tagged `kind` | `text` (optional `mark`), `number` and `bytes` (each with an optional `of`, the whole it is a part of, which the Workbench draws as a share), `duration`, `timestamp`, `boolean`, `path`, `revision`; `coverage` (a share from 0 to 1, a bar and its percentage); `status` (a `label` and `tone`: `positive` or `warning` draw a tag, `neutral` the plain words); `code` (a literal of the source, verbatim in the monospace face, with an optional `note` saying where it comes from); `hex` (stored bytes, at most 1,024, with an optional byte `tone`); `type` (a data type label, its `family` and its `layer`, `physical` or `logical`, which the tag's shape tells apart); `link` (label, a target: `page` by id, `deferredPage` by descriptor, `rows` by operation, and an optional `icon` or `mark`, never both); `compressionRatio` (uncompressed over stored bytes, finite and not negative, read as a factor, `3.21×`, beside its observational band: below one, low, moderate, elevated, high); `sortOrder` (1–16 `keys`, most significant first, each a `column` label, a `direction` — `ascending` or `descending` — and an optional `nulls` — `first` or `last` — drawn as the column beside its direction and null-placement marks, the SQL notation its accessible name); `list` (1–16 scalar `items`, each drawn as itself — a text beside its own mark — and never a list, link, sort order or absent value; an optional `joint`: `flow`, each item becoming the next with an arrow between them, or `dot`, one summary); `absent` with the reason it is not stated |
 | `OperationRef` | `functionId`, one of the plugin's own `<formatId>.<name>` Functions, and a private `request` object |
@@ -598,7 +598,9 @@ caveats (what this file's footer leaves unsettled: no Bloom filter declared,
 external Column Chunk files) are `properties` blocks, a
 Schema column catalog with field pages (below),
 Row Groups → Row Group → Column Chunk → Page, each physical Page completed
-by its Page detail read (below), lazily listed outline children, and rows
+by its Page detail read (below), every layer page opening with its figures
+and one picture of its parts before its details (below), lazily listed
+outline children, and rows
 windows that state their scope (a Row Group, its Column Chunk by path and its
 Page, or a schema field) and
 whose annotations name what their scope does not fix (a row's Row Group
@@ -674,6 +676,30 @@ with warnings for missing statistics and the field's rows. The rows of one
 table stop at the table bound and at 1.5 MiB of encoded rows, with a warning,
 so a page stays inside a retained projection's 2 MiB response.
 
+Every Parquet layer page reads as the Overview does
+([ADR-0177](decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md)):
+its figures, then one picture of its subject's parts, then its details, each
+projected from the retained structure with no source read. The Row Groups
+listing states how its Row Groups are sized — the median rows and median
+stored bytes of a Row Group, each captioned with the least and the most, the
+share of the file's Column Chunks its page indexes cover and how many Row
+Groups declare a sort order — and draws every Row Group's stored bytes in
+file order as a `series`, each against its decoded size and opening its page.
+A Row Group states its rows, Column Chunks, retained physical Pages (with its
+dictionaries) and stored bytes, and a Column Chunk its values, nulls,
+physical Pages (and its dictionary) and stored bytes; their picture is their
+Structure overview. A physical Page states its rows over its logical row
+range, its values, nulls and stored bytes, and its `bars` picture is where
+its bytes go: its header and stored payload, then its decoded payload — one
+bar until the detail read lays the payload out, then one per codec-decoded
+section, each against the whole decoded payload. The Schema page draws each
+leaf's stored bytes largest first, a leaf field page its Column Chunk in
+every Row Group as a `series` and a group's page its member leaves largest
+first, each bar opening the field or Column Chunk it stands for. A ranked
+picture names its 23 largest parts and folds the rest into one bar that says
+how many it stands for; a series past 256 Row Groups draws runs of consecutive
+Row Groups, each the mean of the members it states.
+
 ### How the Workbench presents a Document
 
 The Document path is `src/formats/frontend/documentPlugin.ts`,
@@ -712,6 +738,23 @@ Runs, Documents and Arrow tables, never a format's pages:
 
   Numbers, bytes, durations and timestamps go through the i18n formatters;
   text, paths and revisions appear as the plugin wrote them.
+- A `bars` or `series` block is the page's picture
+  ([ADR-0177](decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md)),
+  drawn wide under a slim head between the figures and the page's other
+  accounts, its bars in the tone of its icon's level on the scale of the
+  largest bar or whole. `bars` draws a line a row in the order the rows list
+  them: the row's icon and label (one line, an ellipsis with the whole label
+  as its tooltip), its bar over a lighter track for its value's `of`, its
+  reading through the formatters and its detail, a compression ratio that
+  closes it drawn beside its band. `series` draws a column a row along the
+  subject's own order, at most 40px wide and closer together past 64, under
+  the scale its top line stands for, its first and last row's labels on its
+  axis and the pointed or focused column's readings on the scale's line. A
+  row's `link` makes its bar a button named by its readings and described by
+  where it leads; it waits with the page's other links while the Session's
+  Query holds its lane, and a lost Session draws the bars inert. The bars are
+  one stop of the Tab order, walked with the arrow keys along the picture's
+  axis, Home and End. An absent value draws no bar and states its reason.
 - A card draws the icon its block names, in the tone of the level that icon
   stands for (the file, its data, schema, Row Group, Column Chunk, Page), else
   its kind's own. A `keyValues` block in the `metrics` layout is the page's

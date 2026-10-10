@@ -461,6 +461,27 @@ pub enum KeyValuesLayout {
     /// arrow from each stage into the next, and each row's `detail` a line
     /// under the path saying what that stage does.
     Flow,
+    /// The page's picture of one reading across its subject's parts
+    /// (ADR-0177): one labelled bar per row, in the order the rows list them,
+    /// on one scale. A row's label (beside its icon) names the part, its
+    /// value is the bar — every row a `number` or a `bytes` count of one
+    /// kind, never negative, or absent with its reason — and the value's
+    /// `of` is the whole the bar is drawn against; its detail follows the
+    /// reading and its `link` is the bar's way in.
+    Bars,
+    /// The same picture along the subject's own order, one column per row,
+    /// for a long run of like parts such as a file's Row Groups: the axis
+    /// names the first and last part, and each row's label, reading and
+    /// detail are its column's tooltip.
+    Series,
+}
+
+impl KeyValuesLayout {
+    /// Whether the layout draws the rows as bars on one scale: the page's
+    /// picture rather than its facts.
+    pub const fn draws_bars(self) -> bool {
+        matches!(self, Self::Bars | Self::Series)
+    }
 }
 
 /// One typed block of a page, tagged by `type` (a `custom` block's own
@@ -817,6 +838,11 @@ pub struct KeyValueRow {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = "MAX_DETAIL_PARTS"))]
     pub detail_parts: Vec<DetailPart>,
+    /// Where a bar of the [`KeyValuesLayout::Bars`] or
+    /// [`KeyValuesLayout::Series`] layout leads: the bar opens it. A row of
+    /// any other layout names none, since its way in is a `link` value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<LinkTarget>,
 }
 
 /// One part of a key-value row's composed detail: words as the plugin wrote
@@ -1519,7 +1545,14 @@ impl KeyValueRow {
             rank: None,
             detail: None,
             detail_parts: Vec::new(),
+            link: None,
         }
+    }
+
+    /// This row as a bar that opens `target`.
+    pub fn with_link(mut self, target: LinkTarget) -> Self {
+        self.link = Some(target);
+        self
     }
 
     /// This row as a reader's first reading.
@@ -2486,6 +2519,14 @@ fn tool_admitted(block: &Block) -> bool {
     match (block, block.tool()) {
         (Block::Rows { .. }, BlockTool::Preview | BlockTool::None) => true,
         (Block::Rows { .. }, _) | (_, BlockTool::Preview) => false,
+        // A page's picture is drawn on its page, never by a Tool.
+        (
+            Block::KeyValues {
+                layout: Some(layout),
+                ..
+            },
+            presenter,
+        ) if layout.draws_bars() => presenter == BlockTool::None,
         (
             Block::KeyValues { .. } | Block::Badges { .. } | Block::Warnings { .. },
             BlockTool::Properties,
@@ -2493,6 +2534,35 @@ fn tool_admitted(block: &Block) -> bool {
         (_, BlockTool::Properties) => false,
         _ => true,
     }
+}
+
+/// The rows of a `bars` or `series` block: at least one, every value a
+/// count of one kind that is never negative, or absent; each bar's way in a
+/// valid link.
+fn bar_rows(rows: &[KeyValueRow]) -> Checked {
+    if rows.is_empty() {
+        return Err(DocumentError::new("documentInvalidValue", "bars rows"));
+    }
+    let mut unit = None;
+    for row in rows {
+        let kind = match &row.value {
+            Value::Number { value, of } => {
+                if *value < 0.0 || of.is_some_and(|whole| whole < 0.0) {
+                    return Err(DocumentError::new("documentInvalidValue", "bar value"));
+                }
+                ValueKind::Number
+            }
+            Value::Bytes { .. } => ValueKind::Bytes,
+            Value::Absent { .. } => continue,
+            _ => return Err(DocumentError::new("documentInvalidValue", "bar value")),
+        };
+        if *unit.get_or_insert(kind) != kind {
+            return Err(DocumentError::new("documentInvalidValue", "bar units"));
+        }
+    }
+    rows.iter()
+        .filter_map(|row| row.link.as_ref())
+        .try_for_each(LinkTarget::validate)
 }
 
 impl Block {
@@ -2512,6 +2582,12 @@ impl Block {
                 limit(rows.len(), MAX_KEY_VALUE_ROWS, "key-value rows")?;
                 if *layout == Some(KeyValuesLayout::Flow) {
                     limit(rows.len(), MAX_FLOW_STAGES, "flow stages")?;
+                }
+                if layout.is_some_and(KeyValuesLayout::draws_bars) {
+                    bar_rows(rows)?;
+                } else if rows.iter().any(|row| row.link.is_some()) {
+                    // Only a bar is its row's way in; a fact links by value.
+                    return Err(DocumentError::new("documentInvalidValue", "key-value link"));
                 }
                 rows.iter().try_for_each(|row| {
                     label(&row.label, "key-value label")?;
@@ -2761,17 +2837,22 @@ impl Page {
         Ok(())
     }
 
-    /// The listed pages this page's links name, a tree-table row's own
-    /// link among them.
+    /// The listed pages this page's links name, a tree-table row's and a
+    /// bar's own link among them.
     fn linked_pages(&self) -> impl Iterator<Item = &str> {
+        fn listed(link: &Option<LinkTarget>) -> Option<&str> {
+            match link {
+                Some(LinkTarget::Page { page_id }) => Some(page_id.as_str()),
+                _ => None,
+            }
+        }
         let rows = self.blocks.iter().flat_map(|block| match block {
-            Block::TreeTable { rows, .. } => rows
-                .iter()
-                .filter_map(|row| match &row.link {
-                    Some(LinkTarget::Page { page_id }) => Some(page_id.as_str()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>(),
+            Block::TreeTable { rows, .. } => {
+                rows.iter().filter_map(|row| listed(&row.link)).collect()
+            }
+            Block::KeyValues { rows, .. } => {
+                rows.iter().filter_map(|row| listed(&row.link)).collect()
+            }
             _ => Vec::new(),
         });
         self.blocks
@@ -5076,6 +5157,126 @@ mod tests {
         stages(MAX_FLOW_STAGES).validate().unwrap();
         assert_eq!(serde_json::to_value(stages(1)).unwrap()["layout"], "flow");
         assert_eq!(code(stages(MAX_FLOW_STAGES + 1)), "documentLimitExceeded");
+    }
+
+    fn bars(layout: KeyValuesLayout, rows: Vec<KeyValueRow>) -> Block {
+        Block::KeyValues {
+            title: Some("Compressed per Row Group".into()),
+            rows,
+            layout: Some(layout),
+            tool: None,
+            icon: Some("rowGroup".into()),
+            tone: None,
+            provenance: None,
+        }
+    }
+
+    #[test]
+    fn a_page_picture_draws_one_reading_as_bars_on_one_scale() {
+        let bar = |ordinal: u64| {
+            KeyValueRow::new(
+                format!("Row Group #{ordinal}"),
+                Value::bytes_of(16_900 + ordinal, 35_800),
+            )
+            .with_link(LinkTarget::deferred(descriptor(&format!(
+                "row-group:{ordinal}"
+            ))))
+        };
+        for layout in [KeyValuesLayout::Bars, KeyValuesLayout::Series] {
+            let block = bars(layout, (0..3).map(bar).collect());
+            block.validate().unwrap();
+            let wire = serde_json::to_value(&block).unwrap();
+            assert_eq!(
+                wire["layout"],
+                if layout == KeyValuesLayout::Bars {
+                    "bars"
+                } else {
+                    "series"
+                }
+            );
+            assert_eq!(wire["rows"][0]["link"]["kind"], "deferredPage");
+            assert_eq!(wire["rows"][0]["value"]["of"], 35_800);
+            assert_eq!(serde_json::from_value::<Block>(wire).unwrap(), block);
+            assert!(layout.draws_bars());
+        }
+        assert!(!KeyValuesLayout::Metrics.draws_bars());
+        // A row that names no link keeps it off the wire.
+        assert!(
+            serde_json::to_value(KeyValueRow::new("x", Value::count(1)))
+                .unwrap()
+                .get("link")
+                .is_none()
+        );
+
+        let code = |block: Block| block.validate().unwrap_err().code;
+        // A bar is a count of one kind, never negative; an absent one
+        // states why.
+        bars(
+            KeyValuesLayout::Bars,
+            vec![
+                KeyValueRow::new("a", Value::count(3)),
+                KeyValueRow::new("b", Value::absent("not reported")),
+            ],
+        )
+        .validate()
+        .unwrap();
+        for rows in [
+            Vec::new(),
+            vec![KeyValueRow::new("a", Value::text("3"))],
+            vec![KeyValueRow::new("a", Value::number(-1.0))],
+            vec![KeyValueRow::new(
+                "a",
+                Value::Number {
+                    value: 1.0,
+                    of: Some(-1.0),
+                },
+            )],
+            vec![
+                KeyValueRow::new("a", Value::count(3)),
+                KeyValueRow::new("b", Value::bytes(3)),
+            ],
+        ] {
+            assert_eq!(
+                code(bars(KeyValuesLayout::Series, rows)),
+                "documentInvalidValue"
+            );
+        }
+        // Only a bar is its row's way in, and its link is checked.
+        let mut fact = KeyValueRow::new("Rows", Value::count(500));
+        fact.link = Some(LinkTarget::page("schema"));
+        assert_eq!(
+            code(facts("Structure", vec![fact.clone()])),
+            "documentInvalidValue"
+        );
+        let mut bad = descriptor("row-group:3");
+        bad.load.function_id = "Parquet.x".into();
+        assert!(
+            bars(
+                KeyValuesLayout::Bars,
+                vec![KeyValueRow::new("a", Value::count(3)).with_link(LinkTarget::deferred(bad))],
+            )
+            .validate()
+            .is_err()
+        );
+        // A picture is drawn on its page, never by a Tool.
+        for tool in [BlockTool::Properties, BlockTool::Physical] {
+            assert_eq!(
+                code(bars(KeyValuesLayout::Bars, vec![bar(0)]).with_tool(tool)),
+                "documentInvalidTool"
+            );
+        }
+        // A bar that opens a listed page names one the document lists.
+        let mut document = document();
+        document.pages[0].blocks.push(bars(
+            KeyValuesLayout::Bars,
+            vec![KeyValueRow::new("Schema", Value::count(3)).with_link(LinkTarget::page("schema"))],
+        ));
+        document.validate().unwrap();
+        document.pages[0].blocks.push(bars(
+            KeyValuesLayout::Bars,
+            vec![KeyValueRow::new("x", Value::count(3)).with_link(LinkTarget::page("missing"))],
+        ));
+        assert_eq!(document.validate().unwrap_err().code, "documentUnknownPage");
     }
 
     #[test]

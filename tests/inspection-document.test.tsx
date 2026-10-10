@@ -9,7 +9,8 @@ import {
   recordedOperation,
 } from "../src/api/browserMockRecordings";
 import { decodeDocumentRowsPayload } from "../src/api/tabularPayload";
-import { CustomBlockBoundary, DocumentRenderer, kindRepeatsTitle, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
+import { nextFocus } from "../src/components/document/DocumentBars";
+import { CustomBlockBoundary, DocumentRenderer, documentBlockBodyKind, kindRepeatsTitle, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
 import { validateBlockRenderers, type DocumentBlockRenderer } from "../src/components/document/documentBlockRenderer";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkbench";
@@ -534,6 +535,43 @@ describe("Inspection Document decoding", () => {
     expect(() => decodeDocumentBlock({ ...facts, tool: "file" })).toThrow();
   });
 
+  test("holds a page's picture to one count kind on one scale, its bars the only rows that link (ADR-0177)", () => {
+    const bar = (label: string, value: Json, extra: JsonObject = {}): Json => ({ label, value, ...extra });
+    const bars = (layout: string, rows: Json[], extra: JsonObject = {}): Json => ({
+      type: "keyValues", title: "Compressed per Row Group", layout, rows, ...extra,
+    });
+    const linked = { link: { kind: "page", pageId: "p" } };
+    for (const layout of ["bars", "series"]) {
+      const block = decodeDocumentBlock(bars(layout, [
+        bar("Row Group #0", { kind: "bytes", value: 16_978, of: 35_767 }, linked),
+        bar("Row Group #1", { kind: "absent", reason: "not retained" }),
+      ]));
+      expect(block).toMatchObject({ layout, rows: [{ link: { kind: "page", pageId: "p" } }, {}] });
+      expect(documentBlockBodyKind(block)).toBe("picture");
+      expect(documentBlockTool(block)).toBe("none");
+    }
+    expect(() => decodeDocumentBlock(bars("bars", []))).toThrow("picture draws no bars");
+    expect(() => decodeDocumentBlock(bars("bars", [bar("a", { kind: "text", value: "3" })])))
+      .toThrow("picture bar is a text value");
+    expect(() => decodeDocumentBlock(bars("series", [bar("a", { kind: "number", value: -1 })])))
+      .toThrow("picture bar is negative");
+    expect(() => decodeDocumentBlock(bars("bars", [
+      bar("a", { kind: "number", value: 3 }), bar("b", { kind: "bytes", value: 3 }),
+    ]))).toThrow("picture bars mix numbers and byte counts");
+    // Only a bar is its row's way in; a fact links by value.
+    expect(() => decodeDocumentBlock({ type: "keyValues", rows: [bar("Rows", { kind: "number", value: 5 }, linked)] }))
+      .toThrow("key-value row names a link outside a picture");
+    // A picture is drawn on its page, never by a Tool.
+    for (const tool of ["properties", "physical"]) {
+      expect(() => decodeDocumentBlock(bars("bars", [bar("a", { kind: "number", value: 3 })], { tool })))
+        .toThrow(`keyValues block may not name the ${tool} Tool`);
+    }
+    // A bar that opens a listed page names one the document lists.
+    expect(() => decodeInspectionDocument(documentJson([pageJson("p", [
+      bars("bars", [bar("a", { kind: "number", value: 3 }, { link: { kind: "page", pageId: "missing" } })]),
+    ])]))).toThrow("link names the unknown page missing");
+  });
+
   test("holds a composed detail to its parts, its words' bound and never beside plain words", () => {
     const parts = [
       { kind: "text", value: "of " },
@@ -1048,6 +1086,59 @@ describe("the Document renderer", () => {
     const lost = renderPage({ pageId: "all", documentView: view({ overview }), renderers: { "csv.gauge": gauge } });
     expect(lost).not.toContain('aria-label="Next window of Members"');
     expect(lost).toContain('class="document-link is-inert"');
+  });
+
+  test("draws a page's picture as bars on one scale, each bar its part's way in (ADR-0177)", () => {
+    const deferred = (id: string, title: string) => ({ id, title, breadcrumbs: [{ label: title }],
+      load: { functionId: "csv.schema", request: { member: id } } });
+    const ranked: Json = { type: "keyValues", title: "Compressed per member", layout: "bars", icon: "schema", rows: [
+      { label: "wide", icon: "fieldOptional", value: { kind: "bytes", value: 2_048, of: 4_096 },
+        detailParts: [{ kind: "number", value: 500 }, { kind: "text", value: " rows · " }, { kind: "compressionRatio", value: 2 }],
+        link: { kind: "deferredPage", page: deferred("m:1", "Wide member") } },
+      { label: "narrow", value: { kind: "bytes", value: 1_024 } },
+      { label: "unknown", value: { kind: "absent", reason: "not retained" } },
+    ] };
+    const series: Json = { type: "keyValues", title: "Compressed per Row Group", layout: "series", icon: "rowGroup", rows: [
+      { label: "Row Group #0", value: { kind: "bytes", value: 1_000, of: 4_000 }, link: { kind: "page", pageId: "home" } },
+      { label: "Row Group #1", value: { kind: "bytes", value: 3_000, of: 4_000 } },
+    ] };
+    const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("bars", [ranked]), pageJson("series", [series])]));
+    const live = readActions();
+    const bars = renderPage({ pageId: "bars", documentView: view({ overview }), actions: live });
+    expect(bars).toContain('class="document-bars is-bars"');
+    expect(bars).toContain(`aria-label="Compressed per member"`);
+    // Every bar on the scale of the largest bar or whole: here 4.00 KiB.
+    expect(bars).toContain("width:50%");
+    expect(bars).toContain("width:25%");
+    expect(bars).toContain("width:100%");
+    // A bar names its readings, the whole it is drawn against and its caption,
+    // and says where it leads.
+    expect(bars).toContain(`aria-label="${escaped(t("document.barReadingOf", { label: "wide", value: "2.00 KiB", whole: "4.00 KiB" }))}, 500 rows · 2.00×"`);
+    expect(bars).toContain(`aria-description="${t("document.linkPage", { label: "Wide member" })}"`);
+    expect(bars).toContain('class="document-bars__part is-drill"');
+    // A bar without a way in states its readings; an absent one its reason.
+    expect(bars).toContain(`aria-label="${t("document.barReading", { label: "narrow", value: "1.00 KiB" })}"`);
+    expect(bars).toContain(">not retained<");
+    // The parts are one stop of the Tab order.
+    expect(bars.match(/tabindex="0"/g)).toHaveLength(1);
+    const plain = renderPage({ pageId: "series", documentView: view({ overview }), actions: live });
+    expect(plain).toContain('class="document-bars is-series"');
+    // A series names its first and last part and the scale its top stands for.
+    expect(plain).toContain(">Row Group #0<");
+    expect(plain).toContain(">Row Group #1<");
+    expect(plain).toContain('class="document-bars__scale">3.91 KiB<');
+    expect(plain).toContain("height:75%");
+    // A lost Session keeps the picture and offers no way in.
+    const lost = renderPage({ pageId: "bars", documentView: view({ overview }) });
+    expect(lost).toContain('role="img"');
+    expect(lost).not.toContain("is-drill");
+    // The arrow keys walk the parts along the picture's own axis.
+    expect(nextFocus("ArrowDown", 0, 3, false)).toBe(1);
+    expect(nextFocus("ArrowRight", 0, 3, false)).toBeNull();
+    expect(nextFocus("ArrowRight", 2, 3, true)).toBe(2);
+    expect(nextFocus("ArrowLeft", 2, 3, true)).toBe(1);
+    expect([nextFocus("Home", 2, 3, true), nextFocus("End", 0, 3, false)]).toEqual([0, 2]);
+    expect(nextFocus("End", 0, 0, true)).toBeNull();
   });
 
   test("a custom block's fallback stands in where its picture is not drawn", () => {

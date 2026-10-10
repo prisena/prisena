@@ -32,7 +32,7 @@ use prisena_parquet::metadata_tables::METADATA_TABLES;
 use prisena_parquet::quick_look::quick_look_account;
 use prisena_parquet::{
     ColumnChunk, LeafColumnStorage, OpenedParquetFile, ParquetOpenBudget, ParquetOpenTimingStage,
-    ParquetOverview, ParquetPage, ParquetPreviewScope, ParquetSubject,
+    ParquetOverview, ParquetPage, ParquetPageKind, ParquetPreviewScope, ParquetSubject,
     RemoteParquetOverviewProvenance, RowGroup, ensure_unchanged, get_column_chunks,
     get_parquet_pages, get_row_groups, inspect_parquet_file_from_random_access_with_timing,
     inspect_parquet_file_with_control_and_timing, inspect_parquet_page_detail_from_random_access,
@@ -53,7 +53,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::declaration::ParquetFunctions;
 use crate::document::{
-    LeafChunkWindow, OpenAccount, WINDOW_ROWS, column_chunk_outline, column_chunk_page,
+    LeafChunkWindow, OpenAccount, PageCount, WINDOW_ROWS, column_chunk_outline, column_chunk_page,
     document_overview, open_document, page_outline, physical_page_page, preview_scope,
     row_group_outline, row_group_page, row_groups_page, schema_field_page, schema_outline,
     schema_page,
@@ -212,6 +212,10 @@ impl ParquetFunctions for ParquetAdapter {
                         &session.column_storage(),
                         &path,
                         |column| leaf_chunks(&session, column, offset, limit),
+                        |column| {
+                            leaf_chunks(&session, column, 0, session.overview.row_group_count)
+                                .map(|window| window.items)
+                        },
                     )
                     .ok_or_else(|| AdapterFailure::new("invalidProjection", "schema-field"))?,
                 )?
@@ -243,7 +247,7 @@ impl ParquetFunctions for ParquetAdapter {
             let (nodes, more) = row_group_outline(&window);
             encode_outline_children(nodes, more)?
         } else {
-            encode_document_page(row_groups_page(&window))?
+            encode_document_page(row_groups_page(&window, &all_row_groups(&session.subject)?))?
         }))
     }
 
@@ -265,7 +269,10 @@ impl ParquetFunctions for ParquetAdapter {
             encode_outline_children(nodes, more)?
         } else {
             let group = row_group(&session.subject, page.row_group)?;
-            encode_document_page(row_group_page(&group, &window))?
+            let pages = (0..group.columns)
+                .map(|column| chunk_pages(&session.subject, page.row_group, column))
+                .sum::<Option<PageCount>>();
+            encode_document_page(row_group_page(&group, &window, pages))?
         }))
     }
 
@@ -292,7 +299,9 @@ impl ParquetFunctions for ParquetAdapter {
                     let (nodes, more) = page_outline(&chunk, &window);
                     encode_outline_children(nodes, more)?
                 } else {
-                    encode_document_page(column_chunk_page(&chunk, &window))?
+                    let dictionary = chunk_pages(&session.subject, page.row_group, page.column)
+                        .is_some_and(|pages| pages.dictionaries > 0);
+                    encode_document_page(column_chunk_page(&chunk, &window, dictionary))?
                 }
             }
             (Some(_), true) => return Err(AdapterFailure::new("privateSchemaMismatch", "pages")),
@@ -1045,6 +1054,39 @@ fn option_within(value: Option<u64>, maximum: Option<u64>) -> bool {
         (Some(value), Some(maximum)) => value <= maximum,
         (Some(_), None) => false,
     }
+}
+
+/// Every Row Group the Session's arena holds, in file order, gathered a
+/// bounded window at a time.
+fn all_row_groups(subject: &ParquetSubject) -> Result<Vec<RowGroup>, AdapterFailure> {
+    let mut groups = Vec::new();
+    loop {
+        let window = get_row_groups(subject, groups.len(), usize::MAX)
+            .map_err(|_| AdapterFailure::new("invalidProjection", "row-groups"))?;
+        if window.items.is_empty() {
+            return Ok(groups);
+        }
+        groups.extend(window.items);
+        if groups.len() >= window.total {
+            return Ok(groups);
+        }
+    }
+}
+
+/// How many physical Pages the Session retained for one Column Chunk, and
+/// whether the first is its dictionary (a Column Chunk holds at most one,
+/// first); `None` when the inventory does not hold the chunk.
+fn chunk_pages(subject: &ParquetSubject, row_group: usize, column: usize) -> Option<PageCount> {
+    let first = get_parquet_pages(subject, row_group, column, 0, 1).ok()?;
+    Some(PageCount {
+        pages: first.total,
+        dictionaries: usize::from(
+            first
+                .items
+                .first()
+                .is_some_and(|page| matches!(page.kind, ParquetPageKind::Dictionary)),
+        ),
+    })
 }
 
 /// The one retained Row Group the Session's arena holds at `ordinal`.
