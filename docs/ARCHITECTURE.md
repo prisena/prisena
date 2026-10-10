@@ -875,13 +875,32 @@ build; the current enabled-period monotonic anchor prevents an old render enteri
 new capture even when only descendants render. The five fixed regions carry closed
 region/phase codes, with actual/base elapsed rather than CPU/commit durations.
 
-The optional macOS debug-only `webview_frame_policy` plugin applies the
-[high-refresh experiment](BUILD.md#experimental-native-high-refresh) to every
-new WebView on the main thread, including async-created owning Windows and
-Editors. It changes one detected private WebKit preference and verifies it,
-with best-effort verified rollback on failure; it does not replace the live
-configuration or alter opener/Workspace authority. It registers no commands or
-permissions. Release builds exclude this module and its private selectors.
+The macOS `webview_frame_policy` plugin applies the persisted
+[high-refresh preference](BUILD.md#native-high-refresh) in development and
+release builds. Registry installation synchronously freezes the startup choice
+before any page is created; unavailable/recovery-required startup uses the
+system policy. Every later Workspace/Editor, including warm Editors, uses
+that same choice. Reads, mutations, import, reset and recovery never retune a
+live process. A saved choice different from startup projects `restartRequired`;
+saving the startup choice again cancels the requirement. Other Appearance
+settings retain immediate effects. The next-launch boundary avoids WebKit's
+observed live-scheduler caching, without reloading user documents.
+
+Main-thread callbacks detect the private feature, check readback and attempt
+verified rollback on failure; system policy reads fresh, unmodified preferences.
+No native objects cross threads, configurations and opener authority remain
+intact, and no command or permission is added. Per-view identity/attempt fences
+reject stale work. Destroyed Windows retire; discarded callbacks settle as
+failed. A Settings check retries the startup policy with one five-second total
+wait and returns transient status plus a monotonic observation sequence, so
+same-revision message order cannot regress it.
+
+Validated initial settings and a successful policy retry invalidate the
+development reference and re-sample an active Performance capture after the
+existing 250-ms debounce. Saving a next-launch choice does not change the
+running cadence or trigger sampling. Realm-local notifications reuse settings
+delivery to owners and Editors; duplicate/stale observations add no work, and
+inactive diagnostics add no frame loop or timer.
 
 The Editor's diagnostic correlation is generated separately from Workbench props;
 owner construction/send and child receipt/actual layout commit have genuine local

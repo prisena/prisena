@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="UTF-8" /><title>Native scroll policy measurements</title></head>
+  <body>
+    <header>
+      <h1>Native scroll policy measurements</h1>
+      <p style="margin:4px 0">Real native commands; illustrative rows. Save, restart Prisena, then sample. No AX or screenshots during a baseline.</p>
+      <div id="native-policy" style="display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:12px;margin:6px 0">
+        <label><input id="prefer-high-refresh" type="checkbox" disabled /> Prefer high refresh rate</label>
+        <button id="apply-policy" type="button" disabled>Save for restart</button>
+        <button id="read-policy" type="button" disabled>Refresh policy</button>
+        <span id="policy-result" role="status">Reading native policy…</span>
+      </div>
+      <button id="run" type="button" disabled>Run idle + scroll sample</button>
+      <span id="state">Preparing…</span>
+    </header>
+    <div id="fixture"></div>
+    <section id="summary" aria-label="Measurement summary"></section>
+    <pre id="report">No measurement yet.</pre>
+    <script type="module" src="./native-grid-scroll-performance.ts"></script>
+  </body>
+</html>

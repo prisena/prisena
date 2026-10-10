@@ -69,7 +69,15 @@ export function createSettingsViewSource(
       } else retain();
     }
     const base = view && view.documentRevision === next.documentRevision && ticket < viewTicket ? view : next;
-    view = { ...base, workerJobs: { ...base.workerJobs, queryResources: readings } };
+    // Native policy checks have their own observation order. A delayed
+    // broadcast is not newer merely because it arrived after Refresh.
+    const appearanceReading = view && view.documentRevision === next.documentRevision
+      && view.appearance.highRefreshRateApplicationSequence >= next.appearance.highRefreshRateApplicationSequence
+      ? view.appearance : next.appearance;
+    view = { ...base, appearance: { ...base.appearance,
+      highRefreshRateApplication: appearanceReading.highRefreshRateApplication,
+      highRefreshRateApplicationSequence: appearanceReading.highRefreshRateApplicationSequence,
+    }, workerJobs: { ...base.workerJobs, queryResources: readings } };
     viewTicket = Math.max(viewTicket, ticket);
     publish(view);
   };

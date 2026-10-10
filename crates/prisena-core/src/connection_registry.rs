@@ -66,6 +66,9 @@ pub enum PreferenceMutation {
     SetCodeTheme {
         theme: Option<CodeTheme>,
     },
+    SetHighRefreshRate {
+        value: Option<bool>,
+    },
     SetQueryEngineSetting {
         setting: QueryEngineSetting,
     },
@@ -723,6 +726,9 @@ impl ConnectionAuthority {
                 SettingsMutation::SetAppearanceMode { mode }
             }
             PreferenceMutation::SetCodeTheme { theme } => SettingsMutation::SetCodeTheme { theme },
+            PreferenceMutation::SetHighRefreshRate { value } => {
+                SettingsMutation::SetHighRefreshRate { value }
+            }
             PreferenceMutation::SetQueryEngineSetting { setting } => {
                 SettingsMutation::SetQueryEngineSetting { setting }
             }
@@ -3631,6 +3637,184 @@ mod tests {
             _ => panic!("isolated settings must begin at first run"),
         };
         ConnectionAuthority::new(settings)
+    }
+
+    #[test]
+    fn high_refresh_rate_obeys_revision_checks_and_appearance_and_full_resets() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut authority = first_run_authority(directory.path());
+        let view = authority
+            .apply_preference_mutation(
+                0,
+                PreferenceMutation::SetHighRefreshRate { value: Some(true) },
+                &[],
+            )
+            .unwrap();
+        assert_eq!(view.document_revision, 1);
+        assert!(view.appearance.high_refresh_rate.value);
+        assert!(view.appearance.high_refresh_rate.modified);
+        assert!(!view.appearance.high_refresh_rate.default);
+        let unchanged = authority
+            .apply_preference_mutation(
+                1,
+                PreferenceMutation::SetHighRefreshRate { value: Some(true) },
+                &[],
+            )
+            .unwrap();
+        assert_eq!(unchanged.document_revision, 1);
+        let error = authority
+            .apply_preference_mutation(
+                0,
+                PreferenceMutation::SetHighRefreshRate { value: Some(false) },
+                &[],
+            )
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            ConnectionAuthorityError::StaleDocumentRevision {
+                expected: 0,
+                actual: 1
+            }
+        ));
+        assert!(
+            authority
+                .application_settings_view(&[])
+                .appearance
+                .high_refresh_rate
+                .value
+        );
+        let disabled = authority
+            .apply_preference_mutation(
+                1,
+                PreferenceMutation::SetHighRefreshRate { value: Some(false) },
+                &[],
+            )
+            .unwrap();
+        assert!(!disabled.appearance.high_refresh_rate.value);
+        assert!(!disabled.appearance.high_refresh_rate.modified);
+
+        let mut revision = disabled.document_revision;
+        for mutation in [
+            PreferenceMutation::SetHighRefreshRate { value: Some(true) },
+            PreferenceMutation::SetCodeTheme {
+                theme: Some(CodeTheme::Gruvbox),
+            },
+            PreferenceMutation::SetQueryEngineSetting {
+                setting: QueryEngineSetting::BatchSize(Some(4_096)),
+            },
+        ] {
+            revision = authority
+                .apply_preference_mutation(revision, mutation, &[])
+                .unwrap()
+                .document_revision;
+        }
+        let reset = authority
+            .apply_preference_mutation(
+                revision,
+                PreferenceMutation::ResetSettingsDomain {
+                    domain: SettingsDomain::Appearance,
+                },
+                &[],
+            )
+            .unwrap();
+        assert!(!reset.appearance.high_refresh_rate.value);
+        assert!(!reset.appearance.high_refresh_rate.modified);
+        assert_eq!(reset.appearance.code_theme.value, CodeTheme::Workbench);
+        assert_eq!(reset.query_engine.batch_size.value, 4_096);
+        let enabled = authority
+            .apply_preference_mutation(
+                reset.document_revision,
+                PreferenceMutation::SetHighRefreshRate { value: Some(true) },
+                &[],
+            )
+            .unwrap();
+        authority.reset_settings(enabled.document_revision).unwrap();
+        let reset = authority.application_settings_view(&[]);
+        assert!(!reset.appearance.high_refresh_rate.value);
+        assert!(!reset.appearance.high_refresh_rate.modified);
+        assert_eq!(reset.query_engine.batch_size.value, 8_192);
+    }
+
+    #[test]
+    fn high_refresh_rate_round_trips_in_portable_v4_without_runtime_state() {
+        let source_directory = tempfile::tempdir().unwrap();
+        let mut source = first_run_authority(source_directory.path());
+        source
+            .apply_preference_mutation(
+                0,
+                PreferenceMutation::SetHighRefreshRate { value: Some(true) },
+                &[],
+            )
+            .unwrap();
+        let portable = source.export_portable_settings().unwrap();
+        let serialized: serde_json::Value = serde_json::from_slice(&portable).unwrap();
+        assert_eq!(serialized["schemaVersion"], 4);
+        assert_eq!(
+            serialized["appearance"],
+            serde_json::json!({"highRefreshRate": true})
+        );
+
+        let target_directory = tempfile::tempdir().unwrap();
+        let mut target = first_run_authority(target_directory.path());
+        target.import_portable_settings(0, &portable).unwrap();
+        let view = target.application_settings_view(&[]);
+        assert!(view.appearance.high_refresh_rate.value);
+        assert!(view.appearance.high_refresh_rate.modified);
+        assert_eq!(
+            view.appearance.high_refresh_rate_application,
+            crate::application_preferences::HighRefreshRateApplication::Pending
+        );
+        assert_eq!(target.export_portable_settings().unwrap(), portable);
+
+        for appearance in [
+            serde_json::json!({"highRefreshRate": "true"}),
+            serde_json::json!({"highRefreshRate": 1}),
+            serde_json::json!({"highRefreshRateApplication": "applied"}),
+        ] {
+            let mut invalid = serialized.clone();
+            invalid["appearance"] = appearance;
+            assert!(
+                target
+                    .import_portable_settings(1, &serde_json::to_vec(&invalid).unwrap())
+                    .is_err()
+            );
+            assert_eq!(target.application_settings_view(&[]), view);
+        }
+
+        let old = serde_json::json!({
+            "format": "prisena.portable-connection-settings", "schemaVersion": 4,
+            "connections": [], "appearance": {"mode": "dark"}
+        });
+        target
+            .import_portable_settings(1, &serde_json::to_vec(&old).unwrap())
+            .unwrap();
+        let restored = target.application_settings_view(&[]);
+        assert!(!restored.appearance.high_refresh_rate.value);
+        assert!(!restored.appearance.high_refresh_rate.modified);
+        assert_eq!(restored.appearance.mode.value, AppearanceMode::Dark);
+        for value in [serde_json::json!(false), serde_json::Value::Null] {
+            target
+                .import_portable_settings(target.snapshot().document_revision, &portable)
+                .unwrap();
+            let mut reset = serialized.clone();
+            reset["appearance"] = serde_json::json!({"highRefreshRate": value});
+            target
+                .import_portable_settings(
+                    target.snapshot().document_revision,
+                    &serde_json::to_vec(&reset).unwrap(),
+                )
+                .unwrap();
+            assert!(
+                !target
+                    .application_settings_view(&[])
+                    .appearance
+                    .high_refresh_rate
+                    .modified
+            );
+            let exported: serde_json::Value =
+                serde_json::from_slice(&target.export_portable_settings().unwrap()).unwrap();
+            assert!(exported.get("appearance").is_none());
+        }
     }
 
     #[test]

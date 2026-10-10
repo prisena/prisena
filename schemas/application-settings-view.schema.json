@@ -49,12 +49,28 @@
         "codeTheme": {
           "$ref": "#/definitions/CodeThemeSetting"
         },
+        "highRefreshRate": {
+          "$ref": "#/definitions/BooleanSetting"
+        },
+        "highRefreshRateApplication": {
+          "$ref": "#/definitions/HighRefreshRateApplication"
+        },
+        "highRefreshRateApplicationSequence": {
+          "description": "Native observation order; zero until the policy runtime provides a reading.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
         "mode": {
           "$ref": "#/definitions/AppearanceModeSetting"
         }
       },
       "required": [
         "codeTheme",
+        "highRefreshRate",
+        "highRefreshRateApplication",
+        "highRefreshRateApplicationSequence",
         "mode"
       ],
       "type": "object"
@@ -133,6 +149,17 @@
         "windowRows"
       ],
       "type": "object"
+    },
+    "HighRefreshRateApplication": {
+      "description": "The native application's latest status of the saved WebView frame policy. This is a runtime observation, never a stored preference or proof of a particular callback or display refresh rate.",
+      "enum": [
+        "pending",
+        "applied",
+        "unavailable",
+        "failed",
+        "restartRequired"
+      ],
+      "type": "string"
     },
     "NullableUint64Setting": {
       "additionalProperties": false,

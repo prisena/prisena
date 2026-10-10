@@ -10,6 +10,22 @@ product does not close their release gates.
 records the 2026-09-26 removal of every other format and of the receipt/package
 admission system; see `docs/SIMPLIFICATION_PLAN.md` for what P4–P8 still change.
 
+## Native high-refresh compatibility (ADR-0176)
+
+Development and release builds include an opt-in adapter to private WebKit
+preferences for faster page updates. It detects the exact feature and selectors,
+verifies readback and attempts rollback on failure; unavailable support never
+blocks startup. It changes no Tauri permission, entitlement, display preference,
+network reach or credential boundary. The default preserves WebKit's policy.
+
+The private API can change between macOS releases and is incompatible with
+Apple's App Store rule requiring public APIs. A release build passing local
+acceptance does not establish App Store eligibility, signing, notarization or
+distribution acceptance. The adapter must be replaced or excluded before
+claiming public-API-only distribution. See
+[ADR-0176](docs/decisions/0176-support-a-persisted-high-refresh-preference-on-macos.md)
+and [Apple's rule 2.5.1](https://developer.apple.com/app-store/review/guidelines/#software-requirements).
+
 ## User-controlled credential vault (ADR-0152)
 
 The application host owns one SQLCipher 4.19.0 credential vault shared across

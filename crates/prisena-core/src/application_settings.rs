@@ -164,6 +164,8 @@ pub enum SettingsMutation {
     SetAppearanceMode { mode: Option<AppearanceMode> },
     /// Assigns the code syntax palette. `None` restores the default.
     SetCodeTheme { theme: Option<CodeTheme> },
+    /// Requests the higher-refresh policy. `false` or `None` restores default.
+    SetHighRefreshRate { value: Option<bool> },
     /// Assigns one Query Engine field. A default value unsets the field.
     SetQueryEngineSetting { setting: QueryEngineSetting },
     /// Assigns one Opening & Resources field. A default value unsets the field.
@@ -1739,6 +1741,13 @@ fn apply_settings_mutation(
             prune_empty_preference_sections(document);
             Ok(changed)
         }
+        SettingsMutation::SetHighRefreshRate { value } => {
+            let mut section = document.appearance.clone().unwrap_or_default();
+            let changed = section.set_high_refresh_rate(value);
+            document.appearance = Some(section);
+            prune_empty_preference_sections(document);
+            Ok(changed)
+        }
         SettingsMutation::SetQueryEngineSetting { setting } => {
             let mut section = document.query_engine.clone().unwrap_or_default();
             let changed = section.set(setting);
@@ -2799,6 +2808,126 @@ mod tests {
       "connectionDeletionTombstones": [],
       "credentialCleanupTombstones": []
     }"#;
+
+    #[test]
+    fn high_refresh_rate_extends_v5_without_a_read_time_write_and_survives_reload() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let path = directory.path().join(PRIMARY_FILE_NAME);
+        let old = LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 5");
+        std::fs::write(&path, old.as_bytes()).unwrap();
+        let mut settings = open_ready(directory.path());
+        assert!(
+            !settings
+                .snapshot()
+                .appearance()
+                .effective()
+                .high_refresh_rate
+        );
+        assert_eq!(settings.snapshot().document_revision(), 4);
+        assert_eq!(std::fs::read(&path).unwrap(), old.as_bytes());
+        assert!(!directory.path().join(BACKUP_FILE_NAME).exists());
+
+        let unchanged = settings
+            .apply(
+                4,
+                SettingsMutation::SetHighRefreshRate { value: Some(false) },
+            )
+            .unwrap();
+        assert!(!unchanged.changed());
+        assert_eq!(std::fs::read(&path).unwrap(), old.as_bytes());
+        settings
+            .apply(
+                4,
+                SettingsMutation::SetHighRefreshRate { value: Some(true) },
+            )
+            .unwrap();
+        let stored = primary_json(directory.path());
+        assert_eq!(stored["schemaVersion"], 5);
+        assert_eq!(stored["documentRevision"], 5);
+        assert_eq!(
+            stored["appearance"],
+            serde_json::json!({"highRefreshRate": true})
+        );
+        drop(settings);
+
+        let mut settings = open_ready(directory.path());
+        assert!(
+            settings
+                .snapshot()
+                .appearance()
+                .effective()
+                .high_refresh_rate
+        );
+        assert_eq!(settings.snapshot().document_revision(), 5);
+        settings
+            .apply(5, SettingsMutation::SetHighRefreshRate { value: None })
+            .unwrap();
+        assert!(primary_json(directory.path()).get("appearance").is_none());
+    }
+
+    #[test]
+    fn high_refresh_rate_is_preserved_through_explicit_backup_recovery() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut backup: serde_json::Value = serde_json::from_str(LEGACY_DOCUMENT).unwrap();
+        backup["schemaVersion"] = 5.into();
+        backup["appearance"] = serde_json::json!({"mode": "dark", "highRefreshRate": true});
+        std::fs::write(directory.path().join(PRIMARY_FILE_NAME), b"{damaged").unwrap();
+        std::fs::write(
+            directory.path().join(BACKUP_FILE_NAME),
+            serde_json::to_vec(&backup).unwrap(),
+        )
+        .unwrap();
+        let recovery = match NativeSettings::open(directory.path()).unwrap() {
+            SettingsStartup::RecoveryRequired(recovery) => recovery,
+            other => panic!("expected recoverable backup, got {other:?}"),
+        };
+        assert!(
+            recovery
+                .snapshot()
+                .appearance()
+                .effective()
+                .high_refresh_rate
+        );
+        assert_eq!(
+            std::fs::read(directory.path().join(PRIMARY_FILE_NAME)).unwrap(),
+            b"{damaged"
+        );
+        let recovered = recovery.recover().unwrap();
+        assert_eq!(recovered.snapshot().document_revision(), 4);
+        assert!(
+            recovered
+                .snapshot()
+                .appearance()
+                .effective()
+                .high_refresh_rate
+        );
+        assert_eq!(
+            primary_json(directory.path())["appearance"],
+            backup["appearance"]
+        );
+    }
+
+    #[test]
+    fn invalid_high_refresh_rate_documents_are_preserved_as_damaged() {
+        for appearance in [
+            serde_json::json!({"highRefreshRate": "true"}),
+            serde_json::json!({"highRefreshRate": 1}),
+            serde_json::json!({"highRefreshRateApplication": "applied"}),
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join(PRIMARY_FILE_NAME);
+            let mut document: serde_json::Value = serde_json::from_str(LEGACY_DOCUMENT).unwrap();
+            document["schemaVersion"] = 5.into();
+            document["appearance"] = appearance;
+            let bytes = serde_json::to_vec(&document).unwrap();
+            std::fs::write(&path, &bytes).unwrap();
+            assert!(matches!(
+                NativeSettings::open(directory.path()).unwrap(),
+                SettingsStartup::Damaged(_)
+            ));
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+    }
 
     #[test]
     fn a_legacy_document_chains_to_v5_and_writes_only_on_commit() {

@@ -756,6 +756,10 @@ pub enum PreferenceMutationRequest {
         #[schemars(default)]
         value: Option<CodeTheme>,
     },
+    SetHighRefreshRate {
+        #[schemars(default)]
+        value: Option<bool>,
+    },
     SetMemoryLimitMib {
         #[schemars(default)]
         value: Option<u64>,
@@ -1030,6 +1034,9 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
             }
             PreferenceMutationRequest::SetCodeTheme { value } => {
                 Self::SetCodeTheme { theme: value }
+            }
+            PreferenceMutationRequest::SetHighRefreshRate { value } => {
+                Self::SetHighRefreshRate { value }
             }
             PreferenceMutationRequest::SetMemoryLimitMib { value } => Self::SetQueryEngineSetting {
                 setting: QueryEngineSetting::MemoryLimitMib(value),
@@ -1912,6 +1919,27 @@ pub struct PluginPerformanceSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn high_refresh_rate_requests_admit_only_the_typed_preference() {
+        for value in [Some(true), Some(false), None] {
+            let request: PreferenceMutationRequest = serde_json::from_value(serde_json::json!({
+                "kind": "setHighRefreshRate", "value": value
+            }))
+            .unwrap();
+            assert_eq!(
+                PreferenceMutation::from(request),
+                PreferenceMutation::SetHighRefreshRate { value }
+            );
+        }
+        for request in [
+            serde_json::json!({"kind": "setHighRefreshRate", "value": "true"}),
+            serde_json::json!({"kind": "setHighRefreshRate", "value": 1}),
+            serde_json::json!({"kind": "setHighRefreshRate", "value": true, "application": "applied"}),
+        ] {
+            assert!(serde_json::from_value::<PreferenceMutationRequest>(request).is_err());
+        }
+    }
 
     #[test]
     fn native_hover_rejects_unbounded_text_and_invalid_positions_without_source_authority() {

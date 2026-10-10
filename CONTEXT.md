@@ -91,8 +91,8 @@ A named group of typed, non-secret application-wide settings in the Application 
 _Avoid_: preference category, fixed policy, Connection settings, theme pack
 
 **Effect Timing Class**:
-The declared boundary at which a committed setting applies: `immediate`, `nextRun`, `nextOpen`, or ADR-0142’s `nextJob`, `nextAdmission` and `nextCall`. Job policies freeze at native request acceptance, shared admission changes drain down without rewriting existing work, and calls keep their starting deadlines; no restart class exists.
-_Avoid_: restart required, hot reload, eventual consistency, debounce
+The declared boundary at which a committed setting applies: `immediate`, `nextRun`, `nextOpen`, ADR-0142’s `nextJob`, `nextAdmission` and `nextCall`, or ADR-0176’s `nextLaunch`. Job policies freeze at native request acceptance, shared admission changes drain down without rewriting existing work, and calls keep their starting deadlines; the high-refresh choice freezes at application startup for every Window in that process.
+_Avoid_: hot reload, eventual consistency, debounce
 
 **Connection Revocation**:
 The native decision that denies new reads and late reading-job results through selected Connection Revisions and requires affected Workers to confirm their read fences. Retained evidence can remain accessible in an acknowledging Worker, but missing confirmation fails that Worker's epoch; neither outcome recalls an already-sent request or copied secret.

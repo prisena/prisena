@@ -881,12 +881,9 @@ mod parquet_documents {
             schema.fields().len()
         );
         assert_eq!(header["annotations"], serde_json::json!([]));
-        assert!(
-            header["notes"][0]
-                .as_str()
-                .unwrap()
-                .contains("logical rows")
-        );
+        // ADR-0175 leaves the scope's meaning in its title; a complete
+        // Row Group window needs no repeated explanation or shortfall note.
+        assert_eq!(header["notes"], serde_json::json!([]));
     }
 
     /// Open → Schema (a retained projection) → a leaf's field page → its

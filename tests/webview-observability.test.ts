@@ -5,6 +5,8 @@ import { UiActionPerformance } from "../src/performance/uiActionPerformance";
 import { ReactRenderObservation } from "../src/performance/PerformanceProfiler";
 import { EditorProjectionOwner, EditorProjectionReceiver, type ProjectionPorts } from "../src/performance/editorProjectionPerformance";
 import type { PerformanceEditorProjectionV1 } from "../src/generated/wire/types";
+import { refreshPolicyChanges } from "../src/refreshPolicy";
+import { DEFAULT_SETTINGS_VIEW } from "../src/applicationSettings";
 
 function capture(dev = false) {
   const log = new PluginPerformanceLog(2048);
@@ -46,6 +48,61 @@ function event(name: string, start = 11, processingStart = 13, duration = 24): P
 }
 
 describe("foreground WebView observations", () => {
+  test("startup-policy retry resamples, while saved next-launch edits leave cadence and heartbeat unchanged", () => {
+    refreshPolicyChanges.reset();
+    const f = collector(); f.runtime.update(f.c.context());
+    for (let i = 0; i < 17; i += 1) { f.c.at = 20 + i * 16; f.s.paint(f.c.at); }
+    expect(f.runtime.environment().refreshIntervalUs).toBe(16000);
+    const failed = { ...DEFAULT_SETTINGS_VIEW, appearance: { ...DEFAULT_SETTINGS_VIEW.appearance,
+      highRefreshRateApplication: "failed" as const, highRefreshRateApplicationSequence: 1,
+    } };
+    refreshPolicyChanges.observe(failed);
+    expect(f.runtime.environment().refreshIntervalUs).toBeUndefined();
+    expect(f.s.timers.size).toBe(2);
+    f.s.tick(250);
+    const obsolete = f.s.frames.values().next().value!;
+    const applied = { ...failed, appearance: { ...failed.appearance,
+      highRefreshRateApplication: "applied" as const, highRefreshRateApplicationSequence: 2,
+    } };
+    refreshPolicyChanges.observe(applied);
+    const reads = f.clockReads; obsolete(300);
+    expect(f.clockReads).toBe(reads);
+    expect(f.s.frames.size).toBe(0);
+    f.s.tick(250);
+    for (let i = 0; i < 17; i += 1) { f.c.at = 600 + i * 1000 / 120; f.s.paint(f.c.at); }
+    expect(f.runtime.environment().refreshIntervalUs).toBe(8333);
+    refreshPolicyChanges.observe(applied);
+    expect(f.s.timers.size).toBe(1); expect(f.s.frames.size).toBe(0);
+    const restart = { ...applied, documentRevision: 1, appearance: { ...applied.appearance,
+      highRefreshRate: { value: true, default: false, modified: true },
+      highRefreshRateApplication: "restartRequired" as const, highRefreshRateApplicationSequence: 3,
+    } };
+    refreshPolicyChanges.observe(restart);
+    const undone = { ...applied, documentRevision: 2, appearance: { ...applied.appearance,
+      highRefreshRateApplicationSequence: 4,
+    } };
+    refreshPolicyChanges.observe(undone);
+    expect(f.runtime.environment().refreshIntervalUs).toBe(8333);
+    expect(f.s.timers.size).toBe(1); expect(f.s.frames.size).toBe(0);
+    const retry = { ...undone, appearance: { ...undone.appearance,
+      highRefreshRateApplication: "failed" as const, highRefreshRateApplicationSequence: 5,
+    } };
+    refreshPolicyChanges.observe(retry);
+    const recovered = { ...undone, appearance: { ...undone.appearance, highRefreshRateApplicationSequence: 6 } };
+    refreshPolicyChanges.observe(recovered);
+    expect(f.runtime.environment().refreshIntervalUs).toBeUndefined();
+    expect(f.s.timers.size).toBe(2);
+    f.s.tick(250);
+    for (let i = 0; i < 17; i += 1) { f.c.at = 1000 + i * 1000 / 240; f.s.paint(f.c.at); }
+    expect(f.runtime.environment().refreshIntervalUs).toBe(4167);
+    refreshPolicyChanges.observe(retry); // Old failed snapshot cannot regress the policy.
+    refreshPolicyChanges.observe(recovered);
+    expect(f.s.timers.size).toBe(1); expect(f.s.frames.size).toBe(0);
+    f.runtime.stop();
+    refreshPolicyChanges.observe({ ...DEFAULT_SETTINGS_VIEW, documentRevision: 3 });
+    expect(f.s.frames.size).toBe(0); expect(f.s.timers.size).toBe(0);
+    refreshPolicyChanges.reset();
+  });
   test("one hundred valid entries separate inspected record loss from unknown skipped entries", () => {
     const f = collector(); f.runtime.update(f.c.context()); f.c.at = 100;
     f.observe!(Array.from({length:100}, () => event("click")));

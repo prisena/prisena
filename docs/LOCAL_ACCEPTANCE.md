@@ -1,6 +1,6 @@
 # Local Acceptance
 
-Last reconciled: 2026-10-05. Acceptance binds to a Git commit, not a receipt
+Last reconciled: 2026-10-10. Acceptance binds to a Git commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
@@ -163,6 +163,142 @@ layout/theme matrices and credential-vault flows
 than relabelling an older report as fresh. The earlier startup and frontend
 regression checklists are archived under [research](research/) as historical
 inputs.
+
+## Persisted high-refresh release support, 2026-10-10
+
+This change is based on `afb5f67f` plus the working implementation of ADR-0176.
+The debug-only records below remain historical evidence for their own builds.
+The current policy is present in development and release builds and is owned
+by the native Settings document, not an environment variable.
+
+Automated verification passed: 1,806 Bun tests; 831 Rust workspace unit/doc
+tests, with 20 deliberately ignored; workspace format and Clippy with warnings
+denied; frontend production build; wire generation; plugin/mark drift; and all
+six frontend selection profiles. The production profiles exclude the Browser
+Mock recordings and development status line. Native policy tests cover absent
+interfaces, readback failure, exceptions, verified/unconfirmed rollback, fresh
+system defaults, inherited/shared preferences, revision/attempt replacement,
+window retirement and monotonically ordered policy observations. Settings tests
+cover absent/false/null compatibility, durable reload, stale-revision rejection,
+reset, portable import/export and backup recovery. All ten Worker feature
+combinations and six spawned-Worker tests passed. One stale test still expected
+the explanation removed by ADR-0175; its assertion now expects the intentionally
+empty notes while retaining all row/column semantics. These tests do not replace
+the actual native runs recorded below.
+
+Two issues found during completion were reproduced and fixed: an old
+same-revision broadcast could replace a newer policy check, and a successful
+retry of an unchanged saved choice did not invalidate a previously sampled
+cadence. Native observation sequences order checks independently of message
+arrival; successful retries re-sample active diagnostics without adding a
+native listener or an idle frame loop.
+
+Browser presentation passed in light, dark and system appearance, including a
+400×270 viewport, keyboard Space/Tab, Restore and Refresh. The narrow view
+remained horizontally bounded and its setting/status could be reached by
+scrolling or keyboard focus. Browser Mock correctly displayed native status
+as unavailable. These are frontend-only checks.
+
+### Native findings and final component checks
+
+The first release candidate was an optimized Host and Worker with the bundled
+production frontend (`tauri://localhost`, capture metadata `buildProfile:
+release`, `debugAssertions: false`). It showed 17,000 µs callback reference
+with the default and 4,000 µs after enabling; a cold restart retained the saved
+true choice. Real Parquet Open, Preview, read-only Query and a new Editor
+succeeded. Preview's vendor column dragged 160→200 px, and the bottom Panel
+220→320 px. Captures were exported through NSSavePanel with private 0600 mode.
+
+That candidate's live-switch acceptance **failed**: after saving off, both an
+existing Editor and the owner still sampled 4,000 µs. A minimal native page
+also stayed at 60 rAF/s after enabling. A temporary native-only probe confirmed
+fresh default=true, On target/readback=false and Off target/readback=true;
+there was no wrong saved value, missing Editor or failed setter. Restarting
+that minimal page with true saved produced about 239 rAF/s. The observed
+behavior, consistent with upstream scheduling/animation-rate caches, is why
+ADR-0176 uses `nextLaunch`. The temporary logging code was removed. The earlier
+release measurements are diagnosis, not acceptance of the final boundary.
+
+The final native component bundle is `Prisena Refresh Timing Final.app`,
+identifier `app.prisena.high-refresh-timing-final-20261010`, Host SHA-256
+`0d9511ae76e3a04f0c28a086fd09d94bf20d43aea0fd8d7b4cd367135b0b18a5`.
+It uses the same final native code with a test-only development frontend;
+it is not the final release-app acceptance. The wrapper runs real native
+settings commands and refuses to sample in Browser Mock. Its underlying
+measurement TSX remains unchanged at SHA-256
+`29bf7c3e7f197122a60b11e72d9807b989ae20cc2581dde198d9c38c3aa0ed3a`.
+There is no development status line or additional frame loop. Each measured
+arm is three seconds after a 5.25-second preparation; no AX/DOM reads or builds
+ran during these arms. Dataset: 50 rows, 15 columns, 12 whole visible rows,
+1440×920, scale 2. All rows below had zero hidden/focus-loss/overflow flags.
+
+Saving on returned `restartRequired`; saving off again returned `applied`;
+saving on once more and cold restarting returned `applied`. The same window
+was moved with the native Window menu among actual displays:
+
+| Display / condition | Idle rAF/s / max gap | Scroll rAF/s / max gap | Scroll React / cell renders |
+| --- | --- | --- | --- |
+| 32X1UE META, 240 Hz | 239.667 / 7 ms | 235.686 / 16 ms | 30 / 11,385 |
+| Odyssey G7, 165 Hz | 165 / 7 ms | 164.169 / 18 ms | 30 / 11,385 |
+| Built-in Retina | 120 / 10 ms | 119.721 / 18 ms | 30 / 11,385 |
+| Back to 240 Hz, following Minimize and Window-menu activation | 239.920 / 5 ms | 235.333 / 20 ms | 30 / 11,385 |
+
+The first 240-Hz scroll processed 694 scroll events, made 707 assignments and
+moved 0→1,215 px. This closes the earlier missing post-optimization native
+component sample: row reconstruction is no longer proportional to every pixel
+scroll event. It does not turn the historical measurements into a controlled
+whole-Workbench/compositor or energy comparison, or promise sustained 240 FPS.
+
+The final release package has been built and locally ad-hoc signed under
+`app.prisena.high-refresh-release-20261010`; its optimized Host SHA-256 is
+`ab6de367a8c994542d66dd50a8ace1badea97686268bca06ef2b6c4edc19042a`,
+and its Worker is
+`7b1f378655a51ba69ff7012221159b8f5ac55f3fdbb4b8e815c6864fdd64789e`.
+After unlocking, the final Release app completed both cold-start directions.
+Saving true displayed Restart required; Refresh kept that state. A full quit
+and relaunch then sampled a 4,000-µs callback reference. Restore default saved
+false as absence, displayed Restart required, and another full quit/relaunch
+sampled 17,000 µs. Both NSSavePanel exports identify `buildProfile: release`,
+`debugAssertions: false` and the normal production frontend; both files are
+0600. Their SHA-256 values are respectively
+`3c004e7529e75350ac51358f1e1be1691ae4b4f437d1fd8528fc2f5f3799f84d`
+and `53904ddaffbbacc87f68a3252886cf6a31e507856cf5ddfcc488c09fea493cc0`. The final component's Off restart also passed:
+60 idle rAF/s (19-ms maximum gap), 60.193 scrolling rAF/s (27-ms maximum), with
+no hidden/focus-loss/overflow flags. No compile or AX reads ran inside its arms.
+Native minimum-window presentation passed using a separate optimized
+`Prisena High Refresh Minimum.app`, identifier
+`app.prisena.high-refresh-minimum-20261010`, with the same source and production
+frontend. Its Host SHA-256 is
+`5aa5123e809b77def9e30390e10a4a87990d193114c18f1ae98a7222747af7ec`;
+the Worker hash is unchanged. Only that isolated app's AppKit frame preference
+was prepared as `100 300 400 270 0 0 2560 1440 `. Normal Prisena and the main
+acceptance app's frame preferences were not changed. The native screenshot
+measured 800×540 pixels at scale 2, confirming a real 400×270 window, not a
+browser viewport emulation. Settings search reached the high-refresh row;
+System, explicit Light and Dark were visually checked. The checkbox and
+After restart badge remained visible, vertical scrolling and keyboard focus
+reached the lower controls, Tab showed a visible focus ring on Refresh, and
+Space toggled the focused checkbox in both directions. Restore default and
+saving the startup choice canceled Restart required. The test app was returned
+to System appearance and default refresh policy, then quit. Automated boundary
+drags did not establish a resize and are not counted as passing evidence.
+
+The local release high-refresh functionality and its remaining native
+presentation checks are complete for these source/binary bindings. The energy,
+physical-60-Hz-display and distribution exclusions below remain separate.
+
+Source binding: base `afb5f67f` plus SHA-256
+`381c5b54d2e46fd459fe34c6b5e887447ae76edcfaaa98c6e719874ed6293d95`
+over sorted repository paths, NUL, bytes, NUL for tracked/non-ignored files
+under `src/`, `src-tauri/src/`, `crates/`, `plugins/`, `schemas/`, `scripts/`,
+`build-configs/`, plus root Cargo manifests/lock, Bun lock/package manifest,
+Vite/toolchain config, and the Tauri manifest/build/config files (661 files).
+The sorted path manifest is retained in the ignored local acceptance directory.
+
+Power was AC, `powermode 0`, with the 240/165-Hz external displays online.
+`sudo -n powermetrics` required an administrator password, so there is no
+quantitative energy result. No physical 60-Hz display or App Store/distribution
+acceptance is claimed; private-API compatibility remains a macOS-update gate.
 
 ## High-refresh experiment, 2026-10-09
 

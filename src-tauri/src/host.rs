@@ -1693,7 +1693,7 @@ pub fn run() {
     let window_host = host.clone();
     let shutdown_host = host.clone();
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
-    #[cfg(all(target_os = "macos", debug_assertions))]
+    #[cfg(target_os = "macos")]
     let builder = builder.plugin(crate::webview_frame_policy::init());
     builder
         .manage(format_plugins)

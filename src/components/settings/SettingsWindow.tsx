@@ -38,6 +38,7 @@ import { PendingCommit } from "./pendingCommit";
 import { PluginCapabilityMatrix } from "./PluginCapabilityMatrix";
 import { createSettingsViewSource } from "./settingsViewSource";
 import { WorkerQueryResources } from "./WorkerQueryResources";
+import { HighRefreshRateStatus } from "./HighRefreshRateStatus";
 import {
   moveSettingsWindow,
   resizeSettingsWindow,
@@ -453,6 +454,7 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
                               descriptor={descriptor}
                               view={view}
                               onCommit={commit}
+                              onRefresh={() => viewSource.read()}
                             />
                           ))}
                           {domain.id === "pluginDefaults"
@@ -663,9 +665,11 @@ function SettingRow({
   descriptor,
   view,
   onCommit,
+  onRefresh,
 }: {
   descriptor: SettingDescriptor;
   view: ApplicationSettingsView;
+  onRefresh(): Promise<void>;
   onCommit(
     descriptor: SettingDescriptor,
     value: string | number | boolean | null,
@@ -751,6 +755,9 @@ function SettingRow({
       {descriptor.scopeNote ? (
         <p className="settings-row__note">{t(descriptor.scopeNote)}</p>
       ) : null}
+      {descriptor.id === "appearance.highRefreshRate"
+        ? <HighRefreshRateStatus appearance={view.appearance} onRefresh={onRefresh} />
+        : null}
     </article>
   );
 }

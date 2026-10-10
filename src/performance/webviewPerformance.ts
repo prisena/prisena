@@ -1,6 +1,7 @@
 import type { PerformanceWebviewEnvironmentV1, PluginPerformanceCode, PluginPerformanceStage } from "../generated/wire/types";
 import { recordPluginPerformanceDuration, subscribePluginPerformanceInvalidation, type PluginPerformanceContext } from "../api/pluginPerformance";
 import { REACT_PROFILING } from "./build";
+import { refreshPolicyChanges } from "../refreshPolicy";
 
 export interface WebviewPerformancePorts {
   available(): boolean;
@@ -46,6 +47,9 @@ export class WebviewPerformance {
     this.#windowBudget = { at: 0, count: 0 };
     this.#environment = { build: REACT_PROFILING ? "profiling" : "normal", eventTiming: "unavailable", occlusion: "unavailable" };
     this.#unsubscribe = subscribePluginPerformanceInvalidation(context, () => this.stop());
+    this.#unlisten.push(refreshPolicyChanges.subscribe(() => this.guard(() => {
+      if (this.live()) this.resized();
+    })));
     for (const name of ["resize", "focus", "blur", "visibilitychange", "pagehide", "pageshow"] as const) {
       this.#unlisten.push(this.ports.listen(name, () => this.guard(() => this.changed(name))));
     }

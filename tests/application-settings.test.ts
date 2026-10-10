@@ -10,12 +10,52 @@ import {
   type ApplicationSettingsView,
 } from "../src/applicationSettings";
 import { editableCopy } from "../src/shared/editable";
+import { refreshPolicyChanges } from "../src/refreshPolicy";
 
 // These exercise the Browser Mock contract only. They are never evidence that
 // the native settings document behaves the same way.
 describe("Application settings (Browser Mock)", () => {
   beforeEach(() => {
     resetBrowserMockSettings();
+  });
+
+  test("saving high refresh broadcasts the preference without claiming live application or native support", async () => {
+    let invalidations = 0;
+    const seen: ApplicationSettingsView[] = [];
+    const stopPolicy = refreshPolicyChanges.subscribe(() => { invalidations += 1; });
+    const stopSettings = await connectApplicationSettingsChanges(view => seen.push(view));
+    try {
+      const initial = await readApplicationSettings();
+      expect(initial.appearance.highRefreshRate.value).toBe(false);
+      expect(initial.appearance.highRefreshRateApplication).toBe("unavailable");
+      expect(invalidations).toBe(1); // Startup may already have sampled a different cadence.
+      const enabled = await applyApplicationSettingsMutation(initial.documentRevision, { kind: "setHighRefreshRate", value: true });
+      expect(enabled.appearance.highRefreshRate).toEqual({ value: true, default: false, modified: true });
+      expect(enabled.appearance.highRefreshRateApplication).toBe("unavailable");
+      expect(seen.at(-1)?.appearance.highRefreshRate.value).toBe(true);
+      expect(invalidations).toBe(1);
+      await readApplicationSettings();
+      await applyApplicationSettingsMutation(enabled.documentRevision, { kind: "setHighRefreshRate", value: true });
+      expect(invalidations).toBe(1);
+      const reset = await applyApplicationSettingsMutation(enabled.documentRevision, { kind: "resetDomain", domain: "appearance" });
+      expect(reset.appearance.highRefreshRate).toEqual({ value: false, default: false, modified: false });
+      expect(reset.appearance.highRefreshRateApplication).toBe("unavailable");
+      expect(invalidations).toBe(1);
+    } finally { stopPolicy(); stopSettings(); }
+  });
+
+  test("high refresh application is a closed snapshot and projection coherence is validated", () => {
+    for (const state of ["pending", "applied", "restartRequired", "unavailable", "failed"] as const) {
+      const view = editableCopy(DEFAULT_SETTINGS_VIEW);
+      view.appearance.highRefreshRateApplication = state;
+      expect(decodeApplicationSettingsView(view).appearance.highRefreshRateApplication).toBe(state);
+    }
+    expect(() => decodeApplicationSettingsView({ ...DEFAULT_SETTINGS_VIEW, appearance: {
+      ...DEFAULT_SETTINGS_VIEW.appearance, highRefreshRateApplication: "120fps",
+    } })).toThrow();
+    const invalid = editableCopy(DEFAULT_SETTINGS_VIEW);
+    invalid.appearance.highRefreshRate.default = true;
+    expect(() => decodeApplicationSettingsView(invalid)).toThrow("highRefreshRateProjectionInvalid");
   });
 
   test("Worker resource limits default to unlimited and reject invalid values without clamping", async () => {

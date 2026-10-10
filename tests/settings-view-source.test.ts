@@ -39,6 +39,57 @@ function harness() {
     eventAt: (index: number, next: ApplicationSettingsView) => listeners[index]!(next), view: () => view! };
 }
 
+test("a late mutation reply cannot replace the same-revision latest high refresh policy check", async () => {
+  const h = harness();
+  await h.source.connect();
+  const mutation = h.source.mutate(0, { kind: "setHighRefreshRate", value: true });
+  const refresh = h.source.read();
+  const applied = editableCopy(reading(1, "epoch-1", "worker-parquet", 1));
+  applied.appearance.highRefreshRate = { value: true, default: false, modified: true };
+  applied.appearance.highRefreshRateApplication = "applied";
+  applied.appearance.highRefreshRateApplicationSequence = 3;
+  h.reads[0]!.resolve(applied); await refresh;
+  const pending = editableCopy(applied);
+  pending.appearance.highRefreshRateApplication = "pending";
+  pending.appearance.highRefreshRateApplicationSequence = 1;
+  h.mutations[0]!.resolve(pending); await mutation;
+  expect(h.view().appearance.highRefreshRateApplication).toBe("applied");
+  expect(h.view().appearance.highRefreshRate.value).toBe(true);
+  pending.appearance.highRefreshRateApplicationSequence = 2;
+  h.event(pending);
+  expect(h.view().appearance.highRefreshRateApplication).toBe("applied");
+  expect(h.view().appearance.highRefreshRateApplicationSequence).toBe(3);
+  h.event(reading(1));
+  expect(h.view().appearance.highRefreshRate.value).toBe(true);
+});
+
+test("native policy sequence orders same-revision reads and events independently of request tickets", async () => {
+  const h = harness();
+  await h.source.connect();
+  const oldRequest = h.source.read();
+  const pending = editableCopy(reading(1));
+  pending.appearance.highRefreshRateApplication = "pending";
+  pending.appearance.highRefreshRateApplicationSequence = 2;
+  h.event(pending);
+  const applied = editableCopy(pending);
+  applied.appearance.highRefreshRateApplication = "applied";
+  applied.appearance.highRefreshRateApplicationSequence = 3;
+  h.reads[0]!.resolve(applied); await oldRequest;
+  expect(h.view().appearance.highRefreshRateApplication).toBe("applied");
+  h.event(pending);
+  expect(h.view().appearance.highRefreshRateApplication).toBe("applied");
+  const conflict = editableCopy(pending);
+  conflict.appearance.highRefreshRateApplicationSequence = 3;
+  h.event(conflict);
+  expect(h.view().appearance.highRefreshRateApplication).toBe("applied");
+  const newer = editableCopy(reading(2));
+  newer.appearance.highRefreshRateApplication = "failed";
+  newer.appearance.highRefreshRateApplicationSequence = 4;
+  h.event(newer);
+  expect(h.view().appearance.highRefreshRateApplication).toBe("failed");
+  expect(h.view().appearance.highRefreshRateApplicationSequence).toBe(4);
+});
+
 test("SettingsWindow source keeps refreshed reading against delayed initial, event and mutation replies", async () => {
   const h = harness();
   await h.source.connect();

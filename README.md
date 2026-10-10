@@ -41,6 +41,11 @@ through the generic Inspection Document path with no frontend code of its own
 - **Keep investigations organized.** Open multiple files, arrange Tabs in
   split Panes or Editor Windows, and keep each file's revision and query
   results independent.
+- **Use a high-refresh display.** Enable **Settings → Appearance → Prefer high
+  refresh rate** in development or release builds, then restart Prisena. The
+  saved choice applies to all windows in that launch. It requests faster
+  WebKit updates where supported; the default keeps the system policy. See
+  [compatibility and measurement limits](docs/BUILD.md#native-high-refresh).
 - **Preview local performance evidence.** The Performance control offers 60-second
   recording, optional Job-settlement extension and Watching snapshots of the last
   30 seconds. Preview timing statistics, copy a summary or save one local JSON;
