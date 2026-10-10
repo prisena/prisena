@@ -32,6 +32,19 @@ const EDITOR_WINDOW_LABEL_PREFIX: &str = "prisena-editor-";
 /// minimum down to here (ADR-0174).
 const WINDOW_MINIMUM_SIZE: (f64, f64) = (400.0, 270.0);
 
+/// Where every Prisena window insets its macOS traffic lights: the close
+/// button's left edge on the Activity Bar's icon column, and the 14pt circles
+/// centred on the 35-point HTML title row's mid-line, as the app name and the
+/// Command Center are.
+///
+/// tao does not read `y` as the buttons' top. It makes AppKit's title-bar
+/// container `button height + y` tall and keeps AppKit's own 9pt offset of the
+/// buttons from that container's bottom edge (macOS 26 and later lay 14pt
+/// buttons out in a 32pt bar), so a button's top is `y - 9`: 19.5 draws the
+/// circles at 10.5–24.5, centred on 17.5.
+#[cfg(target_os = "macos")]
+const TRAFFIC_LIGHT_POSITION: LogicalPosition<f64> = LogicalPosition::new(14.0, 19.5);
+
 /// True for a Window that is an Editor Window rather than a Workspace owner.
 pub(crate) fn is_editor_window_label(label: &str) -> bool {
     label.starts_with(EDITOR_WINDOW_LABEL_PREFIX)
@@ -169,7 +182,7 @@ pub(crate) fn owner_window_builder<'a, R: Runtime>(
                 .title_bar_style(TitleBarStyle::Overlay)
                 .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
                 .hidden_title(true)
-                .traffic_light_position(LogicalPosition::new(14.0, 17.0));
+                .traffic_light_position(TRAFFIC_LIGHT_POSITION);
             let result = child
                 .on_navigation(move |next| next.as_str() == "about:blank" || next == &admitted_url)
                 .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
@@ -273,7 +286,7 @@ pub(crate) fn owner_window_builder<'a, R: Runtime>(
         // independent Editor Window is used while this window is minimized.
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         .hidden_title(true)
-        .traffic_light_position(LogicalPosition::new(14.0, 17.0));
+        .traffic_light_position(TRAFFIC_LIGHT_POSITION);
     builder
 }
 

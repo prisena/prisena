@@ -46,6 +46,12 @@ const editorCapability = await Bun.file(
 const chromeStyles = await Bun.file(
   new URL("../src/styles/chrome.css", import.meta.url),
 ).text();
+const tokenStyles = await Bun.file(
+  new URL("../src/styles/tokens.css", import.meta.url),
+).text();
+const editorWindowsSource = await Bun.file(
+  new URL("../src-tauri/src/editor_windows.rs", import.meta.url),
+).text();
 // One fused title surface, worn by every window, which moves the window it is
 // drawn in by naming it (ADR-0126, ADR-0127).
 const chromeMarkup = renderToStaticMarkup(
@@ -59,7 +65,26 @@ describe("macOS window chrome", () => {
     expect(mainWindow?.decorations).toBe(true);
     expect(mainWindow?.titleBarStyle).toBe("Overlay");
     expect(mainWindow?.hiddenTitle).toBe(true);
-    expect(mainWindow?.trafficLightPosition).toEqual({ x: 14, y: 17 });
+    expect(mainWindow?.trafficLightPosition).toEqual({ x: 14, y: 19.5 });
+  });
+
+  test("centres the traffic lights on the title row's mid-line", () => {
+    // tao makes the title-bar container `14 + y` points tall and AppKit keeps
+    // the 14pt buttons 9pt above its bottom edge (macOS 26 and later), so a
+    // circle's centre lies `y - 9 + 7` points below the window's top: the
+    // line the app name and the Command Center are centred on.
+    const titlebarHeight = Number(tokenStyles.match(/--titlebar-height: (\d+)px/)?.[1]);
+    const y = config.app?.windows?.[0]?.trafficLightPosition?.y ?? Number.NaN;
+    expect(y - 9 + 14 / 2).toBe(titlebarHeight / 2);
+    // The builders that create every window state the one position the
+    // config mirrors.
+    expect(editorWindowsSource).toContain(
+      "const TRAFFIC_LIGHT_POSITION: LogicalPosition<f64> = LogicalPosition::new(14.0, 19.5);",
+    );
+    expect(editorWindowsSource.match(/\.traffic_light_position\([^)]*\)/g)).toEqual([
+      ".traffic_light_position(TRAFFIC_LIGHT_POSITION)",
+      ".traffic_light_position(TRAFFIC_LIGHT_POSITION)",
+    ]);
   });
 
   test("keeps every window's Command Center in the same centred column", () => {

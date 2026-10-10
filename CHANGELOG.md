@@ -5,6 +5,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The macOS traffic lights sit on the title row's mid-line with the app name
+  and the Command Center. tao reads `trafficLightPosition.y` as the height of
+  AppKit's title-bar container less a button, not as the buttons' top, and
+  macOS 26 and later keep the 14pt buttons 9pt above that container's bottom
+  edge, so `y: 17` had drawn them 2.5 points high (centred at 15 on the
+  35-point row). Every window now takes `y: 19.5` from one
+  `TRAFFIC_LIGHT_POSITION`, centring them at 17.5; `x: 14` keeps the close
+  button on the Activity Bar's icon column.
 - Pages say each thing once and stop explaining themselves
   ([ADR-0175](docs/decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)).
   The Properties Tool, now alone on the right, names its subject by kind and
