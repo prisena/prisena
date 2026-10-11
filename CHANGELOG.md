@@ -56,6 +56,12 @@ interfaces are still experimental.
   its whole text on hover and in a copy. The Document contract drops its
   column `groups`, and the Browser Mock is re-recorded.
 
+- Frozen table headers and body cells use CSS sticky positioning, keeping
+  their horizontal position synchronized with browser scrolling. Pinning no
+  longer waits for a scroll callback or writes an inherited style property on
+  every movement. Multiple frozen columns follow the resolved column widths,
+  including manual resizing.
+
 - Virtual tables no longer rebuild their rows for every pixel of scrolling.
   The browser retains the exact scroll position while React updates only when
   the virtual row window changes. Precise scroll callbacks, keyboard focus,

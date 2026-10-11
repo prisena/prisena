@@ -111,6 +111,10 @@ the live viewport, and restoration, row-height/viewport changes and replacement
 rows reproject the window. A pending first-visible probe also runs when an
 already committed overscan row scrolls into view without a React commit;
 completed or expired probes perform no extra visibility geometry reads.
+Leading frozen header and body cells use CSS `position: sticky` in that same
+viewport. Their `left` offsets are cumulative resolved column widths and
+update with column resizing. Browser layout owns horizontal pinning, avoiding
+per-scroll inherited custom-property writes and descendant style invalidation.
 
 The build identity (the plugin contract crate's deterministic `BUILD_ID`) is
 the only cross-process identity: it is exchanged with the protocol version,

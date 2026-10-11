@@ -10,6 +10,8 @@ const rows: Row[] = Array.from({ length: 100 }, (_, id) => ({ id, label: `Row ${
 const fixture = document.querySelector<HTMLDivElement>("#fixture")!;
 const report = document.querySelector<HTMLDivElement>("#report")!;
 const outside = document.querySelector<HTMLButtonElement>("#outside")!;
+const theme = new URLSearchParams(location.search).get("theme");
+if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
 document.body.style.cssText = "height:auto;overflow:auto;padding:16px";
 fixture.style.cssText = "width:480px;height:240px";
 const root = createRoot(fixture);
@@ -58,7 +60,68 @@ function visibleRowIds(): number[] {
 const suppression = document.createElement("style");
 document.head.append(suppression);
 try {
-  render();
+  render({ frozenColumns: 2 });
+  await settle();
+  const frozenCells = [...fixture.querySelectorAll<HTMLElement>(".is-frozen")];
+  const pinnedLefts = frozenCells.map(cell => cell.getBoundingClientRect().left);
+  const movingCell = fixture.querySelector<HTMLElement>(".virtual-table__row .virtual-table__cell:nth-child(3)")!;
+  const movingLeft = movingCell.getBoundingClientRect().left;
+  let maximumDrift = 0;
+  let maximumMovingError = 0;
+  let styleWrites = 0;
+  const styles = new MutationObserver(records => { styleWrites += records.length; });
+  styles.observe(table(), { attributes: true, attributeFilter: ["style"], subtree: true });
+  cellRenders = 0;
+  for (const offset of [1, 17, 63, 127, 240, 400, viewport().scrollWidth, 73, 0]) {
+    viewport().scrollLeft = offset;
+    // Native scrolling can paint before a main-thread scroll callback. Check
+    // geometry in that gap, not only after the callback has caught up.
+    frozenCells.forEach((cell, index) => {
+      maximumDrift = Math.max(maximumDrift, Math.abs(cell.getBoundingClientRect().left - pinnedLefts[index]));
+    });
+    maximumMovingError = Math.max(maximumMovingError,
+      Math.abs(movingCell.getBoundingClientRect().left - (movingLeft - viewport().scrollLeft)));
+    await settle();
+    frozenCells.forEach((cell, index) => {
+      maximumDrift = Math.max(maximumDrift, Math.abs(cell.getBoundingClientRect().left - pinnedLefts[index]));
+    });
+  }
+  styles.disconnect();
+  check(maximumDrift < 0.5, `frozen headers and body cells stay pinned before scroll callbacks (maximum drift ${maximumDrift}px)`);
+  check(maximumMovingError < 0.5, "non-frozen cells move with the native horizontal offset");
+  check(styleWrites === 0 && cellRenders === 0,
+    `horizontal scrolling writes no inline styles and rebuilds no cells (${styleWrites} writes, ${cellRenders} cell renders)`);
+
+  function frozenTracksAlign(): boolean {
+    const headers = [...fixture.querySelectorAll<HTMLElement>(".virtual-table__cell--header.is-frozen")];
+    if (headers.length !== 2) return false;
+    let expectedLeft = viewport().getBoundingClientRect().left;
+    return headers.every((header, column) => {
+      const expected = expectedLeft;
+      expectedLeft += header.getBoundingClientRect().width;
+      const cells = fixture.querySelectorAll<HTMLElement>(`.virtual-table__row .virtual-table__cell:nth-child(${column + 1})`);
+      return cells.length > 0 && Math.abs(header.getBoundingClientRect().left - expected) < 0.5
+        && [...cells].every(cell => Math.abs(cell.getBoundingClientRect().left - expected) < 0.5);
+    });
+  }
+  const firstHeader = fixture.querySelector<HTMLElement>(".virtual-table__cell--header.is-frozen")!;
+  const originalWidth = firstHeader.getBoundingClientRect().width;
+  const resize = firstHeader.querySelector<HTMLElement>(".virtual-table__resize-handle")!;
+  flushSync(() => resize.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+  await settle();
+  viewport().scrollLeft = 300;
+  check(firstHeader.getBoundingClientRect().width > originalWidth && frozenTracksAlign(),
+    "resizing a frozen column updates every following frozen header and body inset");
+  await scrollTo(600);
+  viewport().scrollLeft = 450;
+  check(frozenTracksAlign(), "new virtual rows retain frozen alignment during two-axis scrolling");
+  render({ frozenColumns: 0 });
+  await settle();
+  check(fixture.querySelectorAll(".is-frozen").length === 0
+    && Math.abs(firstHeader.getBoundingClientRect().left - (viewport().getBoundingClientRect().left - viewport().scrollLeft)) < 0.5,
+    "disabling freezing restores native horizontal motion at the current offset");
+
+  render({}, "vertical");
   await settle();
   cellRenders = 0;
   offsets.length = 0;

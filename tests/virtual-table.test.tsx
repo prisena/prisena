@@ -171,6 +171,19 @@ describe("VirtualTable as a tree", () => {
     expect(frozen.match(/virtual-table__cell--header is-frozen/g)).toHaveLength(1);
     expect(renderTable(columns)).not.toContain("is-frozen");
   });
+
+  test("pins frozen columns by native sticky insets at their tracks' resolved offsets", () => {
+    // Each frozen header and cell sticks at the sum of the frozen widths
+    // before it, so the browser pins it while scrolling with no script.
+    const frozen = renderTable(columns, { frozenColumns: 2 });
+    const insets = [...frozen.matchAll(/is-frozen"[^>]*style="left:([0-9.]+)(?:px)?"/g)].map((match) => Number(match[1]));
+    expect(insets).toEqual([0, 180, 0, 180, 0, 180]);
+    expect(renderTable(columns, { frozenColumns: 1 })).not.toMatch(/style="left:180/);
+    expect(stylesheet).toMatch(/\.virtual-table__cell\.is-frozen \{\s*position: sticky;/);
+    // Nothing moves them per scroll: no translated cells and no custom
+    // property written on every pixel of movement.
+    expect(stylesheet).not.toContain("--virtual-table-scroll-left");
+  });
 });
 
 describe("VirtualTable's scroll", () => {

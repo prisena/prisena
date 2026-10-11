@@ -61,13 +61,19 @@ not move the pressed row and that the following click selects that row.
 This is a real client DOM regression, not native WKWebView acceptance.
 
 Open `/tests/browser/virtual-table-scroll.html` for the scroll-window contract.
-Its report must contain 15 `PASS` entries and `data-result="passed"`. It checks
+Its report must contain 21 `PASS` entries and `data-result="passed"`. It checks
 that micro-scrolling does not reconstruct unchanged cells while every exact
 offset is delivered, then covers window transitions, active-descendant identity,
 keyboard focus/navigation, restoration, sorting, row-height/viewport changes,
 replacement evidence and pending/completed visibility probes. The optimized
 micro-scroll case reports zero cell reconstructions; this is a functional
-render-work assertion, not an FPS guarantee.
+render-work assertion, not an FPS guarantee. Frozen headers and body cells
+also stay aligned immediately after horizontal movement, before any scroll
+callback, and after it settles, including reverse motion and the far edge.
+Horizontal scrolling writes no inline styles and rebuilds no cells. Multiple
+frozen columns retain their resolved insets after keyboard resizing and
+virtual row replacement; turning freezing off restores normal movement.
+Repeat with `?theme=light`, `?theme=dark` and the system default.
 
 ## Grid performance diagnostics
 
