@@ -1217,6 +1217,16 @@ describe("Explorer indentation and open-path highlighting", () => {
       undefined, { workspaceRoot: twoEntryRoot() }), "Workspace Explorer");
   }
 
+  /** Two side-by-side Panes, each showing one source; the reader is in `activePaneId`. */
+  function splitExplorer(activePaneId: "pane-1" | "pane-2"): string {
+    const first = session("tab-first", page());
+    const second = backgroundTab("tab-second");
+    return labelled(renderWorkbench([
+      paneOf(first, "pane-1"),
+      { id: "pane-2", tabs: [second], activeTabId: second.tabId, activeSession: { ...first, tab: second }, activeGeneration: null },
+    ], twoColumns(), { workspaceRoot: twoEntryRoot(), activePaneId }), "Workspace Explorer");
+  }
+
   test("indents a Workspace Root's direct children one level in from the Root row", () => {
     // Depth 1, not depth 0 — a child row flush with its Root's own row gives
     // no visual evidence of the hierarchy at all. One level is the tree's
@@ -1335,6 +1345,16 @@ describe("Explorer indentation and open-path highlighting", () => {
       highlightedExplorer, SECOND_FILE, false, true],
     ["highlights neither Tab affordance for a source that is not open anywhere",
       () => renderOne(session("tab-active", page()), { workspaceRoot: twoEntryRoot() }), SECOND_FILE, false, false],
+    // The selection follows the Pane the reader is in; another Pane's own
+    // active source is open elsewhere, so it keeps only the dot.
+    ["selects only the active Pane's source when two Panes are side by side",
+      () => splitExplorer("pane-1"), mockOverview.sourceName, true, false],
+    ["marks another Pane's active source with the dot, not as current",
+      () => splitExplorer("pane-1"), SECOND_FILE, false, true],
+    ["moves the selection when the reader makes the other Pane active",
+      () => splitExplorer("pane-2"), SECOND_FILE, true, false],
+    ["leaves the first Pane's source the dot once the reader has left it",
+      () => splitExplorer("pane-2"), mockOverview.sourceName, false, true],
   ] as const) {
     test(title, () => {
       const row = explorerRowButton(markup(), name);

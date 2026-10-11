@@ -13,6 +13,7 @@ import {
   type RefObject,
 } from "react";
 import { useI18n } from "../../i18n";
+import { centredRevealScrollTop } from "../../shared/revealScroll";
 import { useObservedSize } from "../../shared/useObservedSize";
 import type {
   PaneId,
@@ -37,6 +38,9 @@ import {
   entryFullPath, explorerEntryIsTarget, explorerEntryContextMenuEntries,
   explorerRootContextMenuEntries,
 } from "./explorerContextMenu";
+import {
+  explorerDisclosureKey, explorerEntryRowKey, planExplorerReveal,
+} from "./explorerReveal";
 
 type EntryOpenMode = "focusOrOpen" | "fresh";
 type ActivateExplorerEntry = (
@@ -55,8 +59,8 @@ interface WorkspaceExplorerProps {
   queryBusy: boolean;
   /** The source path of every open Tab, across every Pane. */
   openSourcePaths: ReadonlySet<string>;
-  /** The source path of the Tab that is active in each Pane. */
-  activeSourcePaths: ReadonlySet<string>;
+  /** The source of the active Pane's active Tab, which the tree selects and reveals. */
+  activeSource: ExplorerActiveSource | null;
   onAddRoot(): Promise<void>;
   onLoadEntries(
     rootId: string,
@@ -79,6 +83,16 @@ interface WorkspaceExplorerProps {
   onOpenConnection?(): void;
 }
 
+/**
+ * The active editor's source as the Explorer follows it (Code-OSS
+ * `explorer.autoReveal`): its row is the one the tree selects, and a new
+ * `revealKey` — another Tab, or another Pane made active — reveals it again.
+ */
+export interface ExplorerActiveSource {
+  readonly path: string;
+  readonly revealKey: string;
+}
+
 export interface WorkspaceExplorerPresentation {
   readonly rootExpanded: boolean;
   /**
@@ -91,17 +105,23 @@ export interface WorkspaceExplorerPresentation {
   readonly announcement: string;
   readonly scrollTop: number;
   readonly activeRowKey: string | null;
+  /** The active source this tree last revealed, or stopped revealing. */
+  readonly revealedKey: string | null;
+  /** A revealed row still to be scrolled to and selected once the tree has layout. */
+  readonly revealRowKey: string | null;
   readonly setRootExpanded: Dispatch<SetStateAction<boolean>>;
   readonly setExpandedPaths: Dispatch<SetStateAction<ReadonlySet<string>>>;
   readonly setAnnouncement: Dispatch<SetStateAction<string>>;
   readonly setScrollTop: Dispatch<SetStateAction<number>>;
   readonly setActiveRowKey: Dispatch<SetStateAction<string | null>>;
+  readonly setRevealedKey: Dispatch<SetStateAction<string | null>>;
+  readonly setRevealRowKey: Dispatch<SetStateAction<string | null>>;
 }
 
 /**
- * Keeps the discovery tree's ephemeral disclosure, scroll, and roving-focus
- * state above the Dock host, so moving or responsively suppressing its View
- * does not reset the tree.
+ * Keeps the discovery tree's ephemeral disclosure, scroll, roving-focus and
+ * reveal state above the Dock host, so moving or responsively suppressing its
+ * View does not reset the tree or reveal the same source twice.
  */
 export function useWorkspaceExplorerPresentation(
   rootId: string | null,
@@ -113,12 +133,17 @@ export function useWorkspaceExplorerPresentation(
   const [announcement, setAnnouncement] = useState("");
   const [scrollTop, setScrollTop] = useState(0);
   const [activeRowKey, setActiveRowKey] = useState<string | null>(null);
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
+  const [revealRowKey, setRevealRowKey] = useState<string | null>(null);
 
   useEffect(() => {
     setRootExpanded(true);
     setExpandedPaths((current) => (current.size === 0 ? current : new Set()));
     setScrollTop(0);
     setActiveRowKey(null);
+    // Another Root is another tree: the active source is revealed in it anew.
+    setRevealedKey(null);
+    setRevealRowKey(null);
   }, [rootId]);
 
   return {
@@ -127,11 +152,15 @@ export function useWorkspaceExplorerPresentation(
     announcement,
     scrollTop,
     activeRowKey,
+    revealedKey,
+    revealRowKey,
     setRootExpanded,
     setExpandedPaths,
     setAnnouncement,
     setScrollTop,
     setActiveRowKey,
+    setRevealedKey,
+    setRevealRowKey,
   };
 }
 
@@ -143,7 +172,7 @@ export function WorkspaceExplorer({
   rootSelectionInFlight,
   queryBusy,
   openSourcePaths,
-  activeSourcePaths,
+  activeSource,
   onAddRoot,
   onLoadEntries,
   onActivateEntry,
@@ -159,10 +188,53 @@ export function WorkspaceExplorer({
     rootExpanded,
     expandedPaths,
     announcement,
+    revealedKey,
+    revealRowKey,
     setRootExpanded,
     setExpandedPaths,
     setAnnouncement,
+    setRevealedKey,
+    setRevealRowKey,
   } = presentation;
+  // Changes when a hidden Explorer is shown again: Code-OSS reveals the
+  // active file only into a visible tree, and so does this one.
+  const { height: explorerHeight } = useObservedSize(explorerRef);
+  const revealPending = activeSource !== null && revealedKey !== activeSource.revealKey;
+
+  // The tree follows the active editor (Code-OSS `explorer.autoReveal`): its
+  // source's directories open, an unlisted one listing its first page, and
+  // once the row is listed the tree scrolls to it and selects it.
+  useEffect(() => {
+    // An editor with no source in between (a generation, an Open still
+    // running) is a change too: coming back to the same Tab reveals it again.
+    if (activeSource === null) {
+      if (revealedKey !== null) setRevealedKey(null);
+      return;
+    }
+    if (!revealPending || !root || root.removing) return;
+    if ((explorerRef.current?.clientHeight ?? 0) === 0) return;
+    const step = planExplorerReveal(root, activeSource.path);
+    if (step.kind !== "outside") {
+      if (!rootExpanded) setRootExpanded(true);
+      if (step.expand.some((key) => !expandedPaths.has(key))) {
+        setExpandedPaths((current) => withSetMembers(current, step.expand));
+      }
+    }
+    // The listing it waits on re-runs this when it lands.
+    if (step.kind === "waiting") return;
+    setRevealRowKey(step.kind === "found" ? step.rowKey : null);
+    setRevealedKey(activeSource.revealKey);
+  }, [
+    activeSource, expandedPaths, explorerHeight, revealPending, revealedKey, root, rootExpanded,
+    setExpandedPaths, setRevealRowKey, setRevealedKey, setRootExpanded,
+  ]);
+
+  // Whatever the reader does in the tree outranks a reveal still waiting on a
+  // listing, so a late page never yanks the tree from under them.
+  const interruptReveal = () => {
+    if (revealPending) setRevealedKey(activeSource.revealKey);
+    if (revealRowKey !== null) setRevealRowKey(null);
+  };
 
   const toggleDirectory = (
     rootId: string,
@@ -237,6 +309,9 @@ export function WorkspaceExplorer({
       ref={explorerRef}
       className={cx("workspace-explorer", contentOnly && "is-content-only")}
       aria-label={t("explorer.ariaLabel")}
+      onPointerDownCapture={interruptReveal}
+      onKeyDownCapture={interruptReveal}
+      onWheelCapture={interruptReveal}
       onContextMenu={(event) => {
         if (keepsNativeContextMenu(event.target)) return;
         event.preventDefault();
@@ -277,7 +352,7 @@ export function WorkspaceExplorer({
             expanded={rootExpanded}
             presentation={presentation}
             openSourcePaths={openSourcePaths}
-            activeSourcePaths={activeSourcePaths}
+            activeSourcePath={activeSource?.path ?? null}
             onToggle={() => setRootExpanded((current) => !current)}
             onToggleDirectory={(entry, disclosureKey) => (
               toggleDirectory(root.rootId, entry, disclosureKey)
@@ -382,7 +457,7 @@ function WorkspaceRootSection({
   expanded,
   presentation,
   openSourcePaths,
-  activeSourcePaths,
+  activeSourcePath,
   onToggle,
   onToggleDirectory,
   onLoadEntries,
@@ -397,7 +472,7 @@ function WorkspaceRootSection({
   expanded: boolean;
   presentation: WorkspaceExplorerPresentation;
   openSourcePaths: ReadonlySet<string>;
-  activeSourcePaths: ReadonlySet<string>;
+  activeSourcePath: string | null;
   onToggle(): void;
   onToggleDirectory(entry: WorkspaceEntryBinding, disclosureKey: string): void;
   onLoadEntries(rootId: string, parentEntryId?: string, cursor?: string): Promise<void>;
@@ -468,7 +543,7 @@ function WorkspaceRootSection({
             rootRemoving={root.removing}
             queryBusy={queryBusy}
             openSourcePaths={openSourcePaths}
-            activeSourcePaths={activeSourcePaths}
+            activeSourcePath={activeSourcePath}
             // The Root's own row is depth 0; its direct children start one
             // level in, so they read as nested under it rather than flush
             // with it.
@@ -540,7 +615,7 @@ function VirtualizedExplorerTree({
   rootRemoving,
   queryBusy,
   openSourcePaths,
-  activeSourcePaths,
+  activeSourcePath,
   depth = 0,
   onToggleDirectory,
   onLoadEntries,
@@ -556,7 +631,7 @@ function VirtualizedExplorerTree({
   rootRemoving: boolean;
   queryBusy: boolean;
   openSourcePaths: ReadonlySet<string>;
-  activeSourcePaths: ReadonlySet<string>;
+  activeSourcePath: string | null;
   depth?: number;
   onToggleDirectory(entry: WorkspaceEntryBinding, disclosureKey: string): void;
   onLoadEntries(rootId: string, parentEntryId?: string, cursor?: string): Promise<void>;
@@ -570,8 +645,10 @@ function VirtualizedExplorerTree({
     expandedPaths,
     scrollTop,
     activeRowKey,
+    revealRowKey,
     setScrollTop,
     setActiveRowKey,
+    setRevealRowKey,
   } = presentation;
   const viewportRef = useRef<HTMLDivElement>(null);
   const { height: viewportHeight } = useObservedSize(viewportRef);
@@ -636,11 +713,40 @@ function VirtualizedExplorerTree({
   // A path disclosed before a re-listing is still disclosed after it, but the
   // re-listed directory arrives unread. Asking for it here is what makes a
   // refresh keep the shape the reader had, instead of collapsing to the Root.
+  // A reveal opening an unlisted directory is listed the same way.
   useEffect(() => {
     for (const parentEntryId of pendingDisclosures) {
       void onLoadEntries(rootId, parentEntryId);
     }
   }, [onLoadEntries, pendingDisclosures, rootId]);
+
+  // A revealed source's row: scrolled to the middle of the viewport unless it
+  // is already wholly in view, and made the roving owner without taking DOM
+  // focus from wherever the reader is. A tree without layout keeps the
+  // request until it has some.
+  useLayoutEffect(() => {
+    if (revealRowKey === null) return;
+    const index = rows.findIndex((row) => row.key === revealRowKey);
+    if (index < 0) {
+      setRevealRowKey(null);
+      return;
+    }
+    const viewport = viewportRef.current;
+    if (!viewport || viewport.clientHeight === 0) return;
+    const top = centredRevealScrollTop(
+      { top: geometry.offsets[index], height: rows[index].height },
+      { scrollTop: viewport.scrollTop, height: viewport.clientHeight },
+    );
+    if (top !== null) {
+      viewport.scrollTop = top;
+      setScrollTop(viewport.scrollTop);
+    }
+    setActiveRowKey(revealRowKey);
+    setRevealRowKey(null);
+  }, [
+    geometry, revealRowKey, rows, setActiveRowKey, setRevealRowKey, setScrollTop,
+    viewportHeight,
+  ]);
 
   // Where the roving owner last sat, and whether the reader was there. A row
   // that disappears under a keyboard user takes DOM focus to the document with
@@ -898,7 +1004,7 @@ function VirtualizedExplorerTree({
               stale={stale}
               style={positionedStyle}
               isOpen={openSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
-              isActive={activeSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
+              isActive={activeSourcePath === entryFullPath(rootDisplayPath, entry)}
               onActivate={onActivate}
               onEntryDragStart={onEntryDragStart}
               onEntryDragEnd={onEntryDragEnd}
@@ -936,13 +1042,10 @@ function flattenExplorerRows({
     parentKey: string,
   ) => {
     items.forEach((entry, position) => {
-      // Qualified by the chain that reached it rather than by the display path
-      // alone, so a listing that repeats a display path cannot make two rows
-      // share one disclosure state.
-      const disclosureKey = `${parentKey}\u0000${entry.relativeDisplayPath}`;
+      const disclosureKey = explorerDisclosureKey(parentKey, entry);
       rows.push({
         kind: "entry",
-        key: `entry:${disclosureKey}`,
+        key: explorerEntryRowKey(disclosureKey),
         entry,
         disclosureKey,
         depth: itemDepth,
@@ -1300,7 +1403,7 @@ function ExplorerFileEntry({
   style: CSSProperties;
   /** This file is the source of some open Tab, focused or not. */
   isOpen: boolean;
-  /** This file is the source of the Tab that is active in some Pane. */
+  /** This file is the source of the active Pane's active Tab: the tree's selection. */
   isActive: boolean;
   onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
   onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
@@ -1432,6 +1535,11 @@ function toggleSetMember(current: ReadonlySet<string>, value: string) {
   if (next.has(value)) next.delete(value);
   else next.add(value);
   return next;
+}
+
+function withSetMembers(current: ReadonlySet<string>, values: readonly string[]) {
+  if (values.every((value) => current.has(value))) return current;
+  return new Set([...current, ...values]);
 }
 
 function explorerDepthStyle(depth: number) {

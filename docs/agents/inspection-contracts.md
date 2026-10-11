@@ -85,6 +85,17 @@ registry, or detached window.
 - Ordinary Explorer activation is `focusOrOpen` for an exact canonical path and
   file stamp. Explicit fresh, fresh-to-side, and Explorer drag-to-Pane actions
   always read a new Session. Existing Tab drag remains layout-only with no read.
+- The Explorer follows the active editor (Code-OSS `explorer.autoReveal`,
+  `src/components/explorer/explorerReveal.ts`): its selection is the active
+  Pane's active File or Run Tab's source alone — another Pane's source keeps
+  the open-elsewhere dot — and a newly active Pane or Tab opens the Root and
+  every directory on that source's display path, scrolls its row to the middle
+  of the tree unless it is wholly in view and makes it the roving owner
+  without moving DOM focus. A directory never listed lists its first page, as
+  opening it by hand does; a reveal never follows a Load more, so it reads at
+  most one page per directory on the path, and a source outside the Root
+  reveals nothing. It runs only while the Explorer has layout, and reader
+  input in the tree ends one still waiting on a listing.
 - Preserve native Workspace bounds: exactly zero or one open Root per native
   Window. A duplicate path focuses its owner; a new path selected from an
   occupied Window opens another Window rather than replacing or appending.
@@ -167,6 +178,13 @@ registry, or detached window.
   row whose page a custom block's picture points at
   (`src/workbench/documentPointer.ts`): presentation only, never a Route,
   Workspace state or read, and each surface clears only its own pointing.
+  The Outline follows the active editor: a new Route opens the rows on the
+  way to its current page, a newly active Tab or Pane reopens them even where
+  the reader shut them on that Route (`reopenInspectionOutlineRoute`), and
+  either scrolls the current row to the middle of the tree unless it is
+  wholly in view and makes it the roving owner without moving DOM focus.
+  Revealing still lists nothing; a current row only a later listing draws is
+  scrolled to when it appears, unless the reader acted in the tree first.
 - The Session owns its Revision, the pages and listings projected from its
   document, SQL draft, and Latest successful Run pointer, but no durable
   presentation Route. Equal paths or Revisions do not imply shared frontend or

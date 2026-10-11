@@ -5,6 +5,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The Explorer and the Outline follow the active editor, as Code-OSS's
+  `explorer.autoReveal` and Outline reveal do. Making another Editor Group or
+  Tab active — or a new Route in the same Tab — opens every folder and Outline
+  row on the way to it, a folder never listed listing its first page as a
+  click would (a reveal never follows a Load more), and scrolls the row to
+  the middle of its tree when it is not already in full view. Its Outline
+  row reopens even where the reader had shut the path, and the row becomes
+  the tree's keyboard stop without taking focus from the editor. The
+  Explorer's selection is now only the active Group's source; another
+  Group's source keeps the open-elsewhere dot, so the selection visibly moves
+  with the Group the reader is in. A hidden Explorer or Outline reveals once
+  it is shown, and anything the reader does in the tree first stops a reveal
+  still waiting on a listing.
 - Every layer page now reads as the file's landing page does: a few figures,
   one picture of its parts, then its details
   ([ADR-0177](docs/decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md)).
