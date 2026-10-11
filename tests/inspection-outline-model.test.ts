@@ -25,8 +25,10 @@ import {
 } from "../src/components/workbench/inspectionNavigationModel";
 import {
   createInspectionOutlineDisclosureState,
+  reopenInspectionOutlineRoute,
   retainInspectionOutlineTabState,
   revealInspectionOutlineRoute,
+  toggleInspectionOutlineDisclosure,
 } from "../src/workbench/outlineDisclosureState";
 import type {
   DocumentLinkTarget,
@@ -264,6 +266,21 @@ describe("Outline disclosure ownership and accessibility", () => {
     expect(tabs.get("tab-row-group")?.expandedIds.has(outlineRowId("row-groups"))).toBe(true);
     expect(tabs.get("tab-row-group")?.expandedIds.has(outlineRowId("schema"))).toBe(false);
     expect(tabs.get("tab-schema-field")?.expandedIds.has(outlineRowId("schema"))).toBe(true);
+  });
+
+  test("a Tab made active again reopens a path the reader shut on the same Route", () => {
+    const ancestors = new Set([outlineRowId("file"), outlineRowId("row-groups")]);
+    const revealed = revealInspectionOutlineRoute(createInspectionOutlineDisclosureState(), "row-group-route", ancestors);
+    const shut = toggleInspectionOutlineDisclosure(revealed, "row-group-route", ancestors, outlineRowId("row-groups"), false);
+    expect(shut.routeCollapse.ids.has(outlineRowId("row-groups"))).toBe(true);
+    // Re-rendering the same Route keeps the reader's choice.
+    expect(revealInspectionOutlineRoute(shut, "row-group-route", ancestors).routeCollapse.ids.size).toBe(1);
+    // Coming back to the Tab does not.
+    const reopened = reopenInspectionOutlineRoute(shut, "row-group-route", ancestors);
+    expect(reopened.routeCollapse).toEqual({ routeKey: "row-group-route", ids: new Set() });
+    expect([...ancestors].every((id) => reopened.expandedIds.has(id))).toBe(true);
+    // A path nobody shut is left as it is.
+    expect(reopenInspectionOutlineRoute(revealed, "row-group-route", ancestors)).toBe(revealed);
   });
 
   test("the tree owns an accessible name, and a Load more row names what it lists", () => {

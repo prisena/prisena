@@ -388,9 +388,10 @@ function InspectorWorkbenchLayout({
   const togglePrimarySidebar = useCallback(() => {
     applyDockTransition({ type: "region.toggle", region: "primarySidebar" });
   }, [applyDockTransition]);
-  // Every open Tab's source, and separately the Tab that is active in each
-  // Pane — a source can be open without being focused, and the Explorer draws
-  // those two facts differently rather than collapsing them into one.
+  // Every open Tab's source, and separately the active Pane's active Tab — a
+  // source can be open without being focused, and the Explorer draws those two
+  // facts differently rather than collapsing them into one. Only the active
+  // editor is selected, so the selection moves with the Pane the reader is in.
   const openSourcePaths = useMemo(() => {
     const paths = new Set<string>();
     for (const pane of paneMap.values()) {
@@ -400,14 +401,19 @@ function InspectorWorkbenchLayout({
     }
     return paths;
   }, [paneMap]);
-  const activeSourcePaths = useMemo(() => {
-    const paths = new Set<string>();
-    for (const pane of paneMap.values()) {
-      const active = pane.tabs.find((tab) => tab.tabId === pane.activeTabId);
-      if (active && (active.kind === "file" || active.kind === "run")) paths.add(active.sourcePath);
-    }
-    return paths;
-  }, [paneMap]);
+  const activeTab = activePane?.tabs.find((tab) => tab.tabId === activePane.activeTabId) ?? null;
+  const activeSourcePath = activeTab?.kind === "file" || activeTab?.kind === "run"
+    ? activeTab.sourcePath
+    : null;
+  const activeSourceRevealKey = activePane && activeTab
+    ? `${activePane.id}\u0000${activeTab.tabId}`
+    : null;
+  const explorerActiveSource = useMemo(
+    () => activeSourcePath === null || activeSourceRevealKey === null
+      ? null
+      : { path: activeSourcePath, revealKey: activeSourceRevealKey },
+    [activeSourcePath, activeSourceRevealKey],
+  );
   const ownedError = error ?? activeSession?.ui.error ?? null;
   const ownedErrorCategory = error
     ? errorCategory
@@ -590,7 +596,7 @@ function InspectorWorkbenchLayout({
                     pane.tabs.some((tab) => tab.kind === "opening" && tab.failure === null)
                   ))}
                   openSourcePaths={openSourcePaths}
-                  activeSourcePaths={activeSourcePaths}
+                  activeSource={explorerActiveSource}
                   onAddRoot={workspaceActions.pickWorkspaceRoot}
                   onLoadEntries={workspaceActions.loadWorkspaceEntries}
                   onActivateEntry={workspaceActions.activateWorkspaceEntry}

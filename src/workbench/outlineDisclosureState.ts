@@ -42,6 +42,22 @@ export function revealInspectionOutlineRoute(
   };
 }
 
+/**
+ * A Tab made active — another Tab in its Pane, or the reader moving to
+ * another Pane — reveals its Route as Code-OSS's Outline reveals the active
+ * element whenever the active editor changes: every row on the way to its
+ * current page opens again, including one the reader closed there before.
+ */
+export function reopenInspectionOutlineRoute(
+  state: InspectionOutlineDisclosureState,
+  routeKey: string,
+  ancestorIds: ReadonlySet<string>,
+): InspectionOutlineDisclosureState {
+  const revealed = revealInspectionOutlineRoute(state, routeKey, ancestorIds);
+  if (revealed.routeCollapse.ids.size === 0) return revealed;
+  return { ...revealed, routeCollapse: { routeKey, ids: new Set() } };
+}
+
 export function toggleInspectionOutlineDisclosure(
   state: InspectionOutlineDisclosureState,
   routeKey: string,

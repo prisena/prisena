@@ -1,7 +1,9 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -10,6 +12,8 @@ import {
 import { useFormatCapabilities } from "../../formats/frontend";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
+import { centredRevealScrollTop } from "../../shared/revealScroll";
+import { useObservedSize } from "../../shared/useObservedSize";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
@@ -19,6 +23,7 @@ import { inspectionRouteKey } from "../../workbench/inspectionRoute";
 import {
   createInspectionOutlineDisclosureState,
   focusInspectionOutlineItem,
+  reopenInspectionOutlineRoute,
   retainInspectionOutlineTabState,
   revealInspectionOutlineRoute,
   toggleInspectionOutlineDisclosure,
@@ -148,7 +153,9 @@ export function resolveInspectionOutlineExpandedIds(
 /**
  * Full, default-collapsed structural address tree for the active Tab. It owns
  * disclosure state only; evidence remains bounded Session state and every
- * activation still enters the typed Workspace navigation seam.
+ * activation still enters the typed Workspace navigation seam. It follows the
+ * active editor: another Tab or Pane made active, or a new Route, opens the
+ * path to the current row and brings that row into view.
  */
 export function InspectionSessionOutline({
   session,
@@ -202,13 +209,27 @@ export function InspectionSessionOutline({
     [collapsedRouteAncestorIds, disclosure.expandedIds, routeAncestorIds],
   );
 
-  useEffect(() => {
-    updateDisclosure((current) => revealInspectionOutlineRoute(
+  const navRef = useRef<HTMLElement>(null);
+  // Changes when a hidden Outline is shown again, so a reveal it could not
+  // scroll while hidden lands then.
+  useObservedSize(navRef);
+  const followedRef = useRef<{ readonly tabId: string; readonly routeKey: string } | null>(null);
+  // Whether the current row is still to be brought into view; anything the
+  // reader does in the tree first settles it.
+  const revealPendingRef = useRef(false);
+
+  // Before paint, so the tree never draws a frame with the path still shut.
+  useLayoutEffect(() => {
+    const followed = followedRef.current;
+    followedRef.current = { tabId, routeKey };
+    const activated = followed?.tabId !== tabId;
+    if (activated || followed?.routeKey !== routeKey) revealPendingRef.current = true;
+    updateDisclosure((current) => (activated ? reopenInspectionOutlineRoute : revealInspectionOutlineRoute)(
       current,
       routeKey,
       routeAncestorIds,
     ));
-  }, [routeAncestorIds, routeKey]);
+  }, [routeAncestorIds, routeKey, tabId]);
 
   const rows = useMemo(
     () => projectInspectionOutline(
@@ -231,6 +252,31 @@ export function InspectionSessionOutline({
     ) return;
     updateDisclosure((current) => focusInspectionOutlineItem(current, effectiveFocusedId));
   }, [disclosure.focusedId, effectiveFocusedId, rows]);
+
+  // The current row, once drawn in a tree with layout: scrolled to the middle
+  // of the tree unless it is already wholly in view (Code-OSS's Outline
+  // reveal), and made the roving owner without taking DOM focus. A row that
+  // only a later listing draws is waited for.
+  useLayoutEffect(() => {
+    if (!revealPendingRef.current) return;
+    const nav = navRef.current;
+    const current = rows.find((row) => row.current);
+    if (!nav || nav.clientHeight === 0 || !current) return;
+    const element = document.getElementById(`${treeId}-${current.id}`);
+    if (!element || !nav.contains(element)) return;
+    revealPendingRef.current = false;
+    const box = nav.getBoundingClientRect();
+    const item = element.getBoundingClientRect();
+    const top = centredRevealScrollTop(
+      { top: item.top - box.top - nav.clientTop + nav.scrollTop, height: item.height },
+      { scrollTop: nav.scrollTop, height: nav.clientHeight },
+    );
+    if (top !== null) nav.scrollTop = top;
+    updateDisclosure((state) => focusInspectionOutlineItem(state, current.id));
+  });
+  const settleReveal = () => {
+    revealPendingRef.current = false;
+  };
 
   const toggle = (row: InspectionOutlineRow) => {
     if (!row.expandable) return;
@@ -304,9 +350,13 @@ export function InspectionSessionOutline({
 
   return (
     <nav
+      ref={navRef}
       id={id}
       className={cx("inspection-session-outline", className)}
       aria-label={labels.ariaLabel}
+      onPointerDownCapture={settleReveal}
+      onKeyDownCapture={settleReveal}
+      onWheelCapture={settleReveal}
       onBlurCapture={(event) => {
         const nextTarget = event.relatedTarget as Node | null;
         if (nextTarget && event.currentTarget.contains(nextTarget)) return;
