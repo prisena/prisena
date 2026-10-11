@@ -228,17 +228,6 @@ export function VirtualTable<T>({
       release();
     };
   }, []);
-  // Frozen cells follow the sideways scroll through one custom property, so
-  // scrolling re-renders nothing.
-  useEffect(() => {
-    const viewport = viewportRef.current;
-    const table = tableRef.current;
-    if (frozenColumns <= 0 || !viewport || !table) return;
-    const follow = () => table.style.setProperty("--virtual-table-scroll-left", `${viewport.scrollLeft}px`);
-    follow();
-    viewport.addEventListener("scroll", follow, { passive: true });
-    return () => viewport.removeEventListener("scroll", follow);
-  }, [frozenColumns]);
   const frozen = (position: number) => position < frozenColumns;
   useEffect(() => {
     const nextContract = columns.map(columnContract);
@@ -319,7 +308,16 @@ export function VirtualTable<T>({
     [availableWidth, columns, manualWidths],
   );
   const template = widths.items.map((column) => `${column.width}px`).join(" ");
-  const frozenWidth = widths.items.slice(0, frozenColumns).reduce((sum, column) => sum + column.width, 0);
+  // Sticky cells use the resolved tracks' cumulative widths. The browser
+  // pins them during native scrolling without waiting for a scroll callback
+  // or invalidating inherited styles on every pixel of movement.
+  const frozenOffsets: number[] = [];
+  let frozenWidth = 0;
+  for (const [position, column] of widths.items.entries()) {
+    if (!frozen(position)) break;
+    frozenOffsets.push(frozenWidth);
+    frozenWidth += column.width;
+  }
   const activeIndexHintRef = useRef(0);
   const requestedActiveIndex = activeRowKey === null
     ? -1
@@ -534,6 +532,7 @@ export function VirtualTable<T>({
                     frozen(position) && "is-frozen",
                   )}
                   data-column-tone={column.tone}
+                  style={frozen(position) ? { left: frozenOffsets[position] } : undefined}
                   role="columnheader"
                   aria-sort={column.sortValue ? (sortDirection ?? "none") : undefined}
                   key={column.key}
@@ -649,6 +648,7 @@ export function VirtualTable<T>({
                           frozen(position) && "is-frozen",
                         )}
                         data-column-tone={column.tone}
+                        style={frozen(position) ? { left: frozenOffsets[position] } : undefined}
                         role={onSelect ? "gridcell" : "cell"}
                         key={column.key}
                       >
