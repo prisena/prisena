@@ -9,7 +9,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
-import { documentFunctionIsRequestable, useFormatCapabilities } from "../../formats/frontend";
+import { useFormatCapabilities } from "../../formats/frontend";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import { centredRevealScrollTop } from "../../shared/revealScroll";
@@ -19,7 +19,6 @@ import type {
   InspectionSessionBinding,
 } from "../../types";
 import { documentPagePointer } from "../../workbench/documentPointer";
-import { MAX_SESSION_OUTLINE_NODES } from "../../workbench/documentState";
 import { inspectionRouteKey } from "../../workbench/inspectionRoute";
 import {
   createInspectionOutlineDisclosureState,
@@ -43,6 +42,7 @@ import {
   projectInspectionOutline,
   type InspectionOutlineRow,
 } from "./inspectionOutlineModel";
+import { useInspectionPathListing } from "./useInspectionPathListing";
 
 export type InspectionSessionOutlineLabels = InspectionNavigationLabels;
 
@@ -228,10 +228,6 @@ export function InspectionSessionOutline({
   // Whether the current row is still to be brought into view; anything the
   // reader does in the tree first settles it.
   const revealPendingRef = useRef(false);
-  const listingAttemptsRef = useRef({
-    keys: new Set<string>(),
-    retainedNodes: -1,
-  });
 
   // Before paint, so the tree never draws a frame with the path still shut.
   useLayoutEffect(() => {
@@ -241,7 +237,6 @@ export function InspectionSessionOutline({
     if (activated || followed?.routeKey !== routeKey) {
       revealPendingRef.current = true;
       settledAncestorsRef.current = null;
-      listingAttemptsRef.current = { keys: new Set(), retainedNodes: -1 };
     }
     updateDisclosure((current) => (activated ? reopenInspectionOutlineRoute : revealInspectionOutlineRoute)(
       current,
@@ -293,25 +288,7 @@ export function InspectionSessionOutline({
     if (top !== null) nav.scrollTop = top;
     updateDisclosure((state) => focusInspectionOutlineItem(state, current.id));
   });
-  // Request only the next breadcrumb-matched branch. Each reply must retain
-  // new nodes before another request; repeated continuations and the Session
-  // bound stop automatic pagination. Session IO remains the read authority.
-  useEffect(() => {
-    const next = reveal.listing;
-    if (!revealPendingRef.current || !next) return;
-    const attempts = listingAttemptsRef.current;
-    const key = JSON.stringify([next.nodeId, next.operation]);
-    if (attempts.keys.has(key) || next.retainedNodes <= attempts.retainedNodes
-      || attempts.keys.size >= MAX_SESSION_OUTLINE_NODES) return;
-    const producer = session.producer ?? session.document.overview.worker ?? null;
-    const scoped = producer ? formatCapabilities.forProvider(producer) : formatCapabilities;
-    if (!documentFunctionIsRequestable(
-      scoped, scoped.frontendModule(session.tab.targetKind), next.operation.functionId,
-    )) return;
-    attempts.keys.add(key);
-    attempts.retainedNodes = next.retainedNodes;
-    void session.actions.loadOutlineChildren(next.nodeId);
-  });
+  useInspectionPathListing(session, reveal.listing, () => revealPendingRef.current);
   const settleReveal = () => {
     revealPendingRef.current = false;
     // A late reply may discover more ancestors, but reader interaction also

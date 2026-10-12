@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  documentFunctionIsRequestable,
   isRequestableCallability,
   useFormatCapabilities,
   type FormatCapabilities,
@@ -20,6 +21,7 @@ import { cx } from "../../shared/classNames";
 import { copyTextToClipboard } from "../../shared/clipboard";
 import { NO_TEXT_SELECTION_ATTRIBUTE } from "../../shared/textSelection";
 import type {
+  DocumentPageDescriptor,
   GenerationTabBinding,
   InspectionRoute,
   InspectionSessionBinding,
@@ -57,6 +59,9 @@ import {
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { boundIcon, crumbVisual, type DocumentCrumbTone } from "../document/documentIcons";
 import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
+import { documentBreadcrumbPages, matchBreadcrumbPage } from "./documentBreadcrumbPages";
+import { projectInspectionOutlineReveal } from "./inspectionOutlineModel";
+import { useInspectionPathListing } from "./useInspectionPathListing";
 import {
   useWorkbenchActions,
   useWorkbenchPane,
@@ -796,9 +801,12 @@ export interface BreadcrumbItem {
   /** The crumb's own icon: a document page's; otherwise its tone's. */
   icon?: WorkbenchIconName;
   route?: InspectionRoute;
+  deferredPage?: DocumentPageDescriptor;
+  /** Missing ancestry may be discovered; ambiguous ancestry must stay inert. */
+  ancestorResolution?: "missing" | "ambiguous";
 }
 
-function Breadcrumbs({
+export function Breadcrumbs({
   session,
   onNavigate,
 }: {
@@ -810,6 +818,11 @@ function Breadcrumbs({
   const formatCapabilities = session.producer
     ? currentCapabilities.forProvider(session.producer) : currentCapabilities;
   const items = breadcrumbItems(session, t);
+  const missingAncestor = items.some((item) => item.ancestorResolution === "missing")
+    && !items.some((item) => item.ancestorResolution === "ambiguous");
+  const reveal = useMemo(() => missingAncestor ? projectInspectionOutlineReveal(session) : null,
+    [missingAncestor, session]);
+  useInspectionPathListing(session, reveal?.listing ?? null, () => missingAncestor);
   const currentRouteAvailable = breadcrumbRouteAvailable(
     session.route,
     formatCapabilities,
@@ -825,6 +838,8 @@ function Breadcrumbs({
           )
             ? item.route
             : undefined;
+          const deferredPage = item.deferredPage && breadcrumbDeferredAvailable(item.deferredPage, session, formatCapabilities)
+            ? item.deferredPage : undefined;
           const content = (
             <>
               <span className="structural-breadcrumbs__item-icon">
@@ -858,7 +873,7 @@ function Breadcrumbs({
                     </button>
                   )}
                 />
-              ) : !route ? (
+              ) : !route && !deferredPage ? (
                 <span
                   className={`structural-breadcrumbs__item is-tone-${item.tone}`}
                   {...(current ? { "aria-current": "page" as const } : {})}
@@ -869,7 +884,16 @@ function Breadcrumbs({
                 <button
                   type="button"
                   className={`structural-breadcrumbs__item is-tone-${item.tone}`}
-                  onClick={() => onNavigate(route)}
+                  onClick={() => {
+                    if (route) onNavigate(route);
+                    else if (deferredPage) {
+                      const view = session.document;
+                      const from = session.route.root === "file"
+                        ? documentPageIdOfRoute(session.route.file, view.overview, view.descriptors) : null;
+                      session.actions.openDocumentLink(from ?? landingPageId(view.overview),
+                        { kind: "deferredPage", page: deferredPage }, item.label);
+                    }
+                  }}
                 >
                   {content}
                 </button>
@@ -898,6 +922,15 @@ function breadcrumbRouteAvailable(
 ): boolean {
   if (route.root !== "file") return true;
   return isRequestableCallability(formatCapabilities.projectRoute(route.file).required.callability);
+}
+
+function breadcrumbDeferredAvailable(
+  descriptor: DocumentPageDescriptor,
+  session: InspectionSessionBinding,
+  capabilities: FormatCapabilities,
+): boolean {
+  return session.tab.presentation.state !== "lost" && !session.tab.closing
+    && documentFunctionIsRequestable(capabilities, capabilities.frontendModule(session.tab.targetKind), descriptor.load.functionId);
 }
 
 function breadcrumbIcon(
@@ -939,10 +972,11 @@ export function breadcrumbTrail(
   t: Translate,
   formatCapabilities: FormatCapabilities,
 ): (BreadcrumbItem & { readonly icon: WorkbenchIconName })[] {
-  return breadcrumbItems(session, t).map(({ route, ...item }) => ({
+  return breadcrumbItems(session, t).map(({ route, deferredPage, ...item }) => ({
     ...item,
     icon: item.icon ?? breadcrumbIcon(item.tone, session),
     ...(route && breadcrumbRouteAvailable(route, formatCapabilities) ? { route } : {}),
+    ...(deferredPage && breadcrumbDeferredAvailable(deferredPage, session, formatCapabilities) ? { deferredPage } : {}),
   }));
 }
 
@@ -1007,36 +1041,29 @@ function breadcrumbItems(
   const crumbs = page.breadcrumbs.length > 0
     ? page.breadcrumbs
     : [{ label: page.title, ...(page.icon === null ? {} : { icon: page.icon }) }];
-  const labels = (trail: readonly { readonly label: string }[]) => trail.map((crumb) => crumb.label);
   // A link may know only a placeholder title. Once the producer projects the
   // page, its delivered trail is the same authority used to draw that page
   // and its descendants, so returning through a crumb must use it too.
-  const known = [
-    ...view.overview.document.pages,
-    ...Object.values(view.descriptors),
-  ].map((candidate) => ({
-    id: candidate.id,
-    trail: labels(resolveDocumentPage(view, candidate.id)?.breadcrumbs ?? candidate.breadcrumbs),
-  }));
+  const known = documentBreadcrumbPages(view);
   const landing = landingPageId(view.overview);
   return [...items, ...crumbs.map(({ label, icon }, index): BreadcrumbItem => {
-    const trail = labels(crumbs.slice(0, index + 1));
-    const target: string | undefined = index === crumbs.length - 1
-      ? pageId
-      : known.find((candidate) => (
-        candidate.trail.length === trail.length && candidate.trail.every((crumb, at) => crumb === trail[at])
-      ))?.id;
+    const current = index === crumbs.length - 1;
+    const match = matchBreadcrumbPage(known, crumbs.slice(0, index + 1));
+    const target = current ? known.find((candidate) => candidate.id === pageId)
+      : match.kind === "matched" ? match.page : undefined;
     const visual = crumbVisual(boundIcon(icon) !== null
       ? icon
-      : target === undefined ? null : resolveDocumentPage(view, target)?.icon);
+      : target?.icon);
     return {
       key: `crumb:${index}:${label}`,
       label,
       tone: visual.tone,
       icon: visual.icon,
+      ...(!current && match.kind !== "matched" ? { ancestorResolution: match.kind } : {}),
       ...(target === undefined
         ? {}
-        : { route: { root: "file", file: documentFileRoute(session.tab.targetKind, target, landing) } }),
+        : target.deferredPage ? { deferredPage: target.deferredPage }
+        : { route: { root: "file", file: documentFileRoute(session.tab.targetKind, target.id, landing) } }),
     };
   })];
 }

@@ -5,6 +5,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Intermediate breadcrumbs now open parents known through the Outline even
+  if those pages were never visited. Direct jumps to a physical Page can
+  return through its Column Chunk and Row Group; bounded ancestor discovery
+  also works while the Outline is hidden, without guessing unknown targets.
 - Navigating directly to a page now reveals its Outline row even when the
   ancestor branches have never been expanded. The Outline follows the
   page's real breadcrumb trail through bounded retained listings, opens the

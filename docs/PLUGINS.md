@@ -720,8 +720,15 @@ Runs, Documents and Arrow tables, never a format's pages:
   are followed, one at a time and within the Session bound, until its current
   row can be selected and scrolled into view. Failed, truncated, ambiguous
   or repeated listing steps and reader input in the tree stop the reveal.
-  Breadcrumb targets use a delivered page's trail before its opening
-  descriptor's, so a placeholder name cannot break the return path.
+  Breadcrumb targets include retained Outline descriptors even when their
+  pages have never been opened. A delivered page's trail takes precedence,
+  then the document or Outline's real descriptor before an opening
+  placeholder; a full breadcrumb prefix must identify exactly one page.
+  Clicking an Outline-only parent opens its real deferred descriptor through
+  the normal document-link action. Missing ancestors use the same bounded
+  path-listing helper even when the Outline is hidden, stopping once all
+  intermediate targets are known. Ambiguous or unavailable targets remain
+  inert, and no format-specific id or operation is fabricated.
 - Each block is one account on the page's spec sheet
   ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md)),
   ordered by the depth of what it states.
