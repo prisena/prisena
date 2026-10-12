@@ -736,6 +736,8 @@ export const en = {
   "document.bytesPreviewRows": "The first {count} bytes as stored",
   "document.bytesPreviewUnread": "These bytes are read when the Bytes page opens.",
   "document.bytesDisplay": "Draw bytes as",
+  "document.bytesBaseCaption": "Base",
+  "document.bytesViewCaption": "View",
   "document.bytesOffsets": "Offsets",
   "document.bytesStrip": "Parts of these bytes: {parts}",
   "document.bytesRows": "{rows} rows · {perRow} bytes a row",

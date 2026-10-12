@@ -93,7 +93,13 @@ describe("semantic mark registry", () => {
     for (const name of ["fieldRequired", "fieldOptional", "fieldRepeated"] as const) {
       expect(SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]].colorOwner).toBeNull();
     }
-    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(72);
+    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(75);
+    // A Page's bytes and the parts of them (ADR-0178): the byte grid the
+    // Stored payload route drew, and one mark per part no other mark means.
+    expect(WORKBENCH_ICON_BINDINGS.bytes).toBe("structure.stored-payload");
+    expect(SEMANTIC_MARK_BY_ID["workbench.byte-header"].renditions.standard).toMatchObject({ provider: "codicon", name: "bracket" });
+    expect(SEMANTIC_MARK_BY_ID["workbench.byte-values"].renditions.standard).toMatchObject({ provider: "codicon", name: "symbol-variable" });
+    expect(SEMANTIC_MARK_BY_ID["workbench.byte-dictionary"].renditions.standard).toMatchObject({ provider: "codicon", name: "symbol-enum" });
     expect(WORKBENCH_ICON_BINDINGS.arrowRight).toBe("workbench.arrow-right");
     expect(WORKBENCH_ICON_BINDINGS.arrowRight).not.toBe(WORKBENCH_ICON_BINDINGS.arrow);
     // The Properties Tool has its own mark (ADR-0158) rather than the data

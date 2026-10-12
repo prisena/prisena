@@ -7,7 +7,8 @@
   ],
   "decisions": [
     "ADR-0099",
-    "ADR-0103"
+    "ADR-0103",
+    "ADR-0178"
   ],
-  "note": "Drawn for one format's node kind. It was shared across formats under ADR-0103 until the other integrations were removed (ADR-0155)."
+  "note": "Drawn for one format's node kind. It was shared across formats under ADR-0103 until the other integrations were removed (ADR-0155). On 2026-10-12 the Shell bound it as `bytes`: the Bytes page that replaced the 64-byte Stored payload sample (ADR-0178) draws it, and so do bytes no decoder tells apart."
 }

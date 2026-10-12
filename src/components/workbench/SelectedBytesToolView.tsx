@@ -18,6 +18,7 @@ import {
   readSelectionAs,
   type ByteReading,
 } from "../document/byteViewModel";
+import { BYTE_PART_ICONS } from "../document/documentIcons";
 import { documentEvidenceValue, documentValueText } from "../document/documentValues";
 import {
   documentBytesSelection,
@@ -90,7 +91,7 @@ export function SelectedBytesToolView() {
     <div className="properties-tool-view selected-bytes-tool" role="region" aria-label={t("shell.selectedBytesView")}>
       <header className={cx("properties-tool__identity", `is-${tone}`)}>
         <span className="properties-tool__emblem" aria-hidden="true">
-          <WorkbenchIcon name="pageData" />
+          <WorkbenchIcon name="bytes" />
         </span>
         <span className="eyebrow">
           {view === null
@@ -201,7 +202,7 @@ function selectedBytesGroups(
   const groups: PropertiesGroup[] = [{
     key: "selection",
     title: t("document.bytesSelected"),
-    icon: "pageData",
+    icon: "bytes",
     tone: part === undefined ? "plain" : `byte-${part.tone}`,
     provenance: DEFAULT_PROVENANCE,
     facts: [...where, ...(length === 1 ? byteFacts(bytes[0] ?? null, code, missing, t, formats) : spanFacts(bytes, length, code, missing, t, formats))],
@@ -243,7 +244,7 @@ function selectedBytesGroups(
     groups.push({
       key: "field",
       title: t("selectedBytes.field"),
-      icon: "introspect",
+      icon: BYTE_PART_ICONS.header,
       tone: "byte-header",
       provenance: DEFAULT_PROVENANCE,
       facts: [
@@ -263,7 +264,7 @@ function selectedBytesGroups(
     groups.push({
       key: `part:${index}`,
       title: candidate.label,
-      icon: "introspect",
+      icon: BYTE_PART_ICONS[candidate.tone],
       tone: `byte-${candidate.tone}`,
       provenance: DEFAULT_PROVENANCE,
       facts: (candidate.facts ?? []).map((fact) => ({
@@ -277,7 +278,7 @@ function selectedBytesGroups(
     groups.push({
       key: "part",
       title: part?.label ?? t(parts.length > 1 ? "document.bytesRanges" : "document.bytesRange"),
-      icon: "introspect",
+      icon: part === undefined ? "bytes" : BYTE_PART_ICONS[part.tone],
       tone: part === undefined ? "plain" : `byte-${part.tone}`,
       provenance: DEFAULT_PROVENANCE,
       facts: [missing(t("document.bytesDecoded"), t("document.bytesNoFacts"))],

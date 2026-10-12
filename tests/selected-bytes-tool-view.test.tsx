@@ -66,6 +66,11 @@ describe("SelectedBytesToolView", () => {
     expect(markup).toContain('title="Text (UTF-8): Not UTF-8 text"');
     expect(markup).toContain('aria-label="SNAPPY-compressed payload"');
     expect(markup).toContain('title="Codec: SNAPPY"');
+    // The Tool names what it reads by the marks the page names it by: the
+    // bytes on its identity and its selection, each part by its own.
+    expect(markup).toMatch(/class="properties-tool__emblem" aria-hidden="true"><svg class="workbench-icon workbench-icon--bytes"/);
+    expect(markup).toMatch(/aria-label="Selection"(?:(?!<\/section>).)*workbench-icon--bytes/);
+    expect(markup).toMatch(/aria-label="SNAPPY-compressed payload"(?:(?!<\/section>).)*workbench-icon--bytes/);
     // Four bytes are read as the numbers four bytes hold, and as no other.
     expect(markup).toContain('aria-label="Read as, little-endian"');
     expect(markup).toContain('title="int32: -1,061,571,925"');
@@ -154,6 +159,9 @@ describe("SelectedBytesToolView", () => {
     expect(markup).toContain('title="Value: PLAIN (0)"');
     expect(markup).toContain('title="Bytes: 0007–0008 · 2 B"');
     expect(markup).toMatch(/aria-current="true"[^>]*>(?:<[^>]+>)*encoding</);
+    // A header's field, and the header's part, under the header's mark.
+    expect(markup).toMatch(/aria-label="Header field"(?:(?!<\/section>).)*codicon-bracket/);
+    expect(markup).toMatch(/aria-label="Page header"(?:(?!<\/section>).)*codicon-bracket/);
   });
 
   test("says so when the page selects nothing, or what it selected is not this page's", () => {

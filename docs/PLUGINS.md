@@ -901,28 +901,37 @@ Runs, Documents and Arrow tables, never a format's pages:
   edge however wide the columns run; the head is sticky inside it. A `bytes` block
   ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md))
   is a **preview** on its page: a line naming each part of its first view
-  with its swatch and size, a line for each other view, and the first view's
-  first 64 bytes, sixteen to a row (eight when narrow), hexadecimal and
-  ASCII, each byte in its part's tone with a hairline where a field starts,
-  its chip `First 64 B of n` when the view is longer. It reads nothing. In a
+  by its mark, with its size and marked facts, a line for each other view,
+  and the first view's first 64 bytes, sixteen to a row (eight when
+  narrow), hexadecimal and ASCII, each byte in its part's tone with a
+  hairline where a field starts, its chip `First 64 B of n` when the view
+  is longer. It reads nothing. In a
   Tab its chevron, a part and a byte open the page's **Bytes page** — with
   the part or the byte selected — as does the Workbench's
   Bytes read on the page's subject bar. The Bytes page is the page's route
   with one level more (`view: "bytes"`, `… › Bytes` in the breadcrumb), an
-  instrument that fills its pane as the Query editor does: one heading line
-  naming the block and the page with the view's coverage and provenance
-  chips and a Selected bytes read, then a toolbar (the view, Hex or Binary,
-  the view's or the file's offsets, an offset field taking a decimal offset
-  or a hexadecimal one after `0x`), a strip and legend of the view's parts
-  (each entry selecting its part whole), the grid in the rest of the pane —
-  one offset column, the bytes, ASCII, as many bytes to a row as the width
+  instrument that fills its pane as the Query editor does: the page's own
+  subject bar (the bytes mark in the page's tone, `Bytes · On disk` as its
+  eyebrow, the page's name and kind) with the view's coverage and
+  provenance chips and a Selected bytes read after it, then a toolbar of
+  captioned choices (the view, Hex or Binary, the view's or the file's
+  offsets) and an offset field taking a decimal offset or a hexadecimal one
+  after `0x`, a strip and legend of the view's parts — each entry the part's
+  mark in its tone (`byteHeader`, `fieldRepeated`, `fieldOptional`,
+  `byteValues`, `byteDictionary`, or `bytes` for bytes no decoder tells
+  apart), its words and extent, and the range's facts that carry a Storage
+  mark as tags, each entry selecting its part whole — the grid in the rest
+  of the pane — one offset column, the bytes, ASCII, as many bytes to a row as the width
   allows (hexadecimal 16, 8 or 4 in groups of eight, binary 8 or 4 in groups
   of four), hovering a field outlining it — and a status line. The reader
   selects one byte or a span by pressing bytes: a click, then Shift or ⌘
-  with a click for every byte from where the selection began (moving the
-  pointer selects nothing, and Control-click stays the secondary click),
-  Shift with a key to extend, Escape to keep one byte, the platform's
-  modifier with A for the whole view. The Workbench's **Selected bytes** Tool, offered on that page
+  with a click for every byte from where the selection began (Control-click
+  stays the secondary click); a press dragged past five pixels, sweeping
+  every byte from where the selection began through the one the pointer
+  reaches and scrolling the grid when held past its top or bottom, while a
+  pointer moved with no button held selects nothing; Shift with a key to
+  extend, Escape to keep one byte, the platform's modifier with A for the
+  whole view. The Workbench's **Selected bytes** Tool, offered on that page
   and revealed when it opens, states the selection in the Properties
   grammar: its offsets, length and parts, one byte in each base or a span's
   hexadecimal and UTF-8 text, the little-endian numbers exactly its length

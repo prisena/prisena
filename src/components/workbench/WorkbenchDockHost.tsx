@@ -156,7 +156,7 @@ const VIEW_META: Record<WorkbenchViewId, {
   selectedBytes: {
     title: "shell.selectedBytesView",
     hint: "shell.selectedBytesHint",
-    icon: "pageData",
+    icon: "bytes",
   },
   runResult: {
     title: "shell.runResultView",

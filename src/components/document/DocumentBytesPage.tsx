@@ -59,6 +59,14 @@ export function DocumentBytesPage({ view, page: resolved, landing, actions, read
   const page = resolved.page;
   const block = page === null ? undefined : documentPageBytesBlock(page);
   const subject = landing ? overview.sourceName : resolved.title;
+  const tags = page?.tags ?? [];
+  // The facts the page's own subject bar states after its name, such as a
+  // Page's kind after its mark.
+  const badges = tags.length === 0 ? undefined : (
+    <span className="document-page-tags">
+      {tags.map((tag, index) => <DocumentValueView key={index} value={tag} />)}
+    </span>
+  );
   if (block !== undefined) {
     return (
       <DocumentBytesBrowser
@@ -66,6 +74,8 @@ export function DocumentBytesPage({ view, page: resolved, landing, actions, read
         id="document-bytes"
         title={documentBlockTitle(block, t)}
         subject={subject}
+        tone={pageVisual.tone}
+        badges={badges}
         block={block}
         provenance={blockProvenance(block, "sourceArtifact")}
         reads={{
@@ -80,18 +90,13 @@ export function DocumentBytesPage({ view, page: resolved, landing, actions, read
       />
     );
   }
-  const tags = page?.tags ?? [];
   const identity = (
     <AccountSubjectBar
-      icon={pageVisual.icon}
+      icon="bytes"
       tone={pageVisual.tone}
       kind={t("document.bytesPage")}
       name={subject}
-      badges={tags.length === 0 ? undefined : (
-        <span className="document-page-tags">
-          {tags.map((tag, index) => <DocumentValueView key={index} value={tag} />)}
-        </span>
-      )}
+      badges={badges}
     />
   );
   const accounts: ReactNode[] = [];

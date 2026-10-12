@@ -30,18 +30,20 @@ import type {
   DocumentBytesWindow,
   DocumentOperationRef,
   DocumentReadRefusal,
+  DocumentValue,
 } from "../../types";
 import type { DocumentBytesPlace, DocumentBytesPlaces } from "../../workbench/documentBytesPlace";
 import type { DocumentBytesSelectionPort } from "../../workbench/documentBytesSelection";
 import { AccountAction } from "../primitives/AccountAction";
 import { AccountCard, CoverageChip, ProvenanceChip } from "../primitives/AccountCard";
+import { AccountSubjectBar } from "../primitives/AccountGridPage";
 import type { AccountCoverage, AccountProvenance } from "../primitives/accountEvidence";
 import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
-import { Panel } from "../primitives/Panel";
 import { Spinner } from "../primitives/Spinner";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
   type ByteDisplay,
+  type ByteScroll,
   type ByteSelection,
   type HeldWindows,
   byteAt,
@@ -60,17 +62,20 @@ import {
   hexOffset,
   holdWindow,
   MAX_SELECTION_BYTES,
+  nearestCell,
   nextByte,
   offsetDigits,
   parseOffset,
   printableAscii,
   rangeAt,
   selectionExtent,
+  SWEEP_THRESHOLD,
+  sweepScrollRate,
   windowKeys,
   windowOfByte,
   windowsOfRows,
 } from "./byteViewModel";
-import type { DocumentVisual } from "./documentIcons";
+import { BYTE_PART_ICONS, type DocumentVisual } from "./documentIcons";
 import { documentDetailText, documentReadRefusalCopy, DocumentValueView, type DocumentLinkOpener } from "./documentValues";
 import { useDocumentWorkbenchReads, WorkbenchPageRead } from "./documentWorkbenchReads";
 
@@ -102,6 +107,8 @@ const HELD_BACK_MS = 1_000;
 const PROBE_CHARACTERS = 20;
 /** Room a row keeps beyond its cells, so a rounding never scrolls it sideways. */
 const ROW_SLACK_CELLS = 1;
+/** The longest pause between two frames a sweep scrolls over, so a stalled frame never jumps. */
+const SWEEP_FRAME_MS = 50;
 
 const BYTE_DISPLAYS: readonly ByteDisplay[] = ["hex", "binary"];
 /** Whose offsets the grid counts in: the view's own, or the file's. */
@@ -244,13 +251,58 @@ function byteClasses(range: DocumentByteSegment | undefined, fields: readonly Do
   return classes;
 }
 
+/** At most how many of a part's marked facts it shows as tags. */
+const MAX_PART_TAGS = 2;
+
+/**
+ * What a decoder stated a part is that carries a storage mark — its codec,
+ * its encoding, its type — drawn as the tags those facts are on every other
+ * surface. A part's other facts are the Selected bytes Tool's to state.
+ */
+function partTags(range: DocumentByteSegment): DocumentValue[] {
+  return (range.facts ?? [])
+    .map((fact) => fact.value)
+    .filter((value) => (value.kind === "text" && value.mark?.startsWith("storage.") === true) || value.kind === "type")
+    .slice(0, MAX_PART_TAGS);
+}
+
+/**
+ * One part of a byte view as the Workbench names a part (ADR-0178): its mark
+ * in the part's tone, its label, where it runs or how long it is, and the
+ * marked facts that say how its bytes are stored. Pressing it selects the
+ * part whole, or opens the Bytes page with the part selected.
+ */
+function BytePart({ range, extent, title, disabled = false, onActivate }: {
+  range: DocumentByteSegment;
+  extent: string;
+  title: string | undefined;
+  disabled?: boolean;
+  onActivate(): void;
+}) {
+  const tags = partTags(range);
+  return (
+    <button type="button" className={`document-bytes__part-entry is-${range.tone}`} disabled={disabled}
+      title={title} onClick={onActivate}>
+      <WorkbenchIcon name={BYTE_PART_ICONS[range.tone]} />
+      <span className="document-bytes__part-label">{range.label}</span>
+      <span className="document-bytes__extent">{extent}</span>
+      {tags.length > 0 && (
+        <span className="document-bytes__part-tags">
+          {tags.map((value, index) => <DocumentValueView key={index} value={value} />)}
+        </span>
+      )}
+    </button>
+  );
+}
+
 /**
  * A `bytes` block on its page (ADR-0178): a preview of what the Bytes page
- * shows whole. It names the parts of each view, each a way into the Bytes
- * page with the part selected, and draws the first 64 bytes as they are
- * stored, sixteen to a row (eight when narrow), each in its part's tone with
- * a hairline where a decoded field starts. A byte opens the Bytes page with
- * it selected. It reads nothing: it draws what the page delivered.
+ * shows whole. It names the parts of each view by their marks, each a way
+ * into the Bytes page with the part selected, and draws the first 64 bytes
+ * as they are stored, sixteen to a row (eight when narrow), each in its
+ * part's tone with a hairline where a decoded field starts. A byte opens the
+ * Bytes page with it selected. It reads nothing: it draws what the page
+ * delivered.
  */
 export function DocumentBytesPreview({ id, title, block, visual, provenance, places }: {
   id: string;
@@ -287,13 +339,9 @@ export function DocumentBytesPreview({ id, title, block, visual, provenance, pla
       : { kind: "complete", retained: view.length };
   const parts = (candidate: DocumentByteView, viewIndex: number) => (candidate.ranges ?? []).map((range, index) => (
     <li key={`${index}:${range.label}`}>
-      <button type="button" className={`document-bytes__swatch is-${range.tone}`} disabled={open === null}
+      <BytePart range={range} extent={formats.bytes(range.length)} disabled={open === null}
         title={open === null ? undefined : t("document.bytesRangeOpen", { range: range.label })}
-        onClick={() => openWith(viewIndex, wholeSpan(range.offset, range.offset + range.length - 1))}>
-        <i aria-hidden="true" />
-        <span>{range.label}</span>
-        <span className="document-bytes__extent">{formats.bytes(range.length)}</span>
-      </button>
+        onActivate={() => openWith(viewIndex, wholeSpan(range.offset, range.offset + range.length - 1))} />
     </li>
   ));
   const rows: ReactNode[] = [];
@@ -387,6 +435,40 @@ interface Shown {
   readonly screenRows: number;
 }
 
+/** The column of its row a byte is drawn in: its hexadecimal or bits, or its ASCII. */
+type ByteColumn = "hex" | "ascii";
+
+/** What a sweep reads of the grid as it was last drawn, between its renders. */
+interface DrawnGrid {
+  readonly first: number;
+  readonly rows: number;
+  readonly perRow: number;
+  readonly length: number;
+  readonly scroll: ByteScroll;
+  readonly onSelect: (selection: ByteSelection, reveal: boolean) => void;
+}
+
+/** A press on the grid's bytes, followed until its button is released. */
+interface Sweep {
+  /** Select again the byte the pointer reaches, as the grid draws its rows now. */
+  follow(): void;
+  end(): void;
+}
+
+/** Where the grid shows rows, below its head; `null` while it is not laid out. */
+function rowsInSight(element: HTMLElement): { readonly top: number; readonly bottom: number } | null {
+  if (element.clientHeight <= HEAD_HEIGHT) return null;
+  const top = element.getBoundingClientRect().top + element.clientTop;
+  return { top: top + HEAD_HEIGHT, bottom: top + element.clientHeight };
+}
+
+/** How far past the rows in sight `y` is: negative above them, positive below, 0 among them. */
+function pastRows(element: HTMLElement, y: number): number {
+  const sight = rowsInSight(element);
+  if (sight === null) return 0;
+  return y < sight.top ? y - sight.top : y > sight.bottom ? y - sight.bottom : 0;
+}
+
 /**
  * A `bytes` block browsed whole: its page's Bytes page (ADR-0178), an
  * instrument that fills the page as the Query editor does. Each view (its
@@ -399,7 +481,8 @@ interface Shown {
  * read yet is drawn as dots, never as a value.
  *
  * The reader selects bytes by pressing them, one, or with Shift or ⌘ every
- * byte from where the selection began; the Selected bytes Tool reads the
+ * byte from where the selection began, or by sweeping the pointer across
+ * them with the button held; the Selected bytes Tool reads the
  * selection as the numbers its length holds and states what a decoder says
  * it is. The page states where its selection is and its
  * first bytes (`selectionPort`), and selects the bytes the Tool asks for, as
@@ -407,12 +490,16 @@ interface Shown {
  * choices (ADR-0173); where the reader was is the Tab's (`places`).
  */
 export function DocumentBytesBrowser({
-  id, title, subject, block, provenance, reads, memory, places, selectionPort, showSelectedBytes,
+  id, title, subject, tone = "page", badges, block, provenance, reads, memory, places, selectionPort, showSelectedBytes,
 }: {
   id: string;
   title: string;
   /** The page whose bytes these are, as its subject bar names it. */
   subject: string;
+  /** The tone of the page's own subject bar, which this page's emblem shares. */
+  tone?: string;
+  /** The facts the page states after its name, such as a Page's kind after its mark. */
+  badges?: ReactNode;
   block: BytesBlock;
   /** The block's stated provenance, which a view the producer derived does not share. */
   provenance: AccountProvenance;
@@ -468,9 +555,14 @@ export function DocumentBytesBrowser({
   const setPlace = (change: Partial<ViewPlace>) => setPlacesByView((current) => current.map((candidate, index) => (
     index === viewIndex ? { ...candidate, ...change } : candidate
   )));
-  /** Select bytes and bring the reader's byte into sight, centred or just in view. */
-  const select = (next: ByteSelection, center: boolean) => {
+  /**
+   * Select bytes and bring the reader's byte into sight, centred or just in
+   * view; bytes the pointer selected are in sight already, and the rows stay
+   * where they are under it.
+   */
+  const select = (next: ByteSelection, center: boolean, reveal = true) => {
     setPlace({ anchor: next.anchor, focus: next.focus });
+    if (!reveal) return;
     setReveal((current) => ({ view: viewIndex, byte: next.focus, center, sequence: (current?.sequence ?? 0) + 1 }));
   };
   const onShown = useCallback((next: Omit<Shown, "view">) => {
@@ -540,7 +632,7 @@ export function DocumentBytesBrowser({
             initialTop={place.top}
             reveal={reveal}
             label={`${title} · ${view.label}`}
-            onSelect={(next) => select(next, false)}
+            onSelect={(next, reveal) => select(next, false, reveal)}
             onShown={onShown}
           />
           <ByteStatus view={view} viewIndex={viewIndex} windows={windows} wanted={wanted}
@@ -550,29 +642,26 @@ export function DocumentBytesBrowser({
     );
   }
   return (
-    <Panel
-      title={title}
-      subtitle={subject}
-      className="document-bytes-panel"
-      presentation="editorSection"
-      collapsible={false}
-      actions={(
-        <>
-          {/* The instrument states its evidence in the chip vocabulary, as a
-            * card's head would (ADR-0075, ADR-0157). */}
+    <div className="document-bytes-panel">
+      {/* The page's own subject bar, as the page it belongs to draws it: the
+        * bytes mark in the page's tone, the view it shows, the page's name and
+        * its kind. The instrument states its evidence in the chip vocabulary,
+        * as a card's head would (ADR-0075, ADR-0157). */}
+      <div className="document-bytes-panel__head">
+        <AccountSubjectBar icon="bytes" tone={tone} kind={`${title} · ${view.label}`} name={subject} badges={badges} />
+        <span className="document-bytes-panel__trail">
           <span className="document-bytes-panel__chips">
             <CoverageChip coverage={coverage} />
             <ProvenanceChip provenance={view.fileOffset === undefined ? "decoderNative" : provenance} />
           </span>
           {showSelectedBytes && (
             <span className="document-page-actions control-row" role="group" aria-label={t("document.pageActions")}>
-              <WorkbenchPageRead tone="data" icon="pageData" label={t("shell.selectedBytesView")}
+              <WorkbenchPageRead tone="data" icon="bytes" label={t("shell.selectedBytesView")}
                 description={t("document.readSelectedBytesDescription")} onActivate={showSelectedBytes} />
             </span>
           )}
-        </>
-      )}
-    >
+        </span>
+      </div>
       <section id={id} className="document-bytes document-bytes-browser" aria-label={title}>
         <ByteToolbar
           views={views}
@@ -587,7 +676,20 @@ export function DocumentBytesBrowser({
         />
         {body}
       </section>
-    </Panel>
+    </div>
+  );
+}
+
+/**
+ * One choice of the toolbar: its options on the shared segmented strip after
+ * a caption naming what is chosen, as a picture's readings are chosen.
+ */
+function ByteChoice({ caption, label, children }: { caption: string; label: string; children: ReactNode }) {
+  return (
+    <div className="document-bytes__choice" role="group" aria-label={label}>
+      <span className="document-bytes__caption" aria-hidden="true">{caption}</span>
+      <span className="segmented-control">{children}</span>
+    </div>
   );
 }
 
@@ -627,33 +729,33 @@ function ByteToolbar({
   return (
     <div className="document-bytes__toolbar">
       {views.length > 1 && (
-        <div className="segmented-control" role="group" aria-label={t("document.bytesViews")}>
+        <ByteChoice caption={t("document.bytesViewCaption")} label={t("document.bytesViews")}>
           {views.map((candidate, index) => (
             <button key={`${index}:${candidate.label}`} type="button" aria-pressed={index === viewIndex}
               onClick={() => { onView(index); setRefusal(null); }}>
               {candidate.label}
             </button>
           ))}
-        </div>
+        </ByteChoice>
       )}
       {onGo !== undefined && (
         <>
-          <div className="segmented-control" role="group" aria-label={t("document.bytesDisplay")}>
+          <ByteChoice caption={t("document.bytesBaseCaption")} label={t("document.bytesDisplay")}>
             {BYTE_DISPLAYS.map((candidate) => (
               <button key={candidate} type="button" aria-pressed={candidate === display} onClick={() => onDisplay(candidate)}>
                 {t(candidate === "hex" ? "document.bytesHex" : "document.bytesBinary")}
               </button>
             ))}
-          </div>
+          </ByteChoice>
           {view.fileOffset !== undefined && (
-            <div className="segmented-control" role="group" aria-label={t("document.bytesOffsets")}>
+            <ByteChoice caption={t("document.bytesOffsets")} label={t("document.bytesOffsets")}>
               <button type="button" aria-pressed={!inFile} onClick={() => { onBase("view"); setRefusal(null); }}>
                 {view.offsetLabel}
               </button>
               <button type="button" aria-pressed={inFile} onClick={() => { onBase("file"); setRefusal(null); }}>
                 {t("document.bytesFileOffset")}
               </button>
-            </div>
+            </ByteChoice>
           )}
           <form className="document-bytes__goto" role="search" onSubmit={(event) => { event.preventDefault(); go(); }}>
             <WorkbenchIcon name="navigate" />
@@ -686,8 +788,8 @@ function ByteToolbar({
 
 /**
  * The view's parts: a strip of the whole view, one tint per part and a mark
- * over the selected bytes — a figure, not a control — and a legend whose
- * every entry selects its part.
+ * over the selected bytes — a figure, not a control — and a legend naming
+ * each part by its mark, every entry selecting its part.
  */
 function ByteParts({ view, start, end, onPart }: {
   view: DocumentByteView;
@@ -721,15 +823,9 @@ function ByteParts({ view, start, end, onPart }: {
       <ul className="document-bytes__legend" aria-label={t("document.bytesRanges")}>
         {ranges.map((range, index) => (
           <li key={`${index}:${range.label}`}>
-            <button type="button" className={`document-bytes__swatch is-${range.tone}`}
-              title={t("document.bytesRangeGo", { range: range.label })}
-              onClick={() => onPart(range)}>
-              <i aria-hidden="true" />
-              <span>{range.label}</span>
-              <span className="document-bytes__extent">
-                {`${hexOffset(range.offset, digits)}–${hexOffset(range.offset + range.length - 1, digits)} · ${formats.bytes(range.length)}`}
-              </span>
-            </button>
+            <BytePart range={range} title={t("document.bytesRangeGo", { range: range.label })}
+              extent={`${hexOffset(range.offset, digits)}–${hexOffset(range.offset + range.length - 1, digits)} · ${formats.bytes(range.length)}`}
+              onActivate={() => onPart(range)} />
           </li>
         ))}
       </ul>
@@ -743,12 +839,17 @@ function ByteParts({ view, start, end, onPart }: {
  * in sight, as many bytes to a row as the width allows.
  *
  * Bytes are selected by pressing them, as items are: a press selects one,
- * and with Shift or ⌘ every byte between it and where the selection began;
- * moving the pointer selects nothing. The arrow keys, Page Up and Down, Home
- * and End move the byte the reader is at, and with Shift carry the selection
- * with it; the platform's modifier takes Home and End to the view's ends and
- * A to all of it, and Escape keeps only the byte the reader is at. Hovering a
- * byte of a decoded field outlines the field.
+ * and with Shift or ⌘ every byte between it and where the selection began.
+ * Held and moved past `SWEEP_THRESHOLD`, the press sweeps: every byte from
+ * where the selection began through the one the pointer reaches, in the
+ * column it was pressed in, until the button is released; past the rows'
+ * top or bottom the grid scrolls, faster the farther past. The tremor of a
+ * click stays inside the threshold and selects the one byte, and moving the
+ * pointer with no button held selects nothing. The arrow keys, Page Up and
+ * Down, Home and End move the byte the reader is at, and with Shift carry
+ * the selection with it; the platform's modifier takes Home and End to the
+ * view's ends and A to all of it, and Escape keeps only the byte the reader
+ * is at. Hovering a byte of a decoded field outlines the field.
  */
 function ByteGrid({
   view, viewIndex, held, failed, selection, display, inFile, initialTop, reveal, label, onSelect, onShown,
@@ -764,7 +865,8 @@ function ByteGrid({
   initialTop: number | null;
   reveal: Reveal | null;
   label: string;
-  onSelect: (selection: ByteSelection) => void;
+  /** Select bytes; `reveal: false` for bytes the pointer is on, which are in sight. */
+  onSelect: (selection: ByteSelection, reveal?: boolean) => void;
   onShown: (shown: Omit<Shown, "view">) => void;
 }) {
   const { t } = useI18n();
@@ -792,7 +894,8 @@ function ByteGrid({
   const selectedField = fieldIndexHolding(fields, start, end);
   // What the grid keeps in sight while it is laid out again: the byte the
   // reader is at in its middle until the reader scrolls, then the first byte
-  // in sight.
+  // in sight — where the grid last placed its rows or the reader scrolled
+  // them, never the rows it drew before it placed them.
   const kept = useRef<"reader" | "top">(initialTop === null ? "reader" : "top");
   const topByte = useRef(initialTop ?? 0);
   // The scroll position the grid last set itself, which is no reader's scroll.
@@ -803,6 +906,8 @@ function ByteGrid({
   const scrollTo = (element: HTMLDivElement, row: number) => {
     element.scrollTop = scroll.scrollTopOf(row);
     placedAt.current = element.scrollTop;
+    // The row asked for, even where a grid not laid out yet could not scroll to it.
+    topByte.current = scroll.firstRow(scroll.scrollTopOf(row)) * perRow;
     setScrollTop(element.scrollTop);
   };
 
@@ -816,7 +921,6 @@ function ByteGrid({
       : Math.floor(topByte.current / perRow));
   }, [perRow, scroll]);
   useEffect(() => {
-    topByte.current = first * perRow;
     onShown({ first, last, perRow, screenRows });
   }, [first, last, onShown, perRow, screenRows]);
   // Each reveal is acted on once, from where the grid stands when it is asked.
@@ -829,50 +933,180 @@ function ByteGrid({
     scrollTo(viewport.current, reveal.center ? row - Math.floor(screenRows / 2) : row < first ? row : row - screenRows + 1);
   }, [first, perRow, reveal, screenRows, scroll, viewIndex]);
 
+  // What a sweep reads of the grid between its renders: the rows as last
+  // drawn, where they and the head's columns are, and the latest `onSelect`.
+  const rowsElement = useRef<HTMLDivElement>(null);
+  const headBytes = useRef<HTMLSpanElement>(null);
+  const latest = useRef<DrawnGrid>({ first, rows, perRow, length: view.length, scroll, onSelect });
+  useLayoutEffect(() => {
+    latest.current = { first, rows, perRow, length: view.length, scroll, onSelect };
+  });
+  const sweep = useRef<Sweep | null>(null);
+  useEffect(() => () => sweep.current?.end(), []);
+
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const modifier = event.metaKey || event.ctrlKey;
+    let next: ByteSelection | null = null;
     if (modifier && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "a") {
-      event.preventDefault();
-      onSelect({ anchor: view.length - 1, focus: 0 });
-      return;
+      next = { anchor: view.length - 1, focus: 0 };
+    } else if (event.key === "Escape" && selection.anchor !== selection.focus) {
+      next = { anchor: selection.focus, focus: selection.focus };
+    } else {
+      const target = nextByte(event.key, selection.focus, view.length, screenRows, modifier, perRow);
+      if (target !== null) next = { anchor: event.shiftKey ? selection.anchor : target, focus: target };
     }
-    if (event.key === "Escape" && selection.anchor !== selection.focus) {
-      event.preventDefault();
-      onSelect({ anchor: selection.focus, focus: selection.focus });
-      return;
-    }
-    const target = nextByte(event.key, selection.focus, view.length, screenRows, modifier, perRow);
-    if (target === null) return;
+    if (next === null) return;
     event.preventDefault();
-    onSelect({ anchor: event.shiftKey ? selection.anchor : target, focus: target });
+    // A key takes the selection over from a sweep still held.
+    sweep.current?.end();
+    onSelect(next);
   };
-  const byteOf = (event: MouseEvent<HTMLDivElement>) => {
-    const byte = (event.target as HTMLElement).closest<HTMLElement>("[data-byte]")?.dataset.byte;
-    return byte === undefined ? null : Number(byte);
+  /** The byte a target is drawn as among this grid's rows, and the column it is in. */
+  const cellOf = (target: EventTarget | null): { readonly byte: number; readonly column: ByteColumn } | null => {
+    const cell = target instanceof Element ? target.closest<HTMLElement>("[data-byte]") : null;
+    if (cell === null || rowsElement.current?.contains(cell) !== true) return null;
+    return {
+      byte: Number(cell.dataset.byte),
+      column: cell.parentElement?.classList.contains("document-bytes__ascii") === true ? "ascii" : "hex",
+    };
+  };
+  /**
+   * The byte of `column` a sweep reaches at a point: the one the pointer is
+   * on, or else the nearest in sight — the row under the pointer, kept to
+   * the rows in sight, and the byte of that row nearest across. None while
+   * the grid is not laid out.
+   */
+  const sweptByte = (column: ByteColumn, x: number, y: number, target: EventTarget | null): number | null => {
+    const on = cellOf(target);
+    if (on !== null && on.column === column) return on.byte;
+    const element = viewport.current;
+    const drawnRows = rowsElement.current;
+    const sight = element === null ? null : rowsInSight(element);
+    if (sight === null || drawnRows === null) return null;
+    const drawn = latest.current;
+    const pointed = Math.min(Math.max(y, sight.top), sight.bottom - 1);
+    const row = Math.min(drawn.rows - 1, Math.max(0,
+      drawn.first + Math.floor((pointed - drawnRows.getBoundingClientRect().top) / ROW_HEIGHT)));
+    // The head's columns line up with every row's bytes; a row's ASCII has none in the head.
+    const across = column === "hex" ? headBytes.current?.children : drawnRows.querySelector(".document-bytes__ascii")?.children;
+    if (across === undefined || across.length === 0) return null;
+    return Math.min(drawn.length - 1, row * drawn.perRow + nearestCell(x, Array.from(across, (cell) => cell.getBoundingClientRect())));
+  };
+  /**
+   * Follow a press on a byte until its button is released. Once the pointer
+   * has travelled past `SWEEP_THRESHOLD`, every byte from `anchor` through
+   * the one it reaches is selected, and past the rows' top or bottom each
+   * frame scrolls the grid by what the pointer's distance owes. The pointer
+   * is followed on the window, as a sash drag is, since an embedded browser
+   * does not reliably keep pointer capture once the pointer leaves the grid;
+   * a move with no button held follows a release the window never heard.
+   */
+  const beginSweep = (event: PointerEvent<HTMLDivElement>, anchor: number, pressed: number, column: ByteColumn) => {
+    sweep.current?.end();
+    const element = event.currentTarget;
+    const { pointerId, clientX: startX, clientY: startY } = event;
+    let x = startX;
+    let y = startY;
+    let sweeping = false;
+    let reached = pressed;
+    let frame: number | null = null;
+    let lastFrame: number | null = null;
+    let owed = 0;
+    const follow = (target: EventTarget | null) => {
+      const byte = sweptByte(column, x, y, target);
+      if (byte === null || byte === reached) return;
+      reached = byte;
+      latest.current.onSelect({ anchor, focus: byte }, false);
+    };
+    // Past the rows' edge: the byte at the edge as the grid draws it now,
+    // then the grid moves on by the whole rows owed.
+    const scrollFrame = (time: number) => {
+      frame = null;
+      const beyond = pastRows(element, y);
+      if (beyond === 0) {
+        lastFrame = null;
+        owed = 0;
+        return;
+      }
+      follow(null);
+      if (lastFrame !== null) owed += (sweepScrollRate(Math.abs(beyond)) * Math.min(SWEEP_FRAME_MS, time - lastFrame)) / 1_000;
+      lastFrame = time;
+      const whole = Math.floor(owed);
+      if (whole > 0) {
+        owed -= whole;
+        const rowScroll = latest.current.scroll;
+        element.scrollTop = rowScroll.scrollTopOf(rowScroll.firstRow(element.scrollTop) + Math.sign(beyond) * whole);
+      }
+      frame = window.requestAnimationFrame(scrollFrame);
+    };
+    const moved = (next: globalThis.PointerEvent) => {
+      if (next.pointerId !== pointerId) return;
+      if ((next.buttons & 1) === 0) {
+        end();
+        return;
+      }
+      x = next.clientX;
+      y = next.clientY;
+      if (!sweeping && Math.hypot(x - startX, y - startY) < SWEEP_THRESHOLD) return;
+      sweeping = true;
+      follow(next.target);
+      if (frame === null && pastRows(element, y) !== 0) frame = window.requestAnimationFrame(scrollFrame);
+    };
+    const released = (next: globalThis.PointerEvent) => {
+      if (next.pointerId === pointerId) end();
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", moved);
+      window.removeEventListener("pointerup", released);
+      window.removeEventListener("pointercancel", released);
+      window.removeEventListener("blur", end);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      frame = null;
+      if (element.hasPointerCapture?.(pointerId)) element.releasePointerCapture(pointerId);
+      if (sweep.current === handle) sweep.current = null;
+    };
+    const handle: Sweep = {
+      follow: () => {
+        if (sweeping) follow(null);
+      },
+      end,
+    };
+    window.addEventListener("pointermove", moved);
+    window.addEventListener("pointerup", released);
+    window.addEventListener("pointercancel", released);
+    window.addEventListener("blur", end);
+    try {
+      element.setPointerCapture?.(pointerId);
+    } catch {
+      // A pointer the browser no longer tracks is followed on the window alone.
+    }
+    sweep.current = handle;
   };
 
   // Bytes are selected by pressing them, as items are: a press selects the
   // byte under the pointer, and with Shift or ⌘ every byte from where the
-  // selection began through it. Moving the pointer selects nothing, and a
-  // press with Control is the secondary click, which selects nothing either.
+  // selection began through it; held and moved, it sweeps. A press with
+  // Control is the secondary click, which selects nothing.
   const extending = (event: MouseEvent<HTMLDivElement>) => event.shiftKey || event.metaKey;
   const press = (event: PointerEvent<HTMLDivElement>) => {
-    const byte = event.button === 0 && !event.ctrlKey ? byteOf(event) : null;
-    if (byte === null) return;
-    // The grid's bytes are pressed, never selected as the page's text.
+    const cell = event.button === 0 && !event.ctrlKey ? cellOf(event.target) : null;
+    if (cell === null) return;
+    // The grid's bytes are pressed and swept, never selected as the page's text.
     event.preventDefault();
     event.currentTarget.focus({ preventScroll: true });
-    onSelect({ anchor: extending(event) ? selection.anchor : byte, focus: byte });
+    const anchor = extending(event) ? selection.anchor : cell.byte;
+    onSelect({ anchor, focus: cell.byte }, false);
+    beginSweep(event, anchor, cell.byte, cell.column);
   };
   // A click with no press behind it — assistive technology's — selects as a
   // press would; a pointer's press already has.
   const activate = (event: MouseEvent<HTMLDivElement>) => {
-    const byte = event.detail === 0 && !event.ctrlKey ? byteOf(event) : null;
+    const byte = event.detail === 0 && !event.ctrlKey ? cellOf(event.target)?.byte ?? null : null;
     if (byte !== null) onSelect({ anchor: extending(event) ? selection.anchor : byte, focus: byte });
   };
   const hover = (event: MouseEvent<HTMLDivElement>) => {
-    const byte = byteOf(event);
-    const field = byte === null ? null : fieldIndexAt(fields, byte);
+    const byte = cellOf(event.target)?.byte;
+    const field = byte === undefined ? null : fieldIndexAt(fields, byte);
     if (field !== hovered) setHovered(field);
   };
 
@@ -942,9 +1176,14 @@ function ByteGrid({
       style={{ "--byte-offset-digits": offsetCells } as CSSProperties}
       onScroll={(event) => {
         const position = event.currentTarget.scrollTop;
-        if (position !== placedAt.current) kept.current = "top";
+        if (position !== placedAt.current) {
+          kept.current = "top";
+          topByte.current = scroll.firstRow(position) * perRow;
+        }
         placedAt.current = null;
         setScrollTop(position);
+        // Rows scrolled under a held sweep move the byte it reaches.
+        sweep.current?.follow();
       }}
       onKeyDown={move}
       onPointerDown={press}
@@ -955,7 +1194,7 @@ function ByteGrid({
       <ByteProbe probe={probe} />
       <div role="row" aria-rowindex={1} className="document-bytes__row document-bytes__head">
         <span role="columnheader" className="document-bytes__offset" title={offsetLabel}>{offsetLabel}</span>
-        <span role="columnheader" className="document-bytes__hex">
+        <span ref={headBytes} role="columnheader" className="document-bytes__hex">
           {Array.from({ length: perRow }, (_, column) => (
             <span key={column} className={`document-bytes__byte is-${display}${column % group === group - 1 && column < perRow - 1 ? " is-group-end" : ""}`}>
               {hexOffset(column, 2)}
@@ -965,7 +1204,7 @@ function ByteGrid({
         <span role="columnheader" className="document-bytes__ascii">{t("document.bytesAscii")}</span>
       </div>
       <div className="document-bytes__body" style={{ height: scroll.bodyHeight }}>
-        <div className="document-bytes__rows" style={{ transform: `translateY(${top}px)` }}>
+        <div ref={rowsElement} className="document-bytes__rows" style={{ transform: `translateY(${top}px)` }}>
           {drawn}
         </div>
       </div>

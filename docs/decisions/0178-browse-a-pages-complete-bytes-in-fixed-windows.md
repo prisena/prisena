@@ -28,7 +28,15 @@
   holds, since one byte is never an int64. On the fourth, whose drag selected
   the bytes it swept, the owner asked: "我还是没办法点多选？然后还有就是拖动的时候会触发选中，这些byte应该只能按才对"
   — several bytes selected by clicking, and bytes selected only by pressing
-  them, never by dragging over them.
+  them, never by dragging over them. On the fifth, whose bytes were only
+  pressed, the owner asked: "现在bytes的页面 还是不能通过拖动的方式来选择多个byte" —
+  several bytes selected by dragging across them. A drag sweeps again, but
+  only past a threshold a click's tremor does not reach and only while its
+  button is held. On the sixth, whose page stated its subject in a line of
+  words and its parts by colour squares, the owner asked:
+  "现在bytes页面的设计语言没有对齐现在整体的图标，尝试重新设计一下" — the page in the
+  Workbench's marks, as every other page and Tool states its subject and
+  its parts.
 - **Supersedes in part:**
   - ADR-0041: "The first implementation retains at most 64 bytes for each
     hexadecimal sample" as the on-disk payload's only evidence, and its
@@ -251,7 +259,8 @@ changed under the read and the read fails as it does for any changed Page.
 ### 5. The Page previews its bytes, and its Bytes page browses them whole
 
 **On the Page's page** the block draws as a **preview**: a line naming each
-On disk part with its swatch and size, one more line per other view, and the
+On disk part by its mark with its size and its marked facts (below), one
+more line per other view, and the
 On disk view's first 64 bytes, sixteen to a row (eight when narrow), each in
 its part's tone with a hairline where a header field starts. It reads
 nothing; its coverage is `First 64 B of n` when the view is longer. Its
@@ -270,16 +279,29 @@ as ADR-0045's Stored payload did. A page whose detail read has not delivered
 its bytes, a remote Page before its Read, is an account page that shows that
 read's card in the browser's place.
 
-Its page is an instrument that fills its pane, as the Query editor does: no
-subject bar and no card. One heading line names the block and the page, with
+Its page is an instrument that fills its pane, as the Query editor does,
+with no card. Its head is the page's own subject bar, as the page draws it:
+the bytes mark in the page's tone, the block and the view it shows as the
+eyebrow (`Bytes · On disk`), the page's name and its kind's tag; after it,
 the view's coverage and provenance chips and a **Selected bytes** read that
 shows the Tool (decision 6). Under it, in order:
 
 - a toolbar: the view (On disk or Decompressed), how bytes are drawn (Hex or
-  Binary), whose offsets (the view's or the file's), and an offset field
-  taking a decimal or a `0x` hexadecimal offset in those offsets;
+  Binary), whose offsets (the view's or the file's), each captioned as a
+  picture's readings are — the captions dropped where they would push the
+  next control to a line of its own — and an offset field taking a decimal
+  or a `0x` hexadecimal offset in those offsets;
 - the parts: a strip of the whole view, one tint per part with a mark over
-  the selection, and a legend whose every entry selects its part whole;
+  the selection, and a legend whose every entry selects its part whole. An
+  entry names its part by the part's mark, drawn in its tone on a tint of
+  it: a header read field by field by `{ }`, repetition and definition
+  levels by the REPEATED and OPTIONAL cardinality marks they record, values
+  by a value's mark, a dictionary's entries by an enumeration's, and bytes
+  no decoder tells apart (a compressed payload, unmapped bytes) by the bytes
+  mark. Its label and extent follow, then the facts the producer stated
+  that carry a Storage mark — a codec, an encoding, a type — as the tags
+  they are on every other surface. The page's preview, its picture of its
+  bytes and the Selected bytes Tool name each part by the same mark;
 - the grid, in the rest of the pane: one offset column, the bytes and their
   printable ASCII, as many bytes to a row as the pane's width allows —
   sixteen, eight or four in hexadecimal, in groups of eight; eight or four in
@@ -298,10 +320,24 @@ pane is too short for the heading, the toolbar, the parts, the status line and
 five rows of grid, where the page scrolls rather than hide the grid.
 
 The reader selects bytes by pressing them, as items in a list are
-selected. A press selects one byte; Shift or ⌘ with a press selects every
-byte from where the selection began through the pressed one, so several bytes
-are one click apart; moving the pointer selects nothing, and Control with a
-press stays the secondary click. A selection is always one span: a number is
+selected, and by sweeping across them. A press selects one byte; Shift or ⌘
+with a press selects every byte from where the selection began through the
+pressed one, so several bytes are one click apart; Control with a press stays
+the secondary click. A press held and moved more than five pixels from where
+it went down sweeps: every byte from where the selection began through the
+byte the pointer reaches — the one it is over, or else the nearest in sight
+in the column it was pressed in, hexadecimal or ASCII — until the button is
+released. The tremor of a click, on a trackpad above all, stays inside the
+five pixels and selects the pressed byte alone; a pointer moved with no
+button held selects nothing, and a move that reports no button held ends a
+sweep whose release the window never heard. Held past the rows' top or
+bottom, a sweep scrolls the grid, from a crawl just past the edge to faster
+the farther past, and stops when the pointer comes back among the rows or
+the button is released; a byte the pointer pressed or swept is in sight
+already, so selecting it never scrolls the rows from under the pointer. The
+sweep follows the pointer on the window, as a sash drag does, since an
+embedded browser does not reliably keep pointer capture once the pointer
+leaves the grid. A selection is always one span: a number is
 read from bytes that follow one another. The arrow keys, Page Up and Down,
 Home and End move the byte the reader is at, and with Shift carry the
 selection with it; with the platform's modifier Home and End reach the view's
@@ -408,7 +444,9 @@ and Parquet one Function. The Workbench gains the `loaded` and `prefix`
 coverage kinds, a File Route `view`, a third surface exempt from the account
 grid, one hue per byte part (`--byte-header`, `--byte-repetition`,
 `--byte-definition`, `--byte-values`, `--byte-opaque`), recorded with its near
-neighbours in `docs/SEMANTIC_MARK_SYSTEM.md`, and a seventh Tool View: the
+neighbours in `docs/SEMANTIC_MARK_SYSTEM.md`, one mark per part (three Shell
+marks admitted, and the byte grid `structure.stored-payload` bound as `bytes`,
+recorded there too), and a seventh Tool View: the
 wire's `WorkbenchViewId` and the remembered layout gain `selectedBytes`, and
 the Properties Tool's balanced list serves both Tools that speak its grammar.
 A remembered layout survives the upgrade with the Tool beside Physical
@@ -451,11 +489,13 @@ Worker free of a byte cache.
   int64 of the byte and the seven after it, a varint wherever one ended,
   each reading choosing its own bytes. A number the reader did not select is
   not one the reader pointed at, and nothing on the grid showed its bytes.
-- **Selecting by dragging, as text is selected.** The fourth version: a drag
+- **A sweep from the press's first pixel.** The fourth version: a drag
   selected the bytes it swept and scrolled the grid past its edge. Pressing a
   byte and moving off it, as a hand does on a trackpad, selected bytes the
-  reader never pressed; bytes are items to press, and a span is one click
-  away with Shift or ⌘.
+  reader never pressed; a sweep now begins five pixels from the press.
+- **Pressing only.** The fifth version's answer to the fourth: a span one
+  click away with Shift or ⌘, and a drag selecting nothing. A span the
+  reader can see is one gesture, and the owner asked for it back.
 - **Bytes selected one by one, apart.** A ⌘-click that adds one byte, as a
   list adds an item, makes a selection with gaps, which no number is read
   from; ⌘ with a press extends the one span instead.
@@ -468,6 +508,11 @@ Worker free of a byte cache.
   Physical entries already hold what they decode to.
 - **Reading the header's fields from the source.** A second read could meet a
   changed file; the bytes the detail read holds are the ones it checked.
+- **A heading of words and colour squares.** The fifth version's: a line
+  naming the block and the page over the instrument, and a square of each
+  part's colour in its legend, where every other page states its subject by
+  a mark and every other surface names a codec, an encoding or a type by
+  its tag; the owner asked for the page in the Workbench's marks.
 - **A Worker-side decoded payload cache.** It would avoid re-decoding per
   window but holds up to 8 MiB outside every Session's Retained Account; the
   first window comes with the detail read, and local re-reads are cheap.

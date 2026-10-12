@@ -539,10 +539,27 @@ describe("the Document renderer draws what a document names", () => {
     expect(html).not.toContain("First 64 B");
     expect(html).toContain("document-bytes__legend");
     expect(html).toContain('<span class="document-bytes-preview__view">Decompressed</span>');
+    // Each part is named by its mark in its tone, and by the marked tags a
+    // decoder's facts are on every other surface: the header read field by
+    // field, the compressed payload as bytes after its codec, the decoded
+    // values after their encoding and type.
+    const parts = Object.fromEntries([...html.matchAll(
+      /<button type="button" class="document-bytes__part-entry is-([a-z]+)"[^>]*>(.*?)<\/button>/g,
+    )].map((match) => [match[1], match[2]]));
+    expect(Object.keys(parts)).toEqual(["header", "opaque", "values"]);
+    expect(parts.header).toContain("codicon-bracket");
+    expect(parts.header).not.toContain("document-marked");
+    expect(parts.opaque).toContain("workbench-icon--bytes");
+    expect(parts.opaque).toContain('data-mark="storage.compression-codec.lz-entropy"');
+    expect(parts.values).toContain("codicon-symbol-variable");
+    expect(parts.values).toContain('data-mark="storage.value-encoding.dictionary"');
+    expect(parts.values).toContain('data-mark="storage.data-type.number"');
+    // The card is headed by the bytes mark.
+    expect(html).toMatch(/<span class="account-card__icon" aria-hidden="true"><svg class="workbench-icon workbench-icon--bytes"(?:(?!<\/svg>).)*<\/svg><\/span><span class="account-card__title">Bytes</);
     // Outside a Tab the preview opens nothing: no chevron, no live parts,
     // and no byte is selected on the Page.
     expect(html).not.toContain("account-card__drill");
-    expect(html).toMatch(/class="document-bytes__swatch is-opaque" disabled="">/);
+    expect(html).toMatch(/class="document-bytes__part-entry is-opaque" disabled="">/);
     expect(html).not.toContain('aria-selected="true"');
     expect(html).not.toContain('role="grid"');
     // The value's streams as one path into its physical type.

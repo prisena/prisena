@@ -99,6 +99,12 @@ mod icon {
     pub(super) const COLUMN_CHUNK: &str = "columnChunk";
     pub(super) const PAGE: &str = "page";
     pub(super) const PAGE_DATA: &str = "pageData";
+    /// A Page's stored bytes, and bytes no decoder tells apart (ADR-0178).
+    pub(super) const BYTES: &str = "bytes";
+    /// The parts of a Page's bytes, as its Bytes page names them.
+    pub(super) const BYTE_HEADER: &str = "byteHeader";
+    pub(super) const BYTE_VALUES: &str = "byteValues";
+    pub(super) const BYTE_DICTIONARY: &str = "byteDictionary";
     pub(super) const PAGE_INDEX: &str = "pageIndex";
     pub(super) const RESULTS: &str = "results";
     pub(super) const PREVIEW: &str = "preview";
@@ -3067,17 +3073,17 @@ fn page_bytes(
     page: &ParquetPage,
     detail: Option<&ParquetPageDetail>,
 ) -> Block {
+    // Each part under the mark its Bytes page names it by (ADR-0178).
     let mut rows = vec![
-        key("Header", Value::bytes(page.header_bytes)).with_icon(icon::PAGE),
+        key("Header", Value::bytes(page.header_bytes)).with_icon(icon::BYTE_HEADER),
         key("Stored payload", Value::bytes(page.compressed_bytes))
-            .with_icon(icon::PAGE_DATA)
+            .with_icon(icon::BYTES)
             .with_detail(label_of(&chunk.codec)),
     ];
     let sections = detail.map_or(&[][..], |detail| detail.layout.sections.as_slice());
     if sections.is_empty() {
         rows.push(
-            key("Decoded payload", Value::bytes(page.uncompressed_bytes))
-                .with_icon(icon::PAGE_DATA),
+            key("Decoded payload", Value::bytes(page.uncompressed_bytes)).with_icon(icon::BYTES),
         );
     } else {
         rows.extend(sections.iter().map(|section| {
@@ -3085,7 +3091,7 @@ fn page_bytes(
                 section_kind(section.kind),
                 Value::bytes_of(section.byte_length, page.uncompressed_bytes),
             )
-            .with_icon(icon::PAGE_DATA)
+            .with_icon(section_icon(section.kind))
         }));
     }
     picture("Page bytes", icon::PAGE, KeyValuesLayout::Bars, rows)
@@ -3251,6 +3257,18 @@ pub(crate) fn physical_page_page(
 /// whole byte.
 fn bounded_hex(hex: &str) -> String {
     hex[..hex.len().min(MAX_BYTE_SAMPLE_HEX) & !1].to_owned()
+}
+
+/// The mark a codec-decoded payload section is named by, as the Workbench
+/// names a part of that tone: the cardinality a level stream records, the
+/// values, or their dictionary.
+fn section_icon(kind: PagePayloadSectionKind) -> &'static str {
+    match kind {
+        PagePayloadSectionKind::RepetitionLevels => icon::FIELD_REPEATED,
+        PagePayloadSectionKind::DefinitionLevels => icon::FIELD_OPTIONAL,
+        PagePayloadSectionKind::EncodedValues => icon::BYTE_VALUES,
+        PagePayloadSectionKind::DictionaryValues => icon::BYTE_DICTIONARY,
+    }
 }
 
 /// The tone a codec-decoded payload section's bytes are drawn in: how the
@@ -3594,7 +3612,7 @@ fn page_byte_views(chunk: &ColumnChunk, page: &ParquetPage, detail: &ParquetPage
         title: Some("Bytes".into()),
         views,
         tool: None,
-        icon: Some(icon::PAGE_DATA.into()),
+        icon: Some(icon::BYTES.into()),
         // The source's own stored bytes, as they are.
         tone: Some(BlockTone::Data),
         provenance: Some(BlockProvenance::SourceArtifact),
@@ -4334,12 +4352,20 @@ mod tests {
         assert_eq!(bar_bytes(&bars[1]), (data.compressed_bytes, None));
         assert_eq!(bars[1].detail.as_deref(), Some(chunk.codec.as_str()));
         assert_eq!(bar_bytes(&bars[2]), (data.uncompressed_bytes, None));
+        // Each part under the mark its Bytes page names it by (ADR-0178).
+        let icons =
+            |bars: &[KeyValueRow]| bars.iter().map(|bar| bar.icon.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            icons(bars),
+            [icon::BYTE_HEADER, icon::BYTES, icon::BYTES].map(|name| Some(name.to_owned()))
+        );
         let detail = inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap();
         let completed = whole(physical_page_page(chunk, data, Some(&detail)));
         let (_, bars) = picture_of(&completed).unwrap();
         assert_eq!(bars.len(), 2 + detail.layout.sections.len());
         for (bar, section) in bars[2..].iter().zip(&detail.layout.sections) {
             assert_eq!(bar.label, section_kind(section.kind));
+            assert_eq!(bar.icon.as_deref(), Some(section_icon(section.kind)));
             assert_eq!(
                 bar_bytes(bar),
                 (section.byte_length, Some(data.uncompressed_bytes))
@@ -6008,7 +6034,7 @@ mod tests {
         assert_eq!(detail.icon.as_deref(), Some(icon::PAGE));
         assert!(detail.blocks.iter().any(|block| matches!(
             block,
-            Block::Bytes { icon: Some(icon), .. } if icon == icon::PAGE_DATA
+            Block::Bytes { icon: Some(icon), .. } if icon == icon::BYTES
         )));
         glyphs.page(&detail);
 

@@ -20,16 +20,23 @@ interfaces are still experimental.
   allows; a strip and legend name the parts, each in a hue of its own
   (`--byte-header`, `--byte-repetition`, `--byte-definition`,
   `--byte-values`, `--byte-opaque` — repetition and definition levels no
-  longer share a violet, nor the header the accent); an offset field takes a
-  decimal offset or a hexadecimal one after `0x`. The Bytes page fills its
-  pane as the Query editor does, with no card: one heading line names it and
-  states how much of the view is loaded, and the grid takes the rest. The
+  longer share a violet, nor the header the accent) and by a mark of its
+  own, with the codec, encoding and type tags its decoder stated after it;
+  an offset field takes a decimal offset or a hexadecimal one after `0x`.
+  The Bytes page fills its pane as the Query editor does, with no card: the
+  page's own subject bar heads it — the bytes mark in the page's tone,
+  `Bytes · On disk`, the page's name and kind — states how much of the view
+  is loaded, and the grid takes the rest. The
   reader selects bytes by pressing them: a click selects one byte, and Shift
   or ⌘ with a click every byte from where the selection began through it;
-  moving the pointer selects nothing, and Control-click stays the secondary
-  click. Shift with an arrow key extends the selection, Escape keeps one
-  byte and ⌘A (Ctrl+A) selects the view; a legend entry selects its part
-  whole. The selection is the
+  Control-click stays the secondary click. Pressed and dragged more than
+  five pixels, the pointer sweeps every byte from where the selection began
+  through the one it reaches, in hexadecimal or ASCII as it was pressed, so
+  a click's tremor still selects one byte; held past the grid's top or
+  bottom it scrolls the grid, faster the farther past, and moving it with
+  no button held selects nothing. Shift with an arrow key extends the
+  selection, Escape keeps one byte and ⌘A (Ctrl+A) selects the view; a
+  legend entry selects its part whole. The selection is the
   accent's wash over each byte's part tone, the byte the reader is at solid
   accent. A seventh Tool, **Selected bytes**, opens in the bottom Panel when
   a Bytes page does and reads the selection in the Properties Tool's
@@ -57,6 +64,18 @@ interfaces are still experimental.
   Page Detail no longer reads a Page past its 8 MiB decode limit whole (such
   a Page failed the read's range bound), and a canceled, timed-out or
   budget-limited read no longer makes a Session report its file as changed.
+- Marks for a Page's bytes (ADR-0178, `docs/SEMANTIC_MARK_SYSTEM.md`): the
+  byte grid `structure.stored-payload`, which nothing drew since the 64-byte
+  Stored payload route retired, is bound as `bytes` and now means a Page's
+  stored bytes and bytes no decoder tells apart; it heads the Bytes page,
+  the page's bytes card, the Bytes crumb and reads and the Selected bytes
+  Tool. Three Workbench marks are admitted for the parts of a byte view —
+  `byteHeader` (Codicon `bracket`), `byteValues` (`symbol-variable`) and
+  `byteDictionary` (`symbol-enum`) — and repetition and definition levels
+  take the REPEATED and OPTIONAL marks. The Bytes page's legend, the page's
+  preview, the Parquet Page's picture of its bytes and the Selected bytes
+  Tool name each part by one of them, replacing colour squares and the
+  borrowed `pageData` and `introspect` icons.
 - Every page figure now carries actual supporting text on its bottom line.
   Parquet figures explain their scope or counted unit where no range or
   compression detail was supplied, and Run figures state retained result

@@ -64,11 +64,12 @@ export function storedView(extra: Partial<DocumentByteView> = {}): DocumentByteV
     ranges: [
       {
         label: "Page header", offset: 0, length: 20, tone: "header",
-        facts: [{ label: "Page kind", value: { kind: "text", value: "Data Page" } }],
+        facts: [{ label: "Page kind", value: { kind: "text", value: "Data Page", mark: "structure.data-page-v1" } }],
       },
       {
         label: "SNAPPY-compressed payload", offset: 20, length: length - 20, tone: "opaque",
-        facts: [{ label: "Codec", value: { kind: "code", value: "SNAPPY" } }],
+        // Marked as the adapter publishes it: a codec after its Storage mark.
+        facts: [{ label: "Codec", value: { kind: "text", value: "SNAPPY", mark: "storage.compression-codec.lz77" } }],
       },
     ],
     fields: HEADER_FIELDS,
@@ -88,7 +89,8 @@ export function decompressedView(extra: Partial<DocumentByteView> = {}): Documen
       {
         label: "Encoded value stream", offset: 8, length: 32, tone: "values",
         facts: [
-          { label: "Encoding", value: { kind: "code", value: "PLAIN" } },
+          { label: "Encoding", value: { kind: "text", value: "PLAIN", mark: "storage.value-encoding.plain" } },
+          { label: "Physical type", value: { kind: "type", value: "INT32", family: "number", layer: "physical" } },
           { label: "Declared values", value: { kind: "number", value: 4 } },
         ],
       },

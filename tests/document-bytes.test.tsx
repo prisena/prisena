@@ -25,6 +25,7 @@ import {
   heldFirstWindows,
   heldWindow,
   holdWindow,
+  nearestCell,
   nextByte,
   parseOffset,
   rangeAt,
@@ -32,6 +33,9 @@ import {
   reachesFields,
   readSelectionAs,
   selectionExtent,
+  SWEEP_SCROLL,
+  SWEEP_THRESHOLD,
+  sweepScrollRate,
   windowKeys,
   windowsOfRows,
   type ByteReading,
@@ -237,6 +241,27 @@ describe("the rows a byte view is drawn in", () => {
     expect(rangesIn(ranges, 3 * WINDOW + 5, 3 * WINDOW + 9)).toEqual([]);
   });
 
+  test("a sweep reaches the cell nearest across a row, and scrolls faster the farther past the rows it is held", () => {
+    const cells = [{ left: 10, right: 26 }, { left: 30, right: 46 }, { left: 56, right: 72 }];
+    expect(nearestCell(18, cells)).toBe(0);
+    expect(nearestCell(30, cells)).toBe(1);
+    // Between two cells the nearer, the first of two as near.
+    expect(nearestCell(27, cells)).toBe(0);
+    expect(nearestCell(29, cells)).toBe(1);
+    expect(nearestCell(28, cells)).toBe(0);
+    expect(nearestCell(52, cells)).toBe(2);
+    // Before them all the first, after them all the last.
+    expect(nearestCell(-40, cells)).toBe(0);
+    expect(nearestCell(900, cells)).toBe(2);
+    // Among the rows nothing scrolls; just past them a crawl, faster the
+    // farther past, never faster than a reader can stop on a row.
+    expect(sweepScrollRate(0)).toBe(0);
+    expect(sweepScrollRate(-12)).toBe(0);
+    expect(sweepScrollRate(1)).toBeCloseTo(SWEEP_SCROLL.slowest + SWEEP_SCROLL.perPixel);
+    expect(sweepScrollRate(40)).toBeGreaterThan(sweepScrollRate(10));
+    expect(sweepScrollRate(10_000)).toBe(SWEEP_SCROLL.fastest);
+  });
+
   test("a selection runs from where it began to where the reader is, either way, inside its view", () => {
     expect(selectionExtent({ anchor: 4, focus: 9 })).toEqual({ start: 4, end: 9 });
     expect(selectionExtent({ anchor: 9, focus: 4 })).toEqual({ start: 4, end: 9 });
@@ -393,7 +418,14 @@ describe("a Page's bytes preview", () => {
       expect(container.textContent).toContain("Page header");
       expect(container.textContent).toContain("SNAPPY-compressed payload");
       expect(container.querySelector(".document-bytes-preview__more")?.textContent)
-        .toBe("DecompressedDefinition levels8 BEncoded value stream32 B");
+        .toBe("DecompressedDefinition levels8 BEncoded value stream32 BPLAININT32");
+      // Each part is named by its mark — how values are present, the values —
+      // and the values by their encoding and type, as tags.
+      const values = buttonNamed(container, "Encoded value stream32 BPLAININT32");
+      expect(values.querySelector(".codicon-symbol-variable")).not.toBeNull();
+      expect(values.querySelector('[data-mark="storage.value-encoding.plain"]')).not.toBeNull();
+      expect(values.querySelector('[data-mark="storage.data-type.number"]')).not.toBeNull();
+      expect(buttonNamed(container, "Definition levels8 B").querySelector(".codicon-circle-outline")).not.toBeNull();
       expect(container.textContent).toContain("First 64 B of 48.0 KiB");
       // Outside a Tab nothing opens.
       expect(container.querySelector(".account-card__drill")).toBeNull();
@@ -433,7 +465,7 @@ describe("a Page's bytes preview", () => {
       expect(opened).toBe(2);
       expect(places.read()).toEqual({ view: 0, anchor: 21, focus: 21, top: null });
       // A part is selected whole, the reader at its first byte.
-      await dom.click(buttonNamed(container, "Encoded value stream32 B"));
+      await dom.click(buttonNamed(container, "Encoded value stream32 BPLAININT32"));
       expect(opened).toBe(3);
       expect(places.read()).toEqual({ view: 1, anchor: 39, focus: 8, top: null });
     } finally {
@@ -450,6 +482,8 @@ describe("a Page's bytes preview", () => {
 async function mountBrowser(views: Views, reads: Partial<DocumentByteReads> = {}, options: {
   memory?: PresentationMemory;
   places?: DocumentBytesPlaces;
+  /** The grid laid out from its first render, as a page lays it out: its size and the face's cell width. */
+  laidOut?: GridLayout;
 } = {}) {
   const asked: number[] = [];
   const read = async (view: DocumentByteView, window: number): Promise<DocumentBytesWindow> => {
@@ -475,7 +509,14 @@ async function mountBrowser(views: Views, reads: Partial<DocumentByteReads> = {}
       </BytesWorkbench>
     </I18nProvider>
   );
-  const dom = await mountReactDom(browser(full));
+  let dom: Awaited<ReturnType<typeof mountReactDom>>;
+  if (options.laidOut === undefined) {
+    dom = await mountReactDom(browser(full));
+  } else {
+    dom = await mountReactDom(null);
+    layOutGrids(options.laidOut);
+    await dom.update(browser(full));
+  }
   const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 120)); });
   const goTo = async (offset: string, counted?: "Page offset" | "File offset") => {
     if (counted !== undefined) await dom.click(buttonNamed(dom.container, counted));
@@ -503,9 +544,18 @@ async function mountBrowser(views: Views, reads: Partial<DocumentByteReads> = {}
   const key = (name: string, init: KeyboardEventInit = {}) => act(async () => {
     grid().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init }));
   });
-  const pointer = (type: string, byte: number, init: PointerEventInit = {}) => act(async () => {
-    cell(byte)!.dispatchEvent(new window.PointerEvent(type, {
-      bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 1, ...init,
+  /** A byte's printable ASCII beside its hexadecimal. */
+  const char = (byte: number) => dom.container.querySelector<HTMLElement>(`.document-bytes__rows .document-bytes__ascii [data-byte="${byte}"]`);
+  /** The pointer over a byte's cell (or `on` its ASCII), its button held unless `init` says otherwise. */
+  const pointer = (type: string, byte: number, init: PointerEventInit = {}, on = cell) => act(async () => {
+    on(byte)!.dispatchEvent(new window.PointerEvent(type, {
+      bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 1, ...pointAt(byte), ...init,
+    }));
+  });
+  /** The pointer where nothing of the grid is under it, as the window hears it. */
+  const pointerAt = (type: string, clientX: number, clientY: number, init: PointerEventInit = {}) => act(async () => {
+    window.dispatchEvent(new window.PointerEvent(type, {
+      bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 1, clientX, clientY, ...init,
     }));
   });
   /** A press on a byte and its release there, with the modifiers in `init`. */
@@ -513,21 +563,65 @@ async function mountBrowser(views: Views, reads: Partial<DocumentByteReads> = {}
     await pointer("pointerdown", byte, init);
     await pointer("pointerup", byte, { ...init, buttons: 0 });
   };
-  /** A press on one byte, the pointer moved over others to `to` and released there. */
-  const drag = async (from: number, to: number) => {
-    await pointer("pointerdown", from);
-    for (let byte = from + 1; byte <= to; byte += 1) await pointer("pointermove", byte);
-    await pointer("pointerup", to, { buttons: 0 });
+  /** A press on one byte, the pointer held over every byte on to `to` and released there. */
+  const drag = async (from: number, to: number, on = cell) => {
+    await pointer("pointerdown", from, {}, on);
+    const step = to < from ? -1 : 1;
+    for (let byte = from + step; byte !== to + step; byte += step) await pointer("pointermove", byte, {}, on);
+    await pointer("pointerup", to, { buttons: 0 }, on);
   };
   /** A click no press began, as assistive technology sends, with the modifiers in `init`. */
   const assistiveClick = (byte: number, init: MouseEventInit = {}) => act(async () => {
     cell(byte)!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
   });
   return {
-    ...dom, asked, memory, revealed, channel, settle, goTo, tool, reading, numbers, fields, cell, selected, focus,
-    pressed, grid, key, pointer, press, drag, assistiveClick,
+    ...dom, asked, memory, revealed, channel, settle, goTo, tool, reading, numbers, fields, cell, char, selected, focus,
+    pressed, grid, key, pointer, pointerAt, press, drag, assistiveClick,
     rerender: (next: DocumentByteReads) => dom.update(browser(next)),
   };
+}
+
+/** Where a pointer over a byte reports itself: twenty pixels a byte across, twenty-two a row down. */
+function pointAt(byte: number): { readonly clientX: number; readonly clientY: number } {
+  return { clientX: 80 + 20 * (byte % 16), clientY: 140 + 22 * Math.floor(byte / 16) };
+}
+
+interface GridLayout { readonly width: number; readonly height: number; readonly cell: number }
+
+/**
+ * Every byte grid of the DOM laid out `width` by `height`, its monospace face
+ * `cell` pixels a character, from the grid's first render on.
+ */
+function layOutGrids({ width, height, cell }: GridLayout) {
+  const sized = (name: "clientWidth" | "clientHeight", value: number) => {
+    let owner: object | null = HTMLElement.prototype;
+    while (owner !== null && Object.getOwnPropertyDescriptor(owner, name) === undefined) owner = Object.getPrototypeOf(owner);
+    const own = owner === null ? undefined : Object.getOwnPropertyDescriptor(owner, name);
+    Object.defineProperty(HTMLElement.prototype, name, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains("document-bytes__viewport") ? value : (own?.get?.call(this) ?? 0);
+      },
+    });
+  };
+  sized("clientWidth", width);
+  sized("clientHeight", height);
+  const measure = Element.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    if (!this.classList.contains("document-bytes__probe")) return measure.call(this);
+    // The probe is twenty characters of the face.
+    return { x: 0, y: 0, left: 0, top: 0, right: 20 * cell, bottom: 14, width: 20 * cell, height: 14, toJSON: () => ({}) } as DOMRect;
+  };
+}
+
+interface Box { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+
+/** Lay out an element as a page would, for what reads its client rectangle. */
+function place(element: Element, { left, top, right, bottom }: Box) {
+  element.getBoundingClientRect = () => ({
+    x: left, y: top, left, top, right, bottom, width: right - left, height: bottom - top,
+    toJSON: () => ({}),
+  }) as DOMRect;
 }
 
 /** Bytes `first` through `last` of the synthetic view, as one little-endian integer. */
@@ -548,12 +642,27 @@ describe("the Bytes page", () => {
       await card.settle();
       // The page delivered window 0, and that is all the rows in sight.
       expect(card.asked).toEqual([]);
-      // Full-bleed, as the Query editor is: one heading line over the browser.
-      const panel = container.querySelector(".document-bytes-panel")!;
-      expect(panel.querySelector(".panel__heading h2")?.textContent).toBe("Bytes");
-      expect(panel.querySelector(".panel__heading p")?.textContent).toBe("Page #1");
-      expect(container.querySelector(".account-subject-bar")).toBeNull();
+      // Full-bleed, as the Query editor is: the page's own subject bar over
+      // the browser — the bytes mark in the page's tone, the view it shows,
+      // the page's name — and no card.
+      const head = container.querySelector(".document-bytes-panel__head")!;
+      const subject = head.querySelector(".account-subject")!;
+      expect(subject.className).toContain("is-page");
+      expect(subject.querySelector(".account-subject__emblem .workbench-icon--bytes")).not.toBeNull();
+      expect(subject.querySelector(".eyebrow")?.textContent).toBe("Bytes · On disk");
+      expect(subject.querySelector("h1")?.textContent).toBe("Page #1");
+      expect(container.querySelector(".account-card")).toBeNull();
       expect(container.textContent).toContain("16.0 KiB of 48.0 KiB loaded");
+      // Its choices are captioned as a picture's readings are, and each part
+      // of the view is named by its mark and its codec's tag.
+      expect([...container.querySelectorAll(".document-bytes__caption")].map((caption) => caption.textContent))
+        .toEqual(["Base", "Offsets"]);
+      const parts = [...container.querySelectorAll<HTMLElement>(".document-bytes__parts .document-bytes__part-entry")];
+      expect(parts.map((part) => part.querySelector(".document-bytes__part-label")?.textContent))
+        .toEqual(["Page header", "SNAPPY-compressed payload"]);
+      expect(parts[0]!.querySelector(".codicon-bracket")).not.toBeNull();
+      expect(parts[1]!.querySelector(".workbench-icon--bytes")).not.toBeNull();
+      expect(parts[1]!.querySelector('[data-mark="storage.compression-codec.lz77"]')?.textContent).toBe("SNAPPY");
       expect(card.grid().getAttribute("aria-label")).toBe("Bytes · On disk");
       expect(card.grid().getAttribute("aria-multiselectable")).toBe("true");
       const first = card.cell(0)!;
@@ -669,7 +778,7 @@ describe("the Bytes page", () => {
       expect(card.reading("Payload offset")).toBe("0x0000 (0)");
       expect(container.textContent).not.toContain("loaded");
       expect(container.querySelector(".document-bytes__parts")?.textContent)
-        .toBe("Definition levels0000–0007 · 8 BEncoded value stream0008–0027 · 32 B");
+        .toBe("Definition levels0000–0007 · 8 BEncoded value stream0008–0027 · 32 BPLAININT32");
       // A view the producer cannot read states why, and holds nothing.
       await card.click(buttonNamed(container, "Decrypted"));
       expect(container.querySelector('[role="grid"]')).toBeNull();
@@ -728,8 +837,8 @@ describe("the Bytes page", () => {
     const card = await mountBrowser([storedView()]);
     try {
       const { container } = card;
-      // A press selects one byte; moving the pointer over others selects none of them.
-      await card.drag(24, 27);
+      // A press selects one byte.
+      await card.press(24);
       expect(card.selected()).toEqual([24]);
       expect(card.focus()).toBe(24);
       // ⌘ with a press selects every byte from where the selection began through it.
@@ -790,6 +899,139 @@ describe("the Bytes page", () => {
       // Both parts state what they are.
       expect(card.reading("Page kind")).toBe("Data Page");
       expect(card.reading("Codec")).toBe("SNAPPY");
+    } finally {
+      await card.dispose();
+    }
+  });
+
+  test("sweeps the bytes a held press crosses, past a click's tremor and only while the button is held", async () => {
+    const card = await mountBrowser([storedView()]);
+    try {
+      // A press held over three more bytes selects the four, read as what four bytes hold.
+      await card.drag(24, 27);
+      expect(card.selected()).toEqual([24, 25, 26, 27]);
+      expect(card.focus()).toBe(27);
+      expect(card.reading("Length")).toBe("4 B");
+      expect(card.reading("int32")).toBe(littleEndian(24, 27, true));
+      // Swept back past the press, the selection turns with the pointer.
+      await card.pointer("pointerdown", 40);
+      await card.pointer("pointermove", 43);
+      expect(card.selected()).toEqual([40, 41, 42, 43]);
+      await card.pointer("pointermove", 38);
+      expect(card.selected()).toEqual([38, 39, 40]);
+      expect(card.focus()).toBe(38);
+      await card.pointer("pointerup", 38, { buttons: 0 });
+      // Released, the pointer passes over bytes and selects none of them.
+      await card.pointer("pointermove", 45, { buttons: 0 });
+      await card.pointer("pointermove", 47);
+      expect(card.selected()).toEqual([38, 39, 40]);
+      // A click's tremor that reaches the next byte, short of the threshold,
+      // selects the byte pressed alone.
+      const tremor = { clientX: pointAt(24).clientX + SWEEP_THRESHOLD - 2, clientY: pointAt(24).clientY + 1 };
+      await card.pointer("pointerdown", 24);
+      await card.pointer("pointermove", 25, tremor);
+      await card.pointer("pointerup", 25, { ...tremor, buttons: 0 });
+      expect(card.selected()).toEqual([24]);
+      // A move with no button held follows a release the window never heard: the sweep is over.
+      await card.pointer("pointerdown", 50);
+      await card.pointer("pointermove", 52);
+      await card.pointer("pointermove", 55, { buttons: 0 });
+      await card.pointer("pointermove", 58);
+      expect(card.selected()).toEqual([50, 51, 52]);
+      // Shift with the press sweeps on from where the selection began.
+      await card.pointer("pointerdown", 54, { shiftKey: true });
+      await card.pointer("pointermove", 56, { shiftKey: true });
+      await card.pointer("pointerup", 56, { shiftKey: true, buttons: 0 });
+      expect(card.selected()).toEqual([50, 51, 52, 53, 54, 55, 56]);
+      // Pressed in the ASCII, a sweep runs along the ASCII: eight bytes, an int64.
+      await card.drag(64, 71, card.char);
+      expect(card.selected()).toEqual([64, 65, 66, 67, 68, 69, 70, 71]);
+      expect(card.numbers()).toEqual(["int64", "uint64", "float64"]);
+      // A key takes the selection over from a sweep still held.
+      await card.pointer("pointerdown", 90);
+      await card.pointer("pointermove", 92);
+      await card.key("ArrowRight", { shiftKey: true });
+      await card.pointer("pointermove", 95);
+      expect(card.selected()).toEqual([90, 91, 92, 93]);
+      await card.pointer("pointerup", 95, { buttons: 0 });
+      // Control with a press is the secondary click, which neither selects nor sweeps.
+      await card.pointer("pointerdown", 100, { ctrlKey: true });
+      await card.pointer("pointermove", 103, { ctrlKey: true });
+      await card.pointer("pointerup", 103, { ctrlKey: true, buttons: 0 });
+      expect(card.selected()).toEqual([90, 91, 92, 93]);
+      // Another pointer's moves are no part of the sweep.
+      await card.pointer("pointerdown", 110);
+      await card.pointer("pointermove", 113, { pointerId: 2 });
+      expect(card.selected()).toEqual([110]);
+      await card.pointer("pointerup", 110, { buttons: 0 });
+    } finally {
+      await card.dispose();
+    }
+  });
+
+  test("off its bytes, a sweep reaches the nearest one in sight, and past the rows scrolls the grid until released", async () => {
+    const card = await mountBrowser([storedView()]);
+    try {
+      // The grid laid out from y 100, 400 pixels tall: its 27-pixel head,
+      // then rows of 22; the head's columns 20 pixels apart from x 70, and
+      // the ASCII 8 apart from x 420.
+      const grid = card.grid();
+      place(grid, { left: 0, top: 100, right: 640, bottom: 500 });
+      Object.defineProperty(grid, "clientHeight", { configurable: true, value: 400 });
+      place(grid.querySelector(".document-bytes__rows")!, { left: 0, top: 127, right: 640, bottom: 127 + 17 * 22 });
+      grid.querySelectorAll(".document-bytes__head .document-bytes__hex > span").forEach((column, index) => {
+        place(column, { left: 70 + 20 * index, top: 100, right: 86 + 20 * index, bottom: 127 });
+      });
+      grid.querySelectorAll(".document-bytes__rows .document-bytes__row:first-child .document-bytes__ascii > span").forEach((column, index) => {
+        place(column, { left: 420 + 8 * index, top: 127, right: 427 + 8 * index, bottom: 149 });
+      });
+      const rowY = (row: number) => 127 + 22 * row + 11;
+      const columnX = (column: number) => 78 + 20 * column;
+
+      await card.pointer("pointerdown", 18, { clientX: columnX(2), clientY: rowY(1) });
+      // Between two bytes, the nearer: a pixel past column 5, three short of column 6.
+      await card.pointerAt("pointermove", 70 + 20 * 5 + 16 + 1, rowY(3));
+      expect(card.focus()).toBe(3 * 16 + 5);
+      expect(card.selected()).toHaveLength(3 * 16 + 5 - 18 + 1);
+      // Over the offset column, the row's first byte; past its last, short of its ASCII, its last.
+      await card.pointerAt("pointermove", 10, rowY(2));
+      expect(card.focus()).toBe(32);
+      await card.pointerAt("pointermove", 400, rowY(2));
+      expect(card.focus()).toBe(47);
+      // Over the head, the first row in sight, which is the view's first: nothing scrolls.
+      await card.pointerAt("pointermove", columnX(4), 110);
+      expect(card.focus()).toBe(4);
+      await card.settle();
+      expect(grid.scrollTop).toBe(0);
+      await card.pointerAt("pointerup", columnX(4), 110, { buttons: 0 });
+
+      // Pressed in the ASCII, the sweep reaches the nearest ASCII of the row under it.
+      await card.pointer("pointerdown", 18, { clientX: 420 + 8 * 2 + 3, clientY: rowY(1) }, card.char);
+      await card.pointerAt("pointermove", 420 + 8 * 9 + 3, rowY(2));
+      expect(card.focus()).toBe(41);
+      await card.pointerAt("pointermove", columnX(3), rowY(2));
+      expect(card.focus()).toBe(32);
+      await card.pointerAt("pointerup", columnX(3), rowY(2), { buttons: 0 });
+
+      // Below the rows, the last row in sight, and the grid scrolls on.
+      await card.pointer("pointerdown", 18, { clientX: columnX(2), clientY: rowY(1) });
+      await card.pointerAt("pointermove", columnX(2), 560);
+      expect(card.focus()).toBe(16 * 16 + 2);
+      await card.settle();
+      expect(grid.scrollTop).toBeGreaterThan(0);
+      // Back among the rows it stops.
+      await card.pointerAt("pointermove", columnX(2), rowY(5));
+      const among = grid.scrollTop;
+      await card.settle();
+      expect(grid.scrollTop).toBe(among);
+      // Past them again it scrolls on; released, it scrolls no more.
+      await card.pointerAt("pointermove", columnX(2), 620);
+      await card.settle();
+      expect(grid.scrollTop).toBeGreaterThan(among);
+      await card.pointerAt("pointerup", columnX(2), 620, { buttons: 0 });
+      const released = grid.scrollTop;
+      await card.settle();
+      expect(grid.scrollTop).toBe(released);
     } finally {
       await card.dispose();
     }
@@ -932,6 +1174,22 @@ describe("the Bytes page", () => {
       expect(clamped.reading("Payload offset")).toBe("0x001E–0x0027");
     } finally {
       await clamped.dispose();
+    }
+  });
+
+  test("returns to the rows the reader left in sight, though the grid's width is measured only after it places them", async () => {
+    const places = documentBytesPlaces("tab-1", "session-1", "page:7");
+    places.remember({ view: 0, anchor: 0x195, focus: 0x195, top: 0x190 });
+    // Unmeasured, a row holds sixteen bytes; this grid measures room for eight.
+    const card = await mountBrowser([storedView()], {}, { places, laidOut: { width: 420, height: 400, cell: 6.6 } });
+    try {
+      expect(card.container.querySelector(".document-bytes__layout")?.textContent).toBe("6,145 rows · 8 bytes a row");
+      // Row 0x190 of eight bytes is row 50, at the top.
+      expect(card.grid().scrollTop).toBe(50 * 22);
+      expect(card.container.querySelector('.document-bytes__rows [role="rowheader"]')?.textContent).toBe("0190");
+      expect(places.read()).toMatchObject({ anchor: 0x195, focus: 0x195, top: 0x190 });
+    } finally {
+      await card.dispose();
     }
   });
 });

@@ -251,7 +251,7 @@ One way a `bytes` block presents a subject's bytes whole (ADR-0178), such as a P
 _Avoid_: hex editor, byte range, file range, sample
 
 **Bytes page**:
-A document page's `bytes` block browsed whole (ADR-0178): the page's route with one level more (`… › Page #1 · Data Page V2 › Bytes`), an instrument that fills its pane as the Query editor does, drawing each Byte View in hexadecimal or binary with ASCII and its parts. The reader selects bytes on it by pressing them — one byte, or with Shift or ⌘ every byte from where the selection began, or by keys; moving the pointer selects nothing — and the Selected bytes Tool View reads the selection. It is the page's, not a second address of it: Properties, Physical entries, Preview, the Outline row and the page's detail read follow the page. The page itself shows only a preview of the first bytes.
+A document page's `bytes` block browsed whole (ADR-0178): the page's route with one level more (`… › Page #1 · Data Page V2 › Bytes`), an instrument that fills its pane as the Query editor does, drawing each Byte View in hexadecimal or binary with ASCII and its parts. The reader selects bytes on it by pressing them — one byte, or with Shift or ⌘ every byte from where the selection began — by sweeping the pointer across them with the button held, or by keys; moving the pointer with no button held selects nothing — and the Selected bytes Tool View reads the selection. It is the page's, not a second address of it: Properties, Physical entries, Preview, the Outline row and the page's detail read follow the page. The page itself shows only a preview of the first bytes.
 _Avoid_: hex editor, Stored payload page, Detail page, byte dump
 
 **Byte Field**:

@@ -1040,7 +1040,7 @@ function breadcrumbItems(
   // A view of a page is one crumb past it, as a Run's Plans is past its Run,
   // so the page's own crumb leads back to the page (ADR-0178).
   const viewCrumbs: BreadcrumbItem[] = route.file.view === "bytes"
-    ? [{ key: "view:bytes", label: t("document.bytesPage"), tone: "data", icon: "pageData" }]
+    ? [{ key: "view:bytes", label: t("document.bytesPage"), tone: "data", icon: "bytes" }]
     : [];
   if (!page || pageId === null || pageId === landingPageId(view.overview)) return [...items, ...viewCrumbs];
   const crumbs = page.breadcrumbs.length > 0

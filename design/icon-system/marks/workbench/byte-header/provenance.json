@@ -1,0 +1,8 @@
+{
+  "seedNote": "Codicon \"bracket\" from @vscode/codicons 0.0.46-28 (artwork CC BY 4.0), admitted on 2026-10-12 for the header part of a byte view (ADR-0178): a structure a decoder reads field by field. It names the part wherever the part is named, drawn in that part's byte tone.",
+  "decisions": [
+    "ADR-0032",
+    "ADR-0105",
+    "ADR-0178"
+  ]
+}

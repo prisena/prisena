@@ -5,10 +5,11 @@ import type { DocumentByteField, DocumentByteSegment, DocumentByteView } from ".
  * The pure rules of a `bytes` block's views (ADR-0178): how many bytes a row
  * holds at a width, which rows and windows a scroll position shows, which
  * windows a view holds and which it may let go, where a key moves the
- * reader's place, what an offset the reader types means, which ranges and
- * decoded fields a selection is in, and what the selected bytes read as. The
- * view's offsets are its own; a file offset is the view's first byte's plus
- * the view offset, and only a view the source stores in order states one.
+ * reader's place, which byte a sweep reaches and how fast it scrolls, what an
+ * offset the reader types means, which ranges and decoded fields a selection
+ * is in, and what the selected bytes read as. The view's offsets are its
+ * own; a file offset is the view's first byte's plus the view offset, and
+ * only a view the source stores in order states one.
  */
 
 /** How a byte is drawn: two hexadecimal digits, or eight bits. */
@@ -193,6 +194,55 @@ export function clampSelection(selection: ByteSelection, length: number): ByteSe
 /** The named ranges a stretch of a view's bytes reaches, in order. */
 export function rangesIn(ranges: readonly DocumentByteSegment[], start: number, end: number): DocumentByteSegment[] {
   return ranges.filter((range) => range.offset <= end && range.offset + range.length > start);
+}
+
+/**
+ * How far a pressed pointer travels, in pixels, before it sweeps bytes: the
+ * tremor of a click, on a trackpad above all, leaves it on the byte pressed.
+ */
+export const SWEEP_THRESHOLD = 5;
+
+/** One cell's extent across its row, in the client's pixels. */
+export interface CellExtent {
+  readonly left: number;
+  readonly right: number;
+}
+
+/**
+ * The cell of a row nearest a pointer across it: the one it is over, the
+ * nearer of two it is between, the first before them all and the last after
+ * them. `cells` are in order.
+ */
+export function nearestCell(x: number, cells: readonly CellExtent[]): number {
+  let nearest = 0;
+  let distance = Infinity;
+  cells.forEach((cell, index) => {
+    const away = x < cell.left ? cell.left - x : x > cell.right ? x - cell.right : 0;
+    if (away < distance) {
+      nearest = index;
+      distance = away;
+    }
+  });
+  return nearest;
+}
+
+/** How fast a sweep held past the grid's top or bottom scrolls it, in rows a second. */
+export const SWEEP_SCROLL = {
+  /** Just past the edge. */
+  slowest: 6,
+  /** More for each pixel farther past it. */
+  perPixel: 0.6,
+  /** Fast enough to cross a window, slow enough to stop on a row. */
+  fastest: 90,
+} as const;
+
+/**
+ * Rows a second a sweep scrolls the grid by, `beyond` pixels past its top or
+ * bottom: none inside them, a crawl just past, faster the farther past.
+ */
+export function sweepScrollRate(beyond: number): number {
+  if (!(beyond > 0)) return 0;
+  return Math.min(SWEEP_SCROLL.fastest, SWEEP_SCROLL.slowest + beyond * SWEEP_SCROLL.perPixel);
 }
 
 /** The decoded field one byte of a view is in, by its index; fields are in order. */

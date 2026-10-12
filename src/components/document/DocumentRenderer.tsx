@@ -353,7 +353,7 @@ function DocumentRendererContent({
         description={t("document.readPhysicalDescription")} onActivate={workbench.showPhysicalEntries} />,
     ] : []),
     ...(workbench?.openBytes && page !== null && documentPageBytesBlock(page) !== undefined ? [
-      <WorkbenchPageRead key="bytes" tone="data" icon="pageData" label={t("document.readBytes")}
+      <WorkbenchPageRead key="bytes" tone="data" icon="bytes" label={t("document.readBytes")}
         description={t("document.readBytesDescription")} onActivate={workbench.openBytes} />,
     ] : []),
     ...(workbench?.openQuery ? [

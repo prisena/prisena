@@ -81,13 +81,21 @@ comparison use the off state.
    payload's last byte and to a file offset, compare a few bytes with
    `xxd -s <file offset> -l 16 <file>`, switch Hex and Binary and Page and
    File offsets, and on a compressed Page switch to Decompressed. The page
-   fills the pane with no card, and the Selected bytes Tool opens in the
+   fills the pane with no card under the Page's own subject bar, the bytes
+   mark in the Page's colour; every part in its legend, and in the Page's
+   preview and picture of its bytes, leads with its own mark, the codec,
+   encoding and type after it as tags; the grid itself scrolls while the
+   page does not; and the Selected bytes Tool opens in the
    Panel. Click a stored byte and ⌘-click the third after it, and compare
    the Tool's uint32 with those four bytes read little-endian
    (`xxd -e -g 4`); Shift-click to extend the span to eight bytes and see
    int64, uint64 and float64 replace the 4-byte readings, Shift-Left to seven
    and see no number, and Escape to keep one byte. Press a byte and drag
-   across others: only the pressed byte is selected. Select a header field from the Tool's Header fields list and see its
+   across three more: the four are selected and read as an int32, in the hex
+   and in the ASCII alike; click a byte with the trackpad's usual tremor and
+   see that byte alone selected; hold a drag below the grid and see it
+   scroll, faster the farther below, and stop on release; then move the
+   pointer over bytes with no button held and see nothing selected. Select a header field from the Tool's Header fields list and see its
    bytes selected whole, its value matching the Properties Tool; from a level
    or value byte show the decoded entries. Back returns to the Page, where
    the Selected bytes Tool is no longer offered, and Forward to the same
