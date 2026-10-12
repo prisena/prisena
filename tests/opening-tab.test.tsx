@@ -7,6 +7,7 @@ import {
 } from "../src/formats/frontend";
 import { mockOverview } from "./documentFixtures";
 import { buttonsNamed } from "./markupQueries";
+import { overviewMetricCaptions } from "./overviewMetricQueries";
 import { completeFormatFrontends, driveWorkspaceSources } from "./workspaceFixtures";
 import { OpenAttemptProgress } from "../src/components/workbench/OpenAttemptProgress";
 import { OpenPluginProgress } from "../src/components/workbench/OpenPluginProgress";
@@ -208,6 +209,33 @@ describe("source Open Tab ownership", () => {
 });
 
 describe("source Open readings", () => {
+  test("every Open metric has a caption before, during, and while waiting for a read", () => {
+    const started = start(createInspectorWorkspaceState());
+    expect(overviewMetricCaptions(markup(binding(started)))).toEqual([
+      "Includes reads still in flight",
+      "Items in the current phase",
+      "Since this source open began",
+    ]);
+    expect(overviewMetricCaptions(markup(binding(progress(started))))).toEqual([
+      "Includes reads still in flight",
+      "Structure captured from this file",
+      "Of this open’s 60 s deadline",
+    ]);
+    const remote = start(createInspectorWorkspaceState(), { ...target, remote: true });
+    expect(overviewMetricCaptions(markup(binding(remote)))).toEqual([
+      "Bytes received during this open",
+      "Received wire bytes over elapsed read time",
+      "Items in the current phase",
+      "Since this source open began",
+    ]);
+    expect(overviewMetricCaptions(markup(binding(progress(started, {
+      status: "queued", progress: null, queuePosition: 2, waitingMillis: 4_000, waitReason: "readers",
+    }))))).toEqual([
+      "Among eligible waiting sources",
+      "Read time starts when loading begins",
+    ]);
+  });
+
   test("local metadata allowance is not memory, completed bytes, or download speed", () => {
     const html = markup(binding(progress(start(createInspectorWorkspaceState()))));
     expect(html).toContain("Metadata requested");

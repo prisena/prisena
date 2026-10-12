@@ -887,8 +887,10 @@ fn nulls_figure(nulls: Option<u64>, values: Option<u64>) -> KeyValueRow {
                 DetailPart::number((nulls as f64 / values as f64 * 1_000.0).round() / 10.0),
                 DetailPart::text("% of values"),
             ]),
-        (Some(nulls), _) => key("Nulls", count(nulls)),
-        (None, _) => key("Nulls", Value::absent("not reported")),
+        (Some(nulls), _) => key("Nulls", count(nulls)).with_detail("Reported null values"),
+        (None, _) => {
+            key("Nulls", Value::absent("not reported")).with_detail("Null count not reported")
+        }
     };
     row.with_icon(icon::FIELD_OPTIONAL)
 }
@@ -927,8 +929,11 @@ fn pages_figure(pages: Option<PageCount>) -> KeyValueRow {
             dictionaries,
         }) if dictionaries > 0 => key("Physical Pages", count(pages))
             .with_detail_parts(counted(dictionaries as u64, "dictionary")),
-        Some(PageCount { pages, .. }) => key("Physical Pages", count(pages)),
-        None => key("Physical Pages", Value::absent("not retained")),
+        Some(PageCount { pages, .. }) => {
+            key("Physical Pages", count(pages)).with_detail("Retained Page headers")
+        }
+        None => key("Physical Pages", Value::absent("not retained"))
+            .with_detail("Page inventory unavailable"),
     };
     row.with_icon(icon::PAGE)
 }
@@ -1103,8 +1108,7 @@ pub(crate) fn open_document(
 /// The file's four headline readings, the metric strip the Overview opens
 /// with: rows, Row Groups, leaf columns and stored bytes (of how many
 /// uncompressed, at what ratio), each with the icon and tone of what it
-/// counts. A caption states only what its label and number do not
-/// (ADR-0175).
+/// counts. Every caption states its scope or the meaning of its count.
 fn file_metrics(overview: &ParquetOverview) -> Block {
     let row_groups = Value::link(
         overview.row_group_count.to_string(),
@@ -1114,8 +1118,12 @@ fn file_metrics(overview: &ParquetOverview) -> Block {
         "File",
         icon::PARQUET,
         vec![
-            key("Rows", count(overview.row_count)).with_icon(icon::RESULTS),
-            key("Row Groups", row_groups).with_icon(icon::ROW_GROUP),
+            key("Rows", count(overview.row_count))
+                .with_icon(icon::RESULTS)
+                .with_detail("Logical rows in this file"),
+            key("Row Groups", row_groups)
+                .with_icon(icon::ROW_GROUP)
+                .with_detail("Physical row groups"),
             key(
                 "Leaf columns",
                 Value::link(
@@ -1123,7 +1131,8 @@ fn file_metrics(overview: &ParquetOverview) -> Block {
                     LinkTarget::page(SCHEMA),
                 ),
             )
-            .with_icon(icon::SCHEMA),
+            .with_icon(icon::SCHEMA)
+            .with_detail("Primitive schema leaves"),
             key("Compressed", Value::bytes(overview.compressed_bytes))
                 .with_icon(icon::PARQUET)
                 .with_detail_parts(compressed_detail(
@@ -1732,9 +1741,15 @@ pub(crate) fn schema_page(overview: &ParquetOverview, storage: &[LeafColumnStora
                 .with_icon(icon::SCHEMA)
                 .with_detail(format!("of {} declared nodes", nodes.len())),
             // The same reading as the Overview's tile, in the schema's tone.
-            key("Leaf columns", count(leaf_count(schema))).with_icon(icon::SCHEMA),
-            key("Nested groups", count(group_count(schema))).with_icon(icon::TAB_GROUP),
-            key("Maximum depth", count(max_depth(schema))).with_icon(icon::OUTLINE),
+            key("Leaf columns", count(leaf_count(schema)))
+                .with_icon(icon::SCHEMA)
+                .with_detail("Primitive schema leaves"),
+            key("Nested groups", count(group_count(schema)))
+                .with_icon(icon::TAB_GROUP)
+                .with_detail("Fields containing child nodes"),
+            key("Maximum depth", count(max_depth(schema)))
+                .with_icon(icon::OUTLINE)
+                .with_detail("Top-level fields start at 1"),
         ],
     )];
     blocks.extend(leaf_storage(
@@ -1845,20 +1860,23 @@ fn field_metrics(node: &SchemaNode<'_>, stored: Option<&Stored>) -> Block {
                 DetailPart::number((nulls as f64 / stored.values as f64 * 1_000.0).round() / 10.0),
                 DetailPart::text("% of values"),
             ]),
-        Some(nulls) => key("Nulls", exact(nulls)),
+        Some(nulls) => key("Nulls", exact(nulls)).with_detail("Reported by every Column Chunk"),
         None => key("Nulls", Value::absent("not reported")).with_detail(format!(
             "{} of {} Column Chunks report a null count",
             stored.null_count_chunks, stored.chunks
         )),
     };
-    // A group's figures sum its leaves; a leaf's need no caption.
+    // A group's figures sum its leaves; a leaf's figures span its chunks.
     let (values, row_groups) = if node.is_group() {
         (
-            Some(format!("across {} leaf columns", stored.leaves)),
-            Some(format!("{} Column Chunks", stored.chunks)),
+            format!("across {} leaf columns", stored.leaves),
+            format!("{} Column Chunks", stored.chunks),
         )
     } else {
-        (None, None)
+        (
+            "Across all Row Groups".into(),
+            "One Column Chunk per Row Group".into(),
+        )
     };
     metrics(
         "Field storage",
@@ -1867,25 +1885,15 @@ fn field_metrics(node: &SchemaNode<'_>, stored: Option<&Stored>) -> Block {
             key("Compressed", exact_bytes(stored.compressed))
                 .with_icon(icon::DATA_FILE)
                 .with_detail_parts(compressed_detail(stored.uncompressed, stored.compressed)),
-            with_caption(
-                key("Values", exact(stored.values)).with_icon(icon::RESULTS),
-                values,
-            ),
+            key("Values", exact(stored.values))
+                .with_icon(icon::RESULTS)
+                .with_detail(values),
             nulls.with_icon(icon::FIELD_OPTIONAL),
-            with_caption(
-                key("Row Groups", count(stored.row_groups)).with_icon(icon::ROW_GROUP),
-                row_groups,
-            ),
+            key("Row Groups", count(stored.row_groups))
+                .with_icon(icon::ROW_GROUP)
+                .with_detail(row_groups),
         ],
     )
-}
-
-/// A figure's caption, where it has one.
-fn with_caption(row: KeyValueRow, caption: Option<String>) -> KeyValueRow {
-    match caption {
-        Some(caption) => row.with_detail(caption),
-        None => row,
-    }
 }
 
 /// What the footer declares of one field: its identity, types, repetition,
@@ -2634,8 +2642,12 @@ fn row_group_metrics(group: &RowGroup, pages: Option<PageCount>) -> Block {
         "Row Group",
         icon::ROW_GROUP,
         vec![
-            key("Rows", count(group.rows)).with_icon(icon::RESULTS),
-            key("Column Chunks", count(group.columns)).with_icon(icon::COLUMN_CHUNK),
+            key("Rows", count(group.rows))
+                .with_icon(icon::RESULTS)
+                .with_detail("Logical rows in this Row Group"),
+            key("Column Chunks", count(group.columns))
+                .with_icon(icon::COLUMN_CHUNK)
+                .with_detail("One per leaf column"),
             pages_figure(pages),
             compressed_figure(group.compressed_bytes, group.uncompressed_bytes),
         ],
@@ -2833,7 +2845,9 @@ fn column_chunk_metrics(chunk: &ColumnChunk, pages: usize, dictionary: bool) -> 
         "Column Chunk",
         icon::COLUMN_CHUNK,
         vec![
-            key("Values", count(chunk.values)).with_icon(icon::RESULTS),
+            key("Values", count(chunk.values))
+                .with_icon(icon::RESULTS)
+                .with_detail("Values, including nulls"),
             nulls_figure(chunk.null_count, Some(chunk.values)),
             pages_figure(Some(PageCount {
                 pages,
@@ -3020,14 +3034,24 @@ fn physical_page_metrics(page: &ParquetPage) -> Block {
             DetailPart::text("–"),
             DetailPart::number((first + count - 1) as f64),
         ]),
-        _ => rows,
+        _ => rows.with_detail(match page.kind {
+            ParquetPageKind::Dictionary => "Dictionary entries have no rows",
+            _ if page.row_count.or(page.num_rows).is_some() => "Logical rows in this Page",
+            _ => "Logical row count unavailable",
+        }),
     };
     metrics(
         "Physical Page",
         icon::PAGE,
         vec![
             rows.with_icon(icon::RESULTS),
-            key("Values", optional_count(page.num_values, "not reported")).with_icon(icon::RESULTS),
+            key("Values", optional_count(page.num_values, "not reported"))
+                .with_icon(icon::RESULTS)
+                .with_detail(match page.kind {
+                    ParquetPageKind::Dictionary => "Dictionary entries",
+                    _ if page.num_values.is_some() => "Values, including nulls",
+                    _ => "Value count not reported",
+                }),
             nulls_figure(page.num_nulls, page.num_values),
             compressed_figure(page.compressed_bytes, page.uncompressed_bytes),
         ],
@@ -3833,6 +3857,85 @@ mod tests {
         rows.iter().map(|row| row.label.as_str()).collect()
     }
 
+    fn assert_metric_captions(block: &Block) {
+        let Block::KeyValues {
+            rows,
+            layout: Some(KeyValuesLayout::Metrics),
+            ..
+        } = block
+        else {
+            return;
+        };
+        for row in rows {
+            let text = row
+                .detail
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty());
+            let parts = !row.detail_parts.is_empty();
+            assert!(text ^ parts, "{} must have one visible caption", row.label);
+        }
+    }
+
+    #[test]
+    fn every_metric_has_a_caption_including_absent_and_zero_readings() {
+        let (subject, overview) = demo();
+        let schema = parquet_arrow_schema(&subject).unwrap();
+        let document = open_document(&overview, &schema, &account(&subject));
+        let groups = get_row_groups(&subject, 0, 100).unwrap();
+        let chunks = get_column_chunks(&subject, 0, 0, 100).unwrap();
+        let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
+        let storage = leaf_column_storage(&subject);
+        let mut layer_pages = document.pages;
+        layer_pages.extend([
+            row_groups_page(&groups, &groups.items),
+            row_group_page(&groups.items[0], &chunks, None),
+            column_chunk_page(&chunks.items[0], &pages, true),
+            schema_page(&overview, &storage),
+            field_page(&subject, &overview, "pickup_at"),
+            field_page(&subject, &overview, "payment"),
+        ]);
+        layer_pages.extend(
+            pages
+                .items
+                .iter()
+                .map(|page| physical_page_page(&chunks.items[0], page, None)),
+        );
+        for page in layer_pages {
+            for block in &page.blocks {
+                assert_metric_captions(block);
+            }
+        }
+
+        // A caption must not depend on a positive null count, a dictionary,
+        // retained Pages, or a Page's established logical row range.
+        for row in [
+            nulls_figure(Some(0), Some(0)),
+            nulls_figure(Some(0), Some(100)),
+            nulls_figure(Some(1), None),
+            nulls_figure(None, Some(100)),
+            pages_figure(Some(PageCount::default())),
+            pages_figure(None),
+        ] {
+            assert_metric_captions(&metrics("Boundary readings", icon::PAGE, vec![row]));
+        }
+        let mut page = pages
+            .items
+            .iter()
+            .find(|page| page.preview_available)
+            .unwrap()
+            .clone();
+        page.first_row_index = None;
+        page.row_count = None;
+        page.num_rows = None;
+        page.num_values = None;
+        page.num_nulls = None;
+        assert_metric_captions(&physical_page_metrics(&page));
+
+        // A field with no stored leaf keeps an explicit absent caption.
+        let nodes = schema_nodes(&overview.schema);
+        assert_metric_captions(&field_metrics(&nodes[0], None));
+    }
+
     /// The bytes a bar draws and the whole it is drawn against.
     fn bar_bytes(row: &KeyValueRow) -> (u64, Option<u64>) {
         match row.value {
@@ -4370,15 +4473,20 @@ mod tests {
             ]
         );
         assert_eq!(tiles[1].value, Value::count(15));
-        // The file's stored bytes are the Overview's figure; a caption here
-        // states only what its label and number do not.
+        // The file's stored bytes are the Overview's figure; every schema
+        // figure states the meaning of its own count underneath.
         assert_eq!(
             tiles
                 .iter()
                 .filter(|row| row.detail.is_some() || !row.detail_parts.is_empty())
                 .map(|row| row.label.as_str())
                 .collect::<Vec<_>>(),
-            ["Top-level fields"]
+            [
+                "Top-level fields",
+                "Leaf columns",
+                "Nested groups",
+                "Maximum depth"
+            ]
         );
 
         // One row per schema node, in tree order, with the catalog's columns.
@@ -4774,7 +4882,11 @@ mod tests {
         assert_eq!(tiles[2].value, Value::count(borough.null_count.unwrap()));
         // A share of the values only where there are nulls to share.
         if borough.null_count == Some(0) {
-            assert!(tiles[2].detail_parts.is_empty() && tiles[2].detail.is_none());
+            assert!(tiles[2].detail_parts.is_empty());
+            assert_eq!(
+                tiles[2].detail.as_deref(),
+                Some("Reported by every Column Chunk")
+            );
         } else {
             assert!(
                 matches!(tiles[2].detail_parts.as_slice(), [DetailPart::Number { .. }, DetailPart::Text { value }] if value == "% of values")
@@ -5425,8 +5537,8 @@ mod tests {
                 ("Compressed", Some("parquet")),
             ]
         );
-        // A tile states at most one detail line, words or typed parts, and
-        // only where it adds a reading: here the stored bytes' whole.
+        // A tile states one detail line, words or typed parts: the count's
+        // meaning, or the stored bytes' whole and ratio.
         assert!(
             rows.iter()
                 .all(|row| !(row.detail.is_some() && !row.detail_parts.is_empty()))
@@ -5436,7 +5548,7 @@ mod tests {
                 .filter(|row| row.detail.is_some() || !row.detail_parts.is_empty())
                 .map(|row| row.label.as_str())
                 .collect::<Vec<_>>(),
-            ["Compressed"]
+            ["Rows", "Row Groups", "Leaf columns", "Compressed"]
         );
         // The stored bytes are a part of the uncompressed bytes, at a ratio:
         // both are typed readings the Workbench formats, not words, and the

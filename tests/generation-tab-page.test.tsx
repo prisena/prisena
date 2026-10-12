@@ -7,6 +7,7 @@ import { FormatFrontendProvider, createCompleteFormatFrontendsForTest, createFix
 import { I18nProvider } from "../src/i18n";
 import type { GenerationSnapshot, GenerationTabBinding } from "../src/types";
 import { generationJob, idleGeneratorController as controller } from "./generationFixtures";
+import { overviewMetricCaptions } from "./overviewMetricQueries";
 
 function tab(snapshot: GenerationSnapshot): GenerationTabBinding {
   return { tabId: "generation-tab-1", kind: "generation", jobId: snapshot.jobId, snapshot, hasError: snapshot.phase === "failed", closing: false };
@@ -16,6 +17,22 @@ function render(snapshot: GenerationSnapshot, live: GenerationSnapshot | null = 
 }
 
 describe("generation Tab page", () => {
+  test("every generation phase keeps meaningful text below all four metrics", () => {
+    const phases = ["preparing", "generating", "finalizing", "canceling", "completed", "failed", "canceled"] as const;
+    for (const phase of phases) {
+      const captions = overviewMetricCaptions(render(generationJob(phase)));
+      expect(captions.slice(0, 3)).toEqual([
+        "tpchgen 2.0.2 logical rows",
+        "region · nation",
+        "2 outputs · one format per batch",
+      ]);
+      expect(captions).toHaveLength(4);
+      expect(captions[3]).toBe(phase === "completed" ? "1.10 KiB published"
+        : phase === "failed" || phase === "canceled" ? "nothing was published"
+        : phase === "generating" ? "12 rows in the current output" : "0 rows in the current output");
+    }
+  });
+
   test("the accepted writer's page is the shared Generation page, which keeps Cancel", async () => {
     // The page loads after the first paint in the app; this server render
     // asserts the loaded page.
