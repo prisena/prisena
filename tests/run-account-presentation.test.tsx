@@ -9,6 +9,7 @@ import type { QueryRun, RunRoutePage } from "../src/types";
 import { offeredRunPages } from "../src/workbench/runPages";
 import { parquetPluginRun } from "./pluginRunFixtures";
 import { mockQueryRun, recordedQueryRun } from "./tabularFixtures";
+import { overviewMetricCaptions } from "./overviewMetricQueries";
 
 /** Another producer of the same target, under a synthetic identity. */
 const SECOND_PROVIDER_ID = "prisena.plugin.parquet-second.v1";
@@ -22,6 +23,29 @@ function renderSummary(query: QueryRun | null, canNavigate?: (page: RunRoutePage
 }
 
 describe("Run pages under the Account Grid", () => {
+  test("every Run summary metric states its own retained evidence in the bottom caption", () => {
+    const complete = { ...mockQueryRun, totalBatches: mockQueryRun.batches.length };
+    expect(overviewMetricCaptions(renderSummary(complete))).toEqual([
+      `${complete.coverage.retainedRows.toLocaleString("en")} rows retained`,
+      `${complete.batches.length} of ${complete.totalBatches} batches retained`,
+      "Engine-native plans retained",
+    ]);
+
+    const partial = { ...mockQueryRun, totalRows: 6_000, totalBatches: 12,
+      coverage: { ...mockQueryRun.coverage, totalRows: 6_000, retainedRows: 500 } };
+    expect(overviewMetricCaptions(renderSummary(partial))).toEqual([
+      "500 rows retained",
+      `${partial.batches.length} of 12 batches retained`,
+      "Engine-native plans retained",
+    ]);
+
+    expect(overviewMetricCaptions(renderSummary(partial, () => false))).toEqual([
+      "500 rows retained",
+      `${partial.batches.length} of 12 batches retained; this Run offers no Arrow page`,
+      `${partial.planEvidence.artifacts.length} engine-native artifacts retained; this Run offers no Plans page`,
+    ]);
+  });
+
   test("shows frozen resource limits as application evidence and keeps live usage separate", () => {
     const markup = renderSummary({ ...mockQueryRun, resources: { cohortId: "query-cohort-7", policyRevision: "settings-12", queryMemoryMib: 256, queryExecutionUnits: 4, executionWeight: 2 } });
     expect(markup).toContain("query-cohort-7");
@@ -117,7 +141,7 @@ describe("one Run presentation for every plugin", () => {
   test("the recorded Run's rows, batches and statement come from its frame", () => {
     const run = recordedQueryRun;
     const [summary, arrow, results, rail, grid] = pages(run);
-    // A total is no share: its figure needs no caption (ADR-0175).
+    // A caption reports retained evidence without claiming execution details.
     expect(summary).not.toContain("fully drained");
     expect(arrow).toContain("run-arrow-page");
     // The Run's figures are the Summary's; the Arrow page does not repeat them.

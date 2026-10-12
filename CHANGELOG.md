@@ -5,6 +5,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Every page figure now carries actual supporting text on its bottom line.
+  Parquet figures explain their scope or counted unit where no range or
+  compression detail was supplied, and Run figures state retained result
+  evidence. Existing specific captions and aligned three-line layout remain.
 - Intermediate breadcrumbs now open parents known through the Outline even
   if those pages were never visited. Direct jumps to a physical Page can
   return through its Column Chunk and Row Group; bounded ancestor discovery

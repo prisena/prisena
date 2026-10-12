@@ -298,9 +298,9 @@ export interface AccountClaim {
   label: string;
   value: string;
   /**
-   * The whole this reading is a part of. Required only when the reading is
-   * genuinely partial: a row count is a total, not a share, and inventing a
-   * denominator for it would state a coverage figure the evidence never made.
+   * The supporting caption: the reading's scope, meaning, range or stated
+   * whole. Page producers supply an actual caption for every figure; a total
+   * needs a scope description rather than an invented denominator.
    */
   of?: string;
   /**
@@ -311,7 +311,7 @@ export interface AccountClaim {
    */
   ofContent?: ReactElement;
   /**
-   * A reading that qualifies the value, drawn after it on the value's line: a
+   * A reading that qualifies the value, drawn at the caption's end: a
    * compression ratio's band that closes `of`. `of` still states it in words,
    * so the badge is only the picture.
    */

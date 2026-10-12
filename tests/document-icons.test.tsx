@@ -43,6 +43,8 @@ import type {
 import { PARQUET_PAGES, csvDocument, mockOverview, parquetDocument, recordedPage, type RecordedDocument } from "./documentFixtures";
 import { elementWith, openingTag } from "./markupQueries";
 import { documentView } from "./sessionFixtures";
+import { validateDocumentPageResultV1 } from "../src/generated/wire/validators";
+import { overviewMetricCaptions } from "./overviewMetricQueries";
 
 /*
  * The drawn slots of the Inspection Document: Workbench icons on pages,
@@ -173,6 +175,32 @@ function withItsFacts(page: DocumentPage): DocumentPage {
 }
 
 describe("the recorded documents' drawn slots", () => {
+  test("every recorded page metric renders actual supporting text", () => {
+    for (const [recorded, targetKind] of [[parquetDocument, "parquetFile"], [csvDocument, "csvFile"]] as const) {
+      const overview = decodeOpenDocument(recorded.open, { targetKind });
+      const pages = [...overview.document.pages];
+      for (const entry of recorded.index.projections) {
+        const payload: unknown = JSON.parse(readFileSync(new URL(`../test-data/mock/documents/${recorded.pluginId}/${entry.file}`, import.meta.url), "utf8"));
+        if (validateDocumentPageResultV1(payload)) {
+          pages.push(decodeDocumentPage(payload, payload.page.id, overview.document));
+        }
+      }
+      let checked = 0;
+      for (const page of pages) {
+        const metricRows = page.blocks.flatMap((block) => block.type === "keyValues"
+          && block.layout === "metrics" && block.tool !== "properties" ? block.rows : []);
+        if (metricRows.length === 0) continue;
+        const captions = overviewMetricCaptions(render(overview, page));
+        expect(captions.length, `${recorded.pluginId}/${page.id} metric count`).toBe(metricRows.length);
+        captions.forEach((caption, index) => {
+          expect(caption.trim().length, `${recorded.pluginId}/${page.id}/${metricRows[index]!.label} caption`).toBeGreaterThan(0);
+        });
+        checked += metricRows.length;
+      }
+      expect(checked).toBeGreaterThan(0);
+    }
+  });
+
   test("every icon name and mark id the recorded Parquet and CSV documents name resolves to a real binding", () => {
     for (const [recorded, targetKind] of [[parquetDocument, "parquetFile"], [csvDocument, "csvFile"]] as const) {
       const glyphs = recordedGlyphs(recorded, targetKind);
@@ -348,8 +376,8 @@ describe("the Document renderer draws what a document names", () => {
     // The links are the tiles' ways in, named by where they lead.
     expect(strip).toContain('aria-label="Open Row Groups"');
     expect(strip).toContain('aria-label="Open Schema"');
-    // A caption states only what its label and number do not (ADR-0175).
-    expect(strip).not.toContain("declared logical rows");
+    // Every figure has actual supporting text, not just an empty grid row.
+    expect(overviewMetricCaptions(strip).every((caption) => caption.trim().length > 0)).toBe(true);
     // The stored bytes read against what they decode to: the Worker states
     // both numbers and the ratio, the byte formatter spells them, and the
     // ratio is drawn beside its band.
@@ -376,7 +404,7 @@ describe("the Document renderer draws what a document names", () => {
     // A figure with no ratio keeps its caption as written and no badge.
     const rows = strip.slice(strip.indexOf("overview-metric is-data"), strip.indexOf("overview-metric is-level-1"));
     expect(rows).not.toContain("kpi__badge");
-    expect(rows).not.toContain("<small");
+    expect(rows).toContain("<small");
     // The file's own facts are the Properties Tool's (ADR-0156, ADR-0158):
     // the page draws none of them, and each keeps the icon it names for its
     // group there — Source the data file, Format the target, Encoding and

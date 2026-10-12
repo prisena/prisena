@@ -774,9 +774,11 @@ Runs, Documents and Arrow tables, never a format's pages:
   figures, above its accounts. Each row becomes one figure:
   - its label under the row's icon (else the block's);
   - its value through the formatters, at figure size;
-  - its detail line, where the row states one, as the caption (`detail` as
-    written, or `detailParts` with each reading through the formatters); a
-    figure without one reserves that line without inventing a reading;
+  - a supporting caption on every figure: its scope, meaning, range or
+    stated whole, authored by the producer as `detail` or `detailParts`
+    (each reading through the formatters). Existing ranges, percentages and
+    compression evidence take precedence over a general scope description;
+    the shared renderer never manufactures a denominator or source fact;
   - a 2px edge in its level's colour behind it.
 
   A link value is the figure's way in, its number underlined in that colour

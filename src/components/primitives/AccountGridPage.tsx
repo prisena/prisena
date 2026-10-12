@@ -71,9 +71,8 @@ export function AccountGridPage({
                 tone: claim.tone,
                 label: claim.label,
                 value: claim.value,
-                // A denominator-free claim is the common case: a row count is
-                // a total, not a share. Its figure draws no supporting line
-                // rather than printing an invented whole (ADR-0175).
+                // The producer supplies this reading's scope or supporting
+                // detail; the shell never invents a denominator or evidence.
                 detail: claim.of ?? "",
                 detailContent: claim.ofContent,
                 badge: claim.badge,
