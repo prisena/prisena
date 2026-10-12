@@ -75,7 +75,25 @@ comparison use the off state.
    Parquet file). Confirm source identity, Revision, schema/counts and
    producer; browse Overview, Schema, Row Groups, Column Chunks and Pages
    through Outline and Breadcrumb; exercise Preview, and open a Page to see
-   its Page detail read as it opens (ADR-0160). On every page and Tool
+   its Page detail read as it opens (ADR-0160). Open the Page's Bytes page
+   (ADR-0178) from its preview's chevron on a Page several 16 KiB windows
+   long (any Parquet file with Pages of about 1 MiB): go to the stored
+   payload's last byte and to a file offset, compare a few bytes with
+   `xxd -s <file offset> -l 16 <file>`, switch Hex and Binary and Page and
+   File offsets, and on a compressed Page switch to Decompressed. The page
+   fills the pane with no card, and the Selected bytes Tool opens in the
+   Panel. Click a stored byte and ⌘-click the third after it, and compare
+   the Tool's uint32 with those four bytes read little-endian
+   (`xxd -e -g 4`); Shift-click to extend the span to eight bytes and see
+   int64, uint64 and float64 replace the 4-byte readings, Shift-Left to seven
+   and see no number, and Escape to keep one byte. Press a byte and drag
+   across others: only the pressed byte is selected. Select a header field from the Tool's Header fields list and see its
+   bytes selected whole, its value matching the Properties Tool; from a level
+   or value byte show the decoded entries. Back returns to the Page, where
+   the Selected bytes Tool is no longer offered, and Forward to the same
+   selection. Then append a byte to the
+   file and confirm the next unread window fails `sourceChanged` while the
+   Page's other evidence stays. On every page and Tool
    (ADR-0175): tables rule their columns, head and body, and keep every row
    one line; a value too long for its column ends in an ellipsis whose
    tooltip shows it whole; the Properties Tool's Path keeps the file's name
@@ -115,8 +133,9 @@ comparison use the off state.
 8. Move and resize the main window, move a Tool (for example Properties into
    the Panel), resize a Side Bar and the sash between the Explorer and the
    Outline, set the Quick Look's colour, range and
-   numbers, the Plan's view and its map's zoom, the metric profile's order and
-   the Preview metadata rail, then quit and relaunch. The window opens where it was, the
+   numbers, the Plan's view and its map's zoom, the metric profile's order,
+   the Preview metadata rail and a Bytes page's Binary and File offset, then
+   quit and relaunch. The window opens where it was, the
    Welcome opens with every Region closed, the first file opens the remembered
    layout with its stacked Views' heights, and every control shows the
    remembered choice. A torn-off Editor
@@ -124,8 +143,10 @@ comparison use the off state.
    one alone. Delete or corrupt `workbench-state.json` in the application-config
    directory and relaunch: the defaults return (the Outline under the
    Explorer, Properties alone on the right) and the next change replaces the
-   file; a schema 1 file from an ADR-0173 build keeps its placements and is
-   rewritten as schema 2 by the next change (ADR-0173, ADR-0174).
+   file; a schema 1 file from an ADR-0173 build, or a schema 2 file from an
+   ADR-0174 build, keeps its placements and sizes, gains the Selected bytes
+   Tool right after Physical entries, and is rewritten as schema 3 by the
+   next change (ADR-0173, ADR-0174, ADR-0178).
 9. Drag every boundary (ADR-0174): each Side Bar and the Panel past the former
    420px stop until the Editor keeps 220px, below half their minimum to close
    them, and back out from the window edge; the sash between stacked Views past

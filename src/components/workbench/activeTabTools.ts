@@ -1,9 +1,11 @@
 import type { FormatCapabilities } from "../../formats/frontend";
 import {
   documentBlockTool,
+  documentPageBytesBlock,
   documentPageIdOfRoute,
   landingPageId,
   resolveDocumentPage,
+  type DocumentBytesBlock,
   type ResolvedDocumentPage,
 } from "../../formats/frontend/documentModel";
 import type {
@@ -54,6 +56,16 @@ export interface ActivePhysicalContext extends ActivePageIdentity {
 }
 
 /**
+ * What the Selected bytes Tool states the selection against (ADR-0178): the page
+ * whose Bytes page the Tab shows, and that page's one `bytes` block. Where
+ * the selection is comes from the page itself (`documentBytesSelection`).
+ */
+export interface ActiveSelectedBytesContext extends ActivePageIdentity {
+  readonly kind: "selectedBytes";
+  readonly block: DocumentBytesBlock;
+}
+
+/**
  * What the Properties Tool states (ADR-0158): the subject of the page the Tab
  * shows, and the blocks that page leaves to the Tool instead of drawing them
  * — the file's on the landing page, a Row Group's on its page, and so on
@@ -89,6 +101,7 @@ export type ActiveTabToolsProjection =
       readonly properties: null;
       readonly preview: null;
       readonly physicalEntries: null;
+      readonly selectedBytes: null;
       readonly runResult: null;
     }
   | {
@@ -97,6 +110,7 @@ export type ActiveTabToolsProjection =
       readonly properties: ActivePropertiesContext;
       readonly preview: ActivePreviewContext | null;
       readonly physicalEntries: ActivePhysicalContext | null;
+      readonly selectedBytes: ActiveSelectedBytesContext | null;
       readonly runResult: null;
     }
   | {
@@ -105,6 +119,7 @@ export type ActiveTabToolsProjection =
       readonly properties: null;
       readonly preview: null;
       readonly physicalEntries: null;
+      readonly selectedBytes: null;
       readonly runResult: ActiveRunContext | null;
     };
 
@@ -198,9 +213,10 @@ function projectProperties(
  * Admits Tool Views from the active Tab without moving lifecycle state into
  * the Tool Dock. A File Tab offers the Properties Tool; the Preview Tool when
  * its producer declares data Preview (ADR-0040 keeps it in place on pages
- * with nothing to preview); and the Physical entries Tool only while the
- * page it shows has blocks that Tool presents. A Run Tab offers only its
- * immutable result.
+ * with nothing to preview); the Physical entries Tool only while the page it
+ * shows has blocks that Tool presents; and the Selected bytes Tool only while
+ * it shows a page's Bytes page with the page's bytes (ADR-0178). A Run Tab
+ * offers only its immutable result.
  */
 export function projectActiveTabTools(
   session: InspectionSessionBinding | null,
@@ -213,6 +229,7 @@ export function projectActiveTabTools(
       properties: null,
       preview: null,
       physicalEntries: null,
+      selectedBytes: null,
       runResult: null,
     };
   }
@@ -223,6 +240,7 @@ export function projectActiveTabTools(
       properties: null,
       preview: null,
       physicalEntries: null,
+      selectedBytes: null,
       runResult: projectActiveRunContext(session),
     };
   }
@@ -241,18 +259,31 @@ export function projectActiveTabTools(
   const physicalEntries = page && physical.length > 0
     ? { kind: "physicalEntries" as const, ...page.identity, blocks: physical }
     : null;
+  const selectedBytes = projectSelectedBytes(session, page);
   return {
     activeTabKind: "file",
     availableViews: [
       ...FILE_VIEWS,
       ...(previewDeclared ? ["preview" as const] : []),
       ...(physicalEntries ? ["physicalEntries" as const] : []),
+      ...(selectedBytes ? ["selectedBytes" as const] : []),
     ],
     properties: projectProperties(session, page),
     preview,
     physicalEntries,
+    selectedBytes,
     runResult: null,
   };
+}
+
+/** The page whose Bytes page the Tab shows, while that page holds its bytes. */
+function projectSelectedBytes(
+  session: InspectionSessionBinding,
+  page: ReturnType<typeof activePage>,
+): ActiveSelectedBytesContext | null {
+  if (page === null || session.route.root !== "file" || session.route.file.view !== "bytes") return null;
+  const block = page.resolved.page === null ? undefined : documentPageBytesBlock(page.resolved.page);
+  return block === undefined ? null : { kind: "selectedBytes", ...page.identity, block };
 }
 
 function projectPreview(

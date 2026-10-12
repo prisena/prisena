@@ -47,6 +47,7 @@ describe("active Tab Tool availability", () => {
       properties: null,
       preview: null,
       physicalEntries: null,
+      selectedBytes: null,
       runResult: null,
     });
   });
@@ -165,6 +166,41 @@ describe("active Tab Tool availability", () => {
       document: { descriptors: { "page:0:0:1": pageDescriptor } },
     }));
     expect(unread.availableViews).not.toContain("physicalEntries");
+  });
+
+  test("a page's Bytes page keeps the page's Tools and adds its Selected bytes Tool (ADR-0178)", () => {
+    const onPage = route("page:0:0:1");
+    const onBytes: InspectionRoute = { root: "file", file: { ...onPage.file, view: "bytes" } };
+    const document = {
+      descriptors: { "page:0:0:1": pageDescriptor },
+      pages: { "page:0:0:1": { status: "loaded" as const, page: completed } },
+      preview: previewSlot("page:0:0:1"),
+    };
+    const page = fileTools(sessionBinding({ route: onPage, document }));
+    const bytes = fileTools(sessionBinding({ route: onBytes, document }));
+    // Properties, Physical entries and Preview follow the page; the Selected
+    // byte Tool is the Bytes page's own, after Physical entries.
+    expect(page.availableViews).not.toContain("selectedBytes");
+    expect(page.selectedBytes).toBeNull();
+    expect(bytes.availableViews).toEqual([...page.availableViews, "selectedBytes"]);
+    expect(bytes.physicalEntries?.pageId).toBe("page:0:0:1");
+    expect(bytes.preview?.slot?.pageId).toBe("page:0:0:1");
+    expect(bytes.properties).toEqual(page.properties);
+    expect(bytes.selectedBytes).toMatchObject({
+      kind: "selectedBytes",
+      pageId: "page:0:0:1",
+      tabId: page.properties.tabId,
+      subjectName: page.physicalEntries?.subjectName,
+    });
+    expect(bytes.selectedBytes?.block.type).toBe("bytes");
+    expect(bytes.selectedBytes?.block.views.map((view) => view.label)).toEqual(["On disk", "Decompressed"]);
+    // A Bytes page whose page has not brought its bytes has no byte to state.
+    const unread = fileTools(sessionBinding({
+      route: onBytes,
+      document: { descriptors: { "page:0:0:1": pageDescriptor } },
+    }));
+    expect(unread.availableViews).not.toContain("selectedBytes");
+    expect(unread.selectedBytes).toBeNull();
   });
 
   test("the Preview Tool follows the producer's declaration, not a Worker's callability", () => {

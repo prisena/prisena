@@ -108,6 +108,7 @@ import { SharedTabOutline } from "./SharedTabOutline";
 import { PropertiesToolView } from "./PropertiesToolView";
 import { PreviewToolView } from "./PreviewToolView";
 import { PhysicalEntriesToolView } from "./PhysicalEntriesToolView";
+import { SelectedBytesToolView } from "./SelectedBytesToolView";
 import { RunResultToolView } from "./RunResultToolView";
 import { projectActiveTabTools } from "./activeTabTools";
 import {
@@ -473,6 +474,16 @@ function InspectorWorkbenchLayout({
     if (!resultsRouteActive) return;
     applyDockTransition({ type: "view.reveal", view: "runResult" });
   }, [activeSession?.tab.tabId, applyDockTransition, resultsRouteActive]);
+  // A Tab that lands on a page's Bytes page shows its Selected bytes Tool
+  // (ADR-0178), as a Run's results page shows its Run Result: the byte the
+  // page selects is read there.
+  const bytesPageKey = activeTabTools.activeTabKind === "file" && activeTabTools.selectedBytes !== null
+    ? `${activeTabTools.selectedBytes.tabId}\u0000${activeTabTools.selectedBytes.pageId}`
+    : null;
+  useEffect(() => {
+    if (bytesPageKey === null) return;
+    applyDockTransition({ type: "view.reveal", view: "selectedBytes" });
+  }, [applyDockTransition, bytesPageKey]);
   const activePreview = activeTabTools.activeTabKind === "file"
     ? activeTabTools.preview
     : null;
@@ -615,6 +626,7 @@ function InspectorWorkbenchLayout({
             if (view === "properties") return <PropertiesToolView />;
             if (view === "preview") return <PreviewToolView />;
             if (view === "physicalEntries") return <PhysicalEntriesToolView />;
+            if (view === "selectedBytes") return <SelectedBytesToolView />;
             if (view === "runResult") return <RunResultToolView contextVisible={runResultContextVisible} onContextVisibleChange={setRunResultContextVisible} />;
             return assertNeverWorkbenchView(view);
             })()}

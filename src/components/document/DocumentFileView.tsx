@@ -18,9 +18,12 @@ import type {
   FileRoute,
   InspectionSessionBinding,
 } from "../../types";
+import { documentBytesPlaces } from "../../workbench/documentBytesPlace";
+import { documentBytesSelectionPort } from "../../workbench/documentBytesSelection";
 import { documentPagePointer } from "../../workbench/documentPointer";
 import { workbenchPresentationMemory } from "../../workbenchState";
 import type { DocumentBlockRenderer } from "./documentBlockRenderer";
+import { DocumentBytesPage } from "./DocumentBytesPage";
 import { DocumentRenderer, type DocumentPageActions } from "./DocumentRenderer";
 
 const NO_RENDERERS: Readonly<Record<string, DocumentBlockRenderer>> = Object.freeze({});
@@ -115,11 +118,26 @@ export function DocumentFileView({ session, route }: {
   const { actions: sessionActions } = session;
   const queryRunning = session.ui.busy === "query";
   // Where the reader points is shared with the Outline whether or not the
-  // Session can still read: it is presentation, never a read.
+  // Session can still read: it is presentation, never a read. So are where
+  // the reader was on the page's Bytes page and the bytes selected there,
+  // which the Selected bytes Tool states (ADR-0178).
   const pointer = documentPagePointer(session.tab.tabId);
   const memory = workbenchPresentationMemory;
+  const { tabId, sessionId } = session.tab;
+  const bytesPlace = useMemo(
+    () => pageId === null ? undefined : documentBytesPlaces(tabId, sessionId, pageId),
+    [pageId, sessionId, tabId],
+  );
+  const bytesSelection = useMemo(
+    () => pageId === null ? undefined : documentBytesSelectionPort(tabId, sessionId, pageId),
+    [pageId, sessionId, tabId],
+  );
+  const presentation = useMemo(() => ({
+    ...(bytesPlace === undefined ? {} : { bytesPlace }),
+    ...(bytesSelection === undefined ? {} : { bytesSelection }),
+  }), [bytesPlace, bytesSelection]);
   const actions = useMemo((): DocumentPageActions => {
-    if (!readable || pageId === null) return { pointer, memory };
+    if (!readable || pageId === null) return { pointer, memory, ...presentation };
     const canRead = (operation: DocumentOperationRef) => module !== null
       && documentFunctionIsRequestable(capabilities, module, operation.functionId);
     const waitFor = (operation: DocumentOperationRef) => liveReadWait(queryRunning, capabilities, operation);
@@ -134,15 +152,24 @@ export function DocumentFileView({ session, route }: {
       openLink: (target, label) => sessionActions.openDocumentLink(pageId, target, label),
       project: (operation) => sessionActions.projectDocument(operation),
       rows: (operation, offset, limit) => sessionActions.readDocumentRows(operation, offset, limit),
+      bytes: (view, window) => sessionActions.readDocumentBytes(view, window),
       pointer,
       memory,
+      ...presentation,
     };
-  }, [capabilities, detail, load, memory, module, pageId, pointer, queryRunning, readable, sessionActions]);
+  }, [capabilities, detail, load, memory, module, pageId, pointer, presentation, queryRunning, readable, sessionActions]);
   if (!resolved || pageId === null) {
     return (
       <div className="empty-table document-state" role="status">
         <p>{t("document.pageUnknown")}</p>
       </div>
+    );
+  }
+  // The page's Bytes page is the same page, its bytes block browsed whole.
+  if (route.view === "bytes") {
+    return (
+      <DocumentBytesPage view={view} page={resolved} landing={pageId === landingPageId(overview)}
+        actions={actions} readCost={readCost} />
     );
   }
   return (

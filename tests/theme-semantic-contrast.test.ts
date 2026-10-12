@@ -33,6 +33,8 @@ const storageTokenNames = [
   "sort-descending",
 ] as const;
 
+/** A byte view's parts (ADR-0178), one hue each. */
+const byteToneNames = ["byte-header", "byte-repetition", "byte-definition", "byte-values", "byte-opaque"] as const;
 
 describe("semantic theme contrast", () => {
   test("keeps the title bar foreground readable in both themes", () => {
@@ -89,6 +91,67 @@ describe("semantic theme contrast", () => {
     }
   });
 });
+
+describe("byte view tones", () => {
+  test("give every part of a byte view its own hue, apart from the accent", () => {
+    // Repetition and definition levels once drew the same violet.
+    expect(css).toMatch(/\.is-header \{ --byte-tone: var\(--byte-header\); \}/);
+    expect(css).toMatch(/\.is-structure \{ --byte-tone: var\(--byte-repetition\); \}/);
+    expect(css).toMatch(/\.is-presence \{ --byte-tone: var\(--byte-definition\); \}/);
+    expect(css).toMatch(/:is\(\.is-values, \.is-dictionary\) \{ --byte-tone: var\(--byte-values\); \}/);
+    expect(css).toMatch(/\.is-opaque \{ --byte-tone: var\(--byte-opaque\); \}/);
+    for (const tokens of [darkTokens, lightTokens]) {
+      const tones = byteToneNames.map((name) => tokens[name]);
+      for (const tone of tones) expect(tone).toBeDefined();
+      expect(new Set([...tones, tokens.accent, tokens["accent-strong"]]).size).toBe(tones.length + 2);
+    }
+  });
+
+  test("keep a byte readable on its part's tint of the code surface", () => {
+    // A byte is drawn in its part's tone, part way to the text, on a 14% tint
+    // of that tone over the code surface; every other header field on 22%.
+    expect(css).toContain("color: color-mix(in srgb, var(--byte-tone) 72%, var(--text-primary)); background: color-mix(in srgb, var(--byte-tone) 14%, transparent);");
+    expect(css).toContain(".document-bytes__byte.is-header.is-field-alt { background: color-mix(in srgb, var(--byte-tone) 22%, transparent); }");
+    for (const tokens of [darkTokens, lightTokens]) {
+      for (const name of byteToneNames) {
+        const foreground = mix(tokens[name], tokens["text-primary"], 0.72);
+        for (const tint of name === "byte-header" ? [0.14, 0.22] : [0.14]) {
+          expect(contrast(foreground, mix(tokens[name], tokens["surface-code"], tint))).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+});
+
+describe("byte selection", () => {
+  test("outranks every part's tint, and keeps the selected bytes readable on its wash in both themes", () => {
+    // A header field's alternate shade once outranked the selection, leaving
+    // the reader's byte white on a pale tint.
+    const tint = /\.document-bytes__byte\.is-header\.is-field-alt \{/.exec(css)!.index;
+    const selected = css.indexOf('.document-bytes__rows :is(.document-bytes__byte[aria-selected="true"], .document-bytes__char.is-selected) { color: var(--accent-fg); background: var(--accent-soft); }');
+    const focus = css.indexOf(".document-bytes__rows :is(.document-bytes__byte, .document-bytes__char).is-focus { color: var(--on-accent); background: var(--accent-strong);");
+    expect(tint).toBeGreaterThan(-1);
+    expect(selected).toBeGreaterThan(tint);
+    expect(focus).toBeGreaterThan(selected);
+    for (const [selector, tokens] of [[":root", darkTokens], ['[data-theme="light"]', lightTokens]] as const) {
+      // The wash is translucent: what the reader sees is it over the code surface.
+      const wash = readTranslucentToken(selector, "accent-soft");
+      expect(contrast(tokens["accent-fg"]!, mix(wash.color, tokens["surface-code"]!, wash.alpha))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(tokens["on-accent"] ?? darkTokens["on-accent"]!, tokens["accent-strong"]!)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+/** A theme's `rgba(r, g, b, a)` token, as its colour and its opacity. */
+function readTranslucentToken(selector: string, name: string) {
+  const marker = `${selector} {`;
+  const start = css.indexOf(marker) + marker.length;
+  const block = css.slice(start, css.indexOf("\n}", start));
+  const match = new RegExp(`--${name}:\\s*rgba\\((\\d+),\\s*(\\d+),\\s*(\\d+),\\s*([.\\d]+)\\)`).exec(block);
+  if (match === null) throw new Error(`Missing translucent --${name} in ${selector}`);
+  const [red, green, blue] = match.slice(1, 4).map((channel) => Number(channel).toString(16).padStart(2, "0"));
+  return { color: `#${red}${green}${blue}`, alpha: Number(match[4]) };
+}
 
 function sqlPalette(tokens: Record<string, string>) {
   return ["keyword", "identifier", "string", "number", "comment", "operator", "punctuation"]

@@ -1,5 +1,8 @@
 # ADR-0160: Read a page's detail when it opens
 
+> [!WARNING]
+> **Partly superseded by [ADR-0178](0178-browse-a-pages-complete-bytes-in-fixed-windows.md) on 2026-10-12:** the detail read no longer keeps "at most 64 stored bytes". It returns the first 16 KiB window of the Page's bytes as stored and, for a compressed Page, decompressed, with the Page header's fields; the page previews them, and its Bytes page, which follows the page, reads further windows as the reader browses them. The rest of this decision stands. The body below is preserved verbatim.
+
 - **Status:** Accepted on 2026-09-30 by the repository owner, who asked for
   the Introspect button to go and for its read to run when a Page opens
   ("Introspect这个按钮可以去掉了，打开Page的时候就触发"), with what it

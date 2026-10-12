@@ -337,9 +337,20 @@ export function coverageLabel(
         total: formats.number(coverage.total),
       });
     }
-    case "sample":
-      return t(coverage.truncated ? "coverage.sampleTruncated" : "coverage.sample", {
-        sampled: formats.bytes(coverage.sampledBytes),
+    case "loaded": {
+      const loaded = formats.bytes(coverage.loadedBytes);
+      const total = formats.bytes(coverage.totalBytes);
+      // Rounded alike, a shortfall would read as none: count it exactly.
+      return loaded === total
+        ? t("coverage.loadedExact", {
+            loaded: formats.number(coverage.loadedBytes),
+            total: formats.number(coverage.totalBytes),
+          })
+        : t("coverage.loaded", { loaded, total });
+    }
+    case "prefix":
+      return t("coverage.prefix", {
+        shown: formats.bytes(coverage.shownBytes),
         total: formats.bytes(coverage.totalBytes),
       });
     case "notRetained":

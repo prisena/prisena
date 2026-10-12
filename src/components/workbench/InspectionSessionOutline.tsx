@@ -19,7 +19,7 @@ import type {
   InspectionSessionBinding,
 } from "../../types";
 import { documentPagePointer } from "../../workbench/documentPointer";
-import { inspectionRouteKey } from "../../workbench/inspectionRoute";
+import { inspectionRouteKey, inspectionRoutePage } from "../../workbench/inspectionRoute";
 import {
   createInspectionOutlineDisclosureState,
   focusInspectionOutlineItem,
@@ -193,7 +193,7 @@ export function InspectionSessionOutline({
       return retainInspectionOutlineTabState(current, tabId, next);
     });
   };
-  const routeKey = inspectionRouteKey(session.route);
+  const routeKey = inspectionRouteKey(inspectionRoutePage(session.route));
   const reveal = useMemo(
     () => projectInspectionOutlineReveal(session),
     [routeKey, session.document, session.tab],

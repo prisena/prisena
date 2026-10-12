@@ -27,8 +27,9 @@
 //! layout, never configuration. A damaged document is discarded and replaced
 //! by the next write; a document from a newer schema is left untouched and
 //! nothing is written over it. A schema 1 document (ADR-0173, before stacked
-//! Views had sizes) is read as the current schema, and the next write
-//! replaces it as one.
+//! Views had sizes) and a schema 2 document (ADR-0174, before the Selected
+//! byte Tool, ADR-0178) are read as the current schema, and the next write
+//! replaces either as one.
 
 use crate::application_settings::{open_app_config_directory, write_settings_candidate};
 use rustix::fs::{FileType, Mode, OFlags};
@@ -42,9 +43,11 @@ use std::path::Path;
 
 const FILE_NAME: &str = "workbench-state.json";
 const DOCUMENT_FORMAT: &str = "prisena.workbench-state";
-const CURRENT_SCHEMA_VERSION: u64 = 2;
-/// ADR-0173's first schema, which the current one reads.
-const LEGACY_SCHEMA_VERSION: u64 = 1;
+const CURRENT_SCHEMA_VERSION: u64 = 3;
+/// ADR-0173's first schema, before stacked Views had sizes.
+const SCHEMA_WITHOUT_VIEW_SIZES: u64 = 1;
+/// ADR-0174's schema, before the Selected bytes Tool (ADR-0178).
+const SCHEMA_WITHOUT_SELECTED_BYTES: u64 = 2;
 /// Far above what a full document serializes to (a few kilobytes).
 const MAX_DOCUMENT_BYTES: u64 = 64 * 1024;
 /// Remembered presentation choices across every owner.
@@ -55,7 +58,7 @@ pub const MAX_PRESENTATION_CHOICES: usize = 64;
 pub const MAX_LAYOUT_SIZE: u32 = 16_384;
 pub const MAX_PRESENTATION_KEY_BYTES: usize = 128;
 pub const MAX_PRESENTATION_CHOICE_BYTES: usize = 32;
-const WORKBENCH_VIEW_COUNT: usize = 6;
+const WORKBENCH_VIEW_COUNT: usize = 7;
 
 const PRESENTATION_KEY_PATTERN: &str = r"^[a-z][a-z0-9]*\.[A-Za-z0-9.-]+$";
 const PRESENTATION_CHOICE_PATTERN: &str = r"^[A-Za-z0-9][A-Za-z0-9._-]*$";
@@ -69,6 +72,7 @@ pub enum WorkbenchViewId {
     Properties,
     Preview,
     PhysicalEntries,
+    SelectedBytes,
     RunResult,
 }
 
@@ -80,7 +84,8 @@ impl WorkbenchViewId {
             Self::Properties => 2,
             Self::Preview => 3,
             Self::PhysicalEntries => 4,
-            Self::RunResult => 5,
+            Self::SelectedBytes => 5,
+            Self::RunResult => 6,
         }
     }
 }
@@ -109,7 +114,7 @@ pub enum WorkbenchPanelAlignment {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkbenchRegionState {
-    #[schemars(length(max = 6))]
+    #[schemars(length(max = 7))]
     pub views: Vec<WorkbenchViewId>,
     #[schemars(default)]
     pub active_view_id: Option<WorkbenchViewId>,
@@ -150,6 +155,9 @@ pub struct WorkbenchViewSizes {
     pub physical_entries: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
+    pub selected_bytes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
     pub run_result: Option<u32>,
 }
 
@@ -161,6 +169,7 @@ impl WorkbenchViewSizes {
             self.properties,
             self.preview,
             self.physical_entries,
+            self.selected_bytes,
             self.run_result,
         ]
     }
@@ -172,7 +181,7 @@ impl WorkbenchViewSizes {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkbenchLayoutState {
     pub regions: WorkbenchLayoutRegions,
-    #[schemars(length(max = 6))]
+    #[schemars(length(max = 7))]
     pub collapsed_views: Vec<WorkbenchViewId>,
     /// How each Side Bar shares its height among its stacked Views.
     pub view_sizes: WorkbenchViewSizes,
@@ -251,6 +260,47 @@ impl WorkbenchStateDocument {
             layout: None,
             presentation: BTreeMap::new(),
         }
+    }
+
+    /// A document from before the Selected bytes Tool (ADR-0178), as the
+    /// current schema: the Tool joins the Region that holds Physical entries,
+    /// right after it, so a reader's arrangement keeps its order and the
+    /// default one becomes the default again. A document that already names
+    /// the Tool was never written by a build of its schema, so it is damaged.
+    fn with_selected_bytes(mut self) -> Option<Self> {
+        if let Some(layout) = self.layout.as_mut() {
+            let regions = [
+                &mut layout.regions.primary_sidebar,
+                &mut layout.regions.secondary_sidebar,
+                &mut layout.regions.bottom_panel,
+            ];
+            let named = regions
+                .iter()
+                .any(|region| region.views.contains(&WorkbenchViewId::SelectedBytes))
+                || layout
+                    .collapsed_views
+                    .contains(&WorkbenchViewId::SelectedBytes)
+                || layout.view_sizes.selected_bytes.is_some();
+            if named {
+                return None;
+            }
+            // A layout without Physical entries is refused by its validation,
+            // which this leaves to judge it.
+            for region in regions {
+                if let Some(position) = region
+                    .views
+                    .iter()
+                    .position(|view| *view == WorkbenchViewId::PhysicalEntries)
+                {
+                    region
+                        .views
+                        .insert(position + 1, WorkbenchViewId::SelectedBytes);
+                    break;
+                }
+            }
+        }
+        self.schema_version = CURRENT_SCHEMA_VERSION;
+        Some(self)
     }
 }
 
@@ -539,9 +589,13 @@ fn classify_document(bytes: &[u8]) -> (WorkbenchStateStartup, WorkbenchStateDocu
     }
     let document = match probe.schema_version {
         CURRENT_SCHEMA_VERSION => serde_json::from_slice::<WorkbenchStateDocument>(bytes).ok(),
-        LEGACY_SCHEMA_VERSION => serde_json::from_slice::<LegacyWorkbenchStateDocument>(bytes)
+        SCHEMA_WITHOUT_SELECTED_BYTES => serde_json::from_slice::<WorkbenchStateDocument>(bytes)
             .ok()
-            .map(WorkbenchStateDocument::from),
+            .and_then(WorkbenchStateDocument::with_selected_bytes),
+        SCHEMA_WITHOUT_VIEW_SIZES => serde_json::from_slice::<LegacyWorkbenchStateDocument>(bytes)
+            .ok()
+            .map(WorkbenchStateDocument::from)
+            .and_then(WorkbenchStateDocument::with_selected_bytes),
         _ => None,
     };
     match document {
@@ -675,7 +729,11 @@ mod tests {
                     Some(ActiveTabOutline),
                     360,
                 ),
-                bottom_panel: region(&[Preview, PhysicalEntries, RunResult], Some(Preview), 220),
+                bottom_panel: region(
+                    &[Preview, PhysicalEntries, SelectedBytes, RunResult],
+                    Some(Preview),
+                    220,
+                ),
             },
             collapsed_views: vec![],
             view_sizes: WorkbenchViewSizes {
@@ -904,6 +962,7 @@ mod tests {
             br#"{"format":"prisena.workbench-state","schemaVersion":0}"#,
             br#"{"format":"prisena.workbench-state","schemaVersion":1,"presentation":{"bad key":"on"}}"#,
             br#"{"format":"prisena.workbench-state","schemaVersion":2,"extra":true}"#,
+            br#"{"format":"prisena.workbench-state","schemaVersion":3,"extra":true}"#,
         ] {
             let directory = tempfile::tempdir().unwrap();
             fs::write(file(directory.path()), damaged).unwrap();
@@ -922,7 +981,8 @@ mod tests {
 
     /// ADR-0173's schema 1 document, as the build before ADR-0174 wrote it:
     /// its placements and choices are read, its stacked Views take their
-    /// default shares, and the next write rewrites it as schema 2.
+    /// default shares, the Selected bytes Tool joins Physical entries, and the
+    /// next write rewrites it as the current schema.
     #[test]
     fn a_schema_1_document_is_read_and_rewritten_as_the_current_schema() {
         let directory = tempfile::tempdir().unwrap();
@@ -974,6 +1034,15 @@ mod tests {
                 WorkbenchViewId::ActiveTabOutline
             ]
         );
+        assert_eq!(
+            restored.regions.bottom_panel.views,
+            vec![
+                WorkbenchViewId::Preview,
+                WorkbenchViewId::PhysicalEntries,
+                WorkbenchViewId::SelectedBytes,
+                WorkbenchViewId::RunResult
+            ]
+        );
         assert_eq!(restored.regions.bottom_panel.requested_size, 274);
         assert_eq!(restored.view_sizes, WorkbenchViewSizes::default());
         assert_eq!(
@@ -994,7 +1063,10 @@ mod tests {
         assert!(store.remember_layout(resized.clone()).unwrap());
         let written: serde_json::Value =
             serde_json::from_slice(&fs::read(file(directory.path())).unwrap()).unwrap();
-        assert_eq!(written["schemaVersion"], serde_json::json!(2));
+        assert_eq!(
+            written["schemaVersion"],
+            serde_json::json!(CURRENT_SCHEMA_VERSION)
+        );
         assert_eq!(
             written["layout"]["viewSizes"],
             serde_json::json!({ "workspaceExplorer": 300 })
@@ -1008,12 +1080,172 @@ mod tests {
         assert_eq!(reopened.view().layout, Some(resized));
     }
 
+    /// ADR-0174's schema 2 document, as the build before ADR-0178 wrote it.
+    fn schema_2_document(layout: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "format": DOCUMENT_FORMAT,
+            "schemaVersion": 2,
+            "layout": layout,
+            "presentation": { "workbench.bytes.base": "binary" },
+        })
+    }
+
+    fn schema_2_layout(
+        bottom: &[&str],
+        secondary: &[&str],
+        collapsed: &[&str],
+        sizes: serde_json::Value,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "regions": {
+                "primarySidebar": {
+                    "views": ["workspaceExplorer", "activeTabOutline"],
+                    "activeViewId": "workspaceExplorer",
+                    "visible": true,
+                    "requestedSize": 280,
+                },
+                "secondarySidebar": {
+                    "views": secondary,
+                    "activeViewId": secondary.first(),
+                    "visible": true,
+                    "requestedSize": 360,
+                },
+                "bottomPanel": {
+                    "views": bottom,
+                    "activeViewId": bottom.first(),
+                    "visible": false,
+                    "requestedSize": 240,
+                },
+            },
+            "collapsedViews": collapsed,
+            "viewSizes": sizes,
+            "panelPosition": "bottom",
+            "panelAlignment": "center",
+            "panelCrossSize": 320,
+            "panelMaximized": false,
+        })
+    }
+
+    /// A schema 2 document keeps every placement, size and choice the reader
+    /// made; the Selected bytes Tool joins whichever Region holds Physical
+    /// entries, right after it, neither collapsed nor sized; and the next
+    /// write rewrites the document as the current schema.
+    #[test]
+    fn a_schema_2_document_gains_the_selected_bytes_tool_beside_physical_entries() {
+        use WorkbenchViewId::*;
+        for (bottom, secondary, expected_bottom, expected_secondary) in [
+            (
+                vec!["preview", "physicalEntries", "runResult"],
+                vec!["properties"],
+                vec![Preview, PhysicalEntries, SelectedBytes, RunResult],
+                vec![Properties],
+            ),
+            (
+                vec!["runResult", "preview"],
+                vec!["physicalEntries", "properties"],
+                vec![RunResult, Preview],
+                vec![PhysicalEntries, SelectedBytes, Properties],
+            ),
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let legacy = schema_2_document(schema_2_layout(
+                &bottom,
+                &secondary,
+                &["physicalEntries"],
+                serde_json::json!({ "physicalEntries": 140, "properties": 200 }),
+            ));
+            fs::write(
+                file(directory.path()),
+                serde_json::to_vec_pretty(&legacy).unwrap(),
+            )
+            .unwrap();
+            let mut store = WorkbenchStateStore::open(directory.path()).unwrap();
+            assert_eq!(store.startup(), WorkbenchStateStartup::Restored);
+            let view = store.view();
+            let restored = view.layout.clone().unwrap();
+            assert_eq!(restored.regions.bottom_panel.views, expected_bottom);
+            assert_eq!(restored.regions.secondary_sidebar.views, expected_secondary);
+            assert!(!restored.regions.bottom_panel.visible);
+            assert_eq!(restored.regions.bottom_panel.requested_size, 240);
+            assert_eq!(restored.collapsed_views, vec![PhysicalEntries]);
+            assert_eq!(restored.view_sizes.physical_entries, Some(140));
+            assert_eq!(restored.view_sizes.selected_bytes, None);
+            assert_eq!(restored.panel_alignment, WorkbenchPanelAlignment::Center);
+            assert_eq!(
+                view.presentation
+                    .get("workbench.bytes.base")
+                    .map(String::as_str),
+                Some("binary")
+            );
+            // Reading is not writing: the file stays as schema 2 until a change.
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(
+                    &fs::read(file(directory.path())).unwrap()
+                )
+                .unwrap(),
+                legacy
+            );
+            assert!(
+                store
+                    .remember_presentation_choice("workbench.bytes.offsets", Some("file"))
+                    .unwrap()
+            );
+            let written: serde_json::Value =
+                serde_json::from_slice(&fs::read(file(directory.path())).unwrap()).unwrap();
+            assert_eq!(
+                written["schemaVersion"],
+                serde_json::json!(CURRENT_SCHEMA_VERSION)
+            );
+            let reopened = WorkbenchStateStore::open(directory.path()).unwrap();
+            assert_eq!(reopened.startup(), WorkbenchStateStartup::Restored);
+            assert_eq!(reopened.view().layout, Some(restored));
+        }
+    }
+
+    #[test]
+    fn a_schema_2_document_that_names_the_selected_bytes_tool_is_damaged() {
+        let standard = ["preview", "physicalEntries", "runResult"];
+        for layout in [
+            schema_2_layout(
+                &["preview", "physicalEntries", "selectedBytes", "runResult"],
+                &["properties"],
+                &[],
+                serde_json::json!({}),
+            ),
+            schema_2_layout(
+                &standard,
+                &["properties"],
+                &["selectedBytes"],
+                serde_json::json!({}),
+            ),
+            schema_2_layout(
+                &standard,
+                &["properties"],
+                &[],
+                serde_json::json!({ "selectedBytes": 120 }),
+            ),
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            fs::write(
+                file(directory.path()),
+                serde_json::to_vec(&schema_2_document(layout)).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                WorkbenchStateStore::open(directory.path())
+                    .unwrap()
+                    .startup(),
+                WorkbenchStateStartup::Discarded
+            );
+        }
+    }
+
     #[test]
     fn a_schema_1_document_with_a_schema_2_field_is_damaged() {
         let directory = tempfile::tempdir().unwrap();
         let mut document = WorkbenchStateDocument::empty();
         document.layout = Some(layout());
-        document.schema_version = LEGACY_SCHEMA_VERSION;
+        document.schema_version = SCHEMA_WITHOUT_VIEW_SIZES;
         fs::write(
             file(directory.path()),
             serde_json::to_vec(&document).unwrap(),
@@ -1070,7 +1302,7 @@ mod tests {
     #[test]
     fn a_newer_document_is_neither_read_nor_overwritten() {
         let directory = tempfile::tempdir().unwrap();
-        let newer = br#"{"format":"prisena.workbench-state","schemaVersion":3,"future":{}}"#;
+        let newer = br#"{"format":"prisena.workbench-state","schemaVersion":4,"future":{}}"#;
         fs::write(file(directory.path()), newer).unwrap();
         let mut store = WorkbenchStateStore::open(directory.path()).unwrap();
         assert_eq!(store.startup(), WorkbenchStateStartup::Newer);
@@ -1130,7 +1362,7 @@ mod tests {
         let document = WorkbenchStateDocument::empty();
         assert_eq!(
             serde_json::to_value(&document).unwrap(),
-            serde_json::json!({ "format": DOCUMENT_FORMAT, "schemaVersion": 2 })
+            serde_json::json!({ "format": DOCUMENT_FORMAT, "schemaVersion": 3 })
         );
         // A View the reader never sized is absent, not zero.
         assert_eq!(

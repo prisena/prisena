@@ -258,8 +258,8 @@ describe("the identity bar's actions", () => {
       .toContain("12 of 20 retained");
     expect(shell(<CoverageChip coverage={{ kind: "window", offset: 0, limit: 50, total: 2048 }} />))
       .toContain("account-chip--coverage");
-    expect(shell(<CoverageChip coverage={{ kind: "sample", sampledBytes: 64, totalBytes: 1024, truncated: true }} />))
-      .toContain("account-chip--coverage");
+    expect(shell(<CoverageChip coverage={{ kind: "loaded", loadedBytes: 16_384, totalBytes: 1_048_576 }} />))
+      .toContain("16.0 KiB of 1.00 MiB loaded");
     expect(shell(<CoverageChip coverage={{ kind: "notApplicable", reason: "flat" }} />)).toContain("flat");
     expect(shell(<CoverageChip coverage={{ kind: "pending" }} />)).toContain("account-chip--coverage");
   });

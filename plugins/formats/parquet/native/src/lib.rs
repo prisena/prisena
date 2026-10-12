@@ -27,23 +27,26 @@ use prisena_format_worker_runtime::{
 };
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationSpec, generate_parquet};
+use prisena_model::document::byte_window_count;
 use prisena_model::{OpenBudgetPolicy, RemoteReadBudgetPolicy};
 use prisena_parquet::metadata_tables::METADATA_TABLES;
 use prisena_parquet::quick_look::quick_look_account;
 use prisena_parquet::{
     ColumnChunk, LeafColumnStorage, OpenedParquetFile, ParquetOpenBudget, ParquetOpenTimingStage,
-    ParquetOverview, ParquetPage, ParquetPageKind, ParquetPreviewScope, ParquetSubject,
-    RemoteParquetOverviewProvenance, RowGroup, ensure_unchanged, get_column_chunks,
+    ParquetOverview, ParquetPage, ParquetPageByteView, ParquetPageKind, ParquetPreviewScope,
+    ParquetSubject, RemoteParquetOverviewProvenance, RowGroup, ensure_unchanged, get_column_chunks,
     get_parquet_pages, get_row_groups, inspect_parquet_file_from_random_access_with_timing,
     inspect_parquet_file_with_control_and_timing, inspect_parquet_page_detail_from_random_access,
     leaf_column_storage, parquet_arrow_schema, preview_parquet_data_from_random_access,
+    read_parquet_page_window_from_random_access,
 };
 use prisena_plugin_parquet_wire::quick_look::QuickLookRequest;
 use prisena_plugin_sdk::adapter::{
     MetadataTable, QueryTable, QueryTableRequest, RetainedTable, WorkerTimingStage,
 };
 use prisena_plugin_sdk::document_support::{
-    decode_rows_request, encode_document_page, encode_open_document, encode_outline_children,
+    decode_bytes_request, decode_rows_request, encode_bytes_window, encode_document_page,
+    encode_open_document, encode_outline_children,
 };
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::{current_thread_runtime, decode, encode, query_revision};
@@ -149,6 +152,16 @@ impl ParquetFunctions for ParquetAdapter {
         let (block, window) =
             decode_rows_request::<PreviewBlockRequest>(&job.private_request, "preview")?;
         self.read_preview(&mut job, block.scope, window.offset, window.limit, context)
+    }
+
+    fn page_bytes(
+        &self,
+        mut job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let (request, window) =
+            decode_bytes_request::<PageBytesRequest>(&job.private_request, "pageBytes")?;
+        self.read_page_bytes(&mut job, request, window, context)
     }
 
     fn page_introspect(
@@ -640,6 +653,60 @@ impl ParquetAdapter {
         ))?))
     }
 
+    /// One window of a physical Page's bytes (ADR-0178): the Page the
+    /// Session retained, its byte view and a window of the fixed grid. The
+    /// Page's place in the file comes from the retained inventory alone, the
+    /// window is checked against the view before anything is read, and the
+    /// read is bound to the Session's Revision on both sides.
+    fn read_page_bytes(
+        &self,
+        job: &mut AdapterJob,
+        request: PageBytesRequest,
+        window: u64,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let session = self.session_for_job(job)?;
+        let physical = retained_page(
+            &session.subject,
+            request.row_group,
+            request.column,
+            request.page,
+        )?;
+        // The stored view's length is the retained inventory's; the decoded
+        // view's is known only once decoded, and the leaf refuses a window
+        // past it.
+        if request.view == ParquetPageByteView::Stored
+            && window >= byte_window_count(physical.header_bytes + physical.compressed_bytes)
+        {
+            return Err(AdapterFailure::new("invalidByteWindow", "page-bytes"));
+        }
+        let reader = prepare_reader(
+            job.source.clone(),
+            job.credential.take(),
+            &session,
+            context,
+            ReadPurpose::LiveRead,
+        )?;
+        let runtime = current_thread_runtime("page-bytes")?;
+        let read = runtime
+            .block_on(read_parquet_page_window_from_random_access(
+                &session.subject,
+                reader.as_random_access(),
+                request.row_group,
+                request.column,
+                request.page,
+                request.view,
+                window,
+            ))
+            .map_err(|_| reader.failure_or("pageBytesFailed", "parquet"))?;
+        runtime.block_on(reader.validate_final())?;
+        Ok(result(encode_bytes_window(
+            window,
+            read.length,
+            &read.bytes,
+        )?))
+    }
+
     #[cfg(feature = "generate")]
     fn write_generation(
         &self,
@@ -859,6 +926,18 @@ struct PageIntrospectRequest {
     row_group: usize,
     column: usize,
     page: usize,
+}
+
+/// The request object a physical Page's byte view names (ADR-0178): the
+/// Page by its structural ordinals and which of its views. The window
+/// travels beside it, never a file offset.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PageBytesRequest {
+    row_group: usize,
+    column: usize,
+    page: usize,
+    view: ParquetPageByteView,
 }
 
 /// `parquet.schema`: the Schema page, one field's page (with one window of

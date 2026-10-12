@@ -22,8 +22,10 @@
 //! Only the first four are listed in the document; the rest are reached
 //! through [`LinkTarget::DeferredPage`] links and lazily listed Outline
 //! children (the same projections with `outline: true`). Table windows page
-//! with `more`/`previous`, and every `rows` block reads through the live read
-//! `parquet.preview` with a `scope`.
+//! with `more`/`previous`, every `rows` block reads through the live read
+//! `parquet.preview` with a `scope`, and a completed Page's Bytes block reads its
+//! other byte windows through the live read `parquet.page-bytes {rowGroup,
+//! column, page, view}` beside a window ordinal (ADR-0178).
 //!
 //! Every page speaks the Semantic Mark Registry's grammar the Parquet pages
 //! had before the Inspection Document (ADR-0075, ADR-0104, ADR-0107,
@@ -53,20 +55,21 @@
 
 use datafusion::arrow::datatypes::SchemaRef;
 use prisena_model::document::{
-    Block, BlockProvenance, BlockTone, BlockTool, Breadcrumb, ByteSegment, ByteTone, ColumnTone,
-    DetailPart, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget,
-    ListJoint, MAX_BREADCRUMBS, MAX_BYTE_SAMPLE_HEX, MAX_EXACT_INTEGER, MAX_KEY_VALUE_ROWS,
-    MAX_LABEL_BYTES, MAX_LIST_ITEMS, MAX_REQUEST_BYTES, MAX_SORT_KEYS, MAX_TABLE_ROWS,
-    MAX_TEXT_BYTES, MAX_TREE_DEPTH, NullPlacement, OperationRef, OutlineNode, Page, PageDescriptor,
-    SortDirection, SortKey, StatusTone, TableColumn, TreeTableExpansion, TreeTableRow, TypeLayer,
-    Value, ValueKind,
+    BYTE_WINDOW_BYTES, Block, BlockProvenance, BlockTone, BlockTool, Breadcrumb, ByteFact,
+    ByteField, ByteSegment, ByteTone, ByteView, ColumnTone, DetailPart, DocumentOverviewV1,
+    InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget, ListJoint, MAX_BREADCRUMBS,
+    MAX_BYTE_SAMPLE_HEX, MAX_EXACT_INTEGER, MAX_KEY_VALUE_ROWS, MAX_LABEL_BYTES, MAX_LIST_ITEMS,
+    MAX_REQUEST_BYTES, MAX_SORT_KEYS, MAX_TABLE_ROWS, MAX_TEXT_BYTES, MAX_TREE_DEPTH,
+    NullPlacement, OperationRef, OutlineNode, Page, PageDescriptor, SortDirection, SortKey,
+    StatusTone, TableColumn, TreeTableExpansion, TreeTableRow, TypeLayer, Value, ValueKind, hex_of,
 };
 use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
 use prisena_parquet::{
-    ColumnChunk, ColumnChunkPage, LeafColumnStorage, PageDecodedEntries, PagePayloadSectionKind,
-    ParquetOverview, ParquetPage, ParquetPageDetail, ParquetPageKind, ParquetPagePage,
-    ParquetPreviewScope, ParquetStructureCounts, RowGroup, RowGroupPage, RowRangeSource,
-    SchemaField, SortingKey,
+    ColumnChunk, ColumnChunkPage, LeafColumnStorage, PageDecodedEntries, PageDecodedPayload,
+    PageHeaderFieldName, PageHeaderFieldValue, PageHeaderFields, PagePayloadSection,
+    PagePayloadSectionKind, ParquetOverview, ParquetPage, ParquetPageDetail, ParquetPageKind,
+    ParquetPagePage, ParquetPreviewScope, ParquetStructureCounts, RowGroup, RowGroupPage,
+    RowRangeSource, SchemaField, SortingKey,
 };
 use prisena_plugin_parquet_wire::quick_look::{QuickLookSeedV1, QuickLookSubject};
 use prisena_plugin_sdk::adapter::MetadataTable;
@@ -117,9 +120,6 @@ mod kind {
     pub(super) const COLUMN_CHUNK: &str = "Column chunk";
     pub(super) const PHYSICAL_PAGE: &str = "Physical Page";
 }
-
-/// The Semantic Mark of the Page's stored payload.
-const STORED_PAYLOAD_MARK: &str = "structure.stored-payload";
 
 // ---------------------------------------------------------------------------
 // Bounded text
@@ -3209,7 +3209,7 @@ pub(crate) fn physical_page_page(
         ),
     ]);
     if let Some(detail) = detail {
-        blocks.extend(page_detail_blocks(detail));
+        blocks.extend(page_detail_blocks(chunk, page, detail));
     }
     let scope = json!({ "kind": "page", "rowGroup": row_group, "column": column_ordinal, "page": page.ordinal });
     // The Page's own read, offered from its subject bar: its rows, when it
@@ -3264,20 +3264,36 @@ fn section_tone(kind: PagePayloadSectionKind) -> ByteTone {
     }
 }
 
-/// The payload sections over the first `length` stored bytes, when the
-/// bytes are stored as they decode: each section's range inside the sample,
-/// in order, and every retained byte no section claims as one unmapped
-/// range, so the tints account for the whole sample.
-fn payload_segments(detail: &ParquetPageDetail, length: u64) -> Vec<ByteSegment> {
-    let mut sections = detail.layout.sections.iter().collect::<Vec<_>>();
+/// The codec-decoded payload sections laid over `length` payload bytes that
+/// begin `base` bytes into a view, keeping only the sections `keep` admits:
+/// each section's range in order, and every byte no admitted section claims
+/// as one unmapped range, so the tints account for the whole payload.
+fn section_ranges(
+    detail: &ParquetPageDetail,
+    base: u64,
+    length: u64,
+    keep: impl Fn(PagePayloadSectionKind) -> bool,
+) -> Vec<ByteSegment> {
+    let mut sections = detail
+        .layout
+        .sections
+        .iter()
+        .filter(|section| keep(section.kind))
+        .collect::<Vec<_>>();
     sections.sort_by_key(|section| section.decompressed_offset);
-    let unmapped = |offset: u64, end: u64| ByteSegment {
-        label: "Unmapped retained bytes".into(),
-        offset,
-        length: end - offset,
-        tone: ByteTone::Opaque,
+    let unmapped = |offset: u64, end: u64| {
+        ByteSegment::new(
+            "Unmapped payload bytes",
+            base + offset,
+            end - offset,
+            ByteTone::Opaque,
+        )
+        .with_facts(vec![ByteFact::new(
+            "Decoded as",
+            Value::absent("Not in any decoded section"),
+        )])
     };
-    let mut segments = Vec::new();
+    let mut ranges = Vec::new();
     let mut cursor = 0;
     for section in sections {
         let start = section.decompressed_offset.clamp(cursor, length);
@@ -3286,59 +3302,297 @@ fn payload_segments(detail: &ParquetPageDetail, length: u64) -> Vec<ByteSegment>
             .saturating_add(section.byte_length)
             .min(length);
         if start > cursor {
-            segments.push(unmapped(cursor, start));
+            ranges.push(unmapped(cursor, start));
             cursor = start;
         }
         if end > start {
-            segments.push(ByteSegment {
-                label: section_kind(section.kind).into(),
-                offset: start,
-                length: end - start,
-                tone: section_tone(section.kind),
-            });
+            ranges.push(
+                ByteSegment::new(
+                    section_kind(section.kind),
+                    base + start,
+                    end - start,
+                    section_tone(section.kind),
+                )
+                .with_facts(section_facts(detail, section)),
+            );
             cursor = end;
         }
     }
     if cursor < length {
-        segments.push(unmapped(cursor, length));
+        ranges.push(unmapped(cursor, length));
     }
     // One range per section and one per gap between them stays within the
     // bound the four section kinds allow.
-    segments.truncate(prisena_model::document::MAX_BYTE_SEGMENTS);
-    segments
+    ranges.truncate(prisena_model::document::MAX_BYTE_SEGMENTS);
+    ranges
 }
 
-/// The Page's stored payload as the file holds it: its retained first bytes,
-/// drawn byte by byte against the stored size. Stored as they decode, each
-/// codec-decoded section is a range in its tone; compressed, the bytes are
-/// one opaque range, since sections appear only after codec decoding.
-fn stored_payload(detail: &ParquetPageDetail) -> Block {
+/// The named ranges of a Page's bytes as the file stores them, header
+/// first. A payload stored as it decodes is tinted section by section; a
+/// payload a codec compressed is one opaque range under its codec, since its
+/// sections exist only once decoded (ADR-0041) — except a Data Page V2's
+/// level streams, which the format stores uncompressed ahead of its values,
+/// at the offsets they decode to.
+fn stored_ranges(page: &ParquetPage, detail: &ParquetPageDetail) -> Vec<ByteSegment> {
+    let header = page.header_bytes;
+    let payload = page.compressed_bytes;
+    let mut ranges = vec![
+        ByteSegment::new("Page header", 0, header, ByteTone::Header)
+            .with_facts(header_facts(page, detail)),
+    ];
+    if payload == 0 {
+        return ranges;
+    }
     let storage = &detail.storage;
-    let hex = bounded_hex(&storage.on_disk_prefix_hex);
-    let length = (hex.len() / 2) as u64;
-    let codec = label_of(&storage.codec);
-    // Compressed bytes are one opaque range under their codec; the sections
-    // exist only after decoding, in the payload layout's table.
-    let segments = if storage.compression_applied {
-        (length > 0)
-            .then(|| ByteSegment {
-                label: label_of(&format!("{codec}-compressed bytes")),
-                offset: 0,
-                length,
-                tone: ByteTone::Opaque,
-            })
-            .into_iter()
-            .collect()
-    } else {
-        payload_segments(detail, length)
+    if !storage.compression_applied {
+        ranges.extend(section_ranges(detail, header, payload, |_| true));
+        return ranges;
+    }
+    let levels = |kind| {
+        matches!(
+            kind,
+            PagePayloadSectionKind::RepetitionLevels | PagePayloadSectionKind::DefinitionLevels
+        )
     };
-    let compressed = detail.header.compressed_bytes;
+    let stored_levels = if page.kind == ParquetPageKind::DataPageV2 {
+        detail
+            .layout
+            .sections
+            .iter()
+            .filter(|section| levels(section.kind))
+            .map(|section| section.decompressed_offset + section.byte_length)
+            .max()
+            .filter(|end| *end < payload)
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    ranges.extend(section_ranges(detail, header, stored_levels, levels));
+    let codec = label_of(&storage.codec);
+    let label = label_of(&if stored_levels > 0 {
+        format!("{codec}-compressed values")
+    } else {
+        format!("{codec}-compressed payload")
+    });
+    let stored = payload - stored_levels;
+    ranges.push(
+        ByteSegment::new(label, header + stored_levels, stored, ByteTone::Opaque).with_facts(vec![
+            ByteFact::new("Codec", codec_value(&storage.codec)),
+            ByteFact::new(
+                "Stored",
+                Value::bytes_of(
+                    stored,
+                    page.uncompressed_bytes.saturating_sub(stored_levels),
+                ),
+            ),
+            ByteFact::new(
+                "Compression ratio",
+                ratio(page.uncompressed_bytes - stored_levels, stored),
+            ),
+        ]),
+    );
+    ranges
+}
+
+/// What the Page header decodes to as a whole: its Page kind, its length
+/// and how many fields the decoder read in it, or why that is not stated.
+fn header_facts(page: &ParquetPage, detail: &ParquetPageDetail) -> Vec<ByteFact> {
+    let fields = match &detail.header.fields {
+        PageHeaderFields::Recorded { fields } => count(
+            fields
+                .iter()
+                .filter(|field| field.name != PageHeaderFieldName::Stop)
+                .count(),
+        ),
+        PageHeaderFields::Unrecorded { message } => Value::absent(label_of(message)),
+    };
+    vec![
+        ByteFact::new("Page kind", page_kind_value(page.kind)),
+        ByteFact::new("Length", Value::bytes(page.header_bytes)),
+        ByteFact::new("Fields", fields),
+    ]
+}
+
+/// What Page Detail decoded a payload section to: facts of the whole
+/// section, never of one byte in it (ADR-0041).
+fn section_facts(detail: &ParquetPageDetail, section: &PagePayloadSection) -> Vec<ByteFact> {
+    let header = &detail.header;
+    let mut facts = Vec::new();
+    if let Some(encoding) = &section.encoding {
+        facts.push(ByteFact::new("Encoding", encoding_value(encoding)));
+    }
+    let physical = || {
+        ByteFact::new(
+            "Physical type",
+            physical_type(&detail.physical_type, detail.physical_type_family),
+        )
+    };
+    match section.kind {
+        PagePayloadSectionKind::RepetitionLevels => {
+            facts.push(ByteFact::new(
+                "Max level",
+                count(detail.max_repetition_level),
+            ));
+        }
+        PagePayloadSectionKind::DefinitionLevels => {
+            facts.push(ByteFact::new(
+                "Max level",
+                count(detail.max_definition_level),
+            ));
+        }
+        PagePayloadSectionKind::EncodedValues => {
+            facts.push(physical());
+            facts.push(ByteFact::new(
+                "Declared values",
+                optional_count(header.num_values, "not reported"),
+            ));
+            if let Some(nulls) = header.num_nulls {
+                facts.push(ByteFact::new("Declared nulls", count(nulls)));
+            }
+        }
+        PagePayloadSectionKind::DictionaryValues => {
+            facts.push(physical());
+            facts.push(ByteFact::new(
+                "Entries",
+                optional_count(header.num_values, "not reported"),
+            ));
+            if let Some(sorted) = header.dictionary_sorted {
+                facts.push(ByteFact::new("Sorted", yes_no(sorted)));
+            }
+        }
+    }
+    facts
+}
+
+/// The Page header's fields where the decoder read them (ADR-0178), at the
+/// On disk view's offsets, which start at the header's first byte. A stop
+/// byte is named by the structure it ends.
+fn header_byte_fields(detail: &ParquetPageDetail) -> Vec<ByteField> {
+    let PageHeaderFields::Recorded { fields } = &detail.header.fields else {
+        return Vec::new();
+    };
+    // The last field read at each depth: a stop's structure is the one
+    // before it a level up.
+    let mut opened: Vec<&str> = Vec::new();
+    fields
+        .iter()
+        .map(|field| {
+            let depth = usize::from(field.depth);
+            let label = match field.name {
+                PageHeaderFieldName::Defined { name } => {
+                    opened.truncate(depth - 1);
+                    opened.push(name);
+                    name.to_owned()
+                }
+                PageHeaderFieldName::Undefined { id, wire_type } => {
+                    format!("Unknown field {id} ({wire_type})")
+                }
+                PageHeaderFieldName::Stop => match depth.checked_sub(2) {
+                    Some(parent) => {
+                        format!("End of {}", opened.get(parent).unwrap_or(&"structure"))
+                    }
+                    None => "End of PageHeader".to_owned(),
+                },
+            };
+            ByteField {
+                label,
+                depth: field.depth,
+                offset: field.offset,
+                length: field.length,
+                value: field
+                    .value
+                    .as_ref()
+                    .map(|value| header_field_value(field.name, value)),
+            }
+        })
+        .collect()
+}
+
+/// A header field's value as the decoder read it: a checksum as the
+/// unsigned number the Page's other header facts state, an enum as its
+/// name beside its number.
+fn header_field_value(name: PageHeaderFieldName, value: &PageHeaderFieldValue) -> Value {
+    match *value {
+        PageHeaderFieldValue::Integer { value }
+            if name == (PageHeaderFieldName::Defined { name: "crc" }) =>
+        {
+            Value::code((value as i32 as u32).to_string())
+        }
+        PageHeaderFieldValue::Integer { value } if value.unsigned_abs() <= MAX_EXACT_INTEGER => {
+            Value::number(value as f64)
+        }
+        PageHeaderFieldValue::Integer { value } => Value::code(value.to_string()),
+        PageHeaderFieldValue::Enum {
+            value,
+            name: Some(name),
+        } => Value::code(format!("{name} ({value})")),
+        PageHeaderFieldValue::Enum { value, name: None } => Value::code(value.to_string()),
+        PageHeaderFieldValue::Boolean { value } => Value::boolean(value),
+        PageHeaderFieldValue::Binary { length } => Value::bytes(length),
+    }
+}
+
+/// The physical Page's bytes as the reader browses them whole (ADR-0178):
+/// as the file stores them, from its header's first byte through its stored
+/// payload's last, each byte at its file offset too, and, where a codec
+/// compressed the payload, as the codec decodes it, at offsets of its own.
+/// Each view's first window came with the detail read; a longer view reads
+/// its other windows through `parquet.page-bytes`, which addresses the Page
+/// by its ordinals and a window of the fixed grid, never by an offset.
+fn page_byte_views(chunk: &ColumnChunk, page: &ParquetPage, detail: &ParquetPageDetail) -> Block {
+    let read = |view: &str, length: u64| {
+        (length > BYTE_WINDOW_BYTES).then(|| {
+            operation(
+                "parquet.page-bytes",
+                json!({ "rowGroup": chunk.row_group, "column": chunk.ordinal, "page": page.ordinal, "view": view }),
+            )
+        })
+    };
+    let stored = page.header_bytes + page.compressed_bytes;
+    let mut views = vec![ByteView {
+        label: "On disk".into(),
+        offset_label: "Page offset".into(),
+        length: stored,
+        file_offset: Some(page.offset),
+        ranges: stored_ranges(page, detail),
+        fields: header_byte_fields(detail),
+        first_window: Some(hex_of(&detail.storage.on_disk_first_window)),
+        read: read("stored", stored),
+        unavailable: None,
+    }];
+    // A payload stored as it decodes has one view: its bytes on disk are
+    // already its decoded bytes.
+    if detail.storage.compression_applied {
+        let decoded = |length| ByteView {
+            label: "Decompressed".into(),
+            offset_label: "Payload offset".into(),
+            length,
+            file_offset: None,
+            ranges: Vec::new(),
+            fields: Vec::new(),
+            first_window: None,
+            read: None,
+            unavailable: None,
+        };
+        views.push(match &detail.decoded_payload {
+            PageDecodedPayload::Available {
+                length,
+                first_window,
+            } => ByteView {
+                ranges: section_ranges(detail, 0, *length, |_| true),
+                first_window: Some(hex_of(first_window)),
+                read: read("decoded", *length),
+                ..decoded(*length)
+            },
+            PageDecodedPayload::Unavailable { message } => ByteView {
+                unavailable: Some(text_of(message)),
+                ..decoded(page.uncompressed_bytes)
+            },
+        });
+    }
     Block::Bytes {
-        title: Some("On-disk Page payload".into()),
-        hex,
-        total: (compressed >= length).then_some(compressed),
-        segments,
-        note: None,
+        title: Some("Bytes".into()),
+        views,
         tool: None,
         icon: Some(icon::PAGE_DATA.into()),
         // The source's own stored bytes, as they are.
@@ -3360,8 +3614,7 @@ fn yes_no(value: bool) -> Value {
     Value::text(if value { "Yes" } else { "No" })
 }
 
-/// How the Page's payload is stored: its codec, whether it was applied and
-/// the bounded sample of it the page draws.
+/// How the Page's payload is stored: its codec and whether it was applied.
 fn stored_payload_facts(detail: &ParquetPageDetail) -> Block {
     let storage = &detail.storage;
     let mut rows = vec![
@@ -3371,21 +3624,6 @@ fn stored_payload_facts(detail: &ParquetPageDetail) -> Block {
     if let Some(compressed) = detail.header.v2_values_compressed {
         rows.push(key("V2 values compressed", yes_no(compressed)));
     }
-    rows.extend([
-        key("Sampled bytes", byte_count(storage.sampled_bytes)),
-        key(
-            "Payload sample",
-            Value::marked(
-                if storage.sample_truncated {
-                    "Bounded prefix only"
-                } else {
-                    "Complete retained sample"
-                },
-                STORED_PAYLOAD_MARK,
-            ),
-        )
-        .trace(),
-    ]);
     properties("Stored payload", icon::DATA_FILE, rows).with_tone(BlockTone::File)
 }
 
@@ -3424,7 +3662,11 @@ fn levels(detail: &ParquetPageDetail) -> Block {
 /// the value provenance, the codec-decoded payload layout and the decoded
 /// physical entries, which the Physical entries Tool presents. Decoded
 /// positions are physical entries, never logical rows.
-fn page_detail_blocks(detail: &ParquetPageDetail) -> Vec<Block> {
+fn page_detail_blocks(
+    chunk: &ColumnChunk,
+    page: &ParquetPage,
+    detail: &ParquetPageDetail,
+) -> Vec<Block> {
     let header = &detail.header;
     let not_reported = |value: &Option<String>| {
         value
@@ -3457,7 +3699,7 @@ fn page_detail_blocks(detail: &ParquetPageDetail) -> Vec<Block> {
     ));
 
     let mut blocks = vec![
-        stored_payload(detail),
+        page_byte_views(chunk, page, detail),
         Block::KeyValues {
             title: Some("Physical value provenance".into()),
             rows: provenance,
@@ -4289,14 +4531,14 @@ mod tests {
             .collect::<Vec<_>>();
         let once = stated.iter().collect::<std::collections::BTreeSet<_>>();
         assert_eq!(once.len(), stated.len(), "{stated:?}");
-        for fact in [
-            "Physical type",
-            "Maximum definition level",
-            "Codec",
-            "Sampled bytes",
-        ] {
+        for fact in ["Physical type", "Maximum definition level", "Codec"] {
             assert!(stated.iter().any(|label| label == fact), "{fact}");
         }
+        // The Bytes block states the Page's bytes whole; no fact samples them.
+        assert!(
+            !stated.iter().any(|label| label.contains("Sample")),
+            "{stated:?}"
+        );
 
         assert_eq!(
             properties_of(&field_page(&subject, &overview, "vendor_id")),
@@ -5455,31 +5697,64 @@ mod tests {
         };
         assert_eq!(rows(&page), 1);
         assert_eq!(rows(&page), rows(&retained));
-        let Some(Block::Bytes {
-            hex,
-            total,
-            segments,
-            note,
-            ..
-        }) = page
+        let Some(Block::Bytes { views, .. }) = page
             .blocks
             .iter()
             .find(|block| matches!(block, Block::Bytes { .. }))
         else {
-            panic!("the stored byte sample is a bytes block");
+            panic!("the Page's bytes are a bytes block");
         };
-        assert_eq!(*hex, detail.storage.on_disk_prefix_hex);
-        assert!(hex.len() <= 128, "at most 64 sampled bytes");
-        assert_eq!(*total, Some(detail.header.compressed_bytes));
-        // The tints account for every retained byte, in order.
-        let mut cursor = 0;
-        for segment in segments {
-            assert_eq!(segment.offset, cursor);
-            cursor += segment.length;
+        // The bytes as stored run from the header's first byte through the
+        // stored payload's last, at the header's file offset, and hold their
+        // first window; each view's tints account for every byte, in order.
+        let stored = &views[0];
+        assert_eq!(stored.file_offset, Some(detail.header.file_offset));
+        assert_eq!(
+            stored.length,
+            detail.header.header_bytes + detail.header.compressed_bytes
+        );
+        assert_eq!(
+            stored.first_window.as_deref(),
+            Some(hex_of(&detail.storage.on_disk_first_window).as_str())
+        );
+        assert_eq!(stored.ranges[0].tone, ByteTone::Header);
+        assert_eq!(stored.ranges[0].length, detail.header.header_bytes);
+        // The header's fields where the decoder read them tile its bytes,
+        // from its Page type to the stop byte that ends it.
+        let fields = &stored.fields;
+        assert_eq!(
+            fields.first().map(|field| field.label.as_str()),
+            Some("type")
+        );
+        assert_eq!(
+            fields
+                .last()
+                .map(|field| (field.label.as_str(), field.depth)),
+            Some(("End of PageHeader", 1))
+        );
+        assert_eq!(
+            fields.iter().map(|field| field.length).sum::<u64>(),
+            detail.header.header_bytes
+        );
+        assert!(fields.iter().any(|field| field.depth == 2));
+        for view in views {
+            let mut cursor = 0;
+            for range in &view.ranges {
+                assert_eq!(range.offset, cursor);
+                cursor += range.length;
+            }
+            assert_eq!(cursor, view.length, "{}", view.label);
         }
-        assert_eq!(cursor, (hex.len() / 2) as u64);
-        // The tints and the payload layout's table say it; no note repeats it.
-        assert!(note.is_none());
+        // A compressed payload's decoded bytes are a view of their own,
+        // stating no file offset.
+        assert_eq!(
+            views.len(),
+            1 + usize::from(detail.storage.compression_applied)
+        );
+        if let Some(decoded) = views.get(1) {
+            assert_eq!(decoded.file_offset, None);
+            assert_eq!(decoded.offset_label, "Payload offset");
+        }
         // Its value provenance is a path of stages, ending in the physical
         // type the value stream decodes to.
         let Some(Block::KeyValues { rows, .. }) = page.blocks.iter().find(|block| {
@@ -5731,11 +6006,10 @@ mod tests {
             Some(&inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap()),
         ));
         assert_eq!(detail.icon.as_deref(), Some(icon::PAGE));
-        assert!(
-            serde_json::to_string(&detail)
-                .unwrap()
-                .contains(&format!(r#""mark":"{STORED_PAYLOAD_MARK}""#))
-        );
+        assert!(detail.blocks.iter().any(|block| matches!(
+            block,
+            Block::Bytes { icon: Some(icon), .. } if icon == icon::PAGE_DATA
+        )));
         glyphs.page(&detail);
 
         // Every level's icon, every storage, Page-kind and cardinality mark
@@ -5773,16 +6047,18 @@ mod tests {
     }
 
     #[test]
-    fn stored_bytes_are_tinted_by_the_payload_section_they_decode_to() {
-        use prisena_parquet::{PagePayloadLayout, PagePayloadSection, PageStorageEvidence};
+    fn page_bytes_are_tinted_by_what_each_view_holds() {
+        use prisena_parquet::{PageHeaderField, PagePayloadLayout, PageStorageEvidence};
         let (subject, _) = demo();
+        let chunk = get_column_chunks(&subject, 0, 0, 1).unwrap().items[0].clone();
         let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
-        let data = pages
+        let mut page = pages
             .items
             .iter()
             .find(|page| page.preview_available)
-            .expect("the demo Column Chunk has a Data Page");
-        let mut detail = inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap();
+            .expect("the demo Column Chunk has a Data Page")
+            .clone();
+        let mut detail = inspect_parquet_page_detail(&subject, 0, 0, page.ordinal).unwrap();
         let section = |kind, offset, length| PagePayloadSection {
             kind,
             encoding: None,
@@ -5792,57 +6068,236 @@ mod tests {
             sampled_bytes: 0,
             sample_truncated: false,
         };
+        page.kind = ParquetPageKind::DataPageV1;
+        page.header_bytes = 3;
+        page.compressed_bytes = 410;
+        page.uncompressed_bytes = 410;
+        detail.header.num_values = Some(100);
+        detail.header.num_nulls = None;
+        // A header of one field and its stop byte.
+        detail.header.fields = PageHeaderFields::Recorded {
+            fields: vec![
+                PageHeaderField {
+                    name: PageHeaderFieldName::Defined { name: "type" },
+                    depth: 1,
+                    offset: 0,
+                    length: 2,
+                    value: Some(PageHeaderFieldValue::Enum {
+                        value: 0,
+                        name: Some("DATA_PAGE"),
+                    }),
+                },
+                PageHeaderField {
+                    name: PageHeaderFieldName::Stop,
+                    depth: 1,
+                    offset: 2,
+                    length: 1,
+                    value: None,
+                },
+            ],
+        };
         detail.storage = PageStorageEvidence {
             codec: "UNCOMPRESSED".into(),
             compression_applied: false,
             compression_ratio: None,
-            on_disk_prefix_hex: "0102030405060708090a".into(),
-            sampled_bytes: 10,
-            sample_truncated: true,
+            on_disk_first_window: (0..413_u32).map(|byte| byte as u8).collect(),
         };
-        // Sections out of order, a gap between them, and the value stream
-        // running past the retained bytes.
+        // Sections out of order, a gap between them, and bytes after the
+        // last one.
         detail.layout = PagePayloadLayout {
             sections: vec![
                 section(PagePayloadSectionKind::EncodedValues, 6, 400),
                 section(PagePayloadSectionKind::DefinitionLevels, 0, 4),
             ],
         };
-        let Block::Bytes { segments, .. } = stored_payload(&detail) else {
-            panic!("a bytes block");
-        };
-        assert_eq!(
-            segments
+        let tints = |ranges: &[ByteSegment]| {
+            ranges
                 .iter()
-                .map(|segment| (segment.offset, segment.length, segment.tone))
-                .collect::<Vec<_>>(),
+                .map(|range| (range.offset, range.length, range.tone))
+                .collect::<Vec<_>>()
+        };
+        let views = |detail: &ParquetPageDetail, page: &ParquetPage| {
+            let block = page_byte_views(&chunk, page, detail);
+            block.validate().unwrap();
+            let Block::Bytes { views, title, .. } = block else {
+                panic!("a bytes block");
+            };
+            assert_eq!(title.as_deref(), Some("Bytes"));
+            views
+        };
+        fn facts(range: &ByteSegment) -> Vec<(&str, Value)> {
+            range
+                .facts
+                .iter()
+                .map(|fact| (fact.label.as_str(), fact.value.clone()))
+                .collect()
+        }
+        // Stored as it decodes: one view, the header then each section at
+        // its payload offset, every unclaimed byte unmapped.
+        let stored = views(&detail, &page);
+        assert_eq!(
+            stored.len(),
+            1,
+            "an uncompressed payload is its own decoding"
+        );
+        assert_eq!(
+            tints(&stored[0].ranges),
             [
-                (0, 4, ByteTone::Presence),
-                (4, 2, ByteTone::Opaque),
-                (6, 4, ByteTone::Values),
+                (0, 3, ByteTone::Header),
+                (3, 4, ByteTone::Presence),
+                (7, 2, ByteTone::Opaque),
+                (9, 400, ByteTone::Values),
+                (409, 4, ByteTone::Opaque),
             ]
         );
-        assert_eq!(segments[1].label, "Unmapped retained bytes");
+        assert_eq!(stored[0].ranges[2].label, "Unmapped payload bytes");
+        assert_eq!(stored[0].file_offset, Some(page.offset));
 
-        // Compressed, the stored bytes are one opaque range under the codec.
+        // Each range states what it decodes to as a whole; the header's own
+        // fields lie where the decoder read them, a stop byte named by the
+        // structure it ends.
+        assert_eq!(
+            facts(&stored[0].ranges[0]),
+            [
+                ("Page kind", page_kind_value(ParquetPageKind::DataPageV1)),
+                ("Length", Value::bytes(3)),
+                ("Fields", Value::count(1)),
+            ]
+        );
+        assert_eq!(
+            facts(&stored[0].ranges[2]),
+            [("Decoded as", Value::absent("Not in any decoded section"))]
+        );
+        assert_eq!(
+            facts(&stored[0].ranges[3])
+                .iter()
+                .map(|(label, _)| *label)
+                .collect::<Vec<_>>(),
+            ["Physical type", "Declared values"]
+        );
+        assert_eq!(facts(&stored[0].ranges[3])[1].1, Value::count(100));
+        assert_eq!(
+            facts(&stored[0].ranges[1]),
+            [("Max level", count(detail.max_definition_level))]
+        );
+        assert_eq!(
+            stored[0]
+                .fields
+                .iter()
+                .map(|field| (field.label.as_str(), field.depth, field.value.clone()))
+                .collect::<Vec<_>>(),
+            [
+                ("type", 1, Some(Value::code("DATA_PAGE (0)"))),
+                ("End of PageHeader", 1, None),
+            ]
+        );
+        assert_eq!(
+            (stored[0].length, stored[0].read.as_ref()),
+            (413, None),
+            "one window holds it all"
+        );
+
+        // Compressed, the stored payload is one opaque range under its codec,
+        // and the decoded payload is a view of its own.
         detail.storage.codec = "ZSTD".into();
         detail.storage.compression_applied = true;
-        let block = stored_payload(&detail);
-        block.validate().unwrap();
-        let Block::Bytes { segments, note, .. } = block else {
-            panic!("a bytes block");
+        page.uncompressed_bytes = 900;
+        detail.decoded_payload = PageDecodedPayload::Available {
+            length: 900,
+            first_window: vec![7; 900],
         };
-        assert_eq!(segments.len(), 1);
-        assert_eq!(segments[0].label, "ZSTD-compressed bytes");
-        assert_eq!(segments[0].tone, ByteTone::Opaque);
-        assert_eq!(note, None);
+        detail.layout.sections = vec![
+            section(PagePayloadSectionKind::DefinitionLevels, 0, 4),
+            section(PagePayloadSectionKind::EncodedValues, 4, 896),
+        ];
+        let compressed = views(&detail, &page);
+        assert_eq!(
+            tints(&compressed[0].ranges),
+            [(0, 3, ByteTone::Header), (3, 410, ByteTone::Opaque)]
+        );
+        assert_eq!(compressed[0].ranges[1].label, "ZSTD-compressed payload");
+        assert_eq!(
+            facts(&compressed[0].ranges[1]),
+            [
+                ("Codec", codec_value("ZSTD")),
+                ("Stored", Value::bytes_of(410, 900)),
+                ("Compression ratio", ratio(900, 410)),
+            ]
+        );
+        assert_eq!(compressed[1].label, "Decompressed");
+        assert!(
+            compressed[1].fields.is_empty(),
+            "the header is on disk only"
+        );
+        assert_eq!(
+            compressed[1].file_offset, None,
+            "decoded bytes are at no file offset"
+        );
+        assert_eq!(
+            tints(&compressed[1].ranges),
+            [(0, 4, ByteTone::Presence), (4, 896, ByteTone::Values)]
+        );
 
-        // Nothing retained draws no range.
-        detail.storage.on_disk_prefix_hex.clear();
-        let Block::Bytes { segments, .. } = stored_payload(&detail) else {
-            panic!("a bytes block");
+        // A Data Page V2 stores its level streams uncompressed ahead of its
+        // compressed values: they keep their tints on disk.
+        page.kind = ParquetPageKind::DataPageV2;
+        detail.layout.sections = vec![
+            section(PagePayloadSectionKind::RepetitionLevels, 0, 2),
+            section(PagePayloadSectionKind::DefinitionLevels, 2, 3),
+            section(PagePayloadSectionKind::EncodedValues, 5, 895),
+        ];
+        assert_eq!(
+            tints(&views(&detail, &page)[0].ranges),
+            [
+                (0, 3, ByteTone::Header),
+                (3, 2, ByteTone::Structure),
+                (5, 3, ByteTone::Presence),
+                (8, 405, ByteTone::Opaque),
+            ]
+        );
+        let v2 = views(&detail, &page);
+        assert_eq!(v2[0].ranges[3].label, "ZSTD-compressed values");
+        assert_eq!(
+            facts(&v2[0].ranges[3])[1],
+            ("Stored", Value::bytes_of(405, 895))
+        );
+
+        // A view longer than one window names the read of its other windows,
+        // addressing the Page by its ordinals and the view, never an offset.
+        page.compressed_bytes = 40_000;
+        detail.storage.on_disk_first_window = vec![1; BYTE_WINDOW_BYTES as usize];
+        let long = views(&detail, &page);
+        let read = long[0]
+            .read
+            .as_ref()
+            .expect("a long view reads its windows");
+        assert_eq!(read.function_id, "parquet.page-bytes");
+        assert_eq!(
+            read.request,
+            json!({ "rowGroup": 0, "column": 0, "page": page.ordinal, "view": "stored" })
+        );
+        assert_eq!(
+            long[1].read, None,
+            "the decoded payload fits its first window"
+        );
+
+        // A payload Page Detail could not decode says why, holding nothing.
+        detail.decoded_payload = PageDecodedPayload::Unavailable {
+            message: "Page Detail decodes a payload of at most 8388608 bytes.".into(),
         };
-        assert!(segments.is_empty());
+        let undecoded = views(&detail, &page);
+        assert_eq!(
+            undecoded[1].unavailable.as_deref(),
+            Some("Page Detail decodes a payload of at most 8388608 bytes.")
+        );
+        assert_eq!(
+            (
+                undecoded[1].first_window.as_ref(),
+                undecoded[1].read.as_ref()
+            ),
+            (None, None)
+        );
+        assert_eq!(undecoded[1].length, page.uncompressed_bytes);
     }
 
     /// Each listing draws one reading per cell (ADR-0175), its columns in the

@@ -321,6 +321,10 @@ describe("Inspector Workspace state", () => {
     expect(routeForLatestRevision(page("row-group:0"), overview)).toEqual(page());
     // A listed page, Query and the Revision are the document's own.
     expect(routeForLatestRevision(page("row-groups"), overview)).toEqual(page("row-groups"));
+    // A page's Bytes page follows its page (ADR-0178).
+    const bytes = (pageId: string) => ({ root: "file" as const, file: { ...page(pageId).file, view: "bytes" as const } });
+    expect(routeForLatestRevision(bytes("row-groups"), overview)).toEqual(bytes("row-groups"));
+    expect(routeForLatestRevision(bytes("page:0:0:1"), overview)).toEqual(page());
     expect(routeForLatestRevision({ root: "query" }, overview)).toEqual({ root: "query" });
     expect(routeForLatestRevision({ root: "revision" }, overview)).toEqual({ root: "revision" });
     // Within a Session, a Run route needs a Run.
@@ -350,6 +354,14 @@ describe("Inspector Workspace state", () => {
 
     expect(getSessionState(state, "session-a")?.document.pages["row-groups"]?.status).toBe("loaded");
     expect(getSessionState(state, "session-b")?.document.pages["row-groups"]).toBeUndefined();
+    expect(getSessionState(state, "session-a")?.scrollByRoute[inspectionRouteKey(page("row-groups"))]).toEqual({
+      top: 240,
+      left: 18,
+    });
+    // A page's Bytes page scrolls as a place of its own (ADR-0178).
+    const bytes = { root: "file" as const, file: { ...page("row-groups").file, view: "bytes" as const } };
+    state = reduce(state, { type: "session/set-scroll", sessionId: "session-a", route: bytes, top: 12, left: 0 });
+    expect(getSessionState(state, "session-a")?.scrollByRoute[inspectionRouteKey(bytes)]).toEqual({ top: 12, left: 0 });
     expect(getSessionState(state, "session-a")?.scrollByRoute[inspectionRouteKey(page("row-groups"))]).toEqual({
       top: 240,
       left: 18,

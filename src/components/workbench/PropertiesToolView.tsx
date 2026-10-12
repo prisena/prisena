@@ -1,20 +1,21 @@
-import { useRef, type CSSProperties, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { TargetKind } from "../../types";
 import { cx } from "../../shared/classNames";
-import { useObservedSize } from "../../shared/useObservedSize";
 import { ProvenanceChip } from "../primitives/AccountCard";
-import { EvidenceValueView, evidenceShareWords } from "../primitives/StructureLedger";
 import { Tag } from "../primitives/Tag";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
-import type { AccountProvenance } from "../primitives/accountEvidence";
-import { evidenceMagnitude, type EvidenceRow } from "../primitives/structureEvidence";
 import { inspectorBusyMessageKey } from "./inspectorBusyLabels";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { projectActiveTabTools, type ActivePageBlock } from "./activeTabTools";
-import { balanceLattice, latticeColumnCount, type LatticeSegment } from "./propertiesLattice";
+import {
+  DEFAULT_PROVENANCE,
+  PropertiesList,
+  type PropertiesFact,
+  type PropertiesGroup,
+} from "./PropertiesList";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { targetKindLabelKey } from "../../formats/frontend/targetPresentation";
 import { documentDetailText, documentEvidenceValue, documentValueText } from "../document/documentValues";
@@ -27,22 +28,6 @@ type Translate = ReturnType<typeof useI18n>["t"];
 /** A page below the file that names no icon of its own is drawn as a page. */
 const SUBJECT_VISUAL = { icon: "page", tone: "page" } as const;
 
-/** One fact of a group: a ledger row, with its reading in words for its tooltip. */
-interface PropertiesFact extends EvidenceRow {
-  readonly text: string;
-  /** The row's own detail line, where it states one. */
-  readonly detail?: string;
-}
-
-/** One block's facts under its title, in the colour of the level it describes. */
-interface PropertiesGroup {
-  readonly key: string;
-  readonly title: string;
-  readonly icon: WorkbenchIconName;
-  readonly tone: OverviewDetailTone;
-  readonly provenance: AccountProvenance;
-  readonly facts: readonly PropertiesFact[];
-}
 
 /** One block's caveats: prose under the list, never squeezed into a row. */
 interface PropertiesNote {
@@ -165,135 +150,6 @@ export function PropertiesToolView() {
   );
 }
 
-/**
- * The groups as one list, balanced over as many columns as the Tool's width
- * holds (`propertiesLattice.ts`), each group its own listing, a gap apart from
- * the one above it in its column. A reading that must wrap — an identifier is
- * never clipped — makes its row, and so its column, a line taller.
- */
-function PropertiesList({ groups, shared }: {
-  groups: readonly PropertiesGroup[];
-  shared: AccountProvenance | null;
-}): ReactNode {
-  const { t } = useI18n();
-  const measured = useRef<HTMLDivElement>(null);
-  const { width } = useObservedSize(measured);
-  const packed = balanceLattice(groups, latticeColumnCount(width));
-  const lattice = { "--properties-columns": String(packed.length) } as CSSProperties;
-  return (
-    <div ref={measured} className="properties-tool__list" style={lattice}>
-      {packed.map((column, index) => (
-        <div key={index} className="properties-tool__column">
-          {column.map((segment) => (
-            <PropertiesSegment
-              key={`${segment.group.key}/${segment.continued ? "continued" : "head"}`}
-              segment={segment}
-              shared={shared}
-              continuedLabel={t("propertiesTool.continued")}
-            />
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/**
- * One group's stretch of a column: its head, then its facts there. A group
- * carried on from the column before draws its head again, marked continued;
- * that head is for the eye, so it is hidden from assistive technology, which
- * reads the list in order and has just read the group's first facts.
- */
-function PropertiesSegment({ segment, shared, continuedLabel }: {
-  segment: LatticeSegment<PropertiesGroup>;
-  shared: AccountProvenance | null;
-  continuedLabel: string;
-}): ReactNode {
-  const { group, continued } = segment;
-  const head = (
-    <div className="properties-tool__head" aria-hidden={continued ? true : undefined}>
-      <span className="properties-tool__icon" aria-hidden="true">
-        <WorkbenchIcon name={group.icon} />
-      </span>
-      <span className="properties-tool__title">{group.title}</span>
-      {continued && <span className="properties-tool__continued">{continuedLabel}</span>}
-      {/* A group is its block's rows, always whole, so its coverage draws no
-        * chip (ADR-0157); its provenance is on its head only where the groups'
-        * differ. */}
-      {!continued && shared === null && group.provenance !== DEFAULT_PROVENANCE
-        && <ProvenanceChip provenance={group.provenance} />}
-    </div>
-  );
-  const facts = segment.facts.length === 0 ? null : (
-    <dl className="properties-tool__facts" aria-label={continued ? group.title : undefined}>
-      {segment.facts.map(({ fact, index }) => (
-        // Bands alternate by the fact's place in its group, as a page
-        // listing's rows do: the first plain, the second banded. A group
-        // carried on keeps its alternation across the break.
-        <PropertiesFactRow key={index} fact={fact} band={index % 2 === 1} />
-      ))}
-    </dl>
-  );
-  return continued ? (
-    <div className={cx("properties-tool__group", `is-${group.tone}`, "is-continued")}>
-      {head}
-      {facts}
-    </div>
-  ) : (
-    <section className={cx("properties-tool__group", `is-${group.tone}`)} aria-label={group.title}>
-      {head}
-      {facts}
-    </section>
-  );
-}
-
-/**
- * One fact: its term, then its reading at the column's end. A share of a
- * declared whole is a small gauge in the group's colour before the reading,
- * so readings stay flush with the column's edge; the share stays in words
- * for assistive technology. A whole is a full, faint gauge.
- *
- * A gauged reading sits in a box of one width, so every gauge in a column
- * ends in the same place whatever the reading's length or weight: a lead
- * reading is bold and wider, and a gauge set against the words alone moved
- * with them.
- */
-function PropertiesFactRow({ fact, band }: { fact: PropertiesFact; band: boolean }): ReactNode {
-  const { formats, t } = useI18n();
-  const magnitude = evidenceMagnitude(fact.value);
-  // A zero share draws nothing: zero is not tiny, it is absent, and a gauge
-  // for absence reads as a very small presence.
-  const gauged = magnitude !== null && (magnitude.isBasis || magnitude.fraction > 0);
-  const share = magnitude !== null && !magnitude.isBasis && magnitude.fraction > 0
-    ? evidenceShareWords(magnitude, formats, t)
-    : null;
-  const tooltip = fact.detail === undefined ? `${fact.term}: ${fact.text}` : `${fact.term}: ${fact.text} — ${fact.detail}`;
-  return (
-    <div className={cx("properties-tool__fact", `is-rank-${fact.rank ?? "support"}`, band && "is-band")} title={tooltip}>
-      <dt className="properties-tool__term">
-        {fact.icon && (
-          <span className="properties-tool__term-icon" aria-hidden="true">
-            <WorkbenchIcon name={fact.icon} />
-          </span>
-        )}
-        <span className="properties-tool__term-text">{fact.term}</span>
-      </dt>
-      {gauged && magnitude ? (
-        <dd className="properties-tool__value is-gauged">
-          <span className={cx("properties-tool__gauge", magnitude.isBasis && "is-basis")} aria-hidden="true">
-            <span style={{ "--properties-share": String(Math.max(0.04, magnitude.fraction)) } as CSSProperties} />
-          </span>
-          <span className="properties-tool__reading"><EvidenceValueView value={fact.value} /></span>
-          {share !== null && <span className="visually-hidden">{share}</span>}
-        </dd>
-      ) : (
-        <dd className="properties-tool__value">
-          <EvidenceValueView value={fact.value} />
-        </dd>
-      )}
-    </div>
-  );
-}
 
 /** Caveats are prose: under the list, across its width, wrapping. */
 function PropertiesNotes({ notes }: { notes: readonly PropertiesNote[] }): ReactNode {
@@ -391,6 +247,3 @@ function fileKindLabel(targetKind: TargetKind, t: (key: MessageKey) => string): 
  * split (ADR-0109).
  */
 export const TARGET_IDENTITY_TONE: OverviewDetailTone = "file";
-
-/** The provenance a block has when it names none, which nothing restates. */
-const DEFAULT_PROVENANCE: AccountProvenance = "decoderNative";

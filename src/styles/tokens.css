@@ -278,6 +278,14 @@
   --level-4: #5fb87d;
   --sort-ascending: #62c3b2;
   --sort-descending: #df8db9;
+  /* The parts of stored bytes (ADR-0178): one categorical hue each, clear of
+     accent, status and coverage. Values and dictionary values never share a
+     Page, so they share a hue. */
+  --byte-header: #9b8bd7;
+  --byte-repetition: #d1b23a;
+  --byte-definition: #df8db9;
+  --byte-values: #55b9c7;
+  --byte-opaque: #9ba7b5;
 
   --plan-grid: rgba(82, 94, 108, .18);
   --plan-track: #272d34;
@@ -528,6 +536,11 @@
   --level-4: #2c7d52;
   --sort-ascending: #006f63;
   --sort-descending: #963369;
+  --byte-header: #6f55b1;
+  --byte-repetition: #8c7423;
+  --byte-definition: #963369;
+  --byte-values: #087f91;
+  --byte-opaque: #4f5e6d;
 
   --plan-grid: rgba(102, 118, 136, .16);
   --plan-track: #e5e9ef;

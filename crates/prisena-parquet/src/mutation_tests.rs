@@ -1,5 +1,5 @@
-//! Seeded mutation tests of Open, the retained projections, Page detail and
-//! Preview. The tracked fixture is mutated deterministically, one mutant per
+//! Seeded mutation tests of Open, the retained projections, Page detail, a
+//! Page's decoded byte windows and Preview. The tracked fixture is mutated deterministically, one mutant per
 //! seed. Each mutant must yield a value or a failure: no panic, no hang. A
 //! failing seed reproduces exactly.
 //!
@@ -385,6 +385,36 @@ fn page_detail_of_a_mutated_page_is_a_detail_or_a_failure() {
         outcomes.record(&detail);
     }
     outcomes.assert_mixed("Page detail");
+}
+
+#[test]
+fn a_decoded_window_of_a_mutated_page_is_bytes_or_a_failure() {
+    let (original, subject) = fixture();
+    let pages = pages(&subject);
+    let mut outcomes = Outcomes::default();
+    for seed in seeds(&[]) {
+        let mut rng = Mutator::new(5, seed);
+        let page = pages[rng.below(pages.len())].clone();
+        let mut bytes = original.clone();
+        let mutation = rng.mutate(&mut bytes, page_span(&page));
+        trace("Page bytes", seed, mutation);
+        let reader: Arc<dyn ParquetRandomAccess> = Arc::new(MemoryReader(bytes.into()));
+        let subject = subject.clone();
+        let window = bounded("Page bytes", seed, move || {
+            futures::executor::block_on(read_parquet_page_window_from_random_access(
+                &subject,
+                reader,
+                page.row_group,
+                page.column,
+                page.ordinal,
+                ParquetPageByteView::Decoded,
+                0,
+            ))
+            .map(|_| ())
+        });
+        outcomes.record(&window);
+    }
+    outcomes.assert_mixed("Page bytes");
 }
 
 #[test]

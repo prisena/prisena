@@ -577,8 +577,8 @@ either side, and a tabbed side bar, use the same presentation (Code-OSS
 1.139.1 pane tabs).
 
 The default layout docks Properties alone in the Secondary Side Bar and keeps
-Preview, Physical entries and Run Result in the Panel; Reset Layout returns to
-it. A window starts from the remembered layout when the
+Preview, Physical entries, Selected bytes and Run Result in the Panel; Reset
+Layout returns to it. A window starts from the remembered layout when the
 layout module accepts it (`restoreWorkbenchLayout`), else the default. The
 empty startup Welcome closes every Region over that request without rewriting
 it (`transitionMaskedWorkbenchLayout`): the first Tab opens the remembered
@@ -608,6 +608,22 @@ the Tool. A source line follows only where nothing else states the source:
 Run Result, whose Run Tab has no breadcrumb or Properties naming its file. A
 kind or source the name already says is omitted, and an empty or ready page
 states one short line or its reads, never an explanation (ADR-0175).
+
+The Selected bytes Tool is not a `ToolPage`: it speaks the Properties Tool's
+grammar (ADR-0158), sharing its balanced list (`PropertiesList`), with an
+identity line naming the view, the selection's offsets and the page, and
+groups tinted in the hue of the part that holds the selection (ADR-0178). It
+is offered only while the Tab shows a page's Bytes page whose page holds its
+bytes, and entering that page reveals it. The selection is one byte or a
+span (`ByteSelection`, an anchor and the byte the reader is at); its
+readings are exactly those its length holds (`readSelectionAs`). The page
+and the Tool share one presentation-only channel per Tab
+(`src/workbench/documentBytesSelection.ts`): the page publishes its view, the
+selection's first and last bytes and its first 64 bytes
+(`MAX_SELECTION_BYTES`), `null` for a byte not read yet and none for a view
+the producer cannot read; the Tool's one request, selecting a span (a header
+field's bytes), is carried out by the page as the reader's own selection.
+The channel holds no window and performs no read.
 
 Loaded Preview and Run Result place that subject and their controls at the top
 of the left context rail, with no global header row above the work area. The
@@ -677,8 +693,21 @@ it: the Workbench runs it when a File Tab shows the page on a local source,
 and only on the page's Read on a remote one, so remote structure navigation
 still performs no network I/O; the retained projection stays drawn if it
 fails. A physical Parquet Page reads its Page detail this way.
-The Page detail's stored-payload hexdump re-presents an already-retained
-prefix, not an arbitrary byte-range reader. A Parquet Session folds every leaf
+The Page detail states the Page's bytes whole, as stored and, for a
+compressed Page, decompressed (ADR-0178): the detail read returns each view's
+first 16 KiB window and the Page header's fields, which `page_header.rs`
+records by decoding the header bytes that window holds a second time, and the
+Page's Bytes page — the page's File Route with `view: "bytes"`, which every
+Tool, the Outline and the detail read follow as the page itself, and which
+fills its pane as the Query editor does, its grid the only scroller — reads
+any other window through `parquet.page-bytes`, a live read the WebView addresses
+by the view's Worker-minted request and a window ordinal of the fixed grid,
+never by a file offset or byte range. It is not an arbitrary byte-range
+reader: the Worker reads only inside the Page its retained inventory places
+and refuses a window the view does not have, and the block holds at most 32
+windows. Where the reader was on a Bytes page (`src/workbench/documentBytesPlace.ts`)
+is presentation only: the view, the selection and the top row for the 64
+most recent pages, never bytes. A Parquet Session folds every leaf
 column's storage across its Row Groups (bytes, values, nulls, codecs,
 encodings, index presence) from the retained footer the first time a Schema
 page is projected and keeps it for the Session; the fold is bounded by the
@@ -731,14 +760,17 @@ only to the vault.
 The Workbench State Document (ADR-0173, `prisena-core::workbench_state`)
 remembers Workbench state, not configuration: the Tool Dock layout a Workspace
 window last requested — with each stacked View's height, at most one per View
-within 1..16384px (schema 2, ADR-0174) — and at most 64 presentation choices
+within 1..16384px (ADR-0174), over the seven fixed Views (schema 3,
+ADR-0178) — and at most 64 presentation choices
 keyed `<owner>.<name>` with short tokens. It is `workbench-state.json` beside
 the settings mirrors: owner-only, read without following links, bounded to
 64 KiB, strict, and replaced through a synchronized same-directory candidate
 without a backup mirror. A damaged document is discarded and replaced by the
 next write; a newer schema's document is neither read nor overwritten; a
-schema 1 document is read as schema 2 and the next write replaces it; the last
-writer wins. `read_workbench_state` returns it, `remember_workbench_layout` keeps a
+schema 1 or 2 document is read as schema 3, with the Selected bytes Tool
+inserted right after Physical entries in whichever Region holds it, and the
+next write replaces it; a schema 2 document that already names that Tool is
+damaged; the last writer wins. `read_workbench_state` returns it, `remember_workbench_layout` keeps a
 Workspace window's layout (an Editor Window's Workbench never sends one: its
 `invoke` arrives as its owner's) and `remember_presentation_choice` broadcasts
 `prisena://workbench-state/presentation-choice-changed` to every window. It

@@ -413,32 +413,28 @@ export type DocumentBlock = ({
     readonly type: "rows";
 } | {
     /**
-     * The sample, at most [`MAX_BYTE_SAMPLE_BYTES`] bytes.
-     */
-    readonly hex: string;
-    /**
      * The card's Workbench icon; absent draws the block kind's default.
      */
     readonly icon?: string;
-    readonly note?: string;
     /**
      * What the card's reading rests on; absent is the kind's default.
      */
     readonly provenance?: DocumentBlockProvenance;
-    /**
-     * Named ranges of the sample, in order and apart, each inside it.
-     *
-     * @maxItems 16
-     */
-    readonly segments?: readonly DocumentByteSegment[];
     readonly title?: string;
     /**
      * The card's tone when it is not its icon's level's.
      */
     readonly tone?: DocumentBlockTone;
     readonly tool?: DocumentBlockTool;
-    readonly total?: number;
     readonly type: "bytes";
+    /**
+     * @minItems 1
+     * @maxItems 4
+     */
+    readonly views: [
+        DocumentByteView,
+        ...readonly (DocumentByteView)[]
+    ];
 } | {
     /**
      * At most [`MAX_CUSTOM_FALLBACK_BLOCKS`] static blocks drawn in the custom block's place when its picture is not: `keyValues`, `table`, `tree`, `code`, `bytes`, `badges` or `warnings`, each naming no Tool of its own.
@@ -490,12 +486,12 @@ export type DocumentBlockTone = ("file" | "data" | "schema");
  */
 export type DocumentBlockTool = ("properties" | "preview" | "physical" | "none");
 /**
- * What a range of stored bytes holds, which its tint tells apart: how the values nest (`structure`, such as Parquet repetition levels), which of them are present (`presence`, such as definition levels or a null bitmap), the values themselves (`values`), the dictionary they index (`dictionary`), or bytes that cannot be told apart as stored (`opaque`, such as a compressed payload).
+ * What a range of stored bytes holds, which its tint tells apart: the bytes that describe the bytes after them (`header`, such as a Parquet Page header), how the values nest (`structure`, such as Parquet repetition levels), which of them are present (`presence`, such as definition levels or a null bitmap), the values themselves (`values`), the dictionary they index (`dictionary`), or bytes that cannot be told apart as stored (`opaque`, such as a compressed payload).
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentByteTone".
  */
-export type DocumentByteTone = ("structure" | "presence" | "values" | "dictionary" | "opaque");
+export type DocumentByteTone = ("header" | "structure" | "presence" | "values" | "dictionary" | "opaque");
 /**
  * The evidential tone of a table column, drawn as a tint down the column: a structural fact beside the data (`metadata`), bytes as stored (`encoded`) or a value the decoder derived (`derived`). A column of one of the plugin's structural levels names the level instead ([`TableColumn::level`]).
  *
@@ -959,7 +955,7 @@ export type PlanMetricScope = ("operator" | "operatorPartition");
 export type PlanMetricUnit = ("rows" | "bytes" | "nanoseconds" | "count" | "timestamp" | "ratio" | "native");
 export type PlanNodeShortfallKind = ("nodes" | "edges" | "attributes" | "metrics" | "metricLabels" | "nodeKindBytes" | "nodeLabelBytes" | "attributeNameBytes" | "attributeValueBytes" | "metricNameBytes" | "metricValueBytes" | "metricLabelNameBytes" | "metricLabelValueBytes" | "embeddedSubqueries");
 export type PlanPhaseFamily = ("logical" | "physical" | "runtime");
-export type PluginPerformanceCode = ("available" | "unavailable" | "pointerInput" | "keyboardInput" | "otherInput" | "actionTab" | "actionTool" | "actionDocument" | "actionExecute" | "actionCancel" | "actionOpen" | "focused" | "unfocused" | "visible" | "hidden" | "suspendedGap" | "normalBuild" | "profilingBuild" | "windowChanged" | "profilerWorkbenchMount" | "profilerWorkbenchUpdate" | "profilerWorkbenchNestedUpdate" | "profilerDocumentMount" | "profilerDocumentUpdate" | "profilerDocumentNestedUpdate" | "profilerResultGridMount" | "profilerResultGridUpdate" | "profilerResultGridNestedUpdate" | "profilerToolsMount" | "profilerToolsUpdate" | "profilerToolsNestedUpdate" | "profilerEditorProjectionMount" | "profilerEditorProjectionUpdate" | "profilerEditorProjectionNestedUpdate" | "partial" | "queueClassLimit" | "queueExecutionPermit" | "queueWeightedUnits" | "queueMemoryOvercommit" | "queueWindowRotation" | "queueProtectedHead" | "nativeClockProved" | "missingBegin" | "missingEnd" | "stillRunningAtCutoff" | "logicalOwnership" | "unknownPayloads" | "encodedEquivalent" | "replaced" | "capacity" | "notObserved" | "routeChanged" | "notVisible" | "feedbackSuperseded" | "requestCanceled" | "requestFailed" | "publicationRejected" | "admissionRejected" | "controlRefused" | "tooLate" | "notCanceled" | "invalidClock" | "frameUnavailable" | "noFrames" | "frameLimit" | "rafYesLongTaskYes" | "rafYesLongTaskNo" | "rafNoLongTaskYes" | "rafNoLongTaskNo" | "runResult" | "preview" | "document" | "invalidIdentity" | "invalidCatalog" | "duplicateWorker" | "duplicateOperation" | "unknownWorker" | "unknownOperation" | "ownerMismatch" | "invalidAuthority" | "requestConflict" | "referenceNotFound" | "invalidState" | "permissionDenied" | "payloadTooLarge" | "capacityExceeded" | "operationInFlight" | "operationCancelled" | "workerFailure" | "workerEpochFailed" | "adapterPanic" | "adapterState" | "adapterUnavailable" | "canceled" | "cleanupFailed" | "connectionRevisionRevoked" | "credentialExpired" | "credentialTimeout" | "credentialUnavailable" | "csvContractViolation" | "destinationChanged" | "directoryUnavailable" | "duplicateSession" | "endpointUnavailable" | "executionTimeout" | "generatedReadbackFailed" | "generatedReadbackMismatch" | "generationOutputMismatch" | "incompleteOutput" | "invalid" | "invalidCredential" | "invalidDocument" | "invalidGenerationRequest" | "invalidGenerationResultEnvelope" | "invalidOpenBudget" | "invalidProjection" | "invalidQueryDeclaration" | "invalidQueryRunEnvelope" | "invalidReadPolicy" | "invalidReadRange" | "invalidRequest" | "invalidSessionPublication" | "invalidSource" | "linkedOutput" | "missingGenerationResultEnvelope" | "missingOutput" | "missingOutputAuthority" | "missingOwner" | "missingQueryRunEnvelope" | "missingQueryTarget" | "missingSession" | "missingSessionPublication" | "missingSessionSource" | "nameConflict" | "objectUnavailable" | "openBudgetOverflow" | "openDeadlineExceeded" | "openSourceByteLimit" | "outputAuthorityMismatch" | "outputDepthExceeded" | "outputEntriesExceeded" | "outputExists" | "outputIdentityMismatch" | "outputSizeInvalid" | "outputSizeMismatch" | "outputTypeMismatch" | "pageIntrospectionFailed" | "parquetCaptureFailed" | "previewFailed" | "privateResult" | "privateSchemaMismatch" | "providerBuildFailed" | "publicationStateInvalid" | "publicationStateUnknown" | "publicationUnavailable" | "queryDeclarationMissing" | "queryExecutionFailed" | "queryHoldExpired" | "queryInjectedFailure" | "queryMemoryExhausted" | "queryPlanningFailed" | "querySettingsInvalid" | "querySettingsMissing" | "queryTableInvalid" | "readAttemptTimeout" | "readByteLimit" | "readDeadlineExceeded" | "readRangeLimit" | "readRequestLimit" | "resultPreparationFailed" | "resultTooLarge" | "retainedAccountOverflow" | "revisionGuardUnavailable" | "runtimeUnavailable" | "sessionOwnerMismatch" | "sessionRetentionLimit" | "sessionSourceMismatch" | "shortRead" | "sourceChanged" | "sourceFenced" | "sourceKindMismatch" | "sourceOutsideScope" | "sourceReadFailed" | "sourceReleased" | "sourceUnavailable" | "stagingConflict" | "symlinkOutput" | "unexpectedGenerationResultEnvelope" | "unexpectedOutput" | "unexpectedQueryRunEnvelope" | "unexpectedSessionPublication" | "unknownSession" | "unspecified" | "unsupported" | "unsupportedOutputMember" | "unsupportedSource" | "workerRetentionLimit" | "workerSessionLimit" | "writeFailed" | "queryExecutionBudgetExceeded" | "queryResourcePolicyDraining" | "queryMemoryOvercommitted" | "otherFailure");
+export type PluginPerformanceCode = ("available" | "unavailable" | "pointerInput" | "keyboardInput" | "otherInput" | "actionTab" | "actionTool" | "actionDocument" | "actionExecute" | "actionCancel" | "actionOpen" | "focused" | "unfocused" | "visible" | "hidden" | "suspendedGap" | "normalBuild" | "profilingBuild" | "windowChanged" | "profilerWorkbenchMount" | "profilerWorkbenchUpdate" | "profilerWorkbenchNestedUpdate" | "profilerDocumentMount" | "profilerDocumentUpdate" | "profilerDocumentNestedUpdate" | "profilerResultGridMount" | "profilerResultGridUpdate" | "profilerResultGridNestedUpdate" | "profilerToolsMount" | "profilerToolsUpdate" | "profilerToolsNestedUpdate" | "profilerEditorProjectionMount" | "profilerEditorProjectionUpdate" | "profilerEditorProjectionNestedUpdate" | "partial" | "queueClassLimit" | "queueExecutionPermit" | "queueWeightedUnits" | "queueMemoryOvercommit" | "queueWindowRotation" | "queueProtectedHead" | "nativeClockProved" | "missingBegin" | "missingEnd" | "stillRunningAtCutoff" | "logicalOwnership" | "unknownPayloads" | "encodedEquivalent" | "replaced" | "capacity" | "notObserved" | "routeChanged" | "notVisible" | "feedbackSuperseded" | "requestCanceled" | "requestFailed" | "publicationRejected" | "admissionRejected" | "controlRefused" | "tooLate" | "notCanceled" | "invalidClock" | "frameUnavailable" | "noFrames" | "frameLimit" | "rafYesLongTaskYes" | "rafYesLongTaskNo" | "rafNoLongTaskYes" | "rafNoLongTaskNo" | "runResult" | "preview" | "document" | "invalidIdentity" | "invalidCatalog" | "duplicateWorker" | "duplicateOperation" | "unknownWorker" | "unknownOperation" | "ownerMismatch" | "invalidAuthority" | "requestConflict" | "referenceNotFound" | "invalidState" | "permissionDenied" | "payloadTooLarge" | "capacityExceeded" | "operationInFlight" | "operationCancelled" | "workerFailure" | "workerEpochFailed" | "adapterPanic" | "adapterState" | "adapterUnavailable" | "canceled" | "cleanupFailed" | "connectionRevisionRevoked" | "credentialExpired" | "credentialTimeout" | "credentialUnavailable" | "csvContractViolation" | "destinationChanged" | "directoryUnavailable" | "duplicateSession" | "endpointUnavailable" | "executionTimeout" | "generatedReadbackFailed" | "generatedReadbackMismatch" | "generationOutputMismatch" | "incompleteOutput" | "invalid" | "invalidByteWindow" | "invalidCredential" | "invalidDocument" | "invalidGenerationRequest" | "invalidGenerationResultEnvelope" | "invalidOpenBudget" | "invalidProjection" | "invalidQueryDeclaration" | "invalidQueryRunEnvelope" | "invalidReadPolicy" | "invalidReadRange" | "invalidRequest" | "invalidSessionPublication" | "invalidSource" | "linkedOutput" | "missingGenerationResultEnvelope" | "missingOutput" | "missingOutputAuthority" | "missingOwner" | "missingQueryRunEnvelope" | "missingQueryTarget" | "missingSession" | "missingSessionPublication" | "missingSessionSource" | "nameConflict" | "objectUnavailable" | "openBudgetOverflow" | "openDeadlineExceeded" | "openSourceByteLimit" | "outputAuthorityMismatch" | "outputDepthExceeded" | "outputEntriesExceeded" | "outputExists" | "outputIdentityMismatch" | "outputSizeInvalid" | "outputSizeMismatch" | "outputTypeMismatch" | "pageBytesFailed" | "pageIntrospectionFailed" | "parquetCaptureFailed" | "previewFailed" | "privateResult" | "privateSchemaMismatch" | "providerBuildFailed" | "publicationStateInvalid" | "publicationStateUnknown" | "publicationUnavailable" | "queryDeclarationMissing" | "queryExecutionFailed" | "queryHoldExpired" | "queryInjectedFailure" | "queryMemoryExhausted" | "queryPlanningFailed" | "querySettingsInvalid" | "querySettingsMissing" | "queryTableInvalid" | "readAttemptTimeout" | "readByteLimit" | "readDeadlineExceeded" | "readRangeLimit" | "readRequestLimit" | "resultPreparationFailed" | "resultTooLarge" | "retainedAccountOverflow" | "revisionGuardUnavailable" | "runtimeUnavailable" | "sessionOwnerMismatch" | "sessionRetentionLimit" | "sessionSourceMismatch" | "shortRead" | "sourceChanged" | "sourceFenced" | "sourceKindMismatch" | "sourceOutsideScope" | "sourceReadFailed" | "sourceReleased" | "sourceUnavailable" | "stagingConflict" | "symlinkOutput" | "unexpectedGenerationResultEnvelope" | "unexpectedOutput" | "unexpectedQueryRunEnvelope" | "unexpectedSessionPublication" | "unknownSession" | "unspecified" | "unsupported" | "unsupportedOutputMember" | "unsupportedSource" | "workerRetentionLimit" | "workerSessionLimit" | "writeFailed" | "queryExecutionBudgetExceeded" | "queryResourcePolicyDraining" | "queryMemoryOvercommitted" | "otherFailure");
 /**
  * The Workbench operation one duration belongs to.
  *
@@ -1333,7 +1329,7 @@ export type WorkbenchPanelPosition = ("bottom" | "left" | "right");
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "WorkbenchViewId".
  */
-export type WorkbenchViewId = ("workspaceExplorer" | "activeTabOutline" | "properties" | "preview" | "physicalEntries" | "runResult");
+export type WorkbenchViewId = ("workspaceExplorer" | "activeTabOutline" | "properties" | "preview" | "physicalEntries" | "selectedBytes" | "runResult");
 export type WorkerAvailabilityStatusV1 = ("notStarted" | "starting" | "ready" | "failed" | "stopping");
 export type WorkerJobCatalogState = ("verified" | "unresolved");
 export type WorkerJobPolicyConstraint = ("catalogUnresolved" | "workerUnavailable" | "acknowledgementPending" | "acknowledgementTimedOut" | "policyRejected" | "workerProtocolFailed");
@@ -1392,6 +1388,8 @@ export interface WireRoots {
     readonly CredentialVaultChanged: CredentialVaultChanged;
     readonly CredentialVaultOutcome: CredentialVaultOutcome;
     readonly CredentialVaultProjection: CredentialVaultProjection;
+    readonly DocumentBytesRequestV1: DocumentBytesRequestV1;
+    readonly DocumentBytesWindowV1: DocumentBytesWindowV1;
     readonly DocumentOutlineResultV1: DocumentOutlineResultV1;
     readonly DocumentPageResultV1: DocumentPageResultV1;
     readonly DocumentRowsHeaderV1: DocumentRowsHeaderV1;
@@ -1761,12 +1759,53 @@ export interface DocumentBreadcrumb {
     readonly label: string;
 }
 /**
- * One named range of a [`Block::Bytes`] sample, counted from the sample's first byte.
+ * One fact a producer decoded about a whole range of a byte view: a label and a scalar value, or no value and why the producer could not state it.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentByteFact".
+ */
+export interface DocumentByteFact {
+    readonly label: string;
+    readonly value: DocumentValue;
+}
+/**
+ * One field of a structure a producer's decoder read from a byte view, at the exact bytes the decoder consumed for it, such as a Parquet Page header's `num_values`: its name, how deep it nests and, for a field that holds one, the value the decoder read.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentByteField".
+ */
+export interface DocumentByteField {
+    /**
+     * 1 for a field of the outermost structure, one more for each structure it is inside.
+     */
+    readonly depth: number;
+    /**
+     * The field's name, as the producer's format names it.
+     */
+    readonly label: string;
+    /**
+     * At least one byte.
+     */
+    readonly length: number;
+    readonly offset: number;
+    /**
+     * The scalar the decoder read for the field; absent for a field that only opens or closes a structure.
+     */
+    readonly value?: DocumentValue;
+}
+/**
+ * One named range of a [`ByteView`], counted from the view's first byte.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentByteSegment".
  */
 export interface DocumentByteSegment {
+    /**
+     * What the producer decoded the whole range to, such as its encoding or its codec's sizes: facts of the range, never of one byte in it.
+     *
+     * @maxItems 8
+     */
+    readonly facts?: readonly DocumentByteFact[];
     /**
      * What the range holds, as the legend names it.
      */
@@ -1777,6 +1816,87 @@ export interface DocumentByteSegment {
     readonly length: number;
     readonly offset: number;
     readonly tone: DocumentByteTone;
+}
+/**
+ * One view of a [`Block::Bytes`] block's subject (ADR-0178): its bytes as the source stores them, or as the producer derived them (a codec's decoded payload, say), read whole in windows of [`BYTE_WINDOW_BYTES`]. A view counts its own offsets from its first byte and names them; one view's offsets are never another's. A view whose bytes the producer cannot read says why and holds none.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentByteView".
+ */
+export interface DocumentByteView {
+    /**
+     * The fields of a structure the producer's decoder read from the view, each at the exact bytes the decoder consumed for it: in order and apart, each inside one range. Never a decoded value's share of a stream it was decoded from, which no decoder states (ADR-0041).
+     *
+     * @maxItems 64
+     */
+    readonly fields?: readonly DocumentByteField[];
+    /**
+     * Where the view's first byte is in the source, when the view is the source's own bytes in order, so each byte also states its file offset; absent for bytes the producer derived, whose offsets are the view's alone.
+     */
+    readonly fileOffset?: number;
+    /**
+     * The view's first window, read with the page that carries it: its first bytes up to [`BYTE_WINDOW_BYTES`], in hexadecimal. A view that names no `read` holds all of itself here.
+     */
+    readonly firstWindow?: string;
+    /**
+     * What the view's bytes are, as the block's switch names it, such as `On disk`.
+     */
+    readonly label: string;
+    /**
+     * The view's bytes.
+     */
+    readonly length: number;
+    /**
+     * What the view's own offsets count, as its offset column is headed, such as `Page offset`.
+     */
+    readonly offsetLabel: string;
+    /**
+     * Named ranges of the view, counted from its first byte: in order and apart, each inside it.
+     *
+     * @maxItems 16
+     */
+    readonly ranges?: readonly DocumentByteSegment[];
+    /**
+     * The live read that returns one window of the view, asked for as a [`DocumentBytesRequestV1`].
+     */
+    readonly read?: DocumentOperationRef;
+    /**
+     * Why the view's bytes cannot be read, when they cannot. The view then holds no window and names no read.
+     */
+    readonly unavailable?: string;
+}
+/**
+ * The request a byte view's live read receives (ADR-0178): the view's own request object and which of its windows the Workbench asks for. The window is one of the producer's own grid over the view, never a source offset or a byte range; the producer refuses one the view does not have.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentBytesRequestV1".
+ */
+export interface DocumentBytesRequestV1 {
+    readonly request: {
+        readonly [k: string]: unknown;
+    };
+    /**
+     * The window's ordinal: it holds the view's bytes from `window ×` [`BYTE_WINDOW_BYTES`] onward.
+     */
+    readonly window: number;
+}
+/**
+ * One window of a byte view, returned by the view's live read (`prisena-document-bytes-v1`): the view's bytes from `window ×` [`BYTE_WINDOW_BYTES`] as the source holds them now, all of them up to the window's size. `length` is the whole view's as the read found it, so the Workbench refuses a window of a view whose length changed.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentBytesWindowV1".
+ */
+export interface DocumentBytesWindowV1 {
+    /**
+     * The window's bytes in hexadecimal.
+     */
+    readonly hex: string;
+    readonly length: number;
+    /**
+     * [`DOCUMENT_BYTES_SCHEMA_V1`].
+     */
+    readonly schemaVersion: "prisena-document-bytes-v1";
+    readonly window: number;
 }
 export interface DocumentKeyValueRow {
     /**
@@ -4185,7 +4305,7 @@ export interface WorkbenchLayoutRegions {
  */
 export interface WorkbenchLayoutState {
     /**
-     * @maxItems 6
+     * @maxItems 7
      */
     readonly collapsedViews: readonly WorkbenchViewId[];
     readonly panelAlignment: WorkbenchPanelAlignment;
@@ -4211,7 +4331,7 @@ export interface WorkbenchRegionState {
     readonly activeViewId: (WorkbenchViewId | null);
     readonly requestedSize: number;
     /**
-     * @maxItems 6
+     * @maxItems 7
      */
     readonly views: readonly WorkbenchViewId[];
     readonly visible: boolean;
@@ -4246,6 +4366,7 @@ export interface WorkbenchViewSizes {
     readonly preview?: number;
     readonly properties?: number;
     readonly runResult?: number;
+    readonly selectedBytes?: number;
     readonly workspaceExplorer?: number;
 }
 export interface WorkerCapabilityEntryV1 {

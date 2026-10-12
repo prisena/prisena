@@ -55,7 +55,7 @@ describe("Workbench Layout", () => {
           requestedSize: 360,
         },
         bottomPanel: {
-          views: ["preview", "physicalEntries", "runResult"],
+          views: ["preview", "physicalEntries", "selectedBytes", "runResult"],
           activeViewId: "preview",
           visible: true,
           requestedSize: 220,
@@ -174,7 +174,7 @@ describe("Workbench Layout", () => {
       },
     });
     expect(state.regions.bottomPanel).toEqual({
-      views: ["properties", "preview", "physicalEntries", "runResult"],
+      views: ["properties", "preview", "physicalEntries", "selectedBytes", "runResult"],
       activeViewId: "properties",
       visible: true,
       requestedSize: 220,
@@ -498,7 +498,7 @@ describe("Workbench Layout", () => {
           visible: true,
         },
         bottomPanel: {
-          views: ["preview", "physicalEntries", "runResult"],
+          views: ["preview", "physicalEntries", "selectedBytes", "runResult"],
           activeViewId: "preview",
           visible: true,
         },
@@ -520,7 +520,7 @@ describe("Workbench Layout", () => {
     expect(moved).toMatchObject({
       regions: {
         bottomPanel: {
-          views: ["properties", "preview", "physicalEntries", "runResult", "activeTabOutline"],
+          views: ["properties", "preview", "physicalEntries", "selectedBytes", "runResult", "activeTabOutline"],
           activeViewId: "activeTabOutline",
         },
         secondarySidebar: {
@@ -542,6 +542,7 @@ describe("Workbench Layout", () => {
       MAXIMIZE_PANEL,
       { type: "view.toggleCollapsed", view: "preview" },
       { type: "view.toggleCollapsed", view: "physicalEntries" },
+      { type: "view.toggleCollapsed", view: "selectedBytes" },
     );
     expect(maximized).toMatchObject({
       panelMaximized: true,
@@ -567,7 +568,7 @@ describe("Workbench Layout", () => {
       collapsedViews: ["workspaceExplorer"],
       regions: {
         bottomPanel: {
-          views: ["properties", "preview", "physicalEntries", "runResult", "workspaceExplorer"],
+          views: ["properties", "preview", "physicalEntries", "selectedBytes", "runResult", "workspaceExplorer"],
           activeViewId: "runResult",
           visible: true,
         },

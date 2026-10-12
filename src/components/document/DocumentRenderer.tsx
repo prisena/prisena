@@ -1,12 +1,18 @@
-import { measureUiAction } from "../../performance/uiActionPerformance";
 import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
 import { Component, useMemo, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
-import { documentBlockIsPicture, documentBlockTool, type ResolvedDocumentPage } from "../../formats/frontend/documentModel";
+import {
+  documentBlockIsPicture,
+  documentBlockTool,
+  documentPageBytesBlock,
+  type ResolvedDocumentPage,
+} from "../../formats/frontend/documentModel";
 import type { DocumentOperationClass } from "../../formats/frontend/types";
 import type {
   DocumentBlock,
   DocumentBlockTone,
+  DocumentByteView,
+  DocumentBytesWindow,
   DocumentLinkTarget,
   DocumentOperationRef,
   DocumentReadRefusal,
@@ -19,6 +25,8 @@ import type {
 } from "../../types";
 import { documentRowsKey } from "../../workbench/documentState";
 import { DETACHED_PAGE_POINTER, type DocumentPagePointer } from "../../workbench/documentPointer";
+import type { DocumentBytesPlaces } from "../../workbench/documentBytesPlace";
+import type { DocumentBytesSelectionPort } from "../../workbench/documentBytesSelection";
 import {
   DETACHED_PRESENTATION_MEMORY,
   scopePresentationMemory,
@@ -43,11 +51,11 @@ import type { VirtualColumn } from "../table/VirtualTable";
 import type { DocumentBlockRenderInput, DocumentBlockRenderer } from "./documentBlockRenderer";
 import { documentColumnTint, documentColumnWidth } from "./documentColumns";
 import { DocumentBars } from "./DocumentBars";
-import { DocumentBytes, DocumentFlow } from "./DocumentBytes";
+import { DocumentBytesPreview, DocumentFlow } from "./DocumentBytes";
 import { DocumentRowsGrid, DocumentRowsNotes } from "./DocumentRowsGrid";
 import { DocumentTreeTableCard, treeTableRowsIdentity } from "./DocumentTreeTable";
 import { DocumentIconGlyph } from "./documentMarks";
-import { useDocumentWorkbenchReads } from "./documentWorkbenchReads";
+import { useDocumentWorkbenchReads, WorkbenchPageRead } from "./documentWorkbenchReads";
 import { boundIcon, cardVisual, metricFallback, metricVisual, type DocumentVisual } from "./documentIcons";
 import {
   DocumentLinkWaitScope,
@@ -107,6 +115,8 @@ export interface DocumentPageActions {
   readonly project?: (operation: DocumentOperationRef) => Promise<unknown>;
   /** A custom block's live rows read. */
   readonly rows?: (operation: DocumentOperationRef, offset: number, limit: number) => Promise<DocumentRowsWindow>;
+  /** One window of a `bytes` block's view (ADR-0178), as the reader browses to it. */
+  readonly bytes?: (view: DocumentByteView, window: number) => Promise<DocumentBytesWindow>;
   /**
    * Why one operation the producer serves cannot run now: the Session's own
    * Query holds its Worker lane and live reads wait (retained projections
@@ -116,6 +126,13 @@ export interface DocumentPageActions {
   readonly waitFor?: (operation: DocumentOperationRef) => DocumentReadRefusal | null;
   /** The page the reader points at in the Tab, shared with the Outline; presentation only. */
   readonly pointer?: DocumentPagePointer;
+  /** Where the page's Bytes page lands, kept for the Tab (ADR-0178); presentation only. */
+  readonly bytesPlace?: DocumentBytesPlaces;
+  /**
+   * Where the page's Bytes page states its selection for the Selected bytes
+   * Tool, and hears the Tool ask for one (ADR-0178); presentation only.
+   */
+  readonly bytesSelection?: DocumentBytesSelectionPort;
   /**
    * Every remembered presentation choice (ADR-0173). A custom block receives
    * only its kind's part; presentation only, present whether or not the
@@ -335,6 +352,10 @@ function DocumentRendererContent({
       <WorkbenchPageRead key="physical" tone="page" icon="pageData" label={t("physical.title")}
         description={t("document.readPhysicalDescription")} onActivate={workbench.showPhysicalEntries} />,
     ] : []),
+    ...(workbench?.openBytes && page !== null && documentPageBytesBlock(page) !== undefined ? [
+      <WorkbenchPageRead key="bytes" tone="data" icon="pageData" label={t("document.readBytes")}
+        description={t("document.readBytesDescription")} onActivate={workbench.openBytes} />,
+    ] : []),
     ...(workbench?.openQuery ? [
       <WorkbenchPageRead key="query" tone="data" icon="query" label={t("document.readQuery")}
         description={t("document.readQueryDescription")} onActivate={workbench.openQuery} />,
@@ -373,30 +394,8 @@ export function documentBlockIsBoundary(block: DocumentBlock): block is ScopedWa
   return block.type === "warnings" && block.scope !== undefined && documentBlockTool(block) === "none";
 }
 
-/**
- * One of the Workbench's reads beside a page's own (ADR-0156): drawn as the
- * page's reads are — a button in the bar's row, its icon in the tone of
- * what it reads — and named by the verb it shows, with where it leads as its
- * description.
- */
-function WorkbenchPageRead({ tone, icon, label, description, onActivate }: {
-  tone: "data" | OverviewDetailTone;
-  icon: WorkbenchIconName;
-  label: string;
-  description: string;
-  onActivate: () => void;
-}) {
-  return (
-    <button type="button" className={`document-page-action is-${tone}`} title={description}
-      aria-description={description} onClick={(event) => measureUiAction("document",event.nativeEvent,onActivate)}>
-      <WorkbenchIcon name={icon} />
-      <span className="document-page-action__label">{label}</span>
-    </button>
-  );
-}
-
 /** A page's own icon when it names none: a document page. */
-const PAGE_VISUAL: DocumentVisual<OverviewDetailTone> = { icon: "page", tone: "page" };
+export const PAGE_VISUAL: DocumentVisual<OverviewDetailTone> = { icon: "page", tone: "page" };
 
 /**
  * Whether a page's kind would only repeat its title — a listing page called
@@ -466,7 +465,7 @@ export function documentMetricClaims(
 }
 
 /** A page with nothing projected yet: loading, failed, or waiting to be asked. */
-function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
+export function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
   resolved: ResolvedDocumentPage;
   readCost: DocumentOperationClass | null;
   actions: DocumentPageActions;
@@ -535,7 +534,7 @@ function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
  * read — on a remote source only when the reader asks, as navigation there
  * performs no network I/O.
  */
-function DetailReadCard({ operation, state, actions, pageIcon, remote }: {
+export function DetailReadCard({ operation, state, actions, pageIcon, remote }: {
   operation: DocumentOperationRef;
   state: ResolvedDocumentPage["state"];
   actions: DocumentPageActions;
@@ -850,20 +849,12 @@ function DocumentBlockContents({
           </pre>
         </AccountCard>
       );
-    case "bytes": {
-      // A sample of a larger extent says how much of it is here; a whole
-      // extent, how many bytes it is.
-      const retained = block.hex.length / 2;
+    case "bytes":
+      // A preview of what the page's Bytes page browses whole (ADR-0178).
       return (
-        <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="bytes" wide
-          coverage={block.total === undefined
-            ? { kind: "complete", retained }
-            : { kind: "sample", sampledBytes: retained, totalBytes: block.total, truncated: retained < block.total }}
-          provenance={blockProvenance(block, "sourceArtifact")}>
-          <DocumentBytes block={block} label={title} />
-        </AccountCard>
+        <DocumentBytesPreview id={id} title={title} block={block} visual={{ icon, tone }}
+          provenance={blockProvenance(block, "sourceArtifact")} places={actions.bytesPlace} />
       );
-    }
     case "tree":
       return (
         <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="fields"

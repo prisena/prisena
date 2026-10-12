@@ -3,6 +3,7 @@ import { browserMockDefaultPlugin } from "../formats/frontend/browserMock";
 import { formatIdOfTargetKind, type PluginManifest } from "../formats/frontend/catalog";
 import { decodeOpenDocument } from "../formats/frontend/documentModel";
 import type {
+  DocumentBytesWindow,
   DocumentOperationRef,
   DocumentOverview,
   DocumentRowsWindow,
@@ -107,6 +108,24 @@ export function replayDocumentRows(
         ])
       : recorded.warnings,
   });
+}
+
+/**
+ * A byte view's further window (ADR-0178). The recordings hold each view's
+ * first window inside the detail page that names it, and no other window of
+ * any view, so the Browser Mock reads nothing more and says why rather than
+ * inventing bytes.
+ */
+export async function browserMockDocumentBytes(
+  overview: DocumentOverview,
+  wanted: DocumentOperationRef,
+  window: number,
+  length: number,
+): Promise<DocumentBytesWindow> {
+  pluginOf(overview);
+  throw new Error(
+    `The Browser Mock recorded no window ${window} of this ${length}-byte view (${wanted.functionId}); it holds only the first window each page states`,
+  );
 }
 
 export async function browserMockDocumentRows(

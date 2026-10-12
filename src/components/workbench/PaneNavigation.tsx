@@ -1037,7 +1037,12 @@ function breadcrumbItems(
   const view = session.document;
   const pageId = documentPageIdOfRoute(route.file, view.overview, view.descriptors);
   const page = pageId === null ? null : resolveDocumentPage(view, pageId);
-  if (!page || pageId === null || pageId === landingPageId(view.overview)) return items;
+  // A view of a page is one crumb past it, as a Run's Plans is past its Run,
+  // so the page's own crumb leads back to the page (ADR-0178).
+  const viewCrumbs: BreadcrumbItem[] = route.file.view === "bytes"
+    ? [{ key: "view:bytes", label: t("document.bytesPage"), tone: "data", icon: "pageData" }]
+    : [];
+  if (!page || pageId === null || pageId === landingPageId(view.overview)) return [...items, ...viewCrumbs];
   const crumbs = page.breadcrumbs.length > 0
     ? page.breadcrumbs
     : [{ label: page.title, ...(page.icon === null ? {} : { icon: page.icon }) }];
@@ -1065,7 +1070,7 @@ function breadcrumbItems(
         : target.deferredPage ? { deferredPage: target.deferredPage }
         : { route: { root: "file", file: documentFileRoute(session.tab.targetKind, target.id, landing) } }),
     };
-  })];
+  }), ...viewCrumbs];
 }
 
 export function inspectionTabId(tabId: string): string {

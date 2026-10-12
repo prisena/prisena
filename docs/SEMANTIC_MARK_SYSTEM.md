@@ -286,8 +286,8 @@ strings (ADR-0098). Three binding files carry that classification:
   tenth, `structure.data-file`, is named directly by the Shell (`dataFile`)
   rather than by an Adapter (ADR-0111), so no native kind claims it. The
   Parquet adapter names a Page kind's mark by id on the kind's text
-  (`structure.data-page-v1` and its four siblings), the stored payload's on
-  a Page's payload sample, and the Schema catalog's leaf mark
+  (`structure.data-page-v1` and its four siblings) and the Schema catalog's
+  leaf mark
   (`structure.symbol-field`, bound to `parquet.SchemaField`) on a leaf's name,
   a group's name taking the Schema's own `workbench.schema` as the Outline's
   schema rows do; both draw in the Schema level's tone. ADR-0155 tombstoned the 47
@@ -425,8 +425,8 @@ registry.
   catalog with no `standard` rendition draws a bare document, deliberately
   without an interior, so nothing unmapped can look like Parquet. Its
   `MarkIcon` draws a mark by its Semantic Mark ID through the same path, for
-  the ids an Inspection Document names (a Page kind, a cardinality companion,
-  the stored payload); an id the catalog does not hold draws nothing. A caller
+  the ids an Inspection Document names (a Page kind, a cardinality
+  companion); an id the catalog does not hold draws nothing. A caller
   may name a state with `variant`, which draws that variant's `standard`
   rendition instead.
 - `src/components/workbench/WorkbenchLayoutControls.tsx` draws each title-bar
@@ -476,9 +476,33 @@ registry.
   what it joins; a link into another page ends in `workbench.chevron`; a
   page's subject-bar actions draw their link's icon (`preview`,
   `introspect`). Stored bytes are tinted by what they hold with colour
-  tokens, not marks: how values nest in `--level-1`, which are
-  present in `--semantic-metadata`, the values in `--semantic-data`, their
-  dictionary in `--type-nested`, opaque bytes in `--type-binary`. The Open
+  tokens, not marks, one hue per part (ADR-0178), each an alias of a
+  categorical hue clear of the accent, the status tones and coverage: the
+  Page header in `--byte-header` (the violet of `--semantic-metadata`),
+  repetition levels in `--byte-repetition` (the gold of `--level-data-file`),
+  definition levels in `--byte-definition` (the pink of `--level-page`),
+  values and dictionary values, which never share a Page, in `--byte-values`
+  (the teal of `--semantic-data`), and compressed or unmapped bytes in
+  `--byte-opaque` (the slate of `--type-binary`), hatched. Before, how values
+  nest and which are present drew one violet, and the header the accent. A
+  byte is its part's tone 72% of the way from the text colour, on a 14% tint
+  of it (every other header field 22%), at least 4.5:1 in both themes
+  (`tests/theme-semantic-contrast.test.ts`). A selection is the accent's
+  wash, `--accent-fg` on `--accent-soft` as a selected table row is drawn,
+  keeping each byte's part line, and the byte the reader is at is the solid
+  accent; both outrank every part's tint, a header field's alternate shade
+  among them, and both read at least 4.5:1 over the code surface in both
+  themes. The nearest neighbours are the teal against the coverage fill, the
+  gold against the warning tone and the pink, which is the Page level's own,
+  so the legend's words, not hue alone, name a part, and forced colours give
+  each part its own underline (solid, dashed, dotted, double, wavy). The
+  Selected bytes Tool tints its groups' heads with the same tokens, by the
+  part that holds the selection, and plain for one across parts
+  (`is-byte-header`, `is-byte-structure`, `is-byte-presence`,
+  `is-byte-values`, `is-byte-dictionary`, `is-byte-opaque`, in the
+  Properties grammar's head colour), and leaves the little-endian readings,
+  which are the reader's and no part's, untinted;
+  each group still names its part in words. The Open
   page names the unit a plugin declares for its capture under that unit's
   icon (Parquet's `rowGroup`, in its Row Group level's slot). Every glyph is
   `aria-hidden`; the words stay the accessible name.

@@ -440,6 +440,7 @@ without decoding them (it checks only that a JSON payload is JSON).
 | Outline listing | the retained projection an outline node's `more` names | JSON `prisena-document-outline-v1`: at most 1,024 child nodes and an optional `more` |
 | Custom block account | a retained projection the producer's renderer names | the plugin's private JSON, decoded only by that renderer |
 | Rows window | the live read a `rows` block or link names, requested as `{request, offset, limit}` (limit 1–100) | tabular frame with header `prisena-document-rows-v1` |
+| Byte window | the live read a `bytes` block's view names, requested as `{request, window}`: the view's own request object and a window ordinal of the fixed 16 KiB grid, never an offset ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)) | JSON `prisena-document-bytes-v1`: the window, the view's length as the read found it, and exactly that window's bytes in hexadecimal |
 | Query Run | the shared executor | tabular frame with header `prisena-query-run-result-v2` |
 
 A tabular frame is `[u32 big-endian header length][UTF-8 JSON header][Arrow
@@ -534,7 +535,8 @@ The SDK's `document_support.rs` holds the adapter helpers: `encode_open_document
 `operation_of` names one of the plugin's own Functions, `decode_rows_request`
 reads a window request, and `encode_rows_frame` retains at most `limit` rows,
 cuts cells to 4,096 characters and trims to the smaller of the allowance and
-2 MiB. The Worker validates every document, page and listing before encoding
+2 MiB. `decode_bytes_request` reads a byte view's window request and
+`encode_bytes_window` validates and encodes the window it returns. The Worker validates every document, page and listing before encoding
 and fails the Job rather than emit an invalid payload.
 
 ## The Inspection Document
@@ -545,7 +547,10 @@ plus what a schema cannot state: UTF-8 byte bounds, whole-tree node and depth
 totals, table shape, a tree-table's row identity, parent order and depth, a
 list or a page's tags holding only scalar values, a page's actions holding
 only links, a compression ratio that is not negative, a `flow`'s stage bound,
-a byte sample's ranges (in order, apart and inside it) and total, Tool
+a byte view's ranges (in order, apart and inside it) and their facts (each
+a scalar or an absent value), its fields (in order, apart, each inside one
+range, depth 1–8, each value a scalar), its first window and its read, one
+`bytes` block to a page (a custom block's fallbacks counted), Tool
 admission and links to listed pages.
 
 | Element | Shape |
@@ -554,7 +559,7 @@ admission and links to listed pages.
 | `OutlineNode` | `id`, `label`, optional `icon`, then `pageId` (a listed page) or `deferredPage` (a `PageDescriptor`), never both, or neither for a grouping node (a lazily listed node never names `pageId`); optional `count`, `children` and `more` (a retained projection listing further children) |
 | `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb; each a `label` and an optional `icon` naming its level, so a crumb whose page the Session has not opened still draws that level), optional `tags` (at most 4 scalar values drawn on the page's subject bar beside its title, such as a physical Page's marked kind), optional `kind` (what the page is about, the subject bar's eyebrow, such as `Row group`), optional `actions` (at most 4 `link` values, the reads the page offers from its subject bar, such as Preview data), then `blocks` or a `load` operation that projects the whole page later; a page with `blocks` may name a `detail` operation, its detail read ([ADR-0160](decisions/0160-read-a-pages-detail-when-it-opens.md)): a live read returning the same page whole, completed with what only the source holds, which names no `detail` of its own |
 | `PageDescriptor` | A page the document does not list: `id`, `title`, optional `icon` and `kind`, `breadcrumbs` (as a page's) and its `load` operation (retained projection or live read) |
-| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, optional `rank` — `lead`, the reading a reader reaches for first, or `trace`, one reached for only when something looks wrong — and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, `metrics`, `flow`: at most 16 rows as the stages of one path, each label a caption over its value, arrows between them, each `detail` a line under the path, or `bars` and `series`, the page's picture ([ADR-0177](decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md)): at least one row, each value a `number` or `bytes` count of one kind that is never negative, or `absent`, its `of` the whole its bar is drawn against, drawn on the page and never by a Tool; only a row of these two layouts may name a `link`, its bar's way in); `table` (typed columns, each with an optional `tone` — `metadata`, `encoded` or `derived` — tinting it as metadata, encoded or derived, or instead an optional `level`, the id of one of the plugin's declared `levels`, tinting it in that level's palette slot; rows, and optional `offset`/`total`, `more`/`previous` operations for the next or previous window; each column is its own cell, in the order `columns` lists them, the row's way in first ([ADR-0175](decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)), and a table that names column `groups` is refused); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `bytes` (a stored-byte sample: `hex`, two lowercase digits per byte and at most 1,024 bytes; optional `total`, the stored bytes it is the first of; at most 16 `segments`, each a `label`, `offset`, `length` and `tone` — `structure`, `presence`, `values`, `dictionary` or `opaque` — in order, apart and inside the sample; optional `note`); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings` (with an optional `scope`, the read that produced them, which makes them the page's boundary account); `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload, and an optional `fallback` of at most 8 `keyValues`, `table`, `tree`, `code`, `bytes`, `badges` or `warnings` blocks that name no Tool, drawn in its place when no renderer draws it or the renderer fails; their links follow the page's link rules). Every block may name the `icon` of its card, its `tone` when not its icon's level's (`file`, `data`, `schema`) and its `provenance` when not its kind's default (`decoderNative`, `observedRead`, `sourceArtifact`) |
+| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, optional `rank` — `lead`, the reading a reader reaches for first, or `trace`, one reached for only when something looks wrong — and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, `metrics`, `flow`: at most 16 rows as the stages of one path, each label a caption over its value, arrows between them, each `detail` a line under the path, or `bars` and `series`, the page's picture ([ADR-0177](decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md)): at least one row, each value a `number` or `bytes` count of one kind that is never negative, or `absent`, its `of` the whole its bar is drawn against, drawn on the page and never by a Tool; only a row of these two layouts may name a `link`, its bar's way in); `table` (typed columns, each with an optional `tone` — `metadata`, `encoded` or `derived` — tinting it as metadata, encoded or derived, or instead an optional `level`, the id of one of the plugin's declared `levels`, tinting it in that level's palette slot; rows, and optional `offset`/`total`, `more`/`previous` operations for the next or previous window; each column is its own cell, in the order `columns` lists them, the row's way in first ([ADR-0175](decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)), and a table that names column `groups` is refused); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `bytes` (a subject's bytes, browsed whole ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)), at most one to a page: 1–4 `views` of the same subject, such as as stored and decompressed, each its `label`, `offsetLabel` (what its own offsets count, such as `Page offset`), `length`, optional `fileOffset` (the source position of its first byte, only for the source's own bytes in order), at most 16 `ranges` — each a `label`, `offset`, `length` and `tone`: `header`, `structure`, `presence`, `values`, `dictionary` or `opaque`, and at most 8 `facts`, each a `label` and a scalar or absent `value` stating what the producer decoded the whole range to — in order, apart and inside it, optional `fields` — at most 64 fields of a structure the producer's decoder read from the view, each a `label`, `depth` (1–8), `offset`, `length` (at least one byte) and, when it holds one, a scalar `value`, at exactly the bytes the decoder consumed, in order, apart and each inside one range, never a decoded value's share of a stream — and then either its `firstWindow` (hexadecimal of its first window of the fixed 16 KiB grid, exactly that window) beside a `read`, the live read returning any other window, or all of itself in `firstWindow`, or an `unavailable` reason with no bytes and no read); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings` (with an optional `scope`, the read that produced them, which makes them the page's boundary account); `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload, and an optional `fallback` of at most 8 `keyValues`, `table`, `tree`, `code`, `bytes`, `badges` or `warnings` blocks that name no Tool, drawn in its place when no renderer draws it or the renderer fails; their links follow the page's link rules). Every block may name the `icon` of its card, its `tone` when not its icon's level's (`file`, `data`, `schema`) and its `provenance` when not its kind's default (`decoderNative`, `observedRead`, `sourceArtifact`) |
 | Block `tool` | Where it appears instead of its page ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)): `properties` (the Properties Tool, which states the page's own facts about its subject — the landing page's are the target's; any page's `keyValues`, `badges` and `warnings` blocks may name it, no other kind), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (the page; default for every other block). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
 | `Value`, tagged `kind` | `text` (optional `mark`), `number` and `bytes` (each with an optional `of`, the whole it is a part of, which the Workbench draws as a share), `duration`, `timestamp`, `boolean`, `path`, `revision`; `coverage` (a share from 0 to 1, a bar and its percentage); `status` (a `label` and `tone`: `positive` or `warning` draw a tag, `neutral` the plain words); `code` (a literal of the source, verbatim in the monospace face, with an optional `note` saying where it comes from); `hex` (stored bytes, at most 1,024, with an optional byte `tone`); `type` (a data type label, its `family` and its `layer`, `physical` or `logical`, which the tag's shape tells apart); `link` (label, a target: `page` by id, `deferredPage` by descriptor, `rows` by operation, and an optional `icon` or `mark`, never both); `compressionRatio` (uncompressed over stored bytes, finite and not negative, read as a factor, `3.21×`, beside its observational band: below one, low, moderate, elevated, high); `sortOrder` (1–16 `keys`, most significant first, each a `column` label, a `direction` — `ascending` or `descending` — and an optional `nulls` — `first` or `last` — drawn as the column beside its direction and null-placement marks, the SQL notation its accessible name); `list` (1–16 scalar `items`, each drawn as itself — a text beside its own mark — and never a list, link, sort order or absent value; an optional `joint`: `flow`, each item becoming the next with an arrow between them, or `dot`, one summary); `absent` with the reason it is not stated |
 | `OperationRef` | `functionId`, one of the plugin's own `<formatId>.<name>` Functions, and a private `request` object |
@@ -566,7 +571,8 @@ admission and links to listed pages.
 | Table and tree-table rows; their columns; key-value rows; parts of one composed detail | 4,096; 64; 256; 8 |
 | Outline nodes (per document and per listing) and depth; tree nodes and depth; tree-table depth | 1,024 and 8; 4,096 and 32; 32 |
 | Items of one `list` value; keys of one `sortOrder` value; tags and actions of one page; stages of one `flow` | 16; 16; 4 each; 16 |
-| A `bytes` sample and a `hex` value; named ranges of one sample | 1,024 bytes; 16 |
+| A `hex` value; named ranges of one byte view; views of one `bytes` block; one byte-view window | 1,024 bytes; 16; 4; 16 KiB |
+| Fields of one byte view and their depth; facts of one byte range | 64 and 8; 8 |
 | Badges; warnings; breadcrumbs; `columnsHint` | 32; 64; 8; 4,096 |
 | Identifier; label (and `detail`, and the words of `detailParts` together); text; code (UTF-8 bytes) | 128; 256; 4,096; 16,384 |
 | Icon name; mark id (bytes) | 64; 128 |
@@ -619,13 +625,43 @@ retained projection names its detail read, the live read
 returns the Page's page completed with its Page detail: the header's and
 storage's facts join the Page's properties, each stated once (the physical
 type, the levels and their encodings, a dictionary's sort flag, the declared
-CRC, the codec and the sample); the page gains the stored payload as a
-`bytes` sample tinted by the codec-decoded section each byte belongs to (one
-opaque range when a codec compressed it), each section's first bytes as
-tinted `hex`, the value's decoding path as a `flow` (level streams, the value
-stream, the physical type it decodes to), and its decoded entries' capture
-with a warning for each bound reached, in the Physical entries Tool. There is
-no Page detail page and no Introspect action.
+CRC and the codec); the page gains the Page's bytes whole as its **Bytes**
+`bytes` block ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)),
+each section's first bytes as tinted `hex`, the value's decoding path as a
+`flow` (level streams, the value stream, the physical type it decodes to), and
+its decoded entries' capture with a warning for each bound reached, in the
+Physical entries Tool. There is no Page detail page and no Introspect action.
+The block's **On disk** view runs from the Page header's first byte through
+the stored payload's last, in Page offsets and file offsets: the header one
+range, a payload stored as it decodes tinted by the codec-decoded section each
+byte belongs to, and a payload a codec compressed one opaque range under its
+codec (a Data Page V2's level streams, which the format stores uncompressed,
+keep their tints). Where a codec was applied a **Decompressed** view holds the
+codec-decoded payload in payload offsets, with no file offset, tinted by its
+sections, or states why Page Detail did not decode it (past the 8 MiB limit,
+an Index or unknown Page, a decoding failure). Each range states what Page
+Detail decoded it to: the header its Page kind, length and field count, a
+compressed payload its codec, stored bytes and compression ratio, a level
+stream its encoding and maximum level, a value stream its encoding, physical
+type and declared values (and a Data Page V2's declared nulls), a dictionary
+its encoding, physical type, entries and sort flag, and payload bytes no
+section covers that they are in none. The On disk view's fields are the Page
+header's, where the decoder read them: `page_header.rs` decodes the header
+bytes the first window holds a second time, counting what each field
+consumes, and names each by its Thrift name (an enum by name and number, a
+binary by its length, a field the format does not define as
+`Unknown field {id} ({wire type})`, each structure's stop byte as its end).
+The fields are not stated, and the header's `Fields` fact says why, when the
+header runs past the first window, the decoder's reads were not the ones
+followed, a wire type is not its field's or there are more than 64; window
+bytes that are not the header the read checked fail the read as a changed
+Page. The detail read returns each
+view's first 16 KiB window; the live read `parquet.page-bytes`
+(`{rowGroup, column, page, view}` beside a window ordinal) returns any other,
+refusing a window the view does not have (`invalidByteWindow`) before it
+reads. A decoded window decodes the payload again within the limit and keeps
+nothing; a Page past the limit is read only as its header and first window by
+Page Detail, never whole.
 Both draw in the registry's grammar: each level's icon on its pages, crumbs,
 Outline rows, cards and the links that open it (the Parquet file `parquet`,
 `schema`, `rowGroup`, `columnChunk`, `page`, a Page's payload `pageData`;
@@ -742,7 +778,7 @@ Runs, Documents and Arrow tables, never a format's pages:
     larger population; a plain complete account draws none, on a page or in
     the Properties Tool
     ([ADR-0157](decisions/0157-state-coverage-only-where-it-falls-short.md)).
-  - A picture, listing, byte sample or pointer takes the width under a slim
+  - A picture, listing, byte view or pointer takes the width under a slim
     head.
   - One rule opens each section and each run of lines, above its head, and
     lines alternate a faint band; nothing underlines a head. The rule is the
@@ -862,23 +898,70 @@ Runs, Documents and Arrow tables, never a format's pages:
   toned column keeps its tone in its head's words; in a Tool, only an Arrow
   window's metadata columns tint their cells too. Every table scrolls in one
   body that owns both axes, so its vertical scrollbar stays on the visible
-  edge however wide the columns run; the head is sticky inside it. A `bytes` block is one wide account whose coverage chip reads the sample
-  against its total: offsets, hexadecimal and ASCII in rows of sixteen, each
-  byte of a named range in the range's tone, a legend and the note above, and
-  one selected byte highlighted in both hexadecimal and ASCII (arrow keys
-  move both), read as offset, hexadecimal, decimal,
-  binary and its range below; a `hex` value is its bytes on one line in its
-  range's tone. A `flow` card draws its stages, each a caption over its
+  edge however wide the columns run; the head is sticky inside it. A `bytes` block
+  ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md))
+  is a **preview** on its page: a line naming each part of its first view
+  with its swatch and size, a line for each other view, and the first view's
+  first 64 bytes, sixteen to a row (eight when narrow), hexadecimal and
+  ASCII, each byte in its part's tone with a hairline where a field starts,
+  its chip `First 64 B of n` when the view is longer. It reads nothing. In a
+  Tab its chevron, a part and a byte open the page's **Bytes page** — with
+  the part or the byte selected — as does the Workbench's
+  Bytes read on the page's subject bar. The Bytes page is the page's route
+  with one level more (`view: "bytes"`, `… › Bytes` in the breadcrumb), an
+  instrument that fills its pane as the Query editor does: one heading line
+  naming the block and the page with the view's coverage and provenance
+  chips and a Selected bytes read, then a toolbar (the view, Hex or Binary,
+  the view's or the file's offsets, an offset field taking a decimal offset
+  or a hexadecimal one after `0x`), a strip and legend of the view's parts
+  (each entry selecting its part whole), the grid in the rest of the pane —
+  one offset column, the bytes, ASCII, as many bytes to a row as the width
+  allows (hexadecimal 16, 8 or 4 in groups of eight, binary 8 or 4 in groups
+  of four), hovering a field outlining it — and a status line. The reader
+  selects one byte or a span by pressing bytes: a click, then Shift or ⌘
+  with a click for every byte from where the selection began (moving the
+  pointer selects nothing, and Control-click stays the secondary click),
+  Shift with a key to extend, Escape to keep one byte, the platform's
+  modifier with A for the whole view. The Workbench's **Selected bytes** Tool, offered on that page
+  and revealed when it opens, states the selection in the Properties
+  grammar: its offsets, length and parts, one byte in each base or a span's
+  hexadecimal and UTF-8 text, the little-endian numbers exactly its length
+  holds (int8/uint8 for one byte; int16, uint16, float16 for two; int32,
+  uint32, float32 for four; int64, uint64, float64 for eight; a ULEB128
+  varint and its zigzag only when the selection is exactly one — the
+  reader's readings, never structure; a reading of bytes not read yet is a
+  dash that says why), and what decoded it — the path, value and bytes of
+  the field that holds it with every field, each selecting its bytes whole,
+  or its parts' facts and, for levels and values, a way to the page's
+  Physical entries. A producer states none of it: the Tool reads only the
+  page's own `bytes` block and the bytes the page holds.
+  Arrow keys, Page Up and Down, Home and End move the byte the reader is at;
+  with the platform's modifier Home and End reach the view's ends. Only the rows in
+  sight are drawn, and a view past what a browser draws scrolls on a scale
+  that still reaches every row. A byte not read yet is drawn as dots, never
+  as a value. The block reads one window at a time through its view's read,
+  the reader's byte's first, then a short selection's ends, then the rest in
+  sight once scrolling rests,
+  holds at most 32 windows (512 KiB) and lets go of the least recently read
+  windows out of sight; its coverage chip reads `n of m loaded` while part of
+  the view is held (exactly, in bytes, where rounding would hide the
+  shortfall), and a view that cannot be read states its reason. A view the
+  source stores in order keeps the block's provenance; a derived view is the
+  decoder's. How bytes are drawn and whose offsets are remembered choices;
+  where the reader was is kept per page for the Tab.
+  A `hex` value is its bytes on one line in its range's tone. A `flow` card draws its stages, each a caption over its
   value, arrows between them, and the stages' details under the path.
 - Navigation projects a page only when its `load` is a retained projection. A
   live read runs only from an explicit reader action (the link that opens the
-  page, its Read, a Read rows action), except a page's detail read, and does
+  page, its Read, a Read rows action, browsing a `bytes` block to a window),
+  except a page's detail read, and does
   not start while the Session's own Query holds its Worker lane: every
   live-read action (Read rows, Read into Preview, a live page's Read, a
   detail read's Read, a table's paging when it is a live read, a `rows` link
   and a link to an undelivered live page) is then drawn
   disabled with "Waits for the running Query on this Session", on the page
-  and in the Preview Tool, while retained projections still run. A read that
+  and in the Preview Tool, while retained projections still run; a `bytes`
+  block reads no window and says the same under rows it has not read. A read that
   still arrives is refused without a native call and never dropped: its
   block, page or Preview window records the typed refusal (`queryRunning`)
   and says it was not read, and a custom renderer's `rows` read rejects with
@@ -1165,7 +1248,9 @@ listing and custom-block projection a bounded crawl reaches, the first
 links) and, with Query, one Query frame, named by `index.json` (the Rust
 `BrowserMockDocumentIndexV1`) with each recorded Function's operation class,
 so a live read waits for the same explicit action. A page's detail read is
-recorded with the page it completes. Only Vite's dev server and
+recorded with the page it completes, and each byte view's first window rides
+in that page; no other byte window is recorded, and the Browser Mock says so
+rather than read one. Only Vite's dev server and
 the `bun test` preload serve them (under `/__prisena-mock/`);
 `scripts/check-dist-assets.ts` fails a build that carries one
 ([Building Prisena](BUILD.md#browser-mock-recordings)). A plugin
@@ -1882,8 +1967,8 @@ Seeded mutation tests hold a plugin's parsers to malformed input. They mutate
 a tracked fixture deterministically, one mutant per seed, and require each
 read to return a value or a failure: no panic, no hang. The Parquet crate's
 `mutation_tests.rs` covers Open (from a file and from a random-access
-source) with every retained projection on the subject it opens, Page detail
-and Preview. The CSV plugin's covers Open through the document and Schema
+source) with every retained projection on the subject it opens, Page detail,
+a Page's decoded byte window and Preview. The CSV plugin's covers Open through the document and Schema
 page. A seed that once broke a decoder stays in its test's list. Each test
 runs 256 or 512 seeds by default. `PRISENA_MUTATION_CASES` sets another count,
 and `PRISENA_MUTATION_TRACE` prints each seed before it runs, which names the

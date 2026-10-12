@@ -231,7 +231,7 @@ The Page-scoped form of Preview: a bounded decoded logical-row window shown only
 _Avoid_: Page dump, encoded values, Page Detail, file offset
 
 **Page Detail**:
-A fixed-budget structural evidence snapshot bound to one exact revision-scoped physical Parquet Page, read as the Page page's Detail Read (ADR-0160) and presented on that page. It describes the Page header, retained on-disk payload sample, encoded stream layout, and bounded Page-local level/value positions, the latter in the Physical entries Tool; it is neither Preview nor logical rows.
+A fixed-budget structural evidence snapshot bound to one exact revision-scoped physical Parquet Page, read as the Page page's Detail Read (ADR-0160) and presented on that page. It describes the Page header, the first Byte Window of each of the Page's Byte Views, encoded stream layout, and bounded Page-local level/value positions, the latter in the Physical entries Tool; it is neither Preview nor logical rows.
 _Avoid_: Preview, raw file access, complete Page export, logical rows
 
 **Introspect**:
@@ -243,8 +243,24 @@ The contextual Tool presenting the current page's `physical` blocks: bounded for
 _Avoid_: Preview mode, universal physical entry, logical rows
 
 **Stored payload**:
-The already-retained bounded on-disk prefix of one exact physical subject, stated on its Detail page as a read-only hexdump labelled with its sampled and stored byte counts and codec. A Parquet Page sample keeps its own provenance and never accepts or claims a caller-supplied file offset, codec-decoded section, or complete-subject coverage.
-_Avoid_: hex editor, complete payload dump, arbitrary file range, raw file access
+The bytes of one exact physical subject as the source stores them after its header, such as a Parquet Page's possibly codec-compressed payload. On a Page's Bytes page it is a range of the On disk Byte View, one opaque range under its codec when a codec compressed it; its codec-decoded sections are only the Decompressed view's.
+_Avoid_: decoded payload, codec-decoded section, raw file access
+
+**Byte View**:
+One way a `bytes` block presents a subject's bytes whole (ADR-0178), such as a Parquet Page's bytes On disk (from its header's first byte, each byte at its Page offset and file offset) or Decompressed (its codec-decoded payload, at payload offsets of its own). A view names its own offsets and never mixes another's; its named ranges state what the producer decoded each to as a whole; one the producer cannot read states why.
+_Avoid_: hex editor, byte range, file range, sample
+
+**Bytes page**:
+A document page's `bytes` block browsed whole (ADR-0178): the page's route with one level more (`… › Page #1 · Data Page V2 › Bytes`), an instrument that fills its pane as the Query editor does, drawing each Byte View in hexadecimal or binary with ASCII and its parts. The reader selects bytes on it by pressing them — one byte, or with Shift or ⌘ every byte from where the selection began, or by keys; moving the pointer selects nothing — and the Selected bytes Tool View reads the selection. It is the page's, not a second address of it: Properties, Physical entries, Preview, the Outline row and the page's detail read follow the page. The page itself shows only a preview of the first bytes.
+_Avoid_: hex editor, Stored payload page, Detail page, byte dump
+
+**Byte Field**:
+One field of a structure a producer's decoder read from a Byte View, at exactly the bytes it consumed, such as a Parquet Page header's `num_values` (ADR-0178): its name, how deep it nests and, when it holds one, the value read. A decoded value or level has no Byte Field; no decoder states which bytes one took.
+_Avoid_: value span, byte boundary guess, structure overlay
+
+**Byte Window**:
+One window of a Byte View's fixed 16 KiB grid, the unit its live read returns. The WebView names a window by the view's Worker-minted request and the window's ordinal, never by a file offset or byte range; a byte not yet read is drawn as not read, never as a value.
+_Avoid_: byte range, cursor, file offset, chunk
 
 **Decoder Safety Ceiling**:
 A non-adjustable upper limit enforced inside a format decoder on source-controlled decoded output or work before or during allocation. It is distinct from an adjustable Open or Live Read Budget, a Retained Account, and a process-RSS guarantee.
@@ -331,7 +347,7 @@ The independent qualification of whether available native evidence may support o
 _Avoid_: Structure Availability, supported boolean, evidence presence
 
 **Live Source Read**:
-A post-open operation that must access an Inspection Target's current source bytes rather than only project retained evidence. Preview, acquiring format-native Detail and its Stored payload sample, Execution Runs, and opening a nested file as a separate Inspection Target are Live Source Reads; rendering already committed evidence, structure navigation, and metadata paging are not. A Live Source Read may become unavailable when the bound source bytes change or disappear without invalidating the retained structure snapshot.
+A post-open operation that must access an Inspection Target's current source bytes rather than only project retained evidence. Preview, acquiring format-native Detail and its Byte Windows, Execution Runs, and opening a nested file as a separate Inspection Target are Live Source Reads; rendering already committed evidence, structure navigation, and metadata paging are not. A Live Source Read may become unavailable when the bound source bytes change or disappear without invalidating the retained structure snapshot.
 _Avoid_: metadata paging, structure navigation, byte snapshot
 
 **Live Read Availability**:
@@ -623,7 +639,7 @@ The presentation-only arrangement of Prisena's fixed Tool Views among Primary Si
 _Avoid_: Dock Tree, Editor Split Tree, Workspace state, Workspace restoration
 
 **Workbench State Document**:
-The native, Host-owned record of what the reader left the Workbench looking like (ADR-0173): the Tool Dock Layout a Workspace window last requested, with each stacked View's height as its share of its Side Bar (schema 2, ADR-0174), and the remembered Presentation Choices. It is state, not configuration — last writer wins, outside the Application Settings Document's revision, concurrency and export — and it holds no path, Root, Session, Tab, Run, evidence or secret.
+The native, Host-owned record of what the reader left the Workbench looking like (ADR-0173): the Tool Dock Layout a Workspace window last requested, with each stacked View's height as its share of its Side Bar (ADR-0174), and the remembered Presentation Choices. It is schema 3 since the Selected bytes Tool View joined the fixed set (ADR-0178); an older document is read with that Tool beside Physical entries. It is state, not configuration — last writer wins, outside the Application Settings Document's revision, concurrency and export — and it holds no path, Root, Session, Tab, Run, evidence or secret.
 _Avoid_: settings, Workspace restoration, session store, localStorage
 
 **Presentation Choice**:
@@ -635,7 +651,7 @@ The Bottom Panel's normal horizontal span relative to the Primary Sidebar, Edito
 _Avoid_: Panel Position, Editor Split, Tool View placement, persisted layout
 
 **Tool View**:
-One of the fixed Workspace Explorer, active-Tab Outline, Properties, Preview, Physical entries, or Run Result projections that the Tool Dock Layout may place, reveal, or hide without changing the projected object's identity or ownership.
+One of the fixed Workspace Explorer, active-Tab Outline, Properties, Preview, Physical entries, Selected bytes, or Run Result projections that the Tool Dock Layout may place, reveal, or hide without changing the projected object's identity or ownership.
 _Avoid_: Editor Tab, extension View, runtime plugin, lifecycle surface
 
 **Properties Tool View**:
@@ -649,6 +665,10 @@ _Avoid_: combined Results Tool, Run result, Preview owner
 **Physical entries Tool View**:
 The File-Tab-only Tool identity that projects the native variant of bounded entries from the matching Detail a page's Detail Read returned: decoded positions for a Parquet Page. It is contextual to that exact physical subject and separate from Preview, and draws no context rail: its page is its name and the Structural Breadcrumb's last entry (ADR-0175). Preview keeps the remembered presentation preferences for the metadata rail's visibility and width and for whether its table includes structural/provenance metadata columns. Hiding table metadata columns does not hide, resize, or remove the rail; hiding the rail leaves a restore action in the Tool's current region.
 _Avoid_: Preview mode, Detail owner, universal entry model, logical rows
+
+**Selected bytes Tool View**:
+The File-Tab-only read-only statement of the bytes selected on the active page's Bytes page (ADR-0178), one byte or a span, in the Properties grammar: where they are and how many, one byte's value in each base or a span's hexadecimal and UTF-8 text, the little-endian numbers exactly their length holds (the reader's readings, never structure; one byte is never an int64) and what a decoder says they are — the header field that holds them with the header's every field, or their parts' facts. It is offered only on a Bytes page whose page holds its bytes, reads nothing and holds no bytes: the page publishes its selection, and a header field chosen here is selected whole by the page.
+_Avoid_: Inspector, hex inspector, byte editor, Properties
 
 **Run Result Tool View**:
 The Run-Tab-only read-only projection of the active Run Tab's exact immutable Results. It owns no query, Execution Run, Results evidence, or Editor Route and never resolves through a File Tab's Latest Run pointer.

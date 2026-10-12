@@ -171,5 +171,11 @@ describe("a Parquet Session is presented only by its producing plugin", () => {
       file: { kind: "parquetFile", page: { page: "document", pageId: "row-group:0" } } }, t)).toBe("document.pageKind");
     expect(commandRouteLabel({ root: "file",
       file: { kind: "parquetFile", page: { page: "overview" } } }, t)).toBe("nav.overview");
+    // A page's Bytes page is named after its page (ADR-0178).
+    expect(commandRouteLabel({ root: "file",
+      file: { kind: "parquetFile", page: { page: "document", pageId: "row-group:0" }, view: "bytes" } }, t, view))
+      .toBe("Row Group #0 · document.bytesPage");
+    expect(commandRouteLabel({ root: "file",
+      file: { kind: "parquetFile", page: { page: "overview" }, view: "bytes" } }, t)).toBe("nav.overview · document.bytesPage");
   });
 });

@@ -223,7 +223,7 @@ export function functionClass(functionId: string): string {
   if (functionId.endsWith(".query")) return "engineExecution";
   if (functionId.endsWith(".generate")) return "generation";
   if (functionId.endsWith(".recognize")) return "control";
-  if (/\.(preview|logical-preview|page-introspect|stream-introspect|block-detail)$/.test(functionId)) {
+  if (/\.(preview|logical-preview|page-introspect|page-bytes|stream-introspect|block-detail)$/.test(functionId)) {
     return "liveRead";
   }
   return "retainedProjection";

@@ -85,6 +85,23 @@ describe("structural breadcrumb navigation", () => {
     } finally { await h.dom.dispose(); }
   });
 
+  test("a page's Bytes page is one crumb past its page, whose crumb leads back to the page (ADR-0178)", async () => {
+    const h = await mount();
+    try {
+      const current = h.session(parentOutline);
+      current.route = { root: "file", file: { ...parquetPageRoute(currentPage.id).file, view: "bytes" } };
+      await h.render(current);
+      const crumbs = [...h.dom.container.querySelectorAll(".structural-breadcrumbs li")];
+      const pageLabel = currentPage.breadcrumbs.at(-1)!.label;
+      expect(crumbs.map((crumb) => crumb.textContent)).toEqual(["prisena-demo.parquet", "Row Groups", "Row Group #0", "vendor_id", pageLabel, "Bytes"]);
+      expect(crumbs.at(-1)?.querySelector("[aria-current='page']")).not.toBeNull();
+      expect(crumbs.at(-2)?.querySelector("[aria-current]")).toBeNull();
+      await h.dom.click(crumbs.at(-2)!.querySelector("button")!);
+      expect(h.navigated).toEqual([parquetPageRoute(currentPage.id)]);
+      expect(h.opened).toEqual([]);
+    } finally { await h.dom.dispose(); }
+  });
+
   test("uses a retained parent without opening its page or reading another listing first", async () => {
     const h = await mount();
     try {

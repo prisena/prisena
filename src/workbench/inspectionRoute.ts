@@ -2,6 +2,7 @@ import type {
   DocumentOverview,
   DocumentPageDescriptor,
   FileRoute,
+  FileRouteView,
   FileTabRoute,
   InspectionRoute,
   QueryRun,
@@ -23,6 +24,27 @@ export function overviewFileRoute(kind: TargetKind): FileRoute {
   return { kind, page: { page: "overview" } };
 }
 
+/**
+ * The Bytes page of one document page (ADR-0178): the page's address with
+ * one level more, so history, scroll and the breadcrumb treat it as a place
+ * of its own while everything that follows the page still follows it.
+ */
+export function documentBytesRoute(kind: TargetKind, pageId: string, landingPageId: string): FileRoute {
+  return { ...documentFileRoute(kind, pageId, landingPageId), view: "bytes" };
+}
+
+/** The view of its page a File Route shows, or `null` for the page itself. */
+export function fileRouteView(route: FileRoute): FileRouteView | null {
+  return route.view ?? null;
+}
+
+/** The page a Route shows or shows a view of: a File Route without its view. */
+export function inspectionRoutePage(route: InspectionRoute): InspectionRoute {
+  if (route.root !== "file" || route.file.view === undefined) return route;
+  const { view: _view, ...page } = route.file;
+  return { root: "file", file: page };
+}
+
 export function inspectionRouteKey(route: InspectionRoute): string {
   if (route.root === "query") return "query";
   // One page per Session, addressed by nothing: the Revision is the Session's
@@ -31,7 +53,8 @@ export function inspectionRouteKey(route: InspectionRoute): string {
   if (route.root === "revision") return "revision";
   if (route.root === "run") return `run/${route.page}`;
   const page = route.file.page;
-  return page.page === "document" ? `file/document/${encodeURIComponent(page.pageId)}` : "file/overview";
+  const key = page.page === "document" ? `file/document/${encodeURIComponent(page.pageId)}` : "file/overview";
+  return route.file.view === undefined ? key : `${key}/${route.file.view}`;
 }
 
 /**

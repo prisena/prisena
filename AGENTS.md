@@ -181,8 +181,8 @@ native lifecycle contracts.
 - Inspection Document pages retain ADR-0075 account identity, coverage,
   provenance and bounded collection windows, ordered by evidence depth.
   ADR-0156–0160 define the current spec-sheet sections, shortfall coverage,
-  routed Properties Tool and Page detail reads. Query and Plan retain their
-  full-bleed presentation. A plugin adds
+  routed Properties Tool and Page detail reads. Query, Plan and a page's
+  Bytes page (ADR-0178) retain their full-bleed presentation. A plugin adds
   presentation only through renderers of its own `custom` block kinds; keep
   their payload types and domain labels in the plugin's frontend module, and
   fabricate no absent evidence.

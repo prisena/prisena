@@ -8,6 +8,9 @@
 > default stacks the Outline under the Explorer and leaves Properties alone
 > in the Secondary Side Bar. The original body is preserved.
 
+> [!WARNING]
+> **Schema 2 superseded by [ADR-0178](0178-browse-a-pages-complete-bytes-in-fixed-windows.md) on 2026-10-12.** The document is now schema 3, whose View set includes the Selected bytes Tool. A schema 1 or 2 document is read and rewritten as schema 3 with the Tool right after Physical entries, keeping its placements, sizes and choices. The original body is preserved.
+
 - **Status:** Accepted and implemented 2026-10-09; automated gates, a Browser
   Mock check, the three commands over Tauri's mock IPC and a native relaunch
   of the development app (main window frame restored, an off-screen frame

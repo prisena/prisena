@@ -17,8 +17,8 @@ use prisena_format_plugin_contract::grpc_wire::AckDisposition;
 use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
 use prisena_format_plugin_host::HostJobResult;
 use prisena_model::document::{
-    Block, DocumentOutlineResultV1, DocumentPageResultV1, DocumentRowsHeaderV1,
-    OpenDocumentResultV1, Page, Value,
+    BYTE_WINDOW_BYTES, Block, DocumentBytesWindowV1, DocumentOutlineResultV1, DocumentPageResultV1,
+    DocumentRowsHeaderV1, OpenDocumentResultV1, Page, Value,
 };
 use serde_json::json;
 
@@ -92,6 +92,7 @@ fn driver(plugin: &str) -> Driver {
                     parquet_quick_look,
                 ),
                 case("parquet.preview.v1", LiveRead, parquet_rows),
+                case("parquet.page-bytes.v1", LiveRead, parquet_bytes),
                 case("parquet.page-introspect.v1", LiveRead, parquet_detail),
                 #[cfg(feature = "query")]
                 case(
@@ -569,6 +570,40 @@ fn parquet_detail(
             .iter()
             .any(|block| matches!(block, Block::Bytes { .. }))
     );
+}
+
+fn parquet_bytes(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    driver: &Driver,
+) {
+    // The window holds the file's own bytes from the Page header's first
+    // byte, as the retained inventory places it.
+    let window = read(
+        hosted,
+        session,
+        operation,
+        json!({"request": {"rowGroup":0,"column":0,"page":0,"view":"stored"}, "window": 0}),
+        |bytes| {
+            let window: DocumentBytesWindowV1 = serde_json::from_slice(bytes).unwrap();
+            window.validate().unwrap();
+            window
+        },
+    );
+    use datafusion::parquet::file::reader::{FileReader, SerializedFileReader};
+    let footer = SerializedFileReader::new(File::open(fixture(driver.source)).unwrap()).unwrap();
+    let chunk = footer.metadata().row_group(0).column(0);
+    let start = chunk
+        .dictionary_page_offset()
+        .unwrap_or_else(|| chunk.data_page_offset()) as usize;
+    let file = std::fs::read(fixture(driver.source)).unwrap();
+    let held = (0..window.hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&window.hex[at..at + 2], 16).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(held, file[start..start + held.len()]);
+    assert_eq!(held.len() as u64, window.length.min(BYTE_WINDOW_BYTES));
 }
 
 fn query_count(

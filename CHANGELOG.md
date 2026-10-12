@@ -5,6 +5,58 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A physical Page's bytes can be browsed whole
+  ([ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md),
+  issue #642). The Page's page previews them in place of its 64-byte On-disk
+  payload sample: its parts with their sizes and its first 64 bytes as
+  stored. The preview's chevron, a part, a byte or the subject bar's new
+  **Bytes** read opens the Page's **Bytes page** (`… › Page #1 · Data Page V2
+  › Bytes`), which Back, Forward and the breadcrumb leave and return to, and
+  which every Tool follows as the Page. Its **On disk** view runs from the
+  Page header's first byte through the stored payload's last, at Page or file
+  offsets; a compressed Page adds **Decompressed**, its codec-decoded payload
+  at payload offsets of its own, or the reason it was not decoded. Bytes draw
+  in hexadecimal or binary beside ASCII, as many to a row as the width
+  allows; a strip and legend name the parts, each in a hue of its own
+  (`--byte-header`, `--byte-repetition`, `--byte-definition`,
+  `--byte-values`, `--byte-opaque` — repetition and definition levels no
+  longer share a violet, nor the header the accent); an offset field takes a
+  decimal offset or a hexadecimal one after `0x`. The Bytes page fills its
+  pane as the Query editor does, with no card: one heading line names it and
+  states how much of the view is loaded, and the grid takes the rest. The
+  reader selects bytes by pressing them: a click selects one byte, and Shift
+  or ⌘ with a click every byte from where the selection began through it;
+  moving the pointer selects nothing, and Control-click stays the secondary
+  click. Shift with an arrow key extends the selection, Escape keeps one
+  byte and ⌘A (Ctrl+A) selects the view; a legend entry selects its part
+  whole. The selection is the
+  accent's wash over each byte's part tone, the byte the reader is at solid
+  accent. A seventh Tool, **Selected bytes**, opens in the bottom Panel when
+  a Bytes page does and reads the selection in the Properties Tool's
+  grammar, its groups in the hue of the part that holds it: where it is and
+  its length, one byte in each base or a span's hexadecimal and UTF-8 text,
+  the little-endian numbers exactly its length holds — int8 and uint8 for
+  one byte; int16, uint16 and float16 for two; int32, uint32 and float32 for
+  four; int64, uint64 and float64 for eight; a varint and its zigzag only
+  when the selection is exactly one — and what decoded it: the Page header's
+  field (path, value and bytes, where the decoder read it) with every field
+  of the header, each selecting its bytes whole, or its parts' facts (codec,
+  encoding, physical type, declared values, entries…), and for levels and
+  values a way to the Physical entries. The
+  remembered Workbench layout becomes schema 3: a layout remembered before
+  keeps its arrangement and gains the Tool beside Physical entries. Hex or
+  Binary and the offsets are remembered across restarts; where the reader
+  was is kept for the 64 most recent pages until the app quits. The detail
+  read brings each view's first 16 KiB and the header's fields; the rest is
+  read one 16 KiB window at a time through the new live read
+  `parquet.page-bytes`, which the WebView addresses by the view's own request
+  and a window ordinal, never an offset; a byte not read yet is dots. The Document's `bytes` block becomes a block of byte views with
+  fields and facts, at most one to a page (a new `header` byte tone, the
+  `prisena-document-bytes-v1` window and the `loaded` and `prefix`
+  coverage), and the Browser Mock is re-recorded. Two fixes came with it:
+  Page Detail no longer reads a Page past its 8 MiB decode limit whole (such
+  a Page failed the read's range bound), and a canceled, timed-out or
+  budget-limited read no longer makes a Session report its file as changed.
 - Every page figure now carries actual supporting text on its bottom line.
   Parquet figures explain their scope or counted unit where no range or
   compression detail was supplied, and Run figures state retained result

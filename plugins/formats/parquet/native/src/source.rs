@@ -444,7 +444,9 @@ impl WorkerParquetReader {
                 binding, revision, ..
             } => binding.validate_revision(revision, &self.budget).await,
         };
-        if result.is_err() {
+        if let Err(failure) = &result
+            && source_is_gone(failure)
+        {
             self.invalidate_subject();
         }
         result
@@ -489,8 +491,14 @@ impl WorkerParquetReader {
         }
     }
 
+    /// Keep a failed read's reason for the Job. Only a source that changed
+    /// or went away closes the Session's later live reads: a canceled Job,
+    /// a spent budget, a timeout or a failed attempt says nothing about the
+    /// source, so the next read may still succeed.
     fn record_failure(&self, failure: AdapterFailure) -> String {
-        self.invalidate_subject();
+        if source_is_gone(&failure) {
+            self.invalidate_subject();
+        }
         if let Ok(mut retained) = self.last_failure.lock() {
             *retained = Some(failure.clone());
         }
@@ -639,6 +647,12 @@ fn valid_bound_scan_identity(file: &PartitionedFile, expected_size: u64) -> bool
             && range.end > range.start
             && u64::try_from(range.end).is_ok_and(|end| end <= expected_size)
     })
+}
+
+/// Whether a failed read established that the bound source is no longer the
+/// Revision the Session opened: it changed in place, or the object is gone.
+fn source_is_gone(failure: &AdapterFailure) -> bool {
+    matches!(failure.code.as_str(), "sourceChanged" | "objectUnavailable")
 }
 
 fn object_store_failure(error: object_store::Error) -> AdapterFailure {

@@ -32,6 +32,7 @@ export function noopSessionActions(overrides: Partial<SessionActions> = {}): Ses
     loadOutlineChildren: async () => {},
     projectDocument: async () => { throw new Error("no projection in this test"); },
     readDocumentRows: async () => { throw new Error("no rows in this test"); },
+    readDocumentBytes: async () => { throw new Error("no bytes in this test"); },
     ...overrides,
   };
 }

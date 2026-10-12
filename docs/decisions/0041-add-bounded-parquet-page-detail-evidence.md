@@ -1,5 +1,8 @@
 # ADR-0041: Add bounded Parquet Page Detail evidence
 
+> [!WARNING]
+> **Partly superseded by [ADR-0178](0178-browse-a-pages-complete-bytes-in-fixed-windows.md) on 2026-10-12:** a physical Page's bytes are browsed whole in fixed 16 KiB windows of a byte view, as stored and, for a compressed Page, decompressed: previewed on the Page's page and browsed in its Bytes page. Each view's first window replaces the 64-byte on-disk payload prefix, and a window of the Page's own grid, named beside the Worker's request, replaces the opaque cursor its revisit condition preferred. The Page header's fields are stated where its decoder read them; a decoded value still has no byte span. The WebView still never names a file offset or byte range; the 8 MiB decode limit and the 64-byte section prefixes stay. The body below is preserved verbatim.
+
 - **Status:** Accepted and implemented in the working tree; automated and
   Browser Mock verification passed on 2026-08-11; native WKWebView acceptance
   remains pending; its presentation placement is superseded by ADR-0042

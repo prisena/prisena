@@ -31,7 +31,7 @@
           "items": {
             "$ref": "#/definitions/WorkbenchViewId"
           },
-          "maxItems": 6,
+          "maxItems": 7,
           "type": "array"
         },
         "panelAlignment": {
@@ -112,7 +112,7 @@
           "items": {
             "$ref": "#/definitions/WorkbenchViewId"
           },
-          "maxItems": 6,
+          "maxItems": 7,
           "type": "array"
         },
         "visible": {
@@ -135,6 +135,7 @@
         "properties",
         "preview",
         "physicalEntries",
+        "selectedBytes",
         "runResult"
       ],
       "type": "string"
@@ -168,6 +169,12 @@
           "type": "integer"
         },
         "runResult": {
+          "format": "uint32",
+          "maximum": 16384,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "selectedBytes": {
           "format": "uint32",
           "maximum": 16384,
           "minimum": 1,

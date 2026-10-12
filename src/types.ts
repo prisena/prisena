@@ -18,6 +18,8 @@ import type {
   PluginPerformanceOperation,
   PluginPerformanceOutcome,
   DocumentBreadcrumb,
+  DocumentByteView,
+  DocumentBytesWindowV1,
   DocumentRowsUnavailable,
   DocumentOperationRef,
   DocumentOutlineNode,
@@ -72,8 +74,12 @@ export type {
   DocumentColumnTone,
   DocumentRowRank,
   DocumentListJoint,
+  DocumentByteFact,
+  DocumentByteField,
   DocumentByteSegment,
   DocumentByteTone,
+  DocumentByteView,
+  DocumentBytesWindowV1 as DocumentBytesWindow,
   DocumentKeyValuesLayout,
   DocumentRowsAnnotationTarget,
   DocumentRowsUnavailable,
@@ -632,6 +638,11 @@ export interface SessionActions {
   projectDocument(operation: DocumentOperationRef): Promise<unknown>;
   /** A custom block renderer's Arrow window of one of the producer's live reads. */
   readDocumentRows(operation: DocumentOperationRef, offset: number, limit: number): Promise<DocumentRowsWindow>;
+  /**
+   * One window of a `bytes` block's view (ADR-0178), read through the view's
+   * own live read; the block keeps the windows it holds as its own state.
+   */
+  readDocumentBytes(view: DocumentByteView, window: number): Promise<DocumentBytesWindowV1>;
 }
 
 export type PaneId = string;
@@ -750,8 +761,19 @@ export interface DocumentPageRoute {
   pageId: string;
 }
 
-/** A target's File Route: one page of its Session's Inspection Document. */
-export type FileRoute = { kind: TargetKind; page: DocumentLandingRoute | DocumentPageRoute };
+/**
+ * A view of one document page at its own address under the page, drawing one
+ * of the page's blocks whole: the page's bytes (ADR-0178).
+ */
+export type FileRouteView = "bytes";
+
+/** A target's File Route: one page of its Session's Inspection Document, or a view of it. */
+export type FileRoute = {
+  kind: TargetKind;
+  page: DocumentLandingRoute | DocumentPageRoute;
+  /** A view of the page under it; absent for the page itself. */
+  view?: FileRouteView;
+};
 
 export type RunRoutePage =
   | "summary"

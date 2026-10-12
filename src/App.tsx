@@ -276,6 +276,9 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     readDocumentRows(operation, offset, limit) {
       return io.readDocumentRows(sessionId, tabId, operation, offset, limit);
     },
+    readDocumentBytes(view, window) {
+      return io.readDocumentBytes(sessionId, tabId, view, window);
+    },
   }), [dispatch, io, runQuery, workspaceRef]);
 
   const projectPaneBindings = useMemo(

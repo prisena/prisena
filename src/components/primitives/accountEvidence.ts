@@ -35,8 +35,17 @@ export type AccountCoverage =
    * is there to state.
    */
   | { kind: "window"; offset: number; limit: number; total: number }
-  /** One bounded byte sample of a larger stored extent. */
-  | { kind: "sample"; sampledBytes: number; totalBytes: number; truncated: boolean }
+  /**
+   * Part of a byte extent the reader browses whole (ADR-0178): the bytes
+   * loaded now of all of them, the rest read as the reader reaches them.
+   */
+  | { kind: "loaded"; loadedBytes: number; totalBytes: number }
+  /**
+   * The first bytes of a byte extent, previewed where the whole is browsed on
+   * a page of its own (ADR-0178): a sample by position, never a window the
+   * reader pages through here.
+   */
+  | { kind: "prefix"; shownBytes: number; totalBytes: number }
   /** Optional evidence deliberately omitted, with the reason it was omitted. */
   | { kind: "notRetained"; reason: string }
   /** A deliberate product cut, not a failure. */
@@ -111,8 +120,10 @@ export function coverageTone(coverage: AccountCoverage): CoverageTone {
         : "settled";
     case "window":
       return "bounded";
-    case "sample":
-      return coverage.truncated ? "bounded" : "settled";
+    case "loaded":
+      return coverage.loadedBytes < coverage.totalBytes ? "bounded" : "settled";
+    case "prefix":
+      return "bounded";
     case "notRetained":
     case "notImplemented":
     case "notApplicable":
@@ -138,7 +149,8 @@ export function coverageHasEvidence(coverage: AccountCoverage): boolean {
   switch (coverage.kind) {
     case "complete":
     case "window":
-    case "sample":
+    case "loaded":
+    case "prefix":
     case "inactive":
     case "conflict":
       return true;
