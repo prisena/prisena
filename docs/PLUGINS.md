@@ -763,19 +763,19 @@ Runs, Documents and Arrow tables, never a format's pages:
   - its value through the formatters, at figure size;
   - its detail line, where the row states one, as the caption (`detail` as
     written, or `detailParts` with each reading through the formatters); a
-    figure without one draws no caption line;
+    figure without one reserves that line without inventing a reading;
   - a 2px edge in its level's colour behind it.
 
   A link value is the figure's way in, its number underlined in that colour
   (the Physical entries Tool draws a physical strip inside its card).
   Figures share the width in columns of at least 140px: four to a row beside
   both side bars, fewer as the Pane narrows. A figure is at most three
-  one-line rows (label, value and its caption), and the figures of a row
-  stretch to one height at any width: a caption's words give way to an
+  one-line rows (label, value and its caption), with the bottom caption line
+  reserved on every page, including wrapped rows. Figures keep one height
+  at any width: a caption's words give way to an
   ellipsis, with the whole caption as its tooltip and accessible name. A compression ratio that closes
-  the caption becomes a badge after the number, and the ` · ` that only
-  joined it to the words is left out; a figure too narrow for both draws the
-  badge at the end of the caption instead.
+  the caption stays as a badge at the end of that bottom line at every
+  width, and the ` · ` that only joined it to the words is left out.
 - A text value's mark and a link's icon or mark draw before the words, a
   key-value row's or tree node's icon beside its label; a crumb draws the icon
   of the page it leads to, the subject bar the page's own, and an Outline row

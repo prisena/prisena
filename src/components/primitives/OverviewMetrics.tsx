@@ -25,11 +25,9 @@ export interface OverviewMetricDescriptor {
   detail: string;
   detailContent?: ReactElement;
   /**
-   * A picture that qualifies the value, drawn after it on its line: a
-   * compression ratio's band. `detail` states it in words, so it is hidden
-   * from the accessibility tree. A figure too narrow to hold it beside the
-   * value draws it at the end of the caption instead, so every figure keeps
-   * three lines.
+   * A picture that qualifies the value, drawn at the end of the bottom
+   * caption: a compression ratio's band. `detail` states it in words, so it
+   * is hidden from the accessibility tree.
    */
   badge?: ReactElement;
   /**
@@ -86,9 +84,8 @@ function OverviewMetric({
       <span className="kpi__label">{label}</span>
       <span className="kpi__reading">
         <strong title={value}>{value}</strong>
-        {badge && <span className="kpi__badge" aria-hidden="true">{badge}</span>}
       </span>
-      {/* A figure without a caption draws no empty line under its number. */}
+      {/* CSS reserves this bottom line even where no caption is stated. */}
       {detail && (
         <small title={detailContent ? undefined : detail}>
           {detailContent ? (
@@ -99,6 +96,7 @@ function OverviewMetric({
           ) : detail}
         </small>
       )}
+      {badge && <span className="kpi__badge" aria-hidden="true">{badge}</span>}
     </>
   );
 

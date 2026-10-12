@@ -301,7 +301,7 @@ describe("drawing a figure's caption", () => {
   });
   const markup = (element: ReactNode) => renderToStaticMarkup(<>{element}</>);
 
-  test("moves a closing ratio beside the number with the words that only joined it", () => {
+  test("separates a closing ratio from its caption words and their joiner", () => {
     const drawing = documentDetailDrawing(row([
       { kind: "text", value: "of " },
       { kind: "bytes", value: 2_048 },
@@ -366,14 +366,13 @@ describe("the Document renderer draws what a document names", () => {
     expect(strip).toContain(`<span class="visually-hidden">${detail}</span>`);
     expect(strip).toContain(`compression-ratio-indicator compression-ratio-indicator--${compressionRatioBand(ratio.value)}`);
     expect(strip).toContain(`>${formats.factor(ratio.value)}</span>`);
-    // The ratio closes the caption, so its band is the figure's badge after
-    // the number, and the caption keeps one line of words without the ` · `
-    // that only joined them to it.
+    // The ratio closes the bottom caption, never the number's line. The
+    // caption keeps its words without the joiner before the separate badge.
     const tile = strip.slice(strip.indexOf("overview-metric is-file"));
     expect(tile).toContain("has-badge");
-    expect(tile).toMatch(/class="kpi__reading"><strong[^>]*>[^<]+<\/strong><span class="kpi__badge" aria-hidden="true"><span class="compression-ratio-indicator/);
+    expect(tile).toMatch(/class="kpi__reading"><strong[^>]*>[^<]+<\/strong><\/span>/);
+    expect(tile).toMatch(/<\/small><span class="kpi__badge" aria-hidden="true"><span class="compression-ratio-indicator/);
     expect(tile).toContain(`<span>of ${formats.bytes(uncompressed.value)} uncompressed</span>`);
-    expect(tile.slice(tile.indexOf("<small"))).not.toContain("compression-ratio-indicator");
     // A figure with no ratio keeps its caption as written and no badge.
     const rows = strip.slice(strip.indexOf("overview-metric is-data"), strip.indexOf("overview-metric is-level-1"));
     expect(rows).not.toContain("kpi__badge");
