@@ -5,6 +5,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Navigating directly to a page now reveals its Outline row even when the
+  ancestor branches have never been expanded. The Outline follows the
+  page's real breadcrumb trail through bounded retained listings, opens the
+  path, and selects and scrolls to the row without taking editor focus.
 - Page figures share three aligned lines at every width: label, value and
   bottom caption. Compression ratios stay on the caption line, and figures
   without supporting detail reserve its space across pages and wrapped rows.

@@ -714,6 +714,12 @@ Runs, Documents and Arrow tables, never a format's pages:
   listing continues; a Session keeps at most 4,096 listed nodes and 128
   opened deferred-page descriptors (the oldest a Tab is not showing goes
   first). Breadcrumbs, Quick Navigation and the Outline read the same pages.
+  Following a page reached directly also opens its collapsed ancestors and
+  lists the missing path. The page's delivered breadcrumb trail identifies
+  the unique deepest known ancestor; only that branch's retained listings
+  are followed, one at a time and within the Session bound, until its current
+  row can be selected and scrolled into view. Failed, truncated, ambiguous
+  or repeated listing steps and reader input in the tree stop the reveal.
   Breadcrumb targets use a delivered page's trail before its opening
   descriptor's, so a placeholder name cannot break the return path.
 - Each block is one account on the page's spec sheet

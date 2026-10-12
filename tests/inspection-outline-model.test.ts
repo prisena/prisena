@@ -17,6 +17,7 @@ import {
   inspectionOutlineAncestorIds,
   outlineRowId,
   projectInspectionOutline,
+  projectInspectionOutlineReveal,
   type InspectionOutlineRow,
 } from "../src/components/workbench/inspectionOutlineModel";
 import {
@@ -36,8 +37,9 @@ import type {
   InspectionRoute,
   InspectionSessionBinding,
 } from "../src/types";
+import { MAX_SESSION_OUTLINE_NODES } from "../src/workbench/documentState";
 import { offeredRunPages } from "../src/workbench/runPages";
-import { PARQUET_PAGES, mockOverview, parquetDocument, recordedListing } from "./documentFixtures";
+import { PARQUET_PAGES, mockOverview, operation, parquetDocument, recordedListing, recordedPage } from "./documentFixtures";
 import { fileTabBinding, sessionBinding } from "./sessionFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 
@@ -135,7 +137,7 @@ describe("the document Outline", () => {
     expect(cut.at(-3)).toMatchObject({ label: "Truncated", placeholder: true });
   });
 
-  test("marks the current page, and reveals only the listings already delivered", () => {
+  test("marks the current page and reveals the known path before its listing arrives", () => {
     const current = session({
       route: route("row-group:0"),
       document: {
@@ -146,10 +148,110 @@ describe("the document Outline", () => {
     expect(inspectionOutlineAncestorIds(current)).toEqual([outlineRowId("file"), outlineRowId("row-groups")]);
     const projected = rows(current, inspectionOutlineAncestorIds(current));
     expect(projected.filter((row) => row.current).map((row) => row.id)).toEqual([outlineRowId("row-group:0")]);
-    // An unlisted page reveals nothing; the reveal lists nothing.
+    // A direct page link has a real breadcrumb path before its Outline listing arrives.
     const unlisted = session({ route: route("row-group:0"),
       document: { descriptors: { "row-group:0": rowGroupsListing.nodes[0]!.deferredPage! } } });
-    expect(inspectionOutlineAncestorIds(unlisted)).toEqual([]);
+    expect(inspectionOutlineAncestorIds(unlisted)).toEqual([outlineRowId("file"), outlineRowId("row-groups")]);
+  });
+
+  test("selects only the missing branch named by the full breadcrumb trail", () => {
+    const current = session({ route: route("row-group:0"), document: {
+      descriptors: { "row-group:0": rowGroupsListing.nodes[0]!.deferredPage! },
+    } });
+    expect(projectInspectionOutlineReveal(current)).toEqual({
+      ancestorIds: [outlineRowId("file"), outlineRowId("row-groups")],
+      listing: { nodeId: "row-groups", operation: PARQUET_PAGES.rowGroupsOutline, retainedNodes: 0 },
+    });
+    const complete = session({ route: current.route, document: {
+      descriptors: current.document.descriptors, outline: { "row-groups": loaded(rowGroupsListing) },
+    } });
+    expect(projectInspectionOutlineReveal(complete).listing).toBeNull();
+  });
+
+  test("real listing trails outrank an unopened parent's placeholder descriptor", () => {
+    const chunks = recordedListing(parquetDocument, operation("parquet.column-chunks", {
+      rowGroup: 0, offset: 0, limit: 100, outline: true,
+    }));
+    const pages = recordedListing(parquetDocument, operation("parquet.pages", {
+      rowGroup: 0, column: 0, offset: 0, limit: 100, outline: true,
+    }));
+    const chunk = chunks.nodes[0]!.deferredPage!;
+    const page = pages.nodes[0]!.deferredPage!;
+    const current = session({ route: route(page.id), document: {
+      descriptors: {
+        [page.id]: page,
+        [chunk.id]: { ...chunk, breadcrumbs: [...chunk.breadcrumbs.slice(0, -1), { label: "Column Chunk #0" }] },
+      },
+      outline: { "row-groups": loaded(rowGroupsListing), "row-group:0": loaded(chunks) },
+    } });
+    const reveal = projectInspectionOutlineReveal(current);
+    expect(reveal.ancestorIds).toEqual([
+      outlineRowId("file"), outlineRowId("row-groups"), outlineRowId("row-group:0"), outlineRowId(chunk.id),
+    ]);
+    expect(reveal.listing?.nodeId).toBe(chunk.id);
+  });
+
+  test("follows a nested schema field through the group's own retained listing", () => {
+    const schema = recordedListing(parquetDocument, PARQUET_PAGES.schemaOutline);
+    const parent = schema.nodes.find((node) => node.label === "payment")!;
+    const load = operation("parquet.schema", { fieldPath: "payment.type" });
+    const page = recordedPage(parquetDocument, load, "schema-field:b65a31ff2460b325");
+    const descriptor = { id: page.id, title: page.title, breadcrumbs: page.breadcrumbs, load };
+    const current = session({ route: route(page.id), document: {
+      descriptors: { [page.id]: descriptor }, outline: { schema: loaded(schema) },
+    } });
+    expect(projectInspectionOutlineReveal(current)).toEqual({
+      ancestorIds: [outlineRowId("file"), outlineRowId("schema"), outlineRowId(parent.id)],
+      listing: { nodeId: parent.id, operation: parent.more!, retainedNodes: schema.nodes.length },
+    });
+  });
+
+  test("a repeated retained node id cannot make the reveal walk cycle", () => {
+    const current = session({ route: route("row-group:0"), document: {
+      descriptors: { "row-group:0": rowGroupsListing.nodes[0]!.deferredPage! },
+      outline: { "row-groups": loaded({ nodes: [mockOverview.document.outline[0]!], more: null }) },
+    } });
+    expect(projectInspectionOutlineReveal(current)).toEqual({
+      ancestorIds: [outlineRowId("file"), outlineRowId("row-groups")], listing: null,
+    });
+  });
+
+  test("does not guess between two branches naming the same breadcrumb trail", () => {
+    const root = mockOverview.document.outline[0]!;
+    const rowGroups = root.children![1]!;
+    const overview = { ...mockOverview, document: { ...mockOverview.document, outline: [{
+      ...root, children: [...root.children!, { ...rowGroups, id: "ambiguous-row-groups" }],
+    }] } };
+    const current = session({ overview, route: route("row-group:0"), document: {
+      descriptors: { "row-group:0": rowGroupsListing.nodes[0]!.deferredPage! },
+    } });
+    expect(projectInspectionOutlineReveal(current)).toEqual({ ancestorIds: [], listing: null });
+  });
+
+  test("stops automatic listing at loading, failure, truncation and the Session bound", () => {
+    const base = loaded({ nodes: [], more: PARQUET_PAGES.rowGroupsOutline });
+    const states: DocumentOutlineChildren[] = [
+      { ...base, status: "loading", requestId: "in-flight" },
+      { ...base, status: "failed", error: "failed" },
+      { ...base, truncated: true },
+      { ...base, more: null },
+      { ...base, nodes: Array.from({ length: MAX_SESSION_OUTLINE_NODES }, (_, index) => ({
+        id: `other-${index}`, label: "Other",
+      })) },
+    ];
+    for (const state of states) {
+      const current = session({ route: route("row-group:0"), document: {
+        descriptors: { "row-group:0": rowGroupsListing.nodes[0]!.deferredPage! },
+        outline: { "row-groups": state },
+      } });
+      expect(projectInspectionOutlineReveal(current).listing).toBeNull();
+    }
+    const lost = session({ route: route("row-group:0"), document: {
+      descriptors: { "row-group:0": rowGroupsListing.nodes[0]!.deferredPage! },
+    }, tab: fileTabBinding(mockOverview, { presentation: {
+      state: "lost", entryReference: "entry", epochReference: "entry:1", directoryRevision: "2",
+    } }) });
+    expect(projectInspectionOutlineReveal(lost).listing).toBeNull();
   });
 
   test("activation opens a listed page, a deferred page through its link, or the next listing", () => {
