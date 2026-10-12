@@ -5,6 +5,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Page figures share three aligned lines at every width: label, value and
+  bottom caption. Compression ratios stay on the caption line, and figures
+  without supporting detail reserve its space across pages and wrapped rows.
 - The Explorer and the Outline follow the active editor, as Code-OSS's
   `explorer.autoReveal` and Outline reveal do. Making another Editor Group or
   Tab active — or a new Route in the same Tab — opens every folder and Outline

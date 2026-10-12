@@ -231,7 +231,7 @@ export function documentDetailText(row: DocumentKeyValueRow, formats: Formatters
 export interface DocumentDetailDrawing {
   /** The caption: its words and readings as written, a ratio beside its band. */
   caption?: ReactElement;
-  /** The ratio that closes the caption, drawn after the figure's number instead. */
+  /** The ratio that closes the caption, kept visible while its words elide. */
   badge?: ReactElement;
 }
 
@@ -241,7 +241,7 @@ const DETAIL_JOINER = /^[\s·•|,;:/–—-]*$/u;
 /**
  * A detail line that holds a compression ratio, drawn: its words and
  * readings as written, the ratio as its factor beside its band. A ratio that
- * closes the line becomes the figure's badge, beside its number, and the
+ * closes the line becomes the figure's badge, at the caption's end, and the
  * words that only joined it (` · `) go with it, so the caption keeps one line
  * of words. The row's `detail` text stays the whole line for the accessible
  * name and the tooltip. Empty when the line is words alone, which the figure
