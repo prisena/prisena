@@ -354,12 +354,13 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).not.toContain("overview-metric__chevron");
     // A row of figures is one height at any width: every figure is three
     // one-line rows, stretched to its row, and a caption never wraps into a
-    // fourth line. A ratio's band closes the value's line, or the caption's
-    // where the figure is too narrow for it beside the number.
+    // fourth line. Every figure reserves a bottom caption row, and a ratio's
+    // band stays at its end at every width.
     expect(styles).toMatch(/\.kpi-strip \{[^}]*align-items: stretch/);
     expect(styles).toMatch(/\.kpi small \{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/);
-    expect(styles).toMatch(/\.kpi\.has-badge \{[^}]*container: kpi \/ inline-size;[^}]*"detail detail badge"/);
-    expect(styles).toMatch(/@container kpi \([^)]*\) \{\s*\.kpi\.has-badge \.kpi__reading \{ display: contents; \}/);
+    expect(styles).toMatch(/\.kpi \{[^}]*grid-template-rows: auto auto 18px/);
+    expect(styles).toMatch(/\.kpi\.has-badge \{[^}]*"detail detail badge"/);
+    expect(styles).not.toContain("@container kpi");
     // A page's reads are its actions, one uniform group on the controls'
     // strip. Drawn behind an edge of their own they read as one more row of
     // figures, on edges that never met the figures' below; only the icon
