@@ -189,6 +189,12 @@ registry, or detached window.
   within the same Session bounds. It stops on ambiguous ancestry, failed or
   truncated listings, repeated continuations or reader input in the tree;
   it never searches unrelated branches or invents nodes from page ids.
+  Breadcrumbs resolve parents from these retained listings even if those
+  pages were never opened. They share the bounded path-listing helper to
+  resolve missing parents while the Outline is hidden. The complete trail
+  must identify one page; an Outline-only descriptor opens through the
+  document-link action, never an unregistered Route. Breadcrumb discovery
+  does not restart a reader-canceled Outline reveal.
 - The Session owns its Revision, the pages and listings projected from its
   document, SQL draft, and Latest successful Run pointer, but no durable
   presentation Route. Equal paths or Revisions do not imply shared frontend or
