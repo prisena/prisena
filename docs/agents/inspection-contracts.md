@@ -183,8 +183,12 @@ registry, or detached window.
   the reader shut them on that Route (`reopenInspectionOutlineRoute`), and
   either scrolls the current row to the middle of the tree unless it is
   wholly in view and makes it the roving owner without moving DOM focus.
-  Revealing still lists nothing; a current row only a later listing draws is
-  scrolled to when it appears, unless the reader acted in the tree first.
+  When the current row has not been listed, its delivered page's breadcrumb
+  trail identifies the unique deepest known ancestor. Reveal opens that
+  path and follows its retained listings one at a time until the row appears,
+  within the same Session bounds. It stops on ambiguous ancestry, failed or
+  truncated listings, repeated continuations or reader input in the tree;
+  it never searches unrelated branches or invents nodes from page ids.
 - The Session owns its Revision, the pages and listings projected from its
   document, SQL draft, and Latest successful Run pointer, but no durable
   presentation Route. Equal paths or Revisions do not imply shared frontend or

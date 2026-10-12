@@ -2,13 +2,20 @@ import {
   isRequestableCallability,
   type FormatCapabilities,
 } from "../../formats/frontend";
-import { documentPageIdOfRoute, landingPageId } from "../../formats/frontend/documentModel";
+import {
+  DOCUMENT_BOUNDS,
+  documentPageIdOfRoute,
+  landingPageId,
+  resolveDocumentPage,
+} from "../../formats/frontend/documentModel";
 import type {
   DocumentOutlineNode,
+  DocumentOperationRef,
   DocumentPageDescriptor,
   InspectionRoute,
   InspectionSessionBinding,
 } from "../../types";
+import { MAX_SESSION_OUTLINE_NODES } from "../../workbench/documentState";
 import {
   documentFileRoute,
   inspectionRouteKey,
@@ -200,28 +207,81 @@ function plainRow(
   };
 }
 
+export interface InspectionOutlineReveal {
+  readonly ancestorIds: readonly string[];
+  /** One existing retained listing needed to reach the current page. */
+  readonly listing: {
+    readonly nodeId: string;
+    readonly operation: DocumentOperationRef;
+    readonly retainedNodes: number;
+  } | null;
+}
+
 /**
- * The rows the current route reveals: the path through the document's
- * outline and the listings already delivered to the node that opens the
- * current page. Revealing lists nothing; an unlisted node stays closed.
+ * Follow a real page's breadcrumb trail through the real Outline, one bounded
+ * listing at a time. Labels are compared as complete trails, never as a node
+ * title or a format-specific id. An ambiguous trail cannot choose a branch.
  */
-export function inspectionOutlineAncestorIds(
+export function projectInspectionOutlineReveal(
   session: InspectionSessionBinding,
-): readonly string[] {
+): InspectionOutlineReveal {
+  const empty: InspectionOutlineReveal = { ancestorIds: [], listing: null };
   if (session.tab.kind === "run") {
-    return session.route.root === "run" ? ["run"] : [];
+    return { ...empty, ancestorIds: session.route.root === "run" ? ["run"] : [] };
   }
   const current = currentPageId(session);
-  if (current === null) return [];
+  if (current === null) return empty;
   const view = session.document;
-  const walk = (nodes: readonly DocumentOutlineNode[], trail: readonly string[]): readonly string[] | null => {
+  const page = resolveDocumentPage(view, current);
+  const targetTrail = page?.breadcrumbs.map((crumb) => crumb.label) ?? [];
+  type Candidate = { node: DocumentOutlineNode; ancestors: readonly string[]; depth: number };
+  let exact: readonly string[] | null = null;
+  const candidates: Candidate[] = [];
+  const visited = new Set<string>();
+  const walk = (nodes: readonly DocumentOutlineNode[], ancestors: readonly string[]) => {
     for (const node of nodes) {
-      if (nodePageId(node) === current) return trail;
-      const here = [...trail, outlineRowId(node.id)];
-      const found = walk([...(node.children ?? []), ...(view.outline[node.id]?.nodes ?? [])], here);
-      if (found) return found;
+      // Retained listings are separately validated. A repeated id across
+      // them must not turn a presentation walk into a cycle.
+      if (visited.has(node.id)) continue;
+      if (visited.size >= MAX_SESSION_OUTLINE_NODES + DOCUMENT_BOUNDS.outlineNodes) return;
+      visited.add(node.id);
+      const id = nodePageId(node);
+      if (id === current) exact ??= ancestors;
+      const here = [...ancestors, outlineRowId(node.id)];
+      // A link's opening descriptor may use a placeholder ancestor title.
+      // Prefer a delivered page, then the document/listing's actual trail.
+      const trail = id === null ? undefined : (view.pages[id]?.page?.breadcrumbs
+        ?? view.overview.document.pages.find((listed) => listed.id === id)?.breadcrumbs
+        ?? node.deferredPage?.breadcrumbs
+        ?? view.descriptors[id]?.breadcrumbs);
+      // Empty trails name no structural level. The landing row is still
+      // included through each matching branch's actual Outline ancestors.
+      if (trail && trail.length > 0 && trail.length < targetTrail.length
+        && trail.every((crumb, index) => crumb.label === targetTrail[index])) {
+        candidates.push({ node, ancestors: here, depth: trail.length });
+      }
+      walk([...(node.children ?? []), ...(view.outline[node.id]?.nodes ?? [])], here);
     }
-    return null;
   };
-  return walk(view.overview.document.outline, []) ?? [];
+  walk(view.overview.document.outline, []);
+  if (exact !== null) return { ...empty, ancestorIds: exact };
+  const deepest = Math.max(0, ...candidates.map((candidate) => candidate.depth));
+  const matches = candidates.filter((candidate) => candidate.depth === deepest);
+  if (matches.length !== 1) return empty;
+  const { node, ancestors } = matches[0]!;
+  const held = view.outline[node.id];
+  const retainedNodes = Object.values(view.outline).reduce((sum, listing) => sum + listing.nodes.length, 0);
+  const operation = held === undefined ? node.more : held.more;
+  const mayList = session.tab.presentation.state !== "lost" && !session.tab.closing
+    && retainedNodes < MAX_SESSION_OUTLINE_NODES
+    && (held === undefined || (held.status === "loaded" && !held.truncated));
+  return {
+    ancestorIds: ancestors,
+    listing: mayList && operation ? { nodeId: node.id, operation, retainedNodes } : null,
+  };
+}
+
+/** The already known path, including a branch whose children must be listed. */
+export function inspectionOutlineAncestorIds(session: InspectionSessionBinding): readonly string[] {
+  return projectInspectionOutlineReveal(session).ancestorIds;
 }

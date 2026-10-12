@@ -9,7 +9,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
-import { useFormatCapabilities } from "../../formats/frontend";
+import { documentFunctionIsRequestable, useFormatCapabilities } from "../../formats/frontend";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import { centredRevealScrollTop } from "../../shared/revealScroll";
@@ -19,6 +19,7 @@ import type {
   InspectionSessionBinding,
 } from "../../types";
 import { documentPagePointer } from "../../workbench/documentPointer";
+import { MAX_SESSION_OUTLINE_NODES } from "../../workbench/documentState";
 import { inspectionRouteKey } from "../../workbench/inspectionRoute";
 import {
   createInspectionOutlineDisclosureState,
@@ -38,7 +39,7 @@ import { outlineVisual } from "../document/documentIcons";
 import type { LevelTone } from "../primitives/levelTone";
 import type { InspectionNavigationLabels } from "./inspectionNavigationModel";
 import {
-  inspectionOutlineAncestorIds,
+  projectInspectionOutlineReveal,
   projectInspectionOutline,
   type InspectionOutlineRow,
 } from "./inspectionOutlineModel";
@@ -193,10 +194,20 @@ export function InspectionSessionOutline({
     });
   };
   const routeKey = inspectionRouteKey(session.route);
-  const routeAncestorIds = useMemo(
-    () => new Set(inspectionOutlineAncestorIds(session)),
-    [routeKey, session.document],
+  const reveal = useMemo(
+    () => projectInspectionOutlineReveal(session),
+    [routeKey, session.document, session.tab],
   );
+  const settledAncestorsRef = useRef<{
+    readonly tabId: string;
+    readonly routeKey: string;
+    readonly ids: ReadonlySet<string>;
+  } | null>(null);
+  const settled = settledAncestorsRef.current;
+  const routeAncestorIds = useMemo(() => (
+    settled?.tabId === tabId && settled.routeKey === routeKey
+      ? settled.ids : new Set(reveal.ancestorIds)
+  ), [reveal, routeKey, settled, tabId]);
   const collapsedRouteAncestorIds = disclosure.routeCollapse.routeKey === routeKey
     ? disclosure.routeCollapse.ids
     : EMPTY_OUTLINE_IDS;
@@ -217,13 +228,21 @@ export function InspectionSessionOutline({
   // Whether the current row is still to be brought into view; anything the
   // reader does in the tree first settles it.
   const revealPendingRef = useRef(false);
+  const listingAttemptsRef = useRef({
+    keys: new Set<string>(),
+    retainedNodes: -1,
+  });
 
   // Before paint, so the tree never draws a frame with the path still shut.
   useLayoutEffect(() => {
     const followed = followedRef.current;
     followedRef.current = { tabId, routeKey };
     const activated = followed?.tabId !== tabId;
-    if (activated || followed?.routeKey !== routeKey) revealPendingRef.current = true;
+    if (activated || followed?.routeKey !== routeKey) {
+      revealPendingRef.current = true;
+      settledAncestorsRef.current = null;
+      listingAttemptsRef.current = { keys: new Set(), retainedNodes: -1 };
+    }
     updateDisclosure((current) => (activated ? reopenInspectionOutlineRoute : revealInspectionOutlineRoute)(
       current,
       routeKey,
@@ -274,8 +293,30 @@ export function InspectionSessionOutline({
     if (top !== null) nav.scrollTop = top;
     updateDisclosure((state) => focusInspectionOutlineItem(state, current.id));
   });
+  // Request only the next breadcrumb-matched branch. Each reply must retain
+  // new nodes before another request; repeated continuations and the Session
+  // bound stop automatic pagination. Session IO remains the read authority.
+  useEffect(() => {
+    const next = reveal.listing;
+    if (!revealPendingRef.current || !next) return;
+    const attempts = listingAttemptsRef.current;
+    const key = JSON.stringify([next.nodeId, next.operation]);
+    if (attempts.keys.has(key) || next.retainedNodes <= attempts.retainedNodes
+      || attempts.keys.size >= MAX_SESSION_OUTLINE_NODES) return;
+    const producer = session.producer ?? session.document.overview.worker ?? null;
+    const scoped = producer ? formatCapabilities.forProvider(producer) : formatCapabilities;
+    if (!documentFunctionIsRequestable(
+      scoped, scoped.frontendModule(session.tab.targetKind), next.operation.functionId,
+    )) return;
+    attempts.keys.add(key);
+    attempts.retainedNodes = next.retainedNodes;
+    void session.actions.loadOutlineChildren(next.nodeId);
+  });
   const settleReveal = () => {
     revealPendingRef.current = false;
+    // A late reply may discover more ancestors, but reader interaction also
+    // ends automatic disclosure for this intent, not only reads and scroll.
+    settledAncestorsRef.current = { tabId, routeKey, ids: routeAncestorIds };
   };
 
   const toggle = (row: InspectionOutlineRow) => {
