@@ -412,7 +412,9 @@ An Inspection Session binds one source Revision and one producer/epoch. Its
 native format arena lives in the Worker. The Host exposes Window-owned handles;
 the frontend retains the bounded pages and windows it delivered. A File Tab owns
 its route, its rows windows and its replaceable Preview window. Moving that Tab between
-Panes or Editor Windows does not read the source again or create a Session.
+Panes or Editor Windows does not read the source again or create a Session; a
+Preview Tool shown where it lands reads the Tab's page's rows only when the Tab
+holds no window of them, as a shown Preview Tool does anywhere (ADR-0179).
 Editor Windows receive owner projections rather than running another Workspace
 reducer; the current same-origin connection shares their owner's WebContent
 process and does not imply payload copies proportional to window count.
@@ -652,17 +654,19 @@ control reachable and focused while the rail and separator are hidden.
 The metadata choices are a segmented strip, grouped as
 "Metadata display" where Preview adds Metadata columns; each toggle keeps one
 accessible name and states its choice with `aria-pressed`. Below a 270px rail
-they keep one line as icons. Preview Close sits beside the name. When metadata
-is hidden, a 40px strip keeps the emblem, Close where present, the Metadata
-toggle and, in Preview, Metadata columns as icons; the context and separator
-disappear, and the strip remains beside the data at narrow widths. Every
-table in a Tool draws a hairline between its columns, so a value set from the
-start after a number set to the end never reads as one figure.
+they keep one line as icons. When metadata is hidden, a 40px strip keeps the
+emblem, the Metadata toggle and, in Preview, Metadata columns as icons; the
+context and separator disappear, and the strip remains beside the data at
+narrow widths. Every table in a Tool draws a hairline between its columns, so a
+value set from the start after a number set to the end never reads as one
+figure.
 
 Empty and ready `ToolPage` surfaces retain the full-width subject header, a
-12px bottom inset and a 10px gap below the header. A refused or failed window
-is stated in the work area in the same typography; only a failure takes the
-danger colour. In the Panel, Properties takes the same 10px top and 15px side
+12px bottom inset and a 10px gap below the header. Preview's ready surface,
+which offers its read, appears only for a remote source; on a local one the
+Tool starts in the loading state of the window's own frame (ADR-0179). A
+refused or failed window is stated in the work area in the same typography;
+only a failure takes the danger colour. In the Panel, Properties takes the same 10px top and 15px side
 margins and keeps its one-line Panel subject (a 22px emblem, its kind and an
 `h2` name, then only a remote access tag, an exceptional provenance or a read
 in flight) above its balanced list; docked in a Side Bar it keeps the Side

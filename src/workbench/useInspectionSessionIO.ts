@@ -11,6 +11,7 @@ import {
   byteWindowCount,
   decodeDocumentPage,
   decodeOutlineListing,
+  documentBlockTool,
   documentPageIdOfRoute,
   landingPageId,
 } from "../formats/frontend/documentModel";
@@ -48,7 +49,10 @@ import { sessionIsLive, type InspectionSessionState, type InspectorWorkspaceStat
  *   on its own when the Session reads a local source, on the page's Read
  *   when it reads a remote one. The page it returns replaces the projection,
  *   which stays drawn while it reads and if it fails.
- * - `rows` windows, the Preview Tool and custom block row reads are live
+ * - The Preview Tool, while the reader sees it, reads the rows of the page
+ *   its File Tab shows (ADR-0179): on its own when the Session reads a local
+ *   source, on the Tool's Read when it reads a remote one.
+ * - `rows` windows, other Preview reads and custom block row reads are live
  *   reads and run only on an explicit action; a `bytes` view's windows
  *   (ADR-0178) are read as the reader browses to them.
  * - A live read asked for while the Session's own Query holds its Worker
@@ -199,6 +203,16 @@ export function createInspectionSessionIO({
     return documentFunctionIsRequestable(scope.capabilities, scope.module, operation.functionId);
   }
 
+  /**
+   * Whether the Workbench may run one read without the reader asking: a
+   * retained projection on any source, a live read on a local one. Navigation
+   * on a remote source performs no network I/O (ADR-0160, ADR-0179).
+   */
+  function runsUnasked(scope: ScopedSession, operation: DocumentOperationRef): boolean {
+    return documentOperationClass(scope.capabilities, operation.functionId) === "retainedProjection"
+      || scope.session.overview.sourceAccess?.kind !== "remote";
+  }
+
   /** A live read waits while the Session's Query holds its Worker lane. */
   function queryRunning(sessionId: string): boolean {
     return workspaceRef.current.runningSessionIds.includes(sessionId);
@@ -274,10 +288,8 @@ export function createInspectionSessionIO({
     const state = session.document.pages[pageId];
     if (state?.status === "loading") return;
     if (state?.status === "failed" && state.detail === true && state.refusal === undefined) return;
-    const unasked = documentOperationClass(scope.capabilities, operation.functionId) === "retainedProjection"
-      || session.overview.sourceAccess?.kind !== "remote";
     // The reader may have moved on while the page was projected.
-    if (!unasked || !pageShown(session, pageId)) return;
+    if (!runsUnasked(scope, operation) || !pageShown(session, pageId)) return;
     await loadPageDetail(sessionId, pageId);
   }
 
@@ -509,6 +521,40 @@ export function createInspectionSessionIO({
     }
   }
 
+  /**
+   * The read the Preview Tool makes on its own while the reader sees it
+   * (ADR-0179): the first window of the `preview` rows of the page its File
+   * Tab shows, when the Tab holds no window of that page, on a local source.
+   * A remote source is read only on the Tool's Read. While the Session's
+   * Query runs nothing is asked, so nothing is refused; a window the Query
+   * refused before any row arrived is read again once it ends. A window that
+   * is delivered, reading or failed stays, a failure waiting for its Retry.
+   */
+  async function ensurePreview(sessionId: string, tabId: string): Promise<void> {
+    const scope = scoped(sessionId);
+    const tab = fileTabOf(sessionId, tabId);
+    if (!scope || !tab || tab.route.root !== "file" || queryRunning(sessionId)) return;
+    const { session } = scope;
+    const pageId = documentPageIdOfRoute(tab.route.file, session.overview, session.document.descriptors);
+    const page = pageId === null ? null : sessionPage(session, pageId)?.page ?? null;
+    if (pageId === null || page === null) return;
+    const blockIndex = page.blocks.findIndex((block) => block.type === "rows" && documentBlockTool(block) === "preview");
+    const block = page.blocks[blockIndex];
+    const slot = tab.preview?.pageId === pageId ? tab.preview : null;
+    if (slot !== null) {
+      if (slot.rows.loading || slot.rows.refusal === undefined || slot.rows.data !== null) return;
+      if (!runsUnasked(scope, slot.operation)) return;
+      // The refused read again, from the page's block or the link it followed.
+      const source: DocumentPreviewSource = block?.type === "rows" && sameOperation(block.operation, slot.operation)
+        ? { kind: "block", blockIndex }
+        : { kind: "link", operation: slot.operation, title: slot.title };
+      await readPreview(sessionId, tabId, pageId, source, slot.rows.offset);
+      return;
+    }
+    if (block?.type !== "rows" || !runsUnasked(scope, block.operation)) return;
+    await readPreview(sessionId, tabId, pageId, { kind: "block", blockIndex }, 0);
+  }
+
   /** List (more of) one outline node's children through its retained listing. */
   async function loadOutlineChildren(sessionId: string, nodeId: string): Promise<void> {
     const scope = scoped(sessionId);
@@ -633,6 +679,7 @@ export function createInspectionSessionIO({
     openDocumentLink,
     loadDocumentRows,
     readPreview,
+    ensurePreview,
     loadOutlineChildren,
     projectDocument,
     readDocumentRows,

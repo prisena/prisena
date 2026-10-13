@@ -87,8 +87,10 @@ describe("generation Tabs (ADR-0092)", () => {
     state = inspectorWorkspaceReducer(state, { type: "generation/tab-opened", snapshot: generationJob("generating"), paneId: "pane-1" });
     const navigated = inspectorWorkspaceReducer(state, { type: "tab/navigate", sourceTabId: "generation-tab-1", route: { root: "query" } });
     expect(navigated).toBe(state);
-    const preview = inspectorWorkspaceReducer(state, { type: "document/preview-dismissed",
-      sessionId: mockOverview.sessionId, tabId: "generation-tab-1" });
+    const preview = inspectorWorkspaceReducer(state, { type: "document/preview-started",
+      sessionId: mockOverview.sessionId, tabId: "generation-tab-1", requestId: "preview-1", pageId: "overview",
+      title: "Logical rows of the file", operation: { functionId: "parquet.preview", request: { scope: { kind: "file" } } },
+      offset: 0, limit: 50 });
     expect(preview).toBe(state);
   });
 });

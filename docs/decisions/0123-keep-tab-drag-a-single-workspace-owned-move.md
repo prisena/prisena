@@ -6,6 +6,14 @@
 > an Editor Window now closes its Tabs; only a Tab that cannot close then
 > returns to the main window. The rest of this record remains current.
 
+> [!WARNING]
+> **Partly superseded by
+> [ADR-0179](0179-read-a-pages-rows-while-the-preview-tool-is-shown.md) on
+> 2026-10-13.** A move still starts no source Open or Live Read itself, but
+> a Preview Tool shown in the window a Tab lands in reads the Tab's page's
+> rows when the Tab holds no window of them, as a shown Preview Tool does
+> anywhere. The rest of this record remains current.
+
 **Native-window correction:** [ADR-0124](0124-manage-workspace-editor-windows-as-independent-native-windows.md)
 supersedes this record's AppKit parent/child relationship. That relationship
 incorrectly coupled independent desktop windows. Its dated parent-relationship

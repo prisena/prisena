@@ -74,8 +74,10 @@ comparison use the off state.
 3. Choose **Open File…** and open `test-data/prisena-demo.parquet` (or another
    Parquet file). Confirm source identity, Revision, schema/counts and
    producer; browse Overview, Schema, Row Groups, Column Chunks and Pages
-   through Outline and Breadcrumb; exercise Preview, and open a Page to see
-   its Page detail read as it opens (ADR-0160). Open the Page's Bytes page
+   through Outline and Breadcrumb; confirm the Preview Tool reads each
+   page's rows as the page shows, with no Read to press (ADR-0179), and page
+   through them; open a Page to see its Page detail read as it opens
+   (ADR-0160). Open the Page's Bytes page
    (ADR-0178) from its preview's chevron on a Page several 16 KiB windows
    long (any Parquet file with Pages of about 1 MiB): go to the stored
    payload's last byte and to a file offset, compare a few bytes with

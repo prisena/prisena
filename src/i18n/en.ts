@@ -1344,7 +1344,6 @@ export const en = {
   "preview.failed": "Could not load this preview",
   "preview.nativeEvidence": "Native evidence",
   "preview.browserMock": "Browser mock",
-  "preview.close": "Close preview",
   "preview.columnCapture": "{captured} of {total} columns retained",
   "preview.toolAriaLabel": "Data preview",
   "preview.toolEmptyTitle": "No preview open",

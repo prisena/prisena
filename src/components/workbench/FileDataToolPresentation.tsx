@@ -135,14 +135,12 @@ export function FileDataToolFrame({
   view,
   kind,
   title,
-  dismiss,
   rail,
   children,
 }: {
   view: FileDataToolViewId;
   kind: string;
   title: string;
-  dismiss?: ReactNode;
   rail: ReactNode;
   children: ReactNode;
 }) {
@@ -160,7 +158,6 @@ export function FileDataToolFrame({
       tone={view === "preview" ? "data" : "page"}
       kind={kind}
       title={title}
-      dismiss={dismiss}
       actions={(
         <div className="segmented-control" {...(view === "preview"
           ? { role: "group", "aria-label": t("dataTool.metadataDisplay") }

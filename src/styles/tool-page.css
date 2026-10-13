@@ -48,10 +48,6 @@
 .tool-page__copy > .eyebrow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-page__copy > h2 { min-width: 0; margin: 0; overflow: hidden; color: var(--text-heading); font-size: var(--font-size-lg); font-weight: 720; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .tool-page__source { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-2xs); text-overflow: ellipsis; white-space: nowrap; }
-.tool-page__dismiss { width: 26px; height: 26px; flex: 0 0 auto; align-self: flex-start; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border: 0; border-radius: var(--radius-control); }
-.tool-page__dismiss:hover { color: var(--text-primary); background: var(--surface-hover-neutral); }
-.tool-page__dismiss:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.tool-page__dismiss > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
 /* The page's choices are the shared segmented strip (`.segmented-control`):
  * what can be chosen and what is chosen both read at rest. Only an icon keeps
  * the tone of what it names. */
@@ -89,7 +85,6 @@
 .data-tool-frame__controls > .tool-page__header { display: grid; justify-items: center; gap: var(--space-2); padding: 0; }
 .data-tool-frame__controls .tool-page__subject { display: grid; justify-items: center; gap: var(--space-2); }
 .data-tool-frame__controls .tool-page__copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.data-tool-frame__controls .tool-page__dismiss { align-self: auto; }
 .data-tool-frame__controls .segmented-control { flex-direction: column; flex-wrap: nowrap; }
 .data-tool-frame__controls .segmented-control > button { width: 22px; padding: 0; }
 .data-tool-frame__controls .segmented-control > button > span:not(.workbench-icon) { display: none; }

@@ -22,7 +22,6 @@ export function ToolPage({
   icon,
   tone = "data",
   actions,
-  dismiss,
   children,
 }: {
   /** What kind of Tool this is. Omitted when the title already says it. */
@@ -34,8 +33,6 @@ export function ToolPage({
   icon: WorkbenchIconName;
   tone?: ToolPageTone;
   actions?: ReactNode;
-  /** A trailing control that closes what the page shows, beside its name. */
-  dismiss?: ReactNode;
   children: ReactNode | ((header: ReactNode) => ReactNode);
 }) {
   // Each word is said once: a kind the title already says, or a source the
@@ -53,7 +50,6 @@ export function ToolPage({
           <h2 title={titleHint ?? title}>{title}</h2>
           {statedSource && <span className="tool-page__source" title={statedSource}>{statedSource}</span>}
         </span>
-        {dismiss}
       </div>
       {actions && <div className="tool-page__actions">{actions}</div>}
     </header>

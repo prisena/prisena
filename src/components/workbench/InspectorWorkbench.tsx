@@ -624,7 +624,8 @@ function InspectorWorkbenchLayout({
               return <SharedTabOutline showHeader={false} expanded />;
             }
             if (view === "properties") return <PropertiesToolView />;
-            if (view === "preview") return <PreviewToolView />;
+            // The Preview Tool reads its page's rows while the reader sees it (ADR-0179).
+            if (view === "preview") return <PreviewToolView shown={activeDockViews.has("preview")} />;
             if (view === "physicalEntries") return <PhysicalEntriesToolView />;
             if (view === "selectedBytes") return <SelectedBytesToolView />;
             if (view === "runResult") return <RunResultToolView contextVisible={runResultContextVisible} onContextVisibleChange={setRunResultContextVisible} />;

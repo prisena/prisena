@@ -304,5 +304,4 @@ export type DocumentAction =
       requestId: string;
       error: string;
       refusal?: DocumentReadRefusal;
-    }
-  | { type: "document/preview-dismissed"; sessionId: string; tabId: string };
+    };

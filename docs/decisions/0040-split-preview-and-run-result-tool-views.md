@@ -1,5 +1,14 @@
 # ADR-0040: Split Preview and Run Result into contextual Tool Views
 
+> [!WARNING]
+> **Preview dismissal superseded by
+> [ADR-0179](0179-read-a-pages-rows-while-the-preview-tool-is-shown.md) on
+> 2026-10-13.** While the reader sees the Preview Tool it reads its page's
+> rows (on its own for a local source, on its Read for a remote one), so it
+> offers no Close; hiding the Tool or leaving the page ends a window. The
+> one page-local slot and the rest of this record remain current. The
+> original body is preserved.
+
 - **Status:** Accepted; working-tree implementation present; frontend tests,
   production build, and focused plus required-size light/dark Browser Mock
   gates passed 2026-08-11; native acceptance pending
