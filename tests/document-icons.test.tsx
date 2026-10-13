@@ -526,15 +526,42 @@ describe("the Document renderer draws what a document names", () => {
     // Page #1 as its detail read (ADR-0160) completes it.
     const page = recordedPage(parquetDocument, PARQUET_PAGES.page001Detail, "page:0:0:1");
     const html = render(mockOverview, page, { openLink: () => {} });
-    // The stored sample, byte by byte against the stored size, in a wide card.
-    const viewer = openingTag(html, "class", "document-bytes");
-    expect(viewer).toContain('aria-label="On-disk Page payload"');
-    expect(html).toMatch(/account-chip--coverage is-settled">[0-9.]+ B sampled of [0-9.]+ B</);
+    // The Page's bytes previewed (ADR-0178): the first of them as stored,
+    // each in its part's tone with a hairline where a header field starts,
+    // and the parts of each view named. The recorded Page is shorter than
+    // the preview, so its card states no shortfall.
+    const preview = openingTag(html, "class", "document-bytes-preview");
+    expect(preview).toContain('aria-label="Bytes"');
+    expect(html).toMatch(/role="group" aria-label="The first 44 bytes as stored"/);
+    expect(html).toMatch(/<span data-byte="0" class="document-bytes__byte is-header">[0-9A-F]{2}<\/span>/);
+    expect(html).toContain("is-field-start");
+    expect(html).toMatch(/class="document-bytes__byte is-opaque[^"]*">28<\/span>/);
+    expect(html).not.toContain("First 64 B");
     expect(html).toContain("document-bytes__legend");
-    expect(html).toMatch(/<button type="button" class="is-(structure|presence|values|dictionary|opaque)"[^>]*aria-label="Select byte \+0000: [0-9A-F]{2}"/);
-    // One byte is the reading below the rows; the rest wait in the tab order.
-    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
-    expect(html).toContain("Selected byte");
+    expect(html).toContain('<span class="document-bytes-preview__view">Decompressed</span>');
+    // Each part is named by its mark in its tone, and by the marked tags a
+    // decoder's facts are on every other surface: the header read field by
+    // field, the compressed payload as bytes after its codec, the decoded
+    // values after their encoding and type.
+    const parts = Object.fromEntries([...html.matchAll(
+      /<button type="button" class="document-bytes__part-entry is-([a-z]+)"[^>]*>(.*?)<\/button>/g,
+    )].map((match) => [match[1], match[2]]));
+    expect(Object.keys(parts)).toEqual(["header", "opaque", "values"]);
+    expect(parts.header).toContain("codicon-bracket");
+    expect(parts.header).not.toContain("document-marked");
+    expect(parts.opaque).toContain("workbench-icon--bytes");
+    expect(parts.opaque).toContain('data-mark="storage.compression-codec.lz-entropy"');
+    expect(parts.values).toContain("codicon-symbol-variable");
+    expect(parts.values).toContain('data-mark="storage.value-encoding.dictionary"');
+    expect(parts.values).toContain('data-mark="storage.data-type.number"');
+    // The card is headed by the bytes mark.
+    expect(html).toMatch(/<span class="account-card__icon" aria-hidden="true"><svg class="workbench-icon workbench-icon--bytes"(?:(?!<\/svg>).)*<\/svg><\/span><span class="account-card__title">Bytes</);
+    // Outside a Tab the preview opens nothing: no chevron, no live parts,
+    // and no byte is selected on the Page.
+    expect(html).not.toContain("account-card__drill");
+    expect(html).toMatch(/class="document-bytes__part-entry is-opaque" disabled="">/);
+    expect(html).not.toContain('aria-selected="true"');
+    expect(html).not.toContain('role="grid"');
     // The value's streams as one path into its physical type.
     expect(html).toContain('<ol class="document-flow__stages" aria-label="Physical value provenance">');
     expect(html).toContain('class="document-flow__joint" aria-hidden="true"');
@@ -661,23 +688,41 @@ describe("the Document renderer draws what a document names", () => {
     }, "p")).toThrow("is not one of its allowed values");
   });
 
-  test("the decoder holds a byte sample's ranges inside it, in order, and a flow to its stages", () => {
+  test("the decoder holds a byte view's ranges inside it, its first window whole, and a flow to its stages", () => {
     const decodeBlock = (block: Record<string, unknown>) => decodeDocumentPage({
       schemaVersion: "prisena-document-page-v1",
       page: { id: "p", title: "Page p", breadcrumbs: [], blocks: [block] },
     }, "p");
-    const segment = (offset: number, length: number) => ({ label: "Values", offset, length, tone: "values" });
-    const bytes = (hex: string, extra: Record<string, unknown> = {}) => ({ type: "bytes", hex, ...extra });
-    expect(decodeBlock(bytes("0a0b0c", { total: 9, segments: [segment(0, 1), segment(1, 2)] })).blocks[0]!.type).toBe("bytes");
-    expect(() => decodeBlock(bytes("0A"))).toThrow("does not match its pattern");
-    expect(() => decodeBlock(bytes("0a0"))).toThrow("does not match its pattern");
-    expect(() => decodeBlock(bytes("00".repeat(DOCUMENT_BOUNDS.byteSampleBytes + 1)))).toThrow();
-    expect(() => decodeBlock(bytes("0a0b", { total: 1 }))).toThrow("bytes total is smaller than its sample");
-    for (const segments of [[segment(1, 2)], [segment(0, 0)], [segment(0, 2), segment(1, 1)]]) {
-      expect(() => decodeBlock(bytes("0a0b", { segments }))).toThrow("bytes segment is empty, out of order or outside its sample");
+    const range = (offset: number, length: number) => ({ label: "Values", offset, length, tone: "values" });
+    const read = { functionId: "parquet.page-bytes", request: { page: 1 } };
+    const long = DOCUMENT_BOUNDS.byteWindowBytes + 4;
+    const view = (extra: Record<string, unknown> = {}) => ({
+      label: "On disk", offsetLabel: "Page offset", length: 3, firstWindow: "0a0b0c", ...extra,
+    });
+    const bytes = (...views: Array<Record<string, unknown>>) => ({ type: "bytes", views });
+    for (const valid of [
+      bytes(view({ fileOffset: 4, ranges: [range(0, 1), range(1, 2)] })),
+      bytes(view({ length: long, firstWindow: "00".repeat(DOCUMENT_BOUNDS.byteWindowBytes), read })),
+      bytes({ label: "On disk", offsetLabel: "Page offset", length: long, read }),
+      bytes(view(), { label: "Decoded", offsetLabel: "Payload offset", length: 9, unavailable: "Not decoded." }),
+    ]) {
+      expect(decodeBlock(valid).blocks[0]!.type).toBe("bytes");
     }
-    expect(() => decodeBlock(bytes("0a", { segments: Array.from({ length: DOCUMENT_BOUNDS.byteSegments + 1 }, () => segment(0, 1)) })))
+    expect(() => decodeBlock(bytes(view({ firstWindow: "0A0B0C" })))).toThrow("does not match its pattern");
+    expect(() => decodeBlock(bytes(view({ firstWindow: "0a0" })))).toThrow("does not match its pattern");
+    expect(() => decodeBlock(bytes(view({ firstWindow: "0a" })))).toThrow("is not its whole first window");
+    expect(() => decodeBlock(bytes(view({ length: long, firstWindow: "00".repeat(DOCUMENT_BOUNDS.byteWindowBytes) }))))
+      .toThrow("neither reads nor holds all of itself");
+    expect(() => decodeBlock(bytes({ label: "Decoded", offsetLabel: "Payload offset", length: 3, unavailable: "x", firstWindow: "0a0b0c" })))
+      .toThrow("an unavailable bytes view holds bytes");
+    for (const ranges of [[range(1, 3)], [range(0, 0)], [range(0, 2), range(1, 1)]]) {
+      expect(() => decodeBlock(bytes(view({ ranges })))).toThrow("bytes range is empty, out of order or outside its view");
+    }
+    expect(() => decodeBlock(bytes(view({ ranges: Array.from({ length: DOCUMENT_BOUNDS.byteSegments + 1 }, () => range(0, 1)) }))))
       .toThrow();
+    expect(() => decodeBlock(bytes(view({ fileOffset: Number.MAX_SAFE_INTEGER })))).toThrow("runs past the exact integers");
+    expect(() => decodeBlock(bytes())).toThrow();
+    expect(() => decodeBlock(bytes(...Array.from({ length: DOCUMENT_BOUNDS.byteViews + 1 }, () => view())))).toThrow();
     const hex = (value: string) => decodeBlock({ type: "keyValues", rows: [{ label: "v", value: { kind: "hex", value, tone: "opaque" } }] });
     expect(hex("0a0b").blocks[0]!.type).toBe("keyValues");
     expect(() => hex("xy")).toThrow("does not match its pattern");

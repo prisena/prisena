@@ -4,6 +4,7 @@ import { inspectorApi } from "../src/api";
 import { DOCUMENT_PAGE_SCHEMA, landingPageId } from "../src/formats/frontend/documentModel";
 import type {
   DocumentBlock,
+  DocumentByteView,
   DocumentLinkTarget,
   DocumentOperationRef,
   DocumentOverview,
@@ -448,6 +449,31 @@ describe("Outline listings and custom block reads", () => {
     await expect(h.io.projectDocument(h.sessionId,
       { functionId: "parquet.quick-look", request: { subject: { kind: "target" }, detail: "folded" } }))
       .rejects.toThrow("cannot project");
+  });
+
+  test("a byte view reads a window of its own grid through its read, waiting for the Session's Query", async () => {
+    const asked: Array<[DocumentOperationRef, number, number]> = [];
+    const bytes = spyOn(inspectorApi, "readDocumentBytes")
+      .mockImplementation(async (_sessionId: string, read: DocumentOperationRef, window: number, length: number) => {
+        asked.push([read, window, length]);
+        return { schemaVersion: "prisena-document-bytes-v1", window, length, hex: "0a" };
+      });
+    restore.push(() => bytes.mockRestore());
+    const h = harness();
+    const read = { functionId: "parquet.page-bytes", request: { rowGroup: 0, column: 0, page: 1, view: "stored" } };
+    const view: DocumentByteView = { label: "On disk", offsetLabel: "Page offset", length: 16_385, fileOffset: 4, read };
+    expect((await h.io.readDocumentBytes(h.sessionId, h.tabId, view, 1)).hex).toBe("0a");
+    expect(asked).toEqual([[read, 1, 16_385]]);
+    // Only the view's own windows, and only of a view that reads.
+    for (const window of [2, -1, 0.5]) {
+      await expect(h.io.readDocumentBytes(h.sessionId, h.tabId, view, window)).rejects.toThrow("one of its view's own windows");
+    }
+    await expect(h.io.readDocumentBytes(h.sessionId, h.tabId, { ...view, read: undefined }, 0)).rejects.toThrow("cannot read");
+    // While the Session's Query runs, the read is refused, never sent.
+    expect(h.dispatch({ type: "run/started", sessionId: h.sessionId, tabId: h.tabId })).toBe(true);
+    const refused = await h.io.readDocumentBytes(h.sessionId, h.tabId, view, 0).then(() => null, (error: unknown) => error);
+    expect(refused).toBeInstanceOf(DocumentReadRefusedError);
+    expect(asked).toHaveLength(1);
   });
 });
 

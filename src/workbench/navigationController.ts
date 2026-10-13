@@ -67,6 +67,7 @@ export function navigationChoiceLabel(state: InspectorWorkspaceState, choice: Na
     const id = documentPageIdOfRoute(location.route.file, overview, session.document.descriptors);
     page = overview.document.pages.find(item => item.id === id)?.title
       ?? (id ? session.document.descriptors[id]?.title : undefined) ?? t("nav.overview");
+    if (location.route.file.view === "bytes") page = `${page} · ${t("document.bytesPage")}`;
   } else page = t(location.kind === "file" && location.route.root === "query" ? "nav.query" : "nav.revision");
   return `${overview.sourceName} · ${page}\n${overview.sourcePath}`;
 }

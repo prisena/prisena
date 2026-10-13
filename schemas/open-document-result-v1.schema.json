@@ -589,23 +589,12 @@
         },
         {
           "additionalProperties": false,
-          "description": "A bounded sample of stored bytes as the source holds them, drawn as offsets, hexadecimal and printable ASCII, each byte selectable to read its value. Each named range is drawn in its tone over a legend that names it; `note` says what the ranges cannot, such as the codec the bytes are stored under. `total` counts the stored bytes the sample is the first of, when the source states them.",
+          "description": "A subject's bytes as the reader browses them whole (ADR-0178): one to [`MAX_BYTE_VIEWS`] views of the same subject, such as its bytes as stored and as a codec decodes them, the first drawn first. Each view states its own offsets, length, named ranges and decoded fields; the page draws the first view's first bytes as a preview, and the page's Bytes page draws every view whole as offsets, hexadecimal or binary and printable ASCII, each byte of a range in its tone, reading the view's windows of [`BYTE_WINDOW_BYTES`] as the reader reaches them. A page holds at most one.",
           "properties": {
-            "hex": {
-              "description": "The sample, at most [`MAX_BYTE_SAMPLE_BYTES`] bytes.",
-              "maxLength": 2048,
-              "pattern": "^([0-9a-f]{2})*$",
-              "type": "string"
-            },
             "icon": {
               "description": "The card's Workbench icon; absent draws the block kind's default.",
               "maxLength": 64,
               "pattern": "^[a-z][A-Za-z0-9]*$",
-              "type": "string"
-            },
-            "note": {
-              "maxLength": 256,
-              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
               "type": "string"
             },
             "provenance": {
@@ -615,14 +604,6 @@
                 }
               ],
               "description": "What the card's reading rests on; absent is the kind's default."
-            },
-            "segments": {
-              "description": "Named ranges of the sample, in order and apart, each inside it.",
-              "items": {
-                "$ref": "#/definitions/DocumentByteSegment"
-              },
-              "maxItems": 16,
-              "type": "array"
             },
             "title": {
               "maxLength": 256,
@@ -640,22 +621,24 @@
             "tool": {
               "$ref": "#/definitions/DocumentBlockTool"
             },
-            "total": {
-              "format": "uint64",
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "type": "integer"
-            },
             "type": {
               "enum": [
                 "bytes"
               ],
               "type": "string"
+            },
+            "views": {
+              "items": {
+                "$ref": "#/definitions/DocumentByteView"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "type": "array"
             }
           },
           "required": [
-            "hex",
-            "type"
+            "type",
+            "views"
           ],
           "type": "object"
         },
@@ -768,10 +751,84 @@
       ],
       "type": "object"
     },
+    "DocumentByteFact": {
+      "additionalProperties": false,
+      "description": "One fact a producer decoded about a whole range of a byte view: a label and a scalar value, or no value and why the producer could not state it.",
+      "properties": {
+        "label": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/definitions/DocumentValue"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "type": "object"
+    },
+    "DocumentByteField": {
+      "additionalProperties": false,
+      "description": "One field of a structure a producer's decoder read from a byte view, at the exact bytes the decoder consumed for it, such as a Parquet Page header's `num_values`: its name, how deep it nests and, for a field that holds one, the value the decoder read.",
+      "properties": {
+        "depth": {
+          "description": "1 for a field of the outermost structure, one more for each structure it is inside.",
+          "format": "uint8",
+          "maximum": 8,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "label": {
+          "description": "The field's name, as the producer's format names it.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "length": {
+          "description": "At least one byte.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "value": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentValue"
+            }
+          ],
+          "description": "The scalar the decoder read for the field; absent for a field that only opens or closes a structure."
+        }
+      },
+      "required": [
+        "depth",
+        "label",
+        "length",
+        "offset"
+      ],
+      "type": "object"
+    },
     "DocumentByteSegment": {
       "additionalProperties": false,
-      "description": "One named range of a [`Block::Bytes`] sample, counted from the sample's first byte.",
+      "description": "One named range of a [`ByteView`], counted from the view's first byte.",
       "properties": {
+        "facts": {
+          "description": "What the producer decoded the whole range to, such as its encoding or its codec's sizes: facts of the range, never of one byte in it.",
+          "items": {
+            "$ref": "#/definitions/DocumentByteFact"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
         "label": {
           "description": "What the range holds, as the legend names it.",
           "maxLength": 256,
@@ -804,8 +861,9 @@
       "type": "object"
     },
     "DocumentByteTone": {
-      "description": "What a range of stored bytes holds, which its tint tells apart: how the values nest (`structure`, such as Parquet repetition levels), which of them are present (`presence`, such as definition levels or a null bitmap), the values themselves (`values`), the dictionary they index (`dictionary`), or bytes that cannot be told apart as stored (`opaque`, such as a compressed payload).",
+      "description": "What a range of stored bytes holds, which its tint tells apart: the bytes that describe the bytes after them (`header`, such as a Parquet Page header), how the values nest (`structure`, such as Parquet repetition levels), which of them are present (`presence`, such as definition levels or a null bitmap), the values themselves (`values`), the dictionary they index (`dictionary`), or bytes that cannot be told apart as stored (`opaque`, such as a compressed payload).",
       "enum": [
+        "header",
         "structure",
         "presence",
         "values",
@@ -813,6 +871,80 @@
         "opaque"
       ],
       "type": "string"
+    },
+    "DocumentByteView": {
+      "additionalProperties": false,
+      "description": "One view of a [`Block::Bytes`] block's subject (ADR-0178): its bytes as the source stores them, or as the producer derived them (a codec's decoded payload, say), read whole in windows of [`BYTE_WINDOW_BYTES`]. A view counts its own offsets from its first byte and names them; one view's offsets are never another's. A view whose bytes the producer cannot read says why and holds none.",
+      "properties": {
+        "fields": {
+          "description": "The fields of a structure the producer's decoder read from the view, each at the exact bytes the decoder consumed for it: in order and apart, each inside one range. Never a decoded value's share of a stream it was decoded from, which no decoder states (ADR-0041).",
+          "items": {
+            "$ref": "#/definitions/DocumentByteField"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "fileOffset": {
+          "description": "Where the view's first byte is in the source, when the view is the source's own bytes in order, so each byte also states its file offset; absent for bytes the producer derived, whose offsets are the view's alone.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "firstWindow": {
+          "description": "The view's first window, read with the page that carries it: its first bytes up to [`BYTE_WINDOW_BYTES`], in hexadecimal. A view that names no `read` holds all of itself here.",
+          "maxLength": 32768,
+          "pattern": "^([0-9a-f]{2})*$",
+          "type": "string"
+        },
+        "label": {
+          "description": "What the view's bytes are, as the block's switch names it, such as `On disk`.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "length": {
+          "description": "The view's bytes.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offsetLabel": {
+          "description": "What the view's own offsets count, as its offset column is headed, such as `Page offset`.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "ranges": {
+          "description": "Named ranges of the view, counted from its first byte: in order and apart, each inside it.",
+          "items": {
+            "$ref": "#/definitions/DocumentByteSegment"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "read": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentOperationRef"
+            }
+          ],
+          "description": "The live read that returns one window of the view, asked for as a [`DocumentBytesRequestV1`]."
+        },
+        "unavailable": {
+          "description": "Why the view's bytes cannot be read, when they cannot. The view then holds no window and names no read.",
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "length",
+        "offsetLabel"
+      ],
+      "type": "object"
     },
     "DocumentColumnTone": {
       "description": "The evidential tone of a table column, drawn as a tint down the column: a structural fact beside the data (`metadata`), bytes as stored (`encoded`) or a value the decoder derived (`derived`). A column of one of the plugin's structural levels names the level instead ([`TableColumn::level`]).",

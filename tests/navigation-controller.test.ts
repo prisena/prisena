@@ -4,6 +4,7 @@ import { createFormatCapabilitiesFromDirectory, type FormatCapabilities } from "
 import type { DocumentOperationRef, NavigationLocation, WorkerPresentationBinding } from "../src/types";
 import {
   createNavigationController,
+  navigationChoiceLabel,
   navigationTargetIsReachable,
   nextNavigationChoice,
   type NavigationInputSource,
@@ -235,6 +236,28 @@ describe("awaited replay", () => {
     expect(activeWorkspaceNavigationLocation(h.ref.current)?.tabId).toBe("B");
     expect(h.committed).not.toHaveBeenCalled();
     expect(h.ensureRouteData).not.toHaveBeenCalled();
+  });
+
+  test("a page's Bytes page is a visit of its own, between which and its page Back and Forward move (ADR-0178)", async () => {
+    const t = ((key: string) => key) as Parameters<typeof navigationChoiceLabel>[2];
+    const schema = parquetPageRoute("schema");
+    const bytes = { root: "file" as const, file: { ...schema.file, view: "bytes" as const } };
+    let state = files("A");
+    state = reduce(state, { type: "tab/navigate", sourceTabId: "A", route: schema });
+    state = reduce(state, { type: "tab/navigate", sourceTabId: "A", route: bytes });
+    expect(state.navigation.history.entries.map((entry) => entry.kind === "file" ? entry.route : null))
+      .toEqual([parquetPageRoute(), schema, bytes]);
+    expect(navigationChoiceLabel(state, nextNavigationChoice(state, "back", complete), t))
+      .toBe(`${mockOverview.sourceName} · Schema\n${mockOverview.sourcePath}`);
+    const h = harness(state);
+    await h.controller("back", "pointer", null);
+    expect(activeWorkspaceNavigationLocation(h.ref.current)).toMatchObject({ tabId: "A", route: schema });
+    expect(navigationChoiceLabel(h.ref.current, nextNavigationChoice(h.ref.current, "forward", complete), t))
+      .toBe(`${mockOverview.sourceName} · Schema · document.bytesPage\n${mockOverview.sourcePath}`);
+    await h.controller("forward", "pointer", null);
+    expect(activeWorkspaceNavigationLocation(h.ref.current)).toMatchObject({ tabId: "A", route: bytes });
+    // Each asks only for its page's retained data.
+    expect(h.ensureRouteData.mock.calls).toEqual([["A", schema], ["A", bytes]]);
   });
 
   test("same-window replay uses its exact duplicate-visit index without native focus", async () => {

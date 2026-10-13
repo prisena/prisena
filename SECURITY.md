@@ -427,9 +427,10 @@ those job-bound credentials and performs the object-body network reads:
   Structure Snapshot and atomic Session Publication Point. Later structure
   navigation performs no network I/O: a remote Page reads its Page Detail
   only on the page's Read, while a local Page reads it when shown
-  (ADR-0160). Preview, Page Detail, query, and separate-target Open remain
-  Live Source Reads and can become unavailable without invalidating retained
-  evidence.
+  (ADR-0160), and its Bytes page reads further byte windows only as the
+  reader browses that read's bytes (ADR-0178). Preview, Page Detail, byte windows,
+  query, and separate-target Open remain Live Source Reads and can become
+  unavailable without invalidating retained evidence.
 - The native settings document uses strict limits, optimistic concurrency,
   owner-only files, a lifetime OS lock, atomic committed mirrors, explicit
   recovery, and non-authorizing cleanup/deletion tombstones. Corrupt,
@@ -490,6 +491,15 @@ automated and Browser Mock checks cover distinct scopes.
 - Offset Index locations may be retained only when their declared aggregate
   size is no more than 16 MiB for one Session. They support Page-row mapping;
   the WebView does not receive arbitrary file offsets to drive native reads.
+- A Page's byte windows (ADR-0178) are addressed by the view's Worker-minted
+  request and a window ordinal of a fixed 16 KiB grid, never by a file offset
+  or byte range. The Worker resolves the Page from its retained inventory,
+  refuses a window the view does not have before reading, reads only inside
+  that Page with the Session's Revision checked on both sides, and decodes a
+  payload only within the 8 MiB Page Detail limit. A failed read closes the
+  Session's later live reads only when it established that the source
+  changed or went away, so a canceled or budget-limited read cannot pass for
+  a changed file.
 - Inline current-data Preview is a cancellable, bounded Worker live-read Job,
   not SQL execution. It creates no Run or Plan and cannot replace Latest Run.
   Dictionary and Index Pages, and Data Pages without a trustworthy logical row

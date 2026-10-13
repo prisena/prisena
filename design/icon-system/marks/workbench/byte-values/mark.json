@@ -1,0 +1,13 @@
+{
+  "id": "workbench.byte-values",
+  "namespace": "workbench",
+  "meaning": "Encoded values in a byte view: the bytes a decoder reads as a column's values, such as a Page's value stream.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "symbol-variable"
+    }
+  }
+}

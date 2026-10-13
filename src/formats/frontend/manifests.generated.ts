@@ -18,6 +18,7 @@ export const PLUGIN_MANIFEST_PARQUET = Object.freeze({
     "parquet.column-chunks",
     "parquet.generate",
     "parquet.open",
+    "parquet.page-bytes",
     "parquet.page-introspect",
     "parquet.pages",
     "parquet.preview",

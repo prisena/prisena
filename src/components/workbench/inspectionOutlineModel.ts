@@ -19,6 +19,7 @@ import { MAX_SESSION_OUTLINE_NODES } from "../../workbench/documentState";
 import {
   documentFileRoute,
   inspectionRouteKey,
+  inspectionRoutePage,
   overviewFileRoute,
 } from "../../workbench/inspectionRoute";
 import {
@@ -98,7 +99,8 @@ export function projectInspectionOutline(
   formatCapabilities: FormatCapabilities,
 ): readonly InspectionOutlineRow[] {
   const rows: InspectionOutlineRow[] = [];
-  const currentKey = inspectionRouteKey(session.route);
+  // A view of a page is still that page's row (ADR-0178).
+  const currentKey = inspectionRouteKey(inspectionRoutePage(session.route));
   if (session.tab.kind === "run") {
     const appendNavigation = (node: InspectionNavigationNode, depth: number) => {
       const expandable = node.children.length > 0;

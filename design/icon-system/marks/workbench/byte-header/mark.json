@@ -1,0 +1,13 @@
+{
+  "id": "workbench.byte-header",
+  "namespace": "workbench",
+  "meaning": "A header in a byte view: the bytes at the start of a stretch that state what follows, read field by field, such as a Page header.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "bracket"
+    }
+  }
+}

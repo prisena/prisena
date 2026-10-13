@@ -203,7 +203,7 @@ export function createWorkbenchLayout(): WorkbenchLayoutState {
         requestedSize: DEFAULT_REGION_SIZES.secondarySidebar,
       },
       bottomPanel: {
-        views: ["preview", "physicalEntries", "runResult"],
+        views: ["preview", "physicalEntries", "selectedBytes", "runResult"],
         activeViewId: "preview",
         visible: true,
         requestedSize: DEFAULT_REGION_SIZES.bottomPanel,
@@ -781,6 +781,7 @@ export const WORKBENCH_VIEW_IDS = [
   "properties",
   "preview",
   "physicalEntries",
+  "selectedBytes",
   "runResult",
 ] as const satisfies readonly WorkbenchViewId[];
 /**
@@ -1225,6 +1226,7 @@ function validateWorkbenchLayoutState(
     properties: 0,
     preview: 0,
     physicalEntries: 0,
+    selectedBytes: 0,
     runResult: 0,
   };
   for (const regionId of WORKBENCH_REGION_IDS) {

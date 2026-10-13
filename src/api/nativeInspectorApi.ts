@@ -55,6 +55,8 @@ import {
   validateSessionPresentationResponse,
 } from "../generated/wire/validators";
 import type {
+  DocumentBytesRequestV1,
+  DocumentBytesWindowV1,
   DocumentRowsRequestV1,
   LocalOpenSourceRequest,
   LocalOpenSourceResponse,
@@ -106,7 +108,7 @@ import { validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
 import { runTargetBindingForOverview } from "./runTargetBinding";
 import { decodeDocumentRowsPayload, decodeQueryRunPayload, queryRunFromPayload } from "./tabularPayload";
-import { DOCUMENT_BOUNDS, decodeOpenDocument } from "../formats/frontend/documentModel";
+import { DOCUMENT_BOUNDS, decodeDocumentBytesWindow, decodeOpenDocument } from "../formats/frontend/documentModel";
 
 /**
  * The native data layer: every format-owned read, Open, Query and Generation
@@ -1150,6 +1152,29 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       } finally {
         if (performanceContext) void flushPerformance();
       }
+    },
+
+    /**
+     * One window of a `bytes` block's view (ADR-0178), read by the view's
+     * live Function: the Worker-minted request beside a window of the fixed
+     * grid, never an offset, decoded against the length the view states.
+     */
+    async readDocumentBytes(
+      sessionId: string,
+      operation: DocumentOperationRef,
+      window: number,
+      length: number,
+    ): Promise<DocumentBytesWindowV1> {
+      requiredNonNegativeInteger(window, "requested byte window");
+      const owner = session(sessionId);
+      const impl = documentImplementation(owner, operation, ["liveRead"]);
+      const outcome = await runFormatJob(
+        (events) => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle },
+          { request: operation.request, window } satisfies DocumentBytesRequestV1, events, transport),
+        { channel },
+      );
+      return (await claimFormatJobResult(outcome.jobId,
+        (value) => decodeDocumentBytesWindow(value, { window, length }), transport)).value;
     },
 
     // ----- Query -------------------------------------------------------------

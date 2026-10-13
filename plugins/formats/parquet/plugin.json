@@ -15,6 +15,7 @@
     "parquet.column-chunks": "retainedProjection",
     "parquet.generate": "generation",
     "parquet.open": "open",
+    "parquet.page-bytes": "liveRead",
     "parquet.page-introspect": "liveRead",
     "parquet.pages": "retainedProjection",
     "parquet.preview": "liveRead",

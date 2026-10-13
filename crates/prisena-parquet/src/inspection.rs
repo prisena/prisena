@@ -6,7 +6,6 @@
 //! Plan artifact.
 
 use std::collections::{BTreeSet, VecDeque};
-use std::fmt::Write as _;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
@@ -31,12 +30,14 @@ use futures::{FutureExt, TryStreamExt};
 use polars_parquet_format::{PageHeader, PageType};
 use serde::{Deserialize, Serialize};
 
+use prisena_model::document::{BYTE_WINDOW_BYTES, byte_window_length, hex_of};
 use prisena_model::{CommandResult, DataTypeFamily, truncate_chars};
 
 use bytes::BytesMut;
 
 use crate::capture::{CaptureFile, RequiredRetention};
 use crate::contained::{contained, contained_async};
+use crate::page_header::{FieldsGap, PageHeaderFields};
 use crate::{
     ParquetOpenBudget, ParquetRandomAccess, ParquetSubject, ensure_unchanged,
     parquet_physical_family, read_random_access_range,
@@ -202,6 +203,9 @@ pub struct ParquetPageDetail {
     pub header: PageDetailHeader,
     pub storage: PageStorageEvidence,
     pub layout: PagePayloadLayout,
+    /// The codec-decoded payload the layout's sections partition: its
+    /// length and first window (ADR-0178), or why it was not decoded.
+    pub decoded_payload: PageDecodedPayload,
     pub decoded_entries: PageDecodedEntries,
     pub warnings: Vec<String>,
 }
@@ -232,6 +236,9 @@ pub struct PageDetailHeader {
     pub dictionary_sorted: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub v2_values_compressed: Option<bool>,
+    /// Where the decoder read each header field from the first window's
+    /// header bytes, or why that is not stated (ADR-0178).
+    pub fields: PageHeaderFields,
 }
 
 #[derive(Debug, Serialize)]
@@ -241,9 +248,41 @@ pub struct PageStorageEvidence {
     pub compression_applied: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compression_ratio: Option<f64>,
-    pub on_disk_prefix_hex: String,
-    pub sampled_bytes: usize,
-    pub sample_truncated: bool,
+    /// The Page's first bytes as the file stores them, from its header's
+    /// first byte: one byte-view window (ADR-0178), or the whole Page when
+    /// it is shorter.
+    pub on_disk_first_window: Vec<u8>,
+}
+
+/// A physical Page's codec-decoded payload, as Page Detail decoded it: the
+/// payload's length and its first byte-view window, or why it was not
+/// decoded. Its offsets are the payload's own, never the file's.
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum PageDecodedPayload {
+    Available { length: u64, first_window: Vec<u8> },
+    Unavailable { message: String },
+}
+
+/// Which of a physical Page's byte views a window is read from (ADR-0178):
+/// its bytes as the file stores them, from its header's first byte through
+/// its stored payload's last, or its codec-decoded payload.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ParquetPageByteView {
+    Stored,
+    Decoded,
+}
+
+/// One window of a physical Page's byte view and the whole view's length.
+#[derive(Debug)]
+pub struct ParquetPageWindow {
+    pub length: u64,
+    pub bytes: bytes::Bytes,
 }
 
 #[derive(Debug, Serialize)]
@@ -523,27 +562,15 @@ fn local_page_detail(
         selected.header_bytes,
     )?;
     if observed_header_bytes != selected.header_bytes || page_kind(&raw_header) != selected.kind {
-        return Err(format!(
-            "Physical page {page} changed while its Page Detail was being read"
-        ));
+        return Err(page_changed(page));
     }
 
-    let stored_prefix = read_page_payload_prefix(current, selected)?;
-    let header = page_detail_header(selected, &raw_header);
-    let v2_values_compressed = header.v2_values_compressed.unwrap_or(true);
-    let compression_applied = chunk.compression_codec() != CompressionCodec::UNCOMPRESSED
-        && (!matches!(selected.kind, ParquetPageKind::DataPageV2) || v2_values_compressed);
-    let storage = PageStorageEvidence {
-        codec: format!("{:?}", chunk.compression_codec()),
-        compression_applied,
-        compression_ratio: (selected.compressed_bytes > 0)
-            .then_some(selected.uncompressed_bytes as f64 / selected.compressed_bytes as f64),
-        on_disk_prefix_hex: hex_bytes(&stored_prefix),
-        sampled_bytes: stored_prefix.len(),
-        sample_truncated: selected.compressed_bytes
-            > u64::try_from(stored_prefix.len()).unwrap_or(u64::MAX),
-    };
-    let (layout, decoded_entries) = page_detail_payload(
+    let first_window = read_page_first_window(current, selected)?;
+    let fields = page_header_fields(&first_window, selected.header_bytes, &raw_header)
+        .ok_or_else(|| page_changed(page))?;
+    let header = page_detail_header(selected, &raw_header, fields);
+    let storage = page_storage(chunk, selected, &header, first_window);
+    let payload = page_detail_payload(
         current,
         group,
         chunk,
@@ -566,10 +593,31 @@ fn local_page_detail(
         max_repetition_level: descriptor.max_rep_level(),
         header,
         storage,
-        layout,
-        decoded_entries,
+        layout: payload.layout,
+        decoded_payload: payload.decoded,
+        decoded_entries: payload.entries,
         warnings,
     })
+}
+
+/// How a Page's payload is stored: its Column Chunk's codec, whether the
+/// codec was applied to it (a Data Page V2 may store its values plain) and
+/// its first bytes as the file holds them.
+fn page_storage(
+    chunk: &ColumnChunkMetaData,
+    selected: &ParquetPage,
+    header: &PageDetailHeader,
+    on_disk_first_window: Vec<u8>,
+) -> PageStorageEvidence {
+    let v2_values_compressed = header.v2_values_compressed.unwrap_or(true);
+    PageStorageEvidence {
+        codec: format!("{:?}", chunk.compression_codec()),
+        compression_applied: chunk.compression_codec() != CompressionCodec::UNCOMPRESSED
+            && (!matches!(selected.kind, ParquetPageKind::DataPageV2) || v2_values_compressed),
+        compression_ratio: (selected.compressed_bytes > 0)
+            .then_some(selected.uncompressed_bytes as f64 / selected.compressed_bytes as f64),
+        on_disk_first_window,
+    }
 }
 
 /// Inspect one retained physical Page through a caller-owned guarded random
@@ -622,52 +670,38 @@ async fn page_detail_from_random_access(
     )
     .await?;
     if observed_header_bytes != selected.header_bytes || page_kind(&raw_header) != selected.kind {
-        return Err(format!(
-            "Physical page {page} changed while its Page Detail was being read"
-        ));
+        return Err(page_changed(page));
     }
 
-    let payload_offset = selected
-        .offset
-        .checked_add(selected.header_bytes)
-        .ok_or_else(|| "Parquet Page payload offset overflowed".to_owned())?;
-    let sample_bytes = selected
-        .compressed_bytes
-        .min(MAX_PAGE_DETAIL_PREFIX_BYTES as u64);
-    let stored_prefix = if sample_bytes == 0 {
-        bytes::Bytes::new()
-    } else {
-        read_random_access_range(
-            reader.as_ref(),
-            payload_offset..payload_offset + sample_bytes,
-        )
-        .await?
-    };
-    let header = page_detail_header(selected, &raw_header);
-    let v2_values_compressed = header.v2_values_compressed.unwrap_or(true);
-    let compression_applied = chunk.compression_codec() != CompressionCodec::UNCOMPRESSED
-        && (!matches!(selected.kind, ParquetPageKind::DataPageV2) || v2_values_compressed);
-    let storage = PageStorageEvidence {
-        codec: format!("{:?}", chunk.compression_codec()),
-        compression_applied,
-        compression_ratio: (selected.compressed_bytes > 0)
-            .then_some(selected.uncompressed_bytes as f64 / selected.compressed_bytes as f64),
-        on_disk_prefix_hex: hex_bytes(&stored_prefix),
-        sampled_bytes: stored_prefix.len(),
-        sample_truncated: selected.compressed_bytes
-            > u64::try_from(stored_prefix.len()).unwrap_or(u64::MAX),
-    };
-    let loaded = read_supported_page_from_random_access(
+    let (start, length) = page_stored_extent(selected)?;
+    let first_window = read_random_access_range(
         reader.as_ref(),
-        current.stamp.bytes,
-        group,
-        chunk,
-        pages,
-        selected.ordinal,
+        start..start + length.min(BYTE_WINDOW_BYTES),
     )
-    .await;
-    let (layout, decoded_entries) =
-        finish_page_detail_payload(descriptor.clone(), selected, &raw_header, loaded)?;
+    .await?
+    .to_vec();
+    let fields = page_header_fields(&first_window, selected.header_bytes, &raw_header)
+        .ok_or_else(|| page_changed(page))?;
+    let header = page_detail_header(selected, &raw_header, fields);
+    let storage = page_storage(chunk, selected, &header, first_window);
+    // A payload Page Detail does not decode is never read whole: a Page
+    // larger than the decode limit stays within the read's range bounds.
+    let payload = match undecoded_payload(selected) {
+        Some(payload) => payload,
+        None => {
+            let loaded = read_supported_page_from_random_access(
+                reader.as_ref(),
+                current.stamp.bytes,
+                group,
+                chunk,
+                pages,
+                selected.ordinal,
+                true,
+            )
+            .await;
+            finish_page_detail_payload(descriptor.clone(), selected, &raw_header, loaded)?
+        }
+    };
 
     Ok(ParquetPageDetail {
         evidence_origin: "native",
@@ -681,13 +715,163 @@ async fn page_detail_from_random_access(
         max_repetition_level: descriptor.max_rep_level(),
         header,
         storage,
-        layout,
-        decoded_entries,
+        layout: payload.layout,
+        decoded_payload: payload.decoded,
+        decoded_entries: payload.entries,
         warnings,
     })
 }
 
-fn page_detail_header(selected: &ParquetPage, header: &PageHeader) -> PageDetailHeader {
+/// A retained Page's bytes as the file stores them: the file offset of its
+/// header's first byte and how many bytes run from there through its stored
+/// payload's last. Open admitted the range inside its Column Chunk; no
+/// source read.
+fn page_stored_extent(selected: &ParquetPage) -> CommandResult<(u64, u64)> {
+    let length = selected
+        .header_bytes
+        .checked_add(selected.compressed_bytes)
+        .ok_or_else(|| "Parquet Page stored length overflowed".to_owned())?;
+    selected
+        .offset
+        .checked_add(length)
+        .ok_or_else(|| "Parquet Page byte range overflowed".to_owned())?;
+    Ok((selected.offset, length))
+}
+
+/// The file offset of a retained physical Page's first byte and how many
+/// bytes the file stores for it, header and stored payload together: the
+/// extent of its bytes as stored (ADR-0178). No source read.
+pub fn parquet_page_stored_extent(
+    current: &ParquetSubject,
+    row_group: usize,
+    column: usize,
+    page: usize,
+) -> CommandResult<(u64, u64)> {
+    let inventory = cached_page_inventory(current, row_group, column)?;
+    let selected = inventory.pages.get(page).ok_or_else(|| {
+        format!("Physical page {page} does not exist in row group {row_group}, column {column}")
+    })?;
+    page_stored_extent(selected)
+}
+
+/// Read one window of a retained physical Page's byte view (ADR-0178):
+/// its bytes as stored, from its header's first byte, or its codec-decoded
+/// payload. The caller names structural ordinals and a window of the fixed
+/// grid; the Page's file offsets come only from the retained inventory, so
+/// no read leaves the Page. A decoded window decodes the Page's payload
+/// again, within the Page Detail payload limit, and retains nothing after
+/// it returns.
+pub async fn read_parquet_page_window_from_random_access(
+    current: &ParquetSubject,
+    reader: Arc<dyn ParquetRandomAccess>,
+    row_group: usize,
+    column: usize,
+    page: usize,
+    view: ParquetPageByteView,
+    window: u64,
+) -> CommandResult<ParquetPageWindow> {
+    contained_async(
+        "Page bytes read",
+        page_window_from_random_access(current, reader, row_group, column, page, view, window),
+    )
+    .await
+}
+
+async fn page_window_from_random_access(
+    current: &ParquetSubject,
+    reader: Arc<dyn ParquetRandomAccess>,
+    row_group: usize,
+    column: usize,
+    page: usize,
+    view: ParquetPageByteView,
+    window: u64,
+) -> CommandResult<ParquetPageWindow> {
+    let metadata = current.metadata.as_ref();
+    let group = row_group_metadata(metadata, row_group)?;
+    let chunk = column_chunk_metadata(group, row_group, column)?;
+    reject_external_column_chunk(chunk, row_group, column)?;
+    let inventory = cached_page_inventory(current, row_group, column)?;
+    let pages = &inventory.pages;
+    let selected = pages.get(page).ok_or_else(|| {
+        format!(
+            "Physical page {page} does not exist in row group {row_group}, column {column} (column chunk has {} pages)",
+            pages.len()
+        )
+    })?;
+    let outside = |length: u64| {
+        format!("Window {window} is outside this {length}-byte view of physical Page {page}")
+    };
+    match view {
+        ParquetPageByteView::Stored => {
+            let (start, length) = page_stored_extent(selected)?;
+            let size = byte_window_length(length, window).ok_or_else(|| outside(length))?;
+            let first = start + window * BYTE_WINDOW_BYTES;
+            let bytes = read_random_access_range(reader.as_ref(), first..first + size).await?;
+            Ok(ParquetPageWindow { length, bytes })
+        }
+        ParquetPageByteView::Decoded => {
+            if let Some(undecoded) = undecoded_payload(selected) {
+                let PageDecodedPayload::Unavailable { message } = undecoded.decoded else {
+                    unreachable!("an undecoded payload states why");
+                };
+                return Err(message);
+            }
+            let (target, _, _) = read_supported_page_from_random_access(
+                reader.as_ref(),
+                current.stamp.bytes,
+                group,
+                chunk,
+                pages,
+                selected.ordinal,
+                false,
+            )
+            .await?;
+            let payload = target.buffer();
+            let length = payload.len() as u64;
+            let size = byte_window_length(length, window).ok_or_else(|| outside(length))?;
+            let first = usize::try_from(window * BYTE_WINDOW_BYTES).map_err(|_| outside(length))?;
+            let end = first + usize::try_from(size).map_err(|_| outside(length))?;
+            Ok(ParquetPageWindow {
+                length,
+                bytes: payload.slice(first..end),
+            })
+        }
+    }
+}
+
+fn page_changed(page: usize) -> String {
+    format!("Physical page {page} changed while its Page Detail was being read")
+}
+
+/// A header's fields where the decoder reads them from the first window's
+/// header bytes: bytes the detail read already holds, decoded again with no
+/// source read. `None` when they are not the header read on its own, which
+/// only a change between the two reads makes.
+fn page_header_fields(
+    first_window: &[u8],
+    header_bytes: u64,
+    checked: &PageHeader,
+) -> Option<PageHeaderFields> {
+    let Some(bytes) = usize::try_from(header_bytes)
+        .ok()
+        .and_then(|length| first_window.get(..length))
+    else {
+        return Some(PageHeaderFields::Unrecorded {
+            message: "The header runs past the first window".into(),
+        });
+    };
+    match crate::page_header::decode_fields(bytes) {
+        Ok((header, fields)) if header == *checked => Some(PageHeaderFields::Recorded { fields }),
+        Ok(_) | Err(FieldsGap::NotOneHeader) => None,
+        Err(FieldsGap::Unstated(message)) => Some(PageHeaderFields::Unrecorded { message }),
+    }
+}
+
+fn page_detail_header(
+    selected: &ParquetPage,
+    header: &PageHeader,
+    fields: PageHeaderFields,
+) -> PageDetailHeader {
     let mut detail = PageDetailHeader {
         kind: selected.kind,
         file_offset: selected.offset,
@@ -703,6 +887,7 @@ fn page_detail_header(selected: &ParquetPage, header: &PageHeader) -> PageDetail
         num_nulls: selected.num_nulls,
         dictionary_sorted: None,
         v2_values_compressed: None,
+        fields,
     };
     match selected.kind {
         ParquetPageKind::Dictionary => {
@@ -735,23 +920,76 @@ fn page_detail_header(selected: &ParquetPage, header: &PageHeader) -> PageDetail
     detail
 }
 
-fn read_page_payload_prefix(
+/// A Page's first bytes as the file stores them, from its header's first
+/// byte: one byte-view window, or the whole Page when it is shorter.
+fn read_page_first_window(
     current: &ParquetSubject,
     selected: &ParquetPage,
 ) -> CommandResult<Vec<u8>> {
-    let payload_offset = selected
-        .offset
-        .checked_add(selected.header_bytes)
-        .ok_or_else(|| "Parquet Page payload offset overflowed".to_string())?;
-    let sample_bytes = selected
-        .compressed_bytes
-        .min(MAX_PAGE_DETAIL_PREFIX_BYTES as u64);
-    let mut prefix = vec![0; usize::try_from(sample_bytes).unwrap_or(0)];
+    let (start, length) = page_stored_extent(selected)?;
+    let mut window = vec![0; usize::try_from(length.min(BYTE_WINDOW_BYTES)).unwrap_or(0)];
     current
         .positional_file()?
-        .read_exact_at(&mut prefix, payload_offset)
-        .map_err(|error| format!("Could not read selected Parquet Page payload: {error}"))?;
-    Ok(prefix)
+        .read_exact_at(&mut window, start)
+        .map_err(|error| format!("Could not read selected Parquet Page bytes: {error}"))?;
+    Ok(window)
+}
+
+/// What Page Detail found in a Page's payload: the codec-decoded payload,
+/// its layout into sections, and the decoded positions.
+struct PayloadEvidence {
+    layout: PagePayloadLayout,
+    decoded: PageDecodedPayload,
+    entries: PageDecodedEntries,
+}
+
+impl PayloadEvidence {
+    /// A payload Page Detail could not decode or lay out, and why.
+    fn unavailable(code: &'static str, message: String, decoded: PageDecodedPayload) -> Self {
+        Self {
+            layout: PagePayloadLayout {
+                sections: Vec::new(),
+            },
+            decoded,
+            entries: PageDecodedEntries::Unavailable { code, message },
+        }
+    }
+}
+
+/// Why Page Detail does not decode this Page's payload at all, or `None`
+/// when it does: only a Dictionary or Data Page's payload, and only within
+/// the payload limit, so a larger Page is never read whole.
+fn undecoded_payload(selected: &ParquetPage) -> Option<PayloadEvidence> {
+    if !matches!(
+        selected.kind,
+        ParquetPageKind::Dictionary | ParquetPageKind::DataPageV1 | ParquetPageKind::DataPageV2
+    ) {
+        return Some(PayloadEvidence::unavailable(
+            "pageKindHasNoLevelEntries",
+            "This physical Page kind has no supported level/value detail. Its bytes as stored remain available."
+                .to_string(),
+            PageDecodedPayload::Unavailable {
+                message: "Page Detail decodes only Dictionary and Data Page payloads.".to_string(),
+            },
+        ));
+    }
+    if selected.compressed_bytes > MAX_PAGE_DETAIL_PAYLOAD_BYTES
+        || selected.uncompressed_bytes > MAX_PAGE_DETAIL_PAYLOAD_BYTES
+    {
+        return Some(PayloadEvidence::unavailable(
+            "pageDetailPayloadTooLarge",
+            format!(
+                "This Page exceeds the {MAX_PAGE_DETAIL_PAYLOAD_BYTES}-byte Page Detail payload limit. Its header and its bytes as stored remain available."
+            ),
+            PageDecodedPayload::Unavailable {
+                message: format!(
+                    "This Page stores {} bytes that decode to {} bytes; Page Detail decodes a payload of at most {MAX_PAGE_DETAIL_PAYLOAD_BYTES} bytes.",
+                    selected.compressed_bytes, selected.uncompressed_bytes
+                ),
+            },
+        ));
+    }
+    None
 }
 
 fn page_detail_payload(
@@ -762,36 +1000,10 @@ fn page_detail_payload(
     pages: &[ParquetPage],
     selected: &ParquetPage,
     raw_header: &PageHeader,
-) -> CommandResult<(PagePayloadLayout, PageDecodedEntries)> {
-    if !matches!(
-        selected.kind,
-        ParquetPageKind::Dictionary | ParquetPageKind::DataPageV1 | ParquetPageKind::DataPageV2
-    ) {
-        return Ok((
-            PagePayloadLayout { sections: Vec::new() },
-            PageDecodedEntries::Unavailable {
-                code: "pageKindHasNoLevelEntries",
-                message: "This physical Page kind has no supported level/value detail. Its bounded on-disk payload prefix remains available as storage evidence."
-                    .to_string(),
-            },
-        ));
+) -> CommandResult<PayloadEvidence> {
+    if let Some(undecoded) = undecoded_payload(selected) {
+        return Ok(undecoded);
     }
-    if selected.compressed_bytes > MAX_PAGE_DETAIL_PAYLOAD_BYTES
-        || selected.uncompressed_bytes > MAX_PAGE_DETAIL_PAYLOAD_BYTES
-    {
-        return Ok((
-            PagePayloadLayout {
-                sections: Vec::new(),
-            },
-            PageDecodedEntries::Unavailable {
-                code: "pageDetailPayloadTooLarge",
-                message: format!(
-                    "This Page exceeds the {MAX_PAGE_DETAIL_PAYLOAD_BYTES}-byte Page Detail payload limit. Header and bounded on-disk storage evidence remain available."
-                ),
-            },
-        ));
-    }
-
     finish_page_detail_payload(
         descriptor,
         selected,
@@ -805,72 +1017,67 @@ fn finish_page_detail_payload(
     selected: &ParquetPage,
     raw_header: &PageHeader,
     loaded: CommandResult<(Page, Option<Page>, Option<String>)>,
-) -> CommandResult<(PagePayloadLayout, PageDecodedEntries)> {
+) -> CommandResult<PayloadEvidence> {
     let (target, dictionary, dictionary_unavailable) = match loaded {
         Ok(payload) => payload,
         Err(message) => {
-            return Ok((
-                PagePayloadLayout {
-                    sections: Vec::new(),
-                },
-                PageDecodedEntries::Unavailable {
-                    code: "pageDetailPayloadUnavailable",
-                    message,
-                },
+            return Ok(PayloadEvidence::unavailable(
+                "pageDetailPayloadUnavailable",
+                message.clone(),
+                PageDecodedPayload::Unavailable { message },
             ));
         }
+    };
+    let payload = target.buffer();
+    let decoded = PageDecodedPayload::Available {
+        length: payload.len() as u64,
+        first_window: payload
+            .slice(..payload.len().min(BYTE_WINDOW_BYTES as usize))
+            .to_vec(),
     };
     let layout = match page_payload_layout(&target, raw_header, &descriptor) {
         Ok(layout) => layout,
         Err(message) => {
-            return Ok((
-                PagePayloadLayout {
-                    sections: Vec::new(),
-                },
-                PageDecodedEntries::Unavailable {
-                    code: "pageDetailLayoutUnavailable",
-                    message,
-                },
+            return Ok(PayloadEvidence::unavailable(
+                "pageDetailLayoutUnavailable",
+                message,
+                decoded,
             ));
         }
     };
+    let evidence = |entries| PayloadEvidence {
+        layout,
+        decoded,
+        entries,
+    };
     if matches!(selected.kind, ParquetPageKind::Dictionary) {
-        return Ok((
-            layout,
-            PageDecodedEntries::Unavailable {
-                code: "pageKindHasNoLevelEntries",
-                message: "Dictionary Pages store the lookup dictionary used by later Data Pages; they do not contain repetition/definition level entries."
-                    .to_string(),
-            },
-        ));
+        return Ok(evidence(PageDecodedEntries::Unavailable {
+            code: "pageKindHasNoLevelEntries",
+            message: "Dictionary Pages store the lookup dictionary used by later Data Pages; they do not contain repetition/definition level entries."
+                .to_string(),
+        }));
     }
     let total = selected.num_values.unwrap_or(0);
     if total > MAX_PAGE_DETAIL_VALUES {
-        return Ok((
-            layout,
-            PageDecodedEntries::Unavailable {
-                code: "pageDetailValueCountTooLarge",
-                message: format!(
-                    "This Page declares {total} level/value positions, above the {MAX_PAGE_DETAIL_VALUES}-position Page Detail decode limit. Its storage layout remains available."
-                ),
-            },
-        ));
+        return Ok(evidence(PageDecodedEntries::Unavailable {
+            code: "pageDetailValueCountTooLarge",
+            message: format!(
+                "This Page declares {total} level/value positions, above the {MAX_PAGE_DETAIL_VALUES}-position Page Detail decode limit. Its storage layout remains available."
+            ),
+        }));
     }
     if let Some(message) = dictionary_unavailable {
-        return Ok((
-            layout,
-            PageDecodedEntries::Unavailable {
-                code: "pageDetailDecodeUnavailable",
-                message,
-            },
-        ));
+        return Ok(evidence(PageDecodedEntries::Unavailable {
+            code: "pageDetailDecodeUnavailable",
+            message,
+        }));
     }
     let decoded_entries = decode_page_entries(descriptor, dictionary, target, total)
         .unwrap_or_else(|message| PageDecodedEntries::Unavailable {
             code: "pageDetailDecodeUnavailable",
             message,
         });
-    Ok((layout, decoded_entries))
+    Ok(evidence(decoded_entries))
 }
 
 fn read_supported_page(
@@ -965,6 +1172,10 @@ fn read_supported_page(
     Ok((target, dictionary, dictionary_unavailable))
 }
 
+/// Load one selected Page through a sparse source holding only the ranges
+/// it needs: the Page itself and, with `with_dictionary`, the dictionary a
+/// dictionary-encoded Data Page decodes against. A decoded byte window needs
+/// only the Page's own payload, so it leaves the dictionary unread.
 async fn read_supported_page_from_random_access<Reader>(
     source: &Reader,
     source_len: u64,
@@ -972,6 +1183,7 @@ async fn read_supported_page_from_random_access<Reader>(
     chunk: &ColumnChunkMetaData,
     pages: &[ParquetPage],
     target_ordinal: usize,
+    with_dictionary: bool,
 ) -> CommandResult<(Page, Option<Page>, Option<String>)>
 where
     Reader: ParquetRandomAccess + ?Sized,
@@ -993,7 +1205,8 @@ where
         .take(first_data.ordinal)
         .find(|page| matches!(page.kind, ParquetPageKind::Dictionary));
     let target_is_dictionary = matches!(target.kind, ParquetPageKind::Dictionary);
-    let target_needs_dictionary = target.num_values.unwrap_or(0) <= MAX_PAGE_DETAIL_VALUES
+    let target_needs_dictionary = with_dictionary
+        && target.num_values.unwrap_or(0) <= MAX_PAGE_DETAIL_VALUES
         && matches!(
             target.encoding.as_deref(),
             Some("PLAIN_DICTIONARY" | "RLE_DICTIONARY")
@@ -1350,18 +1563,10 @@ fn page_payload_section(
             .map_err(|_| "Page payload section offset is too large".to_string())?,
         byte_length: u64::try_from(bytes.len())
             .map_err(|_| "Page payload section length is too large".to_string())?,
-        encoded_prefix_hex: hex_bytes(&bytes[..prefix_length]),
+        encoded_prefix_hex: hex_of(&bytes[..prefix_length]),
         sampled_bytes: prefix_length,
         sample_truncated: prefix_length < bytes.len(),
     })
-}
-
-fn hex_bytes(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
-    for byte in bytes {
-        let _ = write!(&mut output, "{byte:02x}");
-    }
-    output
 }
 
 /// A deliberately tiny Page source for decoding exactly one selected data
@@ -1613,7 +1818,7 @@ fn bounded_bytes(value: &[u8]) -> (String, bool) {
         .min((MAX_PAGE_DETAIL_VALUE_DISPLAY_CHARS - 2) / 2);
     let mut display = String::with_capacity(2 + retained.saturating_mul(2));
     display.push_str("0x");
-    display.push_str(&hex_bytes(&value[..retained]));
+    display.push_str(&hex_of(&value[..retained]));
     (display, retained < value.len())
 }
 
@@ -3162,18 +3367,7 @@ fn page_header_values(
 }
 
 fn encoding_name(encoding: i32) -> &'static str {
-    match encoding {
-        0 => "PLAIN",
-        2 => "PLAIN_DICTIONARY",
-        3 => "RLE",
-        4 => "BIT_PACKED",
-        5 => "DELTA_BINARY_PACKED",
-        6 => "DELTA_LENGTH_BYTE_ARRAY",
-        7 => "DELTA_BYTE_ARRAY",
-        8 => "RLE_DICTIONARY",
-        9 => "BYTE_STREAM_SPLIT",
-        _ => "UNKNOWN",
-    }
+    crate::page_header::encoding_name(encoding).unwrap_or("UNKNOWN")
 }
 
 fn metadata_limit(requested: usize) -> usize {
@@ -3293,6 +3487,35 @@ mod tests {
         let stats = decoded.data_page_header.unwrap().statistics.unwrap();
         assert_eq!(stats.is_max_value_exact, Some(true));
         assert_eq!(stats.max_value.unwrap(), vec![b'x'; 32]);
+    }
+
+    #[test]
+    fn header_fields_come_from_the_window_only_when_it_holds_the_header_read() {
+        let bytes = encoded_test_header(32);
+        let checked = crate::page_header::decode(Cursor::new(&bytes), 65_536).unwrap();
+        let length = bytes.len() as u64;
+        let window = [bytes.as_slice(), &[0xaa; 8]].concat();
+        let Some(PageHeaderFields::Recorded { fields }) =
+            page_header_fields(&window, length, &checked)
+        else {
+            panic!("the window holds the whole header");
+        };
+        assert_eq!(fields.iter().map(|field| field.length).sum::<u64>(), length);
+
+        assert_eq!(
+            page_header_fields(&bytes[..bytes.len() - 1], length, &checked),
+            Some(PageHeaderFields::Unrecorded {
+                message: "The header runs past the first window".into()
+            })
+        );
+        // Bytes that are another header, or no header, mean the Page changed
+        // between the two reads.
+        let other = encoded_test_header(31);
+        assert_eq!(
+            page_header_fields(&other, other.len() as u64, &checked),
+            None
+        );
+        assert_eq!(page_header_fields(&[0xff; 64], length, &checked), None);
     }
 
     #[test]

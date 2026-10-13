@@ -637,7 +637,9 @@ export function commandRouteLabel(
     if (route.page === "results") return t("nav.results");
     return t("nav.arrow");
   }
-  if (route.file.page.page === "overview") return t("nav.overview");
-  return (document ? resolveDocumentPage(document, route.file.page.pageId)?.title : undefined)
-    ?? t("document.pageKind");
+  const page = route.file.page.page === "overview"
+    ? t("nav.overview")
+    : (document ? resolveDocumentPage(document, route.file.page.pageId)?.title : undefined)
+      ?? t("document.pageKind");
+  return route.file.view === "bytes" ? `${page} · ${t("document.bytesPage")}` : page;
 }

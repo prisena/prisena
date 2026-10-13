@@ -3,6 +3,9 @@
 > [!WARNING]
 > **Partly superseded by [ADR-0160](0160-read-a-pages-detail-when-it-opens.md) on 2026-09-30:** Introspect is no longer a command. Showing a physical Page starts its bounded Page Detail read, on its own for a local source and on the page's Read for a remote one, and the Page's own page draws the evidence it returns. The Physical entries Tool stays. The change lands in two stages. The body below is preserved verbatim.
 
+> [!WARNING]
+> **Partly superseded by [ADR-0178](0178-browse-a-pages-complete-bytes-in-fixed-windows.md) on 2026-10-12:** the retained 64-byte boundary and the complete-Page deferral no longer hold. The Page's own page previews its first bytes, and its Bytes page, one level below the page as Stored payload was, browses them whole, as stored and decompressed, window by window. The fixed Tool set gains a seventh Tool, Selected bytes, after Physical entries in the bottom Panel: it reads the bytes selected on a page's Bytes page. The body below is preserved verbatim.
+
 - **Status:** Implemented in the working tree on 2026-08-12; 455 frontend
   tests across 47 files with 2,608 `expect()` calls, 71 locked Rust workspace
   tests, the production frontend build, rustfmt check, and workspace all-target

@@ -153,6 +153,11 @@ const VIEW_META: Record<WorkbenchViewId, {
     hint: "shell.physicalEntriesHint",
     icon: "introspect",
   },
+  selectedBytes: {
+    title: "shell.selectedBytesView",
+    hint: "shell.selectedBytesHint",
+    icon: "bytes",
+  },
   runResult: {
     title: "shell.runResultView",
     hint: "shell.runResultHint",

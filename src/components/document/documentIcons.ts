@@ -1,5 +1,6 @@
 import { SELECTED_PLUGIN_MANIFESTS } from "../../buildSelection";
 import { SEMANTIC_MARK_BY_ID, WORKBENCH_ICON_BINDINGS, type SemanticMark } from "../../generated/semanticMarks";
+import type { DocumentByteTone } from "../../types";
 import { isLevelTone, levelTone, type LevelTone } from "../primitives/levelTone";
 import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
 import type { OverviewMetricTone } from "../primitives/OverviewMetrics";
@@ -37,6 +38,23 @@ export function boundIcon(name: string | null | undefined): WorkbenchIconName | 
 export function boundMark(id: string | null | undefined): SemanticMark | null {
   return typeof id === "string" && Object.hasOwn(SEMANTIC_MARK_BY_ID, id) ? SEMANTIC_MARK_BY_ID[id]! : null;
 }
+
+/**
+ * The mark that names each part of a byte view (ADR-0178), drawn in the
+ * part's byte tone wherever the part is named — a page's preview of its
+ * bytes, its Bytes page and the Selected bytes Tool: a header read field by
+ * field; how values nest and which are present, by the field cardinalities
+ * those levels record; the values; a dictionary's entries; and bytes no
+ * decoder tells apart, which are drawn as bytes.
+ */
+export const BYTE_PART_ICONS: Readonly<Record<DocumentByteTone, WorkbenchIconName>> = {
+  header: "byteHeader",
+  structure: "fieldRepeated",
+  presence: "fieldOptional",
+  values: "byteValues",
+  dictionary: "byteDictionary",
+  opaque: "bytes",
+};
 
 /** The Workbench's own levels: what every target has. */
 type WorkbenchLevel = "file" | "data" | "dataFile" | "schema" | "page";

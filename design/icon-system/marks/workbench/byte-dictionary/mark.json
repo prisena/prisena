@@ -1,0 +1,13 @@
+{
+  "id": "workbench.byte-dictionary",
+  "namespace": "workbench",
+  "meaning": "A dictionary in a byte view: the distinct values that encoded indices name, such as a Dictionary Page's payload.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "symbol-enum"
+    }
+  }
+}

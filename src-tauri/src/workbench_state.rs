@@ -235,7 +235,7 @@ mod tests {
             "regions": {
                 "primarySidebar": region(serde_json::json!(["workspaceExplorer", "activeTabOutline"]), "workspaceExplorer", 280),
                 "secondarySidebar": region(serde_json::json!(["properties"]), "properties", 360),
-                "bottomPanel": region(serde_json::json!(["preview", "physicalEntries", "runResult"]), "preview", 220),
+                "bottomPanel": region(serde_json::json!(["preview", "physicalEntries", "selectedBytes", "runResult"]), "preview", 220),
             },
             "collapsedViews": [],
             "viewSizes": { "workspaceExplorer": 236, "activeTabOutline": 412 },

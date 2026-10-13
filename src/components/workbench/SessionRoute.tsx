@@ -119,15 +119,21 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
   const pendingQuery = session.tab.kind === "file" ? session.tab.queryProgress : undefined;
   // The Workbench's reads beside a document page's own (ADR-0156): Query
   // where this Tab can query its file now — as the navigation offers it —
-  // and Properties, which asks the Dock to show the Properties Tool.
+  // and the Tools a page shows, which ask the Dock to show them.
   const revealTool = useWorkbenchToolReveal();
   const queryOffered = BUILD_QUERY && !lost && session.tab.kind === "file"
     && formatActionIsRequestable(formatCapabilities.projectQuery(session.tab.targetKind));
+  // The page's Bytes page is a place under the page (ADR-0178).
+  const pageRoute = session.route.root === "file" && session.route.file.view === undefined
+    ? session.route.file : null;
   const workbenchReads = useMemo((): DocumentWorkbenchReads => ({
     openQuery: queryOffered ? () => onNavigate({ root: "query" }) : null,
     showProperties: revealTool !== null && session.tab.kind === "file" ? () => revealTool("properties") : null,
     showPhysicalEntries: revealTool !== null && session.tab.kind === "file" ? () => revealTool("physicalEntries") : null,
-  }), [onNavigate, queryOffered, revealTool, session.tab.kind]);
+    openBytes: !lost && session.tab.kind === "file" && pageRoute !== null
+      ? () => onNavigate({ root: "file", file: { ...pageRoute, view: "bytes" } }) : null,
+    showSelectedBytes: revealTool !== null && session.tab.kind === "file" ? () => revealTool("selectedBytes") : null,
+  }), [lost, onNavigate, pageRoute, queryOffered, revealTool, session.tab.kind]);
   return (
     <>
     <ScrollablePage memory={scrollMemory} memoryKey={key} heightMode={heightMode} hidden={Boolean(pendingQuery)}>
@@ -195,15 +201,18 @@ function ScrollablePage({
  * a collection measures against its own card, which is what replaced the
  * per-format oracle this used to be — 110 lines that guessed which single
  * table on each route wanted to fill, and rendered it at zero height when the
- * guess was wrong. Only the two surfaces ADR-0075 exempts still fill, because
- * a code editor and a plan canvas are instruments rather than accounts and
- * both own their whole track.
+ * guess was wrong. The surfaces exempt from the grid still fill, because a
+ * code editor, a plan canvas and a byte browser are instruments rather than
+ * accounts and each owns its whole track: Query and Plan (ADR-0075), and a
+ * page's Bytes page, whose grid scrolls inside the pane while the page does
+ * not (ADR-0178).
  */
 type RouteHeightMode = "flow" | "fill";
 
 function routeHeightMode(route: InspectionRoute): RouteHeightMode {
   if (route.root === "query") return "fill";
   if (route.root === "run") return route.page === "plans" ? "fill" : "flow";
+  if (route.root === "file" && route.file.view === "bytes") return "fill";
   return "flow";
 }
 

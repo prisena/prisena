@@ -4,12 +4,13 @@
 //! A document plugin's Open returns the common Session identity plus a
 //! [`InspectionDocumentV1`], a deferred page is an operation returning one
 //! [`Page`], lazily listed outline children are a retained projection
-//! returning a [`DocumentOutlineResultV1`], and a `rows` block is a live read
+//! returning a [`DocumentOutlineResultV1`], a `rows` block is a live read
 //! returning one tabular frame (`tabular_frame.rs`) whose header is a
-//! [`DocumentRowsHeaderV1`]. The helpers here validate every payload against
+//! [`DocumentRowsHeaderV1`], and a byte view's read returns one
+//! [`DocumentBytesWindowV1`]. The helpers here validate every payload against
 //! the model's bounds before it leaves the Worker, decode the framework's
-//! window request, and trim a `rows` window to its Job's result allowance the
-//! way the Query executor trims a Run. Nothing here names a format.
+//! window requests, and trim a `rows` window to its Job's result allowance
+//! the way the Query executor trims a Run. Nothing here names a format.
 
 use std::collections::BTreeSet;
 
@@ -18,12 +19,12 @@ use datafusion::arrow::record_batch::RecordBatch;
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::DataTypeFamily;
 use prisena_model::document::{
-    Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1, DocumentError, DocumentOutlineResultV1,
-    DocumentOverviewV1, DocumentPageResultV1, DocumentQueryTableV1, DocumentRowsAnnotation,
-    DocumentRowsColumn, DocumentRowsHeaderV1, DocumentRowsRequestV1, DocumentRowsUnavailable,
-    InspectionDocumentV1, MAX_COLUMNS_HINT, MAX_LABEL_BYTES, MAX_QUERY_TABLES,
-    MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1,
-    OperationRef, OutlineNode, Page,
+    Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1, DocumentBytesRequestV1, DocumentBytesWindowV1,
+    DocumentError, DocumentOutlineResultV1, DocumentOverviewV1, DocumentPageResultV1,
+    DocumentQueryTableV1, DocumentRowsAnnotation, DocumentRowsColumn, DocumentRowsHeaderV1,
+    DocumentRowsRequestV1, DocumentRowsUnavailable, InspectionDocumentV1, MAX_COLUMNS_HINT,
+    MAX_LABEL_BYTES, MAX_QUERY_TABLES, MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES,
+    MAX_WARNINGS, OpenDocumentResultV1, OperationRef, OutlineNode, Page,
 };
 use prisena_query::{RowRetainer, TabularRetention};
 
@@ -211,6 +212,33 @@ pub fn decode_rows_request<T: for<'de> serde::Deserialize<'de>>(
     let own = serde_json::from_value(request.request.clone())
         .map_err(|_| AdapterFailure::new("privateSchemaMismatch", subject))?;
     Ok((own, request))
+}
+
+/// Decode the framework's window request for a byte view (ADR-0178) and
+/// the view's own closed request object: the window is one of the view's
+/// grid, which the plugin checks against the view before it reads.
+pub fn decode_bytes_request<T: for<'de> serde::Deserialize<'de>>(
+    bytes: &[u8],
+    subject: &str,
+) -> Result<(T, u64), AdapterFailure> {
+    let request = decode::<DocumentBytesRequestV1>(bytes, subject)?;
+    request.validate().map_err(invalid)?;
+    let own = serde_json::from_value(request.request)
+        .map_err(|_| AdapterFailure::new("privateSchemaMismatch", subject))?;
+    Ok((own, request.window))
+}
+
+/// Encode one validated window of a byte view (`prisena-document-bytes-v1`):
+/// window `window` of a `length`-byte view, holding exactly that window's
+/// bytes.
+pub fn encode_bytes_window(
+    window: u64,
+    length: u64,
+    bytes: &[u8],
+) -> Result<Vec<u8>, AdapterFailure> {
+    let result = DocumentBytesWindowV1::new(window, length, bytes);
+    result.validate().map_err(invalid)?;
+    encode(&result)
 }
 
 /// The facts of one `rows` window besides its rows.

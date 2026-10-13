@@ -1,5 +1,8 @@
 # ADR-0079: The deepest account renders its window whole, and a window with nowhere to go draws no control
 
+> [!WARNING]
+> **Partly superseded by [ADR-0178](0178-browse-a-pages-complete-bytes-in-fixed-windows.md) on 2026-10-12:** a page's Bytes page has no byte card to cap. Its grid takes the pane as the Query editor does and is the only scroller, and a short view's rows stop over the grid's empty surface. The page still never scrolls a byte viewer's extent, and the cap stands for every other byte viewer. The body below is preserved verbatim.
+
 - **Status:** Accepted 2026-08-27
 - **Amends:** ADR-0075, whose height clause this reverses for collections;
   ADR-0077, which is what makes the reversal safe

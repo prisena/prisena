@@ -22,15 +22,20 @@ pub use capture::ParquetCaptureControl;
 pub use column_storage::{LeafColumnStorage, LeafLevels, fold_leaf_columns, leaf_column_storage};
 pub use open_budget::ParquetOpenBudget;
 pub use open_timing::{ParquetOpenTimingObserver, ParquetOpenTimingStage};
+pub use page_header::{
+    PageHeaderField, PageHeaderFieldName, PageHeaderFieldValue, PageHeaderFields,
+};
 
 pub use inspection::{
     PREVIEW_CELL_CHARACTERS, PREVIEW_RESPONSE_BYTES, PageDecodedEntries, PageDecodedEntry,
-    PageDetailHeader, PagePayloadLayout, PagePayloadSection, PagePayloadSectionKind,
-    PageStorageEvidence, ParquetDataPreview, ParquetPage, ParquetPageDetail, ParquetPageKind,
-    ParquetPagePage, ParquetPreviewScope, PreviewColumn, PreviewSemantics, RowRangeSource,
-    get_parquet_pages, inspect_parquet_page_detail, inspect_parquet_page_detail_from_random_access,
-    parquet_arrow_schema, preview_parquet_data, preview_parquet_data_from_random_access,
-    random_access_async_file_reader,
+    PageDecodedPayload, PageDetailHeader, PagePayloadLayout, PagePayloadSection,
+    PagePayloadSectionKind, PageStorageEvidence, ParquetDataPreview, ParquetPage,
+    ParquetPageByteView, ParquetPageDetail, ParquetPageKind, ParquetPagePage, ParquetPageWindow,
+    ParquetPreviewScope, PreviewColumn, PreviewSemantics, RowRangeSource, get_parquet_pages,
+    inspect_parquet_page_detail, inspect_parquet_page_detail_from_random_access,
+    parquet_arrow_schema, parquet_page_stored_extent, preview_parquet_data,
+    preview_parquet_data_from_random_access, random_access_async_file_reader,
+    read_parquet_page_window_from_random_access,
 };
 
 use std::collections::BTreeSet;
@@ -2010,6 +2015,7 @@ mod tests {
     use datafusion::parquet::arrow::ArrowWriter;
     use datafusion::parquet::basic::{Compression, Encoding};
     use datafusion::parquet::file::properties::{WriterProperties, WriterVersion};
+    use prisena_model::document::BYTE_WINDOW_BYTES;
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -3268,15 +3274,37 @@ mod tests {
             "Page Detail must be bound to the inventory's physical Page"
         );
 
-        let storage = &detail["storage"];
-        let stored_sample = storage["sampledBytes"]
-            .as_u64()
-            .expect("storage sample should expose its byte count");
-        let stored_hex = storage["onDiskPrefixHex"]
-            .as_str()
-            .expect("storage sample should be a hex string");
-        assert!(stored_sample <= 64);
-        assert_eq!(stored_hex.len() as u64, stored_sample * 2);
+        // The Page's first bytes as stored are exactly the file's, from its
+        // header's first byte.
+        let file = std::fs::read(parquet_fixture()).expect("read the checked-in fixture");
+        let start = detail["header"]["fileOffset"].as_u64().unwrap() as usize;
+        let stored = (detail["header"]["headerBytes"].as_u64().unwrap()
+            + detail["header"]["compressedBytes"].as_u64().unwrap()) as usize;
+        let first_window = detail["storage"]["onDiskFirstWindow"]
+            .as_array()
+            .expect("the stored first window should be bytes")
+            .iter()
+            .map(|byte| byte.as_u64().unwrap() as u8)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            first_window,
+            file[start..start + stored.min(BYTE_WINDOW_BYTES as usize)]
+        );
+        // The decoded payload is the whole codec-decoded payload, its first
+        // window beside its length.
+        let decoded_payload = &detail["decodedPayload"];
+        assert_eq!(decoded_payload["status"], "available");
+        assert_eq!(
+            decoded_payload["length"],
+            detail["header"]["uncompressedBytes"]
+        );
+        assert_eq!(
+            decoded_payload["firstWindow"].as_array().unwrap().len() as u64,
+            decoded_payload["length"]
+                .as_u64()
+                .unwrap()
+                .min(BYTE_WINDOW_BYTES)
+        );
 
         let sections = detail["layout"]["sections"]
             .as_array()
@@ -4243,9 +4271,413 @@ mod tests {
             inspect_parquet_page_detail_from_random_access(&remote, Arc::new(reader), 0, 0, page),
         )
         .expect("random-access Page Detail");
+        assert!(matches!(
+            &local_detail.header.fields,
+            PageHeaderFields::Recorded { fields } if !fields.is_empty()
+        ));
         assert_eq!(
             serde_json::to_value(remote_detail).unwrap(),
             serde_json::to_value(local_detail).unwrap()
         );
+    }
+
+    /// A Parquet file held in memory, read through the random-access interface
+    /// the Worker's readers implement, counting the bytes each read takes.
+    struct CountedMemory {
+        bytes: bytes::Bytes,
+        read: AtomicU64,
+    }
+
+    impl ParquetRandomAccess for CountedMemory {
+        fn len(&self) -> u64 {
+            self.bytes.len() as u64
+        }
+
+        fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+            Box::pin(async move {
+                self.read
+                    .fetch_add(range.end.saturating_sub(range.start), Ordering::AcqRel);
+                let start = usize::try_from(range.start)
+                    .map_err(|_| "range start is not addressable".to_owned())?;
+                let end = usize::try_from(range.end)
+                    .map_err(|_| "range end is not addressable".to_owned())?;
+                self.bytes
+                    .get(start..end)
+                    .map(bytes::Bytes::copy_from_slice)
+                    .ok_or_else(|| "range is outside the fixture".to_owned())
+            })
+        }
+    }
+
+    /// Open `bytes` as a remote Session does, through the random-access reader.
+    fn memory_subject(bytes: Vec<u8>) -> (Arc<CountedMemory>, ParquetSubject) {
+        let reader = Arc::new(CountedMemory {
+            bytes: bytes.into(),
+            read: AtomicU64::new(0),
+        });
+        let (subject, _) = futures::executor::block_on(inspect_parquet_file_from_random_access(
+            reader.as_ref(),
+            RemoteParquetOverviewProvenance {
+                source_name: "paged.parquet".to_owned(),
+                source_path: "s3://warehouse/tables/paged.parquet".to_owned(),
+                source_revision: "remote-revision.paged".to_owned(),
+                modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
+            },
+            90,
+            &ParquetOpenBudget::default(),
+        ))
+        .expect("the in-memory fixture should open");
+        (reader, subject)
+    }
+
+    /// One nullable text column of 12,000 rows written as Data Page V1 Pages of
+    /// about 48 KiB each under `compression`, most several windows long.
+    /// The writer splits Pages by their encoded size, so the codec changes no
+    /// Page boundary.
+    fn paged_text_fixture(compression: Compression) -> Vec<u8> {
+        let schema = Arc::new(Schema::new(vec![Field::new("note", DataType::Utf8, true)]));
+        let values = datafusion::arrow::array::StringArray::from_iter((0..12_000_u32).map(|row| {
+            let hash = u64::from(row).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            (row % 17 != 0)
+                .then(|| format!("row {row:06} · {hash:016x}{:016x}", hash.rotate_left(29)))
+        }));
+        let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(values)]).unwrap();
+        let properties = WriterProperties::builder()
+            .set_writer_version(WriterVersion::PARQUET_1_0)
+            .set_compression(compression)
+            .set_dictionary_enabled(false)
+            .set_encoding(Encoding::PLAIN)
+            .set_data_page_size_limit(48 * 1_024)
+            .set_write_batch_size(64)
+            .build();
+        let mut writer = ArrowWriter::try_new(Vec::new(), schema, Some(properties)).unwrap();
+        writer.write(&batch).unwrap();
+        writer.into_inner().unwrap()
+    }
+
+    fn window(
+        subject: &ParquetSubject,
+        reader: &Arc<CountedMemory>,
+        page: usize,
+        view: ParquetPageByteView,
+        window: u64,
+    ) -> CommandResult<ParquetPageWindow> {
+        futures::executor::block_on(read_parquet_page_window_from_random_access(
+            subject,
+            reader.clone(),
+            0,
+            0,
+            page,
+            view,
+            window,
+        ))
+    }
+
+    /// Every window of one view, in order, joined.
+    fn whole_view(
+        subject: &ParquetSubject,
+        reader: &Arc<CountedMemory>,
+        page: usize,
+        view: ParquetPageByteView,
+    ) -> (u64, Vec<u8>) {
+        let first = window(subject, reader, page, view, 0).expect("the first window reads");
+        let length = first.length;
+        let mut joined = first.bytes.to_vec();
+        for ordinal in 1..prisena_model::document::byte_window_count(length) {
+            let next = window(subject, reader, page, view, ordinal).expect("every window reads");
+            assert_eq!(next.length, length, "every window states the same view");
+            joined.extend_from_slice(&next.bytes);
+        }
+        (length, joined)
+    }
+
+    #[test]
+    fn page_windows_join_into_the_pages_exact_stored_bytes() {
+        let file = paged_text_fixture(Compression::SNAPPY);
+        let (reader, subject) = memory_subject(file.clone());
+        let pages = get_parquet_pages(&subject, 0, 0, 0, 500).unwrap().items;
+        assert!(
+            pages
+                .iter()
+                .filter(|page| page.header_bytes + page.compressed_bytes > 2 * BYTE_WINDOW_BYTES)
+                .count()
+                >= 3,
+            "the fixture needs several Pages of several windows"
+        );
+        for page in &pages {
+            let start = page.offset as usize;
+            let stored = (page.header_bytes + page.compressed_bytes) as usize;
+            assert_eq!(
+                parquet_page_stored_extent(&subject, 0, 0, page.ordinal).unwrap(),
+                (page.offset, stored as u64)
+            );
+            let (length, joined) =
+                whole_view(&subject, &reader, page.ordinal, ParquetPageByteView::Stored);
+            assert_eq!(length, stored as u64);
+            assert_eq!(
+                joined,
+                file[start..start + stored],
+                "header first, then the stored payload"
+            );
+            // The last window holds only what remains; there is none after it.
+            let count = prisena_model::document::byte_window_count(length);
+            let last = window(
+                &subject,
+                &reader,
+                page.ordinal,
+                ParquetPageByteView::Stored,
+                count - 1,
+            )
+            .unwrap();
+            assert_eq!(
+                last.bytes.len() as u64,
+                length - (count - 1) * BYTE_WINDOW_BYTES
+            );
+            let past = window(
+                &subject,
+                &reader,
+                page.ordinal,
+                ParquetPageByteView::Stored,
+                count,
+            )
+            .unwrap_err();
+            assert!(past.contains("outside"), "{past}");
+            assert!(
+                window(
+                    &subject,
+                    &reader,
+                    page.ordinal,
+                    ParquetPageByteView::Stored,
+                    u64::MAX
+                )
+                .is_err(),
+                "a window past any grid is refused, never wrapped"
+            );
+        }
+        // A Page the Column Chunk does not hold has no windows.
+        assert!(
+            window(
+                &subject,
+                &reader,
+                pages.len(),
+                ParquetPageByteView::Stored,
+                0
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn decoded_windows_join_into_the_payload_the_codec_decodes() {
+        // The same rows stored plain: its Pages' stored payloads are what the
+        // compressed file's Pages decode to.
+        let plain = paged_text_fixture(Compression::UNCOMPRESSED);
+        let (_, plain_subject) = memory_subject(plain.clone());
+        let plain_pages = get_parquet_pages(&plain_subject, 0, 0, 0, 500)
+            .unwrap()
+            .items;
+        let (reader, subject) = memory_subject(paged_text_fixture(Compression::SNAPPY));
+        let pages = get_parquet_pages(&subject, 0, 0, 0, 500).unwrap().items;
+        assert_eq!(pages.len(), plain_pages.len());
+        for (page, twin) in pages.iter().zip(&plain_pages) {
+            let payload = (twin.offset + twin.header_bytes) as usize;
+            let expected = &plain[payload..payload + twin.compressed_bytes as usize];
+            let (length, joined) = whole_view(
+                &subject,
+                &reader,
+                page.ordinal,
+                ParquetPageByteView::Decoded,
+            );
+            assert_eq!(length, page.uncompressed_bytes);
+            assert_eq!(
+                joined, expected,
+                "decoded Page {} matches its plain twin",
+                page.ordinal
+            );
+
+            // The detail read states the same payload's first window, and the
+            // stored view's first window from the header's first byte.
+            let detail =
+                futures::executor::block_on(inspect_parquet_page_detail_from_random_access(
+                    &subject,
+                    reader.clone(),
+                    0,
+                    0,
+                    page.ordinal,
+                ))
+                .unwrap();
+            assert!(detail.storage.compression_applied);
+            let PageDecodedPayload::Available {
+                length: decoded,
+                first_window,
+            } = &detail.decoded_payload
+            else {
+                panic!("a compressed Data Page's payload decodes");
+            };
+            assert_eq!(*decoded, length);
+            assert_eq!(
+                first_window[..],
+                joined[..length.min(BYTE_WINDOW_BYTES) as usize]
+            );
+            assert_eq!(
+                detail.storage.on_disk_first_window.len() as u64,
+                (page.header_bytes + page.compressed_bytes).min(BYTE_WINDOW_BYTES)
+            );
+            // Its sections partition exactly that payload.
+            let sections = &detail.layout.sections;
+            assert_eq!(sections.first().unwrap().decompressed_offset, 0);
+            let last = sections.last().unwrap();
+            assert_eq!(last.decompressed_offset + last.byte_length, length);
+        }
+    }
+
+    #[test]
+    fn dictionary_and_data_pages_decode_their_own_payloads_alone() {
+        let fixture = std::fs::read(parquet_fixture()).expect("read the checked-in fixture");
+        let (reader, subject) = memory_subject(fixture);
+        let pages = get_parquet_pages(&subject, 0, 0, 0, 500).unwrap().items;
+        let dictionary = pages
+            .iter()
+            .find(|page| page.kind == ParquetPageKind::Dictionary)
+            .expect("the fixture has a dictionary");
+        let data = pages
+            .iter()
+            .find(|page| page.kind != ParquetPageKind::Dictionary)
+            .expect("the fixture has a Data Page");
+        for page in [dictionary, data] {
+            let detail =
+                futures::executor::block_on(inspect_parquet_page_detail_from_random_access(
+                    &subject,
+                    reader.clone(),
+                    0,
+                    0,
+                    page.ordinal,
+                ))
+                .unwrap();
+            let PageDecodedPayload::Available {
+                length,
+                first_window,
+            } = &detail.decoded_payload
+            else {
+                panic!("Page {} decodes", page.ordinal);
+            };
+            let read = reader.read.load(Ordering::Acquire);
+            let (decoded, joined) = whole_view(
+                &subject,
+                &reader,
+                page.ordinal,
+                ParquetPageByteView::Decoded,
+            );
+            assert_eq!(
+                (decoded, &joined[..first_window.len()]),
+                (*length, &first_window[..])
+            );
+            // A decoded window reads the Page alone, never its dictionary.
+            let windows = prisena_model::document::byte_window_count(decoded);
+            assert!(
+                reader.read.load(Ordering::Acquire) - read
+                    <= windows * (page.header_bytes + page.compressed_bytes),
+                "Page {} read only itself",
+                page.ordinal
+            );
+        }
+    }
+
+    #[test]
+    fn a_page_past_the_decode_limit_is_browsed_as_stored_and_never_read_whole() {
+        // Nine incompressible values of one MiB in one Page: past the 8 MiB
+        // Page Detail limit.
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let values = (0..9)
+            .map(|_| {
+                (0..1_024 * 1_024)
+                    .map(|_| {
+                        state ^= state << 13;
+                        state ^= state >> 7;
+                        state ^= state << 17;
+                        state as u8
+                    })
+                    .collect::<Vec<u8>>()
+            })
+            .collect::<Vec<_>>();
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "blob",
+            DataType::Binary,
+            false,
+        )]));
+        let column = datafusion::arrow::array::BinaryArray::from_iter_values(values.iter());
+        let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(column)]).unwrap();
+        let properties = WriterProperties::builder()
+            .set_compression(Compression::UNCOMPRESSED)
+            .set_dictionary_enabled(false)
+            .set_statistics_enabled(datafusion::parquet::file::properties::EnabledStatistics::None)
+            .set_data_page_size_limit(32 * 1_024 * 1_024)
+            .set_write_batch_size(16)
+            .build();
+        let mut writer = ArrowWriter::try_new(Vec::new(), schema, Some(properties)).unwrap();
+        writer.write(&batch).unwrap();
+        let file = writer.into_inner().unwrap();
+        let (reader, subject) = memory_subject(file.clone());
+        let page = get_parquet_pages(&subject, 0, 0, 0, 500)
+            .unwrap()
+            .items
+            .into_iter()
+            .find(|page| page.compressed_bytes > 8 * 1_024 * 1_024)
+            .expect("one Page holds every value");
+
+        let before = reader.read.load(Ordering::Acquire);
+        let detail = futures::executor::block_on(inspect_parquet_page_detail_from_random_access(
+            &subject,
+            reader.clone(),
+            0,
+            0,
+            page.ordinal,
+        ))
+        .expect("a large Page's detail reads its header and first bytes");
+        assert!(
+            reader.read.load(Ordering::Acquire) - before < 256 * 1_024,
+            "the detail read never reads a Page past the decode limit whole"
+        );
+        assert!(matches!(
+            &detail.decoded_payload,
+            PageDecodedPayload::Unavailable { message } if message.contains("at most 8388608 bytes")
+        ));
+        assert!(matches!(
+            &detail.decoded_entries,
+            PageDecodedEntries::Unavailable {
+                code: "pageDetailPayloadTooLarge",
+                ..
+            }
+        ));
+        let start = page.offset as usize;
+        let length = page.header_bytes + page.compressed_bytes;
+        assert_eq!(
+            detail.storage.on_disk_first_window,
+            file[start..start + BYTE_WINDOW_BYTES as usize]
+        );
+        // Its first, a middle and its last window are the file's own bytes.
+        let count = prisena_model::document::byte_window_count(length);
+        for ordinal in [0, count / 2, count - 1] {
+            let read = window(
+                &subject,
+                &reader,
+                page.ordinal,
+                ParquetPageByteView::Stored,
+                ordinal,
+            )
+            .unwrap();
+            let first = start + (ordinal * BYTE_WINDOW_BYTES) as usize;
+            assert_eq!(read.bytes, file[first..first + read.bytes.len()]);
+            assert_eq!(read.length, length);
+        }
+        let refused = window(
+            &subject,
+            &reader,
+            page.ordinal,
+            ParquetPageByteView::Decoded,
+            0,
+        )
+        .unwrap_err();
+        assert!(refused.contains("at most 8388608 bytes"), "{refused}");
     }
 }

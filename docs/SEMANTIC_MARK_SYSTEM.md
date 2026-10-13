@@ -1,5 +1,22 @@
 # Semantic Mark System
 
+**2026-10-13 byte parts:** a Page's bytes and the parts of them are named by
+marks, as the owner asked for the Bytes page to speak the Workbench's marks
+([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)).
+The Shell binds `structure.stored-payload`, the byte grid the retired 64-byte
+Stored payload route drew, as `bytes`; its meaning is now a Page's stored
+bytes, the reads that open them, and bytes no decoder tells apart. Three
+Workbench marks are admitted, each a pinned Codicon with no Color Owner:
+`workbench.byte-header` (`byteHeader`, `bracket`), a header read field by
+field; `workbench.byte-values` (`byteValues`, `symbol-variable`), encoded
+values; and `workbench.byte-dictionary` (`byteDictionary`, `symbol-enum`), a
+dictionary's entries. Repetition and definition levels reuse the REPEATED and
+OPTIONAL cardinality marks, whose meaning they record. Each part is drawn in
+its byte tone (§7) on the Bytes page, its page's preview and the Selected
+bytes Tool, and in the page's tone on the page's picture of its bytes; the
+Bytes page's subject bar, its crumb, its reads and the Tool's tab draw
+`bytes`. The counts below include them.
+
 **2026-09-30 Properties Tool:** `workbench.properties` is the Properties
 Tool's mark ([ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)).
 The Shell binds it as `properties`; the Tool Dock draws it on the Tool's tab
@@ -38,10 +55,10 @@ adds seven Data Type family colours, renders their compact glyphs at 16px, and
 admits three neutral field-cardinality companions. The current counts below
 include that owner-requested change.
 
-**Status: specification, recorded 2026-09-05; counts updated 2026-09-30.** The
+**Status: specification, recorded 2026-09-05; counts updated 2026-10-13.** The
 registry, compiler, drift check, specimen catalog and the four admitted
 namespaces are implemented and gate-green; every mark the application draws —
-104 of them, including the Properties and navigation marks above, after [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+107 of them, including the byte, Properties and navigation marks above, after [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 tombstoned 47 format-specific marks with the formats they served on
 2026-09-26 and its phase P5 admitted `target.csv-file` when CSV returned (its
 phase P8's removal of 33 more was reversed the same day, above) — comes from
@@ -106,7 +123,7 @@ reserves records for irreversible choices).
 | `target` | 2 | 4 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106 |
 | `structure` | 10 | 10 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111 |
 | `storage` | 20 | 80 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | Data Type per family; encoding/codec per sub-namespace (9 tokens) | ADR-0101, ADR-0104, ADR-0107 |
-| `workbench` | 72 (62 pinned Codicons, 10 authored, 8 variants) | 80 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
+| `workbench` | 75 (65 pinned Codicons, 10 authored, 8 variants) | 83 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
 
 [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 (2026-09-26) removed every format but Parquet. `target.apache-avro`,
@@ -286,8 +303,8 @@ strings (ADR-0098). Three binding files carry that classification:
   tenth, `structure.data-file`, is named directly by the Shell (`dataFile`)
   rather than by an Adapter (ADR-0111), so no native kind claims it. The
   Parquet adapter names a Page kind's mark by id on the kind's text
-  (`structure.data-page-v1` and its four siblings), the stored payload's on
-  a Page's payload sample, and the Schema catalog's leaf mark
+  (`structure.data-page-v1` and its four siblings) and the Schema catalog's
+  leaf mark
   (`structure.symbol-field`, bound to `parquet.SchemaField`) on a leaf's name,
   a group's name taking the Schema's own `workbench.schema` as the Outline's
   schema rows do; both draw in the Schema level's tone. ADR-0155 tombstoned the 47
@@ -334,7 +351,7 @@ strings (ADR-0098). Three binding files carry that classification:
   table `as const` and the adapter derives its name type from it, so a name
   exists exactly when the registry binds it. ADR-0155 removed the Paimon-only
   `partition` and `bucket` names with their format; `bindings/workbench.json`
-  binds 72 names today. An Inspection Document names Workbench icons by these
+  binds 76 names today. An Inspection Document names Workbench icons by these
   names, and the Workbench draws a name it does not bind as the kind's default.
 
 `drawnFor` on a mark and the bindings state the same fact twice, and the
@@ -425,8 +442,8 @@ registry.
   catalog with no `standard` rendition draws a bare document, deliberately
   without an interior, so nothing unmapped can look like Parquet. Its
   `MarkIcon` draws a mark by its Semantic Mark ID through the same path, for
-  the ids an Inspection Document names (a Page kind, a cardinality companion,
-  the stored payload); an id the catalog does not hold draws nothing. A caller
+  the ids an Inspection Document names (a Page kind, a cardinality
+  companion); an id the catalog does not hold draws nothing. A caller
   may name a state with `variant`, which draws that variant's `standard`
   rendition instead.
 - `src/components/workbench/WorkbenchLayoutControls.tsx` draws each title-bar
@@ -476,9 +493,44 @@ registry.
   what it joins; a link into another page ends in `workbench.chevron`; a
   page's subject-bar actions draw their link's icon (`preview`,
   `introspect`). Stored bytes are tinted by what they hold with colour
-  tokens, not marks: how values nest in `--level-1`, which are
-  present in `--semantic-metadata`, the values in `--semantic-data`, their
-  dictionary in `--type-nested`, opaque bytes in `--type-binary`. The Open
+  tokens, one hue per part (ADR-0178), each an alias of a
+  categorical hue clear of the accent, the status tones and coverage: the
+  Page header in `--byte-header` (the violet of `--semantic-metadata`),
+  repetition levels in `--byte-repetition` (the gold of `--level-data-file`),
+  definition levels in `--byte-definition` (the pink of `--level-page`),
+  values and dictionary values, which never share a Page, in `--byte-values`
+  (the teal of `--semantic-data`), and compressed or unmapped bytes in
+  `--byte-opaque` (the slate of `--type-binary`), hatched where a strip
+  draws the view whole. Before, how values
+  nest and which are present drew one violet, and the header the accent. A
+  byte is flat, its part's tone 72% of the way from the text colour on a 10%
+  tint of it (every other header field 18%) that runs unbroken across a
+  group of bytes and down the rows, with no corner, underline or gap of its
+  own, at least 4.5:1 over the page's surface in both themes
+  (`tests/theme-semantic-contrast.test.ts`). A selection is the editor's
+  selection wash, `--accent-fg` on `--selection-row`, in place of each
+  byte's part tint, the region it covers outlined in `--accent` wherever a
+  byte beside it is outside, and the byte the reader is at is the solid
+  accent; all three outrank every part's tint, a header field's alternate
+  shade and a field's outline among them, and the wash and the solid accent
+  both read at least 4.5:1 over the page's surface in both themes. The nearest neighbours are the teal against the coverage fill, the
+  gold against the warning tone and the pink, which is the Page level's own,
+  so the legend's words, not hue alone, name a part, and forced colours give
+  each part its own underline (solid, dashed, dotted, double, wavy). The
+  Selected bytes Tool tints its groups' heads with the same tokens, by the
+  part that holds the selection, and plain for one across parts
+  (`is-byte-header`, `is-byte-structure`, `is-byte-presence`,
+  `is-byte-values`, `is-byte-dictionary`, `is-byte-opaque`, in the
+  Properties grammar's head colour), and leaves the little-endian readings,
+  which are the reader's and no part's, untinted;
+  each group still names its part in words. Every surface that names a part
+  names it by the same mark in its tone (`BYTE_PART_ICONS` in
+  `documentIcons.ts`): `byteHeader` for a header, `fieldRepeated` and
+  `fieldOptional` for the levels that record those cardinalities,
+  `byteValues`, `byteDictionary`, and `bytes` for bytes no decoder tells
+  apart — the Bytes page's legend and its page's preview, each entry after
+  its part's Storage-marked facts as tags, the Selected bytes Tool's group
+  heads, and the Parquet Page's picture of its bytes. The Open
   page names the unit a plugin declares for its capture under that unit's
   icon (Parquet's `rowGroup`, in its Row Group level's slot). Every glyph is
   `aria-hidden`; the words stay the accessible name.
@@ -506,7 +558,7 @@ Mechanical, run by `bun run test:frontend` and `bun run build`:
 - `tests/semantic-mark-registry.test.ts` — every mark, and every variant,
   covers its namespace's profiles; renditions are authored (with their
   `viewBox`) or name a Codicon the installed package ships, never absent; ids
-  unique, bindings resolve; the Shell's 71 names bind to marks with a
+  unique, bindings resolve; the Shell's 76 names bind to marks with a
   `standard` rendition and the registry-backed ones (`parquet`, `csvFile`,
   `columnChunk`, `dataFile`, `rowGroup`, `pageDictionary`, `close`) still
   point where they did; every mark is reachable through a binding or

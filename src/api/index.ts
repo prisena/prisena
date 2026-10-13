@@ -16,6 +16,7 @@ import {
   browserMockDocumentOperation,
   browserMockDocumentOverview,
   browserMockDocumentQueryRun,
+  browserMockDocumentBytes,
   browserMockDocumentRows,
 } from "./browserMockDocuments";
 import { startNativePluginPerformance } from "./pluginPerformanceNative";
@@ -71,6 +72,7 @@ import {
   mockWorkspaceRootEntries,
 } from "../mockData";
 import type {
+  DocumentBytesWindow,
   DocumentOperationRef,
   DocumentOverview,
   DocumentRowsWindow,
@@ -803,6 +805,26 @@ export const inspectorApi = {
       );
     }
     return native.readDocumentRows(sessionId, operation, offset, limit);
+  },
+
+  /**
+   * One window of a `bytes` block's view (ADR-0178), as the reader browses
+   * to it: the view's own read and a window of the fixed grid.
+   */
+  async readDocumentBytes(
+    sessionId: string,
+    operation: DocumentOperationRef,
+    window: number,
+    length: number,
+  ): Promise<DocumentBytesWindow> {
+    requiredNonNegativeInteger(window, "requested byte window");
+    if (!isTauri()) {
+      return mockDelay(
+        await browserMockDocumentBytes(browserSession(sessionId).overview, operation, window, length),
+        160,
+      );
+    }
+    return native.readDocumentBytes(sessionId, operation, window, length);
   },
 
   async openLatestRevision(

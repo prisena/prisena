@@ -40,8 +40,8 @@ use prisena_format_plugin_contract::{
 };
 use prisena_model::browser_mock::BrowserMockDocumentIndexV1;
 use prisena_model::document::{
-    DocumentOutlineResultV1, DocumentPageResultV1, DocumentRowsHeaderV1, DocumentRowsRequestV1,
-    OpenDocumentResultV1,
+    DocumentBytesRequestV1, DocumentBytesWindowV1, DocumentOutlineResultV1, DocumentPageResultV1,
+    DocumentRowsHeaderV1, DocumentRowsRequestV1, OpenDocumentResultV1,
 };
 use prisena_model::query_result::{QueryRequestV1, QueryRunResultHeaderV2};
 use prisena_plugin_parquet_wire::quick_look::{
@@ -53,12 +53,15 @@ use prisena_core::performance_capture::*;
 
 pub fn roots() -> Vec<Root> {
     vec![
-        // Worker private payloads: the Inspection Document and its rows windows.
+        // Worker private payloads: the Inspection Document, its rows windows
+        // and its byte windows.
         Root::output::<OpenDocumentResultV1>(),
         Root::output::<DocumentPageResultV1>(),
         Root::output::<DocumentOutlineResultV1>(),
         Root::output::<DocumentRowsHeaderV1>(),
         Root::input::<DocumentRowsRequestV1>(),
+        Root::output::<DocumentBytesWindowV1>(),
+        Root::input::<DocumentBytesRequestV1>(),
         // Worker private payloads: Query.
         Root::output::<QueryRunResultHeaderV2<'static>>(),
         Root::input::<QueryRequestV1>(),

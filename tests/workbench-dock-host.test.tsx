@@ -159,7 +159,7 @@ describe("Workbench Dock host", () => {
     )).toBe(1);
     expect(applyLayout(state, { type: "view.reorder", view: "properties", toIndex: 1 })).toMatchObject({
       regions: {
-        bottomPanel: { views: ["preview", "properties", "physicalEntries", "runResult"] },
+        bottomPanel: { views: ["preview", "properties", "physicalEntries", "selectedBytes", "runResult"] },
       },
     });
   });

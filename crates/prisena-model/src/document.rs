@@ -6,7 +6,7 @@
 //! Open, Preview and Query with no frontend code; a plugin that needs a view
 //! the blocks cannot express registers a renderer for a `custom` block kind.
 //!
-//! Four JSON payloads and one frame carry documents over the private Worker
+//! Five JSON payloads and one frame carry documents over the private Worker
 //! boundary:
 //!
 //! - the Open result, [`OpenDocumentResultV1`] (`prisena-open-document-v1`):
@@ -21,7 +21,10 @@
 //! - a `rows` block window, one tabular frame (`[u32 header length][JSON
 //!   header][Arrow IPC stream]`) whose header is [`DocumentRowsHeaderV1`]
 //!   (`prisena-document-rows-v1`), returned by the live read a `rows` block's
-//!   (or a `rows` link's) operation names for a [`DocumentRowsRequestV1`].
+//!   (or a `rows` link's) operation names for a [`DocumentRowsRequestV1`];
+//! - one window of a `bytes` block's view, [`DocumentBytesWindowV1`]
+//!   (`prisena-document-bytes-v1`), returned by the live read the view's
+//!   `read` names for a [`DocumentBytesRequestV1`] (ADR-0178).
 //!
 //! Pages a document cannot list within its bounds (one per Row Group, Column
 //! Chunk or physical Page, say) are reached through links: a
@@ -54,10 +57,15 @@
 //! and null-placement marks. The Adapter states both as typed facts; the
 //! Workbench never parses them back out of text.
 //!
-//! Stored bytes travel as hexadecimal: a [`Block::Bytes`] sample the
-//! Workbench draws as offsets, hexadecimal and ASCII with each named
-//! [`ByteSegment`] in its [`ByteTone`], and a [`Value::Hex`] run of bytes
-//! tinted in the tone of the range it belongs to. A `keyValues` block in the
+//! Stored bytes travel as hexadecimal: a [`Block::Bytes`] block holds one or
+//! more [`ByteView`]s of a subject's bytes (as stored, as decoded), each
+//! read whole in windows of [`BYTE_WINDOW_BYTES`] that the Workbench draws as
+//! offsets, hexadecimal or binary and ASCII with each named [`ByteSegment`]
+//! in its [`ByteTone`] beside what the producer decoded it to ([`ByteFact`]),
+//! and each field a decoder read at exact bytes ([`ByteField`]); a page
+//! holds at most one, which its Bytes page shows whole. A [`Value::Hex`] run
+//! of bytes is tinted in the tone of the range it belongs to. A `keyValues`
+//! block in the
 //! [`KeyValuesLayout::Flow`] layout draws its rows as the stages of one
 //! path, such as the streams a value is decoded through.
 //!
@@ -84,6 +92,8 @@ pub const DOCUMENT_PAGE_SCHEMA_V1: &str = "prisena-document-page-v1";
 pub const DOCUMENT_OUTLINE_SCHEMA_V1: &str = "prisena-document-outline-v1";
 /// `schemaVersion` of a `rows` block window's frame header.
 pub const DOCUMENT_ROWS_SCHEMA_V1: &str = "prisena-document-rows-v1";
+/// `schemaVersion` of one window of a byte view.
+pub const DOCUMENT_BYTES_SCHEMA_V1: &str = "prisena-document-bytes-v1";
 
 crate::constant_schemas! {
     /// The constant `schemaVersion` of an [`InspectionDocumentV1`].
@@ -96,6 +106,8 @@ crate::constant_schemas! {
     document_outline_schema = DOCUMENT_OUTLINE_SCHEMA_V1;
     /// The constant `schemaVersion` of a [`DocumentRowsHeaderV1`].
     document_rows_schema = DOCUMENT_ROWS_SCHEMA_V1;
+    /// The constant `schemaVersion` of a [`DocumentBytesWindowV1`].
+    document_bytes_schema = DOCUMENT_BYTES_SCHEMA_V1;
 }
 
 /// A page or outline identifier (see [`valid_document_id`]).
@@ -173,12 +185,27 @@ pub const MAX_PAGE_TAGS: usize = 4;
 pub const MAX_ANNOTATION_TARGETS: usize = 100;
 /// Items of one `badges` block.
 pub const MAX_BADGES: usize = 32;
-/// Bytes of one `bytes` block's sample and of one `hex` value.
+/// Bytes of one `hex` value.
 pub const MAX_BYTE_SAMPLE_BYTES: usize = 1_024;
-/// Hexadecimal digits of one `bytes` block's sample and of one `hex` value.
+/// Hexadecimal digits of one `hex` value.
 pub const MAX_BYTE_SAMPLE_HEX: usize = 2 * MAX_BYTE_SAMPLE_BYTES;
-/// Named ranges of one `bytes` block's sample.
+/// Named ranges of one byte view.
 pub const MAX_BYTE_SEGMENTS: usize = 16;
+/// Views of one `bytes` block.
+pub const MAX_BYTE_VIEWS: usize = 4;
+/// Decoded fields of one byte view.
+pub const MAX_BYTE_FIELDS: usize = 64;
+/// Nesting depth of a byte view's decoded fields, a field of the outermost
+/// structure being depth 1.
+pub const MAX_BYTE_FIELD_DEPTH: usize = 8;
+/// Decoded facts of one named range of a byte view.
+pub const MAX_BYTE_FACTS: usize = 8;
+/// Bytes of one window of a byte view: the fixed grid every view is read in
+/// (ADR-0178). Window `k` holds the view's bytes from `k ×` this onward, at
+/// most this many; the last window holds what remains.
+pub const BYTE_WINDOW_BYTES: u64 = 16 * 1_024;
+/// Hexadecimal digits of one byte-view window.
+pub const MAX_BYTE_WINDOW_HEX: usize = 2 * BYTE_WINDOW_BYTES as usize;
 /// Stages of one `keyValues` block in the `flow` layout.
 pub const MAX_FLOW_STAGES: usize = 16;
 /// Items of one `warnings` block, and warnings of one Open overview.
@@ -708,29 +735,22 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         provenance: Option<BlockProvenance>,
     },
-    /// A bounded sample of stored bytes as the source holds them, drawn as
-    /// offsets, hexadecimal and printable ASCII, each byte selectable to
-    /// read its value. Each named range is drawn in its tone over a legend
-    /// that names it; `note` says what the ranges cannot, such as the codec
-    /// the bytes are stored under. `total` counts the stored bytes the
-    /// sample is the first of, when the source states them.
+    /// A subject's bytes as the reader browses them whole (ADR-0178): one to
+    /// [`MAX_BYTE_VIEWS`] views of the same subject, such as its bytes as
+    /// stored and as a codec decodes them, the first drawn first. Each view
+    /// states its own offsets, length, named ranges and decoded fields; the
+    /// page draws the first view's first bytes as a preview, and the page's
+    /// Bytes page draws every view whole as offsets, hexadecimal or binary
+    /// and printable ASCII, each byte of a range in its tone, reading the
+    /// view's windows of [`BYTE_WINDOW_BYTES`] as the reader reaches them.
+    /// A page holds at most one.
     #[serde(rename_all = "camelCase")]
     Bytes {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
         title: Option<String>,
-        /// The sample, at most [`MAX_BYTE_SAMPLE_BYTES`] bytes.
-        #[schemars(regex = "HEX_PATTERN", length(max = "MAX_BYTE_SAMPLE_HEX"))]
-        hex: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        total: Option<u64>,
-        /// Named ranges of the sample, in order and apart, each inside it.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[schemars(length(max = "MAX_BYTE_SEGMENTS"))]
-        segments: Vec<ByteSegment>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
-        note: Option<String>,
+        #[schemars(length(min = 1, max = "MAX_BYTE_VIEWS"))]
+        views: Vec<ByteView>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
         /// The card's Workbench icon; absent draws the block kind's default.
@@ -776,8 +796,62 @@ pub enum Block {
     },
 }
 
-/// One named range of a [`Block::Bytes`] sample, counted from the sample's
-/// first byte.
+/// One view of a [`Block::Bytes`] block's subject (ADR-0178): its bytes as
+/// the source stores them, or as the producer derived them (a codec's
+/// decoded payload, say), read whole in windows of [`BYTE_WINDOW_BYTES`].
+/// A view counts its own offsets from its first byte and names them; one
+/// view's offsets are never another's. A view whose bytes the producer
+/// cannot read says why and holds none.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentByteView")]
+pub struct ByteView {
+    /// What the view's bytes are, as the block's switch names it, such as
+    /// `On disk`.
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+    pub label: String,
+    /// What the view's own offsets count, as its offset column is headed,
+    /// such as `Page offset`.
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+    pub offset_label: String,
+    /// The view's bytes.
+    pub length: u64,
+    /// Where the view's first byte is in the source, when the view is the
+    /// source's own bytes in order, so each byte also states its file
+    /// offset; absent for bytes the producer derived, whose offsets are the
+    /// view's alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_offset: Option<u64>,
+    /// Named ranges of the view, counted from its first byte: in order and
+    /// apart, each inside it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = "MAX_BYTE_SEGMENTS"))]
+    pub ranges: Vec<ByteSegment>,
+    /// The fields of a structure the producer's decoder read from the view,
+    /// each at the exact bytes the decoder consumed for it: in order and
+    /// apart, each inside one range. Never a decoded value's share of a
+    /// stream it was decoded from, which no decoder states (ADR-0041).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = "MAX_BYTE_FIELDS"))]
+    pub fields: Vec<ByteField>,
+    /// The view's first window, read with the page that carries it: its
+    /// first bytes up to [`BYTE_WINDOW_BYTES`], in hexadecimal. A view that
+    /// names no `read` holds all of itself here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "HEX_PATTERN", length(max = "MAX_BYTE_WINDOW_HEX"))]
+    pub first_window: Option<String>,
+    /// The live read that returns one window of the view, asked for as a
+    /// [`DocumentBytesRequestV1`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<OperationRef>,
+    /// Why the view's bytes cannot be read, when they cannot. The view then
+    /// holds no window and names no read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "STATEMENT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
+    pub unavailable: Option<String>,
+}
+
+/// One named range of a [`ByteView`], counted from the view's first byte.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schemars(rename = "DocumentByteSegment")]
@@ -789,23 +863,115 @@ pub struct ByteSegment {
     /// At least one byte.
     pub length: u64,
     pub tone: ByteTone,
+    /// What the producer decoded the whole range to, such as its encoding
+    /// or its codec's sizes: facts of the range, never of one byte in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = "MAX_BYTE_FACTS"))]
+    pub facts: Vec<ByteFact>,
 }
 
-/// What a range of stored bytes holds, which its tint tells apart: how the
-/// values nest (`structure`, such as Parquet repetition levels), which of
-/// them are present (`presence`, such as definition levels or a null
-/// bitmap), the values themselves (`values`), the dictionary they index
-/// (`dictionary`), or bytes that cannot be told apart as stored (`opaque`,
-/// such as a compressed payload).
+impl ByteSegment {
+    /// A range that states no decoded facts.
+    pub fn new(label: impl Into<String>, offset: u64, length: u64, tone: ByteTone) -> Self {
+        Self {
+            label: label.into(),
+            offset,
+            length,
+            tone,
+            facts: Vec::new(),
+        }
+    }
+
+    /// The range with what its producer decoded it to.
+    pub fn with_facts(mut self, facts: Vec<ByteFact>) -> Self {
+        self.facts = facts;
+        self
+    }
+}
+
+/// One fact a producer decoded about a whole range of a byte view: a label
+/// and a scalar value, or no value and why the producer could not state it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentByteFact")]
+pub struct ByteFact {
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+    pub label: String,
+    pub value: Value,
+}
+
+impl ByteFact {
+    pub fn new(label: impl Into<String>, value: Value) -> Self {
+        Self {
+            label: label.into(),
+            value,
+        }
+    }
+}
+
+/// One field of a structure a producer's decoder read from a byte view, at
+/// the exact bytes the decoder consumed for it, such as a Parquet Page
+/// header's `num_values`: its name, how deep it nests and, for a field that
+/// holds one, the value the decoder read.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentByteField")]
+pub struct ByteField {
+    /// The field's name, as the producer's format names it.
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+    pub label: String,
+    /// 1 for a field of the outermost structure, one more for each
+    /// structure it is inside.
+    #[schemars(range(min = 1, max = "MAX_BYTE_FIELD_DEPTH"))]
+    pub depth: u8,
+    pub offset: u64,
+    /// At least one byte.
+    pub length: u64,
+    /// The scalar the decoder read for the field; absent for a field that
+    /// only opens or closes a structure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
+}
+
+/// What a range of stored bytes holds, which its tint tells apart: the
+/// bytes that describe the bytes after them (`header`, such as a Parquet
+/// Page header), how the values nest (`structure`, such as Parquet
+/// repetition levels), which of them are present (`presence`, such as
+/// definition levels or a null bitmap), the values themselves (`values`),
+/// the dictionary they index (`dictionary`), or bytes that cannot be told
+/// apart as stored (`opaque`, such as a compressed payload).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(rename = "DocumentByteTone")]
 pub enum ByteTone {
+    Header,
     Structure,
     Presence,
     Values,
     Dictionary,
     Opaque,
+}
+
+/// How many windows of [`BYTE_WINDOW_BYTES`] a view of `length` bytes is
+/// read in.
+pub const fn byte_window_count(length: u64) -> u64 {
+    length.div_ceil(BYTE_WINDOW_BYTES)
+}
+
+/// How many bytes window `window` of a `length`-byte view holds, or `None`
+/// when the view has no such window.
+pub const fn byte_window_length(length: u64, window: u64) -> Option<u64> {
+    match window.checked_mul(BYTE_WINDOW_BYTES) {
+        Some(start) if start < length => {
+            let rest = length - start;
+            Some(if rest < BYTE_WINDOW_BYTES {
+                rest
+            } else {
+                BYTE_WINDOW_BYTES
+            })
+        }
+        _ => None,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1817,6 +1983,38 @@ pub struct DocumentRowsRequestV1 {
     pub limit: u64,
 }
 
+/// The request a byte view's live read receives (ADR-0178): the view's own
+/// request object and which of its windows the Workbench asks for. The
+/// window is one of the producer's own grid over the view, never a source
+/// offset or a byte range; the producer refuses one the view does not have.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentBytesRequestV1 {
+    #[schemars(schema_with = "crate::wire::json_object")]
+    pub request: serde_json::Value,
+    /// The window's ordinal: it holds the view's bytes from `window ×`
+    /// [`BYTE_WINDOW_BYTES`] onward.
+    pub window: u64,
+}
+
+/// One window of a byte view, returned by the view's live read
+/// (`prisena-document-bytes-v1`): the view's bytes from `window ×`
+/// [`BYTE_WINDOW_BYTES`] as the source holds them now, all of them up to the
+/// window's size. `length` is the whole view's as the read found it, so the
+/// Workbench refuses a window of a view whose length changed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentBytesWindowV1 {
+    /// [`DOCUMENT_BYTES_SCHEMA_V1`].
+    #[schemars(schema_with = "document_bytes_schema")]
+    pub schema_version: String,
+    pub window: u64,
+    pub length: u64,
+    /// The window's bytes in hexadecimal.
+    #[schemars(regex = "HEX_PATTERN", length(max = "MAX_BYTE_WINDOW_HEX"))]
+    pub hex: String,
+}
+
 /// One column of a `rows` window: the Arrow field's name and exact type label,
 /// described as a Query frame describes its columns.
 pub type DocumentRowsColumn = crate::query_result::ResultColumn;
@@ -2147,21 +2345,136 @@ fn hex(value: &str, subject: &str) -> Checked {
     }
 }
 
-/// The named ranges of a `length`-byte sample: within their bound, each
-/// labelled, at least one byte long and inside the sample, in order and
+/// Bytes in hexadecimal as a document carries them: two lowercase digits
+/// per byte, nothing between them.
+pub fn hex_of(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        hex.push(DIGITS[usize::from(byte >> 4)] as char);
+        hex.push(DIGITS[usize::from(byte & 0x0f)] as char);
+    }
+    hex
+}
+
+/// One byte-view window in hexadecimal: exactly `bytes` bytes, two
+/// lowercase digits each.
+fn window_hex(value: &str, bytes: u64, subject: &str) -> Checked {
+    let digits = value
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'));
+    if value.len() <= MAX_BYTE_WINDOW_HEX && digits && value.len() as u64 == bytes * 2 {
+        Ok(())
+    } else {
+        Err(DocumentError::new("documentInvalidValue", subject))
+    }
+}
+
+/// The named ranges of a `length`-byte view: within their bound, each
+/// labelled, at least one byte long and inside the view, in order and
 /// apart.
 fn byte_segments(segments: &[ByteSegment], length: u64) -> Checked {
-    limit(segments.len(), MAX_BYTE_SEGMENTS, "bytes segments")?;
+    limit(segments.len(), MAX_BYTE_SEGMENTS, "bytes ranges")?;
     let mut next = 0;
     for segment in segments {
-        label(&segment.label, "bytes segment")?;
+        label(&segment.label, "bytes range")?;
         let end = segment.offset.checked_add(segment.length);
         if segment.length == 0 || segment.offset < next || end.is_none_or(|end| end > length) {
-            return Err(DocumentError::new("documentInvalidValue", "bytes segment"));
+            return Err(DocumentError::new("documentInvalidValue", "bytes range"));
         }
+        limit(segment.facts.len(), MAX_BYTE_FACTS, "bytes range facts")?;
+        segment.facts.iter().try_for_each(|fact| {
+            label(&fact.label, "bytes range fact")?;
+            match &fact.value {
+                Value::Absent { .. } => fact.value.validate("bytes range fact"),
+                value => scalar(value, "bytes range fact"),
+            }
+        })?;
         next = segment.offset + segment.length;
     }
     Ok(())
+}
+
+/// The decoded fields of a `length`-byte view: within their bound, each
+/// labelled, nested within the depth bound, at least one byte long, in order
+/// and apart, and each inside one of the view's ranges, with a scalar value
+/// when it states one.
+fn byte_fields(fields: &[ByteField], ranges: &[ByteSegment], length: u64) -> Checked {
+    limit(fields.len(), MAX_BYTE_FIELDS, "bytes fields")?;
+    let mut next = 0;
+    for field in fields {
+        label(&field.label, "bytes field")?;
+        if field.depth == 0 || usize::from(field.depth) > MAX_BYTE_FIELD_DEPTH {
+            return Err(DocumentError::new(
+                "documentInvalidValue",
+                "bytes field depth",
+            ));
+        }
+        let Some(end) = field.offset.checked_add(field.length) else {
+            return Err(DocumentError::new("documentInvalidValue", "bytes field"));
+        };
+        if field.length == 0 || field.offset < next || end > length {
+            return Err(DocumentError::new("documentInvalidValue", "bytes field"));
+        }
+        // A field is a part of one range's structure, never across two.
+        if !ranges
+            .iter()
+            .any(|range| field.offset >= range.offset && end <= range.offset + range.length)
+        {
+            return Err(DocumentError::new(
+                "documentInvalidValue",
+                "bytes field range",
+            ));
+        }
+        if let Some(value) = &field.value {
+            scalar(value, "bytes field value")?;
+        }
+        next = end;
+    }
+    Ok(())
+}
+
+impl ByteView {
+    /// A view states its own offsets within the exact integers, holds its
+    /// whole first window or none, and either reads, holds all of itself
+    /// or says why it cannot be read.
+    pub fn validate(&self) -> Checked {
+        label(&self.label, "bytes view label")?;
+        label(&self.offset_label, "bytes view offset label")?;
+        exact_integer(self.length, "bytes view length")?;
+        if let Some(offset) = self.file_offset {
+            exact_integer(offset, "bytes view file offset")?;
+            exact_integer(offset.saturating_add(self.length), "bytes view file offset")?;
+        }
+        byte_segments(&self.ranges, self.length)?;
+        byte_fields(&self.fields, &self.ranges, self.length)?;
+        if let Some(reason) = &self.unavailable {
+            statement(reason, "bytes view unavailable")?;
+            if self.first_window.is_some() || self.read.is_some() || !self.fields.is_empty() {
+                return Err(DocumentError::new(
+                    "documentInvalidValue",
+                    "unavailable bytes view",
+                ));
+            }
+            return Ok(());
+        }
+        if let Some(window) = &self.first_window {
+            window_hex(
+                window,
+                self.length.min(BYTE_WINDOW_BYTES),
+                "bytes view first window",
+            )?;
+        }
+        match &self.read {
+            Some(read) => read.validate(),
+            // Without a read the view is all here: one window at most.
+            None if self.first_window.is_some() && self.length <= BYTE_WINDOW_BYTES => Ok(()),
+            None => Err(DocumentError::new(
+                "documentInvalidValue",
+                "unread bytes view",
+            )),
+        }
+    }
 }
 
 /// A ratio is a finite reading that is not negative.
@@ -2708,25 +3021,13 @@ impl Block {
                     table_columns(columns, MAX_COLUMNS_HINT, "rows columns hint")
                 })
             }
-            Self::Bytes {
-                title,
-                hex: sample,
-                total,
-                segments,
-                note,
-                ..
-            } => {
+            Self::Bytes { title, views, .. } => {
                 optional_title(title)?;
-                hex(sample, "bytes sample")?;
-                let length = (sample.len() / 2) as u64;
-                if let Some(total) = total {
-                    exact_integer(*total, "bytes total")?;
-                    if *total < length {
-                        return Err(DocumentError::new("documentInvalidValue", "bytes total"));
-                    }
+                if views.is_empty() {
+                    return Err(DocumentError::new("documentInvalidValue", "bytes views"));
                 }
-                byte_segments(segments, length)?;
-                optional_label(note, "bytes note")
+                limit(views.len(), MAX_BYTE_VIEWS, "bytes views")?;
+                views.iter().try_for_each(ByteView::validate)
             }
             Self::Custom {
                 kind,
@@ -2834,7 +3135,21 @@ impl Page {
         if previews > 1 {
             return Err(DocumentError::new("documentInvalidTool", "preview rows"));
         }
-        Ok(())
+        // The page's Bytes page shows its one `bytes` block, wherever the
+        // block stands: a custom block's fallback counts too.
+        let bytes = self
+            .blocks
+            .iter()
+            .map(|block| match block {
+                Block::Bytes { .. } => 1,
+                Block::Custom { fallback, .. } => fallback
+                    .iter()
+                    .filter(|block| matches!(block, Block::Bytes { .. }))
+                    .count(),
+                _ => 0,
+            })
+            .sum::<usize>();
+        limit(bytes, 1, "bytes blocks")
     }
 
     /// The listed pages this page's links name, a tree-table row's and a
@@ -3066,6 +3381,45 @@ impl DocumentRowsRequestV1 {
             return Err(DocumentError::new("documentLimitExceeded", "rows window"));
         }
         exact_integer(self.offset, "rows offset")
+    }
+}
+
+impl DocumentBytesRequestV1 {
+    pub fn validate(&self) -> Checked {
+        if !self.request.is_object() || encoded_len(&self.request) > MAX_REQUEST_BYTES {
+            return Err(DocumentError::new(
+                "documentInvalidOperation",
+                "bytes request",
+            ));
+        }
+        exact_integer(self.window, "bytes window")
+    }
+}
+
+impl DocumentBytesWindowV1 {
+    /// Window `window` of a `length`-byte view, holding `bytes`.
+    pub fn new(window: u64, length: u64, bytes: &[u8]) -> Self {
+        Self {
+            schema_version: DOCUMENT_BYTES_SCHEMA_V1.into(),
+            window,
+            length,
+            hex: hex_of(bytes),
+        }
+    }
+
+    /// The view has this window, and the window holds exactly its bytes.
+    pub fn validate(&self) -> Checked {
+        if self.schema_version != DOCUMENT_BYTES_SCHEMA_V1 {
+            return Err(DocumentError::new(
+                "documentSchemaVersion",
+                &self.schema_version,
+            ));
+        }
+        exact_integer(self.length, "bytes length")?;
+        let Some(expected) = byte_window_length(self.length, self.window) else {
+            return Err(DocumentError::new("documentInvalidValue", "bytes window"));
+        };
+        window_hex(&self.hex, expected, "bytes window")
     }
 }
 
@@ -5055,82 +5409,452 @@ mod tests {
         );
     }
 
-    #[test]
-    fn byte_samples_hex_runs_and_flows_are_drawn_evidence() {
-        let segment = |label: &str, offset: u64, length: u64, tone: ByteTone| ByteSegment {
+    fn byte_segment(label: &str, offset: u64, length: u64, tone: ByteTone) -> ByteSegment {
+        ByteSegment::new(label, offset, length, tone)
+    }
+
+    fn byte_field(label: &str, depth: u8, offset: u64, length: u64) -> ByteField {
+        ByteField {
             label: label.into(),
+            depth,
             offset,
             length,
-            tone,
+            value: Some(Value::count(1)),
+        }
+    }
+
+    /// A view of `length` bytes that reads its windows and holds its first.
+    fn byte_view(length: u64, ranges: Vec<ByteSegment>) -> ByteView {
+        ByteView {
+            label: "On disk".into(),
+            offset_label: "Page offset".into(),
+            length,
+            file_offset: Some(4),
+            ranges,
+            fields: Vec::new(),
+            first_window: Some("ab".repeat(length.min(BYTE_WINDOW_BYTES) as usize)),
+            read: Some(OperationRef::with_request(
+                "parquet.page-bytes",
+                serde_json::json!({ "page": 1 }),
+            )),
+            unavailable: None,
+        }
+    }
+
+    fn bytes_block(views: Vec<ByteView>) -> Block {
+        Block::Bytes {
+            title: Some("Page bytes".into()),
+            views,
+            tool: None,
+            icon: None,
+            tone: None,
+            provenance: None,
+        }
+    }
+
+    #[test]
+    fn byte_views_state_their_offsets_ranges_and_windows() {
+        let view = byte_view(
+            21,
+            vec![
+                byte_segment("Page header", 0, 5, ByteTone::Header),
+                byte_segment("Definition-level stream", 5, 2, ByteTone::Presence),
+                byte_segment("Encoded value stream", 7, 14, ByteTone::Values),
+            ],
+        );
+        let block = bytes_block(vec![view.clone()]);
+        block.validate().unwrap();
+        assert_eq!(block.tool(), BlockTool::None);
+        let wire = serde_json::to_value(&block).unwrap();
+        assert_eq!(wire["type"], "bytes");
+        assert_eq!(wire["views"][0]["offsetLabel"], "Page offset");
+        assert_eq!(wire["views"][0]["fileOffset"], 4);
+        assert_eq!(wire["views"][0]["ranges"][0]["tone"], "header");
+        assert_eq!(serde_json::from_value::<Block>(wire).unwrap(), block);
+        // A derived view states no file offset, and undrawn slots stay off
+        // the wire.
+        let derived = ByteView {
+            file_offset: None,
+            ranges: Vec::new(),
+            ..view.clone()
         };
-        let bytes = |hex: &str, total: Option<u64>, segments: Vec<ByteSegment>| Block::Bytes {
-            title: Some("On-disk Page payload".into()),
-            hex: hex.into(),
-            total,
-            segments,
-            note: None,
+        let plain = serde_json::to_value(&derived).unwrap();
+        for absent in ["fileOffset", "ranges", "unavailable"] {
+            assert!(plain.get(absent).is_none(), "{absent}");
+        }
+        derived.validate().unwrap();
+        // A view the producer cannot read says why and holds nothing.
+        let unreadable = ByteView {
+            first_window: None,
+            read: None,
+            unavailable: Some("This Page is not compressed".into()),
+            ..derived.clone()
+        };
+        unreadable.validate().unwrap();
+        // A view small enough to be held whole names no read.
+        ByteView {
+            read: None,
+            ..derived.clone()
+        }
+        .validate()
+        .unwrap();
+        // A long view holds exactly its first window, or none.
+        let long = byte_view(BYTE_WINDOW_BYTES * 3 + 1, Vec::new());
+        long.validate().unwrap();
+        ByteView {
+            first_window: None,
+            ..long.clone()
+        }
+        .validate()
+        .unwrap();
+        // Two views of one subject.
+        bytes_block(vec![view.clone(), derived.clone()])
+            .validate()
+            .unwrap();
+
+        let code = |view: ByteView| bytes_block(vec![view]).validate().unwrap_err().code;
+        for invalid in [
+            // A range past the view, empty, or overlapping the one before.
+            byte_view(2, vec![byte_segment("x", 1, 2, ByteTone::Opaque)]),
+            byte_view(2, vec![byte_segment("x", 0, 0, ByteTone::Opaque)]),
+            byte_view(
+                2,
+                vec![
+                    byte_segment("x", 0, 2, ByteTone::Values),
+                    byte_segment("y", 1, 1, ByteTone::Values),
+                ],
+            ),
+            byte_view(1, vec![byte_segment("x", u64::MAX, 2, ByteTone::Opaque)]),
+            // A first window that is not the view's whole first window:
+            // short, long, odd, uppercase or separated.
+            ByteView {
+                first_window: Some("ab".into()),
+                ..view.clone()
+            },
+            ByteView {
+                first_window: Some("ab".repeat(22)),
+                ..view.clone()
+            },
+            ByteView {
+                first_window: Some(format!("{}a", "ab".repeat(20))),
+                ..view.clone()
+            },
+            ByteView {
+                first_window: Some("AB".repeat(21)),
+                ..view.clone()
+            },
+            ByteView {
+                first_window: Some(format!("{} ", "ab".repeat(20))),
+                ..view.clone()
+            },
+            ByteView {
+                first_window: Some("ab".repeat(BYTE_WINDOW_BYTES as usize + 1)),
+                ..long.clone()
+            },
+            // A long view that names no read cannot be held whole.
+            ByteView {
+                read: None,
+                ..long.clone()
+            },
+            // A view with neither its bytes nor a read.
+            ByteView {
+                first_window: None,
+                read: None,
+                ..view.clone()
+            },
+            // An unavailable view holds no bytes and names no read.
+            ByteView {
+                unavailable: Some("Not compressed".into()),
+                ..view.clone()
+            },
+            // Offsets past the exact integers.
+            ByteView {
+                file_offset: Some(MAX_EXACT_INTEGER),
+                ..view.clone()
+            },
+            ByteView {
+                length: MAX_EXACT_INTEGER + 1,
+                first_window: None,
+                ranges: Vec::new(),
+                ..view.clone()
+            },
+        ] {
+            assert_eq!(code(invalid), "documentInvalidValue");
+        }
+        assert_eq!(
+            code(byte_view(
+                1,
+                vec![byte_segment("x", 0, 1, ByteTone::Opaque); MAX_BYTE_SEGMENTS + 1]
+            )),
+            "documentLimitExceeded"
+        );
+        assert_eq!(
+            bytes_block(Vec::new()).validate().unwrap_err().code,
+            "documentInvalidValue"
+        );
+        assert_eq!(
+            bytes_block(vec![view; MAX_BYTE_VIEWS + 1])
+                .validate()
+                .unwrap_err()
+                .code,
+            "documentLimitExceeded"
+        );
+    }
+
+    #[test]
+    fn byte_fields_and_facts_state_what_a_decoder_read() {
+        let header = byte_segment("Page header", 0, 5, ByteTone::Header).with_facts(vec![
+            ByteFact::new("Page kind", Value::text("Data Page")),
+            ByteFact::new("Header", Value::bytes(5)),
+        ]);
+        let payload = byte_segment("Values", 5, 16, ByteTone::Values);
+        let view = ByteView {
+            fields: vec![
+                byte_field("type", 1, 0, 2),
+                ByteField {
+                    value: None,
+                    ..byte_field("data_page_header", 1, 2, 1)
+                },
+                byte_field("num_values", 2, 3, 2),
+            ],
+            ..byte_view(21, vec![header.clone(), payload.clone()])
+        };
+        let block = bytes_block(vec![view.clone()]);
+        block.validate().unwrap();
+        let wire = serde_json::to_value(&block).unwrap();
+        assert_eq!(wire["views"][0]["fields"][2]["label"], "num_values");
+        assert_eq!(wire["views"][0]["fields"][2]["depth"], 2);
+        assert!(wire["views"][0]["fields"][1].get("value").is_none());
+        assert_eq!(
+            wire["views"][0]["ranges"][0]["facts"][0]["label"],
+            "Page kind"
+        );
+        assert!(wire["views"][0]["ranges"][1].get("facts").is_none());
+        assert!(
+            serde_json::to_value(byte_view(2, Vec::new()))
+                .unwrap()
+                .get("fields")
+                .is_none()
+        );
+        assert_eq!(serde_json::from_value::<Block>(wire).unwrap(), block);
+
+        let code = |view: ByteView| bytes_block(vec![view]).validate().unwrap_err().code;
+        let with_fields = |fields: Vec<ByteField>| ByteView {
+            fields,
+            ..view.clone()
+        };
+        for invalid in [
+            // Out of order, overlapping, empty, past the view.
+            with_fields(vec![byte_field("b", 1, 3, 1), byte_field("a", 1, 0, 1)]),
+            with_fields(vec![byte_field("a", 1, 0, 2), byte_field("b", 1, 1, 1)]),
+            with_fields(vec![byte_field("a", 1, 0, 0)]),
+            with_fields(vec![byte_field("a", 1, 20, 2)]),
+            with_fields(vec![byte_field("a", 1, u64::MAX, 2)]),
+            // Across two ranges, or inside none.
+            with_fields(vec![byte_field("a", 1, 4, 2)]),
+            ByteView {
+                ranges: Vec::new(),
+                ..with_fields(vec![byte_field("a", 1, 0, 1)])
+            },
+            // Outside the depth bound.
+            with_fields(vec![byte_field("a", 0, 0, 1)]),
+            with_fields(vec![byte_field("a", MAX_BYTE_FIELD_DEPTH as u8 + 1, 0, 1)]),
+            // A value that is not one scalar.
+            with_fields(vec![ByteField {
+                value: Some(Value::List {
+                    items: vec![Value::count(1)],
+                    joint: None,
+                }),
+                ..byte_field("a", 1, 0, 1)
+            }]),
+            // An unreadable view holds no fields.
+            ByteView {
+                first_window: None,
+                read: None,
+                unavailable: Some("Not compressed".into()),
+                ..view.clone()
+            },
+        ] {
+            assert_eq!(code(invalid), "documentInvalidValue");
+        }
+        let fact = |value: Value| ByteView {
+            ranges: vec![
+                header.clone().with_facts(vec![ByteFact::new("x", value)]),
+                payload.clone(),
+            ],
+            ..view.clone()
+        };
+        bytes_block(vec![fact(Value::absent("Not read"))])
+            .validate()
+            .unwrap();
+        assert_eq!(
+            code(fact(Value::List {
+                items: vec![Value::count(1)],
+                joint: None,
+            })),
+            "documentInvalidValue"
+        );
+        assert_eq!(
+            code(ByteView {
+                ranges: vec![
+                    header.clone().with_facts(vec![
+                        ByteFact::new("x", Value::count(1));
+                        MAX_BYTE_FACTS + 1
+                    ]),
+                    payload.clone(),
+                ],
+                ..view.clone()
+            }),
+            "documentLimitExceeded"
+        );
+        assert_eq!(
+            code(ByteView {
+                ranges: vec![byte_segment("x", 0, 21, ByteTone::Opaque)],
+                fields: (0..=MAX_BYTE_FIELDS as u64)
+                    .map(|offset| byte_field("f", 1, offset % 21, 1))
+                    .collect(),
+                ..view.clone()
+            }),
+            "documentLimitExceeded"
+        );
+
+        // A page's Bytes page shows its one `bytes` block, a custom block's
+        // fallback counted.
+        let page = |blocks: Vec<Block>| Page {
+            blocks,
+            ..overview_page()
+        };
+        page(vec![block.clone()]).validate().unwrap();
+        assert_eq!(
+            page(vec![block.clone(), block.clone()])
+                .validate()
+                .unwrap_err()
+                .code,
+            "documentLimitExceeded"
+        );
+        let custom = Block::Custom {
+            kind: "parquet.quickLook".into(),
+            payload: serde_json::json!({}),
+            fallback: vec![bytes_block(vec![byte_view(2, Vec::new())])],
             tool: None,
             icon: None,
             tone: None,
             provenance: None,
         };
-        let sample = bytes(
-            "0a0b0c0d",
-            Some(21),
-            vec![
-                segment("Definition-level stream", 0, 2, ByteTone::Presence),
-                segment("Encoded value stream", 2, 2, ByteTone::Values),
-            ],
-        );
-        sample.validate().unwrap();
-        assert_eq!(sample.tool(), BlockTool::None);
-        let wire = serde_json::to_value(&sample).unwrap();
-        assert_eq!(wire["type"], "bytes");
-        assert_eq!(wire["segments"][0]["tone"], "presence");
-        assert_eq!(serde_json::from_value::<Block>(wire).unwrap(), sample);
-        // Undrawn slots stay off the wire.
-        let plain = serde_json::to_value(bytes("", None, Vec::new())).unwrap();
-        for absent in ["total", "segments", "note"] {
-            assert!(plain.get(absent).is_none(), "{absent}");
-        }
-
-        let code = |block: Block| block.validate().unwrap_err().code;
-        for invalid in [
-            // Uppercase, odd, separated or oversized hexadecimal.
-            bytes("0A", None, Vec::new()),
-            bytes("0a0", None, Vec::new()),
-            bytes("0a 0b", None, Vec::new()),
-            bytes(&"00".repeat(MAX_BYTE_SAMPLE_BYTES + 1), None, Vec::new()),
-            // A total smaller than the sample.
-            bytes("0a0b", Some(1), Vec::new()),
-            // A range past the sample, empty, or overlapping the one before.
-            bytes("0a0b", None, vec![segment("x", 1, 2, ByteTone::Opaque)]),
-            bytes("0a0b", None, vec![segment("x", 0, 0, ByteTone::Opaque)]),
-            bytes(
-                "0a0b",
-                None,
-                vec![
-                    segment("x", 0, 2, ByteTone::Values),
-                    segment("y", 1, 1, ByteTone::Values),
-                ],
-            ),
-            bytes(
-                "0a",
-                None,
-                vec![segment("x", u64::MAX, 2, ByteTone::Opaque)],
-            ),
-        ] {
-            assert_eq!(code(invalid), "documentInvalidValue");
-        }
+        page(vec![custom.clone()]).validate().unwrap();
         assert_eq!(
-            code(bytes(
-                "0a",
-                None,
-                vec![segment("x", 0, 1, ByteTone::Opaque); MAX_BYTE_SEGMENTS + 1]
-            )),
+            page(vec![block, custom]).validate().unwrap_err().code,
             "documentLimitExceeded"
         );
+    }
 
+    #[test]
+    fn a_byte_window_holds_exactly_its_place_in_the_grid() {
+        assert_eq!(byte_window_count(0), 0);
+        assert_eq!(byte_window_count(1), 1);
+        assert_eq!(byte_window_count(BYTE_WINDOW_BYTES), 1);
+        assert_eq!(byte_window_count(BYTE_WINDOW_BYTES + 1), 2);
+        assert_eq!(byte_window_length(0, 0), None);
+        assert_eq!(byte_window_length(10, 0), Some(10));
+        assert_eq!(
+            byte_window_length(BYTE_WINDOW_BYTES * 2 + 3, 1),
+            Some(BYTE_WINDOW_BYTES)
+        );
+        assert_eq!(byte_window_length(BYTE_WINDOW_BYTES * 2 + 3, 2), Some(3));
+        assert_eq!(byte_window_length(BYTE_WINDOW_BYTES * 2 + 3, 3), None);
+        assert_eq!(byte_window_length(u64::MAX, u64::MAX), None);
+        assert_eq!(hex_of(&[0x00, 0x0f, 0xa0, 0xff]), "000fa0ff");
+
+        let length = BYTE_WINDOW_BYTES + 2;
+        let last = DocumentBytesWindowV1::new(1, length, &[0xca, 0xfe]);
+        last.validate().unwrap();
+        let wire = serde_json::to_value(&last).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::json!({
+                "schemaVersion": "prisena-document-bytes-v1",
+                "window": 1,
+                "length": length,
+                "hex": "cafe",
+            })
+        );
+        let first = DocumentBytesWindowV1::new(0, length, &[7; BYTE_WINDOW_BYTES as usize]);
+        first.validate().unwrap();
+        let code = |window: DocumentBytesWindowV1| window.validate().unwrap_err().code;
+        // Short of its place, past the view's end, or another schema.
+        assert_eq!(
+            code(DocumentBytesWindowV1::new(0, length, &[7; 3])),
+            "documentInvalidValue"
+        );
+        assert_eq!(
+            code(DocumentBytesWindowV1::new(2, length, &[])),
+            "documentInvalidValue"
+        );
+        assert_eq!(
+            code(DocumentBytesWindowV1::new(1, length, &[1, 2, 3])),
+            "documentInvalidValue"
+        );
+        assert_eq!(
+            code(DocumentBytesWindowV1 {
+                hex: "CAFE".into(),
+                ..last.clone()
+            }),
+            "documentInvalidValue"
+        );
+        assert_eq!(
+            code(DocumentBytesWindowV1 {
+                schema_version: "prisena-document-bytes-v0".into(),
+                ..last
+            }),
+            "documentSchemaVersion"
+        );
+
+        let request = DocumentBytesRequestV1 {
+            request: serde_json::json!({ "page": 1 }),
+            window: 3,
+        };
+        request.validate().unwrap();
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            serde_json::json!({ "request": { "page": 1 }, "window": 3 })
+        );
+        for invalid in [
+            DocumentBytesRequestV1 {
+                request: serde_json::json!([1]),
+                window: 0,
+            },
+            DocumentBytesRequestV1 {
+                request: serde_json::json!({ "pad": "x".repeat(MAX_REQUEST_BYTES) }),
+                window: 0,
+            },
+        ] {
+            assert_eq!(
+                invalid.validate().unwrap_err().code,
+                "documentInvalidOperation"
+            );
+        }
+        assert_eq!(
+            DocumentBytesRequestV1 {
+                window: MAX_EXACT_INTEGER + 1,
+                ..request
+            }
+            .validate()
+            .unwrap_err()
+            .code,
+            "documentInvalidValue"
+        );
+        assert!(
+            serde_json::from_value::<DocumentBytesRequestV1>(serde_json::json!({
+                "request": {}, "window": 0, "offset": 9
+            }))
+            .is_err(),
+            "a byte read names a window, never an offset"
+        );
+    }
+
+    #[test]
+    fn hex_runs_and_flows_are_drawn_evidence() {
+        let code = |block: Block| block.validate().unwrap_err().code;
         let run = Value::hex("0a0b", Some(ByteTone::Structure));
         run.validate("cell").unwrap();
         assert_eq!(run.kind(), Some(ValueKind::Hex));

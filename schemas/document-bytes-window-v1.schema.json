@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "One window of a byte view, returned by the view's live read (`prisena-document-bytes-v1`): the view's bytes from `window ×` [`BYTE_WINDOW_BYTES`] as the source holds them now, all of them up to the window's size. `length` is the whole view's as the read found it, so the Workbench refuses a window of a view whose length changed.",
+  "properties": {
+    "hex": {
+      "description": "The window's bytes in hexadecimal.",
+      "maxLength": 32768,
+      "pattern": "^([0-9a-f]{2})*$",
+      "type": "string"
+    },
+    "length": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schemaVersion": {
+      "const": "prisena-document-bytes-v1",
+      "description": "[`DOCUMENT_BYTES_SCHEMA_V1`].",
+      "type": "string"
+    },
+    "window": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "hex",
+    "length",
+    "schemaVersion",
+    "window"
+  ],
+  "title": "DocumentBytesWindowV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

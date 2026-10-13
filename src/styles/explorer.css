@@ -226,6 +226,14 @@
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-level-3 { --properties-tone: var(--level-3); }
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-level-4 { --properties-tone: var(--level-4); }
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-page { --properties-tone: var(--level-page); }
+/* The Selected bytes Tool (ADR-0178): a group about a part of a page's bytes
+ * takes that part's hue, as the grid draws it. Its readings are the reader's
+ * own, no part's, so they keep the plain tone above. */
+.properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-byte-header { --properties-tone: var(--byte-header); }
+.properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-byte-structure { --properties-tone: var(--byte-repetition); }
+.properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-byte-presence { --properties-tone: var(--byte-definition); }
+.properties-tool-view :is(.properties-tool__identity, .properties-tool__group):is(.is-byte-values, .is-byte-dictionary) { --properties-tone: var(--byte-values); }
+.properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-byte-opaque { --properties-tone: var(--byte-opaque); }
 
 /* The subject on one line, in its page's subject-bar grammar: its emblem in
  * a box tinted with its level's colour, its kind, its name, then only what
@@ -285,6 +293,24 @@
 .properties-tool-view .properties-tool__fact.is-rank-lead .properties-tool__value { color: var(--text-primary); font-weight: 620; }
 .properties-tool-view .properties-tool__fact.is-rank-trace :is(.properties-tool__term, .properties-tool__value) { color: var(--text-faint); }
 .properties-tool-view .properties-tool__value .structure-ledger__chips { flex-wrap: nowrap; }
+/* A fact deep in a structure — a header's field in its struct — is indented
+ * by its depth. A fact that names a place is a button whose target is its
+ * whole row, named by its term, so the row stays the fact it states; the one
+ * the reader is at carries the selection's accent edge. */
+.properties-tool-view .properties-tool__term { padding-inline-start: calc((var(--properties-depth, 1) - 1) * 12px); }
+.properties-tool-view .properties-tool__fact.is-selectable { position: relative; }
+.properties-tool-view .properties-tool__fact.is-selectable:hover { background: var(--surface-hover-neutral); }
+.properties-tool-view .properties-tool__select { min-width: 0; display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; color: inherit; background: none; border: 0; font: inherit; text-align: start; cursor: pointer; }
+.properties-tool-view .properties-tool__select::after { content: ""; position: absolute; inset: 0; }
+.properties-tool-view .properties-tool__select:focus-visible { outline: 0; }
+.properties-tool-view .properties-tool__select:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.properties-tool-view .properties-tool__fact.is-current { box-shadow: inset 2px 0 var(--accent); }
+.properties-tool-view .properties-tool__fact.is-current .properties-tool__term { color: var(--text-heading); }
+/* A header field's place: its structs' fields and its own, chevrons between. */
+.selected-bytes-tool .selected-bytes-tool__path { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; overflow: hidden; vertical-align: middle; }
+.selected-bytes-tool .selected-bytes-tool__path > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.selected-bytes-tool .selected-bytes-tool__path > .workbench-icon { width: 11px; height: 11px; flex: 0 0 auto; color: var(--text-faint); font-size: 11px; }
+.selected-bytes-tool .selected-bytes-tool__note { margin-top: 2px; }
 
 /* A share of a declared whole: a gauge in the group's colour before the
  * reading, the share filled in its track, the Structure overview's bars at

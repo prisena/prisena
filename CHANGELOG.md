@@ -5,6 +5,81 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A physical Page's bytes can be browsed whole
+  ([ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md),
+  issue #642). The Page's page previews them in place of its 64-byte On-disk
+  payload sample: its parts with their sizes and its first 64 bytes as
+  stored. The preview's chevron, a part, a byte or the subject bar's new
+  **Bytes** read opens the Page's **Bytes page** (`… › Page #1 · Data Page V2
+  › Bytes`), which Back, Forward and the breadcrumb leave and return to, and
+  which every Tool follows as the Page. Its **On disk** view runs from the
+  Page header's first byte through the stored payload's last, at Page or file
+  offsets; a compressed Page adds **Decompressed**, its codec-decoded payload
+  at payload offsets of its own, or the reason it was not decoded. Bytes draw
+  in hexadecimal or binary beside ASCII, as many to a row as the width
+  allows; a strip and legend name the parts, each in a hue of its own
+  (`--byte-header`, `--byte-repetition`, `--byte-definition`,
+  `--byte-values`, `--byte-opaque` — repetition and definition levels no
+  longer share a violet, nor the header the accent) and by a mark of its
+  own, with the codec, encoding and type tags its decoder stated after it;
+  an offset field takes a decimal offset or a hexadecimal one after `0x`.
+  The Bytes page fills its pane as the Query editor does, drawn as every page
+  is, with no card and no frame of its own: the page's own identity bar
+  heads it — the bytes mark in the page's tone, `Bytes · On disk`, the page's
+  name and kind, its Selected bytes read — and under the section rule its
+  choices and parts sit on the page's text edge, the grid takes the rest
+  under a head band in the page's tone, each byte a flat tint of its part's
+  hue rather than a key, and a status strip at its foot states how much of
+  the view is loaded and where it comes from. The
+  reader selects bytes by pressing them: a click selects one byte, and Shift
+  or ⌘ with a click every byte from where the selection began through it;
+  Control-click stays the secondary click. Pressed and dragged more than
+  five pixels, the pointer sweeps every byte from where the selection began
+  through the one it reaches, in hexadecimal or ASCII as it was pressed, so
+  a click's tremor still selects one byte; held past the grid's top or
+  bottom it scrolls the grid, faster the farther past, and moving it with
+  no button held selects nothing. Shift with an arrow key extends the
+  selection, Escape keeps one byte and ⌘A (Ctrl+A) selects the view; a
+  legend entry selects its part whole. The selection is the
+  editor's selection wash in place of each byte's part tint, the region it
+  covers outlined in accent, and the byte the reader is at solid accent. A seventh Tool, **Selected bytes**, opens in the bottom Panel when
+  a Bytes page does and reads the selection in the Properties Tool's
+  grammar, its groups in the hue of the part that holds it: where it is and
+  its length, one byte in each base or a span's hexadecimal and UTF-8 text,
+  the little-endian numbers exactly its length holds — int8 and uint8 for
+  one byte; int16, uint16 and float16 for two; int32, uint32 and float32 for
+  four; int64, uint64 and float64 for eight; a varint and its zigzag only
+  when the selection is exactly one — and what decoded it: the Page header's
+  field (path, value and bytes, where the decoder read it) with every field
+  of the header, each selecting its bytes whole, or its parts' facts (codec,
+  encoding, physical type, declared values, entries…), and for levels and
+  values a way to the Physical entries. The
+  remembered Workbench layout becomes schema 3: a layout remembered before
+  keeps its arrangement and gains the Tool beside Physical entries. Hex or
+  Binary and the offsets are remembered across restarts; where the reader
+  was is kept for the 64 most recent pages until the app quits. The detail
+  read brings each view's first 16 KiB and the header's fields; the rest is
+  read one 16 KiB window at a time through the new live read
+  `parquet.page-bytes`, which the WebView addresses by the view's own request
+  and a window ordinal, never an offset; a byte not read yet is dots. The Document's `bytes` block becomes a block of byte views with
+  fields and facts, at most one to a page (a new `header` byte tone, the
+  `prisena-document-bytes-v1` window and the `loaded` and `prefix`
+  coverage), and the Browser Mock is re-recorded. Two fixes came with it:
+  Page Detail no longer reads a Page past its 8 MiB decode limit whole (such
+  a Page failed the read's range bound), and a canceled, timed-out or
+  budget-limited read no longer makes a Session report its file as changed.
+- Marks for a Page's bytes (ADR-0178, `docs/SEMANTIC_MARK_SYSTEM.md`): the
+  byte grid `structure.stored-payload`, which nothing drew since the 64-byte
+  Stored payload route retired, is bound as `bytes` and now means a Page's
+  stored bytes and bytes no decoder tells apart; it heads the Bytes page,
+  the page's bytes card, the Bytes crumb and reads and the Selected bytes
+  Tool. Three Workbench marks are admitted for the parts of a byte view —
+  `byteHeader` (Codicon `bracket`), `byteValues` (`symbol-variable`) and
+  `byteDictionary` (`symbol-enum`) — and repetition and definition levels
+  take the REPEATED and OPTIONAL marks. The Bytes page's legend, the page's
+  preview, the Parquet Page's picture of its bytes and the Selected bytes
+  Tool name each part by one of them, replacing colour squares and the
+  borrowed `pageData` and `introspect` icons.
 - Every page figure now carries actual supporting text on its bottom line.
   Parquet figures explain their scope or counted unit where no range or
   compression detail was supplied, and Run figures state retained result

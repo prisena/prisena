@@ -1,11 +1,13 @@
 import { freezeWire, utf8ByteLength, validateWire } from "../../api/wire";
 import { measurePluginPerformance, type PluginPayloadPerformance } from "../../api/pluginPerformance";
 import {
+  validateDocumentBytesWindowV1,
   validateDocumentOutlineResultV1,
   validateDocumentPageResultV1,
   validateOpenDocumentResultV1,
 } from "../../generated/wire/validators";
 import type {
+  DocumentBytesWindowV1,
   DocumentOutlineResultV1,
   DocumentPageResultV1,
   OpenDocumentResultV1,
@@ -14,6 +16,7 @@ import type {
   DocumentBlock,
   DocumentBlockTool,
   DocumentBreadcrumb,
+  DocumentByteView,
   DocumentKeyValueRow,
   DocumentLinkTarget,
   DocumentOperationRef,
@@ -49,8 +52,8 @@ import type {
  * icon and a mark at once, a row naming both a detail and detail parts, a
  * flow's stage bound, a picture's bars (ADR-0177: at least one, every value
  * a count of one kind that is never negative or absent, only bars naming a
- * link, and drawn on the page), a byte sample's named ranges (in order,
- * apart and inside it) and its total, and references to listed pages. A payload the Worker
+ * link, and drawn on the page), a byte view's named ranges (in order,
+ * apart and inside it), first window and read, and references to listed pages. A payload the Worker
  * would have refused is refused here too, before the Workbench keeps it.
  * Icon names and mark ids are held to their patterns only: whether this build
  * binds one is the renderer's question, and an unbound one draws the kind's
@@ -61,6 +64,7 @@ export const INSPECTION_DOCUMENT_SCHEMA = "prisena-inspection-document-v1";
 export const OPEN_DOCUMENT_SCHEMA = "prisena-open-document-v1";
 export const DOCUMENT_PAGE_SCHEMA = "prisena-document-page-v1";
 export const DOCUMENT_OUTLINE_SCHEMA = "prisena-document-outline-v1";
+export const DOCUMENT_BYTES_SCHEMA = "prisena-document-bytes-v1";
 
 /** The model's bounds, byte counts in UTF-8 as the Worker measures them. */
 export const DOCUMENT_BOUNDS = Object.freeze({
@@ -80,6 +84,11 @@ export const DOCUMENT_BOUNDS = Object.freeze({
   badges: 32,
   byteSampleBytes: 1_024,
   byteSegments: 16,
+  byteViews: 4,
+  byteFields: 64,
+  byteFieldDepth: 8,
+  byteFacts: 8,
+  byteWindowBytes: 16 * 1_024,
   flowStages: 16,
   warnings: 64,
   breadcrumbs: 8,
@@ -329,6 +338,64 @@ class DocumentRules {
     }
   }
 
+  /**
+   * One view of a `bytes` block (ADR-0178): its offsets within the exact
+   * integers, its ranges in order, apart and inside it with their decoded
+   * facts, its decoded fields in order, apart and each inside one range, its
+   * first window the whole of that window, and either a read, all of itself
+   * held, or the reason it cannot be read.
+   */
+  byteView(view: DocumentByteView): void {
+    bytes(view.label, DOCUMENT_BOUNDS.labelBytes, "bytes view label");
+    bytes(view.offsetLabel, DOCUMENT_BOUNDS.labelBytes, "bytes view offset label");
+    const end = view.length + (view.fileOffset ?? 0);
+    if (!Number.isSafeInteger(end)) fail("bytes view runs past the exact integers");
+    const ranges = view.ranges ?? [];
+    let next = 0;
+    for (const range of ranges) {
+      bytes(range.label, DOCUMENT_BOUNDS.labelBytes, "bytes range");
+      if (range.length < 1 || range.offset < next || range.offset + range.length > view.length) {
+        fail("bytes range is empty, out of order or outside its view");
+      }
+      for (const fact of range.facts ?? []) {
+        bytes(fact.label, DOCUMENT_BOUNDS.labelBytes, "bytes range fact");
+        // A fact its producer could not state says why.
+        if (fact.value.kind === "absent") this.value(fact.value, "bytes range fact");
+        else this.scalar(fact.value, "bytes range fact");
+      }
+      next = range.offset + range.length;
+    }
+    next = 0;
+    for (const field of view.fields ?? []) {
+      bytes(field.label, DOCUMENT_BOUNDS.labelBytes, "bytes field");
+      const fieldEnd = field.offset + field.length;
+      if (field.length < 1 || field.offset < next || fieldEnd > view.length) {
+        fail("bytes field is empty, out of order or outside its view");
+      }
+      if (!ranges.some((range) => field.offset >= range.offset && fieldEnd <= range.offset + range.length)) {
+        fail("bytes field is not inside one range");
+      }
+      if (field.value !== undefined) this.scalar(field.value, "bytes field");
+      next = fieldEnd;
+    }
+    if (view.unavailable !== undefined) {
+      bytes(view.unavailable, DOCUMENT_BOUNDS.textBytes, "bytes view reason");
+      if (view.firstWindow !== undefined || view.read !== undefined || (view.fields ?? []).length > 0) {
+        fail("an unavailable bytes view holds bytes");
+      }
+      return;
+    }
+    if (view.firstWindow !== undefined
+      && view.firstWindow.length !== 2 * Math.min(view.length, DOCUMENT_BOUNDS.byteWindowBytes)) {
+      fail("bytes view's first window is not its whole first window");
+    }
+    if (view.read !== undefined) {
+      this.operation(view.read, "bytes view read");
+    } else if (view.firstWindow === undefined || view.length > DOCUMENT_BOUNDS.byteWindowBytes) {
+      fail("bytes view neither reads nor holds all of itself");
+    }
+  }
+
   block(block: DocumentBlock): void {
     if ("title" in block && block.title !== undefined) bytes(block.title, DOCUMENT_BOUNDS.labelBytes, "block title");
     const tool = documentBlockTool(block);
@@ -387,22 +454,11 @@ class DocumentRules {
       case "code":
         bytes(block.text, DOCUMENT_BOUNDS.codeBytes, "code text");
         return;
-      case "bytes": {
-        // The hexadecimal's pattern and length are the schema's; its ranges
-        // and its total are checked against the bytes it holds.
-        const length = block.hex.length / 2;
-        if (block.total !== undefined && block.total < length) fail("bytes total is smaller than its sample");
-        let next = 0;
-        for (const segment of block.segments ?? []) {
-          bytes(segment.label, DOCUMENT_BOUNDS.labelBytes, "bytes segment");
-          if (segment.length < 1 || segment.offset < next || segment.offset + segment.length > length) {
-            fail("bytes segment is empty, out of order or outside its sample");
-          }
-          next = segment.offset + segment.length;
-        }
-        if (block.note !== undefined) bytes(block.note, DOCUMENT_BOUNDS.labelBytes, "bytes note");
+      case "bytes":
+        // The view count, hexadecimal pattern and window length bound are the
+        // schema's; what each view holds is checked against its own length.
+        for (const view of block.views) this.byteView(view);
         return;
-      }
       case "badges":
         for (const badge of block.items) bytes(badge.label, DOCUMENT_BOUNDS.labelBytes, "badge");
         return;
@@ -444,6 +500,9 @@ class DocumentRules {
     for (const block of page.blocks) this.block(block);
     const previews = page.blocks.filter((block) => block.type === "rows" && documentBlockTool(block) === "preview");
     if (previews.length > 1) fail(`page ${page.id} presents more than one rows block in the Preview Tool`);
+    // The page's Bytes page shows its one `bytes` block, a custom block's
+    // fallback counted.
+    if (documentPageByteBlocks(page).length > 1) fail(`page ${page.id} holds more than one bytes block`);
   }
 
   /**
@@ -539,6 +598,63 @@ export function decodeOutlineListing(value: unknown): DocumentOutlineListing {
   const result: DocumentOutlineResultV1 = validateWire(value, validateDocumentOutlineResultV1, "Inspection Document outline listing");
   new DocumentRules(null).outline(result.nodes, null);
   return freezeWire({ nodes: result.nodes, more: result.more ?? null });
+}
+
+/** A page's `bytes` block (ADR-0178). */
+export type DocumentBytesBlock = Extract<DocumentBlock, { type: "bytes" }>;
+
+/** A page's `bytes` blocks, wherever they stand: a custom block's fallback counts. */
+export function documentPageByteBlocks(page: Pick<DocumentPage, "blocks">): readonly DocumentBytesBlock[] {
+  return page.blocks.flatMap((block): DocumentBytesBlock[] => {
+    if (block.type === "bytes") return [block];
+    if (block.type === "custom") {
+      return (block.fallback ?? []).filter((fallback): fallback is DocumentBytesBlock => fallback.type === "bytes");
+    }
+    return [];
+  });
+}
+
+/** The one `bytes` block a page's Bytes page shows, if the page holds one. */
+export function documentPageBytesBlock(page: Pick<DocumentPage, "blocks">): DocumentBytesBlock | undefined {
+  return documentPageByteBlocks(page)[0];
+}
+
+/** How many windows of the fixed grid a byte view of `length` bytes is read in. */
+export function byteWindowCount(length: number): number {
+  return Math.ceil(length / DOCUMENT_BOUNDS.byteWindowBytes);
+}
+
+/** How many bytes window `window` of a `length`-byte view holds; 0 past its last. */
+export function byteWindowLength(length: number, window: number): number {
+  const start = window * DOCUMENT_BOUNDS.byteWindowBytes;
+  return start < length ? Math.min(DOCUMENT_BOUNDS.byteWindowBytes, length - start) : 0;
+}
+
+/** Hexadecimal digits a document carries (two lowercase per byte) as bytes. */
+export function hexBytes(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+/**
+ * One window of a byte view (`prisena-document-bytes-v1`, ADR-0178): the
+ * window asked for, of the view as long as the block that named the read
+ * states, holding exactly that window's bytes. A view whose length changed
+ * since its page was delivered is refused rather than drawn over it.
+ */
+export function decodeDocumentBytesWindow(
+  value: unknown,
+  expected: { readonly window: number; readonly length: number },
+): DocumentBytesWindowV1 {
+  const window: DocumentBytesWindowV1 = validateWire(value, validateDocumentBytesWindowV1, "Inspection Document byte window");
+  if (window.window !== expected.window) fail(`byte window ${window.window} is not the requested ${expected.window}`);
+  if (window.length !== expected.length) fail(`byte view is now ${window.length} bytes, not the ${expected.length} its page states`);
+  const held = byteWindowLength(window.length, window.window);
+  if (held === 0 || window.hex.length !== held * 2) fail(`byte window ${window.window} does not hold its ${held} bytes`);
+  return freezeWire(window);
 }
 
 /** The trusted identity facts the Workbench adds to a published overview. */

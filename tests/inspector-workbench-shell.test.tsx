@@ -975,7 +975,11 @@ describe("Inspector Workbench shell", () => {
     expect(subject).not.toContain(mockOverview.sourcePath);
     expect(properties.match(/<section [^>]*aria-label="([^"]+)"/g)?.map((section) => section.replace(/^.*aria-label="|"$/g, "")))
       .toEqual(["Page identity", "Physical layout", "Stored payload", "Levels", "Row evidence", "Inline data preview"]);
-    expect(editor).toContain("On-disk Page payload");
+    // Its bytes are previewed on it, and opened whole from the preview's
+    // chevron or the subject bar's Bytes read (ADR-0178).
+    expect(editor).toContain('<section class="document-bytes-preview" aria-label="Bytes">');
+    expect(buttonsNamed(editor, "Open these bytes whole")).toHaveLength(1);
+    expect(buttonsNamed(editor, "Bytes")).toHaveLength(1);
     expect(editor).toContain("Codec-decoded Page payload layout");
     // Nothing is left to read, and nothing is called Introspect.
     expect(editor).not.toContain("Detail from the source");

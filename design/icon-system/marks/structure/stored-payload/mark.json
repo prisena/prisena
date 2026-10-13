@@ -1,7 +1,7 @@
 {
   "id": "structure.stored-payload",
   "namespace": "structure",
-  "meaning": "Typed Live Detail route child; 64-byte retained sample",
+  "meaning": "A Page's stored bytes: its Bytes page, the reads that open it, and bytes no decoder tells apart, such as a compressed payload (ADR-0178).",
   "colorOwner": null,
   "drawnFor": [
     "parquet.page-stored-payload"

@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "The request a byte view's live read receives (ADR-0178): the view's own request object and which of its windows the Workbench asks for. The window is one of the producer's own grid over the view, never a source offset or a byte range; the producer refuses one the view does not have.",
+  "properties": {
+    "request": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "window": {
+      "description": "The window's ordinal: it holds the view's bytes from `window ×` [`BYTE_WINDOW_BYTES`] onward.",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "request",
+    "window"
+  ],
+  "title": "DocumentBytesRequestV1",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

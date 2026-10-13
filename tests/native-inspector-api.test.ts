@@ -247,6 +247,39 @@ describe("native inspector data layer", () => {
       .rejects.toThrow("not open");
   });
 
+  test("reads one window of a byte view through its Session Job, naming the window, never an offset", async () => {
+    const view = { functionId: "parquet.page-bytes", request: { rowGroup: 0, column: 0, page: 1, view: "stored" } };
+    const { host, native } = api({
+      job: ({ operationKey, payload }) => {
+        if (operationKey === "parquet.open.v1") return { privatePayload: parquetOpenResult() };
+        expect(operationKey).toBe("parquet.page-bytes.v1");
+        expect(payload).toEqual({ request: view.request, window: 1 });
+        return {
+          privatePayload: { schemaVersion: "prisena-document-bytes-v1", window: 1, length: 16_387, hex: "0a0b0c" },
+        };
+      },
+    });
+    await listWorkspace(native);
+    await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+    const before = host.commands().length;
+    const window = await native.readDocumentBytes("session-handle-0001", view, 1, 16_387);
+    expect(window.hex).toBe("0a0b0c");
+    // One JSON result, fetched once and acknowledged.
+    expect(host.commands().slice(before)).toEqual([
+      "dispatch_format_operation",
+      "fetch_format_job_result",
+      "acknowledge_format_job_result",
+    ]);
+    expect(host.calls.at(-2)?.args).toEqual({ request: { jobId: host.lastJob().jobId, payloadKind: "json" } });
+    // A window of a view whose length changed is refused, and its result discarded.
+    await expect(native.readDocumentBytes("session-handle-0001", view, 1, 16_388)).rejects.toThrow("not the 16388 its page states");
+    expect(host.commands().at(-1)).toBe("discard_format_job_result");
+    // A byte view's read is a live read of the producer's own: nothing else.
+    await expect(native.readDocumentBytes("session-handle-0001",
+      { functionId: "parquet.row-groups", request: {} }, 0, 3)).rejects.toThrow("is not a document liveRead operation");
+    await expect(native.readDocumentBytes("session-handle-0001", view, -1, 3)).rejects.toThrow();
+  });
+
   test("runs a Query through dispatch_format_query and binds the Run to the Session's Overview", async () => {
     const { host, native } = api({
       job: ({ command, functionId, sessionHandle, payload }) => {

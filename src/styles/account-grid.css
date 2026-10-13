@@ -15,10 +15,15 @@
  * structure tone, coverage and status carry their own palettes.
  */
 
-.account-page {
+.account-page,
+.document-bytes-panel {
   /* The page's one text edge. Sections run to the pane's edges, so a listing
-   * or a picture can use the width; what they say starts on this inset. */
+   * or a picture can use the width; what they say starts on this inset. A
+   * Bytes page (`document.css`) keeps the edge of the page it belongs to. */
   --page-inset: 15px;
+}
+
+.account-page {
   display: grid;
   gap: 0;
   align-content: start;
@@ -83,17 +88,19 @@
   min-width: min(100%, 11rem);
 }
 
-.account-subject.is-level-1 { --account-tone: var(--level-1); }
-.account-subject.is-level-2 { --account-tone: var(--level-2); }
-.account-subject.is-level-3 { --account-tone: var(--level-3); }
-.account-subject.is-level-4 { --account-tone: var(--level-4); }
-.account-subject.is-data { --account-tone: var(--semantic-data); }
-.account-subject.is-file { --account-tone: var(--level-file); }
-.account-subject.is-manifest { --account-tone: var(--level-manifest); }
-.account-subject.is-page { --account-tone: var(--level-page); }
-.account-subject.is-schema { --account-tone: var(--level-schema); }
-.account-subject.is-snapshot { --account-tone: var(--semantic-metadata); }
-.account-subject.is-generation { --account-tone: var(--generation-marker); }
+/* A Bytes page takes its page's tone as the page's subject bar does: its
+ * rows' head band is drawn in it (`document.css`). */
+:is(.account-subject, .document-bytes-panel).is-level-1 { --account-tone: var(--level-1); }
+:is(.account-subject, .document-bytes-panel).is-level-2 { --account-tone: var(--level-2); }
+:is(.account-subject, .document-bytes-panel).is-level-3 { --account-tone: var(--level-3); }
+:is(.account-subject, .document-bytes-panel).is-level-4 { --account-tone: var(--level-4); }
+:is(.account-subject, .document-bytes-panel).is-data { --account-tone: var(--semantic-data); }
+:is(.account-subject, .document-bytes-panel).is-file { --account-tone: var(--level-file); }
+:is(.account-subject, .document-bytes-panel).is-manifest { --account-tone: var(--level-manifest); }
+:is(.account-subject, .document-bytes-panel).is-page { --account-tone: var(--level-page); }
+:is(.account-subject, .document-bytes-panel).is-schema { --account-tone: var(--level-schema); }
+:is(.account-subject, .document-bytes-panel).is-snapshot { --account-tone: var(--semantic-metadata); }
+:is(.account-subject, .document-bytes-panel).is-generation { --account-tone: var(--generation-marker); }
 
 .account-subject__emblem {
   display: grid;

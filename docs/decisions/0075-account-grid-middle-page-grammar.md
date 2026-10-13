@@ -15,6 +15,9 @@
 > remain in the fixed Git snapshot. This changes neither the original decision
 > body below nor the production Account Grid's acceptance requirements.
 
+> [!WARNING]
+> **Partly superseded by [ADR-0178](0178-browse-a-pages-complete-bytes-in-fixed-windows.md) on 2026-10-12:** the exempt surfaces no longer close at two. A page's Bytes page is a third: a byte browser that fills its pane as the Query editor does, with no subject bar or card, and that still states its coverage and provenance in the chip vocabulary. The body below is preserved verbatim.
+
 - **Status:** Accepted 2026-08-26
 - **Amended by:** ADR-0080's siting of an admitting Introspect on the account
   it returns; the 2026-09-06 identity-bar revision below (no default readiness

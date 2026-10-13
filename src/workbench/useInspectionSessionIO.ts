@@ -8,6 +8,7 @@ import {
 } from "../formats/frontend";
 import {
   DOCUMENT_BOUNDS,
+  byteWindowCount,
   decodeDocumentPage,
   decodeOutlineListing,
   documentPageIdOfRoute,
@@ -16,6 +17,8 @@ import {
 import { errorMessage } from "../shared/errors";
 import type {
   DocumentBlock,
+  DocumentByteView,
+  DocumentBytesWindow,
   DocumentLinkTarget,
   DocumentOperationRef,
   DocumentOutlineNode,
@@ -46,7 +49,8 @@ import { sessionIsLive, type InspectionSessionState, type InspectorWorkspaceStat
  *   when it reads a remote one. The page it returns replaces the projection,
  *   which stays drawn while it reads and if it fails.
  * - `rows` windows, the Preview Tool and custom block row reads are live
- *   reads and run only on an explicit action.
+ *   reads and run only on an explicit action; a `bytes` view's windows
+ *   (ADR-0178) are read as the reader browses to them.
  * - A live read asked for while the Session's own Query holds its Worker
  *   lane is refused without a native call, never dropped: the block (or the
  *   page, or the Preview Tool) records the typed refusal, and a custom block
@@ -587,6 +591,39 @@ export function createInspectionSessionIO({
     }
   }
 
+  /**
+   * One window of a `bytes` block's view (ADR-0178), as the reader browses
+   * to it: a live read of the view's own operation, refused while the
+   * Session's Query holds its lane and never once the Session is lost. The
+   * block keeps the windows it holds; nothing here enters the Workbench's
+   * state.
+   */
+  async function readDocumentBytes(
+    sessionId: string,
+    tabId: string,
+    view: DocumentByteView,
+    window: number,
+  ): Promise<DocumentBytesWindow> {
+    const scope = scoped(sessionId);
+    const operation = view.read;
+    if (!scope || !fileTabOf(sessionId, tabId) || operation === undefined || !requestable(scope, operation)) {
+      throw new Error("This Session cannot read those bytes now");
+    }
+    if (queryRunning(sessionId)) throw new DocumentReadRefusedError("queryRunning");
+    if (!Number.isSafeInteger(window) || window < 0 || window >= byteWindowCount(view.length)) {
+      throw new Error("A byte window is one of its view's own windows");
+    }
+    const lease = lifetimes.acquireTab(sessionId, tabId);
+    if (!lease) throw new Error("This Session is no longer live");
+    try {
+      const read = await inspectorApi.readDocumentBytes(sessionId, operation, window, view.length);
+      if (!lease.current()) throw new Error("This Session is no longer live");
+      return read;
+    } finally {
+      lease.release();
+    }
+  }
+
   return {
     ensureRouteData,
     initializeSession: ensureRouteData,
@@ -599,6 +636,7 @@ export function createInspectionSessionIO({
     loadOutlineChildren,
     projectDocument,
     readDocumentRows,
+    readDocumentBytes,
   };
 }
 

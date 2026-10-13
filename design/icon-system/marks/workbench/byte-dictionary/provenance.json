@@ -1,0 +1,8 @@
+{
+  "seedNote": "Codicon \"symbol-enum\" from @vscode/codicons 0.0.46-28 (artwork CC BY 4.0), admitted on 2026-10-12 for the dictionary part of a byte view (ADR-0178): an enumeration of the distinct values indices name. It names the bytes, not the Dictionary Page, whose own structure mark is unchanged.",
+  "decisions": [
+    "ADR-0032",
+    "ADR-0105",
+    "ADR-0178"
+  ]
+}

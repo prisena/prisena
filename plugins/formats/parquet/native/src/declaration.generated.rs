@@ -41,6 +41,10 @@ pub const MANIFEST: PluginManifest = PluginManifest {
             class: OperationClassV1::Open,
         },
         DeclaredFunction {
+            id: "parquet.page-bytes",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
             id: "parquet.page-introspect",
             class: OperationClassV1::LiveRead,
         },
@@ -121,6 +125,13 @@ pub(crate) trait ParquetFunctions: PluginSessions {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
 
+    /// `parquet.page-bytes`: a live read of one owned Session's source.
+    fn page_bytes(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
     /// `parquet.page-introspect`: a live read of one owned Session's source.
     fn page_introspect(
         &self,
@@ -184,6 +195,7 @@ impl<T: ParquetFunctions> DefaultFormatAdapter for ParquetPlugin<T> {
             #[cfg(feature = "generate")]
             "parquet.generate.v1" => self.0.generate(job, context),
             "parquet.open.v1" => self.0.open(job, context),
+            "parquet.page-bytes.v1" => self.0.page_bytes(job, context),
             "parquet.page-introspect.v1" => self.0.page_introspect(job, context),
             "parquet.preview.v1" => self.0.preview(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),

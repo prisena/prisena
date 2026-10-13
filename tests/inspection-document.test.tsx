@@ -26,6 +26,7 @@ import {
 } from "../src/formats/frontend";
 import {
   DOCUMENT_BOUNDS,
+  DOCUMENT_BYTES_SCHEMA,
   DOCUMENT_OUTLINE_SCHEMA,
   DOCUMENT_PAGE_SCHEMA,
   INSPECTION_DOCUMENT_SCHEMA,
@@ -75,7 +76,10 @@ import {
   startRows,
 } from "../src/workbench/documentState";
 import {
+  documentBytesRoute,
   documentFileRoute,
+  inspectionRouteKey,
+  inspectionRoutePage,
   normalizeInspectionRoute,
   overviewFileRoute,
 } from "../src/workbench/inspectionRoute";
@@ -238,6 +242,11 @@ describe("Inspection Document decoding", () => {
       badges: constant("MAX_BADGES"),
       byteSampleBytes: constant("MAX_BYTE_SAMPLE_BYTES"),
       byteSegments: constant("MAX_BYTE_SEGMENTS"),
+      byteViews: constant("MAX_BYTE_VIEWS"),
+      byteFields: constant("MAX_BYTE_FIELDS"),
+      byteFieldDepth: constant("MAX_BYTE_FIELD_DEPTH"),
+      byteFacts: constant("MAX_BYTE_FACTS"),
+      byteWindowBytes: constant("BYTE_WINDOW_BYTES"),
       flowStages: constant("MAX_FLOW_STAGES"),
       warnings: constant("MAX_WARNINGS"),
       breadcrumbs: constant("MAX_BREADCRUMBS"),
@@ -262,6 +271,7 @@ describe("Inspection Document decoding", () => {
     expect(OPEN_DOCUMENT_SCHEMA).toBe(schema("OPEN_DOCUMENT_SCHEMA_V1"));
     expect(DOCUMENT_PAGE_SCHEMA).toBe(schema("DOCUMENT_PAGE_SCHEMA_V1"));
     expect(DOCUMENT_OUTLINE_SCHEMA).toBe(schema("DOCUMENT_OUTLINE_SCHEMA_V1"));
+    expect(DOCUMENT_BYTES_SCHEMA).toBe(schema("DOCUMENT_BYTES_SCHEMA_V1"));
   });
 
   test("decodes the recorded Worker Open into a Document overview", () => {
@@ -864,7 +874,11 @@ describe("the Document renderer", () => {
         [{ kind: "text", value: "#1" }, { kind: "number", value: 20 }, { kind: "bytes", value: 1024 }, { kind: "absent", reason: "not declared" }],
       ],
     };
-    const sample: Json = { type: "bytes", title: "Payload", hex: "00ff" };
+    const sample: Json = {
+      type: "bytes",
+      title: "Payload",
+      views: [{ label: "On disk", offsetLabel: "Offset", length: 2, firstWindow: "00ff" }],
+    };
     const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("layout", [table, sample])]));
     const html = renderPage({ pageId: "layout", documentView: view({ overview }) });
     // Every column heads and sorts its own readings (ADR-0175).
@@ -896,8 +910,12 @@ describe("the Document renderer", () => {
       columns: [{ id: "n", label: "n", kind: "number" }],
       rows: Array.from({ length: rows }, (_, index) => [{ kind: "number", value: index }]),
     });
-    // The byte sample is deeper, so it is the page's whole window, not the listing.
-    const sample: Json = { type: "bytes", title: "Payload", hex: "00ff" };
+    // The bytes are deeper, so they are the page's whole window, not the listing.
+    const sample: Json = {
+      type: "bytes",
+      title: "Payload",
+      views: [{ label: "On disk", offsetLabel: "Offset", length: 2, firstWindow: "00ff" }],
+    };
     for (const [rows, height] of [[1, 32], [3, 96], [8, 192]] as const) {
       const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("layout", [table(rows), sample])]));
       const html = renderPage({ pageId: "layout", documentView: view({ overview }) });
@@ -1490,6 +1508,23 @@ describe("a document plugin in the Workbench's generic projections", () => {
     expect(normalizeInspectionRoute(deferred, csvOverview, null, { "member:1": {
       id: "member:1", title: "Member", breadcrumbs: [], load: SCHEMA_OPERATION,
     } })).toBe(deferred);
+  });
+
+  test("addresses a page's Bytes page as the page with one level more (ADR-0178)", () => {
+    const schemaBytes: InspectionRoute = { root: "file", file: documentBytesRoute("csvFile", "schema", "overview") };
+    const landingBytes: InspectionRoute = { root: "file", file: documentBytesRoute("csvFile", "overview", "overview") };
+    expect(schemaBytes).toEqual({ root: "file", file: { kind: "csvFile", page: { page: "document", pageId: "schema" }, view: "bytes" } });
+    expect(landingBytes).toEqual({ root: "file", file: { kind: "csvFile", page: { page: "overview" }, view: "bytes" } });
+    // A place of its own for history, scroll and busy state …
+    expect(inspectionRouteKey(schemaBytes)).toBe("file/document/schema/bytes");
+    expect(inspectionRouteKey(landingBytes)).toBe("file/overview/bytes");
+    // … that stands wherever its page does, and falls with it.
+    expect(inspectionRoutePage(schemaBytes)).toEqual(schemaRoute);
+    expect(inspectionRoutePage(schemaRoute)).toBe(schemaRoute);
+    expect(normalizeInspectionRoute(schemaBytes, csvOverview, null)).toBe(schemaBytes);
+    expect(normalizeInspectionRoute(landingBytes, csvOverview, null)).toBe(landingBytes);
+    const unknownBytes: InspectionRoute = { root: "file", file: documentBytesRoute("csvFile", "missing", "overview") };
+    expect(normalizeInspectionRoute(unknownBytes, csvOverview, null)).toEqual(overviewRoute);
   });
 });
 
