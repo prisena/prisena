@@ -401,7 +401,13 @@ describe("a Page's bytes preview", () => {
     const dom = await mountPreview([storedView(), decompressedView()]);
     try {
       const { container } = dom;
-      const rows = [...container.querySelectorAll(".document-bytes-preview__rows .document-bytes__row")];
+      // Under the Bytes page's own head, a picture's rather than a grid's.
+      const head = container.querySelector<HTMLElement>(".document-bytes-preview__rows .document-bytes__head")!;
+      expect(head.getAttribute("aria-hidden")).toBe("true");
+      expect(head.querySelector('[role="columnheader"]')).toBeNull();
+      expect(head.querySelector(".document-bytes__offset")?.textContent).toBe("Page offset");
+      expect(head.querySelectorAll(".document-bytes__hex > span")).toHaveLength(16);
+      const rows = [...container.querySelectorAll(".document-bytes-preview__rows .document-bytes__row:not(.document-bytes__head)")];
       expect(rows).toHaveLength(BYTES_PREVIEW_LENGTH / 16);
       expect(rows.map((row) => row.querySelector(".document-bytes__offset")?.textContent))
         .toEqual(["0000", "0010", "0020", "0030"]);
@@ -412,7 +418,9 @@ describe("a Page's bytes preview", () => {
       expect(container.querySelector('.document-bytes__hex [data-byte="7"]')?.className).toContain("is-group-end");
       expect(container.querySelector('.document-bytes__hex [data-byte="15"]')?.className).not.toContain("is-group-end");
       expect(container.querySelector('.document-bytes__hex [data-byte="20"]')?.className).toContain("is-opaque");
-      // A decoded field's first byte draws a hairline.
+      // A header's fields alternate two shades; forced colours draw a line where each starts.
+      expect(container.querySelector('.document-bytes__hex [data-byte="1"]')?.className).toContain("is-field-alt");
+      expect(container.querySelector('.document-bytes__hex [data-byte="4"]')?.className).not.toContain("is-field-alt");
       expect(container.querySelector('.document-bytes__hex [data-byte="5"]')?.className).toContain("is-field-start");
       // A part of each view, the later views on a line of their own.
       expect(container.textContent).toContain("Page header");
@@ -438,15 +446,17 @@ describe("a Page's bytes preview", () => {
   test("a view no longer than the preview is whole, and one not delivered says when it is read", async () => {
     const short = await mountPreview([{ ...decompressedView(), fileOffset: 4 }]);
     try {
-      expect(short.container.querySelectorAll(".document-bytes-preview__rows .document-bytes__row")).toHaveLength(3);
+      expect(short.container.querySelectorAll(".document-bytes-preview__rows .document-bytes__row:not(.document-bytes__head)")).toHaveLength(3);
       expect(short.container.textContent).not.toContain("First");
     } finally {
       await short.dispose();
     }
     const unread = await mountPreview([storedView({ firstWindow: undefined })]);
     try {
-      expect(unread.container.querySelector(".document-bytes-preview__rows")?.textContent)
-        .toContain("These bytes are read when the Bytes page opens.");
+      // Bytes not delivered draw no head over rows that are not there.
+      expect(unread.container.querySelector('.document-bytes-preview__rows [role="status"]')?.textContent)
+        .toBe("These bytes are read when the Bytes page opens.");
+      expect(unread.container.querySelector(".document-bytes__head")).toBeNull();
     } finally {
       await unread.dispose();
     }
@@ -642,17 +652,25 @@ describe("the Bytes page", () => {
       await card.settle();
       // The page delivered window 0, and that is all the rows in sight.
       expect(card.asked).toEqual([]);
-      // Full-bleed, as the Query editor is: the page's own subject bar over
-      // the browser — the bytes mark in the page's tone, the view it shows,
-      // the page's name — and no card.
-      const head = container.querySelector(".document-bytes-panel__head")!;
+      // Full-bleed, as the Query editor is, and drawn as a page: the page's
+      // own identity bar — the bytes mark in the page's tone, the view it
+      // shows, the page's name, its reads — over one section, and no card.
+      const panel = container.querySelector(".document-bytes-panel")!;
+      expect(panel.className).toContain("is-page");
+      const head = panel.querySelector(".document-bytes-panel__head")!;
+      expect(head.className).toContain("account-page__identity");
       const subject = head.querySelector(".account-subject")!;
       expect(subject.className).toContain("is-page");
       expect(subject.querySelector(".account-subject__emblem .workbench-icon--bytes")).not.toBeNull();
       expect(subject.querySelector(".eyebrow")?.textContent).toBe("Bytes · On disk");
       expect(subject.querySelector("h1")?.textContent).toBe("Page #1");
+      expect(head.querySelector(".account-page__actions .control-row")?.textContent).toBe("Selected bytes");
       expect(container.querySelector(".account-card")).toBeNull();
-      expect(container.textContent).toContain("16.0 KiB of 48.0 KiB loaded");
+      // The view's evidence closes the rows' status strip, as an account's
+      // foot states its provenance; the identity bar states none.
+      expect(head.querySelector(".account-chip")).toBeNull();
+      expect([...container.querySelectorAll(".document-bytes__status .document-bytes__evidence .account-chip")]
+        .map((chip) => chip.textContent)).toEqual(["16.0 KiB of 48.0 KiB loaded", "source artifact"]);
       // Its choices are captioned as a picture's readings are, and each part
       // of the view is named by its mark and its codec's tag.
       expect([...container.querySelectorAll(".document-bytes__caption")].map((caption) => caption.textContent))
@@ -904,6 +922,31 @@ describe("the Bytes page", () => {
     }
   });
 
+  test("outlines the selection as one region, an edge wherever the byte beside it is outside", async () => {
+    const card = await mountBrowser([storedView()]);
+    try {
+      // Sixteen bytes a row: the rest of the first row from byte 5, the whole
+      // second, and the third's first six.
+      await card.press(5);
+      await card.press(37, { shiftKey: true });
+      const edges = (element: HTMLElement | null) => ["top", "bottom", "start", "end"]
+        .filter((edge) => element?.classList.contains(`is-edge-${edge}`));
+      // A byte has no edge where the byte above or below it is selected too.
+      expect([5, 20, 21, 22, 32, 37].map((byte) => edges(card.cell(byte))))
+        .toEqual([["top", "start"], ["top"], [], ["bottom"], ["bottom", "start"], ["bottom", "end"]]);
+      // The hex closes the region at each group, as its gap does; the ASCII
+      // only where a row ends.
+      expect([7, 8, 15, 16].map((byte) => edges(card.cell(byte))))
+        .toEqual([["top", "end"], ["top", "start"], ["top", "end"], ["top", "start"]]);
+      expect([7, 8, 15, 16].map((byte) => edges(card.char(byte))))
+        .toEqual([["top"], ["top"], ["top", "end"], ["top", "start"]]);
+      // Nothing outside the selection has an edge.
+      expect([4, 38].map((byte) => edges(card.cell(byte)))).toEqual([[], []]);
+    } finally {
+      await card.dispose();
+    }
+  });
+
   test("sweeps the bytes a held press crosses, past a click's tremor and only while the button is held", async () => {
     const card = await mountBrowser([storedView()]);
     try {
@@ -1053,6 +1096,11 @@ describe("the Bytes page", () => {
       expect(card.cell(5)?.className).toContain("is-field-selected");
       expect(card.cell(6)?.className).toContain("is-field-selected");
       expect(card.cell(7)?.className).not.toContain("is-field-selected");
+      // Outlined as one run: its first byte opens it, its last closes it.
+      expect(card.cell(5)?.className).toContain("is-run-start");
+      expect(card.cell(5)?.className).not.toContain("is-run-end");
+      expect(card.cell(6)?.className).toContain("is-run-end");
+      expect(card.cell(6)?.className).not.toContain("is-run-start");
       // One byte reads as the numbers one byte holds: never wider.
       expect(card.numbers()).toEqual(["int8", "uint8", "varint", "zigzag"]);
       expect(card.reading("int8")).toBe(String(byteOf(5)));
@@ -1078,6 +1126,13 @@ describe("the Bytes page", () => {
       });
       expect([1, 2, 3].every((byte) => card.cell(byte)?.className.includes("is-field-hover"))).toBe(true);
       expect(card.cell(4)?.className).not.toContain("is-field-hover");
+      expect([1, 2, 3].map((byte) => ["is-run-start", "is-run-end"].filter((edge) => card.cell(byte)?.classList.contains(edge))))
+        .toEqual([["is-run-start"], [], ["is-run-end"]]);
+      // A field past a row's end is a run in each row it reaches.
+      await card.click(card.fields()[6]!);
+      expect(card.selected()).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18]);
+      const edges = (byte: number) => ["is-run-start", "is-run-end"].filter((edge) => card.cell(byte)?.classList.contains(edge));
+      expect([10, 15, 16, 18].map(edges)).toEqual([["is-run-start"], ["is-run-end"], ["is-run-start"], ["is-run-end"]]);
       // A part of the legend is selected whole; across fields, no one field is current.
       await card.click(buttonNamed(container, "Page header0000–0013 · 20 B"));
       expect(card.selected()).toHaveLength(20);

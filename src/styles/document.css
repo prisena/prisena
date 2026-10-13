@@ -422,7 +422,8 @@
  * (ADR-0178) — the header that describes what follows violet, how values nest
  * gold, which are present pink, the values and their dictionary teal, and
  * bytes that cannot be told apart as stored (compressed, or no section's)
- * slate under a hatch. Accent stays the selection's alone.
+ * slate, hatched where a strip draws the view whole. Accent stays the
+ * selection's alone.
  */
 .document-hex { --byte-tone: var(--text-code); }
 :is(.document-hex, .document-bytes__part-entry, .document-bytes__part, .document-bytes__byte, .document-bytes__char).is-header { --byte-tone: var(--byte-header); }
@@ -432,135 +433,160 @@
 :is(.document-hex, .document-bytes__part-entry, .document-bytes__part, .document-bytes__byte, .document-bytes__char).is-opaque { --byte-tone: var(--byte-opaque); }
 .document-hex { display: block; min-width: 0; max-width: 100%; overflow: hidden; padding: 1px 4px; color: color-mix(in srgb, var(--byte-tone) 72%, var(--text-primary)); background: color-mix(in srgb, var(--byte-tone) 8%, transparent); box-shadow: inset 2px 0 color-mix(in srgb, var(--byte-tone) 52%, transparent); font: 11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 /*
- * The rows of bytes (ADR-0178): one offset column frozen at the start, the
- * bytes in hexadecimal (in groups of eight) or bits (in groups of four), then
- * ASCII. Every width is in character cells of the monospace face, the same
- * cells `BYTE_ROW_CELLS` counts to choose how many bytes a row holds.
+ * The rows of bytes (ADR-0178), drawn as a page draws a listing (ADR-0156):
+ * no frame and no surface of their own, a head band in the account's tone,
+ * a hairline between the offsets, the bytes and their ASCII, and the
+ * offsets' words on the page's text edge (`--byte-row-edge`). The bytes are
+ * hexadecimal in groups of eight or bits in groups of four. Every other
+ * width is in character cells of the monospace face, the same cells
+ * `BYTE_ROW_CELLS` counts to choose how many bytes a row holds.
  */
-.document-bytes__probe { position: absolute; top: 0; left: 0; visibility: hidden; white-space: pre; pointer-events: none; }
-.document-bytes__row { height: 22px; width: max-content; min-width: 100%; display: flex; align-items: stretch; }
-.document-bytes__offset { position: sticky; z-index: 1; left: 0; flex: 0 0 auto; width: var(--byte-gutter, calc((var(--byte-offset-digits, 4) + 2) * 1ch + 1px)); padding: 0 1ch; color: var(--text-faint); text-align: right; white-space: nowrap; background: color-mix(in srgb, var(--byte-opaque) 4%, var(--surface-code)); border-right: 1px solid var(--border-cell); }
-.document-bytes__hex { flex: 0 0 auto; display: flex; align-items: center; padding: 0 calc(1ch - .4ch) 0 1ch; border-right: 1px solid var(--border-cell); }
-.document-bytes__byte { width: 2.5ch; height: 19px; flex: 0 0 auto; margin-right: .4ch; color: var(--text-code); line-height: 19px; text-align: center; border-radius: 3px; }
-.document-bytes__byte.is-binary { width: 8.8ch; margin-right: .6ch; }
-.document-bytes__byte.is-group-end { margin-right: 1.4ch; }
-.document-bytes__byte.is-binary.is-group-end { margin-right: 1.6ch; }
-.document-bytes__ascii { flex: 1 0 auto; display: flex; align-items: center; padding: 0 1ch; color: var(--text-code); white-space: pre; }
-.document-bytes__char { width: 1.15ch; flex: 0 0 auto; text-align: center; border-radius: 2px; }
-.document-bytes__byte:is(.is-header, .is-structure, .is-presence, .is-values, .is-dictionary, .is-opaque) { color: color-mix(in srgb, var(--byte-tone) 72%, var(--text-primary)); background: color-mix(in srgb, var(--byte-tone) 14%, transparent); box-shadow: inset 0 -2px color-mix(in srgb, var(--byte-tone) 70%, transparent); }
-.document-bytes__byte.is-opaque { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--byte-tone) 14%, transparent) 0 3px, color-mix(in srgb, var(--byte-tone) 5%, transparent) 3px 6px); }
+.document-bytes__probe { position: absolute; top: 0; left: 0; visibility: hidden; font: 11px var(--font-mono); white-space: pre; pointer-events: none; }
+.document-bytes__row { height: 22px; width: max-content; min-width: 100%; display: flex; align-items: stretch; font: 11px/22px var(--font-mono); }
+.document-bytes__offset { position: sticky; z-index: 1; left: 0; flex: 0 0 auto; width: var(--byte-gutter); padding: 0 1ch 0 var(--byte-row-edge, 1ch); color: var(--text-faint); text-align: right; white-space: nowrap; background: var(--surface-workbench); border-right: 1px solid var(--border-cell); }
+.document-bytes__hex { flex: 0 0 auto; display: flex; padding: 0 1ch; border-right: 1px solid var(--border-cell); }
+.document-bytes__ascii { flex: 1 0 auto; display: flex; padding: 0 1ch; color: var(--text-code); white-space: pre; }
+/* A byte is flat. Its cell takes the gap after it and the row's height, so a
+ * part's tint runs unbroken across a group and down the rows, as a
+ * highlighter marks words: a stretch of evidence, never a key of its own. */
+.document-bytes__byte { width: 2.9ch; flex: 0 0 auto; color: var(--text-code); text-align: center; }
+.document-bytes__byte.is-binary { width: 9.4ch; }
+.document-bytes__byte.is-group-end { margin-right: 1ch; }
+.document-bytes__char { width: 1.15ch; flex: 0 0 auto; text-align: center; }
+.document-bytes__byte:is(.is-header, .is-structure, .is-presence, .is-values, .is-dictionary, .is-opaque) { color: color-mix(in srgb, var(--byte-tone) 72%, var(--text-primary)); background: color-mix(in srgb, var(--byte-tone) 10%, transparent); }
 .document-bytes__char:is(.is-header, .is-structure, .is-presence, .is-values, .is-dictionary, .is-opaque) { color: color-mix(in srgb, var(--byte-tone) 72%, var(--text-primary)); }
-/* A header's fields alternate two shades of its hue, a hairline where each starts. */
-.document-bytes__byte.is-header.is-field-alt { background: color-mix(in srgb, var(--byte-tone) 22%, transparent); }
-.document-bytes__byte.is-field-start { box-shadow: inset 1px 0 color-mix(in srgb, var(--byte-tone) 90%, var(--text-primary)), inset 0 -2px color-mix(in srgb, var(--byte-tone) 70%, transparent); }
-.document-bytes__byte.is-field-hover, .document-bytes__byte.is-field-selected { outline: 1px solid color-mix(in srgb, var(--byte-tone, var(--text-code)) 80%, var(--text-primary)); outline-offset: -1px; }
-.document-bytes__byte:is(.is-unread, .is-failed) { color: var(--text-faint); background: transparent; box-shadow: none; }
+/* A header's fields alternate two shades of its hue. */
+.document-bytes__byte.is-header.is-field-alt { background: color-mix(in srgb, var(--byte-tone) 18%, transparent); }
+/* The field under the pointer, or the one the selection is inside, is
+ * outlined as one run of its bytes in each row and group. */
+.document-bytes__byte:is(.is-field-hover, .is-field-selected) { position: relative; }
+.document-bytes__byte:is(.is-field-hover, .is-field-selected)::after { position: absolute; inset: 0; border: 1px solid color-mix(in srgb, var(--byte-tone, var(--text-code)) 80%, var(--text-primary)); border-inline-width: 0; content: ""; pointer-events: none; }
+.document-bytes__byte:is(.is-field-hover, .is-field-selected).is-run-start::after { border-inline-start-width: 1px; }
+.document-bytes__byte:is(.is-field-hover, .is-field-selected).is-run-end::after { border-inline-end-width: 1px; }
+.document-bytes__byte:is(.is-unread, .is-failed) { color: var(--text-faint); background: transparent; }
 .document-bytes__byte.is-failed { color: color-mix(in srgb, var(--status-danger) 70%, var(--text-faint)); }
 .document-bytes__char:is(.is-unread, .is-failed) { color: var(--text-faint); }
-/* The selection: every byte it holds as a selected table row is drawn, its
- * part's line kept, and the byte the reader is at in solid accent. It is a
- * state over every part's tint, a header field's alternate shade among them,
- * so its rules outrank theirs. */
-.document-bytes__rows :is(.document-bytes__byte[aria-selected="true"], .document-bytes__char.is-selected) { color: var(--accent-fg); background: var(--accent-soft); }
-.document-bytes__rows :is(.document-bytes__byte, .document-bytes__char).is-focus { color: var(--on-accent); background: var(--accent-strong); box-shadow: 0 0 0 1px var(--accent-border); outline: 0; }
-/* A part of a view, named as the Workbench names a part (ADR-0178): its mark
- * in the part's tone on a tint of it, as a flow stage frames its value, its
- * words and extent, then the marked facts that say how its bytes are stored,
- * each a tag in its own registry colour. Compressed or unmapped bytes keep
- * their hatch. Pressing an entry selects the part. */
-.document-bytes__part-entry { min-width: 0; max-width: 100%; min-height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 1px 7px 1px 5px; color: var(--text-secondary); background: color-mix(in srgb, var(--byte-tone) 7%, var(--surface-panel)); border: 1px solid color-mix(in srgb, var(--byte-tone) 30%, var(--border-subtle)); border-radius: var(--radius-inner); font: inherit; text-align: start; cursor: pointer; }
-.document-bytes__part-entry.is-opaque { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--byte-tone) 11%, var(--surface-panel)) 0 3px, color-mix(in srgb, var(--byte-tone) 3%, var(--surface-panel)) 3px 6px); }
+/* The selection: its bytes washed as the editor's selected text is, the
+ * region they cover outlined in accent wherever a byte beside it is outside
+ * (`is-edge-*`, the hex closed at each group), and the byte the reader is at
+ * in solid accent. It is a state over every part's tint, a header field's
+ * alternate shade among them, and over a field's outline, so its rules come
+ * after theirs and outrank them. */
+.document-bytes__rows :is(.document-bytes__byte[aria-selected="true"], .document-bytes__char.is-selected) { position: relative; color: var(--accent-fg); background: var(--selection-row); }
+.document-bytes__rows :is(.document-bytes__byte[aria-selected="true"], .document-bytes__char.is-selected)::after { position: absolute; inset: 0; border: 0 solid var(--accent); content: ""; pointer-events: none; }
+.document-bytes__rows .is-selected.is-edge-top::after { border-top-width: 1px; }
+.document-bytes__rows .is-selected.is-edge-bottom::after { border-bottom-width: 1px; }
+.document-bytes__rows .is-selected.is-edge-start::after { border-inline-start-width: 1px; }
+.document-bytes__rows .is-selected.is-edge-end::after { border-inline-end-width: 1px; }
+.document-bytes__rows :is(.document-bytes__byte, .document-bytes__char).is-focus { color: var(--on-accent); background: var(--accent-strong); }
+/* The head band, a listing's: the account's tone over the page's surface,
+ * with no rule under it. Its column numbers are labels, not bytes. */
+.document-bytes__head { --byte-head-band: color-mix(in srgb, var(--account-tone, var(--text-muted)) 11%, var(--surface-workbench)); position: sticky; z-index: 2; top: 0; height: 27px; color: var(--text-muted); background: var(--byte-head-band); font-weight: 650; line-height: 27px; }
+.document-bytes__head .document-bytes__offset { overflow: hidden; color: var(--text-muted); text-align: left; text-overflow: ellipsis; background: var(--byte-head-band); }
+.document-bytes__head .document-bytes__byte { color: var(--text-faint); }
+/* The head's ASCII ends on its word, so four bytes a row, whose ASCII is
+ * narrower than the word with its room after it, never widen the head past
+ * its rows. */
+.document-bytes__head .document-bytes__ascii { padding-inline-end: 0; }
+/*
+ * A part of a view, named as the Workbench names a part (ADR-0178): its mark
+ * in the part's tone, its words and extent, then the marked facts that say
+ * how its bytes are stored, each a tag in its own registry colour. An entry
+ * is a way in, drawn as a picture's references are (`quick-look-layout__node`):
+ * no frame and no fill until the pointer is on it, its mark on the text edge.
+ * Pressing it selects the part.
+ */
+.document-bytes__legend { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 2px var(--space-3); margin: 0 0 0 -6px; padding: 0; font-size: var(--font-size-xs); line-height: 1.4; list-style: none; }
+/* In a narrow pane an entry keeps to the row, its words eliding before its extent and tags. */
+.document-bytes__legend > li { min-width: 0; max-width: 100%; display: flex; }
+.document-bytes__part-entry { min-width: 0; max-width: 100%; min-height: 22px; display: inline-flex; align-items: center; gap: 6px; padding: 1px 6px; color: var(--text-secondary); background: none; border: 0; border-radius: var(--radius-control); font: inherit; text-align: start; cursor: pointer; }
 .document-bytes__part-entry > .workbench-icon { width: 14px; height: 14px; flex: 0 0 auto; color: var(--byte-tone); font-size: 14px; }
-.document-bytes__part-entry:hover:not(:disabled) { color: var(--text-primary); border-color: color-mix(in srgb, var(--byte-tone) 60%, var(--border-subtle)); }
-.document-bytes__part-entry:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.document-bytes__part-entry:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.document-bytes__part-entry:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .document-bytes__part-entry:disabled { cursor: default; }
 .document-bytes__part-label { min-width: 0; overflow: hidden; color: var(--text-primary); text-overflow: ellipsis; white-space: nowrap; }
 .document-bytes__part-tags { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; }
-.document-bytes__legend { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin: 0; padding: 0; font-size: 11px; line-height: 1.4; list-style: none; }
-/* In a narrow pane an entry keeps to the row, its words eliding before its extent and tags. */
-.document-bytes__legend > li { min-width: 0; max-width: 100%; display: flex; }
 .document-bytes__extent { color: var(--text-faint); font: 11px var(--font-mono); white-space: nowrap; }
 .document-bytes__empty { min-height: 96px; display: grid; place-items: center; padding: 18px; color: var(--text-muted); }
 /*
- * A page's preview of its bytes: the parts of each view, then the first
- * bytes as stored, each a way into the Bytes page. It neither scrolls nor
- * reads.
+ * A page's preview of its bytes: the parts of each view on the section's
+ * text edge, then the first bytes as stored under the Bytes page's head,
+ * each a way into the Bytes page. It neither scrolls nor reads.
  */
-.document-bytes-preview { min-width: 0; display: grid; gap: 6px; padding: 6px var(--card-inset, 11px) 8px; color: var(--text-secondary); }
-.document-bytes-preview__more { min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; font-size: 11px; }
+.document-bytes-preview { min-width: 0; display: grid; gap: 6px; padding: 6px 0 8px; color: var(--text-secondary); }
+.document-bytes-preview > :not(.document-bytes-preview__rows) { margin-inline: var(--card-inset, 11px); }
+/* Every legend's marks start on the text edge, as the page's own do. */
+.document-bytes-preview > .document-bytes__legend { margin-inline-start: calc(var(--card-inset, 11px) - 6px); }
+/* Another view's parts under its name. */
+.document-bytes-preview__more { min-width: 0; display: grid; gap: 2px; font-size: var(--font-size-xs); }
 .document-bytes-preview__view { color: var(--text-muted); white-space: nowrap; }
-.document-bytes-preview__rows { position: relative; min-width: 0; overflow: hidden; padding: 3px 0; background: var(--surface-code); border-radius: var(--radius-inner); font: 11px/22px var(--font-mono); }
-.document-bytes-preview__rows.is-openable .document-bytes__byte,
-.document-bytes-preview__rows.is-openable .document-bytes__char { cursor: pointer; }
-.document-bytes-preview__rows.is-openable .document-bytes__byte:hover { outline: 1px solid var(--accent-border); outline-offset: -1px; }
+.document-bytes-preview__rows { --byte-row-edge: var(--card-inset, 11px); --byte-gutter: calc(var(--byte-row-edge) + (var(--byte-offset-digits, 4) + 1) * 1ch + 1px); position: relative; min-width: 0; overflow: hidden; margin-top: 2px; }
 .document-bytes-preview__rows .document-bytes__offset { position: static; }
+.document-bytes-preview__rows.is-openable .document-bytes__row:not(.document-bytes__head) :is(.document-bytes__byte, .document-bytes__char) { cursor: pointer; }
+.document-bytes-preview__rows.is-openable .document-bytes__row:not(.document-bytes__head) .document-bytes__byte:hover { color: var(--text-primary); background: var(--surface-hover); }
+.document-bytes-preview__unread { margin: 0; padding: 4px var(--card-inset, 11px); color: var(--text-muted); font-size: var(--font-size-xs); }
 /*
- * The Bytes page (ADR-0178) is an instrument, as the Query editor is: one
- * heading line, then one box framed as the SQL editor's is — the toolbar, the
- * parts, the grid and its status line. The grid takes whatever height the
- * pane leaves, whatever the view's length, so a short view ends in empty code
- * surface rather than a short box. It keeps its head and five rows; in a pane
- * too short for that the page scrolls instead (`overflow: clip` keeps the
- * box's content-based floor, which `hidden` would drop).
+ * The Bytes page (ADR-0178) is an instrument that fills its pane, as the
+ * Query editor does, drawn in the page's own grammar (ADR-0156): the page's
+ * identity bar, then one section that opens on the section rule — its
+ * choices and the view's parts on the page's text edge, the rows under their
+ * head band, and the status strip a listing ends in, which also states the
+ * view's evidence. Nothing frames it. The rows take whatever height the pane
+ * leaves, so a short view ends on the page's surface with the offsets' rule
+ * running on to the strip. The section keeps its head and five rows; in a
+ * pane too short for that the page scrolls instead (`overflow: clip` keeps
+ * the section's content-based floor, which `hidden` would drop).
  */
+.session-page-scroll.is-fill:has(.document-bytes-panel, .document-bytes-page) { overflow: auto; }
+.session-page-content.is-fill > :has(> .document-bytes-panel) { min-height: 0; display: flex; flex-direction: column; }
+.document-bytes-panel { flex: 1 1 auto; min-height: 0; display: grid; grid-template-rows: auto 1fr; gap: var(--space-4); }
+.document-bytes-panel > .document-bytes-browser { container: document-bytes / inline-size; border-top: 1px solid var(--border-section); }
+.account-page.document-bytes-page { min-height: 0; }
 .document-bytes { width: 100%; min-width: 0; display: flex; flex-direction: column; overflow: clip; color: var(--text-secondary); }
 .document-bytes > * { flex: none; }
-.document-bytes__toolbar { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 6px var(--card-inset, 9px); background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle); }
+.document-bytes__toolbar { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--page-inset) 0; }
 /* Each choice is captioned as a picture's readings are (`quick-look-segmented`):
  * a small caps word naming what is chosen, then its options on the shared strip. */
 .document-bytes__choice { min-width: 0; display: inline-flex; align-items: center; gap: var(--space-1); }
 .document-bytes__caption { padding-inline-end: 2px; color: var(--text-muted); font-size: var(--font-size-2xs); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
-.document-bytes__goto { min-width: 160px; max-width: 360px; height: 26px; flex: 1 1 160px; display: flex; align-items: center; color: var(--text-muted); background: var(--surface-code); border: 1px solid var(--control-border); border-radius: var(--radius-control); overflow: hidden; }
+/* The offset field closes the line, as a search field closes a toolbar. */
+.document-bytes__goto { min-width: 160px; max-width: 360px; height: 26px; flex: 1 1 160px; display: flex; align-items: center; margin-inline-start: auto; color: var(--text-muted); background: var(--surface-code); border: 1px solid var(--control-border); border-radius: var(--radius-control); overflow: hidden; }
 .document-bytes__goto:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .document-bytes__goto > .workbench-icon { width: 13px; height: 13px; flex: 0 0 auto; margin-left: 7px; font-size: 13px; }
 .document-bytes__goto input { min-width: 64px; height: 24px; flex: 1; padding: 0 6px; color: var(--text-primary); background: transparent; border: 0; outline: 0; font: 11px var(--font-mono); }
 .document-bytes__goto input::placeholder { color: var(--text-faint); }
 .document-bytes__goto > .control-button { min-height: 24px; flex: 0 0 auto; border-width: 0 0 0 1px; border-radius: 0; }
 .document-bytes__refusal { flex: 1 1 100%; margin: 0; color: var(--status-danger); font-size: 11px; }
-.document-bytes__parts { min-width: 0; display: grid; gap: 5px; padding: 7px var(--card-inset, 11px) 6px; border-bottom: 1px solid var(--border-subtle); }
-.document-bytes__strip { position: relative; height: 8px; display: flex; gap: 1px; overflow: hidden; border-radius: 2px; background: var(--surface-code); }
+/* The view's parts: a strip of the whole view, drawn as a picture's bars are
+ * (`document-bars__track`), one fill per part and a mark over the selected
+ * bytes — a figure, not a control — then the legend. */
+.document-bytes__parts { min-width: 0; display: grid; gap: var(--space-2); padding: var(--space-3) var(--page-inset); }
+.document-bytes__strip { position: relative; height: 8px; display: flex; gap: 1px; overflow: hidden; border-radius: 2px; background: var(--surface-selection-neutral); }
 .document-bytes__strip > span { min-width: 3px; flex-basis: 0; }
-.document-bytes__part { background: color-mix(in srgb, var(--byte-tone) 70%, transparent); }
-.document-bytes__part.is-opaque { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--byte-tone) 70%, transparent) 0 3px, color-mix(in srgb, var(--byte-tone) 30%, transparent) 3px 6px); }
-.document-bytes__strip-mark { position: absolute; top: 0; bottom: 0; min-width: 2px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-strong); }
+.document-bytes__part { background: var(--byte-tone); }
+.document-bytes__part.is-opaque { background: repeating-linear-gradient(135deg, var(--byte-tone) 0 2px, color-mix(in srgb, var(--byte-tone) 35%, transparent) 2px 5px); }
+.document-bytes__strip-mark { position: absolute; top: 0; bottom: 0; min-width: 2px; background: var(--selection-row); box-shadow: inset 0 0 0 1px var(--accent); }
 .document-bytes-browser__grid { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; }
-/* Below the last row the offset column runs on to the grid's foot, as an
- * editor's gutter does: the viewport paints it where the sticky column
- * stands, the same width and hairline. It grows from nothing, not from its
- * rows: grown from them, every row would be the floor of each column box
- * around it, the page rather than the grid would scroll, and every row
- * would be drawn. */
-.document-bytes__viewport { --byte-gutter: calc((var(--byte-offset-digits, 4) + 2) * 1ch + 1px); position: relative; min-width: 0; min-height: 137px; flex: 1 1 0; overflow: auto; background: linear-gradient(to right, color-mix(in srgb, var(--byte-opaque) 4%, var(--surface-code)) 0 calc(var(--byte-gutter) - 1px), var(--border-cell) calc(var(--byte-gutter) - 1px) var(--byte-gutter), transparent var(--byte-gutter)) no-repeat, var(--surface-code); font: 11px/22px var(--font-mono); outline: 0; overscroll-behavior: contain; }
+.document-bytes > :is(.document-state, .document-bytes__empty) { flex: 1 1 auto; }
+/* Below the last row the offsets' rule runs on to the strip, as an editor's
+ * gutter does: the viewport paints it where the sticky column's own stands.
+ * The viewport grows from nothing, not from its rows: grown from them, every
+ * row would be the floor of each column box around it, the page rather than
+ * the grid would scroll, and every row would be drawn. */
+.document-bytes__viewport { --byte-row-edge: var(--page-inset, 1ch); --byte-gutter: calc(var(--byte-row-edge) + (var(--byte-offset-digits, 4) + 1) * 1ch + 1px); position: relative; min-width: 0; min-height: 137px; flex: 1 1 0; overflow: auto; background: linear-gradient(to right, transparent calc(var(--byte-gutter) - 1px), var(--border-cell) calc(var(--byte-gutter) - 1px) var(--byte-gutter), transparent var(--byte-gutter)) no-repeat; font: 11px/22px var(--font-mono); outline: 0; overscroll-behavior: contain; }
 .document-bytes__viewport:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 /* The grid's bytes are pressed and swept as items are, never selected as the page's text. */
 .document-bytes__viewport { -webkit-user-select: none; user-select: none; cursor: default; }
-.document-bytes__head { position: sticky; z-index: 2; top: 0; height: 27px; color: var(--text-muted); background: var(--surface-table-header); border-bottom: 1px solid var(--border-cell); font-weight: 650; line-height: 26px; }
-.document-bytes__head .document-bytes__offset { overflow: hidden; color: var(--text-muted); text-align: left; text-overflow: ellipsis; background: var(--surface-table-header); }
-.document-bytes__head .document-bytes__byte { color: var(--text-faint); }
-.document-bytes__head .document-bytes__ascii { padding-inline: 1ch; }
 .document-bytes__body { position: relative; min-width: 100%; }
 .document-bytes__rows { position: absolute; top: 0; left: 0; min-width: 100%; }
 .document-bytes__rows .document-bytes__byte:not(.is-void, [aria-selected="true"]):hover { color: var(--text-primary); background: var(--surface-hover); }
-.document-bytes__status { min-width: 0; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 5px var(--card-inset, 11px); color: var(--text-muted); border-top: 1px solid var(--border-subtle); font-size: 11px; }
+/* The status strip a listing ends in (`virtual-table__status`): the rows'
+ * layout and the read in flight first, the view's evidence at its end. */
+.document-bytes__status { min-width: 0; min-height: 23px; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 2px var(--page-inset); color: var(--text-muted); background: var(--surface-table-footer); border-top: 1px solid var(--border-subtle); font-size: var(--font-size-xs); }
 .document-bytes__state { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .document-bytes__state.is-failed { color: var(--status-danger); }
 .document-bytes__layout { color: var(--text-faint); white-space: nowrap; }
-/*
- * The Bytes page fills its pane as the Query editor does: the page's own
- * subject bar — the bytes mark in the page's tone, the view it shows as the
- * eyebrow, the page's name and kind — with the chips that state its evidence
- * and the read that shows the Selected bytes Tool trailing it, then the box,
- * which takes the rest. The page's own account page — a page whose bytes are
- * not read yet — flows and scrolls as any page does.
- */
-.session-page-scroll.is-fill:has(.document-bytes-panel, .document-bytes-page) { overflow: auto; }
-.session-page-content.is-fill > :has(> .document-bytes-panel) { min-height: 0; display: flex; flex-direction: column; }
-.document-bytes-panel { flex: 1 1 auto; min-height: 0; display: grid; grid-template-rows: auto 1fr; gap: var(--space-3); }
-.document-bytes-panel__head { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-.document-bytes-panel__trail { min-width: 0; display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-inline-start: auto; }
-.document-bytes-panel__chips { min-width: 0; display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 4px 6px; }
-.document-bytes-panel > .document-bytes-browser { container: document-bytes / inline-size; background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
-.account-page.document-bytes-page { min-height: 0; }
+.document-bytes__evidence { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin-inline-start: auto; }
 /* Where the captions would push the offset field under the choices, the
  * choices drop them, as a picture's do in a narrow card: each keeps its
  * `aria-label`, and its options already say what they choose between. */
@@ -592,7 +618,7 @@
   .document-bytes__byte.is-presence { text-decoration-style: dotted; }
   .document-bytes__byte:is(.is-values, .is-dictionary) { text-decoration-style: double; }
   .document-bytes__byte.is-opaque { text-decoration-style: wavy; }
-  .document-bytes__part-entry { color: CanvasText; background: Canvas; border-color: CanvasText; }
+  .document-bytes__part-entry { color: CanvasText; background: Canvas; border: 1px solid CanvasText; }
   .document-bytes__part-entry > .workbench-icon { color: CanvasText; }
   .document-bytes__part-entry > .document-bytes__part-label { text-decoration: underline 2px; text-underline-offset: 3px; }
   .document-bytes__part-entry.is-structure > .document-bytes__part-label { text-decoration-style: dashed; }
@@ -602,7 +628,9 @@
   .document-bytes__part { background: CanvasText; }
   .document-bytes__strip-mark { background: Highlight; }
   .document-bytes__byte.is-field-start { border-left: 1px solid CanvasText; }
+  .document-bytes__byte:is(.is-field-hover, .is-field-selected)::after { border-color: CanvasText; }
   .document-bytes__rows :is(.document-bytes__byte[aria-selected="true"], .document-bytes__char.is-selected) { color: HighlightText; background: Highlight; text-decoration: none; }
+  .document-bytes__rows :is(.document-bytes__byte[aria-selected="true"], .document-bytes__char.is-selected)::after { border-color: CanvasText; }
   .document-bytes__rows .document-bytes__byte.is-focus { outline: 2px solid CanvasText; outline-offset: -2px; }
   .document-flow__stage { border-color: CanvasText; }
 }

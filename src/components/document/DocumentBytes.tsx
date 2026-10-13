@@ -218,22 +218,32 @@ function useByteWindows(
   return { held, failed, reading: readingWindow, read, wait, retry };
 }
 
+/** A grid's measure: one character cell of its face, and the room before its offsets, in pixels. */
+interface CellMeasure {
+  readonly cell: number;
+  readonly edge: number;
+}
+
 /**
- * How many character cells of the grid's monospace face fit in `container`,
- * measured by a probe of that face inside it: 0 until both are laid out.
+ * How many character cells of the grid's monospace face fit in `container`
+ * after the room its rows keep before their offsets (`--byte-row-edge`, the
+ * page's text edge), measured by a probe of that face inside it: 0 until
+ * both are laid out.
  */
 function useCharacterCells(
   container: RefObject<HTMLElement | null>,
   probe: RefObject<HTMLElement | null>,
 ): number {
   const { width } = useObservedSize(container);
-  const [cell, setCell] = useState(0);
+  const [measure, setMeasure] = useState<CellMeasure>({ cell: 0, edge: 0 });
   useLayoutEffect(() => {
     const measured = probe.current?.getBoundingClientRect().width ?? 0;
-    const next = measured > 0 ? measured / PROBE_CHARACTERS : 0;
-    setCell((current) => (current === next ? current : next));
-  }, [probe, width]);
-  return cell > 0 && width > 0 ? width / cell - ROW_SLACK_CELLS : 0;
+    const cell = measured > 0 ? measured / PROBE_CHARACTERS : 0;
+    const element = container.current;
+    const edge = element === null ? 0 : Number.parseFloat(getComputedStyle(element).getPropertyValue("--byte-row-edge")) || 0;
+    setMeasure((current) => (current.cell === cell && current.edge === edge ? current : { cell, edge }));
+  }, [container, probe, width]);
+  return measure.cell > 0 && width > 0 ? (width - measure.edge) / measure.cell - ROW_SLACK_CELLS : 0;
 }
 
 function ByteProbe({ probe }: { probe: RefObject<HTMLSpanElement | null> }) {
@@ -296,13 +306,50 @@ function BytePart({ range, extent, title, disabled = false, onActivate }: {
 }
 
 /**
+ * The head of a view's rows, the band a listing's head is: the offsets'
+ * name over their column, each byte's column across a row, and ASCII. A
+ * preview's head is a picture's (`presentational`), its rows a group rather
+ * than a grid.
+ */
+function ByteHead({ display, perRow, offsetLabel, hexRef, presentational = false }: {
+  display: ByteDisplay;
+  perRow: number;
+  offsetLabel: string;
+  hexRef?: RefObject<HTMLSpanElement | null>;
+  presentational?: boolean;
+}) {
+  const { t } = useI18n();
+  const group = bytesPerGroup(display);
+  const header = presentational ? undefined : "columnheader";
+  return (
+    <div role={presentational ? undefined : "row"} aria-rowindex={presentational ? undefined : 1}
+      aria-hidden={presentational || undefined} className="document-bytes__row document-bytes__head">
+      <span role={header} className="document-bytes__offset" title={offsetLabel}>{offsetLabel}</span>
+      <span ref={hexRef} role={header} className="document-bytes__hex">
+        {Array.from({ length: perRow }, (_, column) => (
+          <span key={column} className={`document-bytes__byte is-${display}${column % group === group - 1 && column < perRow - 1 ? " is-group-end" : ""}`}>
+            {hexOffset(column, 2)}
+          </span>
+        ))}
+      </span>
+      <span role={header} className="document-bytes__ascii">{t("document.bytesAscii")}</span>
+    </div>
+  );
+}
+
+/** How many character cells an offset column holds: its digits, or its head's words up to sixteen. */
+function offsetColumnCells(digits: number, label: string): number {
+  return Math.max(digits, Math.min(16, label.length));
+}
+
+/**
  * A `bytes` block on its page (ADR-0178): a preview of what the Bytes page
  * shows whole. It names the parts of each view by their marks, each a way
  * into the Bytes page with the part selected, and draws the first 64 bytes
- * as they are stored, sixteen to a row (eight when narrow), each in its
- * part's tone with a hairline where a decoded field starts. A byte opens the
- * Bytes page with it selected. It reads nothing: it draws what the page
- * delivered.
+ * as they are stored, under the Bytes page's head, sixteen to a row (eight
+ * when narrow), each in its part's tone, a header's fields in alternate
+ * shades. A byte opens the Bytes page with it selected. It reads nothing:
+ * it draws what the page delivered.
  */
 export function DocumentBytesPreview({ id, title, block, visual, provenance, places }: {
   id: string;
@@ -321,8 +368,9 @@ export function DocumentBytesPreview({ id, title, block, visual, provenance, pla
   const view = block.views[0]!;
   const shown = Math.min(BYTES_PREVIEW_LENGTH, view.length);
   const digits = offsetDigits(Math.max(0, shown - 1));
+  const offsetCells = offsetColumnCells(digits, view.offsetLabel);
   const cells = useCharacterCells(rowsRef, probe);
-  const perRow = cells > 0 && fitBytesPerRow("hex", cells, digits) < 16 ? 8 : 16;
+  const perRow = cells > 0 && fitBytesPerRow("hex", cells, offsetCells) < 16 ? 8 : 16;
   const bytes = useMemo(
     () => view.firstWindow === undefined ? null : hexBytes(view.firstWindow.slice(0, 2 * shown)),
     [shown, view.firstWindow],
@@ -390,11 +438,17 @@ export function DocumentBytesPreview({ id, title, block, visual, provenance, pla
             ))}
             <div ref={rowsRef} className={`document-bytes-preview__rows${open === null ? "" : " is-openable"}`}
               role="group" aria-label={t("document.bytesPreviewRows", { count: formats.number(shown) })}
+              style={{ "--byte-offset-digits": offsetCells } as CSSProperties}
               onClick={pick}>
               <ByteProbe probe={probe} />
               {bytes === null
-                ? <p className="document-bytes__status" role="status">{t("document.bytesPreviewUnread")}</p>
-                : rows}
+                ? <p className="document-bytes-preview__unread" role="status">{t("document.bytesPreviewUnread")}</p>
+                : (
+                  <>
+                    <ByteHead display="hex" perRow={perRow} offsetLabel={view.offsetLabel} presentational />
+                    {rows}
+                  </>
+                )}
             </div>
           </>
         )}
@@ -635,32 +689,25 @@ export function DocumentBytesBrowser({
             onSelect={(next, reveal) => select(next, false, reveal)}
             onShown={onShown}
           />
-          <ByteStatus view={view} viewIndex={viewIndex} windows={windows} wanted={wanted}
-            shown={shown.view === viewIndex ? shown : null} />
         </div>
       </>
     );
   }
   return (
-    <div className="document-bytes-panel">
-      {/* The page's own subject bar, as the page it belongs to draws it: the
+    <div className={`document-bytes-panel is-${tone}`}>
+      {/* The page's own identity bar, as the page it belongs to draws it: the
         * bytes mark in the page's tone, the view it shows, the page's name and
-        * its kind. The instrument states its evidence in the chip vocabulary,
-        * as a card's head would (ADR-0075, ADR-0157). */}
-      <div className="document-bytes-panel__head">
+        * its kind, and the page's reads after them. */}
+      <div className="account-page__identity document-bytes-panel__head">
         <AccountSubjectBar icon="bytes" tone={tone} kind={`${title} · ${view.label}`} name={subject} badges={badges} />
-        <span className="document-bytes-panel__trail">
-          <span className="document-bytes-panel__chips">
-            <CoverageChip coverage={coverage} />
-            <ProvenanceChip provenance={view.fileOffset === undefined ? "decoderNative" : provenance} />
-          </span>
-          {showSelectedBytes && (
+        {showSelectedBytes && (
+          <div className="account-page__actions">
             <span className="document-page-actions control-row" role="group" aria-label={t("document.pageActions")}>
               <WorkbenchPageRead tone="data" icon="bytes" label={t("shell.selectedBytesView")}
                 description={t("document.readSelectedBytesDescription")} onActivate={showSelectedBytes} />
             </span>
-          )}
-        </span>
+          </div>
+        )}
       </div>
       <section id={id} className="document-bytes document-bytes-browser" aria-label={title}>
         <ByteToolbar
@@ -675,6 +722,20 @@ export function DocumentBytesBrowser({
           onGo={browsable ? (byte) => select({ anchor: byte, focus: byte }, true) : undefined}
         />
         {body}
+        {/* The grid's foot, as a listing's status strip: how its rows are
+          * laid out and what it is reading, then the view's evidence in the
+          * chip vocabulary, as an account's foot states its provenance
+          * (ADR-0075, ADR-0157). */}
+        <div className="document-bytes__status">
+          {browsable && (
+            <ByteStatus view={view} viewIndex={viewIndex} windows={windows} wanted={wanted}
+              shown={shown.view === viewIndex ? shown : null} />
+          )}
+          <span className="document-bytes__evidence">
+            <CoverageChip coverage={coverage} />
+            <ProvenanceChip provenance={view.fileOffset === undefined ? "decoderNative" : provenance} />
+          </span>
+        </div>
       </section>
     </div>
   );
@@ -877,7 +938,7 @@ function ByteGrid({
   const base = inFile ? view.fileOffset! : 0;
   const digits = offsetDigits(base + view.length - 1);
   const offsetLabel = inFile ? t("document.bytesFileOffset") : view.offsetLabel;
-  const offsetCells = Math.max(digits, Math.min(16, offsetLabel.length));
+  const offsetCells = offsetColumnCells(digits, offsetLabel);
   const cells = useCharacterCells(viewport, probe);
   const perRow = fitBytesPerRow(display, cells, offsetCells);
   const rows = byteRowCount(view.length, perRow);
@@ -1123,17 +1184,36 @@ function ByteGrid({
       const range = rangeAt(view.ranges ?? [], byte);
       let classes = byteClasses(range, fields, byte);
       const field = fieldIndexAt(fields, byte);
-      if (field !== null && field === hovered) classes += " is-field-hover";
-      if (field !== null && field === selectedField) classes += " is-field-selected";
-      if ((byte - rowStart) % group === group - 1 && byte < rowStart + perRow - 1) classes += " is-group-end";
+      const column = byte - rowStart;
+      if (field !== null && (field === hovered || field === selectedField)) {
+        // An outlined field is one run of its bytes in each row and group,
+        // closed where the field, the group or the row ends.
+        const { offset, length } = fields[field]!;
+        classes += field === hovered ? " is-field-hover" : "";
+        classes += field === selectedField ? " is-field-selected" : "";
+        if (byte === offset || column % group === 0) classes += " is-run-start";
+        if (byte === offset + length - 1 || column % group === group - 1 || byte === rowEnd - 1) classes += " is-run-end";
+      }
+      if (column % group === group - 1 && byte < rowStart + perRow - 1) classes += " is-group-end";
       const inSelection = byte >= start && byte <= end;
       if (inSelection) classes += " is-selected";
       if (byte === selection.focus) classes += " is-focus";
+      // The selection is outlined as one region: an edge wherever the byte
+      // beside it is outside, the hex closed at each group as a field's run is.
+      let hexEdges = "";
+      let charEdges = "";
+      if (inSelection) {
+        const across = (byte - perRow < start ? " is-edge-top" : "") + (byte + perRow > end ? " is-edge-bottom" : "");
+        const last = byte === end || byte === rowEnd - 1;
+        hexEdges = across + (byte === start || column % group === 0 ? " is-edge-start" : "")
+          + (last || column % group === group - 1 ? " is-edge-end" : "");
+        charEdges = across + (byte === start || column === 0 ? " is-edge-start" : "") + (last ? " is-edge-end" : "");
+      }
       const state = value === undefined ? (failedRow ? " is-failed" : " is-unread") : "";
       const offset = `${offsetLabel} 0x${hexOffset(base + byte, digits)}`;
       cellsDrawn.push(
         <span key={byte} id={cellId(byte)} role="gridcell" data-byte={byte}
-          className={`document-bytes__byte is-${display}${classes}${state}`}
+          className={`document-bytes__byte is-${display}${classes}${hexEdges}${state}`}
           aria-selected={inSelection}
           aria-label={value === undefined
             ? t("document.bytesSelectUnread", { offset })
@@ -1143,7 +1223,7 @@ function ByteGrid({
         </span>,
       );
       ascii.push(
-        <span key={byte} data-byte={byte} className={`document-bytes__char${classes}${state}`}>
+        <span key={byte} data-byte={byte} className={`document-bytes__char${classes}${charEdges}${state}`}>
           {value === undefined ? "·" : printableAscii(value)}
         </span>,
       );
@@ -1192,17 +1272,7 @@ function ByteGrid({
       onMouseLeave={fields.length > 0 ? () => setHovered(null) : undefined}
     >
       <ByteProbe probe={probe} />
-      <div role="row" aria-rowindex={1} className="document-bytes__row document-bytes__head">
-        <span role="columnheader" className="document-bytes__offset" title={offsetLabel}>{offsetLabel}</span>
-        <span ref={headBytes} role="columnheader" className="document-bytes__hex">
-          {Array.from({ length: perRow }, (_, column) => (
-            <span key={column} className={`document-bytes__byte is-${display}${column % group === group - 1 && column < perRow - 1 ? " is-group-end" : ""}`}>
-              {hexOffset(column, 2)}
-            </span>
-          ))}
-        </span>
-        <span role="columnheader" className="document-bytes__ascii">{t("document.bytesAscii")}</span>
-      </div>
+      <ByteHead display={display} perRow={perRow} offsetLabel={offsetLabel} hexRef={headBytes} />
       <div className="document-bytes__body" style={{ height: scroll.bodyHeight }}>
         <div ref={rowsElement} className="document-bytes__rows" style={{ transform: `translateY(${top}px)` }}>
           {drawn}
@@ -1253,7 +1323,7 @@ function ByteStatus({ view, viewIndex, windows, wanted, shown }: {
     state = <span className="document-bytes__state" role="status">{t("document.bytesNotReadable")}</span>;
   }
   return (
-    <div className="document-bytes__status">
+    <>
       {shown !== null && (
         <span className="document-bytes__layout">
           {t("document.bytesRows", {
@@ -1263,7 +1333,7 @@ function ByteStatus({ view, viewIndex, windows, wanted, shown }: {
         </span>
       )}
       {state}
-    </div>
+    </>
   );
 }
 

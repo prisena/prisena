@@ -23,10 +23,14 @@ interfaces are still experimental.
   longer share a violet, nor the header the accent) and by a mark of its
   own, with the codec, encoding and type tags its decoder stated after it;
   an offset field takes a decimal offset or a hexadecimal one after `0x`.
-  The Bytes page fills its pane as the Query editor does, with no card: the
-  page's own subject bar heads it — the bytes mark in the page's tone,
-  `Bytes · On disk`, the page's name and kind — states how much of the view
-  is loaded, and the grid takes the rest. The
+  The Bytes page fills its pane as the Query editor does, drawn as every page
+  is, with no card and no frame of its own: the page's own identity bar
+  heads it — the bytes mark in the page's tone, `Bytes · On disk`, the page's
+  name and kind, its Selected bytes read — and under the section rule its
+  choices and parts sit on the page's text edge, the grid takes the rest
+  under a head band in the page's tone, each byte a flat tint of its part's
+  hue rather than a key, and a status strip at its foot states how much of
+  the view is loaded and where it comes from. The
   reader selects bytes by pressing them: a click selects one byte, and Shift
   or ⌘ with a click every byte from where the selection began through it;
   Control-click stays the secondary click. Pressed and dragged more than
@@ -37,8 +41,8 @@ interfaces are still experimental.
   no button held selects nothing. Shift with an arrow key extends the
   selection, Escape keeps one byte and ⌘A (Ctrl+A) selects the view; a
   legend entry selects its part whole. The selection is the
-  accent's wash over each byte's part tone, the byte the reader is at solid
-  accent. A seventh Tool, **Selected bytes**, opens in the bottom Panel when
+  editor's selection wash in place of each byte's part tint, the region it
+  covers outlined in accent, and the byte the reader is at solid accent. A seventh Tool, **Selected bytes**, opens in the bottom Panel when
   a Bytes page does and reads the selection in the Properties Tool's
   grammar, its groups in the hue of the part that holds it: where it is and
   its length, one byte in each base or a span's hexadecimal and UTF-8 text,

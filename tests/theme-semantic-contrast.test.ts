@@ -107,36 +107,60 @@ describe("byte view tones", () => {
     }
   });
 
-  test("keep a byte readable on its part's tint of the code surface", () => {
-    // A byte is drawn in its part's tone, part way to the text, on a 14% tint
-    // of that tone over the code surface; every other header field on 22%.
-    expect(css).toContain("color: color-mix(in srgb, var(--byte-tone) 72%, var(--text-primary)); background: color-mix(in srgb, var(--byte-tone) 14%, transparent);");
-    expect(css).toContain(".document-bytes__byte.is-header.is-field-alt { background: color-mix(in srgb, var(--byte-tone) 22%, transparent); }");
+  test("keep a byte readable on its part's tint of the page", () => {
+    // A byte is drawn in its part's tone, part way to the text, on a 10% tint
+    // of that tone over the page's own surface; every other header field on 18%.
+    expect(css).toContain("color: color-mix(in srgb, var(--byte-tone) 72%, var(--text-primary)); background: color-mix(in srgb, var(--byte-tone) 10%, transparent); }");
+    expect(css).toContain(".document-bytes__byte.is-header.is-field-alt { background: color-mix(in srgb, var(--byte-tone) 18%, transparent); }");
     for (const tokens of [darkTokens, lightTokens]) {
       for (const name of byteToneNames) {
         const foreground = mix(tokens[name], tokens["text-primary"], 0.72);
-        for (const tint of name === "byte-header" ? [0.14, 0.22] : [0.14]) {
-          expect(contrast(foreground, mix(tokens[name], tokens["surface-code"], tint))).toBeGreaterThanOrEqual(4.5);
+        for (const tint of name === "byte-header" ? [0.1, 0.18] : [0.1]) {
+          expect(contrast(foreground, mix(tokens[name], tokens["surface-workbench"], tint))).toBeGreaterThanOrEqual(4.5);
         }
       }
     }
   });
+
+  test("draw a byte flat, never as a key", () => {
+    // A byte once sat on a rounded tint with a darker line under it, apart
+    // from its neighbours: a key, where the page draws evidence flat.
+    const byteRules = css.match(/[^{}]*\.document-bytes__(?:byte|char)[^{}]*\{[^}]*\}/g) ?? [];
+    expect(byteRules.length).toBeGreaterThan(0);
+    for (const rule of byteRules) {
+      expect(rule).not.toMatch(/border-radius|box-shadow:(?!\s*none)/);
+    }
+    // Nor are the rows framed: they sit on the page as a listing does.
+    const frame = /\.document-bytes-panel > \.document-bytes-browser \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(frame).toContain("border-top: 1px solid var(--border-section)");
+    expect(frame).not.toMatch(/background|border-radius|border:/);
+  });
 });
 
 describe("byte selection", () => {
-  test("outranks every part's tint, and keeps the selected bytes readable on its wash in both themes", () => {
+  test("outranks every part's tint and a field's outline, and keeps the selected bytes readable on its wash in both themes", () => {
     // A header field's alternate shade once outranked the selection, leaving
     // the reader's byte white on a pale tint.
     const tint = /\.document-bytes__byte\.is-header\.is-field-alt \{/.exec(css)!.index;
-    const selected = css.indexOf('.document-bytes__rows :is(.document-bytes__byte[aria-selected="true"], .document-bytes__char.is-selected) { color: var(--accent-fg); background: var(--accent-soft); }');
+    const field = css.indexOf(".document-bytes__byte:is(.is-field-hover, .is-field-selected).is-run-end::after {");
+    const selection = '.document-bytes__rows :is(.document-bytes__byte[aria-selected="true"], .document-bytes__char.is-selected)';
+    // Washed alone, as a part is tinted, the selection read as one more part:
+    // the region it covers is outlined in accent too.
+    const selected = css.indexOf(`${selection} { position: relative; color: var(--accent-fg); background: var(--selection-row); }`);
+    const outline = css.indexOf(`${selection}::after { position: absolute; inset: 0; border: 0 solid var(--accent);`);
+    const edges = ["top", "bottom", "start", "end"].map((edge) => css.indexOf(`.document-bytes__rows .is-selected.is-edge-${edge}::after {`));
     const focus = css.indexOf(".document-bytes__rows :is(.document-bytes__byte, .document-bytes__char).is-focus { color: var(--on-accent); background: var(--accent-strong);");
     expect(tint).toBeGreaterThan(-1);
-    expect(selected).toBeGreaterThan(tint);
-    expect(focus).toBeGreaterThan(selected);
+    expect(field).toBeGreaterThan(tint);
+    expect(selected).toBeGreaterThan(field);
+    expect(outline).toBeGreaterThan(selected);
+    for (const edge of edges) expect(edge).toBeGreaterThan(outline);
+    expect(focus).toBeGreaterThan(Math.max(...edges));
+    expect(css).toContain(".document-bytes__strip-mark { position: absolute; top: 0; bottom: 0; min-width: 2px; background: var(--selection-row); box-shadow: inset 0 0 0 1px var(--accent); }");
     for (const [selector, tokens] of [[":root", darkTokens], ['[data-theme="light"]', lightTokens]] as const) {
-      // The wash is translucent: what the reader sees is it over the code surface.
-      const wash = readTranslucentToken(selector, "accent-soft");
-      expect(contrast(tokens["accent-fg"]!, mix(wash.color, tokens["surface-code"]!, wash.alpha))).toBeGreaterThanOrEqual(4.5);
+      // The wash is translucent: what the reader sees is it over the page's surface.
+      const wash = readTranslucentToken(selector, "selection-row");
+      expect(contrast(tokens["accent-fg"]!, mix(wash.color, tokens["surface-workbench"]!, wash.alpha))).toBeGreaterThanOrEqual(4.5);
       expect(contrast(tokens["on-accent"] ?? darkTokens["on-accent"]!, tokens["accent-strong"]!)).toBeGreaterThanOrEqual(4.5);
     }
   });

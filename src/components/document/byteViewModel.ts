@@ -24,15 +24,19 @@ export const BYTES_PER_ROW_CHOICES: Readonly<Record<ByteDisplay, readonly number
   binary: [8, 4],
 };
 
-/** A row's widths in character cells of the grid's monospace face. */
+/**
+ * A row's widths in character cells of the grid's monospace face. The room
+ * before the offsets, which puts them on the page's text edge, is in pixels
+ * and not counted here.
+ */
 export const BYTE_ROW_CELLS = {
-  /** One offset column's room beyond its digits. */
-  offsetPadding: 2,
+  /** One offset column's room after its digits. */
+  offsetPadding: 1,
   /** One section's inline padding, either side. */
   sectionPadding: 1,
-  /** A byte drawn as hexadecimal, with the gap after it. */
+  /** A byte drawn as hexadecimal, its tint running on to the next byte's. */
   hex: 2.9,
-  /** A byte drawn as bits, with the gap after it. */
+  /** A byte drawn as bits, its tint running on to the next byte's. */
   binary: 9.4,
   /** The space between groups: eight bytes of hexadecimal, four of bits. */
   group: 1,

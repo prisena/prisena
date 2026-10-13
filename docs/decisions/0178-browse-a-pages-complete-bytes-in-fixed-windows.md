@@ -36,7 +36,13 @@
   words and its parts by colour squares, the owner asked:
   "现在bytes页面的设计语言没有对齐现在整体的图标，尝试重新设计一下" — the page in the
   Workbench's marks, as every other page and Tool states its subject and
-  its parts.
+  its parts. On the seventh, whose instrument sat in a bordered box of its
+  own and drew each byte as a raised key, the owner asked:
+  "现在bytes页面的设计语言还是没有对齐 有外部一层框，样式还是不太一样，单个byte有3D效果，尝试重新设计，使样式可以对齐现在的设计语言"
+  — the page drawn as every other page is, with no frame of its own and
+  flat bytes. On the eighth, whose selection was a wash little deeper than
+  a part's tint, the owner asked: "选中效果有点不太明显，可以调整一下" — a selection
+  that stands apart from the parts.
 - **Supersedes in part:**
   - ADR-0041: "The first implementation retains at most 64 bytes for each
     hexadecimal sample" as the on-disk payload's only evidence, and its
@@ -261,8 +267,9 @@ changed under the read and the read fails as it does for any changed Page.
 **On the Page's page** the block draws as a **preview**: a line naming each
 On disk part by its mark with its size and its marked facts (below), one
 more line per other view, and the
-On disk view's first 64 bytes, sixteen to a row (eight when narrow), each in
-its part's tone with a hairline where a header field starts. It reads
+On disk view's first 64 bytes under the Bytes page's head, sixteen to a row
+(eight when narrow), each in its part's tone, a header's fields in two
+alternate shades. It reads
 nothing; its coverage is `First 64 B of n` when the view is longer. Its
 chevron opens the Bytes page; a part opens it with the part selected and a
 byte with that byte selected. A **Bytes** read in the Page's subject bar,
@@ -280,21 +287,26 @@ its bytes, a remote Page before its Read, is an account page that shows that
 read's card in the browser's place.
 
 Its page is an instrument that fills its pane, as the Query editor does,
-with no card. Its head is the page's own subject bar, as the page draws it:
-the bytes mark in the page's tone, the block and the view it shows as the
-eyebrow (`Bytes · On disk`), the page's name and its kind's tag; after it,
-the view's coverage and provenance chips and a **Selected bytes** read that
-shows the Tool (decision 6). Under it, in order:
+with no card, and it is drawn as every page is (ADR-0156) rather than in a
+frame of its own: nothing elevated, one section rule, and what it says on
+the page's text edge. Its head is the page's own identity bar, as the page
+draws it: the bytes mark in the page's tone, the block and the view it shows
+as the eyebrow (`Bytes · On disk`), the page's name and its kind's tag; after
+it, as the page's reads are drawn, a **Selected bytes** read that shows the
+Tool (decision 6). Under it, one section that opens on the section rule, in
+order:
 
 - a toolbar: the view (On disk or Decompressed), how bytes are drawn (Hex or
   Binary), whose offsets (the view's or the file's), each captioned as a
   picture's readings are — the captions dropped where they would push the
   next control to a line of its own — and an offset field taking a decimal
   or a `0x` hexadecimal offset in those offsets;
-- the parts: a strip of the whole view, one tint per part with a mark over
-  the selection, and a legend whose every entry selects its part whole. An
-  entry names its part by the part's mark, drawn in its tone on a tint of
-  it: a header read field by field by `{ }`, repetition and definition
+- the parts: a strip of the whole view, drawn as a picture's bars are, one
+  fill per part with a mark over the selection, and a legend whose every
+  entry selects its part whole. An entry names its part by the part's mark,
+  drawn in its tone, the entry itself unframed and unfilled until the
+  pointer is on it, as a picture's references are: a header read field by
+  field by `{ }`, repetition and definition
   levels by the REPEATED and OPTIONAL cardinality marks they record, values
   by a value's mark, a dictionary's entries by an enumeration's, and bytes
   no decoder tells apart (a compressed payload, unmapped bytes) by the bytes
@@ -302,22 +314,28 @@ shows the Tool (decision 6). Under it, in order:
   that carry a Storage mark — a codec, an encoding, a type — as the tags
   they are on every other surface. The page's preview, its picture of its
   bytes and the Selected bytes Tool name each part by the same mark;
-- the grid, in the rest of the pane: one offset column, the bytes and their
-  printable ASCII, as many bytes to a row as the pane's width allows —
+- the grid, in the rest of the pane, drawn as a page draws a listing: a
+  head band in the page's tone, one offset column with its words on the
+  page's text edge, the bytes and their printable ASCII, a hairline between
+  the three and no frame, as many bytes to a row as the pane's width allows —
   sixteen, eight or four in hexadecimal, in groups of eight; eight or four in
   binary, in groups of four — each a divisor of a window, so every window is
-  whole rows. Only the rows in sight are drawn; past what a browser can draw
-  the body scrolls on a scale, so every row stays reachable. Hovering a byte
-  of a header field outlines the field. The grid's surface and its offset
-  column's rule run to the pane's foot, so a short view's rows stop where its
-  bytes stop, over an empty instrument rather than inside a frame that claims
-  more;
-- a status line: how the rows are laid out, the window being read, a failure
-  with its Retry, or a read waiting for the Session's Query.
+  whole rows. A byte is flat: its part's tone on a 10% tint of it (18% for
+  every other header field), the tint running unbroken across a group and
+  down the rows, never a key of its own. Only the rows in sight are drawn;
+  past what a browser can draw the body scrolls on a scale, so every row
+  stays reachable. Hovering a byte of a header field outlines the field, one
+  run of its bytes in each row and group. The offset column's rule runs on
+  to the section's foot, so a short view's rows stop where its bytes stop,
+  on the page's surface rather than inside a frame that claims more;
+- a status strip, as a listing ends in: how the rows are laid out, the
+  window being read, a failure with its Retry, or a read waiting for the
+  Session's Query, and at its end the view's coverage and provenance chips,
+  as an account's foot states its provenance.
 
 The grid is the only scroller; the page itself does not scroll, unless the
-pane is too short for the heading, the toolbar, the parts, the status line and
-five rows of grid, where the page scrolls rather than hide the grid.
+pane is too short for the heading, the toolbar, the parts, the status strip
+and five rows of grid, where the page scrolls rather than hide the grid.
 
 The reader selects bytes by pressing them, as items in a list are
 selected, and by sweeping across them. A press selects one byte; Shift or ⌘
@@ -343,9 +361,12 @@ Home and End move the byte the reader is at, and with Shift carry the
 selection with it; with the platform's modifier Home and End reach the view's
 ends; Escape keeps only that byte, and the platform's modifier with A selects
 the whole view. The selection is drawn as
-the accent's wash over each byte's part tone, the byte the reader is at in
-solid accent, and the grid states it to assistive technology as a
-multi-selectable grid's selected cells.
+a selected table row is, a wash with an accent edge: the editor's selection
+wash in place of each byte's part tint, the region it covers outlined in
+accent wherever a byte beside it is outside (in the hexadecimal closed at
+each group, as the group's gap is), and the byte the reader is at in solid
+accent. The grid states it to assistive technology as a multi-selectable
+grid's selected cells.
 
 The block reads one window at a time: the window of the byte the reader is
 at, then those of a short selection's first and last bytes, then the others
@@ -513,6 +534,19 @@ Worker free of a byte cache.
   part's colour in its legend, where every other page states its subject by
   a mark and every other surface names a codec, an encoding or a type by
   its tag; the owner asked for the page in the Workbench's marks.
+- **An instrument framed as the SQL editor is.** The sixth version: the
+  toolbar, the parts, the grid and its status line in one bordered box on
+  the code surface, the toolbar on a band of its own, each legend entry an
+  outlined pill and each byte a rounded tint with a darker line under it,
+  apart from its neighbours; the view's chips sat in the subject bar. Every
+  other page draws its evidence as a spec sheet, with nothing elevated, so
+  the box was a second frame inside the page and each byte a key rather
+  than a stretch of evidence; the owner asked for the page's own grammar.
+- **A selection that is only a wash.** The eighth version: the accent's
+  soft wash in place of a byte's part tint, a selected table row's fill
+  without its outline. Among parts tinted 10% and 18% a span read as one
+  more part, its extent unclear past the byte the reader is at; the region
+  is outlined in accent as well, on the editor's deeper selection wash.
 - **A Worker-side decoded payload cache.** It would avoid re-decoding per
   window but holds up to 8 MiB outside every Session's Retained Account; the
   first window comes with the detail read, and local re-reads are cheap.

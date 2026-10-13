@@ -500,16 +500,20 @@ registry.
   definition levels in `--byte-definition` (the pink of `--level-page`),
   values and dictionary values, which never share a Page, in `--byte-values`
   (the teal of `--semantic-data`), and compressed or unmapped bytes in
-  `--byte-opaque` (the slate of `--type-binary`), hatched. Before, how values
+  `--byte-opaque` (the slate of `--type-binary`), hatched where a strip
+  draws the view whole. Before, how values
   nest and which are present drew one violet, and the header the accent. A
-  byte is its part's tone 72% of the way from the text colour, on a 14% tint
-  of it (every other header field 22%), at least 4.5:1 in both themes
-  (`tests/theme-semantic-contrast.test.ts`). A selection is the accent's
-  wash, `--accent-fg` on `--accent-soft` as a selected table row is drawn,
-  keeping each byte's part line, and the byte the reader is at is the solid
-  accent; both outrank every part's tint, a header field's alternate shade
-  among them, and both read at least 4.5:1 over the code surface in both
-  themes. The nearest neighbours are the teal against the coverage fill, the
+  byte is flat, its part's tone 72% of the way from the text colour on a 10%
+  tint of it (every other header field 18%) that runs unbroken across a
+  group of bytes and down the rows, with no corner, underline or gap of its
+  own, at least 4.5:1 over the page's surface in both themes
+  (`tests/theme-semantic-contrast.test.ts`). A selection is the editor's
+  selection wash, `--accent-fg` on `--selection-row`, in place of each
+  byte's part tint, the region it covers outlined in `--accent` wherever a
+  byte beside it is outside, and the byte the reader is at is the solid
+  accent; all three outrank every part's tint, a header field's alternate
+  shade and a field's outline among them, and the wash and the solid accent
+  both read at least 4.5:1 over the page's surface in both themes. The nearest neighbours are the teal against the coverage fill, the
   gold against the warning tone and the pink, which is the Page level's own,
   so the legend's words, not hue alone, name a part, and forced colours give
   each part its own underline (solid, dashed, dotted, double, wavy). The
