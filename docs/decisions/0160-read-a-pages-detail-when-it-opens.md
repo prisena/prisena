@@ -3,6 +3,9 @@
 > [!WARNING]
 > **Partly superseded by [ADR-0178](0178-browse-a-pages-complete-bytes-in-fixed-windows.md) on 2026-10-12:** the detail read no longer keeps "at most 64 stored bytes". It returns the first 16 KiB window of the Page's bytes as stored and, for a compressed Page, decompressed, with the Page header's fields; the page previews them, and its Bytes page, which follows the page, reads further windows as the reader browses them. The rest of this decision stands. The body below is preserved verbatim.
 
+> [!WARNING]
+> **Partly superseded by [ADR-0179](0179-read-a-pages-rows-while-the-preview-tool-is-shown.md) on 2026-10-13:** the rejected alternative "Reading the Page's rows into the Preview Tool on open too" is taken up in part. While the reader sees the Preview Tool it reads its page's rows, on its own for a local source and on its Read for a remote one; showing a page still reveals no Tool. The rest of this decision stands. The body below is preserved verbatim.
+
 - **Status:** Accepted on 2026-09-30 by the repository owner, who asked for
   the Introspect button to go and for its read to run when a Page opens
   ("Introspect这个按钮可以去掉了，打开Page的时候就触发"), with what it

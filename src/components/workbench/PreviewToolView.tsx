@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { pageWindow } from "../../shared/paging";
 import { sameOperation } from "../../workbench/documentState";
@@ -6,6 +6,7 @@ import { useFormatCapabilities } from "../../formats/frontend";
 import type { DocumentPreviewSlot, InspectionSessionBinding } from "../../types";
 import {
   documentOperationReadable,
+  documentReadRunsUnasked,
   documentReadWait,
   documentSessionCanRead,
   useDocumentProducer,
@@ -31,13 +32,18 @@ import { ToolPage } from "./ToolPage";
 
 /**
  * The File Tab's one replace-in-place Preview window (ADR-0040): the rows of
- * the active page's `preview` block, or of a `rows` link it followed, read
- * only on the reader's action, and never while the Session's own Query holds
- * its Worker lane: the Tool then says the read waits, and a read refused
- * meanwhile says it was refused. The window's per-row annotations are its
- * metadata columns; its notes and bounds are its rail.
+ * the active page's `preview` block, or of a `rows` link it followed. While
+ * the reader sees the Tool it reads the page's rows on its own when the
+ * Session reads a local source, and on its Read when it reads a remote one
+ * (ADR-0179); never while the Session's own Query holds its Worker lane: the
+ * Tool then says the read waits, and a read refused meanwhile says it was
+ * refused. The window's per-row annotations are its metadata columns; its
+ * notes and bounds are its rail.
  */
-export function PreviewToolView() {
+export function PreviewToolView({ shown }: {
+  /** The reader sees the Tool: its region is open and the Tool is its selected or expanded View. */
+  shown: boolean;
+}) {
   const { t } = useI18n();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
@@ -55,19 +61,83 @@ export function PreviewToolView() {
       </div>
     );
   }
-  if (context.slot === null) return <PreviewReady session={session} context={context} />;
-  return <PreviewWindow session={session} context={context} slot={context.slot} />;
+  if (context.slot === null) return <PreviewReady session={session} context={context} shown={shown} />;
+  return <PreviewWindow session={session} context={context} slot={context.slot} shown={shown} />;
 }
 
-/** Nothing read into the Tool for this page yet: what it can read, and the action. */
-function PreviewReady({ session, context }: {
+/**
+ * Asks the Session I/O for the read the Tool owes its page while the reader
+ * sees it (ADR-0179); the I/O decides, as it does every read. The ask waits
+ * one task: the Workbench's leases open in its owner's effect, which runs
+ * after this one when the Workbench mounts with a page already shown.
+ */
+function useOwedPreviewRead(session: InspectionSessionBinding, context: ActivePreviewContext, owed: boolean) {
+  const { ensurePreview } = session.actions;
+  const { tabId, pageId } = context;
+  useEffect(() => {
+    if (!owed) return;
+    const ask = window.setTimeout(() => void ensurePreview(), 0);
+    return () => window.clearTimeout(ask);
+  }, [ensurePreview, owed, pageId, tabId]);
+}
+
+/**
+ * The Tool as it starts reading its page's rows: drawn as the window it is
+ * about to hold is while that reads, so nothing moves when the read starts.
+ */
+function PreviewReading({ context, scope }: {
+  context: ActivePreviewContext;
+  /** What the rows are: the page's rows block names them. */
+  scope: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="data-tool-view is-preview" role="region" aria-label={t("preview.toolAriaLabel")}>
+      <FileDataToolFrame
+        view="preview"
+        kind={t("preview.title")}
+        title={context.subjectName}
+        rail={<ContextRail ariaLabel={t("preview.context")} facts={[
+          { label: t("preview.scope"), value: { kind: "text", value: scope } },
+          { label: t("preview.window"), value: { kind: "text", value: t("preview.loading") } },
+        ]} />}
+      >
+        <div className="data-tool-view__grid data-tool-view__grid--preview">
+          <WorkbenchLoadingState className="is-preview" title={t("preview.title")} message={t("preview.loading")} />
+        </div>
+      </FileDataToolFrame>
+    </div>
+  );
+}
+
+/**
+ * Nothing read into the Tool for this page yet. On a local source the Tool
+ * reads the page's rows as soon as the reader sees it, or once the Session's
+ * Query ends; on a remote one it offers the read.
+ */
+function PreviewReady({ session, context, shown }: {
   session: InspectionSessionBinding;
   context: ActivePreviewContext;
+  shown: boolean;
 }) {
   const { t } = useI18n();
   const { capabilities, module } = useDocumentProducer(session);
   const readable = documentSessionCanRead(session);
   const busy = session.ui.busy === "preview";
+  // A read the producer cannot serve now is explained, not offered.
+  const offered = context.blocks.filter(({ block }) => (
+    block.type === "rows" && documentOperationReadable(session, capabilities, module, block.operation)
+  ));
+  // Every Preview read is a live read; it waits while the Session's Query runs.
+  const wait = offered.reduce<ReturnType<typeof documentReadWait>>((found, { block }) => (
+    found ?? (block.type === "rows" ? documentReadWait(session, capabilities, block.operation) : null)
+  ), null);
+  const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
+  // A page holds at most one `preview` block.
+  const own = offered[0]?.block;
+  const unasked = own?.type === "rows" && documentReadRunsUnasked(session, capabilities, own.operation);
+  const owed = unasked && waitCopy === null;
+  useOwedPreviewRead(session, context, shown && owed);
   if (context.blocks.length === 0) {
     return (
       <div className="data-tool-view" role="region" aria-label={t("preview.toolAriaLabel")}>
@@ -79,15 +149,7 @@ function PreviewReady({ session, context }: {
       </div>
     );
   }
-  // A read the producer cannot serve now is explained, not offered.
-  const offered = context.blocks.filter(({ block }) => (
-    block.type === "rows" && documentOperationReadable(session, capabilities, module, block.operation)
-  ));
-  // Every Preview read is a live read; it waits while the Session's Query runs.
-  const wait = offered.reduce<ReturnType<typeof documentReadWait>>((found, { block }) => (
-    found ?? (block.type === "rows" ? documentReadWait(session, capabilities, block.operation) : null)
-  ), null);
-  const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
+  if (owed) return <PreviewReading context={context} scope={own.title ?? context.pageTitle} />;
   return (
     <div className="data-tool-view" role="region" aria-label={t("preview.toolAriaLabel")}>
       {/* The read's own words say what it reads (ADR-0175): the page offers
@@ -96,7 +158,7 @@ function PreviewReady({ session, context }: {
         <div className="tool-page__empty">
           {readable && offered.length < context.blocks.length && <p>{t("document.readUnavailable")}</p>}
           {waitCopy !== null && <p role="status">{t(waitCopy.full)}</p>}
-          {offered.length > 0 && (
+          {offered.length > 0 && !unasked && (
             <div className="data-tool-view__actions">
               {offered.map(({ index, block }) => (
                 <button
@@ -121,10 +183,11 @@ function PreviewReady({ session, context }: {
   );
 }
 
-function PreviewWindow({ session, context, slot }: {
+function PreviewWindow({ session, context, slot, shown }: {
   session: InspectionSessionBinding;
   context: ActivePreviewContext;
   slot: DocumentPreviewSlot;
+  shown: boolean;
 }) {
   const { t } = useI18n();
   const { metadataColumnsVisible, metadataVisible } = useFileDataToolPresentation();
@@ -134,8 +197,14 @@ function PreviewWindow({ session, context, slot }: {
   const wait = documentReadWait(session, capabilities, source);
   const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
   // A refused read is not a failure of the source; once the Query ends the
-  // window is simply not read, and reading it again is offered.
+  // window is simply not read. On a local source a window refused before any
+  // row arrived is read again on its own (ADR-0179); elsewhere reading it
+  // again is offered.
   const refused = slot.rows.refusal !== undefined;
+  const rereads = refused && slot.rows.data === null && !slot.rows.loading
+    && documentReadRunsUnasked(session, capabilities, source);
+  const owed = rereads && readable && waitCopy === null;
+  useOwedPreviewRead(session, context, shown && owed);
   // The window reads the same operation again at another offset.
   const page = (offset: number) => {
     const block = context.blocks.find(({ block: candidate }) => (
@@ -164,12 +233,6 @@ function PreviewWindow({ session, context, slot }: {
         view="preview"
         kind={t("preview.title")}
         title={context.subjectName}
-        dismiss={(
-          <button type="button" className="tool-page__dismiss" aria-label={t("preview.close")}
-            title={t("preview.close")} onClick={session.actions.dismissPreview}>
-            <WorkbenchIcon name="close" />
-          </button>
-        )}
         rail={<PreviewContextRail context={context} slot={slot} pager={pager}
           openLink={(target, label) => session.actions.openDocumentLink(context.pageId, target, label)} />}
       >
@@ -189,7 +252,7 @@ function PreviewWindow({ session, context, slot }: {
                 windowControls={metadataVisible ? undefined : pager}
               />
             </div>
-          ) : slot.rows.loading ? (
+          ) : slot.rows.loading || owed ? (
             <WorkbenchLoadingState
               className="is-preview"
               title={t("preview.title")}
@@ -198,8 +261,8 @@ function PreviewWindow({ session, context, slot }: {
           ) : refused ? (
             <div className="preview-tool-surface__state" role="status">
               <strong>{t("preview.title")}</strong>
-              {waitCopy !== null && <span>{t("document.readRefused")}</span>}
-              {readable && (
+              {waitCopy !== null && <span>{t(rereads ? waitCopy.full : "document.readRefused")}</span>}
+              {readable && !rereads && (
                 <button type="button" className="document-action" onClick={() => page(slot.rows.offset)}
                   disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
                   <WorkbenchIcon name="preview" />

@@ -223,7 +223,7 @@ The stable Pane-local work item for one revision-bound Inspection Session. It ow
 _Avoid_: structure Page Tab, route Tab, Inspection Session
 
 **Preview**:
-The single replaceable, bounded current-data window owned by one File Tab for the page it was read from: the rows of that page's preview block or of a rows link on it, read only on the reader's action and shown in the Preview Tool. Per-row annotations the plugin states (such as Row Group or Page row) are metadata beside the rows. It is distinct from Results and has no Run identity or result history.
+The single replaceable, bounded current-data window owned by one File Tab for the page it was read from: the rows of that page's preview block or of a rows link on it, shown in the Preview Tool. The Tool reads the page's preview block while the reader sees it, on its own for a local source and on its Read for a remote one (ADR-0179); a rows link, the subject bar's Preview data and paging read on the reader's action. Per-row annotations the plugin states (such as Row Group or Page row) are metadata beside the rows. It is distinct from Results and has no Run identity or result history.
 _Avoid_: Run result, Preview Tab, Results fallback, Query current data
 
 **Page Preview**:

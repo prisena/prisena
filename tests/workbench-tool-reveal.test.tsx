@@ -8,30 +8,35 @@ import { ThemeProvider } from "../src/theme";
 import { PARQUET_PAGES, mockOverview, parquetDocument, recordedPage } from "./documentFixtures";
 import { idleGeneratorController } from "./generationFixtures";
 import { completeNativeCapabilities } from "./nativeHostFake";
+import type { InspectionSessionBinding, SessionActions } from "../src/types";
 import { noopWorkspaceActions, parquetPageRoute, sessionBinding } from "./sessionFixtures";
 import { paneOf } from "./workbenchFixtures";
 import { buttonNamed, mountReactDom } from "./reactDomFixture";
 
 beforeAll(preloadDeferredPresentations);
 
-function filePage(detail: boolean) {
-  if (!detail) return sessionBinding();
+function filePage(detail: boolean, actions?: Partial<SessionActions>) {
+  if (!detail) return sessionBinding({ actions });
   const pageId = "page:0:0:1";
   const page = recordedPage(parquetDocument, PARQUET_PAGES.page001Detail, pageId);
-  return sessionBinding({ route: parquetPageRoute(pageId), document: {
+  return sessionBinding({ route: parquetPageRoute(pageId), actions, document: {
     pages: { [pageId]: { status: "loaded", page } },
     descriptors: { [pageId]: { id: pageId, title: page.title, breadcrumbs: page.breadcrumbs, load: PARQUET_PAGES.page001 } },
   } });
 }
 
-async function mountWorkbench(detail: boolean, auxiliaryWindow = false) {
-  const pane = paneOf(filePage(detail));
-  return mountReactDom(<I18nProvider locale="en"><FormatFrontendProvider store={createFixedFormatCapabilityStore(completeNativeCapabilities())}>
+function workbench(session: InspectionSessionBinding, auxiliaryWindow = false) {
+  const pane = paneOf(session);
+  return <I18nProvider locale="en"><FormatFrontendProvider store={createFixedFormatCapabilityStore(completeNativeCapabilities())}>
     <ThemeProvider><InspectorWorkbench auxiliaryWindow={auxiliaryWindow} generatorController={idleGeneratorController()} workspaceRoot={null}
       panes={[pane]} layout={{ kind: "pane", paneId: pane.id }} activePaneId={pane.id} rootSelectionInFlight={false}
       runningSessionIds={[]} error={null} errorCategory={null} workspaceActions={noopWorkspaceActions()} />
     </ThemeProvider>
-  </FormatFrontendProvider></I18nProvider>);
+  </FormatFrontendProvider></I18nProvider>;
+}
+
+async function mountWorkbench(detail: boolean, auxiliaryWindow = false) {
+  return mountReactDom(workbench(filePage(detail), auxiliaryWindow));
 }
 
 function properties(container: ParentNode) {
@@ -88,6 +93,31 @@ describe("Page Tool reveal through the Workbench", () => {
       await dom.click(buttonNamed(dom.container, "Properties"));
       expect(properties(dom.container)?.querySelector("h2")?.textContent).toBe("Page #1");
       expect(dom.container.querySelector('[aria-label="Activity Bar"]')).toBeNull();
+    } finally { await dom.dispose(); }
+  });
+});
+
+describe("the Preview Tool's own read through the Workbench (ADR-0179)", () => {
+  /** The ask waits one task, so the Workbench's leases are open when it lands. */
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+
+  test("asks for its page's rows while it is the Panel's selected Tool, and not behind another", async () => {
+    let asks = 0;
+    const actions = { ensurePreview: async () => { asks += 1; } };
+    const dom = await mountReactDom(workbench(filePage(true, actions)));
+    try {
+      await settle();
+      // Preview is the Panel's selected Tool by default.
+      expect(asks).toBe(1);
+      const tab = (view: string) => dom.container.querySelector<HTMLElement>(`[data-workbench-dock-tab-view="${view}"]`)!;
+      await dom.click(tab("physicalEntries"));
+      // Behind Physical entries the Tool asks nothing, even as its Tab's binding changes.
+      await dom.update(workbench(filePage(true, actions)));
+      await settle();
+      expect(asks).toBe(1);
+      await dom.click(tab("preview"));
+      await settle();
+      expect(asks).toBe(2);
     } finally { await dom.dispose(); }
   });
 });

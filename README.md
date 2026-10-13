@@ -67,8 +67,9 @@ through the generic Inspection Document path with no frontend code of its own
   reruns a Query.
 
 Opened data stays read-only. File structure is captured at Open; Preview and
-a Page's detail perform bounded reads, Preview only when you ask and a Page's
-detail when a local Page opens. Query results retain a bounded
+a Page's detail perform bounded reads: Preview while its Tool shows a local
+page, and a Page's detail when a local Page opens. A remote source reads either
+only when you ask. Query results retain a bounded
 window while reporting totals from the completed execution.
 
 ## Saved credentials
@@ -139,9 +140,9 @@ Worker binary ends up.
    ready-to-use example. You can also add a local Workspace folder and open
    Parquet files from Explorer.
 2. Use Outline, the structural Breadcrumb and the links on each page to move
-   through Schema, Row Groups, Column Chunks, and Pages. Read a page's rows
-   into the **Preview** Tool; a Page shows its physical evidence as it opens,
-   with its decoded entries in the **Physical entries** Tool.
+   through Schema, Row Groups, Column Chunks, and Pages. The **Preview** Tool
+   shows each page's rows as you open it; a Page shows its physical evidence
+   as it opens, with its decoded entries in the **Physical entries** Tool.
 3. Open **Query** and run SQL against `data`:
 
    ```sql

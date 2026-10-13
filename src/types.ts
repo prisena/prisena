@@ -631,7 +631,12 @@ export interface SessionActions {
   loadDocumentRows(pageId: string, blockIndex: number, offset: number): Promise<void>;
   /** Read one window of a page's `preview` rows or `rows` link into the Preview Tool. */
   readPreview(pageId: string, source: DocumentPreviewSource, offset: number): Promise<void>;
-  dismissPreview(): void;
+  /**
+   * The read the Preview Tool makes on its own while the reader sees it
+   * (ADR-0179): the shown page's rows, when this Tab holds no window of them
+   * and the Session reads a local source.
+   */
+  ensurePreview(): Promise<void>;
   /** List (more of) an outline node's children. */
   loadOutlineChildren(nodeId: string): Promise<void>;
   /** A custom block renderer's retained projection of one of the producer's Functions. */

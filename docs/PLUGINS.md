@@ -967,7 +967,8 @@ Runs, Documents and Arrow tables, never a format's pages:
 - Navigation projects a page only when its `load` is a retained projection. A
   live read runs only from an explicit reader action (the link that opens the
   page, its Read, a Read rows action, browsing a `bytes` block to a window),
-  except a page's detail read, and does
+  except a page's detail read and the Preview Tool's read of its page's rows,
+  and does
   not start while the Session's own Query holds its Worker lane: every
   live-read action (Read rows, Read into Preview, a live page's Read, a
   detail read's Read, a table's paging when it is a live read, a `rows` link
@@ -996,6 +997,20 @@ Runs, Documents and Arrow tables, never a format's pages:
   for the Query or runs on Read. The page the read returns replaces the
   projection. It returns one fixed page, so a page with a detail read keeps
   its tables whole rather than paged.
+- The Preview Tool reads the page its File Tab shows
+  ([ADR-0179](decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md))
+  while the reader sees it — its region is open and it is the Panel's
+  selected Tool or an expanded Side Bar View; a mounted, hidden Tool reads
+  nothing — and the Tab holds no window of that page: the first window of
+  the page's `preview` block, on its own when the Session reads a local
+  source, and on the Tool's Read ("Read" and the block's title) when it reads
+  a remote one. On its own the Tool goes straight to its loading state and
+  draws no action. While the Session's Query runs it asks nothing and says
+  the read waits, then reads once the Query ends; a window the Query refused
+  before any row arrived is read again the same way, through the block or
+  link the reader chose; a failed window waits for its Retry. The Tool has
+  no Close: hiding it or leaving the page ends a window. The subject bar's
+  Preview data, a `rows` link and paging still read on the reader's action.
 - A `rows` block with `tool: "none"` reads windows of 50 rows on its card,
   held by the File Tab (at most eight). A `preview` block reads into the fixed
   Preview Tool, as a `rows` link does, and draws no pointer section on the
@@ -1031,8 +1046,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   accounts. The metadata choices are one segmented
   strip whose toggles keep their names and state their choice with
   `aria-pressed`; in Preview, hiding metadata leaves a compact strip with
-  the emblem, Close, the Metadata toggle and Metadata columns, beside the
-  data without a context separator. The rail's facts read as the Document's fact lines do:
+  the emblem, the Metadata toggle and Metadata columns, beside the data
+  without a context separator. The rail's facts read as the Document's fact lines do:
   muted terms, one line a fact — a term or a reading too long for the rail
   ends in an ellipsis, its words its tooltip — one row rhythm and
   alternating faint bands; Run Result's SQL wraps in full after its facts, and

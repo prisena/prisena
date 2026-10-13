@@ -42,8 +42,9 @@ import {
  * (ADR-0155 decision 5): every read is counted at the API seam, replayed
  * from the Worker's recordings, and checked against the rules the brief
  * sets — navigation projects retained pages only, a page that reads the
- * source waits for its link or its own Read, Preview reads only on request,
- * and a reply lands only while its lease holds.
+ * source waits for its link or its own Read, Preview reads on request or for
+ * the Tool the reader sees on a local source, and a reply lands only while
+ * its lease holds.
  */
 
 const producer = { workerGroupId: PARQUET_PROVIDER, entryReference: ENTRY, epochReference: EPOCH };
@@ -537,6 +538,112 @@ describe("leases and request fences", () => {
     expect(calls.at(-1)).toEqual(["rows", "parquet.preview", { scope: { kind: "file" } }, 0]);
     expect(h.tab().preview?.pageId).toBe("overview");
     expect(h.tab().preview?.title).toBe("Preview data");
+  });
+});
+
+describe("the read the Preview Tool makes while the reader sees it (ADR-0179)", () => {
+  /** Walk to the first Column Chunk's page through its links, as a reader does. */
+  async function openChunk(h: ReturnType<typeof harness>): Promise<DocumentPage> {
+    h.io.navigate(h.tabId, h.route("row-groups"));
+    await settle();
+    const toRowGroup = deferredLink(h.page("row-groups"));
+    h.io.openDocumentLink(h.sessionId, h.tabId, "row-groups", toRowGroup.target, toRowGroup.label);
+    await settle();
+    const toChunk = deferredLink(h.page("row-group:0"));
+    h.io.openDocumentLink(h.sessionId, h.tabId, "row-group:0", toChunk.target, toChunk.label);
+    await settle();
+    expect(h.tab().route).toEqual(h.route("column-chunk:0:0"));
+    calls = [];
+    return h.page("column-chunk:0:0");
+  }
+
+  /** The first `rows` link a page's tables carry: a read of another subject's rows. */
+  function rowsLink(page: DocumentPage): { operation: DocumentOperationRef; label: string } {
+    for (const block of page.blocks) {
+      if (block.type !== "table") continue;
+      for (const value of block.rows.flat()) {
+        if (value.kind === "link" && value.target.kind === "rows") return { operation: value.target.operation, label: value.label };
+      }
+    }
+    throw new Error(`${page.id} links no rows`);
+  }
+
+  test("reads the shown page's rows from their start on a local source, once", async () => {
+    const h = harness();
+    await h.io.ensurePreview(h.sessionId, h.tabId);
+    expect(calls).toEqual([["rows", "parquet.preview", { scope: { kind: "file" } }, 0]]);
+    expect(h.tab().preview).toMatchObject({ pageId: "overview", title: "Logical rows of the file" });
+    // A delivered window stays, at whatever offset the reader paged it to.
+    await h.io.readPreview(h.sessionId, h.tabId, "overview",
+      { kind: "block", blockIndex: previewBlockIndex(overview.document.pages[0]!) }, 50);
+    await h.io.ensurePreview(h.sessionId, h.tabId);
+    expect(calls.map(([, , , offset]) => offset)).toEqual([0, 50]);
+    // Another page is read for that page; one with no rows reads nothing.
+    h.io.navigate(h.tabId, h.route("row-groups"));
+    await settle();
+    await h.io.ensurePreview(h.sessionId, h.tabId);
+    expect(readIds()).toEqual(["parquet.preview", "parquet.preview", "parquet.row-groups"]);
+    expect(h.tab().preview).toBeNull();
+  });
+
+  test("on a remote source reads nothing until the Tool's Read, as navigation there reads nothing", async () => {
+    const h = harness({ ...mockRemoteOverview, sessionId: "session-io-remote", worker: producer });
+    await h.io.ensurePreview(h.sessionId, h.tabId);
+    expect(calls).toEqual([]);
+    expect(h.tab().preview).toBeNull();
+    await h.io.readPreview(h.sessionId, h.tabId, "overview",
+      { kind: "block", blockIndex: previewBlockIndex(mockRemoteOverview.document.pages[0]!) }, 0);
+    expect(calls).toEqual([["rows", "parquet.preview", { scope: { kind: "file" } }, 0]]);
+  });
+
+  test("asks nothing while the Session's Query runs, recording no refusal, and reads once it ends", async () => {
+    const h = harness();
+    expect(h.dispatch({ type: "run/started", sessionId: h.sessionId, tabId: h.tabId })).toBe(true);
+    await h.io.ensurePreview(h.sessionId, h.tabId);
+    expect(calls).toEqual([]);
+    expect(h.tab().preview).toBeNull();
+    // A failed Query presents itself on the Tab's Query route; back on the
+    // page, the Tool reads.
+    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, tabId: h.tabId, error: queryFailureFromError("done") })).toBe(true);
+    await h.io.ensurePreview(h.sessionId, h.tabId);
+    expect(calls).toEqual([]);
+    h.io.navigate(h.tabId, h.route("overview"));
+    await h.io.ensurePreview(h.sessionId, h.tabId);
+    expect(readIds()).toEqual(["parquet.preview"]);
+  });
+
+  test("reads a window the Query refused again once it ends, through the read the reader chose", async () => {
+    const h = harness();
+    const chunk = await openChunk(h);
+    const link = rowsLink(chunk);
+    // A link's read the Query refused, left on the page when the Query ended
+    // in its Run Tab rather than on this Tab's Query route.
+    const request = { sessionId: h.sessionId, tabId: h.tabId, requestId: "preview-refused" };
+    expect(h.dispatch({
+      type: "document/preview-started", ...request, pageId: chunk.id, title: link.label,
+      operation: link.operation, offset: 0, limit: 50,
+    })).toBe(true);
+    expect(h.dispatch({
+      type: "document/preview-failed", ...request, error: "This read waits for the running Query on this Session",
+      refusal: "queryRunning",
+    })).toBe(true);
+    await h.io.ensurePreview(h.sessionId, h.tabId);
+    // The link's rows, not the Column Chunk's own.
+    expect(calls).toEqual([["rows", "parquet.preview", link.operation.request, 0]]);
+    expect(h.tab().preview).toMatchObject({ pageId: chunk.id, title: link.label });
+    expect(h.tab().preview?.rows.refusal).toBeUndefined();
+  });
+
+  test("leaves a failed window to its Retry", async () => {
+    const h = harness();
+    const request = { sessionId: h.sessionId, tabId: h.tabId, requestId: "preview-failed" };
+    expect(h.dispatch({
+      type: "document/preview-started", ...request, pageId: "overview", title: "Logical rows of the file",
+      operation: PARQUET_PAGES.filePreview, offset: 0, limit: 50,
+    })).toBe(true);
+    expect(h.dispatch({ type: "document/preview-failed", ...request, error: "The source changed" })).toBe(true);
+    await h.io.ensurePreview(h.sessionId, h.tabId);
+    expect(calls).toEqual([]);
   });
 });
 

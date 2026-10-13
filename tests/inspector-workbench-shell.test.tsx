@@ -22,6 +22,7 @@ import { PARQUET_PAGES, mockOverview, parquetDocument, recordedListing, recorded
 import { buttonsNamed, elementWith, elements, elementsWith, labelled, openingTag, textOf } from "./markupQueries";
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { mockParquetPluginRun, twoParquetPluginStore } from "./pluginRunFixtures";
+import { mockRemoteSourceAccess } from "../src/mockData";
 import { documentView, fileTabBinding, noopSessionActions, parquetPageRoute, sessionUi } from "./sessionFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import {
@@ -797,15 +798,16 @@ describe("Inspector Workbench shell", () => {
     }
   });
 
-  test("hands a page's rows to the Preview Tool, which reads them only on request", () => {
+  test("hands a page's rows to the Preview Tool, which reads them as it shows on a local source, on request on a remote one", () => {
     const routes: Array<[string, DocumentOperationRef | null]> = [
       ["overview", null],
       ["row-group:0", PARQUET_PAGES.rowGroup0],
       ["column-chunk:0:0", PARQUET_PAGES.columnChunk00],
       ["page:0:0:1", PARQUET_PAGES.page001],
     ];
-    for (const [pageId, load] of routes) {
+    for (const [pageId, load] of routes) for (const remote of [false, true]) {
       const current = session(`session-rows-${pageId}`, page(pageId));
+      if (remote) withRemoteSource(current);
       if (load !== null) withPage(current, pageId, load);
       const markup = renderOne(current);
       const editor = editorOf(markup);
@@ -816,12 +818,19 @@ describe("Inspector Workbench shell", () => {
       expect(editor).not.toContain('role="grid"');
       // The read says what it reads; nothing explains it (ADR-0175).
       expect(previewTool).not.toContain("Preview this page");
-      expect(readButtons(previewTool)).toHaveLength(1);
-      expect(readButtons(previewTool)[0]).not.toContain("disabled");
+      if (remote) {
+        expect(readButtons(previewTool)).toHaveLength(1);
+        expect(readButtons(previewTool)[0]).not.toContain("disabled");
+        expect(previewTool).not.toContain("Reading a bounded rows window");
+      } else {
+        // A local source's rows are read as the Tool shows them (ADR-0179).
+        expect(readButtons(previewTool)).toHaveLength(0);
+        expect(previewTool).toContain("Reading a bounded rows window");
+      }
       expect(previewTool).not.toContain('role="grid"');
     }
 
-    const reading = session("session-rows-reading", page());
+    const reading = withRemoteSource(session("session-rows-reading", page()));
     reading.ui.busy = "preview";
     const busyRead = readButtons(toolOf(renderOne(reading), "preview"));
     expect(busyRead[0]).toContain('disabled=""');
@@ -951,7 +960,9 @@ describe("Inspector Workbench shell", () => {
     expect(previewRail).not.toContain(mockOverview.sourceRevision);
     expect(previewTool).toContain('aria-label="Sort current window by Page row"');
     expect(previewTool).toContain('aria-label="Sort current window by vendor_id"');
-    expect(previewTool).toContain('aria-label="Close preview"');
+    // The Tool shows its page's rows while it is shown (ADR-0179): there is
+    // no window of its own to close.
+    expect(previewTool).not.toContain('aria-label="Close preview"');
     expect(editorOf(markup)).not.toContain("shown in the Preview Tool");
   });
 
@@ -1551,6 +1562,15 @@ function withPage(
       ...current.document.descriptors,
       [pageId]: { id: pageId, title: projected.title, breadcrumbs: projected.breadcrumbs, load },
     },
+  };
+  return current;
+}
+
+/** The Session reads a remote source: its live reads wait for the reader's Read. */
+function withRemoteSource(current: InspectionSessionBinding): InspectionSessionBinding {
+  current.document = {
+    ...current.document,
+    overview: { ...current.document.overview, sourceAccess: mockRemoteSourceAccess },
   };
   return current;
 }

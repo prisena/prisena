@@ -195,7 +195,6 @@ function reduceInspectorWorkspace(
     case "document/preview-started":
     case "document/preview-loaded":
     case "document/preview-failed":
-    case "document/preview-dismissed":
       return reduceDocument(state, action);
     case "editor-window/detach":
       return detachEditorTab(state, action.tabId, action.windowId);
@@ -624,8 +623,6 @@ function reduceDocument(state: InspectorWorkspaceState, action: DocumentAction):
       const preview = failPreview(tab.preview, action.requestId, action.error, action.refusal);
       return preview === tab.preview ? state : writeTab({ ...tab, preview });
     }
-    case "document/preview-dismissed":
-      return tab.preview === null ? state : writeTab({ ...tab, preview: null });
   }
 }
 

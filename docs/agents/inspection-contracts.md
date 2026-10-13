@@ -271,9 +271,15 @@ registry, or detached window.
   a local source and on the page's Read for a remote one; the projection, and
   the Tools it admits, stay until the page it returns replaces them. Starting a
   Preview read activates Preview in its current region before that window
-  advances through loading to a terminal state; dismissal clears only the File
-  Tab's window and never reveals Latest Run as a fallback. Run Result
-  resolves only the active Run Tab's immutable producer-bound snapshot.
+  advances through loading to a terminal state; the window is the File Tab's
+  and never reveals Latest Run as a fallback. While the Dock's projection
+  shows the Preview Tool (its region open, and it the Panel's selected Tool
+  or an expanded Side Bar View; mounted and hidden is not shown) and the Tab
+  holds no window of the page it shows, the Tool reads that page's rows
+  (ADR-0179): on its own for a local source, through the Session I/O's
+  `ensurePreview`, and on the Tool's Read for a remote one. It offers no
+  Close. Run Result resolves only the active Run Tab's immutable
+  producer-bound snapshot.
 - An explicitly visible Tool region keeps its requested size even when no
   assigned Tool applies to the active Tab (ADR-0035). The pure projection names
   unassigned, inapplicable and reader-collapsed states. The adapter offers

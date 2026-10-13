@@ -127,7 +127,6 @@ describe("Preview context rail", () => {
     // its own. The window's scope is its own title: what the rows are of is
     // the page the Tool names and the breadcrumb above it (ADR-0175).
     expect(markup).not.toContain("<header");
-    expect(markup).not.toContain('aria-label="Close preview"');
     expect(markup).toContain('<dd title="Logical rows of the file">Logical rows of the file</dd>');
     expect(markup).not.toContain("preview-scope-trail");
     // An exact window is the Pager's to state, and the Revision the Properties Tool's.
@@ -222,7 +221,6 @@ describe("File data Tool presentation", () => {
     const markup = englishMarkup(
       <FileDataToolPresentationProvider memory={createPresentationMemory()}>
         <FileDataToolFrame view="preview" kind="Data preview" title="Page #1"
-          dismiss={<button type="button" aria-label="Close preview">x</button>}
           rail={<aside>Scope and bounds</aside>}>
           <section>Retained rows</section>
         </FileDataToolFrame>
@@ -236,7 +234,6 @@ describe("File data Tool presentation", () => {
     expect(header).toContain('<h2 title="Page #1">Page #1</h2>');
     // The rail's scope trail states the source, so the header does not.
     expect(header).not.toContain("tool-page__source");
-    expect(header).toContain('aria-label="Close preview"');
     // The metadata choices are the shared segmented strip, a group named
     // apart from the toggles it holds.
     expect(header).toContain('class="segmented-control" role="group" aria-label="Metadata display"');

@@ -428,7 +428,9 @@ those job-bound credentials and performs the object-body network reads:
   navigation performs no network I/O: a remote Page reads its Page Detail
   only on the page's Read, while a local Page reads it when shown
   (ADR-0160), and its Bytes page reads further byte windows only as the
-  reader browses that read's bytes (ADR-0178). Preview, Page Detail, byte windows,
+  reader browses that read's bytes (ADR-0178). The Preview Tool likewise
+  reads a remote page's rows only on its Read, while it reads a local page's
+  as the reader sees it (ADR-0179). Preview, Page Detail, byte windows,
   query, and separate-target Open remain Live Source Reads and can become
   unavailable without invalidating retained evidence.
 - The native settings document uses strict limits, optimistic concurrency,

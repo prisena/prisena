@@ -94,6 +94,22 @@ function liveReadWait(
 }
 
 /**
+ * Whether the Workbench runs one of the Session's reads without the reader
+ * asking, as the Session I/O decides it: a retained projection on any source,
+ * a live read on a local one. Navigation on a remote source performs no
+ * network I/O, so its live reads wait for the reader's Read (ADR-0160,
+ * ADR-0179).
+ */
+export function documentReadRunsUnasked(
+  session: InspectionSessionBinding,
+  capabilities: FormatCapabilities,
+  operation: DocumentOperationRef,
+): boolean {
+  return documentOperationClass(capabilities, operation.functionId) === "retainedProjection"
+    || session.document.overview.sourceAccess?.kind !== "remote";
+}
+
+/**
  * One File Route of a Session: the page of its Inspection Document the route
  * addresses, drawn by the one Document renderer. A page whose projection has
  * not been read says whether reading it costs a source read; a read the

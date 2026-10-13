@@ -5,6 +5,21 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The Preview Tool reads the rows of the page it shows while the reader sees
+  it ([ADR-0179](docs/decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md)).
+  On a local source it no longer offers a **Read** action: it opens straight
+  into its loading state, drawn in the window's own frame, and then the rows,
+  for the file's landing page and every page with rows the reader opens. A
+  Tool the reader does not see — another Panel Tool selected, a collapsed
+  View, a closed region — reads nothing until it is shown. While the
+  Session's Query runs it says the read waits and reads once the Query ends;
+  a window the Query refused is read again then; a failed one keeps its
+  Retry. A remote source keeps the Read, since navigation there performs no
+  network I/O. The Tool's Close button is gone: a shown Tool would read its
+  page's rows again at once, so hiding it or leaving the page ends a window.
+  The Session I/O gains `ensurePreview` in place of the Tab's
+  `dismissPreview` action and its reducer transition.
+
 - A physical Page's bytes can be browsed whole
   ([ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md),
   issue #642). The Page's page previews them in place of its 64-byte On-disk

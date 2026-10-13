@@ -264,8 +264,8 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     readPreview(pageId, source, offset) {
       return io.readPreview(sessionId, tabId, pageId, source, offset);
     },
-    dismissPreview() {
-      dispatch({ type: "document/preview-dismissed", sessionId, tabId });
+    ensurePreview() {
+      return io.ensurePreview(sessionId, tabId);
     },
     loadOutlineChildren(nodeId) {
       return io.loadOutlineChildren(sessionId, nodeId);
