@@ -28,7 +28,9 @@
     "default-worker:check": "scripts/check-default-worker.sh",
     "frontend-selection:check": "bun run scripts/check-selected-frontend-bundle.ts",
     "test:frontend": "bun test tests",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "prototype:query-work-surface": "vite --open \"/query-work-surface-prototype.html?variant=A&scenario=succeeded\"",
+    "typecheck:prototypes": "tsc -p tsconfig.prototypes.json"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.3",

@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.prototypes.tsbuildinfo"
+  },
+  "include": ["prototypes", "src", "plugins/formats/*/frontend", "plugins/formats/*/generator", "plugins/formats/*/i18n"]
+}

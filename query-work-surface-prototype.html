@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex" />
+    <script>
+      document.documentElement.dataset.theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.themePreference = "system";
+      document.documentElement.dataset.accent = "blue";
+    </script>
+    <title>Prisena Query Work Surface — Throwaway Prototype</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/prototypes/query-work-surface/main.tsx"></script>
+  </body>
+</html>
