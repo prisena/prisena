@@ -239,7 +239,9 @@ Project-specific coding rules live in [AGENTS.md](AGENTS.md). In particular:
 - TypeScript remains strict and native values are normalized from `unknown`;
 - Rust is formatted and Clippy-clean with warnings denied;
 - static UI copy uses the typed i18n catalog;
-- semantic colors use theme tokens;
+- semantic colors use theme tokens; the
+  [design-system reference](design/design-system/README.md) shows every token,
+  mark and shared control as the product draws them;
 - large collections remain paged or virtualized;
 - native evidence is observed and correctly labeled, with every collection and
   length limit stated explicitly;

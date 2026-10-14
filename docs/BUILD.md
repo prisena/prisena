@@ -26,6 +26,11 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 | `bun run wire:write` | Export `schemas/*.schema.json` from the Rust wire types (`cargo run -p prisena-schemas -- write`), then render `src/generated/wire/` (`scripts/generate-types.ts write`) |
 | `bun run wire:check` | Render both steps in memory and fail on any drift from the checked-in files |
 
+The `bun run dev:browser` server also serves the
+[design-system reference](../design/design-system/README.md) at
+`/design/design-system/index.html`. It is never a build input;
+`tsconfig.design-system.json` type-checks it with the frontend.
+
 `tauri.conf.json` runs `bun run icon && bun run scripts/build-worker.ts && bun run dev:browser`
 before `tauri dev` and `bun run icon && bun run scripts/build-worker.ts --release --sidecar && bun run build`
 before `tauri build`. `run-dev.sh` builds the
