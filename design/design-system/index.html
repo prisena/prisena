@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex" />
+    <script>
+      // Project the appearance before first paint, the way src/theme/index.tsx does.
+      (() => {
+        const root = document.documentElement;
+        const stored = localStorage.getItem("prisena-design-system:appearance");
+        const mode = stored === "dark" || stored === "light" ? stored : "system";
+        const resolved = mode === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : mode;
+        root.dataset.theme = resolved;
+        root.dataset.themePreference = mode;
+        root.dataset.codeTheme = localStorage.getItem("prisena-design-system:code-theme") ?? "workbench";
+        root.style.colorScheme = resolved;
+      })();
+    </script>
+    <title>Prisena Design System</title>
+  </head>
+  <body>
+    <div class="ds-app">
+      <header class="ds-topbar">
+        <span class="ds-topbar__brand">Prisena Design System</span>
+        <span class="ds-topbar__provenance">
+          Living reference · values read from the working tree at load · prose as of <code>264ff509</code>, 2026-10-14
+        </span>
+        <span class="ds-topbar__spacer"></span>
+        <span id="ds-drift"></span>
+        <span id="ds-appearance"></span>
+      </header>
+
+      <nav class="ds-nav" aria-label="Sections">
+        <div class="ds-nav__group eyebrow">Overview</div>
+        <a href="#overview">Prisena at a glance</a>
+        <a href="#principles">Principles</a>
+        <div class="ds-nav__group eyebrow">Foundations</div>
+        <a href="#color">Colour</a>
+        <a href="#typography">Typography</a>
+        <a href="#spacing">Spacing and shell metrics</a>
+        <a href="#shape">Shape</a>
+        <a href="#elevation">Elevation</a>
+        <a href="#motion">Motion</a>
+        <a href="#layering">Layering</a>
+        <div class="ds-nav__group eyebrow">Iconography</div>
+        <a href="#marks">Semantic Marks</a>
+        <div class="ds-nav__group eyebrow">Language</div>
+        <a href="#content">Content and formatting</a>
+        <a href="#accessibility">Accessibility</a>
+        <div class="ds-nav__group eyebrow">Components</div>
+        <a href="#actions">Actions</a>
+        <a href="#tags">Tags and chips</a>
+        <a href="#figures">Figures and readings</a>
+        <a href="#navigation">Navigation</a>
+        <a href="#overlays">Overlays</a>
+        <a href="#inputs">Inputs</a>
+        <a href="#feedback">Feedback</a>
+        <div class="ds-nav__group eyebrow">Patterns</div>
+        <a href="#document">Inspection Document</a>
+        <a href="#shell">Shell anatomy</a>
+        <div class="ds-nav__group eyebrow">Reference</div>
+        <a href="#reference">Token reference</a>
+        <a href="#audit">Audit findings</a>
+        <a href="#export">Export a snapshot</a>
+      </nav>
+
+      <main class="ds-main" id="ds-main">
+        <div id="ds-fatal"></div>
+
+        <section class="ds-section" id="overview" aria-labelledby="overview-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Prisena · macOS data inspection workbench</span>
+            <h2 id="overview-title">Prisena at a glance</h2>
+            <p class="ds-lede">
+              A VS Code–shaped workbench on macOS-native chrome, built to show what a data file actually says. Its
+              chrome is read colour-for-colour from the Code-OSS 2026 Modern UI themes; everything Prisena adds is a
+              palette of meaning — status, evidence, coverage and the parts of a file — kept clear of the accent so a
+              colour never has two jobs.
+            </p>
+          </div>
+          <dl class="ds-facts">
+            <div class="ds-fact">
+              <dt class="eyebrow">Appearance</dt>
+              <dd>Dark is the base plane (<code>:root</code>); light overrides it on <code>[data-theme="light"]</code>. The app writes <code>data-theme</code>, <code>data-theme-preference</code>, <code>data-code-theme</code> and <code>color-scheme</code> on <code>&lt;html&gt;</code>; System follows <code>prefers-color-scheme</code>.</dd>
+            </div>
+            <div class="ds-fact">
+              <dt class="eyebrow">Lineage</dt>
+              <dd>Shell metrics and chrome colours come from Code-OSS 1.132–1.139.1 Modern UI (<code>2026-dark.json</code>, <code>2026-light.json</code>); each token's source comment names the theme id it carries.</dd>
+            </div>
+            <div class="ds-fact">
+              <dt class="eyebrow">Type</dt>
+              <dd>The system face at 13px for the interface; SF Mono with tabular numerals for every value that is evidence.</dd>
+            </div>
+            <div class="ds-fact">
+              <dt class="eyebrow">Icons</dt>
+              <dd>16px. Shell icons are pinned Codicons; format, structure and storage marks are authored in the Semantic Mark registry and compiled — never drawn in a feature file.</dd>
+            </div>
+            <div class="ds-fact">
+              <dt class="eyebrow">Window</dt>
+              <dd>Native minimum 400 × 270 (ADR-0174). An inactive dark window repaints its backdrop and title bar; cards keep their surfaces.</dd>
+            </div>
+            <div class="ds-fact">
+              <dt class="eyebrow">Source of truth</dt>
+              <dd><code>src/styles/tokens.css</code> (<span id="ds-token-count">…</span> tokens) and the compiled <code>src/generated/semanticMarks.css</code>. A literal colour anywhere else is a token that was never named.</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="ds-section" id="principles" aria-labelledby="principles-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Overview</span>
+            <h2 id="principles-title">Principles</h2>
+            <p class="ds-lede">
+              Prisena is an instrument, and every rule below protects a reading from being taken for something it is
+              not. They are the project's own rules, gathered from its decision records, agent guide and glossary;
+              each names where it is written.
+            </p>
+          </div>
+          <h3 class="ds-subhead" id="principles-evidence">Evidence is the product</h3>
+          <ul class="ds-rules ds-rules--grid" aria-labelledby="principles-evidence">
+            <li class="ds-rule">
+              <span class="ds-rule__number">01</span>
+              <div>
+                <strong>Never fabricate evidence</strong>
+                <p>No invented plans, metrics, index states, batch totals, revisions, denominators or source facts; mock data claims no provenance. Prisena is an instrument, and a plausible guess is a lie the reader cannot detect.</p>
+                <cite>AGENTS.md prohibited shortcuts · docs/PLUGINS.md:817 · accountEvidence.ts:284-290</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">02</span>
+              <div>
+                <strong>Absence is a reasoned state, never zero or blank</strong>
+                <p>Coverage states the bound, never a rounded zero; a share below display precision reads “less than”. A false “0 B” for undeclared indexes once misled readers.</p>
+                <cite>ADR-0075 · en.ts:210-211 · StructureLedger.tsx:243-257</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">03</span>
+              <div>
+                <strong>Every collection is a window whose bound is stated</strong>
+                <p>What a card does not hold is counted on screen; large tables page or virtualize; the WebView never receives an unbounded dataset.</p>
+                <cite>ADR-0075 · inspection-contracts.md:150-152, 211-215</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">04</span>
+              <div>
+                <strong>State coverage only where it falls short</strong>
+                <p>A window, a sample, a reason, a wait, or a complete account drawn from a larger population. A plain complete account draws no chip — “complete · 888” on every section was a count nobody could act on.</p>
+                <cite>ADR-0157 · accountEvidence.ts:96-109</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">05</span>
+              <div>
+                <strong>A declared bound is not a warning</strong>
+                <p>Deliberate omissions read neutral. Only refusals and failed reads warn; only a conflict is danger. Painting policy in warning colour trains a reader to see policy as damage.</p>
+                <cite>accountEvidence.ts:80-141</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">06</span>
+              <div>
+                <strong>Height follows evidence</strong>
+                <p>A card's height comes from what it declares, never from what the reader last clicked: taller must mean more evidence.</p>
+                <cite>ADR-0075:72-74, 150-155</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">07</span>
+              <div>
+                <strong>The WebView never names file bytes</strong>
+                <p>Byte windows are 16 KiB ordinals; a byte not read is drawn as dots, never as a value.</p>
+                <cite>ADR-0178:189-205, 376-377</cite>
+              </div>
+            </li>
+          </ul>
+          <h3 class="ds-subhead" id="principles-colour">One colour, one job</h3>
+          <ul class="ds-rules ds-rules--grid" aria-labelledby="principles-colour">
+            <li class="ds-rule">
+              <span class="ds-rule__number">08</span>
+              <div>
+                <strong>Accent is reserved</strong>
+                <p>For focus, selection, primary actions and drop targets — never success, warning, evidence or coverage. One hue cannot mean both “here, do this” and “good”. It is not user-configurable.</p>
+                <cite>AGENTS.md frontend conventions · tokens.css:85-90 · ADR-0034, ADR-0075</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">09</span>
+              <div>
+                <strong>Every colour is a named semantic token</strong>
+                <p>“A literal colour anywhere else is a token that was never named.” One source per fact, so values cannot drift.</p>
+                <cite>tokens.css:1-4, 332-336</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">10</span>
+              <div>
+                <strong>Identity spends hue; structure stays quiet</strong>
+                <p>A format's Target mark owns its own hue and a pictorial drawing. Structure marks are neutral line art: format identity is already in the Tab and breadcrumb, and hue is scarce.</p>
+                <cite>SEMANTIC_MARK_SYSTEM.md:143-164 · ADR-0099</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">11</span>
+              <div>
+                <strong>Operational state never repaints a mark</strong>
+                <p>Origin, evidence, availability, selection and danger are neutral companions beside the mark. A recoloured identity would misstate what the thing is.</p>
+                <cite>SEMANTIC_MARK_SYSTEM.md:189-192 · CONTEXT.md:953-959</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">12</span>
+              <div>
+                <strong>A codec&#x27;s colour never implies quality</strong>
+                <p>Compression bands are observational ranges, not health or quality states; otherwise a ratio reads as a grade.</p>
+                <cite>CONTEXT.md:949-951 · StorageEvidenceSemantics.tsx:14-26</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">13</span>
+              <div>
+                <strong>Light, dark and system are equals</strong>
+                <p>Every appearance behaviour works in all three, and mark colours are derived per surface, because a colour tuned for one fails the other.</p>
+                <cite>AGENTS.md Definition of Done · SEMANTIC_MARK_SYSTEM.md:244-255</cite>
+              </div>
+            </li>
+          </ul>
+          <h3 class="ds-subhead" id="principles-page">The shape of a page</h3>
+          <ul class="ds-rules ds-rules--grid" aria-labelledby="principles-page">
+            <li class="ds-rule">
+              <span class="ds-rule__number">14</span>
+              <div>
+                <strong>Order by evidence depth</strong>
+                <p>In DOM order: facts and picture, then fields, collections, bytes, raw, and reason-only accounts last. A page reads as a descent from conclusions to bytes, with one most-detailed account stated last.</p>
+                <cite>accountEvidence.ts:200-223 · ADR-0076, ADR-0077</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">15</span>
+              <div>
+                <strong>Figures, then one picture, then details</strong>
+                <p>Every layer page opens on its claims, then draws one picture of its parts, then lists the details — the order readers scan in.</p>
+                <cite>ADR-0177:28-30, 56-76</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">16</span>
+              <div>
+                <strong>Nothing is elevated</strong>
+                <p>Sections are unframed and open on one rule; cards have no shadow; the Bytes page has no frame. Elevation would imply an importance the evidence lacks.</p>
+                <cite>ADR-0075:94-96 · ADR-0156:97-110 · ADR-0178</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">17</span>
+              <div>
+                <strong>One line per row, one reading per cell</strong>
+                <p>No row, fact or rail reading wraps; overflow ends in “…” with the whole words as tooltip and in a copy, and a path is cut in its middle so the file name survives. Hairlines separate columns; rows alternate bands with no rules between them.</p>
+                <cite>ADR-0175:126-147</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">18</span>
+              <div>
+                <strong>Each reading appears once</strong>
+                <p>The name lives in the Tab, breadcrumb and subject bar; path and Revision live in the Properties Source facts; shared provenance is stated once; a kind is not drawn over a title that already says it.</p>
+                <cite>ADR-0175:83-113 · ADR-0158 · docs/PLUGINS.md:845-847</cite>
+              </div>
+            </li>
+          </ul>
+          <h3 class="ds-subhead" id="principles-words">Words and controls</h3>
+          <ul class="ds-rules ds-rules--grid" aria-labelledby="principles-words">
+            <li class="ds-rule">
+              <span class="ds-rule__number">19</span>
+              <div>
+                <strong>Controls must not look like evidence</strong>
+                <p>A page's reads are one row of separate buttons, each the width of the widest, the icon tinted by what it reads, the words neutral, no edge — so the reads never pass for a row of figures.</p>
+                <cite>docs/PLUGINS.md:867-874 · tokens.css:187-191</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">20</span>
+              <div>
+                <strong>Plain product words; nothing explains itself</strong>
+                <p>An action's words say what it does. A caption appears only where it adds a reading, and a reason only where something is unavailable, partial or refused.</p>
+                <cite>ADR-0175:114-125 · docs/PLUGINS.md:880-883</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">21</span>
+              <div>
+                <strong>Evidence is never translated or rewritten</strong>
+                <p>Paths, schema values, plans, metrics, warnings, SQL, backend errors and column paths appear as the source wrote them.</p>
+                <cite>AGENTS.md frontend conventions · ADR-0020:15-18</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">22</span>
+              <div>
+                <strong>Exact source labels go with every storage mark</strong>
+                <p>In monospace, never abbreviated: hue proximity between marks is not enforced, so the words carry identity.</p>
+                <cite>SEMANTIC_MARK_SYSTEM.md:182-188, 279-285 · document.css:225-226</cite>
+              </div>
+            </li>
+          </ul>
+          <h3 class="ds-subhead" id="principles-behaviour">Behaviour</h3>
+          <ul class="ds-rules ds-rules--grid" aria-labelledby="principles-behaviour">
+            <li class="ds-rule">
+              <span class="ds-rule__number">23</span>
+              <div>
+                <strong>Presentation owns no state</strong>
+                <p>The Tool Dock is presentation only: showing a page never switches Tools, and a hidden Tool reads nothing. Navigation must not be mistaken for intent.</p>
+                <cite>ADR-0034:62-93 · ADR-0160:94-97 · ADR-0179:54-57, 79-81</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">24</span>
+              <div>
+                <strong>Remote sources never read on navigation</strong>
+                <p>Local reads run on their own; a remote read waits for an explicit Read, because it needs a credential and network I/O.</p>
+                <cite>ADR-0160:75-79 · ADR-0179:58-71</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">25</span>
+              <div>
+                <strong>A failure waits for its Retry</strong>
+                <p>Nothing is retried unasked, and a page is never blank for want of the source: retained facts cost nothing to show.</p>
+                <cite>ADR-0160:84-90, 123-124 · ADR-0179:78-79</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">26</span>
+              <div>
+                <strong>A read that cannot be served now says why</strong>
+                <p>It is drawn disabled with its reason as the description, never dispatched.</p>
+                <cite>docs/PLUGINS.md:862-864 · inspection-contracts.md:209-210</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">27</span>
+              <div>
+                <strong>Upstream fidelity</strong>
+                <p>Shell metrics, colours and behaviours mirror Code-OSS 1.132–1.139.1 Modern UI unless a record says otherwise; a familiar shell needs little invented chrome.</p>
+                <cite>tokens.css:26-29, 42-46, 57-83 · ADR-0034:118-134</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">28</span>
+              <div>
+                <strong>The minimum window is 400 × 270</strong>
+                <p>For every window. Below that the Shell only clips; between, it degrades in a fixed order.</p>
+                <cite>tokens.css:606-608 · ADR-0174</cite>
+              </div>
+            </li>
+          </ul>
+        </section>
+
+        <section class="ds-section" id="color" aria-labelledby="color-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Foundations</span>
+            <h2 id="color-title">Colour</h2>
+            <p class="ds-lede">
+              Every swatch is read from the live cascade in both themes at once. Ratios on text swatches are measured
+              against the Editor plane and the Tool plane of the same theme.
+            </p>
+            <p class="ds-legend">
+              <span>Left half · dark theme</span><span>Right half · light theme</span><span>Translucent tokens are shown over the Editor plane</span>
+            </p>
+          </div>
+          <div id="ds-colors"></div>
+          <h3 class="ds-subhead" id="tint-strength">Band strength</h3>
+          <p class="ds-group__lede">Not a colour but the strength a colour is mixed at for a ledger's row bands.</p>
+          <div id="ds-other-tokens"></div>
+        </section>
+
+        <section class="ds-section" id="typography" aria-labelledby="typography-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Foundations</span>
+            <h2 id="typography-title">Typography</h2>
+            <p class="ds-lede">
+              Two faces and a compact scale. Prose and labels use the system face; values, paths, code and every
+              number that is evidence use the monospace face with tabular numerals, so columns of figures align.
+            </p>
+          </div>
+          <div id="ds-type-families"></div>
+          <div id="ds-type-scale"></div>
+          <h3 class="ds-subhead">Treatments</h3>
+          <ul class="ds-rules">
+            <li class="ds-rule">
+              <span class="ds-rule__number">01</span>
+              <div>
+                <strong><span class="eyebrow">Eyebrow</span> — tracked capitals on every bar</strong>
+                <p>11px, weight 700, <code>.11em</code> tracking, uppercase, muted. Applied whatever case a kind arrives in, so "Row group" beside "SOURCE REVISION" never reads as two different labels; the words stay as written for assistive technology.</p>
+                <cite>src/styles/tokens.css · .eyebrow</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">02</span>
+              <div>
+                <strong>Numbers are set in the evidence face</strong>
+                <p><code>code</code>, <code>.is-number</code>, <code>.plan-code</code> and <code>.sql-editor</code> take <code>--font-mono</code> with <code>font-variant-numeric: tabular-nums</code>. Numbers, byte sizes and durations are formatted through the i18n formatters, never by hand.</p>
+                <cite>src/styles/tokens.css · AGENTS.md frontend conventions</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">03</span>
+              <div>
+                <strong>No synthesized faces</strong>
+                <p><code>font-synthesis: none</code> on the root and antialiased smoothing on the body: a weight or style the system face does not ship is not faked.</p>
+                <cite>src/styles/tokens.css · :root, body</cite>
+              </div>
+            </li>
+          </ul>
+        </section>
+
+        <section class="ds-section" id="spacing" aria-labelledby="spacing-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Foundations</span>
+            <h2 id="spacing-title">Spacing and shell metrics</h2>
+            <p class="ds-lede">
+              A 4px base step to 24px, a 32px row, and the Shell's part metrics surveyed from Code-OSS Modern UI: a
+              35px title bar, a 22px status row with a 6px gutter, and an Activity rail whose 36px column sits in an
+              8px lane.
+            </p>
+          </div>
+          <h3 class="ds-subhead">Spacing</h3>
+          <div id="ds-space-scale"></div>
+          <h3 class="ds-subhead">Shell metrics</h3>
+          <div id="ds-shell-metrics"></div>
+        </section>
+
+        <section class="ds-section" id="shape" aria-labelledby="shape-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Foundations</span>
+            <h2 id="shape-title">Shape</h2>
+            <p class="ds-lede">
+              A three-step corner ramp mirroring Code-OSS <code>roundedCorners.css</code>: controls, inner containers,
+              and the outer step shared by floating cards and every Action-plane overlay.
+            </p>
+          </div>
+          <div class="ds-radius-grid" id="ds-radius-scale"></div>
+        </section>
+
+        <section class="ds-section" id="elevation" aria-labelledby="elevation-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Foundations</span>
+            <h2 id="elevation-title">Elevation</h2>
+            <p class="ds-lede">
+              Elevation is rare. Cards float on the backdrop by their edge, not by a shadow; shadows belong to raised
+              controls, evidence cards in a scrolling grid, and Action-plane overlays. The menu and Quick Input shadows
+              are the same in both themes. Specimens follow the page's theme.
+            </p>
+          </div>
+          <div class="ds-elevation-grid" id="ds-elevation-scale"></div>
+          <h3 class="ds-subhead">Where each surface sits</h3>
+          <table class="ds-scale-table">
+            <thead><tr><th>Surface</th><th>Fill</th><th>Edge</th><th>Corner</th><th>Shadow</th></tr></thead>
+            <tbody>
+              <tr><td>Docked cards: rail, Side Bars, Panel, Editor host</td><td><code>--surface-tool</code> · Editor <code>--surface-workbench</code></td><td><code>--card-border</code></td><td><code>--card-radius</code></td><td>none — the edge and the plane do the work</td></tr>
+              <tr><td>Quick Access, Worker panel</td><td><code>--surface-action</code></td><td><code>--border-widget</code></td><td><code>--radius-outer</code></td><td><code>--shadow-widget</code></td></tr>
+              <tr><td>Context menu, Connections action menu</td><td><code>--surface-action</code></td><td><code>--menu-border</code></td><td><code>--radius-outer</code></td><td><code>--shadow-menu</code></td></tr>
+              <tr><td>View and Panel menus, Tab overflow, Appearance and Customize Layout popovers</td><td><code>--surface-action</code></td><td><code>--border-action</code></td><td><code>--radius-outer</code></td><td><code>--shadow-popover</code></td></tr>
+              <tr><td>Settings window</td><td><code>--surface-overlay</code></td><td><code>--border-editor</code></td><td><code>--radius-outer</code></td><td><code>--shadow-popover</code>, over a 50% black scrim</td></tr>
+              <tr><td>Error banner</td><td><code>--status-danger-soft</code></td><td><code>--status-danger-border</code></td><td><code>--radius-inner</code></td><td><code>--shadow-popover</code></td></tr>
+              <tr><td>Loading card</td><td><code>--surface-raised</code> 82% over <code>--surface-workbench</code></td><td><code>--border-subtle</code></td><td><code>--radius-outer</code></td><td><code>--shadow-raised</code></td></tr>
+            </tbody>
+          </table>
+          <p class="ds-group__lede">The window is opaque: no vibrancy, no transparency, no private macOS API. <code>backdrop-filter</code> appears only on two drop layers (a 4–5px blur over the canvas).</p>
+        </section>
+
+        <section class="ds-section" id="motion" aria-labelledby="motion-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Foundations</span>
+            <h2 id="motion-title">Motion</h2>
+            <p class="ds-lede">
+              Brief and functional. Overlays arrive within a quarter of a second and leave faster; layout never
+              animates — Regions open, sashes resize and the Panel maximizes instantly. There are no motion tokens:
+              every duration is a literal in the sheet that owns it. The specimens below run on the product's own
+              keyframes and classes.
+            </p>
+          </div>
+          <div class="ds-motion-grid">
+            <p class="ds-motion__note">Reduced motion is on, so — like the product — these specimens appear without animating; the loops stand still.</p>
+            <figure class="ds-motion">
+              <div class="ds-motion__stage"><div class="ds-motion__overlay" data-motion="quick-input-open">Quick Input</div></div>
+              <figcaption><strong>Overlay in</strong><span><code>quick-input-open</code> · 250ms <code>cubic-bezier(.22, 1, .36, 1)</code> · opacity 0→1, scale .97→1 from the top centre</span><button type="button" class="ds-button" data-replay>Replay</button></figcaption>
+            </figure>
+            <figure class="ds-motion">
+              <div class="ds-motion__stage"><div class="ds-motion__overlay" data-motion="quick-input-close">Quick Input</div></div>
+              <figcaption><strong>Overlay out</strong><span><code>quick-input-close</code> · 150ms, same curve · opacity 1→0, scale 1→.99</span><button type="button" class="ds-button" data-replay>Replay</button></figcaption>
+            </figure>
+            <figure class="ds-motion">
+              <div class="ds-motion__stage"><div class="ds-motion__overlay ds-motion__overlay--menu" data-motion="context-menu-in">Context menu</div></div>
+              <figcaption><strong>Menu</strong><span><code>context-menu-in</code> · 83ms linear · opacity only</span><button type="button" class="ds-button" data-replay>Replay</button></figcaption>
+            </figure>
+            <figure class="ds-motion">
+              <div class="ds-motion__stage"><span class="spinner" aria-hidden="true"></span></div>
+              <figcaption><strong>Spinner</strong><span><code>.spinner</code> · 13px, 1.5px ring · .8s linear, infinite</span></figcaption>
+            </figure>
+            <figure class="ds-motion">
+              <div class="ds-motion__stage"><div class="workbench-loading-state__skeleton ds-motion__skeleton" aria-hidden="true"><span></span><span></span><span></span></div></div>
+              <figcaption><strong>Skeleton</strong><span><code>workbench-loading-pulse</code> · 1.35s ease-in-out, alternate · lines staggered 0 / 120 / 240ms</span></figcaption>
+            </figure>
+            <figure class="ds-motion">
+              <div class="ds-motion__stage"><span class="status-bar__workers ds-motion__workers" data-tone="busy"><span class="status-bar__workers-dot" aria-hidden="true"></span>Workers</span></div>
+              <figcaption><strong>Busy pulse</strong><span><code>worker-availability-pulse</code> · 1.4s ease-in-out · opacity 1→.35→1</span></figcaption>
+            </figure>
+          </div>
+          <table class="ds-scale-table">
+            <thead><tr><th>Surface</th><th>What moves</th><th>Duration and curve</th><th>Reduced motion</th></tr></thead>
+            <tbody>
+              <tr><td>Quick Input open / close</td><td>opacity, scale</td><td>250ms / 150ms <code>cubic-bezier(.22, 1, .36, 1)</code></td><td>off</td></tr>
+              <tr><td>Context menu</td><td>opacity</td><td>83ms linear</td><td>off</td></tr>
+              <tr><td>Dock drop overlay</td><td>top, height</td><td>70ms ease-out</td><td>off</td></tr>
+              <tr><td>Disclosure chevrons (Tool View, Outline)</td><td>rotate 90°</td><td>100–120ms ease</td><td>runs</td></tr>
+              <tr><td>Sash grip and Split divider reveal</td><td>opacity, colour</td><td>.1s ease-out after a 300ms hover delay; 0 delay on focus or drag</td><td>runs</td></tr>
+              <tr><td>Tab strip drop highlight</td><td>background, shadow</td><td>.12s ease</td><td>runs (colour only)</td></tr>
+              <tr><td>Spinner · skeleton · opening track · busy dot</td><td>loops</td><td>.8s · 1.35s · 1.9s · 1.4s</td><td>off</td></tr>
+              <tr><td>Editor Window tear-off (native)</td><td>window frame</td><td>0.18s AppKit</td><td><span class="ds-warning-text">not checked</span></td></tr>
+            </tbody>
+          </table>
+          <ul class="ds-rules">
+            <li class="ds-rule">
+              <span class="ds-rule__number">01</span>
+              <div>
+                <strong>Nothing structural animates</strong>
+                <p>Regions open and close, sashes resize and the Panel maximizes without transition. Motion is reserved for overlays arriving, progress that is genuinely in flight, and small affordances revealing themselves.</p>
+                <cite>workbench.css, panes.css, layout-modes.css</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">02</span>
+              <div>
+                <strong>Under reduced motion, overlays and loops stop</strong>
+                <p>Every overlay animation and every infinite loop has a <code>prefers-reduced-motion: reduce</code> rule. Colour and opacity reveals still run. Two known gaps: the Editor split-drop glaze transition (<code>panes.css:31</code>) and the native tear-off growth.</p>
+                <cite>quick-input.css, context-menu.css, chrome.css, layout-modes.css:169–172, opening.css, worker-availability.css</cite>
+              </div>
+            </li>
+          </ul>
+        </section>
+
+        <section class="ds-section" id="layering" aria-labelledby="layering-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Foundations</span>
+            <h2 id="layering-title">Layering</h2>
+            <p class="ds-lede">
+              Literal z-indexes in widening bands. The workspace shell is <code>isolation: isolate</code>, so its
+              4–80 range never competes with the portaled overlays above it. Modal dialogs and drag feedback use the
+              browser's top layer instead.
+            </p>
+          </div>
+          <div class="ds-layers">
+            <div class="ds-layer" style="--ds-depth: 7"><span class="ds-layer__z">top layer</span><span><code>&lt;dialog&gt;</code> via <code>showModal</code> (performance capture); drag feedback via <code>showPopover</code></span></div>
+            <div class="ds-layer" style="--ds-depth: 6"><span class="ds-layer__z">1400</span><span>Quick Input, Worker panel</span></div>
+            <div class="ds-layer" style="--ds-depth: 5"><span class="ds-layer__z">1300</span><span>Context menus, Connections action menu, the error banner</span></div>
+            <div class="ds-layer" style="--ds-depth: 4"><span class="ds-layer__z">1250</span><span>View move and Panel menus</span></div>
+            <div class="ds-layer" style="--ds-depth: 3"><span class="ds-layer__z">1200</span><span>Dropdowns and popovers: Tab overflow, Appearance, Customize Layout</span></div>
+            <div class="ds-layer" style="--ds-depth: 2"><span class="ds-layer__z">1000</span><span>A dragged View header's image, portaled to the body</span></div>
+            <div class="ds-layer" style="--ds-depth: 1"><span class="ds-layer__z">40</span><span>Settings scrim and window</span></div>
+            <div class="ds-layer" style="--ds-depth: 0"><span class="ds-layer__z">2 · 4–80</span><span>The title row over the shell · inside the isolated shell: sashes 4–6, drop glazes 40–80</span></div>
+          </div>
+        </section>
+
+        <section class="ds-section" id="marks" aria-labelledby="marks-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Iconography</span>
+            <h2 id="marks-title">Semantic Marks</h2>
+            <p class="ds-lede">
+              Every icon is a mark in one registry (<code>design/icon-system/</code>), compiled into the catalog the
+              product reads. Callers ask for a mark by name; what sits behind the name is the registry's, so a drawing
+              cannot drift from its source. Drawn here exactly as the Shell draws them, at each Render Profile's own
+              size, with a 3× inspection view.
+            </p>
+          </div>
+          <ul class="ds-rules">
+            <li class="ds-rule">
+              <span class="ds-rule__number">01</span>
+              <div>
+                <strong>16px, 1.35 stroke, round joins</strong>
+                <p>The bare <code>svg</code> baseline: 16 × 16, no fill, <code>currentColor</code> stroke at 1.35 with round caps and joins. A Codicon is sized by <code>font-size</code>, an authored drawing by <code>width</code>/<code>height</code>; <code>.workbench-icon</code> declares both at 16px.</p>
+                <cite>src/styles/tokens.css · svg, .workbench-icon</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">02</span>
+              <div>
+                <strong>Identity has weight; structure stays quiet</strong>
+                <p>Only a format's Target mark and the Storage marks own a colour. Structure marks are neutral line art, and operational state composes as a neutral companion — it never repaints the mark.</p>
+                <cite>ADR-0099</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">03</span>
+              <div>
+                <strong>A glyph is orientation, never the only signal</strong>
+                <p>Marks beside words are <code>aria-hidden</code>; the words stay the accessible name. A name the build does not bind draws nothing rather than something wrong.</p>
+                <cite>src/components/document/documentMarks.tsx</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">04</span>
+              <div>
+                <strong>A state is a variant, never a new ID</strong>
+                <p>IDs are derived from registry paths, stable and never reused — a retired ID is tombstoned. A layout part hidden is the part's <code>off</code> variant, not a second name.</p>
+                <cite>SEMANTIC_MARK_SYSTEM.md:111-117, 193-200 · design/icon-system/tombstones.json · ADR-0105</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">05</span>
+              <div>
+                <strong>Seeds are ancestry, never painted</strong>
+                <p>A Color Owner's seed is moved along OKLab lightness only until the rendered colour clears 4.5:1 on its surface, so 1px strokes stay legible in both themes and the hue's lineage survives.</p>
+                <cite>SEMANTIC_MARK_SYSTEM.md:244-251 · scripts/semantic-marks/oklab.ts · ADR-0100</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">06</span>
+              <div>
+                <strong>Every domain has a real <code>other</code></strong>
+                <p>An unknown codec or encoding lands on <code>other</code>, drawn subdued with a tooltip that says so. Nothing silently becomes Parquet, plain, binary or uncompressed: misclassification is fabrication.</p>
+                <cite>SEMANTIC_MARK_SYSTEM.md:201-204, 484-486 · documentMarks.tsx:54-57</cite>
+              </div>
+            </li>
+          </ul>
+          <p class="ds-group__facts">Catalog graph <span id="ds-mark-graph"></span></p>
+          <div id="ds-marks"></div>
+        </section>
+
+        <section class="ds-section" id="content" aria-labelledby="content-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Language</span>
+            <h2 id="content-title">Content and formatting</h2>
+            <p class="ds-lede">Words are part of the instrument. All static interface copy lives in one typed catalog; evidence keeps the words the source wrote; and every number reaches the screen through one set of formatters — the tables below run them now.</p>
+          </div>
+          <ul class="ds-rules">
+            <li class="ds-rule">
+              <span class="ds-rule__number">01</span>
+              <div>
+                <strong>One catalog</strong>
+                <p>All static React copy lives in <code>src/i18n/</code>: a flat <code>as const</code> object with dotted <code>area.camelName</code> keys, plugin catalogs merged with disjoint keys. English is the only locale; a second needs a named milestone and a parity test. Placeholders are <code>{name}</code>; a missing parameter stays literal.</p>
+                <cite>AGENTS.md frontend conventions · src/i18n/index.tsx · ADR-0020</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">02</span>
+              <div>
+                <strong>Two casings, chosen by origin</strong>
+                <p>Title Case for Code-OSS shell commands, menus and titles (“Close to the Right”, “Customize Layout”); sentence case for Prisena's own actions and labels (“Read into Preview”, “Selected bytes”). Glossary nouns keep their capital mid-sentence — Tab, Session, Query, Preview, Tool, Row Group, Page. Chip vocabulary is lowercase; only SQL words and NULL are uppercase; eyebrows are capitals through CSS alone.</p>
+                <cite>en.ts (inferred: no written casing rule exists) · tokens.css:666-669</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">03</span>
+              <div>
+                <strong>Punctuation with a job</strong>
+                <p>Sentences end with a period; labels and buttons do not. “…” (U+2026, never three dots) marks a command that opens more interface and a state in progress. A spaced middle dot joins a state to its reason; an unspaced en dash marks a range; × marks a factor. Interface copy spells American (“Color mode”); documents and comments spell British.</p>
+                <cite>en.ts: 63 ellipses, 88 middle dots, 13 range dashes</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">04</span>
+              <div>
+                <strong>Errors say what happened, what is safe, what to do</strong>
+                <p>“Could not open the editor window. Your Tab remains in this workspace. Please try again.” A backend's own message is shown verbatim, in the evidence face, never rephrased.</p>
+                <cite>en.ts:66 · AGENTS.md frontend conventions</cite>
+              </div>
+            </li>
+          </ul>
+          <h3 class="ds-subhead">Formatters</h3>
+          <p class="ds-group__lede">The product's <code>createFormatters("en")</code> from <code>src/format.ts</code>, imported and run by this page. Byte sizes are binary IEC units; a percentage has at most one decimal and no space.</p>
+          <div id="ds-formatters"></div>
+          <h3 class="ds-subhead">Fixed vocabulary</h3>
+          <p class="ds-group__lede">Coverage and window copy states the bound, never a rounded zero — one grammar for one idea. Read from the catalog at load.</p>
+          <div id="ds-vocabulary"></div>
+          <h3 class="ds-subhead">Glossary</h3>
+          <dl class="ds-glossary">
+            <div><dt>Workspace</dt><dd>What one Prisena Window owns: at most one Root, its open Tabs and Sessions, and their arrangement.</dd></div>
+            <div><dt>Tab</dt><dd>A Pane-local work item — a File Tab bound to one Inspection Session, a Run Tab holding one Execution Run, or an Opening Tab still reading.</dd></div>
+            <div><dt>Inspection Document</dt><dd>The format-neutral pages of typed blocks a plugin publishes; every plugin is presented through one.</dd></div>
+            <div><dt>Preview</dt><dd>The single replaceable, bounded data window a File Tab holds for the page it was read from.</dd></div>
+            <div><dt>Tool View</dt><dd>One of the fixed views — Explorer, Outline, Properties, Preview, Physical entries, Selected bytes, Run Result — placed by the presentation-only Tool Dock.</dd></div>
+            <div><dt>Structural Breadcrumb</dt><dd>The active page's trail; each crumb is a way back.</dd></div>
+            <div><dt>Boundary account</dt><dd>What a page itself read from the source, stated once at its foot.</dd></div>
+            <div><dt>Semantic Mark</dt><dd>A Prisena-owned drawing with a stable ID, a meaning, Render Profiles and an optional Color Owner.</dd></div>
+          </dl>
+          <p class="ds-group__facts">Terms and definitions from <code>CONTEXT.md</code>, abridged.</p>
+        </section>
+        <section class="ds-section" id="accessibility" aria-labelledby="accessibility-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Language</span>
+            <h2 id="accessibility-title">Accessibility</h2>
+            <p class="ds-lede">Keyboard access, visible focus, meaningful names and the right ARIA are kept whenever a control changes. Hue and motion are never the only signal, and the words always outlive the decoration.</p>
+          </div>
+          <ul class="ds-rules ds-rules--grid">
+            <li class="ds-rule">
+              <span class="ds-rule__number">01</span>
+              <div>
+                <strong>Focus is always visible</strong>
+                <p>A 2px focus-ring outline, offset 2px, on buttons, inputs, textareas and summaries; inside dense chrome it is inset so a clipping parent cannot hide it. Keyboard focus stays visible even in an empty Dock region.</p>
+                <cite>tokens.css:613 · docs/PLUGINS.md:1062-1064</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">02</span>
+              <div>
+                <strong>Glyphs are decoration; words are the name</strong>
+                <p>Every mark is <code>aria-hidden</code> and the words beside it are the accessible name; a warning glyph is paired with alert copy. Eyebrows are uppercase in CSS only, so assistive technology reads the words as written.</p>
+                <cite>SEMANTIC_MARK_SYSTEM.md:535-536 · tokens.css:666-669</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">03</span>
+              <div>
+                <strong>Readings that are drawn are also said</strong>
+                <p>A ledger share is visually hidden words beside its line; a bar is a button named by its readings and described by where it leads; an unread byte is a dash with its reason as words.</p>
+                <cite>StructureLedger.tsx:243-257 · docs/PLUGINS.md:801-806 · ADR-0178:415-417</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">04</span>
+              <div>
+                <strong>Contrast is tested, not hoped for</strong>
+                <p>Mark colours clear 4.5:1 on each surface by construction; a test asserts 4.5:1 for the title bar, SQL comments, storage tags, byte tones over their part tint and the selection wash.</p>
+                <cite>tests/theme-semantic-contrast.test.ts:40-165 · ADR-0100</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">05</span>
+              <div>
+                <strong>Composite widgets walk with the keyboard</strong>
+                <p>Bars and series are one Tab stop walked with the arrows, Home and End; the byte grid moves with the arrows, Page Up and Down, and extends with Shift; sashes are separators with bounded values and keyboard paths; the Outline is a treegrid.</p>
+                <cite>ADR-0034:111-116 · ADR-0178:359-363 · docs/PLUGINS.md:1129-1143</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">06</span>
+              <div>
+                <strong>Disabled still names what it would do</strong>
+                <p>A disabled control that names nothing is worse than one that names what it would do: a refused read keeps its label and gives its reason as the description.</p>
+                <cite>en.ts:1690-1693 · docs/PLUGINS.md:862-864</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">07</span>
+              <div>
+                <strong>Motion and colour defer to the reader</strong>
+                <p>Overlay animations and every loop stop under <code>prefers-reduced-motion</code>; motion is never the only expression of state. Forced-colours mode restores outlines and borders the palette would lose.</p>
+                <cite>layout-modes.css:169-185 · document.css:610-630 · CONTEXT.md:965-967</cite>
+              </div>
+            </li>
+            <li class="ds-rule">
+              <span class="ds-rule__number">08</span>
+              <div>
+                <strong>Narrow does not mean nameless</strong>
+                <p>In a Pane under 500px a read keeps its icon and clips its words, which stay its accessible name; a truncated value keeps its whole words as the tooltip and in a copy.</p>
+                <cite>layout-modes.css:125-134 · ADR-0175:141-147</cite>
+              </div>
+            </li>
+          </ul>
+        </section>
+        <section class="ds-section" id="actions" aria-labelledby="actions-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Components</span>
+            <h2 id="actions-title">Actions</h2>
+            <p class="ds-lede">Controls never look like evidence: they use the shared control classes — separate, equal buttons — never a figure's edge or underline. Accent marks only the one primary action in a context.</p>
+          </div>
+          <div class="ds-specimens" data-specimens="actions"></div>
+        </section>
+        <section class="ds-section" id="tags" aria-labelledby="tags-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Components</span>
+            <h2 id="tags-title">Tags and chips</h2>
+            <p class="ds-lede">Small labels for a state, a kind, a coverage bound or a provenance. Each family binds its own semantic tokens, so a chip's colour always says the same thing.</p>
+          </div>
+          <div class="ds-specimens" data-specimens="tags"></div>
+        </section>
+        <section class="ds-section" id="figures" aria-labelledby="figures-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Components</span>
+            <h2 id="figures-title">Figures and readings</h2>
+            <p class="ds-lede">How a reading is drawn: a figure, a ledger line, a gauge, a bar. Values sit in tabular numerals; a magnitude is drawn as a share of a stated whole, never of an unstated one.</p>
+          </div>
+          <div class="ds-specimens" data-specimens="figures"></div>
+        </section>
+        <section class="ds-section" id="navigation" aria-labelledby="navigation-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Components</span>
+            <h2 id="navigation-title">Navigation</h2>
+            <p class="ds-lede">Code-OSS's navigation chrome in Prisena's planes: Editor Tabs over a Structural Breadcrumb, Dock Tabs, stacked Side Bar views and the Activity rail.</p>
+          </div>
+          <div class="ds-specimens" data-specimens="navigation"></div>
+        </section>
+        <section class="ds-section" id="overlays" aria-labelledby="overlays-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Components</span>
+            <h2 id="overlays-title">Overlays</h2>
+            <p class="ds-lede">Overlays sit on the Action plane with the outer radius, an action border and a shadow that does not change with the theme. There is no tooltip component: names live in <code>title</code> and <code>aria-label</code>.</p>
+          </div>
+          <div class="ds-specimens" data-specimens="overlays"></div>
+        </section>
+        <section class="ds-section" id="inputs" aria-labelledby="inputs-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Components</span>
+            <h2 id="inputs-title">Inputs</h2>
+            <p class="ds-lede">Native controls first: checkboxes and radios keep the platform's drawing through <code>accent-color</code>, and numbers are typed into text fields, validated in words beside them.</p>
+          </div>
+          <div class="ds-specimens" data-specimens="inputs"></div>
+        </section>
+        <section class="ds-section" id="feedback" aria-labelledby="feedback-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Components</span>
+            <h2 id="feedback-title">Feedback</h2>
+            <p class="ds-lede">Waiting, failing and emptiness each have one look. A wait names what it waits for; a failure keeps the source's own words and offers its Retry; an empty surface names what is missing.</p>
+          </div>
+          <div class="ds-specimens" data-specimens="feedback"></div>
+        </section>
+        <section class="ds-section" id="document" aria-labelledby="document-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Patterns</span>
+            <h2 id="document-title">Inspection Document</h2>
+            <p class="ds-lede">Every format is presented through its Inspection Document: typed blocks that the Shell lays out as a spec sheet. The specimen is the Editor showing a Parquet file's landing page — Tab and breadcrumb, then the page.</p>
+          </div>
+          <div class="ds-specimens" data-specimens="document"></div>
+          <h3 class="ds-subhead">Anatomy, top to bottom</h3>
+          <ol class="ds-anatomy-list">
+            <li><strong>Identity bar.</strong> A 30px emblem in the subject's tone, the kind as an eyebrow (omitted when the name already says it), the name, and badges. The path is not here: it lives in the Properties Source facts.</li>
+            <li><strong>Reads.</strong> One <code>.control-row</code> at the identity bar's end, in the order a reader reaches for them: the page's data reads, then Bytes, Query and Properties, then the pages it opens.</li>
+            <li><strong>Claims.</strong> The figures band — one tile per figure, toned by the level it counts.</li>
+            <li><strong>Spec lines.</strong> A facts or fields account is one line: a 236px label column, its facts, its provenance. Alternate lines are banded at 3.5%; a run of lines opens on one section rule.</li>
+            <li><strong>Picture.</strong> One drawn reading of the parts, first after the figures, with the coverage chip when it shows less than the whole and a cut line counting what it leaves out.</li>
+            <li><strong>Boundary account.</strong> What the page itself read from the source, and its caveats, stated once at the foot.</li>
+          </ol>
+        </section>
+        <section class="ds-section" id="shell" aria-labelledby="shell-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Patterns</span>
+            <h2 id="shell-title">Shell anatomy</h2>
+            <p class="ds-lede">Code-OSS 2026 Modern UI geometry: floating cards on a backdrop, 4px apart and 4px from the window edge, under a 35px title row and over a 22px status row. Drawn here at half scale from the live tokens, at the 1440 × 920 first-launch size.</p>
+          </div>
+          <div class="ds-anatomy-frame">
+            <div class="ds-anatomy" role="img" aria-label="The Shell at 1440 by 920 at half scale: title row; Activity rail and Primary Side Bar on the left; the Editor with the Panel below it; the Secondary Side Bar on the right; the status row.">
+              <div class="ds-anatomy__title"><span class="ds-anatomy__lights" aria-hidden="true"><i></i><i></i><i></i></span><span>Title row · 35</span></div>
+              <div class="ds-anatomy__card ds-anatomy__rail"><span>Rail<br>36 + 8</span></div>
+              <div class="ds-anatomy__card ds-anatomy__primary"><span>Primary Side Bar<br>280 · floor 170</span></div>
+              <div class="ds-anatomy__card ds-anatomy__editor"><span>Editor<br>Tabs 32 · breadcrumb 22 · Split Tree</span></div>
+              <div class="ds-anatomy__card ds-anatomy__secondary"><span>Secondary Side Bar<br>360 · floor 170</span></div>
+              <div class="ds-anatomy__card ds-anatomy__panel"><span>Panel · 220 · floor 77</span></div>
+              <div class="ds-anatomy__status"><span>Status row · 22 + 6</span></div>
+            </div>
+          </div>
+          <table class="ds-scale-table">
+            <thead><tr><th>Region</th><th>Plane</th><th class="is-number">Default</th><th class="is-number">Floor</th><th>Holds</th></tr></thead>
+            <tbody>
+              <tr><td>Title row</td><td><code>--surface-titlebar</code></td><td class="is-number">35</td><td class="is-number">—</td><td>Traffic lights at (14, 19.5), history, Command Center, layout and appearance actions — 28px controls</td></tr>
+              <tr><td>Activity rail</td><td><code>--surface-tool</code></td><td class="is-number">36 + 8</td><td class="is-number">—</td><td>Explorer, Connections, Data generator; Settings at the foot</td></tr>
+              <tr><td>Primary Side Bar</td><td><code>--surface-tool</code></td><td class="is-number">280</td><td class="is-number">170</td><td>Stacked Views: Explorer, Outline</td></tr>
+              <tr><td>Editor</td><td><code>--surface-workbench</code></td><td class="is-number">rest</td><td class="is-number">220 × 70</td><td>A Split Tree of Panes, 8px gutters between them; a 35px restore strip when the Panel is maximized</td></tr>
+              <tr><td>Secondary Side Bar</td><td><code>--surface-tool</code></td><td class="is-number">360</td><td class="is-number">170</td><td>Properties</td></tr>
+              <tr><td>Panel</td><td><code>--surface-workbench</code> (tabbed)</td><td class="is-number">220</td><td class="is-number">77</td><td>Tabbed Views: Preview, Physical entries, Selected bytes, Run Result; 320 wide when docked beside the Editor</td></tr>
+              <tr><td>Status row</td><td>backdrop</td><td class="is-number">22 + 6</td><td class="is-number">—</td><td>Open and Query progress, Worker status</td></tr>
+            </tbody>
+          </table>
+          <h3 class="ds-subhead">As the window narrows</h3>
+          <table class="ds-scale-table">
+            <thead><tr><th>Window width</th><th>What shows</th></tr></thead>
+            <tbody>
+              <tr><td>from 920</td><td>Both Side Bars at their default sizes</td></tr>
+              <tr><td>620–919</td><td>Both Side Bars, shrinking toward 170</td></tr>
+              <tr><td>446–619</td><td>The Primary Side Bar only (the Secondary alone would need 450)</td></tr>
+              <tr><td>below 446</td><td>Only the rail and the Editor</td></tr>
+              <tr><td>400 × 270</td><td>The native minimum: no Side Bars, the Panel at 164 over the Editor's 35px restore strip, the Command Center as its glyph alone, the status row clipped from the middle</td></tr>
+            </tbody>
+          </table>
+          <p class="ds-group__facts">Column Regions give way Secondary first, then a side-docked Panel, then Primary. Nothing structural animates (see Motion). Sources: <code>src/workbenchLayout/index.ts:177-183, 792-828, 947-954</code> · <code>workbench.css</code> · ADR-0174.</p>
+        </section>
+        <section class="ds-section" id="reference" aria-labelledby="reference-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Reference</span>
+            <h2 id="reference-title">Token reference</h2>
+            <p class="ds-lede">
+              Every custom property declared on <code>:root</code>, in source order, with both themes' resolved values,
+              the declared expression and its overrides, the source note beside it, and how often the shipped CSS reads
+              it. Run headers are the sheet's own comments.
+            </p>
+          </div>
+          <div class="ds-drift-report" id="ds-drift-report"></div>
+          <div id="ds-reference"></div>
+        </section>
+
+        <section class="ds-section" id="audit" aria-labelledby="audit-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Reference</span>
+            <h2 id="audit-title">Audit findings</h2>
+            <p class="ds-lede">
+              What extracting the system turned up. Nothing here was changed: each item is a candidate for its own
+              focused change. <em>Confirmed</em> means it was checked against the working tree for this page;
+              <em>reported</em> means a static survey found it and it has not been re-checked.
+            </p>
+          </div>
+          <h3 class="ds-subhead">Behaviour</h3>
+          <ul class="ds-audit">
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>Filled marks are drawn with an extra outline. The baseline <code>svg {&nbsp;stroke: currentColor; stroke-width: 1.35&nbsp;}</code> also strokes renditions authored as fills — both profiles of <code>target.apache-parquet</code> and <code>target.csv-file</code>, and <code>structure.stored-payload</code> — so the 2-unit gaps between Parquet's blocks close to about 0.65 units at 16px. Only the Run button's svg sets <code>stroke: none</code>. The registry's own specimens draw the marks without this rule, which is how the difference went unseen.</p><cite>tokens.css:614 · layout-modes.css:18 · design/icon-system/marks/target/apache-parquet/renditions/standard.svg</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>The Explorer draws every non-Parquet file mark in faint grey. <code>.workspace-explorer-entry &gt; .workbench-icon</code> (0,2,0) sets <code>--text-faint</code> and beats <code>.workbench-icon--csvFile</code> (0,1,0); only Parquet has a stronger Explorer rule, so a CSV file loses its identity colour there and nowhere else.</p><cite>explorer.css:6, 120 · tokens.css:650</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>Two motions ignore reduced motion: the Editor split-drop glaze transitions inset, width and height over 70ms with no <code>prefers-reduced-motion</code> rule, and the native Editor Window tear-off grows over 0.18s.</p><cite>panes.css:31 · editor_window_presentation.rs</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>The error banner's Dismiss button has no <code>type</code>; inside a form it would submit.</p><cite>ErrorBanner.tsx</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="reported" title="Found by a static survey of the code; not re-checked for this page">Reported</span><p>The Editor Window tear-off assumes the first Tab sits at (9, 40) with a 4px band below — derived from a 4px Tab-strip padding that <code>800a42b6</code> removed (the strip now pads only 5px at its end). Re-measure before relying on it.</p><cite>editor_window_presentation.rs:25-38 · panes.css:59</cite></li>
+          </ul>
+          <h3 class="ds-subhead">Colour and tokens</h3>
+          <ul class="ds-audit">
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>Different meanings share one value: in dark, <code>--accent</code>, <code>--evidence-declared</code> and <code>--level-file</code> are the same blue; <code>--level-2</code> equals <code>--status-warning</code> in both themes; <code>--evidence-observed</code> equals <code>--status-success</code>; <code>--ratio-below-one</code> and <code>--ratio-low</code> are exactly the danger and warning tones in dark (and their near neighbours in light), so the “observational” compression bands read as a health scale.</p><cite>tokens.css · read live in the Token reference</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>Two Data Type palettes: storage tags use the registry's <code>--mark-storage-data-type-*</code>, while four of the older <code>--type-*</code> tokens are no longer read anywhere and two (<code>--type-other</code>, <code>--type-nested</code>) survive as document defaults.</p><cite>tokens.css:250-256 · document.css:209-223</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>25 tokens are declared but never read (listed under Unread in the Token reference), including all six <code>--codec-*</code> and four <code>--syntax-*</code> tokens.</p><cite>Token reference · drift report</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>Three custom properties are read but never declared and always fall back: <code>--surface-active</code>, <code>--surface-secondary</code>, <code>--account-row</code>.</p><cite>worker-availability.css:27, 36 · account-grid.css:542</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>Literal colours outside the token sheets: the Settings scrim <code>rgba(0, 0, 0, .5)</code> and a <code>#d13438</code> fallback on the failed Worker dot.</p><cite>settings.css:24 · worker-availability.css:12</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p><code>index.html</code> sets <code>data-accent="blue"</code>; no stylesheet reads it, and the accent is not configurable.</p><cite>index.html:11 · APPLICATION_SETTINGS.md:52</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="reported" title="Found by a static survey of the code; not re-checked for this page">Reported</span><p>Disabled opacity varies from .4 to .55 against the global .42, and the focus-ring colour is split four ways (<code>--focus-ring</code>, <code>--accent</code> and two local choices).</p><cite>controls audit, 264ff509</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="reported" title="Found by a static survey of the code; not re-checked for this page">Reported</span><p>Component sheets carry 344 literal font sizes and 2,816 px literals; the type scale and spacing tokens cover only part of the interface.</p><cite>controls audit, 264ff509</cite></li>
+          </ul>
+          <h3 class="ds-subhead">Dead code</h3>
+          <ul class="ds-audit">
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>CSS with no markup: <code>.toolbar-button</code>, <code>.pane-file-tab</code>, <code>.session-revision-badge</code>.</p><cite>chrome.css · layout-modes.css · panes.css</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>Markup classes with no CSS: <code>settings-control--boolean</code>, <code>is-dragging-tool-view</code>, <code>is-moving-panel</code>, <code>is-stacked</code>.</p><cite>SettingsWindow.tsx · WorkbenchDockHost.tsx</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="reported" title="Found by a static survey of the code; not re-checked for this page">Reported</span><p>Selectors that cannot match: <code>.workbench-tool-view-menu [role="group"]</code> (Radix's menu label renders a role-less div) and <code>.workbench-dock-tabs__actions &gt; [aria-haspopup] &gt; button</code>; the <code>dock-tabs</code> and <code>tool-view-header</code> containers are declared but never queried.</p><cite>workbench.css:258-262, 326</cite></li>
+          </ul>
+          <h3 class="ds-subhead">Records and copy</h3>
+          <ul class="ds-audit">
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>Two Structure marks carry sample captions as their meanings — <code>structure.row-group</code> is “65,536 rows”, <code>structure.column-chunk</code> is “customer_id field segment” — and <code>workbench.evidence</code> still means “The Evidence Tool.”, which no longer exists.</p><cite>design/icon-system/marks/**/mark.json</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>ADR-0126 places the traffic lights at (14, 17); the app and Editor Windows use (14, 19.5) and no later record says so.</p><cite>ADR-0126:67 · tauri.conf.json:26-28 · editor_windows.rs:46</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>Formatter edges: <code>duration(999.6)</code> is “1,000 ms”, and a coverage of .9999 or .00004 prints “100.0%” and “0.0%” — a rounded zero the coverage rules forbid elsewhere.</p><cite>src/format.ts:37-40 · documentValues.tsx:198-201</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="reported" title="Found by a static survey of the code; not re-checked for this page">Reported</span><p><code>SEMANTIC_MARK_SYSTEM.md</code> describes a <code>structure.role.other</code> drawing that does not exist, and <code>CONTEXT.md</code> gives Structure, Evidence, Status and Action marks Color Owners the registry does not have.</p><cite>SEMANTIC_MARK_SYSTEM.md:201-204 · CONTEXT.md:909-939</cite></li>
+            <li class="ds-audit__item"><span class="ds-audit__status" data-status="confirmed" title="Checked against the working tree for this page">Confirmed</span><p>Copy outliers: “Could not open the editor window … this workspace” lowercases two glossary nouns; “Open in another tab” lowercases Tab; three strings use a curly apostrophe where the rest are straight.</p><cite>en.ts:66, 1162, 1187, 1190, 1719</cite></li>
+          </ul>
+        </section>
+
+        <section class="ds-section" id="export" aria-labelledby="export-title">
+          <div class="ds-section__head">
+            <span class="eyebrow">Reference</span>
+            <h2 id="export-title">Export a snapshot</h2>
+            <p class="ds-lede">
+              For use outside this repository — another prototype, a design tool, a document — export every token
+              resolved for both themes. A snapshot drifts the moment the sheets change; the sheets stay the source of
+              truth.
+            </p>
+          </div>
+          <div id="ds-export"></div>
+        </section>
+      </main>
+    </div>
+    <div id="ds-probes" aria-hidden="true"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

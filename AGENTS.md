@@ -170,6 +170,12 @@ native lifecycle contracts.
 - Format numbers, byte sizes, and durations through the i18n formatters.
 - Use semantic CSS tokens. Accent colors must remain separate from success,
   warning, evidence, and coverage semantics.
+- `design/design-system/` is the living design-system reference. The
+  `bun run dev:browser` server serves it at `/design/design-system/index.html`,
+  and it is never built. It reads tokens, marks, copy and formatters from the
+  working tree. Its token roles, specimens and prose are hand-written,
+  type-checked by `tsconfig.design-system.json`, and dated by the commit in its
+  header.
 - New appearance behavior must work in system, light, and dark modes.
 - Large tables and Raw plan text must retain paging or virtualization.
 - Preserve keyboard access, visible focus, meaningful labels, and appropriate

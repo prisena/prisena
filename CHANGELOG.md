@@ -5,6 +5,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A living design-system reference, `design/design-system/`, opens from the
+  dev server at `/design/design-system/index.html`.
+  - It reads from the working tree every token for both themes, the Semantic
+    Mark catalog, the English catalog and the formatters.
+  - It draws the shared controls, figures, navigation and shell with the
+    product's own classes, beside the markup that makes them.
+  - Its token roles, rules and an audit of the styling code are written by
+    hand and dated by commit.
+  - Its Export section copies a resolved token snapshot as CSS or JSON.
+  - It is never a build input. `tsconfig.design-system.json` type-checks it
+    with the frontend.
+
 - The Preview Tool reads the rows of the page it shows while the reader sees
   it ([ADR-0179](docs/decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md)).
   On a local source it no longer offers a **Read** action: it opens straight
