@@ -1,5 +1,11 @@
 # ADR-0178: Browse a Page's complete bytes in fixed windows
 
+> [!NOTE]
+> **Schema 3 gives way to schema 4 under
+> [ADR-0182](0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md).**
+> The closed View set drops `runResult`, and a schema 1, 2 or 3 document is
+> read as schema 4 without it. Implementation pending.
+
 - **Status:** Accepted and implemented 2026-10-12. The Rust, Worker, Host
   and Bun gates pass, and so does a Browser Mock walk in light and dark at the
   default, wide and minimum windows. A native WKWebView walk of a Page's

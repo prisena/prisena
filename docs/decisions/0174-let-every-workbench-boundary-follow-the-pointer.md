@@ -1,5 +1,11 @@
 # ADR-0174: Let every Workbench boundary follow the pointer
 
+> [!NOTE]
+> **Panel default amended by
+> [ADR-0182](0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md).**
+> The default Panel holds Preview, Physical entries and Selected bytes; Run
+> Result leaves the fixed set. Implementation pending.
+
 > [!WARNING]
 > **Partly superseded by [ADR-0178](0178-browse-a-pages-complete-bytes-in-fixed-windows.md) on 2026-10-12:** decision 8's schema 2 gives way to schema 3, and the default bottom Panel gains the Selected bytes Tool after Physical entries. A schema 2 document is read and rewritten as schema 3 with the Tool beside Physical entries; one that already names the Tool is damaged. The body below is preserved verbatim.
 

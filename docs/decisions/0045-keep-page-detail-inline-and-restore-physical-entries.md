@@ -1,5 +1,11 @@
 # ADR-0045: Keep Page Detail inline and restore Physical entries
 
+> [!NOTE]
+> **Run Result removed from the fixed Tool set by
+> [ADR-0182](0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md).**
+> Six Tool Views remain. A Run Tab now admits Properties, which states the Run,
+> and no Panel Tool. Implementation pending.
+
 > [!WARNING]
 > **Partly superseded by [ADR-0160](0160-read-a-pages-detail-when-it-opens.md) on 2026-09-30:** Introspect is no longer a command. Showing a physical Page starts its bounded Page Detail read, on its own for a local source and on the page's Read for a remote one, and the Page's own page draws the evidence it returns. The Physical entries Tool stays. The change lands in two stages. The body below is preserved verbatim.
 

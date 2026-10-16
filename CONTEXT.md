@@ -587,7 +587,7 @@ One File Tab's current presentation path through either its Session's format-nat
 _Avoid_: structure Tab, Global destination, Node Reference, visit history
 
 **Run Route**:
-One Run Tab's current presentation path through Summary, Plans, optional Query Scan Account, Results, or Arrow Batch evidence for that Tab's exact Execution Run snapshot.
+One Run Tab's current presentation path through its Run page's views for that Tab's exact Execution Run snapshot: Results (Rows or Batches), Plan (one retained plan phase) or Profile (Operators or Observations). The view a reader chooses carries to the next Run Tab.
 _Avoid_: Latest Run pointer, File Route, Run history
 
 **Navigation History**:
@@ -599,7 +599,7 @@ The rendering of the active File Tab's page trail, as the Inspection Document st
 _Avoid_: Browser history, canonical native ancestry
 
 **Tab Outline**:
-The single shared Tool View projection of the active Pane's active Tab hierarchy, expressed as a complete but bounded and lazily expanded address tree that is collapsed by default. Changing the active Route changes its current-location indication, not the disclosed revision-bound structure; it may also project the active Plans selection, but owns no Tab, Route, Revision, Run, Plan evidence, selected-node identity, or native lifetime.
+The single shared Tool View projection of the active Pane's active Tab hierarchy, expressed as a complete but bounded and lazily expanded address tree that is collapsed by default. Changing the active Route changes its current-location indication, not the disclosed revision-bound structure. For a Run Tab it lists the Run page's views and their second views, never Operator Instances. It owns no Tab, Route, Revision, Run, Plan evidence, selected-node identity, or native lifetime.
 _Avoid_: Session Outline, Explorer Outline, Open Tabs, lifecycle surface
 
 **Inspection Document**:
@@ -643,7 +643,7 @@ The presentation-only arrangement of Prisena's fixed Tool Views among Primary Si
 _Avoid_: Dock Tree, Editor Split Tree, Workspace state, Workspace restoration
 
 **Workbench State Document**:
-The native, Host-owned record of what the reader left the Workbench looking like (ADR-0173): the Tool Dock Layout a Workspace window last requested, with each stacked View's height as its share of its Side Bar (ADR-0174), and the remembered Presentation Choices. It is schema 3 since the Selected bytes Tool View joined the fixed set (ADR-0178); an older document is read with that Tool beside Physical entries. It is state, not configuration — last writer wins, outside the Application Settings Document's revision, concurrency and export — and it holds no path, Root, Session, Tab, Run, evidence or secret.
+The native, Host-owned record of what the reader left the Workbench looking like (ADR-0173): the Tool Dock Layout a Workspace window last requested, with each stacked View's height as its share of its Side Bar (ADR-0174), and the remembered Presentation Choices. It is schema 4 since the Run Result Tool View left the fixed set (ADR-0182); an older document is read without that Tool, and a schema 1 or 2 one also gains the Selected bytes Tool beside Physical entries (ADR-0178). It is state, not configuration — last writer wins, outside the Application Settings Document's revision, concurrency and export — and it holds no path, Root, Session, Tab, Run, evidence or secret.
 _Avoid_: settings, Workspace restoration, session store, localStorage
 
 **Presentation Choice**:
@@ -655,15 +655,15 @@ The Bottom Panel's normal horizontal span relative to the Primary Sidebar, Edito
 _Avoid_: Panel Position, Editor Split, Tool View placement, persisted layout
 
 **Tool View**:
-One of the fixed Workspace Explorer, active-Tab Outline, Properties, Preview, Physical entries, Selected bytes, or Run Result projections that the Tool Dock Layout may place, reveal, or hide without changing the projected object's identity or ownership.
+One of the fixed Workspace Explorer, active-Tab Outline, Properties, Preview, Physical entries, or Selected bytes projections that the Tool Dock Layout may place, reveal, or hide without changing the projected object's identity or ownership.
 _Avoid_: Editor Tab, extension View, runtime plugin, lifecycle surface
 
 **Properties Tool View**:
-The read-only Tool View of the properties of what the active File Tab's page shows, formerly the File Tool View (ADR-0158): the routed page's subject (its kind and name; where it sits is the Structural Breadcrumb's, ADR-0175) and the facts that page places in the Tool — on the landing page the file's, for Parquet its Source (path and Revision among them), Format, Storage, Encoding and indexes, Open account and any Open Attempt caveats; on a Row Group, Column Chunk, Page or schema field page that subject's own. Where a page states none of its own (Schema, Row Groups, Revision, Query) it states the file's, under the file's name. It creates no evidence, log, event chronology, or native observation of its own.
+The read-only Tool View of the properties of what the active Tab's page shows, formerly the File Tool View (ADR-0158). On a File Tab it states the routed page's subject (its kind and name; where it sits is the Structural Breadcrumb's, ADR-0175) and the facts that page places in the Tool — on the landing page the file's, for Parquet its Source (path and Revision among them), Format, Storage, Encoding and indexes, Open account and any Open Attempt caveats; on a Row Group, Column Chunk, Page or schema field page that subject's own. Where a page states none of its own (Schema, Row Groups, Revision, Query) it states the file's, under the file's name. On a Run Tab its subject is the Run (ADR-0182): the Run's facts its page does not state, such as the file it read, the bounds that limited its Results, its Table Bindings, resource reservation and engine settings, the same on every view and never following a selection. It creates no evidence, log, event chronology, or native observation of its own.
 _Avoid_: File Tool, Details, Evidence Tool, Inspector, event log, telemetry, evidence owner
 
 **Preview Tool View**:
-The File-Tab-only read-only projection of that Tab's single logical-row Preview slot, including its honest empty or unavailable state. It owns no format-native Detail, Physical entries, query, Execution Run, Results evidence, or Editor Route and never falls back to Latest Run.
+The File-Tab-only read-only projection of that Tab's single logical-row Preview slot, including its honest empty or unavailable state. It owns no format-native Detail, Physical entries, query, Execution Run, Results evidence, or Editor Route and never shows a Run's Results.
 _Avoid_: combined Results Tool, Run result, Preview owner
 
 **Physical entries Tool View**:
@@ -673,10 +673,6 @@ _Avoid_: Preview mode, Detail owner, universal entry model, logical rows
 **Selected bytes Tool View**:
 The File-Tab-only read-only statement of the bytes selected on the active page's Bytes page (ADR-0178), one byte or a span, in the Properties grammar: where they are and how many, one byte's value in each base or a span's hexadecimal and UTF-8 text, the little-endian numbers exactly their length holds (the reader's readings, never structure; one byte is never an int64) and what a decoder says they are — the header field that holds them with the header's every field, or their parts' facts. It is offered only on a Bytes page whose page holds its bytes, reads nothing and holds no bytes: the page publishes its selection, and a header field chosen here is selected whole by the page.
 _Avoid_: Inspector, hex inspector, byte editor, Properties
-
-**Run Result Tool View**:
-The Run-Tab-only read-only projection of the active Run Tab's exact immutable Results. It owns no query, Execution Run, Results evidence, or Editor Route and never resolves through a File Tab.
-_Avoid_: Results editor, mutable Run result, output owner
 
 **Structural Quick Navigation**:
 The Pane-local, on-demand projection of format-valid fixed roots and the current evidence-backed trace for that Pane's active Tab. It re-resolves a typed Route before dispatch and accepts no arbitrary path, ordinal, offset, manifest name, or File Reference. It owns no Tab, Route, evidence, or navigation history.
@@ -759,7 +755,7 @@ What an Execution Run delivers besides its Results: its Plan Artifacts, and when
 _Avoid_: Run frame header, metrics payload, plan cache
 
 **Arrow Batches**:
-The Run-scoped collection of final output batch evidence, keeping the authoritative total separate from any bounded set of captured Batch Summaries.
+The Run-scoped collection of final output batch evidence, keeping the authoritative total separate from any bounded set of captured Batch Summaries. It is read as the Results view's Batches.
 _Avoid_: Result pages, source Row Groups, complete Arrow transport
 
 **Batch Summary**:
@@ -779,8 +775,8 @@ A replaceable, versioned structure derived from a Plan Artifact for navigation, 
 _Avoid_: Authoritative plan, normalized plan
 
 **Plan Node Inspector**:
-The read-only contextual projection of one selected Projection Node Reference resolved against its exact Run and Plan Artifact evidence. Placement beside the Tab Outline does not make it a selection or evidence owner.
-_Avoid_: Plan evidence owner, stable operator identity, cross-Run selection
+The read-only reading beside the Plan Map of one selected Projection Node Reference, resolved against its exact Run and Plan Artifact evidence: the operator's kind, label and attributes with its output schema, then its summary-type Metric Summaries and the ways to its observations in Profile and to its line in Raw (ADR-0182). It is not a Tool and not a second Profile inspector, and owns no selection or evidence.
+_Avoid_: Plan evidence owner, stable operator identity, cross-Run selection, Outline inspector
 
 **Plan Phase Pair**:
 A transient View Module presentation that moves from an Evidence Overview into a Twin Canvas containing two distinct Plan Artifacts from the same Execution Run. It coordinates artifact choice and side-by-side presentation only; each Artifact keeps independent Raw evidence and Projection state, and the pair asserts no cross-phase node identity, metric comparability, Comparison Alignment, or Derived Comparison Result.

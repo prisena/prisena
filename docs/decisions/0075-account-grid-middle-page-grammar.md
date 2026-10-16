@@ -1,5 +1,12 @@
 # ADR-0075: Compose middle pages as an Account Grid of coverage-declared evidence cards
 
+> [!NOTE]
+> **Run pages superseded in part by
+> [ADR-0182](0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md).**
+> A Run Tab's page shows Results, Plan and Profile. The Summary and Arrow pages
+> retire: the Run's facts move to the Properties Tool and the batch summaries
+> to the Results view's Batches. Implementation pending.
+
 > [!WARNING]
 > **Partly superseded by [ADR-0156](0156-draw-inspection-documents-as-a-spec-sheet.md) on 2026-09-29:** the card grid is drawn as a spec sheet. Accounts sit in one column; a facts account is one line with its provenance at the line's end; the four-row floor and the stretch are gone; the claims band is figures. The grammar below stays: one account per block with its coverage chip and provenance, the depth order, the honesty law, the boundary account and the exempt surfaces. The body below is preserved verbatim.
 
