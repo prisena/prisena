@@ -1,6 +1,14 @@
 # ADR-0163: Transfer claimed result ownership to the Workbench
 
 > [!NOTE]
+> **Extended to Run Evidence and amended for Query by
+> [ADR-0181](0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md).**
+> A Run's delivered evidence belongs to the Workbench as its Results do. A
+> Query whose Results were fully decoded installs even when its Worker is lost
+> before the acknowledgement, so a receipt is no longer required for that
+> case. Implementation pending.
+
+> [!NOTE]
 > **Retirement replaced by
 > [ADR-0168](0168-carry-each-connections-jobs-on-one-ordered-channel.md).**
 > There is no submission retirement any more: a Window forgets a Job once

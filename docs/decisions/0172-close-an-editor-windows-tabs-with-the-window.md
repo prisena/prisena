@@ -1,5 +1,13 @@
 # ADR-0172: Close an Editor Window's Tabs with the window
 
+> [!NOTE]
+> **Revisit condition met; wording amended by
+> [ADR-0180](0180-give-every-accepted-query-run-its-own-run-tab.md).**
+> A Tab's own Close now asks before closing a queued or running Run's Tab.
+> Closing an Editor Window by hand returns such a Tab to the main window
+> without asking or canceling it, and decision 2's "its Query is running"
+> reads "its Run is queued or running". Implementation pending.
+
 - **Status:** Accepted and implemented 2026-10-08; automated gates and a
   Browser Mock close/return check pass; native window close acceptance is the
   owner's

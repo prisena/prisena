@@ -1,5 +1,12 @@
 # ADR-0168: Carry each connection's Jobs on one ordered channel
 
+> [!NOTE]
+> **Extended by
+> [ADR-0181](0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md).**
+> `FetchResult` also reads a Query's Run Evidence segment by chunk ordinal, and
+> a canceled or failed Query that leaves claimable evidence sends its last
+> snapshot once that evidence is claimed or discarded. Implementation pending.
+
 - **Status:** Accepted for the owner-requested plugin platform plan (phase 9).
   Phase 9a added the channel beside `SubmitJob` and `PollJobs`. Phase 9b
   moved the Host onto it: the Workbench submits every Job on the channel and
