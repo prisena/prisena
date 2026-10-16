@@ -1,6 +1,13 @@
 # ADR-0145: Derive frontend capability availability from live Worker state
 
 > [!NOTE]
+> **Query-loss and Reopen clauses superseded by
+> [ADR-0180](0180-give-every-accepted-query-run-its-own-run-tab.md).**
+> A queued or running Run fails as `workerLost` on its own Run Tab and there is
+> no Latest Run to preserve; Reopen also carries the metrics choice and records
+> a successor link. Implementation pending.
+
+> [!NOTE]
 > [ADR-0148](0148-select-first-party-format-capabilities-at-build-time.md)
 > introduces build-selected frontend composition. The managed catalog remains
 > a full contract vocabulary; current Worker Availability still determines

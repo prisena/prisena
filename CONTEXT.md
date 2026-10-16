@@ -275,8 +275,12 @@ The zero-based Page-local occurrence order among decoded positions whose levels 
 _Avoid_: Dictionary ID, dictionary index, unique value ordinal, byte offset
 
 **Run Tab**:
-The stable Pane-local work item for one successful Execution Run, with its original binding and already-delivered bounded evidence preserved through Worker loss. It owns a mutable Run Route through that immutable evidence; a later query or reopened File Session never rewrites the Run.
+The stable Pane-local work item for one accepted Execution Run, from acceptance through its outcome, with its original binding and already-delivered evidence preserved through Worker loss. It owns a mutable Run Route through that immutable evidence; a later query or reopened File Session never rewrites the Run. Closing it releases its evidence and leaves a Run Record; a pinned Run Tab is skipped by batch closes.
 _Avoid_: Latest Run pointer, Query editor Tab, route Tab
+
+**Run Record**:
+The Runs-menu entry a Session keeps for one of its Execution Runs: number, SQL, state, duration and whether metrics were collected, with no evidence. Every Run whose Tab is open has one, and at most the 100 most recently closed ones are kept; records end with the Session and cannot reopen a Run Tab.
+_Avoid_: Run history, Latest Run, persisted Run
 
 **Inspection Session**:
 One Worker-owned inspection state bound to an independently opened Target Revision, with its native identity scoped to that Worker's epoch. It owns retained structure and source/provider execution state while the host owns its presentation record; epoch loss ends the native Session without restoring it automatically.
@@ -287,7 +291,7 @@ A Window-owned opaque host reference resolving to one Worker, Worker Epoch and W
 _Avoid_: Display path, unqualified Worker Session ID, transferable Session, native Session owner
 
 **Session Presentation Record**:
-The host-owned association of Session identity and authorized source intent with bounded display evidence, SQL draft, Latest Run pointer and File/Run Tab references. It can preserve drafts and delivered Run evidence after native Session loss without making the old handle callable.
+The host-owned association of Session identity and authorized source intent with bounded display evidence, SQL draft, metrics choice, Current Run, bounded Run Records, successor link and File/Run Tab references. It can preserve drafts and delivered Run evidence after native Session loss without making the old handle callable.
 _Avoid_: Worker arena, provider, restored Inspection Session, complete structure cache
 
 **Purpose-bound Read Operation**:
@@ -355,7 +359,7 @@ The monotonic, scope-specific eligibility of an Inspection Session, File Referen
 _Avoid_: Structure Availability, loading state, retry status
 
 **Query Context**:
-An accepted-next query-analysis scope that would own a SQL draft, explicit Table Bindings, and at most one Current Run across several Target Revisions. The implemented single-file Query remains Session-scoped and creates immutable Run Tabs after success.
+An accepted-next query-analysis scope that would own a SQL draft, explicit Table Bindings, and at most one Current Run across several Target Revisions. The single-file Query remains Session-scoped and opens one immutable Run Tab for every accepted Run.
 _Avoid_: File query, global query, Execution Run
 
 **Table Binding**:
@@ -671,7 +675,7 @@ The File-Tab-only read-only statement of the bytes selected on the active page's
 _Avoid_: Inspector, hex inspector, byte editor, Properties
 
 **Run Result Tool View**:
-The Run-Tab-only read-only projection of the active Run Tab's exact immutable Results. It owns no query, Execution Run, Results evidence, or Editor Route and never resolves through a File Tab's Latest Run pointer.
+The Run-Tab-only read-only projection of the active Run Tab's exact immutable Results. It owns no query, Execution Run, Results evidence, or Editor Route and never resolves through a File Tab.
 _Avoid_: Results editor, mutable Run result, output owner
 
 **Structural Quick Navigation**:
@@ -679,8 +683,8 @@ The Pane-local, on-demand projection of format-valid fixed roots and the current
 _Avoid_: Command registry, arbitrary route input, Tab Outline, browser history
 
 **Current Run**:
-The sole accepted Execution Run retained by one Query Context, whether Running, Completed, or Failed. A newly accepted attempt replaces it; it is neither a successful-only pointer nor Run history.
-_Avoid_: Latest successful Run, Run history, global Run
+The most recently accepted Execution Run of one Query Context or, for the single-file Query, of one Session, whatever its state: queued, running, succeeded, failed or canceled. A newly accepted Run replaces it, and closing its Run Tab does not; it is neither a successful-only pointer nor Run history.
+_Avoid_: Latest successful Run, Latest Run, Run history, global Run
 
 **Comparison**:
 A deliberate Workspace coordination relationship among two or more Inspection Session or Execution Run views. It is independent from split layout, and synchronizes only where evidence compatibility has been established.
@@ -743,12 +747,16 @@ One accepted planning or execution attempt and its evidence, bound to the exact 
 _Avoid_: Inspection Session, Run Tab, query result
 
 **Run Input**:
-The immutable SQL, execution options, Target Bindings and selected Query Implementation frozen for an Execution Run. It preserves the accepted Job settings rather than consulting later mutable preferences.
+The immutable SQL, execution options (the Capture Profile among them), Target Bindings and selected Query Implementation frozen for an Execution Run. It preserves the accepted Job settings rather than consulting later mutable preferences.
 _Avoid_: Current draft, current Table Bindings, query form state
 
 **Results**:
 The logical output evidence of one Execution Run, including its output schema, authoritative totals, and any explicitly bounded retained rows. Retained-row paging, sorting, and selection do not have structural-route identity.
 _Avoid_: Preview, Run Result Tool View, complete export, row hierarchy, Arrow Batches
+
+**Run Evidence**:
+What an Execution Run delivers besides its Results: its Plan Artifacts, and when metrics were collected its Operator Instances, Metric Observations and Metric Summaries. It is delivered once the Run ends, belongs to the Workbench and is released when the Run Tab closes.
+_Avoid_: Run frame header, metrics payload, plan cache
 
 **Arrow Batches**:
 The Run-scoped collection of final output batch evidence, keeping the authoritative total separate from any bounded set of captured Batch Summaries.
@@ -791,20 +799,36 @@ The native-layer policy and enforcement under which an Engine Adapter may execut
 _Avoid_: Execute confirmation, unrestricted analyze
 
 **Artifact Availability**:
-The collection state of one expected artifact in one Execution Run, kept distinct from whether the engine supports producing it.
+The collection state of one expected artifact in one Execution Run, kept distinct from whether the engine supports producing it. An Executed phase kept without runtime metrics is available; a phase whose delivery was interrupted is unavailable with its reason.
 _Avoid_: Empty artifact, unsupported
 
 **Capture Profile**:
-The requested breadth and depth of evidence collection for one Execution Run, recorded together with its native flags and limits.
+The requested breadth and depth of evidence collection for one Execution Run, frozen in its Run Input: whether runtime metrics are collected (collect or off, an enumeration that may gain depths) and the observation budget for one Run, recorded together with its native flags and limits.
 _Avoid_: Display mode, verbosity toggle
+
+**Capture Outcome**:
+What became of one Execution Run's metrics capture, kept apart from the Run's state: notCollected, complete (past the terminal barrier), incomplete (the barrier could not be proven), partial (frozen at a cancel or failure during execution) or notKept (freezing, encoding, budget or delivery failed, or a cancel while keeping), each with its reason. A capture outcome never changes the Run's state.
+_Avoid_: Run status, metrics error, metrics success
 
 **Execution Binding**:
 The explicitly proven relationship between a Plan Artifact, an Execution Run, and any runtime evidence associated with it.
 _Avoid_: Has actuals, metrics attached
 
 **Run Metric**:
-An engine-native estimate or measurement belonging to an Execution Run, with explicit unit, scope, aggregation semantics, and evidence source. An optional normalized role never replaces its native meaning.
-_Avoid_: KPI, normalized metric
+An engine-native estimate or measurement belonging to an Execution Run, with explicit unit, scope, aggregation semantics, and evidence source: its Metric Observations and the engine's Metric Summaries of them. An optional normalized role never replaces its native meaning.
+_Avoid_: KPI, normalized metric, Prisena-computed statistic
+
+**Metric Observation**:
+One metric value the engine exposed for one Operator Instance on one partition, or for all of its partitions, with its ordered labels, engine variant, type, category, exact value and the engine's own display. Observations that repeat a name, partition and labels are each kept. A time of zero reads as not recorded; a Custom metric keeps only its native display.
+_Avoid_: Metric row, aggregated metric, rounded value
+
+**Metric Summary**:
+The engine's merge of one Operator Instance's Metric Observations of one name and variant, computed by the Worker with the engine's own rule and naming that rule and its source observations. Custom metrics have none, and no other statistic is derived from observations.
+_Avoid_: Prisena statistic, average, rollup
+
+**Operator Instance**:
+One operator object of an Execution Run's actually executed graph, numbered within that Run; a shared subplan is one instance under several parent edges. Metric Observations belong to it, not to Projection Nodes. It is not a stable operator identity across Runs.
+_Avoid_: Projection Node Reference, plan node ID, stable operator ID
 
 **Target Binding**:
 The mandatory association from an Execution Run to one exact Inspection Target and Target Revision under the name and snapshot context used by the run.

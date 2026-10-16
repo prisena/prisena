@@ -1,5 +1,15 @@
 # ADR-0018: Bind Tabs to Files and Execution Runs
 
+> [!NOTE]
+> **Run Tab lifecycle superseded in part by
+> [ADR-0180](0180-give-every-accepted-query-run-its-own-run-tab.md).**
+> Every accepted Run now gets its own Run Tab at acceptance, failed and
+> canceled ones included; the Latest successful Run pointer is gone and the
+> Session's Current Run is its most recently accepted Run; closing a queued or
+> running Run's Tab cancels the Run after asking, and closing any Run Tab
+> leaves a Run Record. File Tabs, Pane-local Tab groups and the final-reference
+> release of the native Session stand. Implementation pending.
+
 - **Status:** Accepted
 - **Date:** 2026-08-05
 - **Decision owners:** Repository owner and prototype maintainers
