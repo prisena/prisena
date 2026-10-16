@@ -1,5 +1,12 @@
 # ADR-0035: Refine Tool regions and active-context projections
 
+> [!NOTE]
+> **Results and the Plan inspector superseded in part by
+> [ADR-0182](0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md).**
+> A Run's Results are read on its Run page, not in a Tool, and the selected
+> Plan operator is read beside the Plan Map, not under the Outline. The region
+> rules stand. Implementation pending.
+
 - **Status:** Accepted; implemented; automated/build and Browser Mock
   reacceptance passed 2026-08-08; native acceptance pending
 - **Date:** 2026-08-08

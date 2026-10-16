@@ -21,8 +21,8 @@ Numbered navigation notices are not decision bodies.
 | Jobs, Query and generation | [Plugin operations](docs/PLUGINS.md), [Generator](docs/DATA_GENERATOR.md) | [ADR-0142](docs/decisions/0142-run-worker-operations-as-asynchronous-jobs.md), [ADR-0143](docs/decisions/0143-route-query-by-target-kind-and-capability.md), [ADR-0146](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md), [ADR-0166](docs/decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md), [ADR-0162](docs/decisions/0162-recover-known-job-observation-timeouts.md), [ADR-0163](docs/decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md), [ADR-0164](docs/decisions/0164-preserve-bounded-operation-diagnostics.md), [ADR-0168](docs/decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md), [ADR-0180](docs/decisions/0180-give-every-accepted-query-run-its-own-run-tab.md), [ADR-0181](docs/decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md) |
 | Credentials, settings and S3 access | [Credential Vault](docs/CREDENTIAL_VAULT.md), [S3 remote reading](docs/S3_REMOTE_READING.md), [Application Settings](docs/APPLICATION_SETTINGS.md) | [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md), [ADR-0053](docs/decisions/0053-persist-connections-and-issue-native-access-capabilities.md), [ADR-0054](docs/decisions/0054-guard-remote-objects-at-one-native-capability-boundary.md), [ADR-0102](docs/decisions/0102-adopt-application-settings-across-three-domains.md), [ADR-0176](docs/decisions/0176-support-a-persisted-high-refresh-preference-on-macos.md) |
 | Capture, budgets and evidence | [Inspection contracts](docs/agents/inspection-contracts.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0041](docs/decisions/0041-add-bounded-parquet-page-detail-evidence.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0050](docs/decisions/0050-publish-structure-snapshots-at-one-validated-boundary.md), [ADR-0051](docs/decisions/0051-freeze-format-native-structure-arenas-behind-a-capture-runtime.md), [ADR-0052](docs/decisions/0052-admit-structure-snapshots-through-a-versioned-budget-policy.md) |
-| Workbench, Tabs, Tools and Windows | [Inspection contracts](docs/agents/inspection-contracts.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0018](docs/decisions/0018-bind-tabs-to-files-and-runs.md), [ADR-0034](docs/decisions/0034-adopt-a-presentation-only-tool-dock-layout.md), [ADR-0035](docs/decisions/0035-refine-tool-regions-and-active-context-projections.md), [ADR-0040](docs/decisions/0040-split-preview-and-run-result-tool-views.md), [ADR-0119](docs/decisions/0119-detach-tabs-into-workspace-owned-editor-windows.md), [ADR-0124](docs/decisions/0124-manage-workspace-editor-windows-as-independent-native-windows.md), [ADR-0172](docs/decisions/0172-close-an-editor-windows-tabs-with-the-window.md), [ADR-0173](docs/decisions/0173-remember-the-workbench-layout-and-presentation-choices.md), [ADR-0174](docs/decisions/0174-let-every-workbench-boundary-follow-the-pointer.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0179](docs/decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md), [ADR-0180](docs/decisions/0180-give-every-accepted-query-run-its-own-run-tab.md) |
-| Document pages, Properties and detail reads | [Plugin Document contract](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0157](docs/decisions/0157-state-coverage-only-where-it-falls-short.md), [ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md), [ADR-0159](docs/decisions/0159-drop-the-structure-overviews-table-twin.md), [ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md), [ADR-0175](docs/decisions/0175-state-each-reading-once-and-rule-one-line-listings.md), [ADR-0177](docs/decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0179](docs/decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md) |
+| Workbench, Tabs, Tools and Windows | [Inspection contracts](docs/agents/inspection-contracts.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0018](docs/decisions/0018-bind-tabs-to-files-and-runs.md), [ADR-0034](docs/decisions/0034-adopt-a-presentation-only-tool-dock-layout.md), [ADR-0035](docs/decisions/0035-refine-tool-regions-and-active-context-projections.md), [ADR-0040](docs/decisions/0040-split-preview-and-run-result-tool-views.md), [ADR-0119](docs/decisions/0119-detach-tabs-into-workspace-owned-editor-windows.md), [ADR-0124](docs/decisions/0124-manage-workspace-editor-windows-as-independent-native-windows.md), [ADR-0172](docs/decisions/0172-close-an-editor-windows-tabs-with-the-window.md), [ADR-0173](docs/decisions/0173-remember-the-workbench-layout-and-presentation-choices.md), [ADR-0174](docs/decisions/0174-let-every-workbench-boundary-follow-the-pointer.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0179](docs/decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md), [ADR-0180](docs/decisions/0180-give-every-accepted-query-run-its-own-run-tab.md), [ADR-0182](docs/decisions/0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md) |
+| Document pages, Properties and detail reads | [Plugin Document contract](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0157](docs/decisions/0157-state-coverage-only-where-it-falls-short.md), [ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md), [ADR-0159](docs/decisions/0159-drop-the-structure-overviews-table-twin.md), [ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md), [ADR-0175](docs/decisions/0175-state-each-reading-once-and-rule-one-line-listings.md), [ADR-0177](docs/decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0179](docs/decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md), [ADR-0182](docs/decisions/0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md) |
 | Semantic marks and application icon source | [Semantic Mark System](docs/SEMANTIC_MARK_SYSTEM.md), [App Icon Specification](docs/APP_ICON_SPEC.md) | [ADR-0047](docs/decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md), [ADR-0058](docs/decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md), [ADR-0098](docs/decisions/0098-own-semantic-marks-through-a-compiled-source-graph.md), [ADR-0105](docs/decisions/0105-admit-the-workbench-marks-into-the-registry.md), [ADR-0111](docs/decisions/0111-give-every-outline-concept-its-own-structure-glyph.md) |
 
 ## Partially superseded records that still carry constraints
@@ -35,8 +35,9 @@ Numbered navigation notices are not decision bodies.
   defers Tab/Session/Run/Root persistence; ADR-0173 keeps the Tool Dock layout,
   the main window frame and presentation choices across restarts in their own
   native document, which ADR-0174 extends with stacked View sizes as schema 2
-  and ADR-0178 with the Selected bytes Tool as schema 3; settings and
-  credentials follow ADR-0053/0102/0152.
+  and ADR-0178 with the Selected bytes Tool as schema 3, and from which
+  ADR-0182 drops the Run Result Tool as schema 4; settings and credentials
+  follow ADR-0053/0102/0152.
 - ADR-0050–0052 retain complete capture, immutable projections and bounded
   accounting. ADR-0141/0142 move publication, admission and Job policy into the
   Worker. Their retired Paimon clauses do not authorize that format's return.
@@ -93,6 +94,12 @@ Numbered navigation notices are not decision bodies.
   receipt clause for a Query whose Worker is lost after its Results were
   decoded. Both are accepted with implementation pending: until it lands the
   owning guides describe today's behavior.
+- ADR-0035, ADR-0040, ADR-0045 and ADR-0075 keep their Tool, region and
+  page rules except where ADR-0182 reads a Run's evidence on its page: the
+  Run Result Tool View, the Outline's Plan inspector and the Run Summary and
+  Arrow pages retire, the Properties Tool View (ADR-0158) also states the
+  Run, and the default Panel (ADR-0173, ADR-0174) holds Preview, Physical
+  entries and Selected bytes. It is accepted with implementation pending.
 
 ## Retained decision bodies
 
@@ -161,6 +168,7 @@ successor notes above and the owning contract before applying an older clause.
 - [ADR-0118: Open VS Code-shaped context menus on Tabs, the Activity Bar and the Panel](docs/decisions/0118-open-vs-code-shaped-context-menus-on-tabs-the-activity-bar-and-the-panel.md)
 - [ADR-0173: Remember the Workbench layout and presentation choices across restarts](docs/decisions/0173-remember-the-workbench-layout-and-presentation-choices.md)
 - [ADR-0174: Let every Workbench boundary follow the pointer](docs/decisions/0174-let-every-workbench-boundary-follow-the-pointer.md)
+- [ADR-0182: Read a Run's evidence on its page and retire the Run Result Tool](docs/decisions/0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md)
 
 ### Parquet capture and bounded evidence
 
@@ -249,7 +257,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ## Record policy
 
-New records continue after **ADR-0181**; archived numbers remain reserved.
+New records continue after **ADR-0182**; archived numbers remain reserved.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes

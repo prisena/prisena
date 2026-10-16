@@ -1,5 +1,12 @@
 # ADR-0040: Split Preview and Run Result into contextual Tool Views
 
+> [!NOTE]
+> **Run Result superseded by
+> [ADR-0182](0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md).**
+> The Run Result Tool View leaves the fixed set and a Run's Results are read
+> on its Run page; the Results Route bridge goes with the Tool. Preview and its
+> one page-local slot stand. Implementation pending.
+
 > [!WARNING]
 > **Preview dismissal superseded by
 > [ADR-0179](0179-read-a-pages-rows-while-the-preview-tool-is-shown.md) on

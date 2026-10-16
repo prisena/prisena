@@ -1,5 +1,12 @@
 # ADR-0173: Remember the Workbench layout and presentation choices across restarts
 
+> [!NOTE]
+> **Run Result choice and Panel default amended by
+> [ADR-0182](0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md).**
+> The Run Result context rail is no longer remembered, the Plan's remembered
+> view is Map or Raw (Profile is a Run page view of its own), and the Panel
+> holds Preview, Physical entries and Selected bytes. Implementation pending.
+
 > [!WARNING]
 > **Schema 1 and the Properties-under-Outline default superseded by
 > [ADR-0174](0174-let-every-workbench-boundary-follow-the-pointer.md).** The

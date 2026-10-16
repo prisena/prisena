@@ -1,5 +1,12 @@
 # ADR-0158: State the routed subject's properties in a Properties tool, as one balanced list
 
+> [!NOTE]
+> **Extended to Run Tabs by
+> [ADR-0182](0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md).**
+> On a Run Tab the Properties Tool View states the Run: the facts its page does
+> not state, the same on every view and never following a selection.
+> Implementation pending.
+
 > [!WARNING]
 > **Partly superseded by [ADR-0175](0175-state-each-reading-once-and-rule-one-line-listings.md) on 2026-10-09:** decision 2's subject line is the subject's emblem, kind and name, then only a remote source's access tag, a provenance other than the decoder's own and a read in flight; the path and the Revision are the file's Source facts, where the subject sits is the breadcrumb's, a page without properties of its own shows the file's without saying so, and no page keeps a Location pointer. Decision 4's shared provenance is not stated where it is the decoder's own default. The body below is preserved verbatim.
 
