@@ -723,6 +723,12 @@
         "resultRows": {
           "$ref": "#/definitions/Uint64Setting"
         },
+        "runMetricsMib": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "stagedEvidenceMib": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
         "transferTimeoutSeconds": {
           "$ref": "#/definitions/Uint64Setting"
         },
@@ -758,6 +764,8 @@
         "resultCellCharacters",
         "resultPayloadMib",
         "resultRows",
+        "runMetricsMib",
+        "stagedEvidenceMib",
         "transferTimeoutSeconds",
         "unclaimedResultMib",
         "unclaimedResultSeconds",

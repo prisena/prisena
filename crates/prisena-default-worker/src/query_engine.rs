@@ -25,19 +25,26 @@ use datafusion::logical_expr::LogicalPlan;
 use datafusion::prelude::{SQLOptions, SessionConfig};
 use futures_util::FutureExt;
 use prisena_format_plugin_contract::{
-    OperationDeclarationV1, QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryEngineBindingV1,
-    QueryEngineVersionV1, QueryEvidenceAvailabilityV1, QueryEvidenceOutcomeV1,
+    OperationDeclarationV1, QUERY_EVIDENCE_CHUNK_BYTES, QUERY_RUN_ENVELOPE_SCHEMA_V1,
+    QueryCaptureIncompleteReasonV1, QueryCaptureNotKeptReasonV1, QueryCaptureOutcomeV1,
+    QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1, QueryEvidenceBudgetV1,
+    QueryEvidenceKindV1, QueryEvidenceOutcomeV1, QueryEvidenceSegmentV1,
     QueryImplementationDeclarationV1, QueryResultCoverageV1, QueryRunEnvelopeV1,
     QuerySettingValueV1, QuerySettingsSnapshotV1, QueryTargetBindingV1, QueryWorkerBindingV1,
-    validate_query_settings_v1,
+    runtime_evidence_availability_v1, validate_query_settings_v1,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, QueryMemoryAccount,
+    AdapterFailure, AdapterJob, AdapterResult, EvidenceSegmentWriter, EvidenceWriteError,
+    JobExecutionContext, QueryMemoryAccount, QueryRunEvidence, SealedEvidenceSegment,
 };
 use prisena_model::document::{MAX_QUERY_TABLES, valid_query_table_name};
 use prisena_model::query_result::{
-    ObservedEngineOption, QUERY_RUN_RESULT_SCHEMA_V2, QueryRequestV1, QueryRunCoverage,
-    QueryRunResultHeaderV2, RuntimeMetricsCapture,
+    ObservedEngineOption, PlanArtifact, QUERY_RUN_RESULT_SCHEMA_V2, QueryCaptureProfileV1,
+    QueryRequestV1, QueryRunCoverage, QueryRunResultHeaderV2, RuntimeMetricsCapture,
+};
+use prisena_model::run_evidence::{
+    PlanEvidenceHeadV1, RUN_EVIDENCE_SCHEMA_V1, RUN_PLAN_PHASE_COUNT_V1, RunEvidenceRecordV1,
+    RunPlanArtifactV1,
 };
 use prisena_plugin_sdk::adapter::{
     DefaultFormatAdapter, MetadataTable, QueryTable, QueryTableRequest, WorkerTimingStage,
@@ -47,8 +54,10 @@ use prisena_plugin_sdk::plugin::DeclaredQuerySetting;
 use prisena_plugin_sdk::plugin_support::current_thread_runtime;
 use prisena_plugin_sdk::plugin_support::{decode, query_profile_identity, query_runtime};
 use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
+use prisena_query::segment_plan::{RUN_PLAN_LIMITS, RUN_PLAN_PRODUCER, run_plan_phases};
 use prisena_query::terminal_capture::{
-    Quiescence, RunEnd, RuntimeStop, TerminalCapture, stop_runtime_within, terminal_barrier_bound,
+    CaptureOutcome, IncompleteReason, NotKeptCause, Quiescence, RunEnd, RuntimeStop,
+    TerminalCapture, stop_runtime_within, terminal_barrier_bound,
 };
 use prisena_query::{
     DrainTotals, ExecutedCaptureRequest, ExecutionBoundary, ExecutionCooperation,
@@ -61,10 +70,11 @@ use prisena_query::{
 pub(crate) mod runtime_probes;
 
 const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
-/// The per-Run budget for operator, observation and summary records until
-/// the Worker Job setting `runMetricsMib` is frozen with each Job (ADR-0181
-/// decision 4; its default).
-const DEFAULT_RUN_METRICS_BYTES: u64 = 64 * 1024 * 1024;
+/// The per-Run budget of unit-level callers that settle without a Job: the
+/// default of the Worker Job setting `runMetricsMib` (ADR-0181 decision 4).
+#[cfg(test)]
+const DEFAULT_RUN_METRICS_BYTES: u64 =
+    prisena_format_plugin_contract::DEFAULT_RUN_METRICS_MIB * prisena_format_plugin_contract::MIB;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DataFusionSettings {
@@ -85,11 +95,6 @@ pub(crate) struct DataFusionQueryOutput {
     pub observed_engine_options: Vec<ObservedEngineOption>,
     /// The Session tables the statement's plan reads, in registration order.
     pub tables: Vec<String>,
-    /// The Run's terminal capture (ADR-0180 decision 10). Its delivery in
-    /// the Run Evidence segment is not wired yet; the Results frame still
-    /// carries the bounded V2 plan evidence.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub capture: TerminalCapture,
 }
 
 impl DataFusionSettings {
@@ -279,17 +284,83 @@ pub(crate) fn execute_query_job(
     // provider owner, then freeze. The runtime has stopped completely before
     // the scheduler's memory and permit checks. From here on a cancel stops
     // only the capture of a succeeded Run (ADR-0180 decision 11).
-    let output = settle_query_attempt(
+    let run_budget_bytes = job
+        .job_policy
+        .run_metrics_mib
+        .saturating_mul(BYTES_PER_MEBIBYTE as u64);
+    // The per-Run budget also counts the segment's head and end (ADR-0181
+    // decision 4), so the freeze keeps room for them.
+    let head = RunEvidenceHead {
+        run_id: &job.job_id,
+        sql: &request.sql,
+        target_revision: &facts.source_revision,
+        capture_profile: request.capture_profile,
+    };
+    let settled = settle_query_attempt(
         planned,
         verdict,
         table,
         runtime,
         &CaptureSettings {
-            budget_bytes: DEFAULT_RUN_METRICS_BYTES,
+            budget_bytes: run_budget_bytes.saturating_sub(head.reserved_bytes()),
             cancel_drain: Duration::from_secs(job.job_policy.cancel_drain_seconds),
             cancellation: Some(&context),
         },
     )?;
+    // Every started Run leaves its Run Evidence segment: its plan phases,
+    // and its operator, observation and summary records when its capture
+    // kept them (ADR-0181 decision 3). The segment is staged beside the
+    // Results of a succeeded Run, and alone for a failed or canceled one.
+    let writer = context
+        .evidence_writer()
+        .ok_or_else(|| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
+    let evidence = write_run_evidence(writer, &head, &settled, job.job_policy.run_metrics_mib);
+    let SettledQuery {
+        verdict,
+        execution,
+        observed_engine_options,
+        tables,
+        capture,
+        ..
+    } = settled;
+    let ended = match verdict {
+        DrainVerdict::Succeeded => None,
+        DrainVerdict::Failed(failure) => Some(failure),
+        DrainVerdict::Canceled => Some(AdapterFailure::canceled()),
+    };
+    if let Some(failure) = ended {
+        // A failed or canceled Run keeps its plan phases and any partial
+        // metrics as an evidence-only result; it still ends as it ended.
+        if let Ok(evidence) = evidence {
+            let envelope = run_envelope(
+                &job,
+                query,
+                target_kind,
+                &facts,
+                None,
+                evidence.capture,
+                evidence.counts,
+            );
+            context.stage_run_evidence(QueryRunEvidence {
+                segment: evidence.segment,
+                interrupted_run: Some(envelope),
+            })?;
+        }
+        return Err(failure);
+    }
+    let evidence = evidence.map_err(|error| match error {
+        // The plan phases keep their own bounded section; an executor whose
+        // phases overflow it cannot deliver them.
+        EvidenceWriteError::PlanTooLarge => AdapterFailure::new("resultTooLarge", "plan-evidence"),
+        _ => AdapterFailure::new("runEvidenceUnavailable", "query"),
+    })?;
+    drop(capture);
+    let output = DataFusionQueryOutput {
+        execution: execution
+            .ok_or_else(|| AdapterFailure::new("queryExecutionFailed", "datafusion"))?,
+        observed_engine_options,
+        tables,
+    };
     context.report_progress("validate", 1, Some(2));
     let encoding_scope =
         context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::QueryEncode);
@@ -310,7 +381,19 @@ pub(crate) fn execute_query_job(
         scope.finish(frame.is_err());
     }
     let frame = frame?;
-    let query_run = run_envelope(&job, query, target_kind, &facts, &frame);
+    let query_run = run_envelope(
+        &job,
+        query,
+        target_kind,
+        &facts,
+        Some(&frame),
+        evidence.capture,
+        evidence.counts,
+    );
+    context.stage_run_evidence(QueryRunEvidence {
+        segment: evidence.segment,
+        interrupted_run: None,
+    })?;
     context.report_progress("complete", 2, Some(2));
     Ok(AdapterResult {
         private_result: frame.bytes,
@@ -318,6 +401,199 @@ pub(crate) fn execute_query_job(
         query_run: Some(query_run),
         generation_result: None,
     })
+}
+
+/// What a Run Evidence segment's head restates of its Run (ADR-0181).
+struct RunEvidenceHead<'a> {
+    run_id: &'a str,
+    sql: &'a str,
+    target_revision: &'a str,
+    capture_profile: QueryCaptureProfileV1,
+}
+
+impl RunEvidenceHead<'_> {
+    fn record<'a>(&'a self, warnings: &'a [String]) -> RunEvidenceRecordV1<'a> {
+        RunEvidenceRecordV1::Head {
+            schema_version: RUN_EVIDENCE_SCHEMA_V1,
+            run_id: self.run_id,
+            sql: self.sql,
+            target_revision: self.target_revision,
+            engine_version: datafusion::DATAFUSION_VERSION,
+            capture_profile: self.capture_profile,
+            plan: PlanEvidenceHeadV1 {
+                schema_version: 1,
+                producer: RUN_PLAN_PRODUCER,
+                limits: RUN_PLAN_LIMITS,
+                warnings,
+            },
+        }
+    }
+
+    /// The most the head and the end records take of the per-Run budget,
+    /// line feeds included: the head with the plan's one possible warning,
+    /// and an end record of the widest counts.
+    fn reserved_bytes(&self) -> u64 {
+        let warnings = [prisena_query::PLAN_INCOMPLETE_WARNING.to_owned()];
+        let head =
+            serde_json::to_vec(&self.record(&warnings)).map_or(u64::MAX, |head| head.len() as u64);
+        let end = serde_json::to_vec(&RunEvidenceRecordV1::End {
+            plan_phases: RUN_PLAN_PHASE_COUNT_V1,
+            operator_instances: u32::MAX,
+            observations: u64::MAX,
+            summaries: u64::MAX,
+        })
+        .map_or(u64::MAX, |end| end.len() as u64);
+        head.saturating_add(end).saturating_add(2)
+    }
+}
+
+/// One sealed segment and what the Run's envelope states of it.
+struct WrittenRunEvidence {
+    segment: SealedEvidenceSegment,
+    capture: QueryCaptureOutcomeV1,
+    counts: QueryEvidenceSegmentV1,
+}
+
+/// Write a settled Run's Run Evidence segment: its head, its operator,
+/// observation and summary records when its capture kept them, its four
+/// plan phases, then its end. A metric line the per-Run budget or the
+/// Worker's staged evidence refuses discards the whole metric section, never
+/// a subset (ADR-0181 decision 4), and the plan phases then name no operator
+/// instance.
+fn write_run_evidence(
+    mut writer: EvidenceSegmentWriter,
+    head: &RunEvidenceHead<'_>,
+    settled: &SettledQuery,
+    run_metrics_mib: u64,
+) -> Result<WrittenRunEvidence, EvidenceWriteError> {
+    let line = |record: &RunEvidenceRecordV1<'_>| {
+        serde_json::to_vec(record).map_err(|_| EvidenceWriteError::Allocation)
+    };
+    writer.write_head(&line(&head.record(&settled.plan_warnings))?)?;
+    let mut capture = query_capture_outcome(settled.capture.outcome, run_metrics_mib);
+    let mut counts = settled
+        .capture
+        .runtime
+        .as_ref()
+        .map(|runtime| runtime.counts())
+        .unwrap_or_default();
+    if let Some(runtime) = &settled.capture.runtime {
+        for record in runtime
+            .encoded_records()
+            .split(|byte| *byte == b'\n')
+            .filter(|record| !record.is_empty())
+        {
+            if let Err(error) = writer.write_metric_line(record) {
+                writer.discard_metrics();
+                capture = match error {
+                    EvidenceWriteError::StagingFull { limit_bytes } => not_kept_over_budget(
+                        QueryEvidenceBudgetV1::StagedEvidence,
+                        limit_bytes / BYTES_PER_MEBIBYTE as u64,
+                        counts.observations,
+                    ),
+                    EvidenceWriteError::RunBudget { .. } => not_kept_over_budget(
+                        QueryEvidenceBudgetV1::RunMetrics,
+                        run_metrics_mib,
+                        counts.observations,
+                    ),
+                    _ => QueryCaptureOutcomeV1::NotKept {
+                        reason: QueryCaptureNotKeptReasonV1::FreezeFailed,
+                        budget: None,
+                        budget_mib: None,
+                        at_least_observations: None,
+                    },
+                };
+                counts = Default::default();
+                break;
+            }
+        }
+    }
+    let keeps = capture.keeps_runtime_metrics();
+    for phase in &settled.segment_phases {
+        if keeps {
+            writer.write_plan_line(&line(&RunEvidenceRecordV1::PlanPhase { artifact: phase })?)?;
+        } else {
+            // A capture not kept leaves no operator for a node to name.
+            let mut phase = phase.clone();
+            for projection in &mut phase.projections {
+                for node in &mut projection.nodes {
+                    node.operator_instance_id = None;
+                }
+            }
+            writer.write_plan_line(&line(&RunEvidenceRecordV1::PlanPhase { artifact: &phase })?)?;
+        }
+    }
+    let plan_phases = settled.segment_phases.len() as u32;
+    let end = line(&RunEvidenceRecordV1::End {
+        plan_phases,
+        operator_instances: counts.operator_instances,
+        observations: counts.observations,
+        summaries: counts.summaries,
+    })?;
+    let segment = writer.finish(&end)?;
+    let counts = QueryEvidenceSegmentV1 {
+        bytes: segment.encoded_bytes(),
+        chunk_bytes: QUERY_EVIDENCE_CHUNK_BYTES,
+        chunks: segment.chunk_count(),
+        plan_phases,
+        operator_instances: counts.operator_instances,
+        observations: counts.observations,
+        summaries: counts.summaries,
+    };
+    Ok(WrittenRunEvidence {
+        segment,
+        capture,
+        counts,
+    })
+}
+
+fn not_kept_over_budget(
+    budget: QueryEvidenceBudgetV1,
+    budget_mib: u64,
+    at_least_observations: u64,
+) -> QueryCaptureOutcomeV1 {
+    QueryCaptureOutcomeV1::NotKept {
+        reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+        budget: Some(budget),
+        budget_mib: Some(budget_mib),
+        at_least_observations: Some(at_least_observations),
+    }
+}
+
+/// The wire Capture Outcome of the terminal capture (ADR-0180 decision 10).
+fn query_capture_outcome(outcome: CaptureOutcome, run_metrics_mib: u64) -> QueryCaptureOutcomeV1 {
+    match outcome {
+        CaptureOutcome::NotCollected => QueryCaptureOutcomeV1::NotCollected,
+        CaptureOutcome::Complete => QueryCaptureOutcomeV1::Complete,
+        CaptureOutcome::Incomplete(IncompleteReason::ProducersStillRunning) => {
+            QueryCaptureOutcomeV1::Incomplete {
+                reason: QueryCaptureIncompleteReasonV1::ProducersStillRunning,
+            }
+        }
+        CaptureOutcome::Partial => QueryCaptureOutcomeV1::Partial,
+        CaptureOutcome::NotKept(NotKeptCause::ExceedsBudget {
+            at_least_observations,
+            ..
+        }) => not_kept_over_budget(
+            QueryEvidenceBudgetV1::RunMetrics,
+            run_metrics_mib,
+            at_least_observations,
+        ),
+        CaptureOutcome::NotKept(NotKeptCause::FreezeFailed) => QueryCaptureOutcomeV1::NotKept {
+            reason: QueryCaptureNotKeptReasonV1::FreezeFailed,
+            budget: None,
+            budget_mib: None,
+            at_least_observations: None,
+        },
+        CaptureOutcome::NotKept(NotKeptCause::CanceledWhileKeeping) => {
+            QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::CanceledWhileKeeping,
+                budget: None,
+                budget_mib: None,
+                at_least_observations: None,
+            }
+        }
+    }
 }
 
 /// The tables a plugin registers beside `data` have lowercase SQL names of
@@ -439,7 +715,7 @@ fn settle_query_attempt(
     table: QueryTable,
     runtime: tokio::runtime::Runtime,
     settings: &CaptureSettings<'_>,
-) -> Result<DataFusionQueryOutput, AdapterFailure> {
+) -> Result<SettledQuery, AdapterFailure> {
     if !planned.planned.started() {
         // The cancel won before the drain was first polled: nothing ran.
         drop(planned);
@@ -498,6 +774,7 @@ fn settle_query_attempt(
         ..
     } = planned;
     let spill = captured.spill;
+    let segment_artifact = captured.segment_artifact;
     let output = run.into_output(captured.artifact, spill);
     drop(context);
     drop(table);
@@ -525,20 +802,81 @@ fn settle_query_attempt(
         );
     }
     drop(diagnostics);
-    match verdict {
-        DrainVerdict::Succeeded => match output {
-            Ok(RunOutput::Succeeded(execution)) => Ok(DataFusionQueryOutput {
-                execution,
-                observed_engine_options,
-                tables,
-                capture,
+    SettledQuery::new(
+        verdict,
+        output,
+        &segment_artifact,
+        capture,
+        observed_engine_options,
+        tables,
+    )
+}
+
+/// One settled attempt: how it ended, the Results of a succeeded one, the
+/// four plan phases of its Run Evidence segment, and its terminal capture.
+struct SettledQuery {
+    verdict: DrainVerdict,
+    execution: Option<ExecutionRunOutput>,
+    segment_phases: Vec<RunPlanArtifactV1>,
+    /// The plan evidence's own warnings, which the segment's head restates.
+    plan_warnings: Vec<String>,
+    capture: TerminalCapture,
+    observed_engine_options: Vec<ObservedEngineOption>,
+    tables: Vec<String>,
+}
+
+impl SettledQuery {
+    fn new(
+        verdict: DrainVerdict,
+        output: Result<RunOutput, prisena_query::ExecutionRunError>,
+        segment_artifact: &PlanArtifact,
+        capture: TerminalCapture,
+        observed_engine_options: Vec<ObservedEngineOption>,
+        tables: Vec<String>,
+    ) -> Result<Self, AdapterFailure> {
+        let defect = || AdapterFailure::new("queryExecutionFailed", "datafusion");
+        let output = output.map_err(|_| defect())?;
+        let plan = match &output {
+            RunOutput::Succeeded(execution) => &execution.plan_evidence,
+            RunOutput::Ended(plan) => plan,
+        };
+        let mut phases = plan.artifacts.iter().take(3).collect::<Vec<_>>();
+        phases.push(segment_artifact);
+        let segment_phases =
+            run_plan_phases(&phases, &capture.executed_instances).ok_or_else(defect)?;
+        let plan_warnings = plan.warnings.clone();
+        let execution = match output {
+            RunOutput::Succeeded(execution) => Some(execution),
+            RunOutput::Ended(_) => None,
+        };
+        if matches!(verdict, DrainVerdict::Succeeded) && execution.is_none() {
+            return Err(defect());
+        }
+        Ok(Self {
+            verdict,
+            execution,
+            segment_phases,
+            plan_warnings,
+            capture,
+            observed_engine_options,
+            tables,
+        })
+    }
+
+    /// The Results of a succeeded attempt, or how it ended.
+    #[cfg(test)]
+    fn into_output(self) -> Result<DataFusionQueryOutput, AdapterFailure> {
+        match self.verdict {
+            DrainVerdict::Succeeded => Ok(DataFusionQueryOutput {
+                execution: self
+                    .execution
+                    .ok_or_else(|| AdapterFailure::new("queryExecutionFailed", "datafusion"))?,
+                observed_engine_options: self.observed_engine_options,
+                tables: self.tables,
             }),
-            Ok(RunOutput::Ended(_)) | Err(_) => {
-                Err(AdapterFailure::new("queryExecutionFailed", "datafusion"))
-            }
-        },
-        DrainVerdict::Failed(failure) => Err(failure),
-        DrainVerdict::Canceled => Err(AdapterFailure::canceled()),
+            DrainVerdict::Failed(failure) => Err(failure),
+            DrainVerdict::Canceled => Err(AdapterFailure::canceled()),
+        }
     }
 }
 
@@ -564,26 +902,21 @@ fn settle_in_place(
         tables,
         ..
     } = planned;
+    let segment_artifact = captured.segment_artifact;
     let output = run.into_output(captured.artifact, captured.spill);
     let capture =
         captured
             .pending
             .finish(end, Quiescence::Unproven, DEFAULT_RUN_METRICS_BYTES, &never);
-    match verdict {
-        DrainVerdict::Succeeded => match output {
-            Ok(RunOutput::Succeeded(execution)) => Ok(DataFusionQueryOutput {
-                execution,
-                observed_engine_options,
-                tables,
-                capture,
-            }),
-            Ok(RunOutput::Ended(_)) | Err(_) => {
-                Err(AdapterFailure::new("queryExecutionFailed", "datafusion"))
-            }
-        },
-        DrainVerdict::Failed(failure) => Err(failure),
-        DrainVerdict::Canceled => Err(AdapterFailure::canceled()),
-    }
+    SettledQuery::new(
+        verdict,
+        output,
+        &segment_artifact,
+        capture,
+        observed_engine_options,
+        tables,
+    )?
+    .into_output()
 }
 
 fn unwrap_engine_panic<T>(
@@ -1016,12 +1349,17 @@ struct QueryTableFacts {
     binding_profile_id: &'static str,
 }
 
+/// The Run's terminal envelope (`prisena-query-run-envelope-v3`): the
+/// Results coverage of a succeeded Run's `frame`, none for a failed or
+/// canceled one, and its Capture Outcome and evidence segment.
 fn run_envelope(
     job: &AdapterJob,
     query: &QueryImplementationDeclarationV1,
     target_kind: prisena_format_plugin_contract::InspectionTargetKindV1,
     table: &QueryTableFacts,
-    frame: &QueryFrame,
+    frame: Option<&QueryFrame>,
+    capture: QueryCaptureOutcomeV1,
+    evidence_segment: QueryEvidenceSegmentV1,
 ) -> QueryRunEnvelopeV1 {
     QueryRunEnvelopeV1 {
         schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
@@ -1052,7 +1390,7 @@ fn run_envelope(
             .query_settings
             .clone()
             .expect("validated before execution"),
-        result_coverage: QueryResultCoverageV1 {
+        result_coverage: frame.map(|frame| QueryResultCoverageV1 {
             total_rows: frame.total_rows,
             retained_rows: frame.retained_rows,
             total_batches: frame.total_batches,
@@ -1065,18 +1403,30 @@ fn run_envelope(
             result_payload_bytes: frame.bytes.len() as u64,
             result_payload_limit_bytes: job.result_policy.payload_bytes,
             complete_execution: true,
-        },
+        }),
         evidence: query
             .evidence
             .iter()
-            .map(|item| QueryEvidenceOutcomeV1 {
-                kind: item.kind,
-                profile: item.profile.clone(),
-                execution_binding: item.execution_binding,
-                availability: QueryEvidenceAvailabilityV1::Available,
-                reason: None,
+            .map(|item| {
+                // Metrics and Profile are as available as the capture that
+                // feeds them; the plan evidence always is.
+                let (availability, reason) = match item.kind {
+                    QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile => {
+                        runtime_evidence_availability_v1(&capture)
+                    }
+                    _ => (QueryEvidenceAvailabilityV1::Available, None),
+                };
+                QueryEvidenceOutcomeV1 {
+                    kind: item.kind,
+                    profile: item.profile.clone(),
+                    execution_binding: item.execution_binding,
+                    availability,
+                    reason: reason.map(Into::into),
+                }
             })
             .collect(),
+        capture,
+        evidence_segment,
     }
 }
 
@@ -1541,16 +1891,20 @@ mod tests {
                     cancellation: None,
                 },
             );
+            let settled = settled.unwrap_or_else(|_| panic!("a started Run settles"));
+            assert_eq!(settled.segment_phases.len(), 4);
             if succeeds {
-                let output = settled.unwrap_or_else(|_| panic!("the Run succeeds"));
-                assert_eq!(output.execution.total_rows, 1);
-                assert_eq!(output.capture.outcome, CaptureOutcome::Complete);
-                assert!(output.capture.runtime.is_some());
-            } else {
                 assert_eq!(
-                    settled.err().unwrap(),
-                    AdapterFailure::new("queryMemoryExhausted", "query-memory")
+                    settled.execution.as_ref().map(|output| output.total_rows),
+                    Some(1)
                 );
+                assert_eq!(settled.capture.outcome, CaptureOutcome::Complete);
+                assert!(settled.capture.runtime.is_some());
+            } else {
+                // The failed Run keeps its running totals for its evidence.
+                assert!(settled.execution.is_none());
+                assert_eq!(settled.capture.outcome, CaptureOutcome::Partial);
+                assert!(matches!(settled.verdict, DrainVerdict::Failed(_)));
             }
             memory.verify_zero().unwrap();
             memory.close().unwrap();

@@ -23,12 +23,12 @@ use prisena_format_plugin_contract::{
     GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
     MAX_CONTROL_TIMEOUT_SECONDS, MAX_GENERATED_OUTPUTS, MAX_QUERY_SETTINGS_SNAPSHOT_BYTES, MIB,
     OperationAuthorityKindV1, OperationCatalogV1, OperationClassV1, OperationDeclarationV1,
-    QueryResourceSnapshotV1, QueryRunEnvelopeV1, QuerySettingsSnapshotV1, QuerySourceBindingKindV1,
-    WorkerCallPolicyV1, WorkerJobPolicyV1, WorkerJobSettingsV1, decode_worker_call_policy_v1,
-    decode_worker_job_policy_v1, decode_worker_job_settings_v1, encode_worker_call_policy_v1,
-    parse_worker_policy_revision_v1, validate_generation_result_envelope_v1,
-    validate_query_run_envelope_v1, validate_query_settings_v1, worker_job_policy_schema_sha256_v1,
-    worker_policy_revision_v1,
+    QueryResourceSnapshotV1, QueryRunEnvelopeV1, QueryRunTerminalV1, QuerySettingsSnapshotV1,
+    QuerySourceBindingKindV1, WorkerCallPolicyV1, WorkerJobPolicyV1, WorkerJobSettingsV1,
+    decode_worker_call_policy_v1, decode_worker_job_policy_v1, decode_worker_job_settings_v1,
+    encode_worker_call_policy_v1, parse_worker_policy_revision_v1,
+    validate_generation_result_envelope_v1, validate_query_run_envelope_v1,
+    validate_query_settings_v1, worker_job_policy_schema_sha256_v1, worker_policy_revision_v1,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
@@ -39,9 +39,8 @@ use zeroize::Zeroizing;
 use crate::{
     descriptor_lane::DescriptorInbox,
     evidence::{
-        DEFAULT_RUN_METRICS_BUDGET_BYTES, DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES,
-        EvidenceSegmentWriter, QueryRunEvidence, RunEvidenceSlot, SealedEvidenceSegment,
-        StagedEvidenceLedger,
+        DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES, EvidenceSegmentWriter, QueryRunEvidence,
+        RunEvidenceSlot, SealedEvidenceSegment, StagedEvidenceLedger,
     },
     generation::{AdapterOutputAuthority, GenerationPublicationControl, PublicationFenceOutcome},
     query_policy::{ProtectedHead, QueryLimits, QueryResourceState},
@@ -131,6 +130,7 @@ impl JobRuntimePolicy {
         self.unclaimed_result_ttl = Duration::from_secs(settings.unclaimed_result_seconds);
         self.unclaimed_results = settings.unclaimed_results as usize;
         self.unclaimed_result_bytes = settings.unclaimed_result_mib * MIB;
+        self.staged_evidence_bytes = settings.staged_evidence_mib * MIB;
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -3570,6 +3570,13 @@ impl JobRuntime {
             query_run,
             generation_result,
         } = result;
+        // The envelope states the segment the adapter staged (ADR-0181).
+        let staged_segment = evidence.as_ref().map(|evidence| {
+            (
+                evidence.segment.encoded_bytes(),
+                evidence.segment.chunk_count(),
+            )
+        });
         let published_session_id = match (class, published_session_id) {
             (ScheduleClass::Open, Some(session_id))
                 if valid_wire_id(&session_id, 96)
@@ -3636,6 +3643,7 @@ impl JobRuntime {
                         &worker_group_id,
                         &process_epoch,
                         &target_kind,
+                        QueryRunTerminalV1::Succeeded,
                     )
                     .is_err()
                     || envelope.job_policy_revision != job_policy_revision
@@ -3643,8 +3651,15 @@ impl JobRuntime {
                     || envelope.admission_policy_revision != admission_policy_revision
                     || query_resources.as_ref() != Some(&envelope.resources)
                     || query_settings.as_ref() != Some(&envelope.settings)
-                    || envelope.result_coverage.result_payload_bytes != private_result.len() as u64
-                    || envelope.result_coverage.result_payload_limit_bytes != result_payload_limit
+                    || envelope.result_coverage.as_ref().is_none_or(|coverage| {
+                        coverage.result_payload_bytes != private_result.len() as u64
+                            || coverage.result_payload_limit_bytes != result_payload_limit
+                    })
+                    || staged_segment
+                        != Some((
+                            envelope.evidence_segment.bytes,
+                            envelope.evidence_segment.chunks,
+                        ))
                 {
                     self.worker_shutdown.cancel();
                     self.finish_failure_locked(
@@ -3873,9 +3888,15 @@ impl JobRuntime {
             segment,
             interrupted_run,
         } = evidence;
+        let terminal = match &interruption {
+            Interruption::Failed(_) => QueryRunTerminalV1::Failed,
+            Interruption::Canceled => QueryRunTerminalV1::Canceled,
+        };
         let json = state.jobs.get(job_id).zip(interrupted_run).and_then(
             |(job, PreparedEnvelope { envelope, json })| {
-                json.filter(|json| interrupted_run_correlates(job, &envelope, json))
+                json.filter(|json| {
+                    interrupted_run_correlates(job, &envelope, json, terminal, &segment)
+                })
             },
         );
         if json.is_none() {
@@ -4596,10 +4617,14 @@ fn class_limit(policy: &JobRuntimePolicy, class: ScheduleClass) -> u32 {
 /// partial evidence correlates with its Job as a successful Run's must, and
 /// states no Results: its JSON within the result envelope bound, its route,
 /// identity and frozen policy, resources and settings the Job's own, and a
-/// Results payload of zero bytes under the Job's allowance. The envelope
-/// gains the Run's capture outcome and segment counts in a later change;
-/// until then the reference alone states the segment.
-fn interrupted_run_correlates(job: &JobRecord, envelope: &QueryRunEnvelopeV1, json: &[u8]) -> bool {
+/// Results at all, and the segment the adapter staged.
+fn interrupted_run_correlates(
+    job: &JobRecord,
+    envelope: &QueryRunEnvelopeV1,
+    json: &[u8],
+    terminal: QueryRunTerminalV1,
+    segment: &SealedEvidenceSegment,
+) -> bool {
     let (Some(query), Some(target_kind)) =
         (job.declaration.query.as_ref(), job.target_kind.as_ref())
     else {
@@ -4615,6 +4640,7 @@ fn interrupted_run_correlates(job: &JobRecord, envelope: &QueryRunEnvelopeV1, js
             &job.worker_group_id,
             &job.process_epoch,
             target_kind,
+            terminal,
         )
         .is_ok()
         && envelope.run_id == job.id
@@ -4623,9 +4649,9 @@ fn interrupted_run_correlates(job: &JobRecord, envelope: &QueryRunEnvelopeV1, js
         && envelope.admission_policy_revision == job.admission_policy_revision
         && job.query_resources.as_ref() == Some(&envelope.resources)
         && job.query_settings.as_ref() == Some(&envelope.settings)
-        && envelope.result_coverage.result_payload_bytes == 0
-        && envelope.result_coverage.result_payload_limit_bytes
-            == result_allowance(&job.declaration, job.policy.values.result_payload_mib)
+        && envelope.result_coverage.is_none()
+        && envelope.evidence_segment.bytes == segment.encoded_bytes()
+        && envelope.evidence_segment.chunks == segment.chunk_count()
 }
 
 fn result_reference_matches(result: &ResultData, reference: &ResultReference) -> bool {
@@ -4858,10 +4884,9 @@ fn take_execution_locked(
         }
         .map(Duration::from_secs),
         cancel_drain: Duration::from_secs(job.policy.values.cancel_drain_seconds),
-        // Until the Job policy carries `runMetricsMib`, every Query freezes
-        // ADR-0181's default budget.
+        // The Job policy froze this Run's `runMetricsMib` (ADR-0181 decision 4).
         run_evidence_budget: (job.class == ScheduleClass::Query)
-            .then_some(DEFAULT_RUN_METRICS_BUDGET_BYTES),
+            .then_some(job.policy.values.run_metrics_mib.saturating_mul(MIB)),
     })
 }
 
@@ -5158,10 +5183,11 @@ mod tests {
     use prisena_format_plugin_contract::{
         InspectionTargetKindV1, InspectionTargetShapeV1, MAX_GENERATION_RESULT_ENVELOPE_BYTES,
         MAX_PROCESS_EPOCH_BYTES, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
-        QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1,
-        QueryEvidenceOutcomeV1, QueryExecutionLocusV1, QueryProfileIdentityV1,
-        QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1, QueryWorkerBindingV1,
-        Sha256Digest, bound_job_snapshot_event, default_query_settings_v1,
+        QueryCaptureNotKeptReasonV1, QueryCaptureOutcomeV1, QueryEngineBindingV1,
+        QueryEngineVersionV1, QueryEvidenceAvailabilityV1, QueryEvidenceBudgetV1,
+        QueryEvidenceKindV1, QueryEvidenceOutcomeV1, QueryEvidenceSegmentV1, QueryExecutionLocusV1,
+        QueryProfileIdentityV1, QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1,
+        QueryWorkerBindingV1, Sha256Digest, bound_job_snapshot_event, default_query_settings_v1,
         lifecycle_test_operation_catalog_v1,
     };
     use std::os::{
@@ -5317,7 +5343,8 @@ mod tests {
             let writer = context
                 .evidence_writer()
                 .ok_or_else(|| AdapterFailure::new("missingEvidenceWriter", "query"))?;
-            let segment = write_test_segment(writer, &self.evidence_events);
+            let (segment, kept) = write_test_segment(writer, &self.evidence_events);
+            let staged = TestSegment::of(&segment, kept);
             if mode == b"-foreign" {
                 self.evidence_events.lock().unwrap().push(format!(
                     "second writer: {}",
@@ -5335,9 +5362,11 @@ mod tests {
                 self.evidence_events.lock().unwrap().push(refused.code);
             }
             let interrupted_run = match mode.as_slice() {
-                b"-fail" | b"-cancel" | b"-interrupted-success" => Some(test_interrupted_run(&job)),
+                b"-fail" | b"-cancel" | b"-interrupted-success" => {
+                    Some(test_interrupted_run(&job, staged))
+                }
                 b"-forged-interruption" => {
-                    let mut run = test_interrupted_run(&job);
+                    let mut run = test_interrupted_run(&job, staged);
                     run.worker.worker_group_id = "forged.worker".into();
                     Some(run)
                 }
@@ -5354,7 +5383,7 @@ mod tests {
                 }
                 b"-cancel" => Err(AdapterFailure::canceled()),
                 _ => Ok(AdapterResult {
-                    query_run: Some(test_query_run(&job)),
+                    query_run: Some(test_query_run(&job, staged)),
                     private_result: job.private_request,
                     published_session_id: None,
                     generation_result: None,
@@ -5500,14 +5529,17 @@ mod tests {
             let published_session_id =
                 (job.operation_key == "lifecycle.open").then(|| format!("session-{}", job.job_id));
             let query_run = if job.operation_key == "lifecycle.query" {
+                // Every Query states the segment it staged: here the plan
+                // phases alone, as a Run with metrics off (ADR-0181).
+                let staged = stage_plan_only_segment(&context)?;
                 match job.private_request.as_slice() {
                     b"missing-query-envelope" => None,
                     b"mismatched-query-envelope" => {
-                        let mut run = test_query_run(&job);
+                        let mut run = test_query_run(&job, staged);
                         run.worker.worker_group_id = "forged.worker".into();
                         Some(run)
                     }
-                    _ => Some(test_query_run(&job)),
+                    _ => Some(test_query_run(&job, staged)),
                 }
             } else {
                 None
@@ -5661,7 +5693,80 @@ mod tests {
         }
     }
 
-    fn test_query_run(job: &AdapterJob) -> QueryRunEnvelopeV1 {
+    /// What a test Query's envelope states about the segment it staged.
+    #[derive(Clone, Copy, Debug)]
+    struct TestSegment {
+        bytes: u64,
+        chunks: u32,
+        /// The metric lines kept, `None` when the segment holds no metrics.
+        observations: Option<u64>,
+        /// The staged evidence limit that refused the metric lines.
+        refused_by: Option<u64>,
+    }
+
+    impl TestSegment {
+        fn of(segment: &SealedEvidenceSegment, kept: Result<u64, u64>) -> Self {
+            Self {
+                bytes: segment.encoded_bytes(),
+                chunks: segment.chunk_count(),
+                observations: kept.ok().filter(|kept| *kept > 0),
+                refused_by: kept.err(),
+            }
+        }
+
+        fn capture(self, interrupted: bool) -> (QueryCaptureOutcomeV1, QueryEvidenceSegmentV1) {
+            let kept = self.observations.unwrap_or(0);
+            let capture = match (self.observations, self.refused_by) {
+                (_, Some(limit_bytes)) => QueryCaptureOutcomeV1::NotKept {
+                    reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+                    budget: Some(QueryEvidenceBudgetV1::StagedEvidence),
+                    budget_mib: Some((limit_bytes / MIB).clamp(
+                        prisena_format_plugin_contract::MIN_STAGED_EVIDENCE_MIB,
+                        prisena_format_plugin_contract::MAX_STAGED_EVIDENCE_MIB,
+                    )),
+                    at_least_observations: Some(TEST_METRIC_LINES as u64),
+                },
+                (Some(_), None) if interrupted => QueryCaptureOutcomeV1::Partial,
+                (Some(_), None) => QueryCaptureOutcomeV1::Complete,
+                (None, None) => QueryCaptureOutcomeV1::NotCollected,
+            };
+            let keeps = capture.keeps_runtime_metrics();
+            let segment = QueryEvidenceSegmentV1 {
+                bytes: self.bytes,
+                chunk_bytes: prisena_format_plugin_contract::QUERY_EVIDENCE_CHUNK_BYTES,
+                chunks: self.chunks,
+                plan_phases: 1,
+                operator_instances: u32::from(keeps),
+                observations: if keeps { kept } else { 0 },
+                summaries: 0,
+            };
+            (capture, segment)
+        }
+    }
+
+    /// Stage a segment of one plan line and no metrics, as a Run with metrics
+    /// off leaves.
+    fn stage_plan_only_segment(
+        context: &JobExecutionContext,
+    ) -> Result<TestSegment, AdapterFailure> {
+        let mut writer = context
+            .evidence_writer()
+            .ok_or_else(|| AdapterFailure::new("missingEvidenceWriter", "query"))?;
+        writer.write_head(br#"{"record":"head"}"#).unwrap();
+        writer
+            .write_plan_line(br#"{"record":"planPhase"}"#)
+            .unwrap();
+        let segment = writer.finish(br#"{"record":"end"}"#).unwrap();
+        let staged = TestSegment::of(&segment, Ok(0));
+        context.stage_run_evidence(QueryRunEvidence {
+            segment,
+            interrupted_run: None,
+        })?;
+        Ok(staged)
+    }
+
+    fn test_query_run(job: &AdapterJob, staged: TestSegment) -> QueryRunEnvelopeV1 {
+        let (capture, evidence_segment) = staged.capture(false);
         let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
             operating_system: std::env::consts::OS.into(),
             architecture: std::env::consts::ARCH.into(),
@@ -5707,39 +5812,54 @@ mod tests {
                 .query_settings
                 .clone()
                 .expect("Query jobs carry their frozen settings"),
-            result_coverage: QueryResultCoverageV1 {
+            result_coverage: Some(QueryResultCoverageV1 {
                 total_rows: 0,
                 retained_rows: 0,
                 total_batches: 0,
                 retained_batch_summaries: 0,
                 total_cells: 0,
                 retained_cells: 0,
-                total_plan_artifacts: 0,
-                retained_plan_artifacts: 0,
+                total_plan_artifacts: 1,
+                retained_plan_artifacts: 1,
                 cell_character_limit: job.result_policy.cell_characters,
                 result_payload_bytes: job.private_request.len() as u64,
                 result_payload_limit_bytes: job.result_policy.payload_bytes,
                 complete_execution: true,
-            },
+            }),
             evidence: declaration
                 .evidence
                 .iter()
-                .map(|item| QueryEvidenceOutcomeV1 {
-                    kind: item.kind,
-                    profile: item.profile.clone(),
-                    execution_binding: item.execution_binding,
-                    availability: QueryEvidenceAvailabilityV1::Available,
-                    reason: None,
+                .map(|item| {
+                    let (availability, reason) = match item.kind {
+                        QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile => {
+                            prisena_format_plugin_contract::runtime_evidence_availability_v1(
+                                &capture,
+                            )
+                        }
+                        _ => (QueryEvidenceAvailabilityV1::Available, None),
+                    };
+                    QueryEvidenceOutcomeV1 {
+                        kind: item.kind,
+                        profile: item.profile.clone(),
+                        execution_binding: item.execution_binding,
+                        availability,
+                        reason: reason.map(Into::into),
+                    }
                 })
                 .collect(),
+            capture,
+            evidence_segment,
         }
     }
 
     /// The envelope of a lifecycle Query that ends failed or canceled with
-    /// partial evidence: no Results.
-    fn test_interrupted_run(job: &AdapterJob) -> QueryRunEnvelopeV1 {
-        let mut run = test_query_run(job);
-        run.result_coverage.result_payload_bytes = 0;
+    /// partial evidence: no Results at all, its capture partial or not kept.
+    fn test_interrupted_run(job: &AdapterJob, staged: TestSegment) -> QueryRunEnvelopeV1 {
+        let mut run = test_query_run(job, staged);
+        let (capture, evidence_segment) = staged.capture(true);
+        run.result_coverage = None;
+        run.capture = capture;
+        run.evidence_segment = evidence_segment;
         run
     }
 
@@ -5754,19 +5874,21 @@ mod tests {
     fn write_test_segment(
         mut writer: EvidenceSegmentWriter,
         events: &Mutex<Vec<String>>,
-    ) -> SealedEvidenceSegment {
+    ) -> (SealedEvidenceSegment, Result<u64, u64>) {
+        let mut kept = Ok(TEST_METRIC_LINES as u64);
         for ordinal in 0..TEST_METRIC_LINES {
             if let Err(error) =
                 writer.write_metric_line(&vec![b'a' + ordinal as u8; TEST_METRIC_LINE_BYTES])
             {
                 events.lock().unwrap().push(format!("{error:?}"));
                 writer.discard_metrics();
+                kept = Err(writer.staged_limit_bytes());
                 break;
             }
         }
         writer.write_head(br#"{"record":"head"}"#).unwrap();
         writer.write_plan_line(&[b'p'; 1_000]).unwrap();
-        writer.finish(br#"{"record":"end"}"#).unwrap()
+        (writer.finish(br#"{"record":"end"}"#).unwrap(), kept)
     }
 
     /// The bytes of the test segment when its metrics were kept.
@@ -6574,7 +6696,10 @@ mod tests {
             }
                 })
                 .collect::<Vec<_>>();
-        assert_eq!(values.len(), 22);
+        assert_eq!(
+            values.len(),
+            prisena_format_plugin_contract::WORKER_JOB_SETTING_COUNT
+        );
         let settings = decode_worker_job_settings_v1(&values).unwrap();
         let request = ApplyAdmissionPolicyRequest {
             context: Some(CallContext {
@@ -6636,7 +6761,8 @@ mod tests {
                 <= prisena_format_plugin_contract::grpc::CONTROL_ENCODED_MESSAGE_BYTES
         );
         println!(
-            "widest 22-setting apply: {request_bytes} bytes; actual ACK: {bytes} bytes; widest report/reply: {}/{} bytes",
+            "widest {}-setting apply: {request_bytes} bytes; actual ACK: {bytes} bytes; widest report/reply: {}/{} bytes",
+            prisena_format_plugin_contract::WORKER_JOB_SETTING_COUNT,
             prisena_format_plugin_contract::grpc::encoded_message_bytes(&widest),
             prisena_format_plugin_contract::grpc::encoded_message_bytes(&widest_reply)
         );
@@ -9504,10 +9630,26 @@ mod tests {
         let envelope = serde_json::from_slice::<QueryRunEnvelopeV1>(&json).unwrap();
         assert_eq!(serde_json::to_vec(&envelope).unwrap(), json);
         assert_eq!(envelope.run_id, id);
-        assert_eq!(envelope.result_coverage.result_payload_bytes, 5);
+        assert_eq!(
+            envelope
+                .result_coverage
+                .as_ref()
+                .map(|coverage| coverage.result_payload_bytes),
+            Some(5)
+        );
         assert_eq!(reference.object_sha256, Sha256::digest(b"query").to_vec());
-        // A Query that staged no evidence has no evidence part.
-        assert!(reference.evidence_segment.is_none());
+        // Every Query states its segment: here its plan phases alone.
+        assert_eq!(envelope.capture, QueryCaptureOutcomeV1::NotCollected);
+        assert_eq!(
+            reference
+                .evidence_segment
+                .as_ref()
+                .map(|segment| (segment.encoded_bytes, segment.chunks)),
+            Some((
+                envelope.evidence_segment.bytes,
+                envelope.evidence_segment.chunks
+            ))
+        );
     }
 
     /// One lifecycle Query of `payload` on `session`, owned in `window-1`.
@@ -9843,7 +9985,7 @@ mod tests {
                 reference.query_run_envelope_json.as_deref().unwrap(),
             )
             .unwrap();
-            assert_eq!(envelope.result_coverage.result_payload_bytes, 0);
+            assert!(envelope.result_coverage.is_none());
             // No Results frame was staged.
             assert_eq!(
                 reading

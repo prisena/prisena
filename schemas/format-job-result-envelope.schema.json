@@ -169,6 +169,158 @@
       ],
       "type": "string"
     },
+    "QueryCaptureIncompleteReasonV1": {
+      "oneOf": [
+        {
+          "description": "Producers were still running when the terminal barrier ended.",
+          "enum": [
+            "producersStillRunning"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The Worker could not track the Run's producers.",
+          "enum": [
+            "producerTrackingUnavailable"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "QueryCaptureNotKeptReasonV1": {
+      "oneOf": [
+        {
+          "enum": [
+            "exceedsBudget",
+            "freezeFailed",
+            "canceledWhileKeeping"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Set by the Workbench when delivery of the segment stopped; a Worker never states it.",
+          "enum": [
+            "deliveryInterrupted"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "QueryCaptureOutcomeV1": {
+      "description": "What a Run kept of its runtime metrics (ADR-0180 decision 10), as its Worker states it beside the Run's terminal state.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The capture profile collected no runtime metrics.",
+          "properties": {
+            "outcome": {
+              "enum": [
+                "notCollected"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Every producer finished before the terminal barrier; everything the engine exposed was frozen and kept.",
+          "properties": {
+            "outcome": {
+              "enum": [
+                "complete"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Frozen and kept at the barrier while producers might still write.",
+          "properties": {
+            "outcome": {
+              "enum": [
+                "incomplete"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/definitions/QueryCaptureIncompleteReasonV1"
+            }
+          },
+          "required": [
+            "outcome",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Frozen and kept up to the Run's cancel or failure; its terminal state says which.",
+          "properties": {
+            "outcome": {
+              "enum": [
+                "partial"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Nothing of the runtime metrics was kept; the plan phases were.",
+          "properties": {
+            "atLeastObservations": {
+              "description": "The observations the Run held at least; present exactly on `exceedsBudget`.",
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "budget": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/QueryEvidenceBudgetV1"
+                }
+              ],
+              "description": "Which budget refused it; present exactly on `exceedsBudget`."
+            },
+            "budgetMib": {
+              "description": "That budget in MiB; present exactly on `exceedsBudget`.",
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "outcome": {
+              "enum": [
+                "notKept"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/definitions/QueryCaptureNotKeptReasonV1"
+            }
+          },
+          "required": [
+            "outcome",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "QueryEngineBindingV1": {
       "additionalProperties": false,
       "properties": {
@@ -246,6 +398,25 @@
       ],
       "type": "string"
     },
+    "QueryEvidenceBudgetV1": {
+      "description": "The budget a `notKept` capture exceeded (ADR-0181 decision 4).",
+      "oneOf": [
+        {
+          "description": "\"Metrics budget for one Run\" (`runMetricsMib`).",
+          "enum": [
+            "runMetrics"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "\"Staged evidence\" (`stagedEvidenceMib`).",
+          "enum": [
+            "stagedEvidence"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "QueryEvidenceKindV1": {
       "enum": [
         "raw",
@@ -284,6 +455,64 @@
         "kind",
         "profile",
         "reason"
+      ],
+      "type": "object"
+    },
+    "QueryEvidenceSegmentV1": {
+      "additionalProperties": false,
+      "description": "The Run Evidence segment's geometry and record counts, as its Worker encoded it: fetched by ordinal in chunks of `chunkBytes`.",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "chunkBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "chunks": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "observations": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "operatorInstances": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "planPhases": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "summaries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bytes",
+        "chunkBytes",
+        "chunks",
+        "observations",
+        "operatorInstances",
+        "planPhases",
+        "summaries"
       ],
       "type": "object"
     },
@@ -454,6 +683,9 @@
         "admissionPolicyRevision": {
           "type": "string"
         },
+        "capture": {
+          "$ref": "#/definitions/QueryCaptureOutcomeV1"
+        },
         "engine": {
           "$ref": "#/definitions/QueryEngineBindingV1"
         },
@@ -462,6 +694,9 @@
             "$ref": "#/definitions/QueryEvidenceOutcomeV1"
           },
           "type": "array"
+        },
+        "evidenceSegment": {
+          "$ref": "#/definitions/QueryEvidenceSegmentV1"
         },
         "functionId": {
           "type": "string"
@@ -476,13 +711,18 @@
           "$ref": "#/definitions/QueryResourceSnapshotV1"
         },
         "resultCoverage": {
-          "$ref": "#/definitions/QueryResultCoverageV1"
+          "allOf": [
+            {
+              "$ref": "#/definitions/QueryResultCoverageV1"
+            }
+          ],
+          "description": "The Results' coverage: present exactly when the Run succeeded."
         },
         "runId": {
           "type": "string"
         },
         "schemaVersion": {
-          "const": "prisena-query-run-envelope-v2",
+          "const": "prisena-query-run-envelope-v3",
           "description": "[`QUERY_RUN_ENVELOPE_SCHEMA_V1`].",
           "type": "string"
         },
@@ -498,13 +738,14 @@
       },
       "required": [
         "admissionPolicyRevision",
+        "capture",
         "engine",
         "evidence",
+        "evidenceSegment",
         "functionId",
         "jobPolicy",
         "jobPolicyRevision",
         "resources",
-        "resultCoverage",
         "runId",
         "schemaVersion",
         "settings",
@@ -737,6 +978,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "runMetricsMib": {
+          "description": "The Run's evidence budget (ADR-0181 decision 4), restated in its Run envelope. Present in every Job's policy; only Query Runs read it.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
         "unclaimedResultSeconds": {
           "format": "uint64",
           "maximum": 9007199254740991,
@@ -754,6 +1002,7 @@
         "resultCellCharacters",
         "resultPayloadMib",
         "resultRows",
+        "runMetricsMib",
         "unclaimedResultSeconds"
       ],
       "type": "object"

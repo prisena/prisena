@@ -150,8 +150,16 @@ impl Watched<'_> {
                 }
             }
             result["spill_metrics"] = json!(spill_metrics);
-            result["total_rows"] =
-                json!(frame.query_run.as_ref().unwrap().result_coverage.total_rows);
+            result["total_rows"] = json!(
+                frame
+                    .query_run
+                    .as_ref()
+                    .unwrap()
+                    .result_coverage
+                    .as_ref()
+                    .unwrap()
+                    .total_rows
+            );
             result["run_resources"] = json!(frame.query_run.as_ref().unwrap().resources);
             result["retained_rows"] =
                 json!(batches.iter().map(RecordBatch::num_rows).sum::<usize>());

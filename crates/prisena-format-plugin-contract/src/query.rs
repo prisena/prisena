@@ -5,11 +5,34 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Sha256Digest, WorkerJobPolicyV1, grpc::valid_sha256_hex, grpc::valid_wire_id,
-    validate_worker_job_policy_v1,
+    MAX_RUN_METRICS_MIB, MAX_STAGED_EVIDENCE_MIB, MIB, MIN_STAGED_EVIDENCE_MIB, Sha256Digest,
+    WorkerJobPolicyV1, grpc::valid_sha256_hex, grpc::valid_wire_id, validate_worker_job_policy_v1,
 };
 
-pub const QUERY_RUN_ENVELOPE_SCHEMA_V1: &str = "prisena-query-run-envelope-v2";
+/// The Run envelope's `schemaVersion`. The type keeps its `V1` name; v3 adds
+/// the Capture Outcome, the evidence segment and Results only on success
+/// (ADR-0180 decisions 9-14, ADR-0181).
+pub const QUERY_RUN_ENVELOPE_SCHEMA_V1: &str = "prisena-query-run-envelope-v3";
+/// One chunk of a Run Evidence segment: every chunk but the last is exactly
+/// this long (ADR-0181 decision 2). Equal to the model's
+/// `RUN_EVIDENCE_CHUNK_BYTES`.
+pub const QUERY_EVIDENCE_CHUNK_BYTES: u64 = 1 << 20;
+/// The plan section of a segment, never counted against the per-Run budget:
+/// the head record, the plan phases and the end record.
+pub const MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES: u64 = 16 << 20;
+/// The longest segment any admitted Job policy allows.
+pub const MAX_QUERY_EVIDENCE_SEGMENT_BYTES: u64 =
+    MAX_RUN_METRICS_MIB * MIB + MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES;
+/// Plan phases one segment carries: unoptimized, optimized, planned and
+/// executed.
+pub const MAX_QUERY_EVIDENCE_PLAN_PHASES: u32 = 4;
+/// The `reason` of a Metrics or Profile evidence outcome that is
+/// `notRetained` because the Run's capture profile collected no runtime
+/// metrics.
+pub const QUERY_EVIDENCE_NOT_COLLECTED_REASON: &str = "notCollected";
+/// The `reason` of a Metrics or Profile evidence outcome that is
+/// `notRetained` because the Run kept none of the runtime metrics it froze.
+pub const QUERY_EVIDENCE_NOT_KEPT_REASON: &str = "notKept";
 
 fn query_run_envelope_schema(_: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
     crate::constant_string_schema(QUERY_RUN_ENVELOPE_SCHEMA_V1)
@@ -349,6 +372,126 @@ pub struct QueryResultCoverageV1 {
     pub complete_execution: bool,
 }
 
+/// What a Run kept of its runtime metrics (ADR-0180 decision 10), as its
+/// Worker states it beside the Run's terminal state.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "camelCase", deny_unknown_fields)]
+pub enum QueryCaptureOutcomeV1 {
+    /// The capture profile collected no runtime metrics.
+    NotCollected,
+    /// Every producer finished before the terminal barrier; everything the
+    /// engine exposed was frozen and kept.
+    Complete,
+    /// Frozen and kept at the barrier while producers might still write.
+    #[serde(rename_all = "camelCase")]
+    Incomplete {
+        reason: QueryCaptureIncompleteReasonV1,
+    },
+    /// Frozen and kept up to the Run's cancel or failure; its terminal state
+    /// says which.
+    Partial,
+    /// Nothing of the runtime metrics was kept; the plan phases were.
+    #[serde(rename_all = "camelCase")]
+    NotKept {
+        reason: QueryCaptureNotKeptReasonV1,
+        /// Which budget refused it; present exactly on `exceedsBudget`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        budget: Option<QueryEvidenceBudgetV1>,
+        /// That budget in MiB; present exactly on `exceedsBudget`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        budget_mib: Option<u64>,
+        /// The observations the Run held at least; present exactly on
+        /// `exceedsBudget`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at_least_observations: Option<u64>,
+    },
+}
+
+impl QueryCaptureOutcomeV1 {
+    /// Whether the segment holds operator instances, observations and
+    /// summaries beside its plan phases.
+    pub const fn keeps_runtime_metrics(&self) -> bool {
+        matches!(
+            self,
+            Self::Complete | Self::Incomplete { .. } | Self::Partial
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum QueryCaptureIncompleteReasonV1 {
+    /// Producers were still running when the terminal barrier ended.
+    ProducersStillRunning,
+    /// The Worker could not track the Run's producers.
+    ProducerTrackingUnavailable,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum QueryCaptureNotKeptReasonV1 {
+    ExceedsBudget,
+    FreezeFailed,
+    CanceledWhileKeeping,
+    /// Set by the Workbench when delivery of the segment stopped; a Worker
+    /// never states it.
+    DeliveryInterrupted,
+}
+
+/// The budget a `notKept` capture exceeded (ADR-0181 decision 4).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum QueryEvidenceBudgetV1 {
+    /// "Metrics budget for one Run" (`runMetricsMib`).
+    RunMetrics,
+    /// "Staged evidence" (`stagedEvidenceMib`).
+    StagedEvidence,
+}
+
+/// The Run Evidence segment's geometry and record counts, as its Worker
+/// encoded it: fetched by ordinal in chunks of `chunkBytes`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueryEvidenceSegmentV1 {
+    pub bytes: u64,
+    pub chunk_bytes: u64,
+    pub chunks: u32,
+    pub plan_phases: u32,
+    pub operator_instances: u32,
+    pub observations: u64,
+    pub summaries: u64,
+}
+
+/// A Run's terminal state, which its envelope must agree with. Not a wire
+/// type: the Job's state carries it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum QueryRunTerminalV1 {
+    Succeeded,
+    Canceled,
+    Failed,
+}
+
+/// The availability and reason a Metrics or Profile evidence outcome states
+/// for `capture`: available when the segment keeps runtime metrics, else not
+/// retained, naming why.
+pub const fn runtime_evidence_availability_v1(
+    capture: &QueryCaptureOutcomeV1,
+) -> (QueryEvidenceAvailabilityV1, Option<&'static str>) {
+    match capture {
+        QueryCaptureOutcomeV1::Complete
+        | QueryCaptureOutcomeV1::Incomplete { .. }
+        | QueryCaptureOutcomeV1::Partial => (QueryEvidenceAvailabilityV1::Available, None),
+        QueryCaptureOutcomeV1::NotCollected => (
+            QueryEvidenceAvailabilityV1::NotRetained,
+            Some(QUERY_EVIDENCE_NOT_COLLECTED_REASON),
+        ),
+        QueryCaptureOutcomeV1::NotKept { .. } => (
+            QueryEvidenceAvailabilityV1::NotRetained,
+            Some(QUERY_EVIDENCE_NOT_KEPT_REASON),
+        ),
+    }
+}
+
 /// Accepted resource policy for this Run, not a live usage measurement.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -492,7 +635,11 @@ pub struct QueryRunEnvelopeV1 {
     pub admission_policy_revision: String,
     pub resources: QueryResourceSnapshotV1,
     pub settings: QuerySettingsSnapshotV1,
-    pub result_coverage: QueryResultCoverageV1,
+    /// The Results' coverage: present exactly when the Run succeeded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_coverage: Option<QueryResultCoverageV1>,
+    pub capture: QueryCaptureOutcomeV1,
+    pub evidence_segment: QueryEvidenceSegmentV1,
     pub evidence: Vec<QueryEvidenceOutcomeV1>,
 }
 
@@ -632,8 +779,9 @@ pub fn validate_query_settings_v1(
 }
 
 #[allow(clippy::too_many_arguments)]
-/// Check the envelope's values and route. The sender and receiver bound the
-/// actual encoded bytes with [`MAX_QUERY_RUN_ENVELOPE_BYTES`].
+/// Check the envelope's values and route, and that it agrees with the Run's
+/// `terminal` state. The sender and receiver bound the actual encoded bytes
+/// with [`MAX_QUERY_RUN_ENVELOPE_BYTES`].
 pub fn validate_query_run_envelope_v1(
     envelope: &QueryRunEnvelopeV1,
     declaration: &QueryImplementationDeclarationV1,
@@ -642,6 +790,7 @@ pub fn validate_query_run_envelope_v1(
     worker_group_id: &str,
     process_epoch: &str,
     expected_target_kind: &InspectionTargetKindV1,
+    terminal: QueryRunTerminalV1,
 ) -> Result<(), QueryContractErrorV1> {
     if envelope.evidence.len() > MAX_QUERY_EVIDENCE_KINDS {
         return Err(error(
@@ -686,6 +835,9 @@ pub fn validate_query_run_envelope_v1(
         ));
     }
     validate_query_settings_v1(declaration, &envelope.settings)?;
+    validate_capture(envelope, terminal)?;
+    let (runtime_availability, runtime_reason) =
+        runtime_evidence_availability_v1(&envelope.capture);
     let declared = declaration
         .evidence
         .iter()
@@ -711,6 +863,11 @@ pub fn validate_query_run_envelope_v1(
                 && outcome.reason.is_some()
             || outcome.availability != QueryEvidenceAvailabilityV1::Available
                 && outcome.reason.is_none()
+            || matches!(
+                outcome.kind,
+                QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile
+            ) && (outcome.availability != runtime_availability
+                || outcome.reason.as_deref() != runtime_reason)
         {
             return Err(error(
                 QueryContractErrorCodeV1::InvalidRunEnvelope,
@@ -724,19 +881,103 @@ pub fn validate_query_run_envelope_v1(
             "query-run-evidence",
         ));
     }
-    let coverage = &envelope.result_coverage;
-    if !coverage.complete_execution
-        || coverage.retained_rows > coverage.total_rows
-        || coverage.retained_batch_summaries > coverage.total_batches
-        || coverage.retained_cells > coverage.total_cells
-        || coverage.retained_plan_artifacts > coverage.total_plan_artifacts
-        || coverage.cell_character_limit == 0
-        || coverage.result_payload_limit_bytes == 0
-        || coverage.result_payload_bytes > coverage.result_payload_limit_bytes
-    {
+    let invalid_coverage = match (&envelope.result_coverage, terminal) {
+        (Some(coverage), QueryRunTerminalV1::Succeeded) => {
+            !coverage.complete_execution
+                || coverage.retained_rows > coverage.total_rows
+                || coverage.retained_batch_summaries > coverage.total_batches
+                || coverage.retained_cells > coverage.total_cells
+                || coverage.retained_plan_artifacts > coverage.total_plan_artifacts
+                || coverage.total_plan_artifacts != u64::from(envelope.evidence_segment.plan_phases)
+                || coverage.cell_character_limit == 0
+                || coverage.result_payload_limit_bytes == 0
+                || coverage.result_payload_bytes > coverage.result_payload_limit_bytes
+        }
+        (None, QueryRunTerminalV1::Canceled | QueryRunTerminalV1::Failed) => false,
+        _ => true,
+    };
+    if invalid_coverage {
         return Err(error(
             QueryContractErrorCodeV1::InvalidRunEnvelope,
             "query-run-coverage",
+        ));
+    }
+    Ok(())
+}
+
+/// The Capture Outcome agrees with the terminal state, the segment's
+/// geometry and counts agree with the outcome and the frozen Job policy, and
+/// a `notKept` capture names its budget exactly when it exceeded one.
+fn validate_capture(
+    envelope: &QueryRunEnvelopeV1,
+    terminal: QueryRunTerminalV1,
+) -> Result<(), QueryContractErrorV1> {
+    let capture = &envelope.capture;
+    let state_agrees = match terminal {
+        QueryRunTerminalV1::Succeeded => !matches!(capture, QueryCaptureOutcomeV1::Partial),
+        QueryRunTerminalV1::Canceled | QueryRunTerminalV1::Failed => matches!(
+            capture,
+            QueryCaptureOutcomeV1::NotCollected
+                | QueryCaptureOutcomeV1::Partial
+                | QueryCaptureOutcomeV1::NotKept { .. }
+        ),
+    };
+    let fields_agree = match *capture {
+        QueryCaptureOutcomeV1::NotKept {
+            reason: QueryCaptureNotKeptReasonV1::DeliveryInterrupted,
+            ..
+        } => false,
+        QueryCaptureOutcomeV1::NotKept {
+            reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+            budget,
+            budget_mib,
+            at_least_observations,
+        } => {
+            at_least_observations.is_some()
+                && match (budget, budget_mib) {
+                    (Some(QueryEvidenceBudgetV1::RunMetrics), Some(mib)) => {
+                        mib == envelope.job_policy.run_metrics_mib
+                    }
+                    (Some(QueryEvidenceBudgetV1::StagedEvidence), Some(mib)) => {
+                        (MIN_STAGED_EVIDENCE_MIB..=MAX_STAGED_EVIDENCE_MIB).contains(&mib)
+                    }
+                    _ => false,
+                }
+        }
+        QueryCaptureOutcomeV1::NotKept {
+            budget,
+            budget_mib,
+            at_least_observations,
+            ..
+        } => budget.is_none() && budget_mib.is_none() && at_least_observations.is_none(),
+        _ => true,
+    };
+    if !state_agrees || !fields_agree {
+        return Err(error(
+            QueryContractErrorCodeV1::InvalidRunEnvelope,
+            "query-run-capture",
+        ));
+    }
+    let segment = &envelope.evidence_segment;
+    let longest = envelope
+        .job_policy
+        .run_metrics_mib
+        .saturating_mul(MIB)
+        .saturating_add(MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES);
+    let counts_agree = if capture.keeps_runtime_metrics() {
+        segment.operator_instances >= 1 && segment.summaries <= segment.observations
+    } else {
+        segment.operator_instances == 0 && segment.observations == 0 && segment.summaries == 0
+    };
+    if segment.chunk_bytes != QUERY_EVIDENCE_CHUNK_BYTES
+        || !(1..=longest).contains(&segment.bytes)
+        || u64::from(segment.chunks) != segment.bytes.div_ceil(segment.chunk_bytes)
+        || !(1..=MAX_QUERY_EVIDENCE_PLAN_PHASES).contains(&segment.plan_phases)
+        || !counts_agree
+    {
+        return Err(error(
+            QueryContractErrorCodeV1::InvalidRunEnvelope,
+            "query-run-evidence-segment",
         ));
     }
     Ok(())
@@ -894,32 +1135,76 @@ mod tests {
             resources: QueryResourceSnapshotV1::default(),
             admission_policy_revision: "worker-job-policy-v1-1".into(),
             settings: default_query_settings_v1(declaration),
-            result_coverage: QueryResultCoverageV1 {
+            result_coverage: Some(QueryResultCoverageV1 {
                 total_rows: 4,
                 retained_rows: 2,
                 total_batches: 2,
                 retained_batch_summaries: 1,
                 total_cells: 8,
                 retained_cells: 4,
-                total_plan_artifacts: 0,
-                retained_plan_artifacts: 0,
+                total_plan_artifacts: 4,
+                retained_plan_artifacts: 4,
                 cell_character_limit: 128,
                 result_payload_bytes: 1024,
                 result_payload_limit_bytes: 2048,
                 complete_execution: true,
+            }),
+            capture: QueryCaptureOutcomeV1::Complete,
+            evidence_segment: QueryEvidenceSegmentV1 {
+                bytes: QUERY_EVIDENCE_CHUNK_BYTES + 1,
+                chunk_bytes: QUERY_EVIDENCE_CHUNK_BYTES,
+                chunks: 2,
+                plan_phases: 4,
+                operator_instances: 3,
+                observations: 10,
+                summaries: 6,
             },
-            evidence: declaration
-                .evidence
-                .iter()
-                .map(|item| QueryEvidenceOutcomeV1 {
+            evidence: evidence_for(declaration, &QueryCaptureOutcomeV1::Complete),
+        }
+    }
+
+    /// Every declared kind's outcome as a Worker states it for `capture`:
+    /// Metrics and Profile follow the capture, the plan kinds are available.
+    fn evidence_for(
+        declaration: &QueryImplementationDeclarationV1,
+        capture: &QueryCaptureOutcomeV1,
+    ) -> Vec<QueryEvidenceOutcomeV1> {
+        declaration
+            .evidence
+            .iter()
+            .map(|item| {
+                let (availability, reason) = match item.kind {
+                    QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile => {
+                        runtime_evidence_availability_v1(capture)
+                    }
+                    _ => (QueryEvidenceAvailabilityV1::Available, None),
+                };
+                QueryEvidenceOutcomeV1 {
                     kind: item.kind,
                     profile: item.profile.clone(),
                     execution_binding: item.execution_binding,
-                    availability: QueryEvidenceAvailabilityV1::Unavailable,
-                    reason: Some("not-supported".into()),
-                })
-                .collect(),
-        }
+                    availability,
+                    reason: reason.map(str::to_owned),
+                }
+            })
+            .collect()
+    }
+
+    fn validate(
+        envelope: &QueryRunEnvelopeV1,
+        declaration: &QueryImplementationDeclarationV1,
+        terminal: QueryRunTerminalV1,
+    ) -> Result<(), QueryContractErrorV1> {
+        validate_query_run_envelope_v1(
+            envelope,
+            declaration,
+            "parquet.query.default",
+            "parquet.query",
+            "worker-default",
+            "epoch-1",
+            &TARGET,
+            terminal,
+        )
     }
 
     /// A Query identity of exactly the widest the contract admits.
@@ -1031,10 +1316,18 @@ mod tests {
     }
 
     /// The widest Run envelope the contract admits, every field at its bound
-    /// and the widest settings inside, fits the result envelope budget.
+    /// and the widest settings inside, fits the result envelope budget: with
+    /// the widest per-Run budget, the widest `notKept` and every segment
+    /// count at its widest encoding.
     #[test]
     fn the_widest_run_envelope_fits_the_result_budget() {
         let declaration = widest_declaration();
+        let widest_not_kept = QueryCaptureOutcomeV1::NotKept {
+            reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+            budget: Some(QueryEvidenceBudgetV1::StagedEvidence),
+            budget_mib: Some(MAX_STAGED_EVIDENCE_MIB),
+            at_least_observations: Some(u64::MAX),
+        };
         let function_id = format!(
             "{}.{}",
             "a".repeat(40),
@@ -1072,6 +1365,7 @@ mod tests {
                 result_cell_characters: 65_536,
                 result_payload_mib: 64,
                 unclaimed_result_seconds: 86_400,
+                run_metrics_mib: MAX_RUN_METRICS_MIB,
                 open_read: crate::WorkerOpenReadPolicyV1 {
                     session_retained_mib: crate::MAX_SESSION_RETAINED_MIB,
                     process_retained_mib: crate::MAX_PROCESS_RETAINED_MIB,
@@ -1089,19 +1383,29 @@ mod tests {
             },
             admission_policy_revision: widest_id("admission-"),
             settings: widest_settings(&declaration),
-            result_coverage: QueryResultCoverageV1 {
+            result_coverage: Some(QueryResultCoverageV1 {
                 total_rows: u64::MAX,
                 retained_rows: u64::MAX,
                 total_batches: u64::MAX,
                 retained_batch_summaries: u64::MAX,
                 total_cells: u64::MAX,
                 retained_cells: u64::MAX,
-                total_plan_artifacts: u64::MAX,
-                retained_plan_artifacts: u64::MAX,
+                total_plan_artifacts: u64::from(MAX_QUERY_EVIDENCE_PLAN_PHASES),
+                retained_plan_artifacts: u64::from(MAX_QUERY_EVIDENCE_PLAN_PHASES),
                 cell_character_limit: u64::MAX,
                 result_payload_bytes: u64::MAX,
                 result_payload_limit_bytes: u64::MAX,
                 complete_execution: true,
+            }),
+            capture: widest_not_kept,
+            evidence_segment: QueryEvidenceSegmentV1 {
+                bytes: MAX_QUERY_EVIDENCE_SEGMENT_BYTES,
+                chunk_bytes: QUERY_EVIDENCE_CHUNK_BYTES,
+                chunks: crate::grpc::MAX_EVIDENCE_CHUNKS,
+                plan_phases: MAX_QUERY_EVIDENCE_PLAN_PHASES,
+                operator_instances: 0,
+                observations: 0,
+                summaries: 0,
             },
             evidence: declaration
                 .evidence
@@ -1111,23 +1415,59 @@ mod tests {
                     profile: item.profile.clone(),
                     execution_binding: item.execution_binding,
                     availability: QueryEvidenceAvailabilityV1::NotRetained,
-                    reason: Some("R".repeat(MAX_DISPLAY_BYTES)),
+                    reason: Some(match item.kind {
+                        QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile => {
+                            QUERY_EVIDENCE_NOT_KEPT_REASON.to_owned()
+                        }
+                        _ => "R".repeat(MAX_DISPLAY_BYTES),
+                    }),
                 })
                 .collect(),
         };
-        validate_query_run_envelope_v1(
-            &envelope,
-            &declaration,
-            &envelope.worker.operation_key,
-            &function_id,
-            &envelope.worker.worker_group_id,
-            &envelope.worker.process_epoch,
-            &widest_target(),
-        )
-        .unwrap();
+        let check = |envelope: &QueryRunEnvelopeV1| {
+            validate_query_run_envelope_v1(
+                envelope,
+                &declaration,
+                &envelope.worker.operation_key,
+                &function_id,
+                &envelope.worker.worker_group_id,
+                &envelope.worker.process_epoch,
+                &widest_target(),
+                QueryRunTerminalV1::Succeeded,
+            )
+        };
+        check(&envelope).unwrap();
         let bytes = serde_json::to_vec(&envelope).unwrap().len();
         assert!(bytes <= MAX_QUERY_RUN_ENVELOPE_BYTES);
-        println!("widest Run envelope: {bytes} of {MAX_QUERY_RUN_ENVELOPE_BYTES} bytes");
+        println!("widest notKept Run envelope: {bytes} of {MAX_QUERY_RUN_ENVELOPE_BYTES} bytes");
+
+        // A kept capture states its counts; at their widest encoding they fit.
+        let mut kept = envelope.clone();
+        kept.capture = QueryCaptureOutcomeV1::Incomplete {
+            reason: QueryCaptureIncompleteReasonV1::ProducerTrackingUnavailable,
+        };
+        kept.evidence_segment.operator_instances = u32::MAX;
+        kept.evidence_segment.observations = u64::MAX;
+        kept.evidence_segment.summaries = u64::MAX;
+        for outcome in &mut kept.evidence {
+            if matches!(
+                outcome.kind,
+                QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile
+            ) {
+                outcome.availability = QueryEvidenceAvailabilityV1::Available;
+                outcome.reason = None;
+            }
+        }
+        check(&kept).unwrap();
+        assert!(serde_json::to_vec(&kept).unwrap().len() <= MAX_QUERY_RUN_ENVELOPE_BYTES);
+
+        // Wider than any valid envelope: the widest notKept beside the widest
+        // counts still fits.
+        let mut wider = envelope;
+        wider.evidence_segment = kept.evidence_segment;
+        let bytes = serde_json::to_vec(&wider).unwrap().len();
+        assert!(bytes <= MAX_QUERY_RUN_ENVELOPE_BYTES);
+        println!("wider than any Run envelope: {bytes} of {MAX_QUERY_RUN_ENVELOPE_BYTES} bytes");
     }
 
     #[test]
@@ -1171,31 +1511,413 @@ mod tests {
     fn every_declared_evidence_kind_has_an_explicit_bounded_outcome() {
         let declaration = declaration();
         let mut envelope = run_envelope(&declaration);
-        validate_query_run_envelope_v1(
-            &envelope,
-            &declaration,
-            "parquet.query.default",
-            "parquet.query",
-            "worker-default",
-            "epoch-1",
-            &TARGET,
-        )
-        .unwrap();
+        validate(&envelope, &declaration, QueryRunTerminalV1::Succeeded).unwrap();
 
         envelope.evidence.clear();
         assert_eq!(
-            validate_query_run_envelope_v1(
-                &envelope,
-                &declaration,
-                "parquet.query.default",
-                "parquet.query",
-                "worker-default",
-                "epoch-1",
-                &TARGET,
-            )
-            .unwrap_err()
-            .code,
+            validate(&envelope, &declaration, QueryRunTerminalV1::Succeeded)
+                .unwrap_err()
+                .code,
             QueryContractErrorCodeV1::InvalidRunEnvelope
         );
+    }
+
+    fn subject(
+        envelope: &QueryRunEnvelopeV1,
+        declaration: &QueryImplementationDeclarationV1,
+        terminal: QueryRunTerminalV1,
+    ) -> Option<&'static str> {
+        validate(envelope, declaration, terminal)
+            .err()
+            .map(|error| error.subject)
+    }
+
+    /// A segment that keeps nothing but its plan phases, as `capture` states.
+    fn plan_only(envelope: &mut QueryRunEnvelopeV1, capture: QueryCaptureOutcomeV1) {
+        let declaration = declaration();
+        envelope.capture = capture;
+        envelope.evidence_segment = QueryEvidenceSegmentV1 {
+            bytes: 4_096,
+            chunks: 1,
+            operator_instances: 0,
+            observations: 0,
+            summaries: 0,
+            ..envelope.evidence_segment
+        };
+        envelope.evidence = evidence_for(&declaration, &capture);
+    }
+
+    /// Results are present exactly when the Run succeeded, and a Partial
+    /// capture belongs to a canceled or failed Run only.
+    #[test]
+    fn coverage_and_capture_agree_with_the_terminal_state() {
+        let declaration = declaration();
+        let succeeded = run_envelope(&declaration);
+        for terminal in [QueryRunTerminalV1::Canceled, QueryRunTerminalV1::Failed] {
+            assert_eq!(
+                subject(&succeeded, &declaration, terminal),
+                Some("query-run-capture"),
+                "{terminal:?} with a complete capture"
+            );
+            let mut partial = succeeded.clone();
+            partial.capture = QueryCaptureOutcomeV1::Partial;
+            assert_eq!(
+                subject(&partial, &declaration, terminal),
+                Some("query-run-coverage"),
+                "{terminal:?} with Results"
+            );
+            partial.result_coverage = None;
+            validate(&partial, &declaration, terminal).unwrap();
+            assert_eq!(
+                subject(&partial, &declaration, QueryRunTerminalV1::Succeeded),
+                Some("query-run-capture")
+            );
+            for capture in [
+                QueryCaptureOutcomeV1::NotCollected,
+                QueryCaptureOutcomeV1::NotKept {
+                    reason: QueryCaptureNotKeptReasonV1::FreezeFailed,
+                    budget: None,
+                    budget_mib: None,
+                    at_least_observations: None,
+                },
+            ] {
+                let mut plan = partial.clone();
+                plan_only(&mut plan, capture);
+                validate(&plan, &declaration, terminal).unwrap();
+            }
+        }
+        let mut missing = succeeded.clone();
+        missing.result_coverage = None;
+        assert_eq!(
+            subject(&missing, &declaration, QueryRunTerminalV1::Succeeded),
+            Some("query-run-coverage")
+        );
+        let mut phases = succeeded.clone();
+        phases.evidence_segment.plan_phases = 3;
+        assert_eq!(
+            subject(&phases, &declaration, QueryRunTerminalV1::Succeeded),
+            Some("query-run-coverage")
+        );
+        for capture in [
+            QueryCaptureOutcomeV1::Incomplete {
+                reason: QueryCaptureIncompleteReasonV1::ProducersStillRunning,
+            },
+            QueryCaptureOutcomeV1::Complete,
+        ] {
+            let mut kept = succeeded.clone();
+            kept.capture = capture;
+            validate(&kept, &declaration, QueryRunTerminalV1::Succeeded).unwrap();
+        }
+    }
+
+    /// The segment's geometry follows its length, its length the frozen
+    /// per-Run budget, and its counts the capture.
+    #[test]
+    fn the_segment_geometry_and_counts_agree_with_the_capture_and_budget() {
+        let declaration = declaration();
+        let envelope = run_envelope(&declaration);
+        let refused = |change: &dyn Fn(&mut QueryRunEnvelopeV1)| {
+            let mut changed = envelope.clone();
+            change(&mut changed);
+            subject(&changed, &declaration, QueryRunTerminalV1::Succeeded)
+        };
+        let segment = Some("query-run-evidence-segment");
+        assert_eq!(
+            refused(&|envelope| envelope.evidence_segment.chunk_bytes = 1 << 19),
+            segment
+        );
+        assert_eq!(
+            refused(&|envelope| envelope.evidence_segment.bytes = 0),
+            segment
+        );
+        assert_eq!(
+            refused(&|envelope| envelope.evidence_segment.chunks = 3),
+            segment
+        );
+        assert_eq!(
+            refused(&|envelope| envelope.evidence_segment.chunks = 1),
+            segment
+        );
+        assert_eq!(
+            refused(&|envelope| {
+                envelope.evidence_segment.plan_phases = 0;
+                envelope
+                    .result_coverage
+                    .as_mut()
+                    .unwrap()
+                    .total_plan_artifacts = 0;
+                envelope
+                    .result_coverage
+                    .as_mut()
+                    .unwrap()
+                    .retained_plan_artifacts = 0;
+            }),
+            segment
+        );
+        assert_eq!(
+            refused(&|envelope| {
+                envelope.evidence_segment.plan_phases = 5;
+                envelope
+                    .result_coverage
+                    .as_mut()
+                    .unwrap()
+                    .total_plan_artifacts = 5;
+                envelope
+                    .result_coverage
+                    .as_mut()
+                    .unwrap()
+                    .retained_plan_artifacts = 5;
+            }),
+            segment
+        );
+        assert_eq!(
+            refused(&|envelope| envelope.evidence_segment.operator_instances = 0),
+            segment
+        );
+        assert_eq!(
+            refused(&|envelope| envelope.evidence_segment.summaries = 11),
+            segment
+        );
+        let budget = envelope.job_policy.run_metrics_mib * MIB;
+        let longest = budget + MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES;
+        let at = |bytes: u64| {
+            move |envelope: &mut QueryRunEnvelopeV1| {
+                envelope.evidence_segment.bytes = bytes;
+                envelope.evidence_segment.chunks =
+                    bytes.div_ceil(QUERY_EVIDENCE_CHUNK_BYTES) as u32;
+            }
+        };
+        assert_eq!(refused(&at(longest)), None);
+        assert_eq!(refused(&at(longest + 1)), segment);
+        assert_eq!(refused(&at(1)), None);
+        assert_eq!(
+            refused(&|envelope| {
+                at(longest + 1)(envelope);
+                envelope.job_policy.run_metrics_mib *= 2;
+            }),
+            None
+        );
+        for capture in [
+            QueryCaptureOutcomeV1::NotCollected,
+            QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::CanceledWhileKeeping,
+                budget: None,
+                budget_mib: None,
+                at_least_observations: None,
+            },
+        ] {
+            let mut plan = envelope.clone();
+            plan_only(&mut plan, capture);
+            validate(&plan, &declaration, QueryRunTerminalV1::Succeeded).unwrap();
+            for count in 0..3 {
+                let mut counted = plan.clone();
+                match count {
+                    0 => counted.evidence_segment.operator_instances = 1,
+                    1 => counted.evidence_segment.observations = 1,
+                    _ => counted.evidence_segment.summaries = 1,
+                }
+                assert_eq!(
+                    subject(&counted, &declaration, QueryRunTerminalV1::Succeeded),
+                    segment,
+                    "{capture:?} with a count"
+                );
+            }
+        }
+    }
+
+    /// A `notKept` capture names its budget exactly when it exceeded one; a
+    /// Run budget is the frozen one and a staged pool an admitted one; a
+    /// Worker never states an interrupted delivery.
+    #[test]
+    fn not_kept_names_its_budget_exactly_when_it_exceeded_one() {
+        let declaration = declaration();
+        let run_mib = WorkerJobPolicyV1::default().run_metrics_mib;
+        let not_kept = |reason, budget, budget_mib, at_least_observations| {
+            let mut envelope = run_envelope(&declaration);
+            plan_only(
+                &mut envelope,
+                QueryCaptureOutcomeV1::NotKept {
+                    reason,
+                    budget,
+                    budget_mib,
+                    at_least_observations,
+                },
+            );
+            validate(&envelope, &declaration, QueryRunTerminalV1::Succeeded)
+                .err()
+                .map(|error| error.subject)
+        };
+        use QueryCaptureNotKeptReasonV1::{
+            CanceledWhileKeeping, DeliveryInterrupted, ExceedsBudget, FreezeFailed,
+        };
+        use QueryEvidenceBudgetV1::{RunMetrics, StagedEvidence};
+        let capture = Some("query-run-capture");
+        assert_eq!(
+            not_kept(ExceedsBudget, Some(RunMetrics), Some(run_mib), Some(1_046)),
+            None
+        );
+        assert_eq!(
+            not_kept(ExceedsBudget, Some(RunMetrics), Some(run_mib + 1), Some(1)),
+            capture
+        );
+        for mib in [MIN_STAGED_EVIDENCE_MIB, MAX_STAGED_EVIDENCE_MIB] {
+            assert_eq!(
+                not_kept(ExceedsBudget, Some(StagedEvidence), Some(mib), Some(0)),
+                None
+            );
+        }
+        for mib in [MIN_STAGED_EVIDENCE_MIB - 1, MAX_STAGED_EVIDENCE_MIB + 1] {
+            assert_eq!(
+                not_kept(ExceedsBudget, Some(StagedEvidence), Some(mib), Some(0)),
+                capture
+            );
+        }
+        assert_eq!(not_kept(ExceedsBudget, None, None, None), capture);
+        assert_eq!(
+            not_kept(ExceedsBudget, Some(RunMetrics), Some(run_mib), None),
+            capture
+        );
+        assert_eq!(
+            not_kept(ExceedsBudget, Some(RunMetrics), None, Some(1)),
+            capture
+        );
+        for reason in [FreezeFailed, CanceledWhileKeeping] {
+            assert_eq!(not_kept(reason, None, None, None), None);
+            assert_eq!(
+                not_kept(reason, Some(RunMetrics), Some(run_mib), Some(1)),
+                capture
+            );
+            assert_eq!(not_kept(reason, None, None, Some(1)), capture);
+        }
+        assert_eq!(not_kept(DeliveryInterrupted, None, None, None), capture);
+    }
+
+    /// Metrics and Profile are available exactly when the segment keeps
+    /// runtime metrics, and otherwise not retained, naming why.
+    #[test]
+    fn metrics_and_profile_follow_the_capture() {
+        let mut declaration = declaration();
+        declaration.evidence.push(QueryEvidenceDeclarationV1 {
+            kind: QueryEvidenceKindV1::Profile,
+            profile: profile("evidence.datafusion.profile.v1", '5'),
+            execution_binding: QueryEvidenceBindingV1::SameExecution,
+            required: false,
+        });
+        declaration.evidence.push(QueryEvidenceDeclarationV1 {
+            kind: QueryEvidenceKindV1::Raw,
+            profile: profile("evidence.datafusion.raw.v1", '6'),
+            execution_binding: QueryEvidenceBindingV1::SameExecution,
+            required: false,
+        });
+        let mut envelope = run_envelope(&declaration);
+        envelope.evidence = evidence_for(&declaration, &envelope.capture);
+        validate(&envelope, &declaration, QueryRunTerminalV1::Succeeded).unwrap();
+        for kind in [QueryEvidenceKindV1::Metrics, QueryEvidenceKindV1::Profile] {
+            let mut changed = envelope.clone();
+            let outcome = changed
+                .evidence
+                .iter_mut()
+                .find(|outcome| outcome.kind == kind)
+                .unwrap();
+            outcome.availability = QueryEvidenceAvailabilityV1::NotRetained;
+            outcome.reason = Some(QUERY_EVIDENCE_NOT_KEPT_REASON.into());
+            assert_eq!(
+                subject(&changed, &declaration, QueryRunTerminalV1::Succeeded),
+                Some("query-run-evidence")
+            );
+        }
+
+        let mut off = envelope.clone();
+        plan_only(&mut off, QueryCaptureOutcomeV1::NotCollected);
+        off.evidence = evidence_for(&declaration, &off.capture);
+        validate(&off, &declaration, QueryRunTerminalV1::Succeeded).unwrap();
+        let mut wrong = off.clone();
+        for outcome in &mut wrong.evidence {
+            if outcome.kind == QueryEvidenceKindV1::Metrics {
+                outcome.reason = Some(QUERY_EVIDENCE_NOT_KEPT_REASON.into());
+            }
+        }
+        assert_eq!(
+            subject(&wrong, &declaration, QueryRunTerminalV1::Succeeded),
+            Some("query-run-evidence")
+        );
+        let mut available = off.clone();
+        for outcome in &mut available.evidence {
+            if outcome.kind == QueryEvidenceKindV1::Profile {
+                outcome.availability = QueryEvidenceAvailabilityV1::Available;
+                outcome.reason = None;
+            }
+        }
+        assert_eq!(
+            subject(&available, &declaration, QueryRunTerminalV1::Succeeded),
+            Some("query-run-evidence")
+        );
+    }
+
+    /// The outcome's wire shape: tagged by `outcome`, budget fields omitted
+    /// when absent, unknown fields refused.
+    #[test]
+    fn the_capture_outcome_is_tagged_and_closed() {
+        assert_eq!(
+            serde_json::to_value(QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+                budget: Some(QueryEvidenceBudgetV1::RunMetrics),
+                budget_mib: Some(64),
+                at_least_observations: Some(380_000),
+            })
+            .unwrap(),
+            serde_json::json!({
+                "outcome": "notKept",
+                "reason": "exceedsBudget",
+                "budget": "runMetrics",
+                "budgetMib": 64,
+                "atLeastObservations": 380_000,
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::CanceledWhileKeeping,
+                budget: None,
+                budget_mib: None,
+                at_least_observations: None,
+            })
+            .unwrap(),
+            serde_json::json!({"outcome": "notKept", "reason": "canceledWhileKeeping"})
+        );
+        assert_eq!(
+            serde_json::to_value(QueryCaptureOutcomeV1::Incomplete {
+                reason: QueryCaptureIncompleteReasonV1::ProducerTrackingUnavailable,
+            })
+            .unwrap(),
+            serde_json::json!({"outcome": "incomplete", "reason": "producerTrackingUnavailable"})
+        );
+        assert_eq!(
+            serde_json::to_value(QueryCaptureOutcomeV1::NotCollected).unwrap(),
+            serde_json::json!({"outcome": "notCollected"})
+        );
+        assert!(
+            serde_json::from_value::<QueryCaptureOutcomeV1>(serde_json::json!({
+                "outcome": "notKept",
+                "reason": "freezeFailed",
+                "extra": 1,
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<QueryEvidenceSegmentV1>(serde_json::json!({
+                "bytes": 1, "chunkBytes": 1_048_576, "chunks": 1, "planPhases": 4,
+                "operatorInstances": 0, "observations": 0, "summaries": 0, "extra": 1,
+            }))
+            .is_err()
+        );
+        let mut envelope = serde_json::to_value(run_envelope(&declaration())).unwrap();
+        envelope
+            .as_object_mut()
+            .unwrap()
+            .remove("resultCoverage")
+            .unwrap();
+        let decoded: QueryRunEnvelopeV1 = serde_json::from_value(envelope.clone()).unwrap();
+        assert!(decoded.result_coverage.is_none());
+        assert_eq!(serde_json::to_value(&decoded).unwrap(), envelope);
     }
 }

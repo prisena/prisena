@@ -134,10 +134,12 @@ the number of frames delivered to the screen.
 
 ## Worker Job policies
 
-All 22 `workerJobs` values remain durable independently of the selected formats.
+All 24 `workerJobs` values remain durable independently of the selected formats.
 The verified Rust catalog is authoritative for defaults and operation scopes.
 [ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md#worker-scheduling-and-configurable-defaults)
-records the original 20 settings; ADR-0169 adds the two shared Query settings.
+records the original 20 settings; ADR-0169 adds the two shared Query settings
+and [ADR-0181](decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md)
+the two Run Evidence budgets.
 Nullable whole-Job execution
 timeouts default to no timeout. No runtime Job/result state is persisted.
 
@@ -154,6 +156,8 @@ timeouts default to no timeout. No runtime Job/result state is persisted.
 | `queryExecutionUnits` | null or 1..=256; default null, weighted by frozen executorThreads |
 | `queryExecutionSeconds` / `generateExecutionSeconds` | null or 1..=86400 s |
 | `resultRows` | 1..=100000 rows |
+| `runMetricsMib` | 16..=512 MiB, default 64; frozen with each Query Job |
+| `stagedEvidenceMib` | 64..=2048 MiB, default 256, and at least `runMetricsMib` |
 | `resultBatchSummaries` | 1..=4096 |
 | `resultCellCharacters` | 64..=65536 Unicode scalar values |
 | `resultPayloadMib` | 1..=64 MiB |
@@ -178,6 +182,21 @@ revision and its failure reason. Dispatch checks the particular producer's exact
 epoch and acknowledged revision; a slow/failed plugin does not block another
 plugin that has acknowledged the revision. Reading Settings retries the exact
 committed revision. Existing jobs retain their accepted policies.
+
+### Run Evidence budgets
+
+"Metrics budget for one Run" (`runMetricsMib`, `nextJob`) is frozen with each
+Query Job and bounds the operator, observation and summary records of that
+Run's complete metric evidence (ADR-0181 decision 4). A capture past it keeps
+nothing: the Run keeps its Results and plan phases and its Capture Outcome is
+`notKept`, stating the budget and at least how many observations existed.
+"Staged evidence" (`stagedEvidenceMib`, `nextAdmission`) bounds the Run
+Evidence a Worker holds at once while it waits to be fetched; overflow at
+freeze time is the same `notKept` and never turns a submission away. Lowering
+it does not evict evidence already staged. The constraint
+`run-metrics-fit-staged-evidence` keeps the first within the second. Both have
+`queryJobs` scope. A Job's frozen policy (and so its Query Run envelope)
+restates `runMetricsMib`; the staged pool is Worker admission state.
 
 ### Shared Query resources
 
@@ -213,7 +232,7 @@ changing Settings or Refresh never rewrites that Run.
 
 Both resource settings have `queryJobs` scope and `nextAdmission` effect. Query
 exclusion hides their controls and resource Refresh in inspection-only and
-Generate-only builds. All 22 persisted settings and policy values remain valid;
+Generate-only builds. All 24 persisted settings and policy values remain valid;
 scope describes applicable operations, rather than a second effect-timing flag.
 
 A Query weight above target is rejected rather than clamped or queued forever.

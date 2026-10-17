@@ -64,7 +64,7 @@ describe("Settings catalog", () => {
     for (const key of ["queryExecutionUnits", "queryMemoryMib"]) {
       expect(WORKER_JOB_SETTINGS_CATALOG.settings.find((setting) => setting.key === key)?.default).toBeNull();
     }
-    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(22);
+    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(24);
   });
   test("a Query-off build hides public Query controls without changing the persisted catalog", () => {
     const reducedDomains = settingsDomainsForBuild(false).map((domain) => domain.id);
@@ -81,6 +81,8 @@ describe("Settings catalog", () => {
       "workerJobs.resultBatchSummaries",
       "workerJobs.resultCellCharacters",
       "workerJobs.resultRows",
+      "workerJobs.runMetricsMib",
+      "workerJobs.stagedEvidenceMib",
     ]);
     expect(reducedDomains).not.toContain("queryEngine");
     expect(reducedIds.some((id) => id.startsWith("queryEngine."))).toBe(false);
@@ -88,7 +90,7 @@ describe("Settings catalog", () => {
     expect(reducedIds).toContain("workerJobs.resultPayloadMib");
     expect(reducedIds).toContain("workerJobs.openConcurrency");
     expect(reducedIds).toContain("workerJobs.generateConcurrency");
-    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(22);
+    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(24);
     expect(settingsCatalogForBuild(true, true).map((descriptor) => descriptor.id)).toEqual(
       SETTINGS_CATALOG.map((descriptor) => descriptor.id),
     );
@@ -156,6 +158,12 @@ describe("Settings catalog", () => {
         kind: "lessThanOrEqual",
         leftKey: "resultPayloadMib",
         rightKey: "unclaimedResultMib",
+      },
+      {
+        id: "run-metrics-fit-staged-evidence",
+        kind: "lessThanOrEqual",
+        leftKey: "runMetricsMib",
+        rightKey: "stagedEvidenceMib",
       },
     ]);
   });

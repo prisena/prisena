@@ -1231,10 +1231,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
             },
           },
         );
-        if (active.cancelPromise && queryCancelAccepted(await active.cancelPromise)) {
-          await discardFormatJobResult(outcome.jobId, transport);
-          throw new QueryCanceledError();
-        }
+        // A cancel that reached the Query after its Results were in stopped
+        // only its capture: the Worker kept the Run Succeeded, and so does
+        // the Workbench (ADR-0180 decision 11, #653 Q8).
         const durationMs = Math.max(0, Math.round(now() - startedAt));
         const declaresQuery = producerModule(owner).descriptor.capabilities.includes("query");
         const claimed = await claimFormatJobBinaryResult(outcome.jobId, (payload, result) => {
@@ -1268,6 +1267,11 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         settlement = "completed";
         return claimed.value;
       } catch (error) {
+        // A failed or canceled Run's partial Run Evidence is not read yet:
+        // release it rather than leave it staged until it expires.
+        if (error instanceof FormatJobFailure && error.resultAvailable) {
+          void discardFormatJobResult(error.jobId, transport).catch(() => undefined);
+        }
         if (error instanceof FormatJobFailure && error.state === "canceled") {
           settlement = "canceled";
           throw new QueryCanceledError();

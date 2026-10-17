@@ -345,10 +345,27 @@ and the runtime keeps a Query Succeeded when the reader's own cancel arrived
 after its adapter returned them (closing the owner, revocation and shutdown
 still cancel it). With `off` nothing traverses or freezes runtime metrics and
 the Query runtime is dropped after the plan and providers, as before. The
-runtime's shutdown is always joined before the adapter returns. The capture
-is computed but not yet delivered: until the Run Evidence segment transfer
-lands, the Results frame carries the bounded V2 plan evidence, drawn after
-the barrier.
+runtime's shutdown is always joined before the adapter returns.
+
+Every started Run then writes its Run Evidence segment through its Job
+context's writer (ADR-0181 decision 3): the head, the operator, observation
+and summary records its capture kept, the four plan phases as operator graph
+v2 (`prisena-query::segment_plan`; the Executed phase's nodes name the
+operator instances they draw), and the end record with the counts. The
+frozen `runMetricsMib` bounds the head, metric section and end; the freeze
+leaves room for the head and end, so the writer refuses no capture the freeze
+kept. A metric line the Worker's staged evidence (`stagedEvidenceMib`)
+refuses discards the whole metric section: the capture is `notKept`
+(exceeds budget, `stagedEvidence`), and the plan phases then name no
+instance. A succeeded Run stages the segment beside its Results; a failed or
+canceled one stages it with an envelope that has no `resultCoverage`, as an
+evidence-only result. The Run envelope (`prisena-query-run-envelope-v3`)
+states the Capture Outcome (`capture`) and the segment's byte length, chunk
+count and record counts (`evidenceSegment`); Metrics and Profile are
+available exactly when the capture keeps observations. Until the WebView
+reads the segment, the Results frame still carries the bounded V2 plan
+evidence, drawn after the barrier, and the WebView discards a failed or
+canceled Run's evidence-only result.
 
 Each Query owns a Tokio runtime for the complete adapter execute call.
 `queryEngine.executorThreads` is frozen in its settings profile
@@ -485,7 +502,7 @@ without decoding them (it checks only that a JSON payload is JSON).
 | Rows window | the live read a `rows` block or link names, requested as `{request, offset, limit}` (limit 1–100) | tabular frame with header `prisena-document-rows-v1` |
 | Byte window | the live read a `bytes` block's view names, requested as `{request, window}`: the view's own request object and a window ordinal of the fixed 16 KiB grid, never an offset ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)) | JSON `prisena-document-bytes-v1`: the window, the view's length as the read found it, and exactly that window's bytes in hexadecimal |
 | Query Run | the shared executor | tabular frame with header `prisena-query-run-result-v2` |
-| Run Evidence segment | a Query adapter, through its Job context's evidence writer; no current Query stages one | NDJSON records `prisena-run-evidence-v1` ([the record contract](#query-plan-evidence-and-shortfalls)), fetched in 1 MiB chunks after the Results ([Results and acknowledgement](#results-and-acknowledgement)) |
+| Run Evidence segment | a Query adapter, through its Job context's evidence writer: every started Query stages one | NDJSON records `prisena-run-evidence-v1` ([the record contract](#query-plan-evidence-and-shortfalls)), fetched in 1 MiB chunks after the Results ([Results and acknowledgement](#results-and-acknowledgement)) |
 
 A tabular frame is `[u32 big-endian header length][UTF-8 JSON header][Arrow
 IPC stream]`: the header at most 16 MiB, header and stream together within the
@@ -662,10 +679,10 @@ delivery stops before the fourth. It publishes runtime
 collections only after full validation; complete plan phases remain available
 after interruption with runtime links unavailable.
 The Worker's terminal capture (above) takes this inventory after its
-barrier and freezes it once the plan is released, but no operation emits the
-records yet: the V2 capture and frame limits above remain the delivered
-runtime behavior. Configured budgets, staging, segment transfer and reader
-adoption follow with their implementations.
+barrier, freezes it once the plan is released, and writes the records into
+every Query's segment. The WebView does not read the segment yet: the V2
+capture and frame limits above remain what it presents until the reader's
+adoption follows.
 
 The SDK's `document_support.rs` holds the adapter helpers: `encode_open_document`,
 `encode_document_page` and `encode_outline_children` validate and encode,
@@ -1667,9 +1684,11 @@ local Job never asks. A dispatch is never resubmitted. Cancellation is
 terminal event. A cancel asked for before the
 Host names the Job is sent as soon as it does. `src/api/formatOperation.ts` is the one client
 (`runFormatJob`): it validates every event and its order, resolves on
-`completed` and rejects on `failed` or `canceled` with the Host's code. It
-does not read `resultAvailable` yet: no current Query stages evidence, so
-none leaves a failed or canceled result to claim.
+`completed` and rejects on `failed` or `canceled` with the Host's code, and
+the failure states `resultAvailable`. The WebView does not read a Run's
+segment yet: the Query client discards a failed or canceled Run's
+evidence-only result as soon as it learns of it, so its staged evidence is
+released at once rather than when it expires.
 
 ### The Job channel
 
@@ -1817,8 +1836,10 @@ A Query Run's result may have a second part, its Run Evidence segment
 the NDJSON records of [the record contract](#query-plan-evidence-and-shortfalls)
 that the Worker staged when the Run ended. Its result reference states the
 segment's identity, `EvidenceSegmentReference` (`encoded_bytes`, `chunks`,
-`segment_sha256`), beside the Run's envelope; no other class's result has
-one. The transport is in place, but no current Query stages a segment yet.
+`segment_sha256`), beside the Run's envelope, whose `evidenceSegment` states
+the same length and chunk count — the Host refuses a result whose reference
+and envelope disagree; no other class's result has one. Every started Query
+stages a segment.
 
 - **Chunks.** The segment is cut into chunks of exactly 1 MiB
   (`EVIDENCE_CHUNK_BYTES`), the last one shorter: at most 528 MiB in 528
@@ -2300,8 +2321,10 @@ wait, then hold capacity for the protected head. New arrivals cannot renew it;
 other classes continue. Resource activation/disable, target withdrawal and an
 actual Query concurrency change reset protection; a pending target preserves it.
 
-The common Run envelope is `prisena-query-run-envelope-v2`, with frozen cohort,
-resource revision, limits and execution weight. Usage is a separate typed
+The common Run envelope is `prisena-query-run-envelope-v3`, with frozen cohort,
+resource revision, limits and execution weight, the Run's Capture Outcome and
+its evidence segment's counts; `resultCoverage` is present exactly when the
+Run succeeded. Usage is a separate typed
 policy-ACK resource report, scoped to producer/exact epoch/current revision and
 ordered by reading sequence; unavailable readings are unknown. The 24 KiB
 settings snapshot, 60 KiB result envelope and 64 KiB complete control-message

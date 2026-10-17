@@ -127,7 +127,7 @@ describe("Application settings (Browser Mock)", () => {
     expect(view.openBudget.processSessions.value).toBe(32);
     expect(view.workerJobs.queryExecutionSeconds.value).toBeNull();
     expect(view.workerJobs.generateExecutionSeconds.value).toBeNull();
-    expect(view.workerJobs.catalog.settings).toHaveLength(22);
+    expect(view.workerJobs.catalog.settings).toHaveLength(24);
   });
 
   test("marks a stored field modified and bumps the revision", async () => {
@@ -315,6 +315,25 @@ describe("Application settings (Browser Mock)", () => {
     expect(() => decodeApplicationSettingsView(inconsistent)).toThrow(
       SettingsMutationError,
     );
+  });
+
+  test("keeps one Run's metrics budget within the staged evidence pool (ADR-0181 decision 4)", async () => {
+    expect(DEFAULT_SETTINGS_VIEW.workerJobs.runMetricsMib).toEqual({ value: 64, modified: false, default: 64 });
+    expect(DEFAULT_SETTINGS_VIEW.workerJobs.stagedEvidenceMib).toEqual({ value: 256, modified: false, default: 256 });
+    const raised = await applyApplicationSettingsMutation(0, { kind: "setWorkerRunMetricsMib", value: 256 });
+    expect(raised.workerJobs.runMetricsMib).toEqual({ value: 256, modified: true, default: 64 });
+    await expect(applyApplicationSettingsMutation(1, { kind: "setWorkerRunMetricsMib", value: 512 }))
+      .rejects.toThrow("incoherent:stagedEvidenceMib");
+    await expect(applyApplicationSettingsMutation(1, { kind: "setWorkerStagedEvidenceMib", value: 128 }))
+      .rejects.toThrow("incoherent:stagedEvidenceMib");
+    await expect(applyApplicationSettingsMutation(1, { kind: "setWorkerRunMetricsMib", value: 15 }))
+      .rejects.toThrow("outOfRange:runMetricsMib");
+    await expect(applyApplicationSettingsMutation(1, { kind: "setWorkerStagedEvidenceMib", value: 2049 }))
+      .rejects.toThrow("outOfRange:stagedEvidenceMib");
+    const pooled = await applyApplicationSettingsMutation(1, { kind: "setWorkerStagedEvidenceMib", value: 1024 });
+    const widest = await applyApplicationSettingsMutation(pooled.documentRevision, { kind: "setWorkerRunMetricsMib", value: 512 });
+    expect(widest.workerJobs.runMetricsMib.value).toBe(512);
+    expect(widest.workerJobs.stagedEvidenceMib.value).toBe(1024);
   });
 
   test("keys plugin defaults by format, unsetting the registered default and refusing an unknown format", async () => {

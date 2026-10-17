@@ -178,8 +178,10 @@ export class FormatJobFailure extends Error {
   readonly subject: string | null;
   readonly diagnostic: OperationDiagnosticV1 | undefined;
   readonly detailOmitted: boolean;
+  /** A failed or canceled Query left its partial Run Evidence to claim or discard (ADR-0181). */
+  readonly resultAvailable: boolean;
   constructor(jobId: string, state: FormatJobState, code: string | null, subject: string | null = null,
-    diagnostic?: OperationDiagnosticV1, detailOmitted = false) {
+    diagnostic?: OperationDiagnosticV1, detailOmitted = false, resultAvailable = false) {
     const summary = state === "canceled" ? "The Worker Job was canceled"
       : code === null ? "The Worker Job failed"
       : RESOURCE_FAILURE_MESSAGES.get(code) ?? `The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`;
@@ -192,6 +194,7 @@ export class FormatJobFailure extends Error {
     this.subject = subject;
     this.diagnostic = diagnostic;
     this.detailOmitted = detailOmitted;
+    this.resultAvailable = resultAvailable;
   }
 }
 
@@ -764,14 +767,16 @@ async function followFormatJob(
         forwardWorkerTiming(context, event.workerTiming);
         const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "failed", failureCode: event.code });
         record(reading);
-        finish(reading, new FormatJobFailure(event.jobId, "failed", event.code, event.subject ?? null, event.diagnostic, event.detailOmitted));
+        finish(reading, new FormatJobFailure(event.jobId, "failed", event.code, event.subject ?? null,
+          event.diagnostic, event.detailOmitted, event.resultAvailable === true));
         return;
       }
       case "canceled": {
         requireJob(event.jobId);
         const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "canceled" });
         record(reading);
-        finish(reading, new FormatJobFailure(event.jobId, "canceled", null));
+        finish(reading, new FormatJobFailure(event.jobId, "canceled", null, null, undefined, false,
+          event.resultAvailable === true));
       }
     }
   };

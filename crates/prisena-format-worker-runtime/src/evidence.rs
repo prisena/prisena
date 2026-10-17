@@ -40,12 +40,15 @@ use sha2::{Digest, Sha256};
 
 use crate::job::AdapterFailure;
 
-/// The per-Run metrics budget every Query Job freezes until the Job policy
-/// carries `runMetricsMib` (ADR-0181 decision 4's default).
-pub const DEFAULT_RUN_METRICS_BUDGET_BYTES: u64 = 64 * MIB;
-/// The Worker-wide limit on staged evidence until `stagedEvidenceMib` is a
-/// Worker Job setting (ADR-0181 decision 4's default).
-pub const DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES: u64 = 256 * MIB;
+/// The default per-Run metrics budget: the Worker Job setting
+/// `runMetricsMib`'s default (ADR-0181 decision 4). Each Query Job freezes
+/// its own value with its policy.
+pub const DEFAULT_RUN_METRICS_BUDGET_BYTES: u64 =
+    prisena_format_plugin_contract::DEFAULT_RUN_METRICS_MIB * MIB;
+/// The default Worker-wide limit on staged evidence: the Worker Job setting
+/// `stagedEvidenceMib`'s default (ADR-0181 decision 4).
+pub const DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES: u64 =
+    prisena_format_plugin_contract::DEFAULT_STAGED_EVIDENCE_MIB * MIB;
 
 const _: () = {
     assert!(DEFAULT_RUN_METRICS_BUDGET_BYTES <= MAX_RUN_METRICS_BUDGET_BYTES);

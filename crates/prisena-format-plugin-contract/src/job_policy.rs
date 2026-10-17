@@ -11,7 +11,7 @@ use crate::{
 pub const WORKER_JOB_SETTINGS_CATALOG_SCHEMA_V1: &str = "prisena-worker-job-settings-catalog-v1";
 pub const WORKER_JOB_POLICY_SCHEMA_V1: &str = "prisena-worker-job-policy-v1";
 pub const WORKER_JOB_POLICY_CATALOG_SCHEMA_V1: &str = "prisena-worker-job-policy-catalog-v1";
-pub const WORKER_JOB_SETTING_COUNT: usize = 22;
+pub const WORKER_JOB_SETTING_COUNT: usize = 24;
 
 pub const MIB: u64 = 1024 * 1024;
 
@@ -35,6 +35,17 @@ pub const DEFAULT_RESULT_PAYLOAD_MIB: u64 = 8;
 pub const DEFAULT_UNCLAIMED_RESULT_SECONDS: u64 = 600;
 pub const DEFAULT_UNCLAIMED_RESULTS: u64 = 64;
 pub const DEFAULT_UNCLAIMED_RESULT_MIB: u64 = 64;
+/// "Metrics budget for one Run" (ADR-0181 decision 4): the non-plan bytes of
+/// one Query Run's evidence segment, frozen with the Job.
+pub const DEFAULT_RUN_METRICS_MIB: u64 = 64;
+pub const MIN_RUN_METRICS_MIB: u64 = 16;
+pub const MAX_RUN_METRICS_MIB: u64 = 512;
+/// "Staged evidence" (ADR-0181 decision 4): the evidence segments one Worker
+/// holds while they wait to be fetched. Checked when a Run freezes, never at
+/// submission; never below the per-Run budget.
+pub const DEFAULT_STAGED_EVIDENCE_MIB: u64 = 256;
+pub const MIN_STAGED_EVIDENCE_MIB: u64 = 64;
+pub const MAX_STAGED_EVIDENCE_MIB: u64 = 2_048;
 
 pub const MIN_CONTROL_TIMEOUT_SECONDS: u64 = 1;
 pub const MAX_CONTROL_TIMEOUT_SECONDS: u64 = 60;
@@ -184,6 +195,8 @@ pub struct WorkerJobSettingsV1 {
     pub unclaimed_result_seconds: u64,
     pub unclaimed_results: u64,
     pub unclaimed_result_mib: u64,
+    pub run_metrics_mib: u64,
+    pub staged_evidence_mib: u64,
 }
 
 impl Default for WorkerJobSettingsV1 {
@@ -211,6 +224,8 @@ impl Default for WorkerJobSettingsV1 {
             unclaimed_result_seconds: DEFAULT_UNCLAIMED_RESULT_SECONDS,
             unclaimed_results: DEFAULT_UNCLAIMED_RESULTS,
             unclaimed_result_mib: DEFAULT_UNCLAIMED_RESULT_MIB,
+            run_metrics_mib: DEFAULT_RUN_METRICS_MIB,
+            staged_evidence_mib: DEFAULT_STAGED_EVIDENCE_MIB,
         }
     }
 }
@@ -227,6 +242,7 @@ pub struct WorkerAdmissionPolicyV1 {
     pub queued_parameters_mib: u64,
     pub unclaimed_results: u64,
     pub unclaimed_result_mib: u64,
+    pub staged_evidence_mib: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -265,6 +281,9 @@ pub struct WorkerJobPolicyV1 {
     pub result_cell_characters: u64,
     pub result_payload_mib: u64,
     pub unclaimed_result_seconds: u64,
+    /// The Run's evidence budget (ADR-0181 decision 4), restated in its Run
+    /// envelope. Present in every Job's policy; only Query Runs read it.
+    pub run_metrics_mib: u64,
     pub open_read: WorkerOpenReadPolicyV1,
 }
 
@@ -293,6 +312,7 @@ impl WorkerJobSettingsV1 {
             queued_parameters_mib: self.queued_parameters_mib,
             unclaimed_results: self.unclaimed_results,
             unclaimed_result_mib: self.unclaimed_result_mib,
+            staged_evidence_mib: self.staged_evidence_mib,
         }
     }
 
@@ -307,6 +327,7 @@ impl WorkerJobSettingsV1 {
             result_cell_characters: self.result_cell_characters,
             result_payload_mib: self.result_payload_mib,
             unclaimed_result_seconds: self.unclaimed_result_seconds,
+            run_metrics_mib: self.run_metrics_mib,
             open_read,
         }
     }
@@ -536,6 +557,24 @@ pub fn managed_worker_job_settings_catalog_v1() -> WorkerJobSettingsCatalogV1 {
                 100_000
             ),
             required!(
+                "runMetricsMib",
+                Mib,
+                NextJob,
+                vec![QueryJobs],
+                DEFAULT_RUN_METRICS_MIB,
+                MIN_RUN_METRICS_MIB,
+                MAX_RUN_METRICS_MIB
+            ),
+            required!(
+                "stagedEvidenceMib",
+                Mib,
+                NextAdmission,
+                vec![QueryJobs],
+                DEFAULT_STAGED_EVIDENCE_MIB,
+                MIN_STAGED_EVIDENCE_MIB,
+                MAX_STAGED_EVIDENCE_MIB
+            ),
+            required!(
                 "transferTimeoutSeconds",
                 Seconds,
                 NextCall,
@@ -584,6 +623,12 @@ pub fn managed_worker_job_settings_catalog_v1() -> WorkerJobSettingsCatalogV1 {
                 kind: WorkerJobSettingConstraintKindV1::LessThanOrEqual,
                 left_key: "resultPayloadMib".into(),
                 right_key: "unclaimedResultMib".into(),
+            },
+            WorkerJobSettingConstraintV1 {
+                id: "run-metrics-fit-staged-evidence".into(),
+                kind: WorkerJobSettingConstraintKindV1::LessThanOrEqual,
+                left_key: "runMetricsMib".into(),
+                right_key: "stagedEvidenceMib".into(),
             },
         ],
     }
@@ -716,6 +761,12 @@ pub fn validate_worker_job_settings_v1(
             "unclaimedResultMib",
         ));
     }
+    if settings.run_metrics_mib > settings.staged_evidence_mib {
+        return Err(WorkerJobSettingsErrorV1::new(
+            WorkerJobSettingsErrorCodeV1::Incoherent,
+            "stagedEvidenceMib",
+        ));
+    }
     Ok(())
 }
 
@@ -733,6 +784,11 @@ pub fn validate_worker_job_policy_v1(
         result_cell_characters: policy.result_cell_characters,
         result_payload_mib: policy.result_payload_mib,
         unclaimed_result_seconds: policy.unclaimed_result_seconds,
+        run_metrics_mib: policy.run_metrics_mib,
+        // A Job policy holds no Worker admission state. Its per-Run budget is
+        // checked against the widest staged pool, so a Job frozen at any
+        // admitted budget validates whatever pool the Worker holds now.
+        staged_evidence_mib: MAX_STAGED_EVIDENCE_MIB,
         ..WorkerJobSettingsV1::default()
     };
     validate_worker_job_settings_v1(&settings)
@@ -820,6 +876,7 @@ pub fn encode_worker_admission_policy_v1(policy: WorkerAdmissionPolicyV1) -> Vec
         ("queuedJobs", policy.queued_jobs),
         ("queuedJobsPerWindow", policy.queued_jobs_per_window),
         ("queuedParametersMib", policy.queued_parameters_mib),
+        ("stagedEvidenceMib", policy.staged_evidence_mib),
         ("unclaimedResultMib", policy.unclaimed_result_mib),
         ("unclaimedResults", policy.unclaimed_results),
     ]
@@ -906,6 +963,8 @@ pub fn decode_worker_job_settings_v1(
         unclaimed_result_seconds: required("unclaimedResultSeconds")?,
         unclaimed_results: required("unclaimedResults")?,
         unclaimed_result_mib: required("unclaimedResultMib")?,
+        run_metrics_mib: required("runMetricsMib")?,
+        staged_evidence_mib: required("stagedEvidenceMib")?,
     };
     validate_worker_job_settings_v1(&settings)?;
     Ok(settings)
@@ -950,6 +1009,7 @@ pub fn encode_worker_job_policy_v1(policy: WorkerJobPolicyV1) -> Vec<PolicyValue
         unsigned_value("resultCellCharacters", policy.result_cell_characters),
         unsigned_value("resultPayloadMib", policy.result_payload_mib),
         unsigned_value("resultRows", policy.result_rows),
+        unsigned_value("runMetricsMib", policy.run_metrics_mib),
         unsigned_value("unclaimedResultSeconds", policy.unclaimed_result_seconds),
     ];
     values.sort_by(|left, right| left.key.cmp(&right.key));
@@ -969,6 +1029,7 @@ pub fn decode_worker_admission_policy_v1(
             "queuedJobs",
             "queuedJobsPerWindow",
             "queuedParametersMib",
+            "stagedEvidenceMib",
             "unclaimedResultMib",
             "unclaimedResults",
         ],
@@ -983,6 +1044,7 @@ pub fn decode_worker_admission_policy_v1(
         queued_parameters_mib: values["queuedParametersMib"],
         unclaimed_results: values["unclaimedResults"],
         unclaimed_result_mib: values["unclaimedResultMib"],
+        staged_evidence_mib: values["stagedEvidenceMib"],
     })
 }
 
@@ -1003,6 +1065,7 @@ pub fn decode_worker_job_policy_v1(
         "resultCellCharacters",
         "resultPayloadMib",
         "resultRows",
+        "runMetricsMib",
         "unclaimedResultSeconds",
     ];
     let mut decoded = BTreeMap::new();
@@ -1054,6 +1117,7 @@ pub fn decode_worker_job_policy_v1(
         result_cell_characters: required("resultCellCharacters")?,
         result_payload_mib: required("resultPayloadMib")?,
         unclaimed_result_seconds: required("unclaimedResultSeconds")?,
+        run_metrics_mib: required("runMetricsMib")?,
         open_read: WorkerOpenReadPolicyV1 {
             session_retained_mib: required("openBudget.sessionRetainedMib")?,
             process_retained_mib: required("openBudget.processRetainedMib")?,
@@ -1134,6 +1198,8 @@ fn settings_values(settings: &WorkerJobSettingsV1) -> BTreeMap<&'static str, Opt
         ),
         ("resultPayloadMib", Some(settings.result_payload_mib)),
         ("resultRows", Some(settings.result_rows)),
+        ("runMetricsMib", Some(settings.run_metrics_mib)),
+        ("stagedEvidenceMib", Some(settings.staged_evidence_mib)),
         (
             "transferTimeoutSeconds",
             Some(settings.transfer_timeout_seconds),
@@ -1173,6 +1239,8 @@ fn set_worker_setting_value(settings: &mut WorkerJobSettingsV1, key: &str, value
         "unclaimedResultSeconds" => settings.unclaimed_result_seconds = required,
         "unclaimedResults" => settings.unclaimed_results = required,
         "unclaimedResultMib" => settings.unclaimed_result_mib = required,
+        "runMetricsMib" => settings.run_metrics_mib = required,
+        "stagedEvidenceMib" => settings.staged_evidence_mib = required,
         _ => panic!("unknown managed setting {key}"),
     }
 }
@@ -1235,11 +1303,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn managed_catalog_has_exact_twenty_two_sorted_settings_and_valid_defaults() {
+    fn managed_catalog_has_exact_twenty_four_sorted_settings_and_valid_defaults() {
         let catalog = managed_worker_job_settings_catalog_v1();
         validate_worker_job_settings_catalog_v1(&catalog).unwrap();
         assert_eq!(catalog.settings.len(), WORKER_JOB_SETTING_COUNT);
-        assert_eq!(catalog.constraints.len(), 2);
+        assert_eq!(catalog.constraints.len(), 3);
         assert!(
             catalog
                 .settings
@@ -1286,7 +1354,7 @@ mod tests {
             decode_worker_job_settings_v1(&encode_worker_job_settings_v1(&settings)).unwrap(),
             settings
         );
-        assert_eq!(catalog.settings.len(), 22);
+        assert_eq!(catalog.settings.len(), 24);
     }
 
     #[test]
@@ -1315,6 +1383,45 @@ mod tests {
             validate_worker_job_settings_v1(&settings).unwrap_err().code,
             WorkerJobSettingsErrorCodeV1::Incoherent
         );
+        let settings = WorkerJobSettingsV1 {
+            run_metrics_mib: 128,
+            staged_evidence_mib: MIN_STAGED_EVIDENCE_MIB,
+            ..WorkerJobSettingsV1::default()
+        };
+        assert_eq!(
+            validate_worker_job_settings_v1(&settings).unwrap_err(),
+            WorkerJobSettingsErrorV1::new(
+                WorkerJobSettingsErrorCodeV1::Incoherent,
+                "stagedEvidenceMib"
+            )
+        );
+    }
+
+    /// A Job policy carries no staged pool, so a Job frozen at the widest
+    /// per-Run budget validates although it exceeds the default pool.
+    #[test]
+    fn a_job_policy_at_the_widest_run_budget_validates_without_the_staged_pool() {
+        let policy = WorkerJobPolicyV1 {
+            run_metrics_mib: MAX_RUN_METRICS_MIB,
+            ..WorkerJobPolicyV1::default()
+        };
+        const { assert!(MAX_RUN_METRICS_MIB > DEFAULT_STAGED_EVIDENCE_MIB) };
+        validate_worker_job_policy_v1(policy).unwrap();
+        assert_eq!(
+            decode_worker_job_policy_v1(&encode_worker_job_policy_v1(policy)).unwrap(),
+            policy
+        );
+        for run_metrics_mib in [MIN_RUN_METRICS_MIB - 1, MAX_RUN_METRICS_MIB + 1] {
+            assert_eq!(
+                validate_worker_job_policy_v1(WorkerJobPolicyV1 {
+                    run_metrics_mib,
+                    ..WorkerJobPolicyV1::default()
+                })
+                .unwrap_err()
+                .code,
+                WorkerJobSettingsErrorCodeV1::OutOfRange
+            );
+        }
     }
 
     #[test]
@@ -1330,6 +1437,12 @@ mod tests {
                 }
                 if declaration.key == "unclaimedResultMib" {
                     settings.result_payload_mib = boundary.min(64);
+                }
+                if declaration.key == "runMetricsMib" {
+                    settings.staged_evidence_mib = boundary.max(DEFAULT_STAGED_EVIDENCE_MIB);
+                }
+                if declaration.key == "stagedEvidenceMib" {
+                    settings.run_metrics_mib = boundary.min(DEFAULT_RUN_METRICS_MIB);
                 }
                 set_worker_setting_value(&mut settings, &declaration.key, Some(boundary));
                 validate_worker_job_settings_v1(&settings).unwrap_or_else(|error| {

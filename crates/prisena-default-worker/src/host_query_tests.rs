@@ -277,8 +277,11 @@ impl HostedPlugin {
             .clone()
             .expect("a Query publishes its Run envelope");
         assert_eq!(
-            envelope.result_coverage.result_payload_bytes,
-            result.private_result.len() as u64
+            envelope
+                .result_coverage
+                .as_ref()
+                .map(|coverage| coverage.result_payload_bytes),
+            Some(result.private_result.len() as u64)
         );
         // Receipt re-validates the Run envelope against the Host's Job record.
         self.workbench
@@ -526,6 +529,147 @@ fn select_five_rows(plugin_id: &str) {
 #[test]
 fn parquet_query_runs_through_the_host_api_and_returns_arrow_rows() {
     select_five_rows("parquet");
+}
+
+/// Fetch a result's Run Evidence segment chunk by chunk, as the WebView
+/// does, and return its records with the envelope that states them.
+fn run_evidence_records(
+    hosted: &HostedPlugin,
+    job_id: &str,
+) -> (
+    prisena_format_plugin_contract::QueryRunEnvelopeV1,
+    Vec<serde_json::Value>,
+) {
+    let result = hosted.workbench.fetch_result(job_id).unwrap().unwrap();
+    let envelope = result.query_run.expect("a Query states its Run envelope");
+    let segment = envelope.evidence_segment;
+    let mut bytes = Vec::new();
+    for ordinal in 0..segment.chunks {
+        let chunk = hosted
+            .workbench
+            .fetch_evidence_chunk(job_id, ordinal)
+            .unwrap()
+            .expect("each chunk is fetched once, in order");
+        assert_eq!(chunk.ordinal, ordinal);
+        assert_eq!(chunk.final_chunk, ordinal + 1 == segment.chunks);
+        bytes.extend(chunk.bytes);
+    }
+    assert_eq!(bytes.len() as u64, segment.bytes);
+    let records = bytes
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_slice(line).unwrap())
+        .collect::<Vec<serde_json::Value>>();
+    (envelope, records)
+}
+
+fn kinds(records: &[serde_json::Value]) -> Vec<&str> {
+    records
+        .iter()
+        .map(|record| record["record"].as_str().unwrap())
+        .collect()
+}
+
+/// ADR-0181 decisions 2, 3, 6 and 7, scenarios 17, 22, 26 and 31 through a
+/// real Worker: every started Run leaves a segment of its head, four plan
+/// phases, its kept operator, observation and summary records and its end,
+/// fetched in chunks once each and settled with its Results by one claim.
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
+#[test]
+fn a_parquet_query_delivers_its_run_evidence_segment_in_chunks() {
+    use prisena_format_plugin_contract::QueryCaptureOutcomeV1;
+    let hosted = HostedPlugin::start("parquet");
+    let session = hosted.open_demo();
+    for metrics in ["collect", "off"] {
+        let job_id = hosted
+            .workbench
+            .submit_session_query(
+                "parquet.query",
+                &session,
+                PrivateFormatPayload::new(
+                    serde_json::to_vec(&serde_json::json!({
+                        "sql": "SELECT * FROM data LIMIT 5",
+                        "captureProfile": { "runtimeMetrics": metrics },
+                    }))
+                    .unwrap(),
+                )
+                .unwrap(),
+                HostedPlugin::policy(),
+            )
+            .unwrap();
+        let snapshot = hosted.wait_terminal(&job_id);
+        assert_eq!(state(&snapshot), JobState::Succeeded, "{snapshot:?}");
+        let (envelope, records) = run_evidence_records(&hosted, &job_id);
+        let kinds = kinds(&records);
+        assert_eq!(kinds.first(), Some(&"head"));
+        assert_eq!(kinds.last(), Some(&"end"));
+        assert_eq!(kinds[1..5], ["planPhase"; 4]);
+        assert_eq!(records[0]["captureProfile"]["runtimeMetrics"], metrics);
+        let end = records.last().unwrap();
+        let segment = envelope.evidence_segment;
+        assert_eq!(end["planPhases"], 4);
+        assert_eq!(end["operatorInstances"], segment.operator_instances);
+        assert_eq!(end["observations"], segment.observations);
+        assert_eq!(end["summaries"], segment.summaries);
+        let count = |kind: &str| kinds.iter().filter(|each| **each == kind).count() as u64;
+        assert_eq!(count("operator"), u64::from(segment.operator_instances));
+        assert_eq!(count("observation"), segment.observations);
+        assert_eq!(count("summary"), segment.summaries);
+        let executed = &records[4]["artifact"];
+        assert_eq!(executed["phase"]["nativeId"], "physical.executed");
+        let linked = executed["projections"][0]["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|node| node.get("operatorInstanceId").is_some())
+            .count();
+        if metrics == "collect" {
+            assert_eq!(envelope.capture, QueryCaptureOutcomeV1::Complete);
+            assert!(segment.operator_instances > 0 && segment.observations > 0);
+            assert_eq!(
+                executed["projections"][0]["nodes"][0]["operatorInstanceId"],
+                0
+            );
+            assert!(linked > 0);
+        } else {
+            // Off traverses nothing: four phases and no runtime record.
+            assert_eq!(envelope.capture, QueryCaptureOutcomeV1::NotCollected);
+            assert_eq!(segment.operator_instances, 0);
+            assert_eq!(linked, 0);
+        }
+        // One acknowledgement settles the Results and the segment.
+        hosted
+            .workbench
+            .accept_decoded_result(&job_id, snapshot.result.unwrap())
+            .unwrap();
+        assert!(
+            hosted
+                .workbench
+                .fetch_evidence_chunk(&job_id, 0)
+                .unwrap()
+                .is_none()
+        );
+    }
+    // A Run that fails during execution keeps its plan phases and its
+    // running totals as an evidence-only result (ADR-0180 decision 10).
+    let job_id = hosted.submit_query(&session, "SELECT trip_id / (trip_id - trip_id) FROM data");
+    let snapshot = hosted.wait_terminal(&job_id);
+    assert_eq!(state(&snapshot), JobState::Failed, "{snapshot:?}");
+    let reference = snapshot
+        .result
+        .clone()
+        .expect("its partial evidence is claimable");
+    assert_eq!(reference.encoded_bytes, 0);
+    let (envelope, records) = run_evidence_records(&hosted, &job_id);
+    assert!(envelope.result_coverage.is_none());
+    assert_eq!(envelope.capture, QueryCaptureOutcomeV1::Partial);
+    let kinds = kinds(&records);
+    assert_eq!(kinds[1..5], ["planPhase"; 4]);
+    assert!(kinds.contains(&"observation"));
+    hosted
+        .workbench
+        .accept_decoded_result(&job_id, reference)
+        .unwrap();
 }
 
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]

@@ -1056,8 +1056,20 @@ impl WorkerConnection {
             return Err(WorkerConnectionError::WorkerLost);
         }
         if query_run.as_ref().is_some_and(|run: &QueryRunEnvelopeV1| {
-            run.result_coverage.result_payload_bytes != reference.encoded_bytes
-                || run.result_coverage.result_payload_bytes != bytes.len() as u64
+            let results_disagree = match &run.result_coverage {
+                Some(coverage) => {
+                    coverage.result_payload_bytes != reference.encoded_bytes
+                        || coverage.result_payload_bytes != bytes.len() as u64
+                }
+                // A failed or canceled Run's result holds no Results object.
+                None => reference.encoded_bytes != 0 || !bytes.is_empty(),
+            };
+            // The envelope states the segment the transport carries (ADR-0181).
+            let segment_disagrees = reference.evidence_segment.as_ref().is_none_or(|segment| {
+                segment.encoded_bytes != run.evidence_segment.bytes
+                    || segment.chunks != run.evidence_segment.chunks
+            });
+            results_disagree || segment_disagrees
         }) {
             self.fail_protocol();
             return Err(WorkerConnectionError::WorkerLost);
@@ -2616,19 +2628,29 @@ mod tests {
                 schema: profile,
                 values: Vec::new(),
             },
-            result_coverage: QueryResultCoverageV1 {
+            result_coverage: Some(QueryResultCoverageV1 {
                 total_rows: 0,
                 retained_rows: 0,
                 total_batches: 0,
                 retained_batch_summaries: 0,
                 total_cells: 0,
                 retained_cells: 0,
-                total_plan_artifacts: 0,
-                retained_plan_artifacts: 0,
+                total_plan_artifacts: 1,
+                retained_plan_artifacts: 1,
                 cell_character_limit: 1,
                 result_payload_bytes: 2,
                 result_payload_limit_bytes: 2,
                 complete_execution: true,
+            }),
+            capture: prisena_format_plugin_contract::QueryCaptureOutcomeV1::NotCollected,
+            evidence_segment: prisena_format_plugin_contract::QueryEvidenceSegmentV1 {
+                bytes: 1,
+                chunk_bytes: prisena_format_plugin_contract::QUERY_EVIDENCE_CHUNK_BYTES,
+                chunks: 1,
+                plan_phases: 1,
+                operator_instances: 0,
+                observations: 0,
+                summaries: 0,
             },
             evidence: Vec::new(),
         })
