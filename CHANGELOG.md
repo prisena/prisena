@@ -5,6 +5,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Split the standalone Run Evidence freezer into inventory and final value
+  capture. Inventory copies the actual graph's identity and native labels and
+  keeps its metric handles without directly retaining the execution plan.
+  Callers can release engine owners before reading final values, including
+  updates made by their destructors. Inventory is a registration snapshot;
+  it does not prove producers stopped or include later registrations. Current
+  Query Jobs still use V2 capture.
+
 - Query editors adapt to their own Pane's size ([#659](https://github.com/prisena/prisena/issues/659)).
   SQL keeps at least three visible lines; with the Tool Panel closed, the
   minimum 400×270 Window fits the editor and one Current Run line without

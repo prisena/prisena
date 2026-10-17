@@ -437,14 +437,25 @@ artifact scroll region preserves a 240-pixel minimum Map/Raw/Profile surface
 without changing the Dock's requested region sizes.
 
 ADR-0181's separate evidence path has two prerequisites, not yet called by
-current Query Jobs. `freeze_runtime_evidence` copies one retained graph into
-immutable operator, observation and engine-summary NDJSON records, without
-retaining engine objects. It accepts the caller's remaining runtime-record
-byte allowance after other non-plan bytes are accounted for, checks actual
-serialized bytes including escapes and line endings, and returns no partial
-records on a budget, cancellation or formatting failure. It neither stops
-producers nor establishes a terminal barrier. Its address-to-instance lookup
-is meaningful only while that same executed graph remains retained.
+current Query Jobs. `inventory_runtime_evidence` copies one actual graph's
+identity, native labels, partitions and parent edges and retains the
+`MetricsSet` handles exposed at that moment. It directly retains no strong
+execution-plan reference. After releasing engine owners, the caller consumes
+the inventory to freeze values into immutable operator, observation and
+engine-summary NDJSON records; this preserves updates to existing handles
+made by final plan destruction. A Custom metric can itself own arbitrary
+resources, so absence of a direct plan reference is not a generic producer-stop
+proof. The inventory is not a live registry: later registrations are absent,
+and the caller must establish the collection window and stop proof separately.
+Native labels and values synthesized by `metrics()` belong to the inventory
+window; freezing afterward does not rerun those plan methods.
+`freeze_runtime_evidence` remains a compatibility inventory-and-freeze wrapper.
+The remaining runtime-record allowance excludes other non-plan bytes such as
+head/end, which the segment owner must account for. Actual serialized bytes,
+including escapes and line endings, are checked; budget, cancellation and
+formatting failures return no partial records. Identity lookup applies only
+to the original live graph. Neither step stops producers or establishes a
+terminal barrier.
 `src/api/runEvidence.ts` incrementally validates the new segment against its
 generated schema, frozen request echoes, plan bounds and graph/reference/count
 coherence. Runtime observations are published only after the entire segment

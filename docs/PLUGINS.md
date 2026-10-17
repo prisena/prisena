@@ -556,14 +556,25 @@ plan-shortfall facts per node, without the current frame's metric fields or
 metric shortfalls; summaries
 exclude Custom values and name their engine rule and source observations.
 The native prerequisite `prisena-query::run_evidence` retains the actual
-execution root (including DataFusion's implicit multi-partition coalescer) and
-can freeze its runtime records. The freezer reads native values into detached
-copies once, preserves duplicates and ordered labels, and delegates summaries
-to `MetricValue::aggregate` over those frozen values. Its remaining-byte
+execution root (including DataFusion's implicit multi-partition coalescer).
+Its inventory step copies native operator metadata and every parent edge
+and keeps the exposed `MetricsSet` handles, without directly retaining a
+strong plan reference. The caller can release the real plan and context
+before consuming the inventory to read final values, including updates to
+existing handles during final destruction. An inventory is a registration
+snapshot, not a live registry; registrations made afterward are absent.
+Custom metric implementations may themselves own resources. The caller must
+therefore establish a producer-stop proof and collection window separately;
+neither inventory nor freezing establishes a Capture Outcome.
+Native labels and any values synthesized by `metrics()` are taken at inventory
+time; final freezing never calls the released plan again.
+The freezer reads native values into detached copies once, preserves
+duplicates and ordered labels, and delegates summaries to
+`MetricValue::aggregate` over those frozen values. Its remaining-byte
 allowance counts encoded runtime records and line endings; the future segment
 owner must also account for the head and end as non-plan bytes. Any failure
-discards the runtime records, without a truncated subset. The freezer does
-not establish producer quiescence or a Capture Outcome.
+discards the runtime records, without a truncated subset.
+`freeze_runtime_evidence` remains the combined compatibility entry point.
 The standalone frontend `src/api/runEvidence.ts` accepts arbitrary UTF-8 and
 record chunk boundaries under a trusted total-byte allowance, uses the
 generated validator and checks request echoes, plan bounds, identities,
