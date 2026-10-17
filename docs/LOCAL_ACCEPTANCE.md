@@ -269,6 +269,31 @@ delivery, shortcut and responsive scenarios are not signed off here. The
 scrolling context menu were also checked in the Browser Mock, as presentation
 evidence only.
 
+## Query actual execution root smoke, 2026-10-17
+
+PR #667's native application was built at `595bd71a` with the development
+Parquet selection, the bundled Worker and the tracked demo file. The later
+`1fa01701` change moves TypeScript-only declarations and changes no emitted
+runtime code. The development performance line was off.
+
+Observed through WKWebView:
+
+- `SELECT * FROM data UNION ALL SELECT * FROM data` succeeded with 12,000
+  output rows, 500 retained rows, 24 output batches and four plan artifacts.
+  The Executed Profile showed `CoalescePartitionsExec` as operator 1 with
+  `output_rows 12000`; its child was `UnionExec`. Planned Raw still started
+  with `UnionExec` and retained its two scan children.
+- The same statement with Collect metrics off again returned 12,000 rows
+  and four plan artifacts. Its Executed Map retained Coalesce, Union and both
+  scan operators, each explicitly without metrics.
+
+This verifies the actual-root correction in the current V2 path. The new
+standalone freezer and decoder were checked separately with unit tests and
+an actual four-partition DataFusion export (5 operators, 294 observations,
+33 summaries, 77,979 bytes), decoded at 1-byte, 127-byte and 1-MiB boundaries.
+They are not yet called by Query Jobs; these checks do not claim a terminal
+barrier, Capture Outcome, configured budgets or segment delivery.
+
 ## Persisted high-refresh release support, 2026-10-10
 
 This change is based on `afb5f67f` plus the working implementation of ADR-0176.
