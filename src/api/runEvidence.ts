@@ -1,4 +1,6 @@
 import type {
+  ExecutionBinding,
+  PlanPhaseFamily,
   RunEvidenceRecordV1,
   RunPlanArtifactV1,
   RunPlanEvidenceLimitsV1,
@@ -24,6 +26,24 @@ export interface RunEvidenceDecoderOptions {
 }
 
 const RECORD_ORDER = { head: 0, planPhase: 1, operator: 2, observation: 3, summary: 4, end: 5 } as const;
+
+/**
+ * The plan phases of a complete segment, in segment order, exactly as the
+ * Query executor produces them (ADR-0181 decision 3; Rust's
+ * `RUN_PLAN_PHASES_V1`). The Planned and Executed phases draw the same
+ * execution instance; only the Executed phase may link operator instances.
+ */
+const PLAN_PHASES: readonly {
+  readonly nativeId: string;
+  readonly family: PlanPhaseFamily;
+  readonly executionBinding: ExecutionBinding;
+}[] = [
+  { nativeId: "logical.unoptimized", family: "logical", executionBinding: "planOnly" },
+  { nativeId: "logical.optimized", family: "logical", executionBinding: "planOnly" },
+  { nativeId: "physical.planned", family: "physical", executionBinding: "sameExecutionInstance" },
+  { nativeId: "physical.executed", family: "runtime", executionBinding: "sameExecutionInstance" },
+];
+const EXECUTED_PHASE = PLAN_PHASES.length - 1;
 
 function requireEvidence(condition: unknown, detail: string): asserts condition {
   if (!condition) throw new WireValidationError("Run Evidence", detail);
@@ -258,6 +278,8 @@ export class RunEvidenceDecoder {
     const order = RECORD_ORDER[record.record];
     requireEvidence(this.end === null && order >= this.order, "records are out of order or follow the end");
     requireEvidence(this.head !== null || record.record === "head", "does not start with its head record");
+    requireEvidence(order <= RECORD_ORDER.planPhase || this.plans.length === PLAN_PHASES.length,
+      "does not hold all four plan phases before its runtime and end records");
     this.order = order;
     if (record.record === "head") {
       requireEvidence(this.head === null && this.expected !== null, "repeats its head record");
@@ -303,23 +325,24 @@ export class RunEvidenceDecoder {
 
   private consumePlan(artifact: RunPlanArtifactV1, head: RunEvidenceHead): void {
     const limits = head.plan.limits;
-    const prior = this.plans.at(-1);
-    requireEvidence(this.plans.length < limits.maxArtifacts, "exceeds its declared plan-phase limit");
+    const position = this.plans.length;
+    const expected = PLAN_PHASES[position];
+    requireEvidence(expected !== undefined && position < limits.maxArtifacts, "exceeds its declared plan-phase limit");
     requireEvidence(artifact.artifactId.startsWith(`${head.runId}/`)
-      && !this.plans.some((plan) => plan.artifactId === artifact.artifactId || plan.phase.nativeId === artifact.phase.nativeId)
-      && (!prior || prior.phase.order < artifact.phase.order), "plan phase identity or order is invalid");
+      && !this.plans.some((plan) => plan.artifactId === artifact.artifactId)
+      && artifact.phase.nativeId === expected.nativeId && artifact.phase.order === position
+      && artifact.phase.family === expected.family && artifact.executionBinding === expected.executionBinding,
+    "plan phase identity or order is invalid");
     const raw = artifact.raw;
     requireEvidence(raw.capturedBytes === utf8ByteLength(raw.text) && raw.capturedBytes <= raw.originalBytes
       && raw.capturedBytes <= limits.maxRawBytes
       && (raw.completeness !== "complete" || raw.capturedBytes === raw.originalBytes), "Raw plan byte counts or limits are inconsistent");
     requireEvidence(artifact.warnings.length <= limits.maxWarningsPerScope, "plan phase exceeds its declared warning limit");
+    const mayLink = position === EXECUTED_PHASE && head.captureProfile.runtimeMetrics !== "off";
     for (const projection of artifact.projections) {
       checkProjection(projection, artifact, limits);
-      for (const node of projection.nodes) {
-        requireEvidence(node.operatorInstanceId === undefined || (head.captureProfile.runtimeMetrics !== "off"
-          && artifact.phase.family === "runtime" && artifact.executionBinding === "sameExecutionInstance"),
+      requireEvidence(mayLink || projection.nodes.every((node) => node.operatorInstanceId === undefined),
         "only a collected executed phase may reference operator instances");
-      }
     }
     this.plans.push(artifact);
   }
@@ -351,17 +374,55 @@ export class RunEvidenceDecoder {
 
   private checkComplete(): void {
     const end = this.end!;
-    requireEvidence(end.planPhases === this.plans.length && end.operatorInstances === this.operators.length
+    requireEvidence(this.plans.length === PLAN_PHASES.length && end.planPhases === PLAN_PHASES.length,
+      "does not hold all four plan phases");
+    requireEvidence(end.operatorInstances === this.operators.length
       && end.observations === this.observations.length && end.summaries === this.summaries.length,
     "end counts differ from the delivered records");
     requireEvidence(this.operators.every((operator) => this.byOperator[operator.instance].length === operator.observations),
       "operator observation counts are incomplete");
     requireEvidence(this.summarized.size === this.groups.size, "not every non-Custom observation group has its engine summary");
     this.checkOperators();
-    for (const artifact of this.plans) for (const projection of artifact.projections) for (const node of projection.nodes) {
-      if (node.operatorInstanceId === undefined) continue;
-      const operator = this.operators[node.operatorInstanceId];
-      requireEvidence(operator !== undefined && operator.nativeKind === node.nativeKind, "executed plan node names an absent or different operator instance");
+    this.checkExecutedLinks();
+  }
+
+  /**
+   * ADR-0181 decision 6: with operator records, every Executed node names the
+   * instance it draws, of the same kind (a prefix when the projection cut
+   * that kind), its root draws the executed root and each edge is a parent
+   * edge of the graph; without them, no node names one. Other phases were
+   * already refused any link at admission.
+   */
+  private checkExecutedLinks(): void {
+    const linked = this.operators.length > 0;
+    // One pass over the graph's parent edges keeps the edge check linear.
+    const graphEdges = new Set<string>();
+    for (const operator of this.operators) {
+      for (const slot of operator.parents) graphEdges.add(`${slot.parent}>${operator.instance}`);
+    }
+    for (const projection of this.plans[EXECUTED_PHASE].projections) {
+      const instances = new Map<string, number>();
+      for (const node of projection.nodes) {
+        if (!linked) {
+          requireEvidence(node.operatorInstanceId === undefined, "executed plan node names an operator instance the segment does not hold");
+          continue;
+        }
+        const instance = node.operatorInstanceId;
+        const operator = instance === undefined ? undefined : this.operators[instance];
+        requireEvidence(instance !== undefined && operator !== undefined, "executed plan node names no operator instance or an absent one");
+        const cut = node.shortfalls?.find((fact) => fact.kind === "nodeKindBytes");
+        requireEvidence(cut === undefined ? operator.nativeKind === node.nativeKind
+          : operator.nativeKind.startsWith(node.nativeKind)
+            && utf8ByteLength(operator.nativeKind) === utf8ByteLength(node.nativeKind) + cut.omitted,
+        "executed plan node draws a different operator kind");
+        instances.set(node.id, instance);
+      }
+      if (!linked) continue;
+      requireEvidence(projection.roots.every((root) => instances.get(root) === 0), "executed projection root is not the executed root");
+      for (const edge of projection.edges) {
+        requireEvidence(graphEdges.has(`${instances.get(edge.source)}>${instances.get(edge.target)}`),
+          "executed projection edge is not an edge of the executed graph");
+      }
     }
   }
 

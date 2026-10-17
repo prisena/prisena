@@ -203,16 +203,23 @@ only, no runtime schema compilation, string lengths in UTF-16 code units).
 Both are checked in and never edited: `bun run wire:write` regenerates them and
 `bun run wire:check` fails on drift.
 
-`run_evidence` defines the additive ADR-0181 record contract: a head, plan
-phases, operator instances, observations, engine summaries and an end record.
-Its exact engine integers are decimal strings, timestamps retain nanoseconds
-or explicit `null`, and native displays and ordered labels stay verbatim.
-Plan-only projections use `prisena.operator-graph` version 2, with no embedded
-metrics, and have their own bounds; observations are independent of their nodes
-and metric limits. This schema and its generated validator are a
-foundation for the separate evidence segment. Current Query Jobs still emit
-the V2 result frame; capture, budget enforcement and segmented delivery have
-not yet adopted this contract.
+`run_evidence` defines the additive ADR-0181 record contract: a head, the
+four plan phases in executor order (`RUN_PLAN_PHASES_V1`), operator instances,
+observations, engine summaries and an end record that states four phases.
+Every engine metric value is a decimal string (ADR-0181 decision 7), as is an
+operator's partition count; partition IDs and in-Run ordinals are small
+integers that stay JSON numbers (#654 resolution Q7), bounded at 2^53 − 1 and
+refused above. Timestamps retain nanoseconds or explicit `null`, and native
+displays and ordered labels stay verbatim. Plan-only projections use
+`prisena.operator-graph` version 2, one per phase, with no embedded metrics.
+The head and plan phases lie outside the per-Run budget and so have a total
+bound of their own: every string and collection in them has a static cap
+(the V2 header's identity, SQL and engine-version caps, 512-character plan
+identities, 4,096-character warnings and the plan maxima as lengths).
+Observations are independent of their nodes and metric limits. This schema
+and its generated validator are a foundation for the separate evidence
+segment. Current Query Jobs still emit the V2 result frame; capture, budget
+enforcement and segmented delivery have not yet adopted this contract.
 
 Every reply passes its generated validator (`src/api/wire.ts`) and then the
 rules a schema cannot state, at its call site: UTF-8 byte bounds,
@@ -430,7 +437,16 @@ Plan metrics come from the exact executed and drained physical-plan `Arc`.
 `CoalescePartitionsExec` that DataFusion otherwise creates temporarily for a
 multi-partition root. The Planned artifact still draws the planned root;
 Executed evidence and spill readings use the actual execution root. A
-zero-partition root keeps DataFusion's empty-stream behavior.
+zero-partition root keeps DataFusion's empty-stream behavior. DataFusion
+55.1.0's `ScalarSubqueryExec` would likewise merge a multi-partition subquery
+input (a child after its first) through a temporary `CoalescePartitionsExec`
+whose metrics no plan reaches. Preparation therefore places that
+`CoalescePartitionsExec` over each such input itself
+(`coalesce_scalar_subquery_inputs`, beside the CrossJoin cooperation
+wrapper) before the Planned artifact is drawn. The wrapper is what executes,
+so it is visible in the Planned phase too, both physical phases draw the same
+instance, and the freezer marks its operator record `implicit`. Subquery
+inputs with one partition are left exactly as planned.
 DataFusion 55's named peak-memory metrics retain their byte unit; arbitrary
 operator gauges retain their native unit. Nodes optionally retain up to fourteen
 producer-measured shortfall kinds, each referencing at most sixteen retained
@@ -445,11 +461,16 @@ without changing the Dock's requested region sizes.
 ADR-0181's separate evidence path has two prerequisites, not yet called by
 current Query Jobs. `inventory_runtime_evidence` copies one actual graph's
 identity, native labels, partitions and parent edges and retains the
-`MetricsSet` handles exposed at that moment. It directly retains no strong
+`MetricsSet` handles exposed at that moment, reading each instance's
+membership as the walk reaches it. It directly retains no strong
 execution-plan reference. After releasing engine owners, the caller consumes
 the inventory to freeze values into immutable operator, observation and
 engine-summary NDJSON records; this preserves updates to existing handles
-made by final plan destruction. A Custom metric can itself own arbitrary
+made by final plan destruction. Membership is fixed at inventory, and
+releasing owners stops nothing by itself: dropping a plan-held `SpawnedTask`
+only requests its abort, so the caller must still wait for the producers it
+started (the Query runtime's shutdown, for example) after release and before
+freezing values it treats as final. A Custom metric can itself own arbitrary
 resources, so absence of a direct plan reference is not a generic producer-stop
 proof. The inventory is not a live registry: later registrations are absent,
 and the caller must establish the collection window and stop proof separately.
@@ -459,16 +480,30 @@ window; freezing afterward does not rerun those plan methods.
 The remaining runtime-record allowance excludes other non-plan bytes such as
 head/end, which the segment owner must account for. Actual serialized bytes,
 including escapes and line endings, are checked; budget, cancellation and
-formatting failures return no partial records. Identity lookup applies only
-to the original live graph. Neither step stops producers or establishes a
-terminal barrier.
+formatting failures return no partial records, and a budget failure reports
+at least every observation whose membership the walk read. Record buffers
+never reserve past the allowance and are shrunk when each step ends, so the
+frozen runtime records' allocation is their encoded length, which the
+staged-evidence ledger will count (`encoded_records().len()`). Summaries are DataFusion's
+own `MetricValue::aggregate`, the arithmetic its EXPLAIN ANALYZE prints: a
+Time source of 0 still adds 1 ns, so [0, 0, 5] summarizes to 7 ns, and a time
+summary's `recorded` count says how many sources recorded a value.
+Identity lookup applies only to the original live graph. Neither step stops
+producers or establishes a terminal barrier.
 `src/api/runEvidence.ts` incrementally validates the new segment against its
 generated schema, frozen request echoes, plan bounds and graph/reference/count
-coherence. Runtime observations are published only after the entire segment
-validates. Interrupted delivery may retain complete plan phases after their
-plan-local checks; their runtime links remain unavailable without the complete
-operator records. The current V2 payload and bounded metric capture above
-remain active until the Worker, transport and reader adopt these helpers.
+coherence. A complete segment holds exactly the four plan phases in executor
+order. With operator records, every Executed node names an instance of its
+kind (a prefix when the projection cut the kind) consistent with the
+executed graph's root and parent edges; without them, no node names one.
+Runtime observations are published only after the entire segment
+validates. Interrupted delivery may retain complete plan phases, fewer than
+four, after their plan-local checks; their runtime links remain unavailable
+without the complete operator records. A tracked Rust-emitted golden segment
+(`tests/fixtures/run-evidence-golden.ndjson`) is compared byte for byte by
+the Rust suite and decoded by the Bun suite. The current V2 payload and
+bounded metric capture above remain active until the Worker, transport and
+reader adopt these helpers.
 
 ## Workspace, Session and Run lifetime
 

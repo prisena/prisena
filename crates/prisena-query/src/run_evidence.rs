@@ -6,35 +6,128 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::collections::TryReserveError;
 use std::fmt;
 use std::io::{self, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use datafusion::common::tree_node::{Transformed, TreeNode};
 use datafusion::execution::TaskContext;
 use datafusion::physical_plan::coalesce_partitions::CoalescePartitionsExec;
 use datafusion::physical_plan::metrics::{
     Count, Gauge, MetricCategory, MetricType, MetricValue, MetricsSet, PruningMetrics,
     RatioMergeStrategy, RatioMetrics, Time, Timestamp,
 };
+use datafusion::physical_plan::scalar_subquery::ScalarSubqueryExec;
 use datafusion::physical_plan::{
-    ExecutionPlan, ExecutionPlanProperties, SendableRecordBatchStream, displayable, execute_stream,
+    ChildrenPropertiesMode, ExecutionPlan, ExecutionPlanProperties, ReplaceChildrenOptions,
+    SendableRecordBatchStream, displayable, execute_stream,
 };
 use prisena_model::run_evidence::{
     MetricCategoryV1, MetricLabelV1, MetricTypeV1, ObservedValueV1, OperatorMetricsV1,
     OperatorParentV1, RatioMergeStrategyV1, RunEvidenceRecordV1, SummaryRuleV1, SummaryValueV1,
 };
 
-/// The actual execution root, including the otherwise temporary implicit
-/// CoalescePartitionsExec created by DataFusion for a multi-partition root.
+/// The actual execution root and every wrapper Prisena placed exactly where
+/// DataFusion would otherwise build a temporary one whose metrics no plan
+/// reaches: the `CoalescePartitionsExec` of a multi-partition root, and those
+/// [`coalesce_scalar_subquery_inputs`] gives multi-partition scalar subquery
+/// inputs. The freezer marks their operator records `implicit`.
 pub struct ExecutedPlan {
     root: Arc<dyn ExecutionPlan>,
     implicit_root: bool,
+    wrappers: ImplicitWrappers,
+}
+
+/// The `CoalescePartitionsExec` wrappers [`coalesce_scalar_subquery_inputs`]
+/// placed, by allocation identity. It keeps no plan alive: each weak
+/// reference only pins its allocation, so its address cannot be reused.
+#[derive(Debug, Default)]
+pub struct ImplicitWrappers {
+    nodes: HashMap<usize, Weak<dyn ExecutionPlan>>,
+}
+
+impl ImplicitWrappers {
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+    fn contains(&self, plan: &Arc<dyn ExecutionPlan>) -> bool {
+        self.nodes
+            .get(&identity(plan))
+            .is_some_and(|wrapper| Weak::ptr_eq(wrapper, &Arc::downgrade(plan)))
+    }
+}
+
+/// DataFusion 55.1.0's `ScalarSubqueryExec` executes each subquery input (every
+/// child after the first, which is its main input) through `execute_stream`, which
+/// merges a multi-partition input with a temporary `CoalescePartitionsExec`
+/// that no plan reaches, so its metrics would be lost. Give each such input
+/// that wrapper in the plan itself, before the Planned phase is drawn: the
+/// wrapper then executes as the one instance both physical phases draw, and
+/// `execute_stream` finds a single partition and adds nothing.
+/// `ScalarSubqueryExec::replace_children` keeps the results container its
+/// expressions share. A plan without such an input is returned as the same
+/// `Arc`, with no wrappers.
+pub fn coalesce_scalar_subquery_inputs(
+    plan: Arc<dyn ExecutionPlan>,
+) -> datafusion::common::Result<(Arc<dyn ExecutionPlan>, ImplicitWrappers)> {
+    let mut wrappers = ImplicitWrappers::default();
+    let plan = plan
+        .transform_up(|plan| {
+            let Some(exec) = plan.downcast_ref::<ScalarSubqueryExec>() else {
+                return Ok(Transformed::no(plan));
+            };
+            let children = plan.children();
+            // Only the engine's own layout: the main input, then each
+            // subquery input in link order.
+            let engine_layout = children.len() == 1 + exec.subqueries().len()
+                && children
+                    .iter()
+                    .skip(1)
+                    .zip(exec.subqueries())
+                    .all(|(child, link)| Arc::ptr_eq(child, &link.plan));
+            let merged =
+                |child: &Arc<dyn ExecutionPlan>| child.output_partitioning().partition_count() >= 2;
+            if !engine_layout || !children.iter().skip(1).any(|child| merged(child)) {
+                return Ok(Transformed::no(plan));
+            }
+            let mut inputs = Vec::with_capacity(children.len());
+            for (index, child) in children.into_iter().enumerate() {
+                if index > 0 && merged(child) {
+                    let wrapper: Arc<dyn ExecutionPlan> =
+                        Arc::new(CoalescePartitionsExec::new(Arc::clone(child)));
+                    wrappers
+                        .nodes
+                        .insert(identity(&wrapper), Arc::downgrade(&wrapper));
+                    inputs.push(wrapper);
+                } else {
+                    inputs.push(Arc::clone(child));
+                }
+            }
+            // The wrapped inputs have one partition: recompute properties.
+            let options = ReplaceChildrenOptions::new(ChildrenPropertiesMode::Recompute);
+            Ok(Transformed::yes(plan.replace_children(inputs, options)?))
+        })?
+        .data;
+    Ok((plan, wrappers))
 }
 
 impl ExecutedPlan {
     pub fn new(planned: Arc<dyn ExecutionPlan>) -> Self {
+        Self::with_implicit_wrappers(planned, ImplicitWrappers::default())
+    }
+
+    /// `planned` as [`coalesce_scalar_subquery_inputs`] returned it, with the
+    /// wrappers it placed.
+    pub fn with_implicit_wrappers(
+        planned: Arc<dyn ExecutionPlan>,
+        wrappers: ImplicitWrappers,
+    ) -> Self {
         let implicit_root = planned.output_partitioning().partition_count() > 1;
         let root = if implicit_root {
             Arc::new(CoalescePartitionsExec::new(planned)) as Arc<dyn ExecutionPlan>
@@ -44,6 +137,7 @@ impl ExecutedPlan {
         Self {
             root,
             implicit_root,
+            wrappers,
         }
     }
 
@@ -52,6 +146,16 @@ impl ExecutedPlan {
     }
     pub fn implicit_root(&self) -> bool {
         self.implicit_root
+    }
+    /// The implicit scalar subquery input wrappers of this plan.
+    pub fn implicit_wrappers(&self) -> &ImplicitWrappers {
+        &self.wrappers
+    }
+
+    /// Whether `plan` is a wrapper Prisena added: the implicit root or an
+    /// implicit scalar subquery input wrapper of this plan.
+    pub fn is_implicit(&self, plan: &Arc<dyn ExecutionPlan>) -> bool {
+        (self.implicit_root && Arc::ptr_eq(plan, &self.root)) || self.wrappers.contains(plan)
     }
 
     /// DataFusion's zero-partition Empty stream remains unchanged. Other roots
@@ -133,6 +237,10 @@ impl RuntimeEvidenceInventory {
 /// allocation identities keep no engine object alive and are usable only while
 /// the original executed root remains alive. Link projections before releasing
 /// that root; the encoded records remain usable after it is gone.
+///
+/// The records' allocation is their encoded length: growth never reserves
+/// past the byte allowance and the buffer is shrunk when freezing ends, so
+/// the staged-evidence ledger counts `encoded_records().len()` bytes.
 #[derive(Debug)]
 pub struct FrozenRuntimeEvidence {
     records: Vec<u8>,
@@ -179,7 +287,11 @@ pub enum FreezeFailureKind {
 }
 
 /// Failure contains no truncated records. The count states observations
-/// already known to exist, including MetricsSets inspected before encoding.
+/// already known to exist: the walk reads each instance's MetricsSet
+/// membership as it reaches it, before charging that instance to the
+/// allowance, so a failure counts every instance the walk reached ("at least
+/// N observations", ADR-0181 decision 4), and a failure after the walk
+/// counts them all.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FreezeFailure {
     kind: FreezeFailureKind,
@@ -259,6 +371,8 @@ fn check(cancel: &dyn Fn() -> bool) -> FreezeResult<()> {
 struct Node {
     plan: Arc<dyn ExecutionPlan>,
     parents: Vec<OperatorParentV1>,
+    metrics: Option<MetricsSet>,
+    observations: u32,
 }
 
 // Safe serialized lower bounds, including every required field. Real IDs,
@@ -304,7 +418,24 @@ fn inventory_inner(
             }
             continue;
         }
+        // Read this instance's membership before charging it, so a budget
+        // failure still reports every observation the walk reached. Public
+        // DataFusion metrics() clones its MetricsSet handles. Membership is
+        // captured once, and no later plan traversal can add registrations.
+        let metrics = plan.metrics();
+        let count = metrics.as_ref().map_or(0, |set| set.iter().count());
+        *observed = observed
+            .checked_add(count as u64)
+            .ok_or(FreezeFailureKind::IdentityOverflow)?;
+        let observations = u32::try_from(count).map_err(|_| FreezeFailureKind::IdentityOverflow)?;
         charge(&mut lower, MIN_OPERATOR_BYTES, max_bytes)?;
+        charge(
+            &mut lower,
+            (count as u64)
+                .checked_mul(MIN_OBSERVATION_BYTES)
+                .ok_or(FreezeFailureKind::ExceedsBudget)?,
+            max_bytes,
+        )?;
         let instance =
             u32::try_from(nodes.len()).map_err(|_| FreezeFailureKind::IdentityOverflow)?;
         nodes
@@ -341,36 +472,27 @@ fn inventory_inner(
                 }),
             ));
         }
-        nodes.push(Node { plan, parents });
+        nodes.push(Node {
+            plan,
+            parents,
+            metrics,
+            observations,
+        });
     }
-    let mut writer = RecordWriter {
-        bytes: Vec::new(),
-        maximum: max_bytes,
-        cancel,
-        stop: None,
-    };
+    let mut writer = RecordWriter::new(Vec::new(), max_bytes, cancel);
     let operator_instances =
         u32::try_from(nodes.len()).map_err(|_| FreezeFailureKind::IdentityOverflow)?;
+    // Every membership is known now; the observations follow every operator
+    // record, so each prefix must leave room for all of their minimums.
+    let minimum_observations = observed
+        .checked_mul(MIN_OBSERVATION_BYTES)
+        .ok_or(FreezeFailureKind::ExceedsBudget)?;
     let mut captured_metrics = Vec::new();
     captured_metrics
         .try_reserve(nodes.len())
         .map_err(|_| FreezeFailureKind::AllocationFailed)?;
     for (index, node) in nodes.into_iter().enumerate() {
         check(cancel)?;
-        // Public DataFusion metrics() clones its MetricsSet handles. Membership
-        // is captured once, and no later plan traversal can add registrations.
-        let metrics = node.plan.metrics();
-        let count = metrics.as_ref().map_or(0, |set| set.iter().count());
-        *observed = observed
-            .checked_add(count as u64)
-            .ok_or(FreezeFailureKind::IdentityOverflow)?;
-        charge(
-            &mut lower,
-            (count as u64)
-                .checked_mul(MIN_OBSERVATION_BYTES)
-                .ok_or(FreezeFailureKind::ExceedsBudget)?,
-            max_bytes,
-        )?;
         let label = bounded_display(
             &displayable(node.plan.as_ref()).one_line(),
             writer.remaining(),
@@ -380,30 +502,27 @@ fn inventory_inner(
             instance: index as u32,
             native_kind: node.plan.name(),
             native_label: &label,
-            implicit: index == 0 && executed.implicit_root,
+            implicit: executed.is_implicit(&node.plan),
             output_partitions: node
                 .plan
                 .output_partitioning()
                 .partition_count()
                 .to_string(),
-            metrics: if metrics.is_some() {
+            metrics: if node.metrics.is_some() {
                 OperatorMetricsV1::Exposed
             } else {
                 OperatorMetricsV1::NotExposed
             },
-            observations: u32::try_from(count).map_err(|_| FreezeFailureKind::IdentityOverflow)?,
+            observations: node.observations,
             parents: node.parents,
         })?;
-        let minimum_remaining = observed
-            .checked_mul(MIN_OBSERVATION_BYTES)
-            .ok_or(FreezeFailureKind::ExceedsBudget)?;
-        if minimum_remaining > writer.maximum.saturating_sub(writer.bytes.len() as u64) {
+        if minimum_observations > writer.unwritten() {
             return Err(FreezeFailureKind::ExceedsBudget);
         }
-        captured_metrics.push(metrics);
+        captured_metrics.push(node.metrics);
     }
     Ok(RuntimeEvidenceInventory {
-        operator_records: writer.bytes,
+        operator_records: writer.finish(),
         metrics: captured_metrics,
         operator_instances,
         observations: *observed,
@@ -430,12 +549,7 @@ fn freeze_inventory(
     if operator_records.len() as u64 > max_bytes {
         return Err(FreezeFailureKind::ExceedsBudget);
     }
-    let mut writer = RecordWriter {
-        bytes: operator_records,
-        maximum: max_bytes,
-        cancel,
-        stop: None,
-    };
+    let mut writer = RecordWriter::new(operator_records, max_bytes, cancel);
     let mut summaries = Vec::new();
     for (instance, metrics) in metrics.iter().enumerate() {
         let Some(metrics) = metrics else {
@@ -539,7 +653,7 @@ fn freeze_inventory(
         })?;
     }
     Ok(FrozenRuntimeEvidence {
-        records: writer.bytes,
+        records: writer.finish(),
         counts: FrozenEvidenceCounts {
             operator_instances,
             observations,
@@ -565,17 +679,53 @@ struct RecordWriter<'a> {
     stop: Option<FreezeFailureKind>,
 }
 
-impl RecordWriter<'_> {
+/// The first reservation of a growing record buffer, within its allowance.
+const MIN_RECORD_GROWTH: usize = 8 * 1024;
+
+impl<'a> RecordWriter<'a> {
+    fn new(bytes: Vec<u8>, maximum: u64, cancel: &'a dyn Fn() -> bool) -> Self {
+        Self {
+            bytes,
+            maximum,
+            cancel,
+            stop: None,
+        }
+    }
     fn remaining(&self) -> usize {
-        self.maximum
-            .saturating_sub(self.bytes.len() as u64)
-            .min(usize::MAX as u64) as usize
+        self.unwritten().min(usize::MAX as u64) as usize
+    }
+    fn unwritten(&self) -> u64 {
+        self.maximum.saturating_sub(self.bytes.len() as u64)
     }
     fn record(&mut self, record: &RunEvidenceRecordV1<'_>) -> FreezeResult<()> {
         serde_json::to_writer(&mut *self, record)
             .map_err(|_| self.stop.unwrap_or(FreezeFailureKind::EncodingFailed))?;
         self.write_all(b"\n")
             .map_err(|_| self.stop.unwrap_or(FreezeFailureKind::EncodingFailed))
+    }
+    /// Grow geometrically, never past the allowance: amortized appends with a
+    /// capacity that stays within `maximum` (the caller already checked that
+    /// `additional` fits it), rather than `Vec`'s doubling to nearly twice it.
+    fn reserve(&mut self, additional: usize) -> Result<(), TryReserveError> {
+        let needed = self.bytes.len().saturating_add(additional);
+        if needed <= self.bytes.capacity() {
+            return Ok(());
+        }
+        let ceiling = usize::try_from(self.maximum).unwrap_or(usize::MAX);
+        let target = self
+            .bytes
+            .capacity()
+            .saturating_mul(2)
+            .max(MIN_RECORD_GROWTH)
+            .min(ceiling)
+            .max(needed);
+        self.bytes.try_reserve_exact(target - self.bytes.len())
+    }
+    /// The encoded records, holding no capacity past their length.
+    fn finish(self) -> Vec<u8> {
+        let mut bytes = self.bytes;
+        bytes.shrink_to_fit();
+        bytes
     }
 }
 
@@ -588,7 +738,7 @@ impl Write for RecordWriter<'_> {
             Some(FreezeFailureKind::Canceled)
         } else if bytes.len() > self.remaining() {
             Some(FreezeFailureKind::ExceedsBudget)
-        } else if self.bytes.try_reserve(bytes.len()).is_err() {
+        } else if self.reserve(bytes.len()).is_err() {
             Some(FreezeFailureKind::AllocationFailed)
         } else {
             None

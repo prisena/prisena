@@ -104,6 +104,14 @@ pub async fn prepare_datafusion_run(
     } else {
         physical
     };
+    // Before the Planned phase is drawn, so the subquery input wrappers that
+    // execute are the instances both physical phases draw (ADR-0180 decision
+    // 10, ADR-0181 decision 6).
+    let (physical, wrappers) =
+        run_evidence::coalesce_scalar_subquery_inputs(physical).map_err(|error| {
+            ExecutionRunError::datafusion(error, "Scalar subquery input planning failed")
+                .at_stage(ExecutionRunErrorStage::Planning)
+        })?;
 
     let unoptimized_artifact = logical_artifact(
         run_id,
@@ -141,7 +149,8 @@ pub async fn prepare_datafusion_run(
     );
 
     let output_schema = physical.schema();
-    let executed = run_evidence::ExecutedPlan::new(Arc::clone(&physical));
+    let executed =
+        run_evidence::ExecutedPlan::with_implicit_wrappers(Arc::clone(&physical), wrappers);
     let columns = output_schema
         .fields()
         .iter()

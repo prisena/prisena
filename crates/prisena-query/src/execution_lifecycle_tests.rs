@@ -383,6 +383,130 @@ async fn zero_partition_drain_starts_the_empty_stream_without_executing_the_root
     assert_eq!(control.metric_reads.load(Ordering::SeqCst), 0);
 }
 
+/// Scenario 22 at the R layer: a multi-partition root's Executed phase is
+/// drawn from the root that actually executed, DataFusion's implicit
+/// `CoalescePartitionsExec`, whose own output_rows counts every row; the
+/// Planned phase still draws the planned root.
+#[tokio::test]
+async fn a_multi_partition_executed_phase_starts_at_its_implicit_coalescer_with_every_row() {
+    use datafusion::arrow::array::Int64Array;
+    use datafusion::arrow::datatypes::{DataType, Field, Schema};
+    use datafusion::arrow::record_batch::RecordBatch;
+    use datafusion::datasource::MemTable;
+    use datafusion::prelude::SessionConfig;
+
+    let schema = Arc::new(Schema::new(vec![Field::new(
+        "value",
+        DataType::Int64,
+        false,
+    )]));
+    let partitions = (0..4_i64)
+        .map(|partition| {
+            vec![
+                RecordBatch::try_new(
+                    Arc::clone(&schema),
+                    vec![Arc::new(Int64Array::from(vec![partition; 3]))],
+                )
+                .unwrap(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    let context = SessionContext::new_with_config(SessionConfig::new().with_target_partitions(4));
+    context
+        .register_table(
+            "data",
+            Arc::new(MemTable::try_new(schema, partitions).unwrap()),
+        )
+        .unwrap();
+    let dataframe = context.sql("SELECT value FROM data").await.unwrap();
+    let mut planned = prepare_datafusion_run(
+        dataframe,
+        "partitioned-run",
+        ExecutionRetentionLimits::managed_defaults(100),
+        ExecutionCooperation::EngineDefault,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(planned.executed_plan().implicit_root());
+    let output = planned
+        .drain(
+            context.task_ctx(),
+            RuntimeMetricsCapture::Collect,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(output.total_rows, 12);
+    let [.., planned_phase, executed_phase] = output.plan_evidence.artifacts.as_slice() else {
+        panic!("four plan phases");
+    };
+    assert_eq!(planned_phase.phase.native_id, "physical.planned");
+    assert_eq!(executed_phase.phase.native_id, "physical.executed");
+    let planned_root = &planned_phase.projections[0].nodes[0];
+    assert_ne!(planned_root.native_kind, "CoalescePartitionsExec");
+    assert!(!planned_phase.raw.text.starts_with("CoalescePartitionsExec"));
+    let executed_root = &executed_phase.projections[0].nodes[0];
+    assert_eq!(executed_root.native_kind, "CoalescePartitionsExec");
+    assert!(
+        executed_phase
+            .raw
+            .text
+            .starts_with("CoalescePartitionsExec")
+    );
+    assert_eq!(
+        executed_root
+            .metrics
+            .iter()
+            .filter(|metric| metric.name == "output_rows")
+            .map(|metric| metric.value.as_str())
+            .collect::<Vec<_>>(),
+        ["12"]
+    );
+    // The coalescer's child is the planned root, drawn again below it.
+    assert_eq!(
+        executed_phase.projections[0].nodes[1].native_kind,
+        planned_root.native_kind
+    );
+    // The executor's phases are exactly the Run Evidence segment's four, in
+    // its order and with its bindings, which the frontend decoder requires.
+    use prisena_model::query_result::{ExecutionBinding, PlanPhaseFamily};
+    use prisena_model::run_evidence::RUN_PLAN_PHASES_V1;
+    assert_eq!(
+        output.plan_evidence.artifacts.len(),
+        RUN_PLAN_PHASES_V1.len()
+    );
+    for (artifact, phase) in output
+        .plan_evidence
+        .artifacts
+        .iter()
+        .zip(RUN_PLAN_PHASES_V1)
+    {
+        assert_eq!(
+            (
+                artifact.phase.native_id,
+                artifact.phase.native_name,
+                artifact.phase.order,
+                artifact.phase.family
+            ),
+            (
+                phase.native_id,
+                phase.native_name,
+                phase.order,
+                phase.family
+            )
+        );
+        let binding = if phase.family == PlanPhaseFamily::Logical {
+            ExecutionBinding::PlanOnly
+        } else {
+            ExecutionBinding::SameExecutionInstance
+        };
+        assert_eq!(artifact.execution_binding, binding);
+    }
+}
+
 #[tokio::test]
 async fn a_stream_poll_panic_preserves_the_owner_and_consumes_its_attempt() {
     let (context, control) = context(Mode::PollPanic);

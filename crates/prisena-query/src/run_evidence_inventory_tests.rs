@@ -346,12 +346,70 @@ fn separate_inventory_and_freeze_share_one_exact_budget_and_fail_all_or_nothing(
         failure.at_least_observations(),
         baseline.counts().observations
     );
+    // An allowance too small for even one operator record still reports the
+    // membership the walk read before charging it.
+    let failure = inventory_runtime_evidence(&executed, 1, || false).unwrap_err();
+    assert_eq!(failure.kind(), FreezeFailureKind::ExceedsBudget);
     assert_eq!(
-        inventory_runtime_evidence(&executed, 1, || false)
-            .unwrap_err()
-            .kind(),
-        FreezeFailureKind::ExceedsBudget
+        failure.at_least_observations(),
+        baseline.counts().observations
     );
+}
+
+#[test]
+fn a_budget_failure_counts_every_membership_the_walk_reached() {
+    let leaf = source(vec![], true);
+    let root = source(vec![erased(&leaf)], true);
+    let executed = ExecutedPlan::new(erased(&root));
+    let per_source = root.metrics.clone_inner().iter().count() as u64;
+    assert_eq!(per_source, leaf.metrics.clone_inner().iter().count() as u64);
+    assert!(per_source > 0);
+    let failure = |budget| {
+        let failure = inventory_runtime_evidence(&executed, budget, || false).unwrap_err();
+        assert_eq!(failure.kind(), FreezeFailureKind::ExceedsBudget);
+        failure.at_least_observations()
+    };
+    // The root's membership is read before its first charge.
+    assert_eq!(failure(1), per_source);
+    // Room for the root's walk charge only: the leaf is read, then refused.
+    let root_charge = MIN_OPERATOR_BYTES + per_source * MIN_OBSERVATION_BYTES + MIN_PARENT_BYTES;
+    assert_eq!(failure(root_charge), 2 * per_source);
+    // The whole walk fits, its exact records do not: all of them count.
+    assert_eq!(
+        failure(root_charge + MIN_OPERATOR_BYTES + per_source * MIN_OBSERVATION_BYTES),
+        2 * per_source
+    );
+    let frozen = inventory_runtime_evidence(&executed, BUDGET, || false)
+        .unwrap()
+        .freeze(BUDGET, || false)
+        .unwrap();
+    assert_eq!(frozen.counts().observations, 2 * per_source);
+}
+
+#[test]
+fn retained_record_buffers_hold_their_encoded_length_and_never_grow_past_the_allowance() {
+    let source = source(vec![], true);
+    let executed = ExecutedPlan::new(erased(&source));
+    let inventory = inventory_runtime_evidence(&executed, BUDGET, || false).unwrap();
+    assert!(!inventory.operator_records.is_empty());
+    assert_eq!(
+        inventory.operator_records.capacity(),
+        inventory.operator_records.len()
+    );
+    let frozen = inventory.freeze(BUDGET, || false).unwrap();
+    assert_eq!(frozen.records.capacity(), frozen.records.len());
+    // Writing a little past each power of two would leave Vec's doubling
+    // with nearly twice the bytes; the writer stays within its allowance.
+    let maximum = 100_000;
+    let mut writer = RecordWriter::new(Vec::new(), maximum, &|| false);
+    for _ in 0..(maximum / 100) {
+        writer.write_all(&[b'x'; 100]).unwrap();
+        assert!(writer.bytes.capacity() as u64 <= maximum);
+    }
+    assert!(writer.write_all(b"x").is_err(), "the allowance is exact");
+    assert_eq!(writer.stop, Some(FreezeFailureKind::ExceedsBudget));
+    let bytes = writer.finish();
+    assert_eq!((bytes.len(), bytes.capacity()), (100_000, 100_000));
 }
 
 #[derive(Debug)]

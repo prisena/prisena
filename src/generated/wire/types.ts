@@ -1384,7 +1384,7 @@ export type RemoteDiscoveryOperation = ("bucketDiscovery" | "bucketRegionResolut
 export type RemoteReadLimitingAxis = ("operationDeadline" | "httpAttempts" | "listPages" | "listItems" | "wireBodyBytes");
 export type RemoteReadOutcome = ("succeeded" | "failed");
 /**
- * One line of the segment. Byte order in the segment: `head`, `planPhase` × n, `operator` × …, `observation` × …, `summary` × …, `end`. Struct variants only: schemars renders internally tagged newtype variants as `allOf`, which a closed object cannot express.
+ * One line of the segment. Byte order in the segment: `head`, `planPhase` × 4, `operator` × …, `observation` × …, `summary` × …, `end`. Struct variants only: schemars renders internally tagged newtype variants as `allOf`, which a closed object cannot express.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "RunEvidenceRecordV1".
@@ -1506,6 +1506,9 @@ export type RunEvidenceRecordV1 = ({
 } | {
     readonly observations: number;
     readonly operatorInstances: number;
+    /**
+     * Always [`RUN_PLAN_PHASE_COUNT_V1`]: a segment is complete only with every phase of [`RUN_PLAN_PHASES_V1`].
+     */
     readonly planPhases: number;
     readonly record: "end";
     readonly summaries: number;
@@ -3740,12 +3743,14 @@ export interface PlanEvidence {
  */
 export interface PlanEvidenceHeadV1 {
     readonly limits: RunPlanEvidenceLimitsV1;
-    readonly producer: PlanProducer;
+    readonly producer: RunPlanProducerV1;
     /**
      * The constant `1`.
      */
     readonly schemaVersion: 1;
     /**
+     * Evidence-scope warnings. A producer cuts a longer warning, such as one quoting an engine error, to [`MAX_DESCRIPTION_CHARS`].
+     *
      * @maxItems 16
      */
     readonly warnings: readonly string[];
@@ -4612,17 +4617,27 @@ export interface RunMetric {
     readonly value: string;
 }
 /**
- * One phase in the new segment, independent of the current frame's embedded bounded metric projections. The raw plan and its graph retain their own limits.
+ * One phase in the new segment, independent of the current frame's embedded bounded metric projections. The raw plan and its graph retain their own limits, and every string and collection here has a static cap.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "RunPlanArtifactV1".
  */
 export interface RunPlanArtifactV1 {
+    /**
+     * `{runId}/plan/{phase}`.
+     */
     readonly artifactId: string;
     readonly availability: ArtifactAvailability;
     readonly executionBinding: ExecutionBinding;
-    readonly phase: PlanPhase;
-    readonly projections: readonly RunPlanProjectionV1[];
+    readonly phase: RunPlanPhaseV1;
+    /**
+     * @minItems 1
+     * @maxItems 1
+     */
+    readonly projections: [
+        RunPlanProjectionV1,
+        ...readonly (RunPlanProjectionV1)[]
+    ];
     readonly raw: RawPlanEvidence;
     /**
      * @maxItems 16
@@ -4647,6 +4662,16 @@ export interface RunPlanEvidenceLimitsV1 {
     readonly maxRawBytes: number;
     readonly maxWarningsPerScope: number;
 }
+/**
+ * One bounded operator attribute. The schema states the static byte maxima; the decoder holds each to the head's declared limits.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RunPlanNodeAttributeV1".
+ */
+export interface RunPlanNodeAttributeV1 {
+    readonly name: string;
+    readonly value: string;
+}
 export interface RunPlanNodeShortfallV1 {
     readonly atLeast: boolean;
     readonly kind: RunPlanNodeShortfallKindV1;
@@ -4657,16 +4682,58 @@ export interface RunPlanNodeShortfallV1 {
      */
     readonly warningIndices: readonly number[];
 }
+/**
+ * A plan phase's identity: one of [`RUN_PLAN_PHASES_V1`], at its position.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RunPlanPhaseV1".
+ */
+export interface RunPlanPhaseV1 {
+    readonly family: PlanPhaseFamily;
+    readonly nativeId: string;
+    readonly nativeName: string;
+    readonly order: number;
+}
+/**
+ * The engine that produced the plan phases, bounded like the head's own engine version.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RunPlanProducerV1".
+ */
+export interface RunPlanProducerV1 {
+    readonly engineVersion: string;
+    readonly namespace: string;
+}
+/**
+ * One input edge between two nodes of the same projection.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RunPlanProjectionEdgeV1".
+ */
+export interface RunPlanProjectionEdgeV1 {
+    readonly kind: PlanEdgeKind;
+    readonly source: string;
+    readonly target: string;
+}
 export interface RunPlanProjectionNodeV1 {
     /**
      * @maxItems 16
      */
-    readonly attributes: readonly PlanNodeAttribute[];
+    readonly attributes: readonly RunPlanNodeAttributeV1[];
+    /**
+     * `{artifactId}/node/{n}`.
+     */
     readonly id: string;
+    /**
+     * The schema states the static byte maximum; the decoder holds it to the head's declared `maxNodeKindBytes`.
+     */
     readonly nativeKind: string;
+    /**
+     * As `nativeKind`, against `maxNodeLabelBytes`.
+     */
     readonly nativeLabel: string;
     /**
-     * The instance drawn by an Executed projection, when runtime metrics were collected. Other phases have no executed-graph instance identity.
+     * The instance an Executed node draws. Every Executed node names one when the segment holds operator records, and none does when it holds none (metrics off or not kept); Planned and logical nodes never do.
      */
     readonly operatorInstanceId?: number;
     /**
@@ -4686,11 +4753,14 @@ export interface RunPlanProjectionSchemaV1 {
 }
 export interface RunPlanProjectionV1 {
     readonly completeness: PlanCompleteness;
+    /**
+     * Its artifact's `artifactId`.
+     */
     readonly derivedFrom: string;
     /**
      * @maxItems 4096
      */
-    readonly edges: readonly PlanProjectionEdge[];
+    readonly edges: readonly RunPlanProjectionEdgeV1[];
     /**
      * @maxItems 2048
      */
