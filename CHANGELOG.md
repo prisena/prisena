@@ -5,6 +5,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Query editors adapt to their own Pane's size ([#659](https://github.com/prisena/prisena/issues/659)).
+  SQL keeps at least three visible lines; with the Tool Panel closed, the
+  minimum 400×270 Window fits the editor and one Current Run line without
+  page scrolling. Below 576px,
+  binding text, the Run name/duration and the SQL-changed text give way;
+  below 320px, the heading gives way and Collect metrics reads Metrics.
+  Controls retain their full accessible names and help. Binding and refusal
+  details remain reachable, and only a shorter Pane scrolls the Query page,
+  using its existing remembered scroll position.
+
 - Separate Query preparation from its single execution attempt. The Worker
   keeps the prepared owner and its actual plan through success, execution
   failure or cancellation, then releases engine owners before runtime drain.

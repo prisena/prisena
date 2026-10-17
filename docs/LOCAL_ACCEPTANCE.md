@@ -128,15 +128,24 @@ comparison use the off state.
    Run's Tab asks first and then cancels and closes it, while closing an
    Editor Window by hand sends such a Tab back to the main window; and that
    with "Collect metrics" unticked the Run keeps its Results and four plan
-   phases, the Executed one without runtime metrics. The editor lists Parquet's metadata tables (`row_groups`,
-   `column_chunks`, `pages`) under the `data` binding: run
+   phases, the Executed one without runtime metrics. The editor's **Query table
+   bindings** help retains Parquet's metadata tables (`row_groups`,
+   `column_chunks`, `pages`) beside the `data` binding: run
    `SELECT row_group, num_rows FROM row_groups;`, confirm completion offers
    their columns after `FROM row_groups`, and that the Run's context rail
    names `row_groups` as the table read. For deterministic cancellation and failure, start with
    `PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev`:
    a statement beginning with `/* prisena-test:hold */` holds until canceled
    and one beginning with `/* prisena-test:fail */` fails
-   ([Building Prisena](BUILD.md#selection)).
+   ([Building Prisena](BUILD.md#selection)). With the Tool Panel closed,
+   check the Query editor at 400×270: three visible SQL lines and one Current
+   Run line, no page or Window scrolling. Check 980×680 with both Side Bars
+   open, an Editor Window and short/narrow splits. The page's own width
+   chooses compact binding/status/SQL-changed controls below 576px, then the
+   hidden heading and Metrics label below 320px; Run/Cancel and the checkbox
+   remain available. Only a shorter Pane scrolls the page, remembering its
+   position. Check light/dark/system, completion and Undo, full binding and
+   refusal help, and a lost Session's Reopen above its retained editor.
 5. Choose **Data generator**, generate at least one TPC-H table as Parquet
    into a disposable folder, then open the published file and query it.
    Confirm cancellation and Window-close both drain the task without
@@ -210,6 +219,14 @@ layout/theme matrices and credential-vault flows
 than relabelling an older report as fresh. The earlier startup and frontend
 regression checklists are archived under [research](research/) as historical
 inputs.
+
+## Query editor responsive presentation, 2026-10-17
+
+The [Browser Mock responsive record](research/query-editor-responsive-browser-acceptance-20261017.md)
+binds the editor's minimum-size, own-width thresholds, short split scrolling,
+completion/undo and appearance checks to `23246d5a`. Refusal and lost-Session
+checks used presentation fixtures. This is frontend evidence; it adds no
+native acceptance and does not cover the future Run page.
 
 ## Query Run lifecycle smoke, 2026-10-17
 

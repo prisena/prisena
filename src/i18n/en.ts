@@ -1382,7 +1382,7 @@ export const en = {
   // outright while this Window reads a source, so the wait is real and the
   // reader is entitled to know which of the two it is.
   "query.blockedByOpen": "A source is opening in this Window. Run returns when its reader finishes.",
-  "query.title": "Single-file query",
+  "query.title": "Query",
   "query.tableBinding": "Table binding",
   "query.currentFile": "Current file",
   "query.bindingAria": "Table data represents the current file {sourceName}",
@@ -1410,6 +1410,8 @@ export const en = {
   "query.resultRowsRetained": "{captured} of {total} result rows retained",
   "query.batchObservations": "{captured} of {total} batch observations retained",
   "query.collectMetrics": "Collect metrics",
+  "query.metricsShort": "Metrics",
+  "query.bindingHelp": "Query table bindings",
   "query.collectMetricsHelp": "Collect the engine's runtime metrics during the next Run. Turned off, the Run still returns its Results and every plan phase, without runtime metrics.",
   "query.runLineAria": "Current Run",
   "query.noRunYet": "No Run yet · Run opens each Run on its own page",

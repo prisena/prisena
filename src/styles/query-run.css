@@ -6,20 +6,50 @@
 
 /* ---- Editor page ------------------------------------------------------- */
 
-.query-editor-head-actions { min-width: 0; display: inline-flex; align-items: center; gap: 10px; }
+.query-editor-page { width: 100%; height: 100%; min-width: 0; min-height: 0; container: query-editor / size; }
+.query-editor-page__content { width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 14px 15px 20px; }
+.query-editor-panel { height: 100%; min-height: 164px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.query-editor-panel > .panel__header { min-width: 0; flex-wrap: nowrap; }
+.query-editor-panel > .panel__header > .panel__actions { min-width: 0; flex: 1; justify-content: flex-end; }
+/* Three 19px lines plus the fallback editor's padding and border; the short
+ * page query below reduces both the line gauge and this floor together. */
+.query-editor-panel > .panel__body { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, auto) auto; grid-template-rows: [refusal] auto [editor] minmax(77px, 1fr) [error] auto [run] auto; column-gap: 8px; }
+.query-editor-panel .sql-editor { grid-row: editor; grid-column: 1 / -1; min-width: 0; min-height: 77px; max-height: none; }
+.query-editor-panel .sql-editor--codemirror .cm-editor,
+.query-editor-panel .sql-editor--codemirror .cm-scroller { min-height: 0; }
+.query-editor-panel > .panel__body > .query-error { grid-row: error; grid-column: 1 / -1; }
+.query-editor-head-actions { width: 100%; min-width: 0; display: inline-flex; align-items: center; gap: 10px; }
+.query-editor-binding { min-width: 30px; flex: 1; display: inline-flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.query-editor-binding__summary { min-width: 0; max-width: 240px; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-xs); white-space: nowrap; }
+.query-editor-binding__summary > .workbench-icon { width: 11px; height: 11px; }
+.query-editor-binding__summary > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.query-binding-help.control-button { flex: none; min-width: 24px; padding: 0 4px; }
+.query-editor-actions { flex: none; }
 .query-editor-actions.control-row > button { min-width: 7.5rem; }
+/* Query's own container decides when its action becomes an icon. The shared
+ * Workspace Pane rule must not hide its words at a different width. */
+.query-editor-actions.control-row > button > span:last-child { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: nowrap; }
 .query-metrics-check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; cursor: pointer; }
 .query-metrics-check input { margin: 0; accent-color: var(--accent); }
 .query-metrics-check:has(input:disabled) { color: var(--text-faint); cursor: default; }
-.query-refusal > .query-error { margin: 0 0 9px; }
+.query-metrics-check__short { display: none; }
+.query-refusal { grid-row: refusal; grid-column: 1 / -1; min-width: 0; }
+.query-refusal .query-error { margin: 0 0 9px; overflow-wrap: anywhere; }
+.query-refusal__details.control-button { display: none; }
 .query-error__kicker { display: block; margin-bottom: 2px; font-size: var(--font-size-2xs); font-weight: 720; letter-spacing: .065em; text-transform: uppercase; }
 
-.query-run-line { min-width: 0; min-height: 30px; display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; margin-top: 8px; color: var(--text-secondary); font-size: var(--font-size-xs); }
+.query-run-line { grid-row: run; grid-column: 1 / -1; min-width: 0; min-height: 30px; display: grid; grid-template-columns: subgrid; align-items: center; margin-top: 8px; color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; }
+.query-run-line__idle,
+.query-run-line__status { grid-column: 1; }
 .query-run-line__idle { min-width: 0; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
-.query-run-line__status { min-width: 0; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.query-run-line__status { min-width: 0; display: inline-flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; }
+.query-run-line__status > :not(.query-run-line__state) { flex: none; }
+.query-run-line__state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .query-run-line__status strong { color: var(--text-heading); font-weight: 650; }
 .query-run-line__status.is-failed .query-run-line__state { color: var(--status-danger-fg); font-weight: 600; }
-.query-run-line__spacer { flex: 1 1 auto; }
+.query-run-line__go { grid-column: 2; }
+.query-run-line > .query-sql-changed { grid-column: 3; }
+.query-run-line > .query-runs-menu__trigger { grid-column: 4; }
 .query-run-line .control-button { min-height: 24px; }
 
 .query-sql-changed { min-width: 0; min-height: 20px; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; overflow: hidden; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: 999px; font-size: var(--font-size-2xs); white-space: nowrap; }
@@ -28,12 +58,70 @@
 .query-sql-changed__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .query-run-sql-popover,
-.query-runs-menu { z-index: 1200; display: grid; gap: 8px; padding: 8px; color: var(--menu-fg); background: var(--surface-overlay); border: 1px solid var(--menu-border); border-radius: var(--radius-outer); box-shadow: var(--shadow-menu); font-size: var(--font-size-xs); }
+.query-runs-menu,
+.query-binding-popover,
+.query-refusal-popover { z-index: 1200; display: grid; gap: 8px; padding: 8px; color: var(--menu-fg); background: var(--surface-overlay); border: 1px solid var(--menu-border); border-radius: var(--radius-outer); box-shadow: var(--shadow-menu); font-size: var(--font-size-xs); }
+.query-binding-popover,
+.query-refusal-popover { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+.query-binding-popover .query-source-binding,
+.query-refusal-popover .query-error { margin: 0; }
 .query-run-sql-popover { width: min(520px, calc(100vw - 32px)); }
 .query-run-sql-popover__caption,
 .query-runs-menu__caption { margin: 0; color: var(--text-muted); font-size: var(--font-size-2xs); }
 .query-run-sql-popover__code { max-height: 220px; margin: 0; padding: 7px 9px; overflow: auto; color: var(--text-code); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; }
 .query-run-sql-popover .control-row { justify-self: end; }
+
+@container query-editor (width < 576px) {
+  .query-editor-binding__summary,
+  .query-run-line__name,
+  .query-run-line__status > .run-status-fact,
+  .query-sql-changed__text { display: none; }
+  .query-editor-panel > .panel__header { gap: 6px; }
+  .query-editor-head-actions { gap: 6px; }
+  .query-editor-binding { min-width: 24px; }
+  .query-editor-actions.control-row > button { min-width: 26px; padding: 0 6px; }
+  .query-editor-actions.control-row > button > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .query-editor-panel > .panel__body { grid-template-columns: minmax(0, 1fr) auto minmax(0, auto) auto; column-gap: 6px; }
+  .query-run-line__status { gap: 5px; }
+  .query-run-line .control-button { padding: 0 6px; }
+  .query-sql-changed { width: 22px; min-width: 22px; justify-content: center; padding: 0; }
+}
+
+@container query-editor (width < 576px) or (height < 240px) {
+  .query-run-line.has-refusal > :is(.query-run-line__status, .query-run-line__idle) { visibility: hidden; }
+  .query-refusal { z-index: 1; grid-row: run; grid-column: 1; align-self: stretch; display: flex; align-items: center; gap: 3px; margin-top: 8px; }
+  .query-refusal__alert { min-width: 0; flex: 1; }
+  .query-refusal .query-error { margin: 0; padding: 0; overflow: hidden; color: var(--status-danger-fg); background: transparent; border: 0; font-size: var(--font-size-xs); line-height: 30px; white-space: nowrap; }
+  .query-refusal .query-error > :not(strong) { display: none; }
+  .query-refusal .query-error > strong { display: block; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
+  .query-refusal__details.control-button { display: inline-flex; flex: none; min-width: 20px; min-height: 24px; padding: 0 3px; color: var(--status-danger-fg); background: transparent; border-color: transparent; }
+}
+
+@container query-editor (width < 320px) {
+  .query-editor-panel > .panel__header > .panel__heading,
+  .query-metrics-check__full { display: none; }
+  .query-metrics-check__short { display: inline; }
+  .query-run-line > .query-runs-menu__trigger { min-width: 24px; }
+  .query-runs-menu__label,
+  .query-runs-menu__trigger > .workbench-icon { display: none; }
+}
+
+/* The 147px minimum-Window page has 127px inside these insets: a 31px
+ * header, an 8px seam, 50px SQL (48px inside its border) and a 38px run line.
+ * Only a still shorter Pane needs the page's scroll fallback. */
+@container query-editor (height < 240px) {
+  .query-editor-page__content { padding: 10px; }
+  .query-editor-panel { min-height: 127px; }
+  .query-editor-panel > .panel__header { min-height: 31px; padding: 0 0 4px; }
+  .query-editor-panel:not(.is-flush) > .panel__body { grid-template-rows: [refusal] auto [editor] minmax(50px, 1fr) [error] auto [run] auto; padding-top: 8px; }
+  .query-editor-panel .sql-editor { min-height: 50px; }
+  .query-editor-panel .sql-editor .cm-content { padding-block: 0; line-height: 16px; }
+  .query-editor-panel .cm-gutterElement { line-height: 16px; }
+  .query-editor-panel :is(.sql-editor-loading__content, .sql-editor-loading__gutter) { min-height: 0; padding-top: 0; padding-bottom: 0; line-height: 16px; }
+  .query-editor-panel :is(.sql-editor__highlight, .sql-editor textarea) { padding-top: 0; padding-bottom: 0; line-height: 16px; }
+  .query-editor-panel .sql-gutter__content { padding-top: 0; }
+  .query-editor-panel .sql-gutter span { height: 16px; line-height: 16px; }
+}
 
 .query-runs-menu { width: min(620px, calc(100vw - 32px)); max-height: min(420px, calc(100vh - 80px)); overflow: auto; }
 .query-runs-menu__trigger .workbench-icon { width: 12px; height: 12px; }

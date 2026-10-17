@@ -54,7 +54,9 @@ test("a Query failure has one primary alert and no shell/Properties duplicate", 
     const nonemptyAlerts = elements(markup, (tag) => tag.includes('role="alert"'))
       .filter((element) => textOf(element).trim());
     expect(nonemptyAlerts).toHaveLength(1);
-    expect(markup.match(/This SQL could not be planned\./g)).toHaveLength(1);
+    // The narrow presentation repeats the full reason in its hover title;
+    // there is still one visible copy, owned by the one primary alert.
+    expect(textOf(markup).match(/This SQL could not be planned\./g)).toHaveLength(1);
     expect(markup).not.toContain("evidence-warnings is-standalone");
   } finally {
     if (previous) Object.defineProperty(globalThis, "window", previous);
