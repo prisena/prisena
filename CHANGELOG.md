@@ -5,6 +5,23 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Tighten the Run Evidence contract before its first producer adopts it
+  (ADR-0181). The frontend reader now accepts a complete segment only with
+  the four plan phases in executor order, and requires every Executed node to
+  name the operator instance it draws whenever the segment holds operator
+  records, and none when it holds none. The head and plan phases gain static
+  caps on every string and collection, so the plan half of a segment is
+  bounded outside the per-Run budget. The freezer's buffers never grow past
+  their allowance and keep only their encoded length, and a budget failure
+  reports at least every observation the walk read. A tracked Rust-emitted
+  golden segment is now decoded by the Bun suite. Summaries keep DataFusion's
+  own arithmetic, as its EXPLAIN ANALYZE prints it: Times [0, 0, 5] summarize
+  to 7 ns. A multi-partition scalar subquery input now executes through a
+  `CoalescePartitionsExec` that preparation places in the plan, where
+  DataFusion would otherwise build a temporary one whose metrics no plan
+  reaches; current V2 Runs show that wrapper in their Planned and Executed
+  phases. Production Query Jobs still use the V2 frame.
+
 - Split the standalone Run Evidence freezer into inventory and final value
   capture. Inventory copies the actual graph's identity and native labels and
   keeps its metric handles without directly retaining the execution plan.

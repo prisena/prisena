@@ -11,17 +11,31 @@ use datafusion::arrow::datatypes::Schema;
 use datafusion::common::Result;
 use datafusion::common::tree_node::TreeNodeRecursion;
 use datafusion::execution::TaskContext;
+use datafusion::logical_expr::LogicalPlan;
 use datafusion::physical_expr::PhysicalExpr;
 use datafusion::physical_plan::empty::EmptyExec;
 use datafusion::physical_plan::metrics::{
     Count, CustomMetricValue, Gauge, Label, Metric, MetricCategory, MetricType, MetricValue,
     MetricsSet, PruningMetrics, RatioMergeStrategy, RatioMetrics, Time, Timestamp,
 };
+use datafusion::physical_plan::scalar_subquery::ScalarSubqueryExec;
 use datafusion::physical_plan::{
-    DisplayAs, DisplayFormatType, ExecutionPlan, PlanProperties, SendableRecordBatchStream,
+    DisplayAs, DisplayFormatType, ExecutionPlan, ExecutionPlanProperties, PlanProperties,
+    SendableRecordBatchStream, displayable,
 };
 use datafusion::prelude::SessionContext;
 use futures::TryStreamExt;
+use prisena_model::query_result::{
+    ArtifactAvailability, ExecutionBinding, NativePlanEvidence, PLAN_TEXT_MEDIA_TYPE,
+    PlanCompleteness, PlanEdgeKind, QueryCaptureProfileV1, RuntimeMetricsCapture,
+};
+use prisena_model::run_evidence::{
+    PlanEvidenceHeadV1, RUN_EVIDENCE_SCHEMA_V1, RUN_PLAN_PHASE_COUNT_V1, RUN_PLAN_PHASES_V1,
+    RUN_PLAN_PROJECTION_SCHEMA, RUN_PLAN_PROJECTION_VERSION, RunEvidenceRecordV1,
+    RunPlanArtifactV1, RunPlanEvidenceLimitsV1, RunPlanPhaseV1, RunPlanProducerV1,
+    RunPlanProjectionEdgeV1, RunPlanProjectionNodeV1, RunPlanProjectionSchemaV1,
+    RunPlanProjectionV1,
+};
 use serde_json::{Value, json};
 
 use crate::run_evidence::{
@@ -833,64 +847,695 @@ fn frozen_records_and_summaries_are_isolated_from_later_engine_metric_mutation()
     );
 }
 
-/// Produce real engine records for the frontend decoder's optional cross-stack
-/// regression. The explicit path must not exist; this never updates a repository
-/// fixture. It exercises a fully drained in-memory graph, not the Worker's
-/// pending terminal barrier or segmented delivery.
-#[tokio::test]
-#[ignore = "set PRISENA_RUN_EVIDENCE_EXPORT to a new output file for decoder validation"]
-async fn export_real_run_evidence_for_decoder() {
-    use std::io::Write;
+// Whole segments. These helpers stand in for the segment writer that follows
+// the terminal barrier: each plan phase is drawn in the projection's preorder,
+// and the Executed phase links every node to its frozen instance while the
+// original executed root is alive. No current Worker operation writes them.
 
+/// The instance an executed plan node draws, while its root is alive.
+type InstanceOf<'a> = &'a dyn Fn(&Arc<dyn ExecutionPlan>) -> Option<u32>;
+
+/// One plan phase drawn from a physical root; `link` names the Executed
+/// phase's instances.
+fn physical_phase(
+    run_id: &str,
+    phase: RunPlanPhaseV1,
+    root: &Arc<dyn ExecutionPlan>,
+    link: Option<InstanceOf<'_>>,
+) -> RunPlanArtifactV1 {
+    let artifact_id = format!("{run_id}/plan/{}", phase.native_id);
+    let mut nodes = Vec::new();
+    let mut edges = Vec::new();
+    let mut pending = vec![(Arc::clone(root), None::<String>)];
+    while let Some((plan, parent)) = pending.pop() {
+        let id = format!("{artifact_id}/node/{}", nodes.len());
+        if let Some(source) = parent {
+            edges.push(RunPlanProjectionEdgeV1 {
+                source,
+                target: id.clone(),
+                kind: PlanEdgeKind::Input,
+            });
+        }
+        for child in plan.children().into_iter().rev() {
+            pending.push((Arc::clone(child), Some(id.clone())));
+        }
+        nodes.push(RunPlanProjectionNodeV1 {
+            id,
+            native_kind: plan.name().to_owned(),
+            native_label: displayable(plan.as_ref()).one_line().to_string(),
+            attributes: Vec::new(),
+            operator_instance_id: link.map(|link| link(&plan).expect("an executed instance")),
+            shortfalls: Vec::new(),
+        });
+    }
+    let raw = displayable(root.as_ref()).indent(true).to_string();
+    plan_artifact(
+        artifact_id,
+        phase,
+        ExecutionBinding::SameExecutionInstance,
+        raw,
+        nodes,
+        edges,
+    )
+}
+
+/// One plan phase drawn from a logical root.
+fn logical_phase(run_id: &str, phase: RunPlanPhaseV1, root: &LogicalPlan) -> RunPlanArtifactV1 {
+    let artifact_id = format!("{run_id}/plan/{}", phase.native_id);
+    let mut nodes = Vec::new();
+    let mut edges = Vec::new();
+    let mut pending = vec![(root, None::<String>)];
+    while let Some((plan, parent)) = pending.pop() {
+        let id = format!("{artifact_id}/node/{}", nodes.len());
+        if let Some(source) = parent {
+            edges.push(RunPlanProjectionEdgeV1 {
+                source,
+                target: id.clone(),
+                kind: PlanEdgeKind::Input,
+            });
+        }
+        for child in plan.inputs().into_iter().rev() {
+            pending.push((child, Some(id.clone())));
+        }
+        nodes.push(RunPlanProjectionNodeV1 {
+            id,
+            native_kind: crate::logical_kind(plan),
+            native_label: plan.display().to_string(),
+            attributes: Vec::new(),
+            operator_instance_id: None,
+            shortfalls: Vec::new(),
+        });
+    }
+    let raw = root.display_indent_schema().to_string();
+    plan_artifact(
+        artifact_id,
+        phase,
+        ExecutionBinding::PlanOnly,
+        raw,
+        nodes,
+        edges,
+    )
+}
+
+fn plan_artifact(
+    artifact_id: String,
+    phase: RunPlanPhaseV1,
+    execution_binding: ExecutionBinding,
+    text: String,
+    nodes: Vec<RunPlanProjectionNodeV1>,
+    edges: Vec<RunPlanProjectionEdgeV1>,
+) -> RunPlanArtifactV1 {
+    RunPlanArtifactV1 {
+        phase,
+        execution_binding,
+        availability: ArtifactAvailability::Available,
+        raw: NativePlanEvidence {
+            media_type: PLAN_TEXT_MEDIA_TYPE,
+            original_bytes: text.len(),
+            captured_bytes: text.len(),
+            text,
+            authoritative: true,
+            completeness: PlanCompleteness::Complete,
+        },
+        projections: vec![RunPlanProjectionV1 {
+            schema: RunPlanProjectionSchemaV1 {
+                name: RUN_PLAN_PROJECTION_SCHEMA,
+                version: RUN_PLAN_PROJECTION_VERSION,
+            },
+            derived_from: artifact_id.clone(),
+            completeness: PlanCompleteness::Complete,
+            roots: nodes.iter().take(1).map(|node| node.id.clone()).collect(),
+            nodes,
+            edges,
+            warnings: Vec::new(),
+        }],
+        artifact_id,
+        warnings: Vec::new(),
+    }
+}
+
+/// What a segment's head restates about its Run.
+struct SegmentRun<'a> {
+    run_id: &'a str,
+    sql: &'a str,
+    target_revision: &'a str,
+}
+
+/// Head, the four plan phases, the frozen runtime records and the end, one
+/// record per line, as ADR-0181 decision 3 orders them.
+fn segment(
+    run: SegmentRun<'_>,
+    phases: &[RunPlanArtifactV1; 4],
+    frozen: &FrozenRuntimeEvidence,
+) -> Vec<u8> {
+    fn line(bytes: &mut Vec<u8>, record: &RunEvidenceRecordV1<'_>) {
+        serde_json::to_writer(&mut *bytes, record).unwrap();
+        bytes.push(b'\n');
+    }
+    let mut bytes = Vec::new();
+    line(
+        &mut bytes,
+        &RunEvidenceRecordV1::Head {
+            schema_version: RUN_EVIDENCE_SCHEMA_V1,
+            run_id: run.run_id,
+            sql: run.sql,
+            target_revision: run.target_revision,
+            engine_version: datafusion::DATAFUSION_VERSION,
+            capture_profile: QueryCaptureProfileV1 {
+                runtime_metrics: RuntimeMetricsCapture::Collect,
+            },
+            plan: PlanEvidenceHeadV1 {
+                schema_version: 1,
+                producer: RunPlanProducerV1 {
+                    namespace: "datafusion",
+                    engine_version: datafusion::DATAFUSION_VERSION,
+                },
+                limits: RunPlanEvidenceLimitsV1::PRODUCTION,
+                warnings: &[],
+            },
+        },
+    );
+    for (artifact, phase) in phases.iter().zip(RUN_PLAN_PHASES_V1) {
+        assert_eq!(artifact.phase, phase, "phases follow the segment order");
+        line(&mut bytes, &RunEvidenceRecordV1::PlanPhase { artifact });
+    }
+    bytes.extend_from_slice(frozen.encoded_records());
+    let counts = frozen.counts();
+    line(
+        &mut bytes,
+        &RunEvidenceRecordV1::End {
+            plan_phases: RUN_PLAN_PHASE_COUNT_V1,
+            operator_instances: counts.operator_instances,
+            observations: counts.observations,
+            summaries: counts.summaries,
+        },
+    );
+    bytes
+}
+
+/// The tracked cross-language fixture the Bun suite decodes.
+const GOLDEN_SEGMENT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/fixtures/run-evidence-golden.ndjson"
+);
+
+fn labelled(value: MetricValue, partition: Option<usize>, labels: &[(&str, &str)]) -> Metric {
+    let labels = labels
+        .iter()
+        .map(|(name, value)| Label::new(name.to_string(), value.to_string()))
+        .collect();
+    Metric::new_with_labels(value, partition, labels)
+}
+
+fn at(text: &str) -> Timestamp {
+    let timestamp = Timestamp::new();
+    timestamp.set(text.parse().unwrap());
+    timestamp
+}
+
+/// A deterministic synthetic Run: a two-partition root, so the executed root
+/// is DataFusion's implicit `CoalescePartitionsExec`, over one leaf reached by
+/// both of its inputs. The root holds fixed values of all 17 engine variants,
+/// exact duplicates, ordered repeated labels, integers above 2^53, unrecorded
+/// Times and timestamps, partition IDs above `u32::MAX` and two observations
+/// of a ratio for each merge strategy. Nothing executes, so no value varies.
+fn golden_segment() -> Vec<u8> {
+    const BEYOND: usize = 9_007_199_254_740_993;
+    let mut metrics = MetricsSet::new();
+    let summary = |metric: Metric, category: MetricCategory| {
+        metric
+            .with_type(MetricType::Summary)
+            .with_category(category)
+    };
+    for metric in [
+        summary(
+            labelled(MetricValue::OutputRows(count(BEYOND)), Some(0), &[]),
+            MetricCategory::Rows,
+        ),
+        summary(
+            labelled(MetricValue::OutputRows(count(BEYOND)), Some(0), &[]),
+            MetricCategory::Rows,
+        ),
+        labelled(MetricValue::OutputRows(count(7)), Some(1), &[]),
+        summary(
+            labelled(MetricValue::ElapsedCompute(time(0)), Some(0), &[]),
+            MetricCategory::Timing,
+        ),
+        labelled(MetricValue::ElapsedCompute(time(0)), Some(1), &[]),
+        labelled(MetricValue::ElapsedCompute(time(5)), Some(2), &[]),
+        labelled(MetricValue::SpillCount(count(0)), None, &[]),
+        labelled(MetricValue::SpilledBytes(count(4096)), None, &[])
+            .with_category(MetricCategory::Bytes),
+        labelled(MetricValue::OutputBytes(count(2 * BEYOND)), None, &[]),
+        labelled(MetricValue::OutputBatches(count(3)), None, &[]),
+        labelled(MetricValue::SpilledRows(count(2)), None, &[]),
+        labelled(MetricValue::CurrentMemoryUsage(gauge(1024)), None, &[]),
+        labelled(
+            MetricValue::Count {
+                name: "probe_rows".into(),
+                count: count(5),
+            },
+            Some(4_294_967_297),
+            &[("phase", "build"), ("phase", "probe"), ("rank", "1")],
+        ),
+        labelled(
+            MetricValue::Count {
+                name: "probe_rows".into(),
+                count: count(BEYOND),
+            },
+            Some(4_294_967_297),
+            &[("rank", "1"), ("phase", "probe")],
+        ),
+        labelled(
+            MetricValue::Gauge {
+                name: "build_mem".into(),
+                gauge: gauge(7),
+            },
+            None,
+            &[],
+        ),
+        labelled(
+            MetricValue::PeakMemoryUsage {
+                name: "peak_mem_used".into(),
+                gauge: gauge(1000),
+            },
+            Some(0),
+            &[],
+        ),
+        labelled(
+            MetricValue::PeakMemoryUsage {
+                name: "peak_mem_used".into(),
+                gauge: gauge(2000),
+            },
+            Some(1),
+            &[],
+        ),
+        labelled(
+            MetricValue::Time {
+                name: "send_time".into(),
+                time: time(BEYOND as u64),
+            },
+            None,
+            &[("output_partition", "0")],
+        ),
+        labelled(
+            MetricValue::Time {
+                name: "send_time".into(),
+                time: time(0),
+            },
+            None,
+            &[("output_partition", "1")],
+        ),
+        labelled(
+            MetricValue::StartTimestamp(at("2026-10-17T01:02:03.123456789Z")),
+            Some(0),
+            &[],
+        ),
+        labelled(MetricValue::StartTimestamp(Timestamp::new()), Some(1), &[]),
+        labelled(MetricValue::EndTimestamp(Timestamp::new()), Some(0), &[]),
+        labelled(
+            MetricValue::EndTimestamp(at("2026-10-17T01:02:04.000000001Z")),
+            Some(1),
+            &[],
+        ),
+        labelled(
+            MetricValue::PruningMetrics {
+                name: "files_ranges_pruned_statistics".into(),
+                pruning_metrics: {
+                    let pruning = PruningMetrics::new();
+                    pruning.add_pruned(2);
+                    pruning.add_matched(3);
+                    pruning.add_fully_matched(1);
+                    pruning
+                },
+            },
+            None,
+            &[],
+        ),
+        labelled(
+            MetricValue::PruningMetrics {
+                name: "files_ranges_pruned_statistics".into(),
+                pruning_metrics: {
+                    let pruning = PruningMetrics::new();
+                    pruning.add_pruned(1);
+                    pruning
+                },
+            },
+            None,
+            &[],
+        ),
+        labelled(
+            MetricValue::Ratio {
+                name: "add_part_add_total".into(),
+                ratio_metrics: ratio(1, 4, RatioMergeStrategy::AddPartAddTotal, true),
+            },
+            Some(0),
+            &[],
+        ),
+        labelled(
+            MetricValue::Ratio {
+                name: "add_part_add_total".into(),
+                ratio_metrics: ratio(2, 4, RatioMergeStrategy::AddPartAddTotal, true),
+            },
+            Some(1),
+            &[],
+        ),
+        labelled(
+            MetricValue::Ratio {
+                name: "add_part_set_total".into(),
+                ratio_metrics: ratio(1, 10, RatioMergeStrategy::AddPartSetTotal, false),
+            },
+            Some(0),
+            &[],
+        ),
+        labelled(
+            MetricValue::Ratio {
+                name: "add_part_set_total".into(),
+                ratio_metrics: ratio(2, 20, RatioMergeStrategy::AddPartSetTotal, false),
+            },
+            Some(1),
+            &[],
+        ),
+        labelled(
+            MetricValue::Ratio {
+                name: "set_part_add_total".into(),
+                ratio_metrics: ratio(5, 10, RatioMergeStrategy::SetPartAddTotal, false),
+            },
+            Some(0),
+            &[],
+        ),
+        labelled(
+            MetricValue::Ratio {
+                name: "set_part_add_total".into(),
+                ratio_metrics: ratio(6, 10, RatioMergeStrategy::SetPartAddTotal, false),
+            },
+            Some(1),
+            &[],
+        ),
+        labelled(
+            custom("a native display only".into(), false),
+            None,
+            &[("kind", "custom")],
+        )
+        .with_category(MetricCategory::Uncategorized),
+    ] {
+        metrics.push(Arc::new(metric));
+    }
+    let mut leaf = plan(
+        1,
+        Vec::new(),
+        Some(metric_set([MetricValue::OutputRows(count(3))])),
+    );
+    let mutable = Arc::get_mut(&mut leaf).unwrap();
+    mutable.name = "GoldenLeafExec".into();
+    mutable.label = format!("GoldenLeafExec: {AWKWARD}");
+    let mut root = plan(2, vec![erased(&leaf), erased(&leaf)], Some(metrics));
+    let mutable = Arc::get_mut(&mut root).unwrap();
+    mutable.name = "GoldenRootExec".into();
+    mutable.label = "GoldenRootExec: 甲🌒 \"quoted\"".into();
+    let executed = ExecutedPlan::new(erased(&root));
+    assert!(executed.implicit_root());
+    let frozen = freeze_runtime_evidence(&executed, BUDGET, || false).unwrap();
+    let logical = datafusion::logical_expr::LogicalPlanBuilder::empty(true)
+        .project(vec![datafusion::logical_expr::lit(1_i64).alias("value")])
+        .unwrap()
+        .build()
+        .unwrap();
+    const RUN: &str = "golden-run";
+    let phases = [
+        logical_phase(RUN, RUN_PLAN_PHASES_V1[0], &logical),
+        logical_phase(RUN, RUN_PLAN_PHASES_V1[1], &logical),
+        physical_phase(RUN, RUN_PLAN_PHASES_V1[2], &erased(&root), None),
+        physical_phase(
+            RUN,
+            RUN_PLAN_PHASES_V1[3],
+            executed.root(),
+            Some(&|plan| frozen.instance_of(plan)),
+        ),
+    ];
+    segment(
+        SegmentRun {
+            run_id: RUN,
+            sql: "SELECT value FROM data -- golden 甲🌒",
+            target_revision: "golden-revision",
+        },
+        &phases,
+        &frozen,
+    )
+}
+
+/// Rust-emitted NDJSON is what the frontend decoder reads: the Bun suite
+/// decodes the tracked file at 1-byte and 1 MiB boundaries. This compares
+/// byte for byte; regenerate only on purpose with
+/// `cargo test -p prisena-query --locked -- --ignored write_golden_run_evidence_segment`.
+#[test]
+fn golden_run_evidence_segment_matches_the_tracked_fixture() {
+    let segment = golden_segment();
+    let tracked = std::fs::read(GOLDEN_SEGMENT).expect(
+        "tests/fixtures/run-evidence-golden.ndjson is tracked; regenerate it with the ignored \
+         write_golden_run_evidence_segment test",
+    );
+    assert!(
+        tracked == segment,
+        "the Rust-emitted Run Evidence segment differs from tests/fixtures/run-evidence-golden.ndjson; \
+         if the change is intended, regenerate it with the ignored write_golden_run_evidence_segment test \
+         and review the diff"
+    );
+    let records = segment
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_slice::<Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    let kinds = records
+        .iter()
+        .map(|record| record["record"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds[..5],
+        ["head", "planPhase", "planPhase", "planPhase", "planPhase"]
+    );
+    assert_eq!(kinds.last(), Some(&"end"));
+    let observations = of_kind(&records, "observation").collect::<Vec<_>>();
+    assert_eq!(observations.len(), 33);
+    let variants = observations
+        .iter()
+        .map(|observation| observation["value"]["variant"].as_str().unwrap())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(variants.len(), 17, "all 17 engine variants are present");
+}
+
+#[test]
+#[ignore = "regenerates tests/fixtures/run-evidence-golden.ndjson on purpose"]
+fn write_golden_run_evidence_segment() {
+    std::fs::write(GOLDEN_SEGMENT, golden_segment()).unwrap();
+}
+
+/// A context whose scans keep `partitions` partitions, over one table of
+/// `rows` values spread across them.
+fn partitioned_context(partitions: i64, rows: i64) -> SessionContext {
     use datafusion::arrow::array::Int64Array;
     use datafusion::arrow::datatypes::{DataType, Field};
     use datafusion::arrow::record_batch::RecordBatch;
     use datafusion::datasource::MemTable;
-    use datafusion::physical_plan::ExecutionPlanProperties;
-    use prisena_model::query_result::{PlanProducer, QueryCaptureProfileV1, RuntimeMetricsCapture};
-    use prisena_model::run_evidence::{
-        PlanEvidenceHeadV1, RUN_EVIDENCE_SCHEMA_V1, RunEvidenceRecordV1, RunPlanEvidenceLimitsV1,
-    };
+    use datafusion::prelude::SessionConfig;
 
-    let export_path = std::env::var_os("PRISENA_RUN_EVIDENCE_EXPORT")
-        .filter(|path| !path.is_empty())
-        .expect("set PRISENA_RUN_EVIDENCE_EXPORT to an explicit new output file");
     let schema = Arc::new(Schema::new(vec![Field::new(
         "value",
         DataType::Int64,
         false,
     )]));
-    let partitions = (0..4)
+    let batches = (0..partitions)
         .map(|partition| {
+            let values = (0..rows)
+                .filter(|value| value % partitions == partition)
+                .collect::<Vec<_>>();
             vec![
                 RecordBatch::try_new(
-                    schema.clone(),
-                    vec![Arc::new(Int64Array::from(vec![
-                        partition * 2,
-                        partition * 2 + 1,
-                    ]))],
+                    Arc::clone(&schema),
+                    vec![Arc::new(Int64Array::from(values))],
                 )
                 .unwrap(),
             ]
         })
         .collect::<Vec<_>>();
-    let context = SessionContext::new();
+    let context = SessionContext::new_with_config(
+        SessionConfig::new().with_target_partitions(partitions as usize),
+    );
     context
         .register_table(
             "data",
-            Arc::new(MemTable::try_new(schema, partitions).unwrap()),
+            Arc::new(MemTable::try_new(schema, batches).unwrap()),
         )
         .unwrap();
-    const SQL: &str = "SELECT value, value * 2 AS doubled FROM data WHERE value >= 0";
-    let planned = context
-        .sql(SQL)
+    context
+}
+
+async fn prepared(context: &SessionContext, sql: &str) -> crate::PlannedRun {
+    let dataframe = context.sql(sql).await.unwrap();
+    crate::prepare_datafusion_run(
+        dataframe,
+        "subquery-run",
+        crate::ExecutionRetentionLimits::managed_defaults(100),
+        crate::ExecutionCooperation::EngineDefault,
+        None,
+        None,
+    )
+    .await
+    .unwrap()
+}
+
+/// The `ScalarSubqueryExec` of a plan and its children, in the engine's order.
+fn scalar_subquery(root: &Arc<dyn ExecutionPlan>) -> Vec<Arc<dyn ExecutionPlan>> {
+    let mut pending = vec![Arc::clone(root)];
+    while let Some(plan) = pending.pop() {
+        if plan.is::<ScalarSubqueryExec>() {
+            return plan.children().into_iter().cloned().collect();
+        }
+        pending.extend(plan.children().into_iter().cloned());
+    }
+    panic!("the plan has no ScalarSubqueryExec")
+}
+
+#[tokio::test]
+async fn a_multi_partition_scalar_subquery_input_executes_through_an_implicit_reachable_wrapper() {
+    let context = partitioned_context(4, 16);
+    // The subquery reads all four partitions and returns one row.
+    let mut planned = prepared(
+        &context,
+        "SELECT value FROM data WHERE value = (SELECT value FROM data WHERE value = 3)",
+    )
+    .await;
+    let children = scalar_subquery(planned.executed_plan().root());
+    assert_eq!(children.len(), 2);
+    let wrapper = Arc::clone(&children[1]);
+    assert_eq!(wrapper.name(), "CoalescePartitionsExec");
+    assert_eq!(wrapper.output_partitioning().partition_count(), 1);
+    assert!(
+        wrapper.children()[0]
+            .output_partitioning()
+            .partition_count()
+            >= 2
+    );
+    assert!(planned.executed_plan().is_implicit(&wrapper));
+    assert_eq!(planned.executed_plan().implicit_wrappers().len(), 1);
+    assert!(!planned.executed_plan().is_implicit(&children[0]));
+    let output = planned
+        .drain(
+            context.task_ctx(),
+            RuntimeMetricsCapture::Collect,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(output.total_rows, 1);
+    // The wrapper is what executes, so the Planned phase draws it too.
+    let planned_phase = &output.plan_evidence.artifacts[2];
+    assert!(planned_phase.raw.text.contains("ScalarSubqueryExec"));
+    let below_subquery = planned_phase.projections[0]
+        .nodes
+        .iter()
+        .filter(|node| node.native_kind == "CoalescePartitionsExec")
+        .count();
+    assert!(below_subquery >= 1);
+    let frozen = freeze_runtime_evidence(planned.executed_plan(), BUDGET, || false).unwrap();
+    let instance = frozen.instance_of(&wrapper).unwrap();
+    let records = records(&frozen);
+    let operator = of_kind(&records, "operator")
+        .find(|operator| operator["instance"] == instance)
+        .unwrap();
+    assert_eq!(operator["implicit"], true);
+    assert_eq!(operator["nativeKind"], "CoalescePartitionsExec");
+    let output_rows = of_kind(&records, "observation")
+        .filter(|observation| {
+            observation["instance"] == instance && observation["value"]["variant"] == "outputRows"
+        })
+        .map(|observation| observation["value"]["count"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        output_rows,
+        ["1"],
+        "the wrapper's own output_rows is observed"
+    );
+    let implicit = of_kind(&records, "operator")
+        .filter(|operator| operator["implicit"] == true)
+        .count();
+    assert_eq!(
+        implicit,
+        usize::from(planned.executed_plan().implicit_root()) + 1
+    );
+}
+
+#[tokio::test]
+async fn single_partition_scalar_subquery_inputs_are_left_as_planned() {
+    let context = partitioned_context(4, 16);
+    // An aggregate merges its partitions itself: the input has one partition.
+    let sql = "SELECT value FROM data WHERE value > (SELECT max(value) - 2 FROM data)";
+    let physical = context
+        .sql(sql)
         .await
         .unwrap()
         .create_physical_plan()
         .await
         .unwrap();
+    let children = scalar_subquery(&physical);
+    assert!(
+        children[1..]
+            .iter()
+            .all(|child| child.output_partitioning().partition_count() == 1)
+    );
+    let (unchanged, wrappers) =
+        crate::run_evidence::coalesce_scalar_subquery_inputs(Arc::clone(&physical)).unwrap();
+    assert!(
+        Arc::ptr_eq(&unchanged, &physical),
+        "the same plan, not a rebuilt one"
+    );
+    assert!(wrappers.is_empty());
+    let mut planned = prepared(&context, sql).await;
+    assert!(planned.executed_plan().implicit_wrappers().is_empty());
+    let output = planned
+        .drain(
+            context.task_ctx(),
+            RuntimeMetricsCapture::Collect,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(output.total_rows, 2);
+    let frozen = freeze_runtime_evidence(planned.executed_plan(), BUDGET, || false).unwrap();
+    let records = records(&frozen);
+    assert_eq!(
+        of_kind(&records, "operator")
+            .filter(|operator| operator["implicit"] == true)
+            .count(),
+        usize::from(planned.executed_plan().implicit_root())
+    );
+}
+
+/// Produce real engine records for the frontend decoder's optional cross-stack
+/// regression. The explicit path must not exist; this never updates a repository
+/// fixture. It exercises a fully drained in-memory graph, not the Worker's
+/// pending terminal barrier or segmented delivery. Its four plan phases are
+/// drawn from the actual logical plans and the planned and executed roots.
+#[tokio::test]
+#[ignore = "set PRISENA_RUN_EVIDENCE_EXPORT to a new output file for decoder validation"]
+async fn export_real_run_evidence_for_decoder() {
+    use std::io::Write;
+
+    use datafusion::arrow::record_batch::RecordBatch;
+
+    let export_path = std::env::var_os("PRISENA_RUN_EVIDENCE_EXPORT")
+        .filter(|path| !path.is_empty())
+        .expect("set PRISENA_RUN_EVIDENCE_EXPORT to an explicit new output file");
+    let context = partitioned_context(4, 8);
+    const SQL: &str = "SELECT value, value * 2 AS doubled FROM data WHERE value >= 0";
+    let dataframe = context.sql(SQL).await.unwrap();
+    let unoptimized = dataframe.logical_plan().clone();
+    let optimized = dataframe.clone().into_optimized_plan().unwrap();
+    let planned = dataframe.create_physical_plan().await.unwrap();
     assert!(planned.output_partitioning().partition_count() > 1);
-    let executed = ExecutedPlan::new(planned);
+    let executed = ExecutedPlan::new(Arc::clone(&planned));
     assert!(executed.implicit_root());
     let batches = executed
         .execute(context.task_ctx())
@@ -902,58 +1547,35 @@ async fn export_real_run_evidence_for_decoder() {
     let inventory = inventory_runtime_evidence(&executed, BUDGET, || false).unwrap();
     assert_eq!(inventory.instance_of(executed.root()), Some(0));
     let weak = Arc::downgrade(executed.root());
+    const RUN: &str = "native-decoder-regression";
+    // Draw every phase while the plan lives; the inventory links the
+    // Executed phase. Values are frozen only after the owners are released.
+    let phases = [
+        logical_phase(RUN, RUN_PLAN_PHASES_V1[0], &unoptimized),
+        logical_phase(RUN, RUN_PLAN_PHASES_V1[1], &optimized),
+        physical_phase(RUN, RUN_PLAN_PHASES_V1[2], &planned, None),
+        physical_phase(
+            RUN,
+            RUN_PLAN_PHASES_V1[3],
+            executed.root(),
+            Some(&|plan| inventory.instance_of(plan)),
+        ),
+    ];
+    drop(planned);
     drop(executed);
     drop(context);
     assert_eq!(weak.strong_count(), 0);
     let frozen = inventory.freeze(BUDGET, || false).unwrap();
-    let counts = frozen.counts();
-    let native_records = records(&frozen);
-    assert_eq!(
-        of_kind(&native_records, "operator").count() as u32,
-        counts.operator_instances
-    );
-    assert_eq!(
-        of_kind(&native_records, "observation").count() as u64,
-        counts.observations
-    );
-    assert_eq!(
-        of_kind(&native_records, "summary").count() as u64,
-        counts.summaries
-    );
-    assert!(counts.observations > 0);
-
-    let producer = PlanProducer {
-        namespace: "datafusion",
-        engine_version: datafusion::DATAFUSION_VERSION,
-    };
-    let head = RunEvidenceRecordV1::Head {
-        schema_version: RUN_EVIDENCE_SCHEMA_V1,
-        run_id: "native-decoder-regression",
-        sql: SQL,
-        target_revision: "in-memory-native-regression",
-        engine_version: datafusion::DATAFUSION_VERSION,
-        capture_profile: QueryCaptureProfileV1 {
-            runtime_metrics: RuntimeMetricsCapture::Collect,
+    assert!(frozen.counts().observations > 0);
+    let segment = segment(
+        SegmentRun {
+            run_id: RUN,
+            sql: SQL,
+            target_revision: "in-memory-native-regression",
         },
-        plan: PlanEvidenceHeadV1 {
-            schema_version: 1,
-            producer: &producer,
-            limits: RunPlanEvidenceLimitsV1::PRODUCTION,
-            warnings: &[],
-        },
-    };
-    let end = RunEvidenceRecordV1::End {
-        plan_phases: 0,
-        operator_instances: counts.operator_instances,
-        observations: counts.observations,
-        summaries: counts.summaries,
-    };
-    let mut segment = Vec::new();
-    serde_json::to_writer(&mut segment, &head).unwrap();
-    segment.push(b'\n');
-    segment.extend_from_slice(frozen.encoded_records());
-    serde_json::to_writer(&mut segment, &end).unwrap();
-    segment.push(b'\n');
+        &phases,
+        &frozen,
+    );
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)

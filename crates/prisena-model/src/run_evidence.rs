@@ -8,20 +8,30 @@
 //! not implement capture, staging or segmented delivery. A later change will
 //! emit these records and decode them with their generated validators.
 //!
-//! The segment holds, in byte order: one `head`, every `planPhase`, then —
-//! when the Run collected and kept its metrics — every `operator` instance of
-//! the executed graph, every `observation` the engine exposed and the
-//! engine-rule `summary` records derived from them, and finally one `end`
-//! stating the counts. Operator, observation and summary records have no
-//! collection or field-length caps: the per-Run budget keeps all runtime
-//! evidence or none of it (ADR-0181 decisions 4 and 8). The bounded plan
-//! phases remain separate from that runtime evidence.
+//! The segment holds, in byte order: one `head`, the four `planPhase`
+//! records of [`RUN_PLAN_PHASES_V1`] in that order, then — when the Run
+//! collected and kept its metrics — every `operator` instance of the executed
+//! graph, every `observation` the engine exposed and the engine-rule
+//! `summary` records derived from them, and finally one `end` stating the
+//! counts. Operator, observation and summary records have no collection or
+//! field-length caps: the per-Run budget keeps all runtime evidence or none of
+//! it (ADR-0181 decisions 4 and 8). The head and the plan phases sit outside
+//! that budget and are bounded on their own: every collection and string in
+//! them has a static cap (the V2 header's identity, SQL and engine-version
+//! caps, the plan maxima of `query_result`, [`MAX_RUN_PLAN_IDENTITY_CHARS`]
+//! and [`MAX_RUN_PLAN_PROJECTIONS_V1`]), so the plan half of a segment has a
+//! total bound. A byte bound is stated as `maxLength`, which it implies; the
+//! decoder checks the exact UTF-8 bytes against the head's declared limits.
 //!
-//! Engine metric integers and output partition counts are decimal strings
-//! ([`DECIMAL_PATTERN`]) without an artificial field-length cap. Partition
-//! IDs and derived Run-local identities remain exactly representable JSON
-//! integers as #654 resolution Q7 specifies. Timestamps are RFC 3339 UTC
-//! strings with nine fractional digits ([`RFC3339_NANOS_PATTERN`]).
+//! Every engine metric value (counts, gauges, nanoseconds, the three pruning
+//! parts, ratio parts and totals) and every output partition count is a
+//! decimal string ([`DECIMAL_PATTERN`]) without an artificial field-length
+//! cap (ADR-0181 decision 7). Partition IDs and Run-local ordinals
+//! (instances, positions, input slots and counts) are small integers and stay
+//! JSON numbers, as #654 resolution Q7 specifies; the exported schema admits
+//! them only up to 2^53 − 1, and the freezer refuses a capture rather than
+//! emit a larger partition ID. Timestamps are RFC 3339 UTC strings with nine
+//! fractional digits ([`RFC3339_NANOS_PATTERN`]).
 //!
 //! The segment writer writes each record with `serde_json::to_writer` followed by
 //! `b'\n'`; serde escapes every control character inside a string, so a line
@@ -31,16 +41,61 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::query_result::{
-    ArtifactAvailability, ExecutionBinding, NativePlanEvidence, PlanCompleteness,
-    PlanNodeAttribute, PlanPhase, PlanProducer, PlanProjectionEdge, QueryCaptureProfileV1,
+    ArtifactAvailability, ExecutionBinding, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_VALUE_BYTES,
+    MAX_DESCRIPTION_CHARS, MAX_ENGINE_VERSION_CHARS, MAX_IDENTITY_CHARS, MAX_NODE_ATTRIBUTES,
+    MAX_NODE_KIND_BYTES, MAX_NODE_LABEL_BYTES, MAX_PLAN_EDGES, MAX_PLAN_NODES, MAX_SQL_CHARS,
+    MAX_WARNINGS_PER_SCOPE, NativePlanEvidence, PlanCompleteness, PlanEdgeKind, PlanPhaseFamily,
+    QueryCaptureProfileV1,
 };
 use crate::wire::NON_EMPTY_PATTERN;
 
 /// `schemaVersion` of a segment's `head` record.
 pub const RUN_EVIDENCE_SCHEMA_V1: &str = "prisena-run-evidence-v1";
-/// The fixed length of one evidence chunk; the last may be shorter. Equal to
-/// the contract's `QUERY_EVIDENCE_CHUNK_BYTES`.
+/// The fixed length of one evidence chunk (ADR-0181 decision 2); the last may
+/// be shorter. No transport constant exists yet: the one that selects a chunk
+/// arrives with the segment transfer and must equal this value.
 pub const RUN_EVIDENCE_CHUNK_BYTES: u64 = 1024 * 1024;
+/// The plan phases of a complete segment, in segment order (ADR-0181
+/// decision 3), exactly as the Query executor names them. The logical phases
+/// are plan-only; the Planned and Executed phases draw the same execution
+/// instance, and only the Executed phase links its nodes to operator
+/// instances. Every segment's `end` states this count.
+pub const RUN_PLAN_PHASES_V1: [RunPlanPhaseV1; 4] = [
+    RunPlanPhaseV1 {
+        native_id: "logical.unoptimized",
+        native_name: "Unoptimized Logical Plan",
+        order: 0,
+        family: PlanPhaseFamily::Logical,
+    },
+    RunPlanPhaseV1 {
+        native_id: "logical.optimized",
+        native_name: "Optimized Logical Plan",
+        order: 1,
+        family: PlanPhaseFamily::Logical,
+    },
+    RunPlanPhaseV1 {
+        native_id: "physical.planned",
+        native_name: "Planned Physical Plan",
+        order: 2,
+        family: PlanPhaseFamily::Physical,
+    },
+    RunPlanPhaseV1 {
+        native_id: "physical.executed",
+        native_name: "Executed Physical Plan",
+        order: 3,
+        family: PlanPhaseFamily::Runtime,
+    },
+];
+/// [`RUN_PLAN_PHASES_V1`]'s length, as `end.planPhases` states it.
+pub const RUN_PLAN_PHASE_COUNT_V1: u32 = RUN_PLAN_PHASES_V1.len() as u32;
+/// Projections one plan phase carries: the one operator graph the producer
+/// draws for it.
+pub const MAX_RUN_PLAN_PROJECTIONS_V1: usize = 1;
+/// Characters of a plan artifact, projection node or edge identity. Each is
+/// the Run identity ([`MAX_IDENTITY_CHARS`]) scoped by its phase and node
+/// index (`{runId}/plan/{phase}/node/{n}`), which stays below twice the Run
+/// identity's cap.
+pub const MAX_RUN_PLAN_IDENTITY_CHARS: usize = 2 * MAX_IDENTITY_CHARS;
 /// The operator graph's established name; the version distinguishes the new
 /// plan-only nodes from the current V2 frame's metric-bearing graph nodes.
 pub const RUN_PLAN_PROJECTION_SCHEMA: &str = crate::query_result::OPERATOR_GRAPH_SCHEMA;
@@ -85,7 +140,7 @@ crate::constant_schemas! {
 }
 
 /// One line of the segment. Byte order in the segment: `head`,
-/// `planPhase` × n, `operator` × …, `observation` × …, `summary` × …, `end`.
+/// `planPhase` × 4, `operator` × …, `observation` × …, `summary` × …, `end`.
 /// Struct variants only: schemars renders internally tagged newtype variants
 /// as `allOf`, which a closed object cannot express.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -98,14 +153,15 @@ pub enum RunEvidenceRecordV1<'a> {
         #[schemars(schema_with = "run_evidence_schema")]
         schema_version: &'static str,
         /// The Worker-local Job identity, as the Results header states it.
-        #[schemars(regex = "NON_EMPTY_PATTERN")]
+        #[schemars(regex = "NON_EMPTY_PATTERN", length(max = "MAX_IDENTITY_CHARS"))]
         run_id: &'a str,
         /// The accepted statement, restated.
+        #[schemars(length(max = "MAX_SQL_CHARS"))]
         sql: &'a str,
         /// The Session's source Revision, restated.
-        #[schemars(regex = "NON_EMPTY_PATTERN")]
+        #[schemars(regex = "NON_EMPTY_PATTERN", length(max = "MAX_IDENTITY_CHARS"))]
         target_revision: &'a str,
-        #[schemars(regex = "NON_EMPTY_PATTERN")]
+        #[schemars(regex = "NON_EMPTY_PATTERN", length(max = "MAX_ENGINE_VERSION_CHARS"))]
         engine_version: &'static str,
         /// The frozen Run Input's capture profile.
         capture_profile: QueryCaptureProfileV1,
@@ -189,6 +245,9 @@ pub enum RunEvidenceRecordV1<'a> {
     /// The last record: how many of each kind the segment holds.
     #[serde(rename_all = "camelCase")]
     End {
+        /// Always [`RUN_PLAN_PHASE_COUNT_V1`]: a segment is complete only
+        /// with every phase of [`RUN_PLAN_PHASES_V1`].
+        #[schemars(range(min = "RUN_PLAN_PHASE_COUNT_V1", max = "RUN_PLAN_PHASE_COUNT_V1"))]
         plan_phases: u32,
         operator_instances: u32,
         observations: u64,
@@ -204,10 +263,26 @@ pub struct PlanEvidenceHeadV1<'a> {
     /// The constant `1`.
     #[schemars(schema_with = "version_one")]
     pub schema_version: u16,
-    pub producer: &'a PlanProducer,
+    pub producer: RunPlanProducerV1,
     pub limits: RunPlanEvidenceLimitsV1,
-    #[schemars(length(max = "crate::query_result::MAX_WARNINGS_PER_SCOPE"))]
+    /// Evidence-scope warnings. A producer cuts a longer warning, such as one
+    /// quoting an engine error, to [`MAX_DESCRIPTION_CHARS`].
+    #[schemars(
+        length(max = "MAX_WARNINGS_PER_SCOPE"),
+        inner(length(max = "MAX_DESCRIPTION_CHARS"))
+    )]
     pub warnings: &'a [String],
+}
+
+/// The engine that produced the plan phases, bounded like the head's own
+/// engine version.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunPlanProducerV1 {
+    #[schemars(regex = "NON_EMPTY_PATTERN", length(max = "MAX_IDENTITY_CHARS"))]
+    pub namespace: &'static str,
+    #[schemars(regex = "NON_EMPTY_PATTERN", length(max = "MAX_ENGINE_VERSION_CHARS"))]
+    pub engine_version: &'static str,
 }
 
 /// The plan-only limits stated by the new segment. The current V2 frame's
@@ -244,35 +319,89 @@ impl RunPlanEvidenceLimitsV1 {
 }
 
 /// One phase in the new segment, independent of the current frame's embedded
-/// bounded metric projections. The raw plan and its graph retain their own limits.
+/// bounded metric projections. The raw plan and its graph retain their own
+/// limits, and every string and collection here has a static cap.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunPlanArtifactV1 {
-    #[schemars(regex = "NON_EMPTY_PATTERN")]
+    /// `{runId}/plan/{phase}`.
+    #[schemars(
+        regex = "NON_EMPTY_PATTERN",
+        length(max = "MAX_RUN_PLAN_IDENTITY_CHARS")
+    )]
     pub artifact_id: String,
-    pub phase: PlanPhase,
+    pub phase: RunPlanPhaseV1,
     pub execution_binding: ExecutionBinding,
     pub availability: ArtifactAvailability,
     pub raw: NativePlanEvidence,
+    #[schemars(length(min = 1, max = "MAX_RUN_PLAN_PROJECTIONS_V1"))]
     pub projections: Vec<RunPlanProjectionV1>,
-    #[schemars(length(max = "crate::query_result::MAX_WARNINGS_PER_SCOPE"))]
+    #[schemars(
+        length(max = "MAX_WARNINGS_PER_SCOPE"),
+        inner(length(max = "MAX_DESCRIPTION_CHARS"))
+    )]
     pub warnings: Vec<String>,
+}
+
+/// A plan phase's identity: one of [`RUN_PLAN_PHASES_V1`], at its position.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunPlanPhaseV1 {
+    #[schemars(regex = "NON_EMPTY_PATTERN", length(max = "MAX_IDENTITY_CHARS"))]
+    pub native_id: &'static str,
+    #[schemars(length(max = "MAX_IDENTITY_CHARS"))]
+    pub native_name: &'static str,
+    pub order: u8,
+    pub family: PlanPhaseFamily,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunPlanProjectionV1 {
     pub schema: RunPlanProjectionSchemaV1,
+    /// Its artifact's `artifactId`.
+    #[schemars(
+        regex = "NON_EMPTY_PATTERN",
+        length(max = "MAX_RUN_PLAN_IDENTITY_CHARS")
+    )]
     pub derived_from: String,
     pub completeness: PlanCompleteness,
-    #[schemars(length(max = "crate::query_result::MAX_PLAN_NODES"))]
+    #[schemars(
+        length(max = "MAX_PLAN_NODES"),
+        inner(length(max = "MAX_RUN_PLAN_IDENTITY_CHARS"))
+    )]
     pub roots: Vec<String>,
-    #[schemars(length(max = "crate::query_result::MAX_PLAN_NODES"))]
+    #[schemars(length(max = "MAX_PLAN_NODES"))]
     pub nodes: Vec<RunPlanProjectionNodeV1>,
-    #[schemars(length(max = "crate::query_result::MAX_PLAN_EDGES"))]
-    pub edges: Vec<PlanProjectionEdge>,
-    #[schemars(length(max = "crate::query_result::MAX_WARNINGS_PER_SCOPE"))]
+    #[schemars(length(max = "MAX_PLAN_EDGES"))]
+    pub edges: Vec<RunPlanProjectionEdgeV1>,
+    #[schemars(
+        length(max = "MAX_WARNINGS_PER_SCOPE"),
+        inner(length(max = "MAX_DESCRIPTION_CHARS"))
+    )]
     pub warnings: Vec<String>,
+}
+
+/// One input edge between two nodes of the same projection.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunPlanProjectionEdgeV1 {
+    #[schemars(length(max = "MAX_RUN_PLAN_IDENTITY_CHARS"))]
+    pub source: String,
+    #[schemars(length(max = "MAX_RUN_PLAN_IDENTITY_CHARS"))]
+    pub target: String,
+    pub kind: PlanEdgeKind,
+}
+
+/// One bounded operator attribute. The schema states the static byte maxima;
+/// the decoder holds each to the head's declared limits.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunPlanNodeAttributeV1 {
+    #[schemars(length(max = "MAX_ATTRIBUTE_NAME_BYTES"))]
+    pub name: String,
+    #[schemars(length(max = "MAX_ATTRIBUTE_VALUE_BYTES"))]
+    pub value: String,
 }
 
 /// The graph version inside the first Run Evidence segment format. The
@@ -289,13 +418,21 @@ pub struct RunPlanProjectionSchemaV1 {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunPlanProjectionNodeV1 {
+    /// `{artifactId}/node/{n}`.
+    #[schemars(length(max = "MAX_RUN_PLAN_IDENTITY_CHARS"))]
     pub id: String,
+    /// The schema states the static byte maximum; the decoder holds it to
+    /// the head's declared `maxNodeKindBytes`.
+    #[schemars(length(max = "MAX_NODE_KIND_BYTES"))]
     pub native_kind: String,
+    /// As `nativeKind`, against `maxNodeLabelBytes`.
+    #[schemars(length(max = "MAX_NODE_LABEL_BYTES"))]
     pub native_label: String,
-    #[schemars(length(max = "crate::query_result::MAX_NODE_ATTRIBUTES"))]
-    pub attributes: Vec<PlanNodeAttribute>,
-    /// The instance drawn by an Executed projection, when runtime metrics
-    /// were collected. Other phases have no executed-graph instance identity.
+    #[schemars(length(max = "MAX_NODE_ATTRIBUTES"))]
+    pub attributes: Vec<RunPlanNodeAttributeV1>,
+    /// The instance an Executed node draws. Every Executed node names one
+    /// when the segment holds operator records, and none does when it holds
+    /// none (metrics off or not kept); Planned and logical nodes never do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operator_instance_id: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -310,7 +447,7 @@ pub struct RunPlanNodeShortfallV1 {
     pub limit: usize,
     pub omitted: usize,
     pub at_least: bool,
-    #[schemars(length(max = "crate::query_result::MAX_WARNINGS_PER_SCOPE"))]
+    #[schemars(length(max = "MAX_WARNINGS_PER_SCOPE"))]
     pub warning_indices: Vec<usize>,
 }
 
@@ -606,7 +743,7 @@ pub enum SummaryValueV1 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::query_result::{PLAN_TEXT_MEDIA_TYPE, PlanPhaseFamily, RuntimeMetricsCapture};
+    use crate::query_result::{PLAN_TEXT_MEDIA_TYPE, RuntimeMetricsCapture};
     use serde_json::{Value, json};
 
     const BIG: &str = "9007199254740993";
@@ -615,12 +752,7 @@ mod tests {
     fn artifact() -> RunPlanArtifactV1 {
         RunPlanArtifactV1 {
             artifact_id: "run-1/physical.executed".into(),
-            phase: PlanPhase {
-                native_id: "physical.executed",
-                native_name: "Executed Physical Plan",
-                order: 3,
-                family: PlanPhaseFamily::Runtime,
-            },
+            phase: RUN_PLAN_PHASES_V1[3],
             execution_binding: ExecutionBinding::SameExecutionInstance,
             availability: ArtifactAvailability::Available,
             raw: NativePlanEvidence {
@@ -886,11 +1018,25 @@ mod tests {
     #[test]
     fn duplicate_observations_and_ordered_repeated_labels_are_not_collapsed_or_cut() {
         let long = "名字🌒".repeat(1024);
-        let labels = (0..19)
-            .map(|index| MetricLabelV1 {
-                name: if index % 2 == 0 { "repeated" } else { &long },
-                value: &long,
+        // Every value is distinct and the names repeat out of step with the
+        // list's length, so a reorder, a reversal or a collapse of the
+        // repeated names each changes what is encoded.
+        let names = (0..19)
+            .map(|index| {
+                if index % 3 == 0 {
+                    "repeated".to_owned()
+                } else {
+                    format!("{long}-{index}")
+                }
             })
+            .collect::<Vec<_>>();
+        let values = (0..19)
+            .map(|index| format!("{index}:{long}"))
+            .collect::<Vec<_>>();
+        let labels = names
+            .iter()
+            .zip(&values)
+            .map(|(name, value)| MetricLabelV1 { name, value })
             .collect::<Vec<_>>();
         let mut records = Vec::new();
         for position in 0..70 {
@@ -916,16 +1062,31 @@ mod tests {
             assert_eq!(record["name"], long);
             assert_eq!(record["nativeDisplay"], long);
             assert_eq!(record["partition"], 0);
-            assert_eq!(record["labels"].as_array().unwrap().len(), 19);
-            assert_eq!(record["labels"][0], record["labels"][2]);
-            assert_eq!(record["labels"][1]["name"], long);
-            assert_eq!(record["labels"][18]["value"], long);
+            let encoded = record["labels"].as_array().unwrap();
+            assert_eq!(encoded.len(), 19);
+            for (index, label) in encoded.iter().enumerate() {
+                assert_eq!(
+                    label,
+                    &json!({"name": names[index], "value": values[index]})
+                );
+            }
+            assert_eq!(
+                encoded
+                    .iter()
+                    .filter(|label| label["name"] == "repeated")
+                    .count(),
+                7
+            );
+            assert_ne!(
+                encoded[0], encoded[3],
+                "repeated names keep their own values"
+            );
         }
     }
 
     #[test]
     fn all_record_kinds_remain_single_ndjson_lines_with_awkward_source_strings() {
-        let producer = PlanProducer {
+        let producer = RunPlanProducerV1 {
             namespace: "datafusion",
             engine_version: "55.1.0",
         };
@@ -943,7 +1104,7 @@ mod tests {
                 },
                 plan: PlanEvidenceHeadV1 {
                     schema_version: 1,
-                    producer: &producer,
+                    producer,
                     limits: RunPlanEvidenceLimitsV1::PRODUCTION,
                     warnings: &warnings,
                 },
@@ -982,7 +1143,7 @@ mod tests {
                 value: SummaryValueV1::StartTimestamp { timestamp: None },
             },
             RunEvidenceRecordV1::End {
-                plan_phases: 1,
+                plan_phases: RUN_PLAN_PHASE_COUNT_V1,
                 operator_instances: 1,
                 observations: 1,
                 summaries: 1,
@@ -1067,5 +1228,106 @@ mod tests {
         assert_eq!(observations.as_array().unwrap().len(), 17);
         assert_eq!(summaries.as_array().unwrap().len(), 16);
         assert!(!serde_json::to_string(summaries).unwrap().contains("custom"));
+    }
+
+    /// Every string and collection of the head and the plan phases has a
+    /// static cap, so the plan half of a segment is bounded outside the
+    /// per-Run budget. Constant strings and references are capped where
+    /// their own definitions are checked.
+    #[test]
+    fn plan_half_strings_and_collections_have_static_caps() {
+        fn check(scope: &str, schema: &Value) {
+            let Some(properties) = schema["properties"].as_object() else {
+                panic!("{scope} is not an object schema");
+            };
+            for (name, property) in properties {
+                if property.get("$ref").is_some() || property.get("const").is_some() {
+                    continue;
+                }
+                let types = match &property["type"] {
+                    Value::String(single) => vec![single.as_str()],
+                    Value::Array(several) => several.iter().filter_map(Value::as_str).collect(),
+                    _ => Vec::new(),
+                };
+                if types.contains(&"string") && property.get("enum").is_none() {
+                    assert!(
+                        property.get("maxLength").is_some(),
+                        "{scope}.{name} has no maxLength"
+                    );
+                }
+                if types.contains(&"array") {
+                    assert!(
+                        property.get("maxItems").is_some(),
+                        "{scope}.{name} has no maxItems"
+                    );
+                    let items = &property["items"];
+                    if items["type"] == "string" {
+                        assert!(
+                            items.get("maxLength").is_some(),
+                            "{scope}.{name}[] has no maxLength"
+                        );
+                    }
+                }
+            }
+        }
+        let schema = serde_json::to_value(schemars::schema_for!(RunEvidenceRecordV1)).unwrap();
+        let head = schema["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|variant| variant["properties"]["record"]["enum"] == json!(["head"]))
+            .expect("the head variant");
+        check("head", head);
+        for definition in [
+            "PlanEvidenceHeadV1",
+            "RunPlanProducerV1",
+            "RunPlanArtifactV1",
+            "RunPlanPhaseV1",
+            "RawPlanEvidence",
+            "RunPlanProjectionV1",
+            "RunPlanProjectionNodeV1",
+            "RunPlanNodeAttributeV1",
+            "RunPlanProjectionEdgeV1",
+            "RunPlanNodeShortfallV1",
+        ] {
+            check(definition, &schema["definitions"][definition]);
+        }
+        let artifact = &schema["definitions"]["RunPlanArtifactV1"]["properties"];
+        assert_eq!(artifact["projections"]["minItems"], 1);
+        assert_eq!(
+            artifact["projections"]["maxItems"],
+            MAX_RUN_PLAN_PROJECTIONS_V1
+        );
+        let end = schema["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|variant| variant["properties"]["record"]["enum"] == json!(["end"]))
+            .expect("the end variant");
+        for bound in ["minimum", "maximum"] {
+            assert_eq!(end["properties"]["planPhases"][bound].as_f64(), Some(4.0));
+        }
+    }
+
+    /// The longest identity the Query executor can draw fits the cap: a
+    /// maximal Run identity, the longest phase and the last projection node.
+    #[test]
+    fn plan_identity_cap_holds_the_longest_scoped_node_identity() {
+        let run = "r".repeat(MAX_IDENTITY_CHARS);
+        let longest = RUN_PLAN_PHASES_V1
+            .iter()
+            .map(|phase| phase.native_id.len())
+            .max()
+            .unwrap();
+        let node = format!(
+            "{run}/plan/{}/node/{}",
+            "p".repeat(longest),
+            MAX_PLAN_NODES - 1
+        );
+        assert!(node.chars().count() <= MAX_RUN_PLAN_IDENTITY_CHARS);
+        for (order, phase) in RUN_PLAN_PHASES_V1.iter().enumerate() {
+            assert_eq!(usize::from(phase.order), order);
+        }
+        assert_eq!(RUN_PLAN_PHASE_COUNT_V1, 4);
     }
 }

@@ -481,7 +481,7 @@
           "$ref": "#/definitions/RunPlanEvidenceLimitsV1"
         },
         "producer": {
-          "$ref": "#/definitions/PlanProducer"
+          "$ref": "#/definitions/RunPlanProducerV1"
         },
         "schemaVersion": {
           "const": 1,
@@ -491,7 +491,9 @@
           "type": "integer"
         },
         "warnings": {
+          "description": "Evidence-scope warnings. A producer cuts a longer warning, such as one quoting an engine error, to [`MAX_DESCRIPTION_CHARS`].",
           "items": {
+            "maxLength": 4096,
             "type": "string"
           },
           "maxItems": 16,
@@ -506,50 +508,6 @@
       ],
       "type": "object"
     },
-    "PlanNodeAttribute": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "value": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "value"
-      ],
-      "type": "object"
-    },
-    "PlanPhase": {
-      "additionalProperties": false,
-      "properties": {
-        "family": {
-          "$ref": "#/definitions/PlanPhaseFamily"
-        },
-        "nativeId": {
-          "pattern": "^[\\s\\S]+$",
-          "type": "string"
-        },
-        "nativeName": {
-          "type": "string"
-        },
-        "order": {
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "family",
-        "nativeId",
-        "nativeName",
-        "order"
-      ],
-      "type": "object"
-    },
     "PlanPhaseFamily": {
       "enum": [
         "logical",
@@ -557,42 +515,6 @@
         "runtime"
       ],
       "type": "string"
-    },
-    "PlanProducer": {
-      "additionalProperties": false,
-      "properties": {
-        "engineVersion": {
-          "type": "string"
-        },
-        "namespace": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "engineVersion",
-        "namespace"
-      ],
-      "type": "object"
-    },
-    "PlanProjectionEdge": {
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "$ref": "#/definitions/PlanEdgeKind"
-        },
-        "source": {
-          "type": "string"
-        },
-        "target": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind",
-        "source",
-        "target"
-      ],
-      "type": "object"
     },
     "QueryCaptureProfileV1": {
       "additionalProperties": false,
@@ -660,9 +582,11 @@
     },
     "RunPlanArtifactV1": {
       "additionalProperties": false,
-      "description": "One phase in the new segment, independent of the current frame's embedded bounded metric projections. The raw plan and its graph retain their own limits.",
+      "description": "One phase in the new segment, independent of the current frame's embedded bounded metric projections. The raw plan and its graph retain their own limits, and every string and collection here has a static cap.",
       "properties": {
         "artifactId": {
+          "description": "`{runId}/plan/{phase}`.",
+          "maxLength": 512,
           "pattern": "^[\\s\\S]+$",
           "type": "string"
         },
@@ -673,12 +597,14 @@
           "$ref": "#/definitions/ExecutionBinding"
         },
         "phase": {
-          "$ref": "#/definitions/PlanPhase"
+          "$ref": "#/definitions/RunPlanPhaseV1"
         },
         "projections": {
           "items": {
             "$ref": "#/definitions/RunPlanProjectionV1"
           },
+          "maxItems": 1,
+          "minItems": 1,
           "type": "array"
         },
         "raw": {
@@ -686,6 +612,7 @@
         },
         "warnings": {
           "items": {
+            "maxLength": 4096,
             "type": "string"
           },
           "maxItems": 16,
@@ -782,6 +709,25 @@
       ],
       "type": "object"
     },
+    "RunPlanNodeAttributeV1": {
+      "additionalProperties": false,
+      "description": "One bounded operator attribute. The schema states the static byte maxima; the decoder holds each to the head's declared limits.",
+      "properties": {
+        "name": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 4096,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
     "RunPlanNodeShortfallKindV1": {
       "description": "Only a plan projection can be truncated. Complete observations are not attached to projection nodes and have no truncation or shortfall kinds.",
       "enum": [
@@ -837,27 +783,108 @@
       ],
       "type": "object"
     },
+    "RunPlanPhaseV1": {
+      "additionalProperties": false,
+      "description": "A plan phase's identity: one of [`RUN_PLAN_PHASES_V1`], at its position.",
+      "properties": {
+        "family": {
+          "$ref": "#/definitions/PlanPhaseFamily"
+        },
+        "nativeId": {
+          "maxLength": 256,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "nativeName": {
+          "maxLength": 256,
+          "type": "string"
+        },
+        "order": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "family",
+        "nativeId",
+        "nativeName",
+        "order"
+      ],
+      "type": "object"
+    },
+    "RunPlanProducerV1": {
+      "additionalProperties": false,
+      "description": "The engine that produced the plan phases, bounded like the head's own engine version.",
+      "properties": {
+        "engineVersion": {
+          "maxLength": 96,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "namespace": {
+          "maxLength": 256,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "engineVersion",
+        "namespace"
+      ],
+      "type": "object"
+    },
+    "RunPlanProjectionEdgeV1": {
+      "additionalProperties": false,
+      "description": "One input edge between two nodes of the same projection.",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/PlanEdgeKind"
+        },
+        "source": {
+          "maxLength": 512,
+          "type": "string"
+        },
+        "target": {
+          "maxLength": 512,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "source",
+        "target"
+      ],
+      "type": "object"
+    },
     "RunPlanProjectionNodeV1": {
       "additionalProperties": false,
       "properties": {
         "attributes": {
           "items": {
-            "$ref": "#/definitions/PlanNodeAttribute"
+            "$ref": "#/definitions/RunPlanNodeAttributeV1"
           },
           "maxItems": 16,
           "type": "array"
         },
         "id": {
+          "description": "`{artifactId}/node/{n}`.",
+          "maxLength": 512,
           "type": "string"
         },
         "nativeKind": {
+          "description": "The schema states the static byte maximum; the decoder holds it to the head's declared `maxNodeKindBytes`.",
+          "maxLength": 256,
           "type": "string"
         },
         "nativeLabel": {
+          "description": "As `nativeKind`, against `maxNodeLabelBytes`.",
+          "maxLength": 4096,
           "type": "string"
         },
         "operatorInstanceId": {
-          "description": "The instance drawn by an Executed projection, when runtime metrics were collected. Other phases have no executed-graph instance identity.",
+          "description": "The instance an Executed node draws. Every Executed node names one when the segment holds operator records, and none does when it holds none (metrics off or not kept); Planned and logical nodes never do.",
           "format": "uint32",
           "maximum": 4294967295,
           "minimum": 0,
@@ -907,11 +934,14 @@
           "$ref": "#/definitions/PlanCompleteness"
         },
         "derivedFrom": {
+          "description": "Its artifact's `artifactId`.",
+          "maxLength": 512,
+          "pattern": "^[\\s\\S]+$",
           "type": "string"
         },
         "edges": {
           "items": {
-            "$ref": "#/definitions/PlanProjectionEdge"
+            "$ref": "#/definitions/RunPlanProjectionEdgeV1"
           },
           "maxItems": 4096,
           "type": "array"
@@ -925,6 +955,7 @@
         },
         "roots": {
           "items": {
+            "maxLength": 512,
             "type": "string"
           },
           "maxItems": 2048,
@@ -935,6 +966,7 @@
         },
         "warnings": {
           "items": {
+            "maxLength": 4096,
             "type": "string"
           },
           "maxItems": 16,
@@ -1357,7 +1389,7 @@
       ]
     }
   },
-  "description": "One line of the segment. Byte order in the segment: `head`, `planPhase` × n, `operator` × …, `observation` × …, `summary` × …, `end`. Struct variants only: schemars renders internally tagged newtype variants as `allOf`, which a closed object cannot express.",
+  "description": "One line of the segment. Byte order in the segment: `head`, `planPhase` × 4, `operator` × …, `observation` × …, `summary` × …, `end`. Struct variants only: schemars renders internally tagged newtype variants as `allOf`, which a closed object cannot express.",
   "oneOf": [
     {
       "additionalProperties": false,
@@ -1368,6 +1400,7 @@
           "description": "The frozen Run Input's capture profile."
         },
         "engineVersion": {
+          "maxLength": 96,
           "pattern": "^[\\s\\S]+$",
           "type": "string"
         },
@@ -1382,6 +1415,7 @@
         },
         "runId": {
           "description": "The Worker-local Job identity, as the Results header states it.",
+          "maxLength": 256,
           "pattern": "^[\\s\\S]+$",
           "type": "string"
         },
@@ -1392,10 +1426,12 @@
         },
         "sql": {
           "description": "The accepted statement, restated.",
+          "maxLength": 1048576,
           "type": "string"
         },
         "targetRevision": {
           "description": "The Session's source Revision, restated.",
+          "maxLength": 256,
           "pattern": "^[\\s\\S]+$",
           "type": "string"
         }
@@ -1650,9 +1686,10 @@
           "type": "integer"
         },
         "planPhases": {
+          "description": "Always [`RUN_PLAN_PHASE_COUNT_V1`]: a segment is complete only with every phase of [`RUN_PLAN_PHASES_V1`].",
           "format": "uint32",
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 4,
+          "minimum": 4,
           "type": "integer"
         },
         "record": {

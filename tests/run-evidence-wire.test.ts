@@ -56,13 +56,14 @@ function recordKinds(): readonly RunEvidenceRecordV1[] {
     maxWarningsPerScope: plan.limits.maxWarningsPerScope,
   };
   const artifact = plan.artifacts[0]!;
+  const projection = artifact.projections[0]!;
   // The additive plan-only fixture carries no legacy metric payload or cap.
-  const planOnlyArtifact = { ...artifact, projections: artifact.projections.map((projection) => ({
+  const planOnlyArtifact = { ...artifact, projections: [{
     ...projection, schema: { name: "prisena.operator-graph", version: 2 } as const,
     nodes: projection.nodes.map((node) => ({
       id: node.id, nativeKind: node.nativeKind, nativeLabel: node.nativeLabel, attributes: node.attributes,
     })),
-  })) };
+  }] satisfies [unknown] };
   return [
     { record: "head", schemaVersion: "prisena-run-evidence-v1", runId: "run-fixture", sql: "SELECT * FROM data",
       targetRevision: "revision-fixture", engineVersion: plan.producer.engineVersion,
@@ -137,17 +138,27 @@ test("unrecorded timestamps stay explicitly null and recorded timestamps keep na
 });
 
 test("labels remain an ordered list with repeated names and fields beyond the old metric caps", () => {
+  // A repeated name out of step with distinct values: a reorder, a reversal
+  // or a collapse of the repeated name each changes the decoded list.
   const labels = [
     { name: "same", value: "first" },
+    { name: "other", value: "between" },
     { name: "same", value: "second" },
-    ...Array.from({ length: 17 }, (_, index) => ({ name: `label-${index}`, value: "λ".repeat(1_025) })),
+    ...Array.from({ length: 17 }, (_, index) => ({ name: `label-${index}`, value: `${index}:${"λ".repeat(1_025)}` })),
   ];
   const record: RunEvidenceRecordV1 = {
     ...observation({ variant: "custom" }),
     name: "n".repeat(1_025), metricType: "dev", labels, nativeDisplay: "x".repeat(8_193),
   };
   accepted(record);
-  expect(labels.slice(0, 2)).toEqual([{ name: "same", value: "first" }, { name: "same", value: "second" }]);
+  const decoded = validateWire(JSON.parse(JSON.stringify(record)) as unknown, validateRunEvidenceRecordV1, "Run Evidence record");
+  if (decoded.record !== "observation") throw new Error("Expected an observation");
+  expect(decoded.labels).toHaveLength(20);
+  expect(decoded.labels.slice(0, 3)).toEqual([
+    { name: "same", value: "first" }, { name: "other", value: "between" }, { name: "same", value: "second" },
+  ]);
+  expect(decoded.labels.slice(3).map(({ name, value }) => `${name} ${value.split(":")[0]}`))
+    .toEqual(Array.from({ length: 17 }, (_, index) => `label-${index} ${index}`));
   expect(validateRunEvidenceRecordV1({ ...record, labels: { same: "second" } })).toBe(false);
   accepted({ record: "operator", instance: 0, nativeKind: "k".repeat(1_025), nativeLabel: "l".repeat(8_193),
     implicit: true, outputPartitions: "1", metrics: "notExposed", observations: 0, parents: [] });
@@ -213,4 +224,90 @@ test("plan-only records refuse legacy metric payloads and metric collection caps
       }] } })).toBe(false);
     }
   }
+});
+
+// The plan half sits outside the per-Run budget, so each of its strings and
+// collections has a static cap: the V2 header's identity (256), SQL (1 MiB)
+// and engine-version (96) caps, 512-character plan identities, 4,096-character
+// warnings, one projection per phase and the plan's byte maxima.
+const CAP = {
+  identity: 256, sql: 1024 * 1024, engineVersion: 96, planIdentity: 512, warning: 4_096,
+  kind: 256, label: 4_096, attributeName: 128, attributeValue: 4_096, rawText: 1_048_576,
+} as const;
+
+type Head = Extract<RunEvidenceRecordV1, { record: "head" }>;
+type PlanPhaseRecord = Extract<RunEvidenceRecordV1, { record: "planPhase" }>;
+type Artifact = PlanPhaseRecord["artifact"];
+type Projection = Artifact["projections"][number];
+type ProjectionNode = Projection["nodes"][number];
+
+function capHead(change: (head: Head) => Head = (head) => head): Head {
+  return change({ record: "head", schemaVersion: "prisena-run-evidence-v1", runId: "run-cap", sql: "SELECT 1",
+    targetRevision: "revision-cap", engineVersion: "55.1.0", captureProfile: { runtimeMetrics: "collect" },
+    plan: { schemaVersion: 1, producer: { namespace: "datafusion", engineVersion: "55.1.0" }, warnings: [], limits: {
+      maxArtifacts: 4, maxRawBytes: CAP.rawText, maxNodes: 2048, maxEdges: 4096, maxNodeKindBytes: CAP.kind,
+      maxNodeLabelBytes: CAP.label, maxAttributesPerNode: 16, maxAttributeNameBytes: CAP.attributeName,
+      maxAttributeValueBytes: CAP.attributeValue, maxWarningsPerScope: 16 } } });
+}
+
+function capPhase(change: { artifact?: (artifact: Artifact) => Artifact; projection?: (projection: Projection) => Projection;
+  node?: (node: ProjectionNode) => ProjectionNode } = {}): PlanPhaseRecord {
+  const id = "run-cap/plan/physical.executed";
+  const node: ProjectionNode = { id: `${id}/node/0`, nativeKind: "ValuesExec", nativeLabel: "ValuesExec",
+    attributes: [{ name: "outputPartitions", value: "1" }] };
+  const projection: Projection = { schema: { name: "prisena.operator-graph", version: 2 }, derivedFrom: id,
+    completeness: "complete", roots: [node.id], nodes: [change.node?.(node) ?? node],
+    edges: [{ source: node.id, target: node.id, kind: "input" }], warnings: [] };
+  const artifact: Artifact = { artifactId: id, availability: "available", executionBinding: "sameExecutionInstance",
+    phase: { nativeId: "physical.executed", nativeName: "Executed Physical Plan", order: 3, family: "runtime" },
+    raw: { mediaType: "text/plain", text: "ValuesExec", authoritative: true, completeness: "complete", originalBytes: 10, capturedBytes: 10 },
+    projections: [change.projection?.(projection) ?? projection], warnings: [] };
+  return { record: "planPhase", artifact: change.artifact?.(artifact) ?? artifact };
+}
+
+/** A value of exactly `cap` characters is admitted and one more is refused. */
+function capped(cap: number, build: (text: string) => RunEvidenceRecordV1): void {
+  accepted(build("c".repeat(cap)));
+  expect(validateRunEvidenceRecordV1(build("c".repeat(cap + 1)))).toBe(false);
+}
+
+test("the head refuses identities, SQL, engine versions and warnings beyond the V2 header's caps", () => {
+  capped(CAP.identity, (runId) => capHead((head) => ({ ...head, runId })));
+  capped(CAP.identity, (targetRevision) => capHead((head) => ({ ...head, targetRevision })));
+  capped(CAP.sql, (sql) => capHead((head) => ({ ...head, sql })));
+  capped(CAP.engineVersion, (engineVersion) => capHead((head) => ({ ...head, engineVersion })));
+  capped(CAP.identity, (namespace) => capHead((head) => ({ ...head, plan: { ...head.plan, producer: { ...head.plan.producer, namespace } } })));
+  capped(CAP.engineVersion, (engineVersion) => capHead((head) => ({ ...head,
+    plan: { ...head.plan, producer: { ...head.plan.producer, engineVersion } } })));
+  capped(CAP.warning, (warning) => capHead((head) => ({ ...head, plan: { ...head.plan, warnings: [warning] } })));
+});
+
+test("a plan phase refuses identities, names, warnings and node fields beyond their static caps", () => {
+  capped(CAP.planIdentity, (artifactId) => capPhase({ artifact: (artifact) => ({ ...artifact, artifactId }) }));
+  capped(CAP.identity, (nativeId) => capPhase({ artifact: (artifact) => ({ ...artifact, phase: { ...artifact.phase, nativeId } }) }));
+  capped(CAP.identity, (nativeName) => capPhase({ artifact: (artifact) => ({ ...artifact, phase: { ...artifact.phase, nativeName } }) }));
+  capped(CAP.warning, (warning) => capPhase({ artifact: (artifact) => ({ ...artifact, warnings: [warning] }) }));
+  capped(CAP.planIdentity, (derivedFrom) => capPhase({ projection: (projection) => ({ ...projection, derivedFrom }) }));
+  capped(CAP.planIdentity, (root) => capPhase({ projection: (projection) => ({ ...projection, roots: [root] }) }));
+  capped(CAP.planIdentity, (source) => capPhase({ projection: (projection) => ({ ...projection,
+    edges: [{ ...projection.edges[0]!, source }] }) }));
+  capped(CAP.planIdentity, (target) => capPhase({ projection: (projection) => ({ ...projection,
+    edges: [{ ...projection.edges[0]!, target }] }) }));
+  capped(CAP.warning, (warning) => capPhase({ projection: (projection) => ({ ...projection, warnings: [warning] }) }));
+  capped(CAP.planIdentity, (id) => capPhase({ node: (node) => ({ ...node, id }) }));
+  capped(CAP.kind, (nativeKind) => capPhase({ node: (node) => ({ ...node, nativeKind }) }));
+  capped(CAP.label, (nativeLabel) => capPhase({ node: (node) => ({ ...node, nativeLabel }) }));
+  capped(CAP.attributeName, (name) => capPhase({ node: (node) => ({ ...node, attributes: [{ name, value: "1" }] }) }));
+  capped(CAP.attributeValue, (value) => capPhase({ node: (node) => ({ ...node, attributes: [{ name: "outputSchema", value }] }) }));
+});
+
+test("a plan phase carries exactly one projection and an end states exactly four phases", () => {
+  const phase = capPhase();
+  const projection = phase.artifact.projections[0];
+  accepted(phase);
+  expect(validateRunEvidenceRecordV1({ ...phase, artifact: { ...phase.artifact, projections: [] } })).toBe(false);
+  expect(validateRunEvidenceRecordV1({ ...phase, artifact: { ...phase.artifact, projections: [projection, projection] } })).toBe(false);
+  const end = { record: "end", planPhases: 4, operatorInstances: 0, observations: 0, summaries: 0 } as const;
+  accepted(end);
+  for (const planPhases of [0, 3, 5]) expect(validateRunEvidenceRecordV1({ ...end, planPhases })).toBe(false);
 });

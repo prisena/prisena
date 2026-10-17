@@ -38,7 +38,8 @@ function plan(order: number): RunPlanArtifactV1 {
   const text = "SyntheticExec";
   return {
     artifactId, phase, availability: "available",
-    executionBinding: order === 3 ? "sameExecutionInstance" : "planOnly",
+    // The Planned and Executed phases draw the same execution instance.
+    executionBinding: order >= 2 ? "sameExecutionInstance" : "planOnly",
     raw: { mediaType: "text/plain", text, authoritative: true, completeness: "complete",
       originalBytes: text.length, capturedBytes: text.length },
     projections: [{

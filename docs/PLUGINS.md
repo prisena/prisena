@@ -551,35 +551,85 @@ The additive ADR-0181 record contract is defined in
 and a validator. It defines `head`, `planPhase`, `operator`, `observation`,
 `summary` and `end` records, exact decimal-string values for all 17 native
 metric variants, nanosecond UTC timestamps or explicit `null`, native displays,
-ordered labels and Run-local identities. Its separate plan-only types use
-`prisena.operator-graph` version 2 and retain plan bounds and up to eight
+ordered labels and Run-local identities. Every engine metric value (counts,
+gauges, nanoseconds, the three pruning parts, ratio parts and totals) and
+every operator's partition count is a decimal string (ADR-0181 decision 7).
+Partition IDs and in-Run ordinals (instances, positions, input slots and
+counts) are small integers and stay JSON numbers (#654 resolution Q7): the
+schema admits them up to 2^53 − 1, and the freezer refuses a capture rather
+than emit a larger partition ID. A segment holds exactly the four plan phases
+`logical.unoptimized`, `logical.optimized`, `physical.planned` and
+`physical.executed`, in that order (`RUN_PLAN_PHASES_V1`), and its `end`
+states four. Its separate plan-only types use `prisena.operator-graph`
+version 2, one projection per phase, and retain plan bounds and up to eight
 plan-shortfall facts per node, without the current frame's metric fields or
-metric shortfalls; summaries
-exclude Custom values and name their engine rule and source observations.
+metric shortfalls. The head and plan phases sit outside the per-Run budget,
+so each of their strings and collections has a static cap: the V2 header's
+256-character identities, 1 MiB SQL and 96-character engine version, 512
+characters for an artifact, node or edge identity, 4,096 characters per
+warning, and the plan maxima above stated as lengths. Summaries exclude
+Custom values and name their engine rule and source observations.
+
+Summaries follow DataFusion's own `MetricValue::aggregate` exactly, which is
+what its EXPLAIN ANALYZE prints: counters and gauges add as the engine adds
+them, and `Time::add` counts each source as at least 1 ns, so Times
+[0, 0, 5] summarize to 7 ns. A time or timestamp summary states how many of
+its sources recorded a value (`recorded`); the presentation reads a time
+summary whose `recorded` is 0 as not recorded.
+
 The native prerequisite `prisena-query::run_evidence` retains the actual
-execution root (including DataFusion's implicit multi-partition coalescer).
-Its inventory step copies native operator metadata and every parent edge
-and keeps the exposed `MetricsSet` handles, without directly retaining a
-strong plan reference. The caller can release the real plan and context
-before consuming the inventory to read final values, including updates to
-existing handles during final destruction. An inventory is a registration
-snapshot, not a live registry; registrations made afterward are absent.
-Custom metric implementations may themselves own resources. The caller must
-therefore establish a producer-stop proof and collection window separately;
-neither inventory nor freezing establishes a Capture Outcome.
-Native labels and any values synthesized by `metrics()` are taken at inventory
-time; final freezing never calls the released plan again.
+execution root, with every wrapper DataFusion would otherwise build and drop
+during execution: the implicit coalescer of a multi-partition root and, since
+DataFusion 55.1.0's `ScalarSubqueryExec` merges a multi-partition subquery
+input through a temporary `CoalescePartitionsExec` that no plan reaches, one
+`CoalescePartitionsExec` that preparation places over each such input before
+the Planned phase is drawn. That wrapper is what executes, so both physical
+phases draw it, it is the same instance in both, and its operator record is
+`implicit`; current V2 Runs show it in their Planned and Executed artifacts
+too. The inventory step reads each instance's `MetricsSet` membership
+as its walk reaches it, copies native operator metadata and every parent
+edge and keeps the exposed handles, without directly retaining a strong plan
+reference. Membership is fixed at inventory: an inventory is a registration
+snapshot, not a live registry, and registrations made afterward are absent.
+The caller can release the real plan and context before consuming the
+inventory to read final values, including updates to existing handles during
+final destruction. Releasing stops nothing by itself: dropping a plan-held
+`SpawnedTask` only requests its abort, so the caller must still wait for the
+producers it started (such as the Query runtime's shutdown) after release and
+before freezing. Custom metric implementations may themselves own resources.
+The caller must therefore establish a producer-stop proof and collection
+window separately; neither inventory nor freezing establishes a Capture
+Outcome. Native labels and any values synthesized by `metrics()` are taken at
+inventory time; final freezing never calls the released plan again.
+
 The freezer reads native values into detached copies once, preserves
 duplicates and ordered labels, and delegates summaries to
 `MetricValue::aggregate` over those frozen values. Its remaining-byte
 allowance counts encoded runtime records and line endings; the future segment
-owner must also account for the head and end as non-plan bytes. Any failure
-discards the runtime records, without a truncated subset.
+owner must also account for the head and end as non-plan bytes. Its buffers
+grow geometrically but never reserve past that allowance and are shrunk when
+each step ends, so the frozen records' allocation is their encoded length and
+the staged-evidence ledger will count `encoded_records().len()`. Any failure
+discards the runtime records, without a truncated subset, and reports at
+least the observations whose membership the walk had read.
 `freeze_runtime_evidence` remains the combined compatibility entry point.
+
 The standalone frontend `src/api/runEvidence.ts` accepts arbitrary UTF-8 and
 record chunk boundaries under a trusted total-byte allowance, uses the
-generated validator and checks request echoes, plan bounds, identities,
-references, engine-summary sources and terminal counts. It publishes runtime
+generated validator and checks request echoes, plan bounds, the four phases'
+identities, order and bindings, references, engine-summary sources and
+terminal counts. When the segment holds operator records, every Executed node
+names an existing instance of its kind (a prefix of that kind when the
+projection cut it), the projection's root draws instance 0 and each of its
+edges is a parent edge of the executed graph; when it holds none (metrics off
+or not kept), no node names one; Planned and logical nodes never do. The
+Rust test `golden_run_evidence_segment_matches_the_tracked_fixture` compares
+a synthetic Run's segment byte for byte with the tracked
+`tests/fixtures/run-evidence-golden.ndjson`, which
+`tests/run-evidence-golden.test.ts` decodes at 1-byte and 1 MiB chunk
+boundaries; the ignored `write_golden_run_evidence_segment` test regenerates
+it on purpose. The reader keeps every plan phase that arrived complete when
+delivery stops before the fourth. It publishes runtime
 collections only after full validation; complete plan phases remain available
 after interruption with runtime links unavailable.
 No current Worker operation emits these records or calls this freezer or

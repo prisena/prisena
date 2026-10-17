@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { RunEvidenceDecoder, type RunEvidenceDecoderOptions, type RunEvidenceHead } from "../src/api/runEvidence";
 import { WireValidationError } from "../src/api/wire";
-import type { RunEvidenceRecordV1, RunPlanArtifactV1 } from "../src/generated/wire/types";
+import type { RunEvidenceRecordV1, RunPlanArtifactV1, RunPlanProjectionV1 } from "../src/generated/wire/types";
 
 const encoder = new TextEncoder();
 const BIG = "9007199254740993";
@@ -42,6 +42,11 @@ function fixture({ off = false, display = "native count" } = {}): RunEvidenceRec
     { record: "summary", instance: 0, name: "rows", metricType: "summary", nativeDisplay: "18014398509481987", rule: "sum",
       sources: [0, 1], value: { variant: "count", count: "18014398509481987" } } satisfies RunEvidenceRecordV1,
   ] : []), { record: "end", planPhases: 4, operatorInstances: off ? 0 : 1, observations: off ? 0 : 2, summaries: off ? 0 : 1 }];
+}
+
+/** Every phase carries exactly one projection; tests change that one. */
+function withProjection(artifact: RunPlanArtifactV1, change: (projection: RunPlanProjectionV1) => RunPlanProjectionV1): RunPlanArtifactV1 {
+  return { ...artifact, projections: [change(artifact.projections[0])] };
 }
 
 function encoded(records: readonly RunEvidenceRecordV1[]): Uint8Array {
@@ -173,18 +178,18 @@ test("plan admission refuses byte-accounting, identity and graph failures withou
     (artifact) => ({ ...artifact, raw: { ...artifact.raw, text: "é", capturedBytes: 1, originalBytes: 2 } }),
     (artifact) => ({ ...artifact, raw: { ...artifact.raw, capturedBytes: artifact.raw.capturedBytes + 1 } }),
     (artifact) => ({ ...artifact, artifactId: "another-run/plan/physical.executed" }),
-    (artifact) => ({ ...artifact, projections: artifact.projections.map((projection) => ({ ...projection, derivedFrom: "another-artifact" })) }),
-    (artifact) => ({ ...artifact, projections: artifact.projections.map((projection) => ({ ...projection, roots: ["missing"] })) }),
-    (artifact) => ({ ...artifact, projections: artifact.projections.map((projection) => ({ ...projection,
-      edges: [{ source: projection.nodes[0].id, target: "missing", kind: "input" }] })) }),
-    (artifact) => ({ ...artifact, projections: artifact.projections.map((projection) => ({ ...projection,
-      edges: [{ source: projection.nodes[0].id, target: projection.nodes[0].id, kind: "input" }] })) }),
-    (artifact) => ({ ...artifact, projections: artifact.projections.map((projection) => ({ ...projection,
-      nodes: [...projection.nodes, projection.nodes[0]] })) }),
-    (artifact) => ({ ...artifact, projections: artifact.projections.map((projection) => ({ ...projection,
-      nodes: projection.nodes.map((node) => ({ ...node, id: "foreign/node/0" })) })) }),
-    (artifact) => ({ ...artifact, projections: artifact.projections.map((projection) => ({ ...projection,
-      nodes: [...projection.nodes, { ...projection.nodes[0], id: `${artifact.artifactId}/node/1` }] })) }),
+    (artifact) => withProjection(artifact, (projection) => ({ ...projection, derivedFrom: "another-artifact" })),
+    (artifact) => withProjection(artifact, (projection) => ({ ...projection, roots: ["missing"] })),
+    (artifact) => withProjection(artifact, (projection) => ({ ...projection,
+      edges: [{ source: projection.nodes[0].id, target: "missing", kind: "input" }] })),
+    (artifact) => withProjection(artifact, (projection) => ({ ...projection,
+      edges: [{ source: projection.nodes[0].id, target: projection.nodes[0].id, kind: "input" }] })),
+    (artifact) => withProjection(artifact, (projection) => ({ ...projection,
+      nodes: [...projection.nodes, projection.nodes[0]] })),
+    (artifact) => withProjection(artifact, (projection) => ({ ...projection,
+      nodes: projection.nodes.map((node) => ({ ...node, id: "foreign/node/0" })) })),
+    (artifact) => withProjection(artifact, (projection) => ({ ...projection,
+      nodes: [...projection.nodes, { ...projection.nodes[0], id: `${artifact.artifactId}/node/1` }] })),
   ];
   for (const mutate of mutations) {
     const records = fixture();
@@ -212,9 +217,9 @@ test("head-declared plan byte and collection limits apply in addition to generat
   for (let index = 1; index <= 4; index++) {
     const phase = records[index];
     if (phase.record !== "planPhase") throw new Error("Expected plan");
-    records[index] = { ...phase, artifact: { ...phase.artifact, projections: phase.artifact.projections.map((projection) => ({
+    records[index] = { ...phase, artifact: withProjection(phase.artifact, (projection) => ({
       ...projection, nodes: projection.nodes.map((node) => ({ ...node, nativeLabel: index === 4 ? "🌒" : "ok" })),
-    })) } };
+    })) };
   }
   const head = records[0] as RunEvidenceHead;
   records[0] = { ...head, plan: { ...head.plan, limits: { ...head.plan.limits, maxNodeLabelBytes: 3 } } };
@@ -227,18 +232,171 @@ test("truncated plan graphs retain honest shortfalls while metric references sta
   const records = fixture();
   const plan = records[1];
   if (plan.record !== "planPhase") throw new Error("Expected plan");
-  records[1] = { ...plan, artifact: { ...plan.artifact, projections: plan.artifact.projections.map((projection) => ({
+  records[1] = { ...plan, artifact: withProjection(plan.artifact, (projection) => ({
     ...projection, completeness: "truncated", warnings: ["Native node label was shortened."],
     nodes: projection.nodes.map((node) => ({ ...node,
       shortfalls: [{ kind: "nodeLabelBytes", limit: 128, omitted: 10, atLeast: false, warningIndices: [0] }],
     })),
-  })) } };
+  })) };
   const reader = decoder(records);
   reader.push(encoded(records));
   expect(reader.finish().planPhases[0].projections[0].nodes[0].shortfalls).toHaveLength(1);
   const bad = fixture();
-  bad[1] = { ...plan, artifact: { ...plan.artifact, projections: plan.artifact.projections.map((projection) => ({
+  bad[1] = { ...plan, artifact: withProjection(plan.artifact, (projection) => ({
     ...projection, nodes: projection.nodes.map((node) => ({ ...node, operatorInstanceId: 0 })),
-  })) } };
+  })) };
   expect(() => decoder(bad).push(encoded(bad))).toThrow("collected executed phase");
+});
+
+/** The decoder's refusal of a whole segment, or null when it decodes. */
+function refusal(records: readonly RunEvidenceRecordV1[]): string | null {
+  const reader = decoder(records);
+  try {
+    reader.push(encoded(records));
+    reader.finish();
+    return null;
+  } catch (error) {
+    if (!(error instanceof WireValidationError)) throw error;
+    return error.message;
+  }
+}
+
+function decodes(records: readonly RunEvidenceRecordV1[]): boolean {
+  return refusal(records) === null;
+}
+
+test("a complete segment holds exactly the four plan phases in the executor's order", () => {
+  for (const off of [false, true]) {
+    const records = fixture({ off });
+    expect(decodes(records)).toBe(true);
+    const [head, ...rest] = records;
+    const phases = rest.slice(0, 4);
+    const after = rest.slice(4);
+    for (const kept of [0, 1, 2, 3]) {
+      // The end record still states four phases; the decoder counts them.
+      expect(refusal([head, ...phases.slice(0, kept), ...after])).toContain("four plan phases");
+    }
+    const end = after.at(-1)!;
+    if (end.record !== "end") throw new Error("Expected end");
+    // An end stating fewer phases is refused by the generated validator.
+    expect(decodes([head, ...phases.slice(0, 3), ...after.slice(0, -1), { ...end, planPhases: 3 }])).toBe(false);
+    expect(refusal([head, phases[1], phases[0], phases[2], phases[3], ...after])).toContain("identity or order");
+    expect(refusal([head, ...phases, phases[3], ...after])).toContain("plan-phase limit");
+  }
+  const changes: Array<(artifact: RunPlanArtifactV1) => RunPlanArtifactV1> = [
+    (artifact) => ({ ...artifact, phase: { ...artifact.phase, nativeId: "physical.analyzed" } }),
+    (artifact) => ({ ...artifact, phase: { ...artifact.phase, order: 4 } }),
+    (artifact) => ({ ...artifact, phase: { ...artifact.phase, family: "logical" } }),
+    (artifact) => ({ ...artifact, executionBinding: "planOnly" }),
+  ];
+  for (const change of changes) {
+    for (const position of [2, 3]) {
+      const records = fixture();
+      const phase = records[1 + position];
+      if (phase.record !== "planPhase") throw new Error("Expected plan");
+      records[1 + position] = { ...phase, artifact: change(phase.artifact) };
+      expect(refusal(records)).toContain("identity or order");
+    }
+  }
+  const logical = fixture();
+  const first = logical[1];
+  if (first.record !== "planPhase") throw new Error("Expected plan");
+  logical[1] = { ...first, artifact: { ...first.artifact, executionBinding: "sameExecutionInstance" } };
+  expect(refusal(logical)).toContain("identity or order");
+});
+
+test("an interrupted segment keeps the plan phases that arrived complete, fewer than four", () => {
+  const records = fixture();
+  const reader = decoder(records);
+  reader.push(encoded(records.slice(0, 3)));
+  expect(reader.completePlanPhases.map((artifact) => artifact.phase.nativeId)).toEqual(["logical.unoptimized", "logical.optimized"]);
+  expect(() => reader.finish()).toThrow(WireValidationError);
+  expect(reader.completePlanPhases).toHaveLength(2);
+  const early = decoder(records);
+  expect(() => early.push(encoded([...records.slice(0, 4), ...records.slice(5)]))).toThrow("four plan phases");
+  expect(early.completePlanPhases).toHaveLength(3);
+});
+
+/** A chain root → middle → leaf, drawn by both physical phases and executed as instances 0, 1 and 2. */
+function linkedFixture({ kinds = ["RootExec", "MidExec", "LeafExec"], links = [0, 1, 2] as readonly (number | undefined)[] } = {}): RunEvidenceRecordV1[] {
+  const base = fixture();
+  const phases = base.slice(1, 5).map((record): RunEvidenceRecordV1 => {
+    if (record.record !== "planPhase" || record.artifact.phase.family === "logical") return record;
+    const artifact = record.artifact;
+    const executed = artifact.phase.family === "runtime";
+    const ids = kinds.map((_, index) => `${artifact.artifactId}/node/${index}`);
+    return { ...record, artifact: withProjection(artifact, (projection) => ({ ...projection, roots: [ids[0]],
+      nodes: kinds.map((kind, index) => ({ id: ids[index], nativeKind: kind, nativeLabel: kind, attributes: [],
+        ...(executed && links[index] !== undefined ? { operatorInstanceId: links[index] } : {}) })),
+      edges: [{ source: ids[0], target: ids[1], kind: "input" }, { source: ids[1], target: ids[2], kind: "input" }] })) };
+  });
+  const operators = ["RootExec", "MidExec", "LeafExec"].map((kind, instance): RunEvidenceRecordV1 => ({
+    record: "operator", instance, nativeKind: kind, nativeLabel: kind, implicit: false, outputPartitions: "1",
+    metrics: "notExposed", observations: 0, parents: instance === 0 ? [] : [{ parent: instance - 1, input: 0 }] }));
+  return [base[0], ...phases, ...operators, { record: "end", planPhases: 4, operatorInstances: 3, observations: 0, summaries: 0 }];
+}
+
+function executedPhase(records: readonly RunEvidenceRecordV1[], change: (projection: RunPlanProjectionV1) => RunPlanProjectionV1): RunEvidenceRecordV1[] {
+  return records.map((record) => record.record === "planPhase" && record.artifact.phase.family === "runtime"
+    ? { ...record, artifact: withProjection(record.artifact, change) } : record);
+}
+
+function operatorKind(records: readonly RunEvidenceRecordV1[], instance: number, nativeKind: string): RunEvidenceRecordV1[] {
+  return records.map((record) => record.record === "operator" && record.instance === instance ? { ...record, nativeKind } : record);
+}
+
+test("every executed node names the operator instance it draws whenever the segment holds operator records", () => {
+  const records = linkedFixture();
+  const reader = decoder(records);
+  reader.push(encoded(records));
+  const evidence = reader.finish();
+  expect(evidence.planPhases[3].projections[0].nodes.map((node) => node.operatorInstanceId)).toEqual([0, 1, 2]);
+  expect(evidence.planPhases[2].projections[0].nodes.every((node) => node.operatorInstanceId === undefined)).toBe(true);
+  // A collected Executed phase without links, or with one node unlinked.
+  expect(refusal(linkedFixture({ links: [undefined, undefined, undefined] }))).toContain("names no operator instance");
+  expect(refusal(linkedFixture({ links: [0, 1, undefined] }))).toContain("names no operator instance");
+  // An absent instance, and a present one of another kind.
+  expect(refusal(linkedFixture({ links: [0, 1, 7] }))).toContain("an absent one");
+  expect(refusal(linkedFixture({ links: [0, 1, 1] }))).toContain("different operator kind");
+  // With one kind everywhere, a link that contradicts the graph's edges or
+  // a projection root other than the executed root is still refused.
+  const same = { kinds: ["SameExec", "SameExec", "SameExec"] };
+  const uniform = (input: readonly RunEvidenceRecordV1[]) =>
+    [0, 1, 2].reduce((changed, instance) => operatorKind(changed, instance, "SameExec"), [...input]);
+  expect(decodes(uniform(linkedFixture(same)))).toBe(true);
+  expect(refusal(uniform(linkedFixture({ ...same, links: [0, 1, 1] })))).toContain("not an edge of the executed graph");
+  expect(refusal(uniform(linkedFixture({ ...same, links: [0, 2, 1] })))).toContain("not an edge of the executed graph");
+  expect(refusal(executedPhase(uniform(linkedFixture(same)), (projection) => ({ ...projection,
+    roots: [projection.nodes[1].id], nodes: [projection.nodes[1]], edges: [] })))).toContain("not the executed root");
+  expect(decodes(executedPhase(uniform(linkedFixture(same)), (projection) => ({ ...projection,
+    roots: [projection.nodes[0].id], nodes: [projection.nodes[0]], edges: [] })))).toBe(true);
+});
+
+test("an executed node kind cut by the projection's byte limit compares as a prefix of its instance's kind", () => {
+  const long = `LeafExec${"x".repeat(70)}`;
+  const cut = long.slice(0, 64);
+  const cutLeaf = (input: readonly RunEvidenceRecordV1[], kind: string, omitted: number | null) => executedPhase(input, (projection) => ({
+    ...projection, completeness: omitted === null ? projection.completeness : "truncated",
+    warnings: omitted === null ? projection.warnings : ["Physical operator kind was truncated from 78 to 64 UTF-8 bytes."],
+    nodes: projection.nodes.map((node, index) => index !== 2 ? node : { ...node, nativeKind: kind,
+      ...(omitted === null ? {} : { shortfalls: [{ kind: "nodeKindBytes", limit: 64, omitted, atLeast: false, warningIndices: [0] }] }) }),
+  }));
+  const records = operatorKind(linkedFixture(), 2, long);
+  expect(decodes(cutLeaf(records, cut, 14))).toBe(true);
+  expect(refusal(cutLeaf(records, cut, 13))).toContain("different operator kind");
+  expect(refusal(cutLeaf(records, `${cut.slice(0, 63)}y`, 14))).toContain("different operator kind");
+  // The same prefix without a shortfall is a different kind, not a cut.
+  expect(refusal(cutLeaf(records, cut, null))).toContain("different operator kind");
+});
+
+test("without operator records no node names an instance, and planned nodes never do", () => {
+  const withoutOperators = (input: readonly RunEvidenceRecordV1[]) => input.filter((record) => record.record !== "operator")
+    .map((record): RunEvidenceRecordV1 => record.record === "end" ? { ...record, operatorInstances: 0 } : record);
+  // Collected but not kept: the plan phases arrive without runtime links.
+  expect(decodes(withoutOperators(linkedFixture({ links: [undefined, undefined, undefined] })))).toBe(true);
+  expect(refusal(withoutOperators(linkedFixture()))).toContain("does not hold");
+  const planned = linkedFixture().map((record): RunEvidenceRecordV1 => record.record === "planPhase" && record.artifact.phase.family === "physical"
+    ? { ...record, artifact: withProjection(record.artifact, (projection) => ({ ...projection,
+      nodes: projection.nodes.map((node, index) => ({ ...node, operatorInstanceId: index })) })) } : record);
+  expect(() => decoder(planned).push(encoded(planned))).toThrow("collected executed phase");
 });

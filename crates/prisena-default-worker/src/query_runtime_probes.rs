@@ -348,9 +348,13 @@ fn runtime_probe_query_executor() {
             signal_to_runtime_drop_ms.push(sent.elapsed().as_secs_f64() * 1000.0);
             signaler.join().unwrap();
         }
+        // `execute_query_async` keeps its prepared owner inside the future, so
+        // the biased select drops planning, owner and drain at once. Production
+        // races preparation and drain separately and retires the owner after
+        // the select; the keys stay as recorded for comparison.
         cancellation.push(serde_json::json!({"executor_threads":threads, "signal_after_ms":50,
             "signal_to_future_drop_ms":signal_to_return_ms, "signal_to_runtime_drop_ms":signal_to_runtime_drop_ms,
-            "scope":"whole Query future including planning; external thread signal, production-style biased select"}));
+            "scope":"whole test-helper Query future (planning, prepared owner and drain) dropped by an external thread signal through a biased select; production races preparation and drain separately"}));
     }
     println!(
         "PRISENA_RUNTIME_PROBE {}",
