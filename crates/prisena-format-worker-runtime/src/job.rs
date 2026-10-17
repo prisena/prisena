@@ -13,11 +13,11 @@ use prisena_format_plugin_contract::grpc::{
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
     CallPolicySnapshot, CancelJobRequest, ControlAck, CredentialAvailability, CredentialKind,
-    CredentialRequest, GenerationOutputDisposition, JobFailure, JobPolicySnapshot, JobProgress,
-    JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference, ProjectRetainedRequest,
-    QueryResourceStatus, ResourceReport, ResourceUsage, ResultDisposition, ResultReference,
-    RevokeConnectionRevisionRequest, SessionReference, SubmitJobRequest, SupplyCredentialsRequest,
-    TransferReference, WorkerJobTiming,
+    CredentialRequest, EvidenceSegmentReference, GenerationOutputDisposition, JobFailure,
+    JobPolicySnapshot, JobProgress, JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference,
+    ProjectRetainedRequest, QueryResourceStatus, ResourceReport, ResourceUsage, ResultDisposition,
+    ResultReference, RevokeConnectionRevisionRequest, SessionReference, SubmitJobRequest,
+    SupplyCredentialsRequest, TransferReference, WorkerJobTiming,
 };
 use prisena_format_plugin_contract::{
     GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
@@ -38,6 +38,11 @@ use zeroize::Zeroizing;
 
 use crate::{
     descriptor_lane::DescriptorInbox,
+    evidence::{
+        DEFAULT_RUN_METRICS_BUDGET_BYTES, DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES,
+        EvidenceSegmentWriter, QueryRunEvidence, RunEvidenceSlot, SealedEvidenceSegment,
+        StagedEvidenceLedger,
+    },
     generation::{AdapterOutputAuthority, GenerationPublicationControl, PublicationFenceOutcome},
     query_policy::{ProtectedHead, QueryLimits, QueryResourceState},
     query_resources::{QueryMemoryAccount, QueryMemoryLedger},
@@ -76,6 +81,10 @@ pub struct JobRuntimePolicy {
     pub unclaimed_results: usize,
     pub unclaimed_result_bytes: u64,
     pub staged_input_ttl: Duration,
+    /// Every Query Run Evidence segment being frozen or waiting to be
+    /// fetched, Worker-wide (ADR-0181 decision 4). Checked when a metric page
+    /// is allocated, never at admission.
+    pub staged_evidence_bytes: u64,
 }
 
 impl Default for JobRuntimePolicy {
@@ -98,6 +107,7 @@ impl Default for JobRuntimePolicy {
             unclaimed_results: 64,
             unclaimed_result_bytes: 64 * 1024 * 1024,
             staged_input_ttl: Duration::from_secs(30),
+            staged_evidence_bytes: DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES,
         }
     }
 }
@@ -148,6 +158,7 @@ impl JobRuntimePolicy {
             || self.unclaimed_result_bytes == 0
             || self.result_payload_bytes > self.unclaimed_result_bytes
             || self.staged_input_ttl.is_zero()
+            || self.staged_evidence_bytes == 0
         {
             Err("job-runtime-policy")
         } else {
@@ -287,6 +298,32 @@ impl<T: serde::Serialize> PreparedEnvelope<T> {
     }
 }
 
+/// The Run Evidence a Query adapter staged, with its interrupted Run's
+/// envelope prepared as JSON before finalization takes the state lock.
+struct PreparedRunEvidence {
+    segment: SealedEvidenceSegment,
+    interrupted_run: Option<PreparedEnvelope<QueryRunEnvelopeV1>>,
+}
+
+impl PreparedRunEvidence {
+    fn prepare(evidence: QueryRunEvidence) -> Self {
+        let QueryRunEvidence {
+            segment,
+            interrupted_run,
+        } = evidence;
+        Self {
+            segment,
+            interrupted_run: interrupted_run.map(PreparedEnvelope::new),
+        }
+    }
+}
+
+/// How a Query that kept partial Run Evidence ended.
+enum Interruption {
+    Failed(AdapterFailure),
+    Canceled,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdapterFailure {
     pub code: String,
@@ -409,6 +446,8 @@ pub struct JobExecutionContext {
     diagnostics: Option<prisena_worker_diagnostics::Sampler>,
     diagnostic_job: u64,
     diagnostic_generation: u64,
+    /// A Query Job's evidence deposit (ADR-0181); `None` for every other class.
+    run_evidence: Option<Arc<RunEvidenceSlot>>,
 }
 
 impl JobExecutionContext {
@@ -558,6 +597,27 @@ impl JobExecutionContext {
         self.publication_control()?.claim()
     }
 
+    /// The writer of this Query Run's evidence segment (ADR-0181), under the
+    /// Job's frozen per-Run budget and the Worker's staged evidence limit.
+    /// Handed out once, and only to a Query Job.
+    pub fn evidence_writer(&self) -> Option<EvidenceSegmentWriter> {
+        self.run_evidence.as_ref()?.writer()
+    }
+
+    /// Stage this Query Run's sealed evidence, once, before `execute`
+    /// returns. Beside a successful result `interrupted_run` is `None`; a Run
+    /// that fails or is canceled after it kept partial evidence states its
+    /// terminal envelope there and returns its failure, and its result is
+    /// then the segment alone. Only a segment written by this context's own
+    /// writer is accepted; refused evidence is dropped and its ledger bytes
+    /// released.
+    pub fn stage_run_evidence(&self, evidence: QueryRunEvidence) -> Result<(), AdapterFailure> {
+        self.run_evidence
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("runEvidenceUnavailable", "query"))?
+            .stage(evidence)
+    }
+
     pub(crate) fn publication_control(
         &self,
     ) -> Result<&Arc<GenerationPublicationControl>, AdapterFailure> {
@@ -696,16 +756,69 @@ struct ResultData {
     bytes: Option<Arc<Vec<u8>>>,
     encoded_bytes: u64,
     object_sha256: Vec<u8>,
+    /// False for an interrupted Query's evidence-only result, whose Results
+    /// object is empty: no Results frame was staged.
+    results_frame: bool,
+    /// A transfer of the Results object completed; evidence chunks follow it.
+    results_fetched: bool,
     expires_at: Instant,
     transfer_allowance_deadline: Option<Instant>,
     receipt_allowance: Option<Duration>,
     receipt_deadline: Option<Instant>,
+    /// Transfers in flight, of the Results object and of evidence chunks.
     transfers: u32,
     transfer_completed: bool,
     published_session_id: Option<String>,
     query_run_envelope_json: Option<Vec<u8>>,
     generation_result_envelope_json: Option<Vec<u8>>,
     orphan_session_released: bool,
+    /// A Query Run's evidence segment, the result's second part (ADR-0181).
+    evidence: Option<ResultEvidence>,
+}
+
+impl ResultData {
+    /// Whether the result still holds bytes: its Results object or staged
+    /// evidence chunks.
+    fn retains_bytes(&self) -> bool {
+        self.bytes.is_some()
+            || self
+                .evidence
+                .as_ref()
+                .is_some_and(|evidence| evidence.staged.is_some())
+    }
+}
+
+/// The evidence part of a result: the segment's identity, which outlives its
+/// chunks so a late acknowledgement or discard still matches, the chunks
+/// staged until the result is released, and the next chunk a fetch may take.
+/// Each chunk is served once, in order, and only after the Results object.
+struct ResultEvidence {
+    reference: EvidenceSegmentReference,
+    staged: Option<SealedEvidenceSegment>,
+    next_chunk: u32,
+}
+
+impl ResultEvidence {
+    fn new(segment: SealedEvidenceSegment) -> Self {
+        Self {
+            reference: EvidenceSegmentReference {
+                encoded_bytes: segment.encoded_bytes(),
+                chunks: segment.chunk_count(),
+                segment_sha256: segment.segment_sha256().to_vec(),
+            },
+            staged: Some(segment),
+            next_chunk: 0,
+        }
+    }
+}
+
+/// The object one result transfer carries.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ResultObject {
+    /// The Results object (zero bytes for an evidence-only result).
+    Results,
+    /// One chunk of the result's evidence segment, by ordinal.
+    EvidenceChunk(u32),
 }
 
 struct JobRecord {
@@ -785,6 +898,19 @@ impl JobRecord {
         )
     }
 
+    /// Drop what the result retains, its Results object and its staged
+    /// evidence chunks with their ledger bytes, and return the result
+    /// allowance this releases.
+    fn release_result_bytes(&mut self) -> u64 {
+        if let Some(result) = self.result.as_mut() {
+            result.bytes = None;
+            if let Some(evidence) = result.evidence.as_mut() {
+                evidence.staged = None;
+            }
+        }
+        std::mem::take(&mut self.result_reservation)
+    }
+
     fn snapshot(&self, context: &CallContext) -> JobSnapshot {
         let result = self.result.as_ref().map(|result| ResultReference {
             context: Some(context.clone()),
@@ -802,6 +928,10 @@ impl JobRecord {
             call_policy: None,
             query_run_envelope_json: result.query_run_envelope_json.clone(),
             generation_result_envelope_json: result.generation_result_envelope_json.clone(),
+            evidence_segment: result
+                .evidence
+                .as_ref()
+                .map(|evidence| evidence.reference.clone()),
         });
         JobSnapshot {
             job: Some(JobReference {
@@ -834,7 +964,12 @@ impl JobRecord {
             .then(|| WorkerJobTiming {
                 execution_micros: self.execution_micros,
                 finalization_micros: self.finalization_micros,
-                private_result_bytes: self.result.as_ref().map(|result| result.encoded_bytes),
+                // An evidence-only result staged no Results frame.
+                private_result_bytes: self
+                    .result
+                    .as_ref()
+                    .filter(|result| result.results_frame)
+                    .map(|result| result.encoded_bytes),
                 ..self.phase_timing
             }),
         }
@@ -905,6 +1040,9 @@ pub(crate) struct JobRuntime {
     diagnostics: std::sync::OnceLock<prisena_worker_diagnostics::Sampler>,
     adapter: Arc<dyn FormatWorkerAdapter>,
     query_memory: Arc<QueryMemoryLedger>,
+    /// Every Run Evidence byte being frozen or waiting to be fetched; kept
+    /// outside the state lock so writers reserve pages without it.
+    staged_evidence: Arc<StagedEvidenceLedger>,
     /// Descriptors the Host delivered for the local grants of Opens.
     descriptors: DescriptorInbox,
     declarations: BTreeMap<String, OperationDeclarationV1>,
@@ -928,6 +1066,9 @@ struct ExecutionLaunch {
     publication: Option<Arc<GenerationPublicationControl>>,
     execution_timeout: Option<Duration>,
     cancel_drain: Duration,
+    /// A Query's frozen per-Run metrics budget; its context then hands out an
+    /// evidence writer.
+    run_evidence_budget: Option<u64>,
 }
 
 impl JobRuntime {
@@ -951,6 +1092,7 @@ impl JobRuntime {
             return Err("job-runtime-catalog");
         }
         let query_memory = adapter.query_memory_ledger().unwrap_or_default();
+        let staged_evidence = StagedEvidenceLedger::new(policy.staged_evidence_bytes);
         let runtime = Arc::new(Self {
             diagnostics: std::sync::OnceLock::new(),
             state: Mutex::new(RuntimeState {
@@ -977,6 +1119,7 @@ impl JobRuntime {
             }),
             adapter,
             query_memory,
+            staged_evidence,
             descriptors,
             declarations,
             context,
@@ -1812,6 +1955,17 @@ impl JobRuntime {
         &self,
         reference: &ResultReference,
     ) -> Result<Arc<Vec<u8>>, Status> {
+        self.result_object(reference, ResultObject::Results)
+    }
+
+    /// Begin one transfer of `object` under the current call policy, as a
+    /// test fetches it.
+    #[cfg(test)]
+    pub(crate) fn result_object(
+        &self,
+        reference: &ResultReference,
+        object: ResultObject,
+    ) -> Result<Arc<Vec<u8>>, Status> {
         let policy = {
             let state = self.lock()?;
             AcceptedCallPolicy {
@@ -1819,21 +1973,38 @@ impl JobRuntime {
                 values: state.managed_settings.call_policy(),
             }
         };
-        self.result_reference_with_accepted_policy(reference, policy)
+        self.result_object_with_accepted_policy(reference, policy, object)
     }
 
+    #[cfg(test)]
     pub(crate) fn result_reference_with_policy(
         &self,
         reference: &ResultReference,
         policy: Option<&CallPolicySnapshot>,
     ) -> Result<Arc<Vec<u8>>, Status> {
-        self.result_reference_with_accepted_policy(reference, validate_call_policy(policy)?)
+        self.result_object_with_policy(reference, policy, ResultObject::Results)
     }
 
-    fn result_reference_with_accepted_policy(
+    /// Begin one transfer of a result's `object`. The Results object may be
+    /// fetched again while the result is available; each evidence chunk is
+    /// served once, in order, after a completed transfer of the Results
+    /// object (ADR-0181). A repeated, out-of-order or out-of-range chunk, or
+    /// one asked for after the result expired or was released, is refused
+    /// as a failed precondition.
+    pub(crate) fn result_object_with_policy(
+        &self,
+        reference: &ResultReference,
+        policy: Option<&CallPolicySnapshot>,
+        object: ResultObject,
+    ) -> Result<Arc<Vec<u8>>, Status> {
+        self.result_object_with_accepted_policy(reference, validate_call_policy(policy)?, object)
+    }
+
+    fn result_object_with_accepted_policy(
         &self,
         reference: &ResultReference,
         policy: AcceptedCallPolicy,
+        object: ResultObject,
     ) -> Result<Arc<Vec<u8>>, Status> {
         let job_id = reference
             .job
@@ -1889,22 +2060,69 @@ impl JobRuntime {
         if !result_reference_matches(result, reference) {
             return Err(Status::failed_precondition("result identity mismatch"));
         }
+        // Everything is checked before the transfer is counted; serving a
+        // chunk then consumes its ordinal.
+        let bytes = match object {
+            ResultObject::Results => result
+                .bytes
+                .as_ref()
+                .map(Arc::clone)
+                .ok_or_else(|| Status::failed_precondition("result bytes were released"))?,
+            ResultObject::EvidenceChunk(ordinal) => {
+                let evidence = result
+                    .evidence
+                    .as_ref()
+                    .ok_or_else(|| Status::failed_precondition("result has no evidence segment"))?;
+                if ordinal >= evidence.reference.chunks {
+                    return Err(Status::failed_precondition(
+                        "evidence chunk is out of range",
+                    ));
+                }
+                if ordinal < evidence.next_chunk {
+                    return Err(Status::failed_precondition(
+                        "evidence chunk was already fetched",
+                    ));
+                }
+                if ordinal > evidence.next_chunk {
+                    return Err(Status::failed_precondition(
+                        "evidence chunks are fetched in order",
+                    ));
+                }
+                if !result.results_fetched {
+                    return Err(Status::failed_precondition(
+                        "the Results object is fetched first",
+                    ));
+                }
+                evidence
+                    .staged
+                    .as_ref()
+                    .and_then(|segment| segment.chunk(ordinal))
+                    .ok_or_else(|| Status::failed_precondition("evidence was released"))?
+            }
+        };
+        let transfers = result
+            .transfers
+            .checked_add(1)
+            .ok_or_else(|| Status::resource_exhausted("result transfer count overflow"))?;
         if result.transfers == 0 {
             result.receipt_deadline = None;
             result.transfer_completed = false;
         }
-        result.transfers = result
-            .transfers
-            .checked_add(1)
-            .ok_or_else(|| Status::resource_exhausted("result transfer count overflow"))?;
-        result
-            .bytes
-            .as_ref()
-            .map(Arc::clone)
-            .ok_or_else(|| Status::failed_precondition("result bytes were released"))
+        result.transfers = transfers;
+        if let (ResultObject::EvidenceChunk(_), Some(evidence)) = (object, result.evidence.as_mut())
+        {
+            evidence.next_chunk += 1;
+        }
+        Ok(bytes)
     }
 
-    pub(crate) fn finish_result_transfer(&self, job_id: &str, result_id: &str, completed: bool) {
+    pub(crate) fn finish_result_transfer(
+        &self,
+        job_id: &str,
+        result_id: &str,
+        object: ResultObject,
+        completed: bool,
+    ) {
         if let Ok(mut state) = self.state.lock() {
             let mut released = 0;
             let mut terminal_released = false;
@@ -1913,6 +2131,7 @@ impl JobRuntime {
                 && result.result_id == result_id
             {
                 result.transfer_completed |= completed;
+                result.results_fetched |= completed && object == ResultObject::Results;
                 result.transfers = result.transfers.saturating_sub(1);
                 if result.transfers == 0 && Instant::now() >= result.expires_at {
                     let receipt_deadline = if result.transfer_completed {
@@ -1929,7 +2148,8 @@ impl JobRuntime {
                             .map_or(receipt_deadline, |absolute| absolute.min(receipt_deadline)),
                     );
                 }
-                if result.transfers == 0
+                let idle = result.transfers == 0;
+                if idle
                     && matches!(
                         job.result_disposition,
                         ResultDisposition::Claimed
@@ -1937,11 +2157,9 @@ impl JobRuntime {
                             | ResultDisposition::Expired
                     )
                 {
-                    result.bytes = None;
-                    released = job.result_reservation;
-                    job.result_reservation = 0;
+                    released = job.release_result_bytes();
                 }
-                if result.transfers == 0 && job.owner_released && job.terminal_reserved {
+                if idle && job.owner_released && job.terminal_reserved {
                     job.terminal_reserved = false;
                     terminal_released = true;
                 }
@@ -2148,13 +2366,13 @@ impl JobRuntime {
                 if job.terminal() {
                     if job.result_disposition == ResultDisposition::Available {
                         job.result_disposition = ResultDisposition::Discarded;
-                        if let Some(result) = job.result.as_mut()
-                            && result.transfers == 0
+                        if job
+                            .result
+                            .as_ref()
+                            .is_some_and(|result| result.transfers == 0)
                         {
                             released_result_bytes =
-                                released_result_bytes.saturating_add(job.result_reservation);
-                            job.result_reservation = 0;
-                            result.bytes = None;
+                                released_result_bytes.saturating_add(job.release_result_bytes());
                         }
                     }
                     continue;
@@ -2258,6 +2476,10 @@ impl JobRuntime {
                     state.query_resources.protected = None;
                 }
                 state.policy = policy;
+                // A lowered limit evicts nothing staged; later metric pages
+                // are admitted against it.
+                self.staged_evidence
+                    .set_limit(state.policy.staged_evidence_bytes);
                 state.managed_settings = settings;
                 state.admission_revision = revision;
                 AckDisposition::Accepted
@@ -2898,6 +3120,12 @@ impl JobRuntime {
         let weak = Arc::downgrade(self);
         let progress_job = job_id.clone();
         let phase_timing = Arc::new(WorkerStageTiming::default());
+        let run_evidence = launch.run_evidence_budget.map(|budget| {
+            Arc::new(RunEvidenceSlot::new(
+                Arc::clone(&self.staged_evidence),
+                budget,
+            ))
+        });
         let context = JobExecutionContext {
             cancellation: launch.cancellation.clone(),
             progress: Arc::new(move |progress| {
@@ -2920,6 +3148,7 @@ impl JobRuntime {
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0),
             diagnostic_generation: self.diagnostics.get().map_or(0, |s| s.generation()),
+            run_evidence: run_evidence.clone(),
         };
         let execution_timeout = launch.execution_timeout;
         let cancel_drain = launch.cancel_drain;
@@ -2944,10 +3173,14 @@ impl JobRuntime {
                 );
                 outcome
             });
+            let mut panicked = false;
             let outcome = match execution_timeout {
                 Some(timeout) => match tokio::time::timeout(timeout, &mut task).await {
                     Ok(Ok(outcome)) => outcome,
-                    Ok(Err(_)) => Err(AdapterFailure::new("adapterPanic", "operation")),
+                    Ok(Err(_)) => {
+                        panicked = true;
+                        Err(AdapterFailure::new("adapterPanic", "operation"))
+                    }
                     Err(_) => {
                         let publication_won = match publication
                             .as_ref()
@@ -2963,7 +3196,10 @@ impl JobRuntime {
                         if publication_won {
                             match tokio::time::timeout(cancel_drain, &mut task).await {
                                 Ok(Ok(outcome)) => outcome,
-                                Ok(Err(_)) => Err(AdapterFailure::new("adapterPanic", "operation")),
+                                Ok(Err(_)) => {
+                                    panicked = true;
+                                    Err(AdapterFailure::new("adapterPanic", "operation"))
+                                }
                                 Err(_) => {
                                     runtime.worker_shutdown.cancel();
                                     return;
@@ -2971,8 +3207,14 @@ impl JobRuntime {
                             }
                         } else {
                             cancellation.cancel();
+                            // Whatever the adapter returned, the Job timed
+                            // out; partial evidence it staged with an
+                            // interrupted envelope during the drain stays.
                             match tokio::time::timeout(cancel_drain, &mut task).await {
-                                Ok(_) => Err(AdapterFailure::new("executionTimeout", "operation")),
+                                Ok(joined) => {
+                                    panicked = joined.is_err();
+                                    Err(AdapterFailure::new("executionTimeout", "operation"))
+                                }
                                 Err(_) => {
                                     runtime.worker_shutdown.cancel();
                                     return;
@@ -2983,9 +3225,18 @@ impl JobRuntime {
                 },
                 None => match task.await {
                     Ok(outcome) => outcome,
-                    Err(_) => Err(AdapterFailure::new("adapterPanic", "operation")),
+                    Err(_) => {
+                        panicked = true;
+                        Err(AdapterFailure::new("adapterPanic", "operation"))
+                    }
                 },
             };
+            // The adapter's outcome is final: take what it staged and refuse
+            // any later stage. A panicked adapter's evidence is dropped.
+            let evidence = run_evidence
+                .as_ref()
+                .and_then(|slot| slot.close())
+                .filter(|_| !panicked);
             if query_memory
                 .as_ref()
                 .is_some_and(|account| account.verify_zero().is_err())
@@ -3009,9 +3260,11 @@ impl JobRuntime {
                 Ok(result) => runtime.prepare_result(result).await,
                 Err(failure) => Err(failure),
             };
+            let evidence = evidence.map(PreparedRunEvidence::prepare);
             runtime.finish_execution(
                 &job_id,
                 outcome,
+                evidence,
                 execution_duration.load(Ordering::Acquire),
                 finalization_started,
                 phase_timing.snapshot(),
@@ -3048,10 +3301,12 @@ impl JobRuntime {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn finish_execution(
         self: &Arc<Self>,
         job_id: &str,
         outcome: Result<PreparedResult, AdapterFailure>,
+        evidence: Option<PreparedRunEvidence>,
         execution_micros: u64,
         finalization_started: Instant,
         mut phase_timing: WorkerJobTiming,
@@ -3098,7 +3353,36 @@ impl JobRuntime {
                         self.worker_shutdown.cancel();
                     }
                 }
-                self.finish_canceled_locked(&mut state, job_id);
+                // A canceled Query keeps the partial evidence it staged with
+                // its interrupted envelope for its owner to claim, unless
+                // the owner released it, its source was fenced or the
+                // Worker is shutting down: then nobody claims it.
+                let claimable = match evidence {
+                    Some(evidence)
+                        if outcome.is_err()
+                            && evidence.interrupted_run.is_some()
+                            && !state.shutting_down
+                            && state.jobs.get(job_id).is_some_and(|job| {
+                                !job.owner_released
+                                    && job
+                                        .source
+                                        .as_ref()
+                                        .is_none_or(|source| source.admit_completion())
+                            }) =>
+                    {
+                        Some(evidence)
+                    }
+                    _ => None,
+                };
+                match claimable {
+                    Some(evidence) => self.finish_interrupted_locked(
+                        &mut state,
+                        job_id,
+                        Interruption::Canceled,
+                        evidence,
+                    ),
+                    None => self.finish_canceled_locked(&mut state, job_id),
+                }
             } else {
                 let source_failure = state
                     .jobs
@@ -3112,7 +3396,7 @@ impl JobRuntime {
                             .map(source_failure)
                             .unwrap_or_else(|| AdapterFailure::new("sourceFenced", "source"))
                     });
-                let outcome = if let Some(failure) = source_failure {
+                let (outcome, evidence) = if let Some(failure) = source_failure {
                     if let Ok(result) = &outcome
                         && let Some(session_id) = &result.published_session_id
                     {
@@ -3129,13 +3413,26 @@ impl JobRuntime {
                             self.worker_shutdown.cancel();
                         }
                     }
-                    Err(failure)
+                    // A fenced source keeps no evidence, as its revocation
+                    // discards available results.
+                    (Err(failure), None)
                 } else {
-                    outcome
+                    (outcome, evidence)
                 };
-                match outcome {
-                    Ok(result) => self.finish_success_locked(&mut state, job_id, result),
-                    Err(failure) => self.finish_failure_locked(&mut state, job_id, failure),
+                match (outcome, evidence) {
+                    (Ok(result), evidence) => {
+                        self.finish_success_locked(&mut state, job_id, result, evidence)
+                    }
+                    (Err(failure), Some(evidence)) if evidence.interrupted_run.is_some() => self
+                        .finish_interrupted_locked(
+                            &mut state,
+                            job_id,
+                            Interruption::Failed(failure),
+                            evidence,
+                        ),
+                    // Evidence staged beside a result the Run did not return
+                    // is dropped with its ledger bytes.
+                    (Err(failure), _) => self.finish_failure_locked(&mut state, job_id, failure),
                 }
             }
             if let Some(job) = state.jobs.get_mut(job_id) {
@@ -3196,6 +3493,7 @@ impl JobRuntime {
         state: &mut RuntimeState,
         job_id: &str,
         result: PreparedResult,
+        evidence: Option<PreparedRunEvidence>,
     ) {
         if release_running_resources(state, job_id, &self.query_memory).is_err() {
             self.worker_shutdown.cancel();
@@ -3365,6 +3663,37 @@ impl JobRuntime {
                 return;
             }
         };
+        // A successful Query's evidence segment is its result's second part
+        // (ADR-0181); an envelope of an interrupted Run beside a result
+        // contradicts it. No other class can stage evidence.
+        let evidence = match (class, evidence) {
+            (_, None) => None,
+            (
+                ScheduleClass::Query,
+                Some(PreparedRunEvidence {
+                    segment,
+                    interrupted_run: None,
+                }),
+            ) => Some(segment),
+            (ScheduleClass::Query, Some(_)) => {
+                self.worker_shutdown.cancel();
+                self.finish_failure_locked(
+                    state,
+                    job_id,
+                    AdapterFailure::new("invalidQueryRunEnvelope", "query"),
+                );
+                return;
+            }
+            (_, Some(_)) => {
+                self.worker_shutdown.cancel();
+                self.finish_failure_locked(
+                    state,
+                    job_id,
+                    AdapterFailure::new("unexpectedRunEvidence", "operation"),
+                );
+                return;
+            }
+        };
         let generation_result_envelope_json = match (class, generation_result) {
             (ScheduleClass::Generate, Some(PreparedEnvelope { envelope, json })) => {
                 let Some(authority) = output_authority.as_ref() else {
@@ -3484,6 +3813,8 @@ impl JobRuntime {
             encoded_bytes: private_result.len() as u64,
             bytes: Some(Arc::new(private_result)),
             object_sha256,
+            results_frame: true,
+            results_fetched: false,
             expires_at: Instant::now() + unclaimed_result_ttl,
             transfer_allowance_deadline: None,
             receipt_allowance: None,
@@ -3494,8 +3825,75 @@ impl JobRuntime {
             query_run_envelope_json,
             generation_result_envelope_json,
             orphan_session_released: false,
+            evidence: evidence.map(ResultEvidence::new),
         });
         job.terminal_at = Some(Instant::now());
+    }
+
+    /// A Query that failed or was canceled after it kept partial Run
+    /// Evidence (ADR-0181): finish it as a failure or a cancellation does,
+    /// then, in the same lock hold, install its evidence-only result (an
+    /// empty Results object beside the segment and the Run's envelope). Its
+    /// terminal snapshot therefore already shows the result available, and
+    /// its last snapshot follows the claim, discard or expiry (ADR-0168).
+    /// The result rides on the Job's terminal reservation; the Results
+    /// allowance is released as for any failure. An envelope that does not
+    /// correlate with the Job fails the Worker, as a forged one does on
+    /// success, and the evidence is dropped.
+    fn finish_interrupted_locked(
+        &self,
+        state: &mut RuntimeState,
+        job_id: &str,
+        interruption: Interruption,
+        evidence: PreparedRunEvidence,
+    ) {
+        let PreparedRunEvidence {
+            segment,
+            interrupted_run,
+        } = evidence;
+        let json = state.jobs.get(job_id).zip(interrupted_run).and_then(
+            |(job, PreparedEnvelope { envelope, json })| {
+                json.filter(|json| interrupted_run_correlates(job, &envelope, json))
+            },
+        );
+        if json.is_none() {
+            self.worker_shutdown.cancel();
+        }
+        match interruption {
+            Interruption::Failed(failure) => self.finish_failure_locked(state, job_id, failure),
+            Interruption::Canceled => self.finish_canceled_locked(state, job_id),
+        }
+        let Some(json) = json else {
+            return;
+        };
+        let Some(job) = state.jobs.get_mut(job_id) else {
+            return;
+        };
+        // An accounting fault left the Job unfinished and the Worker failing.
+        if !matches!(job.state, JobState::Failed | JobState::Canceled) {
+            return;
+        }
+        job.result_disposition = ResultDisposition::Available;
+        job.result = Some(ResultData {
+            result_id: format!("result-{}", job.id),
+            bytes: Some(Arc::new(Vec::new())),
+            encoded_bytes: 0,
+            object_sha256: Sha256::digest(b"").to_vec(),
+            results_frame: false,
+            results_fetched: false,
+            expires_at: Instant::now()
+                + Duration::from_secs(job.policy.values.unclaimed_result_seconds),
+            transfer_allowance_deadline: None,
+            receipt_allowance: None,
+            receipt_deadline: None,
+            transfers: 0,
+            transfer_completed: false,
+            published_session_id: None,
+            query_run_envelope_json: Some(json),
+            generation_result_envelope_json: None,
+            orphan_session_released: false,
+            evidence: Some(ResultEvidence::new(segment)),
+        });
     }
 
     fn reserve_cleanup_locked(&self, state: &RuntimeState) -> Result<(), Status> {
@@ -3808,12 +4206,12 @@ impl JobRuntime {
             if job.result_disposition == ResultDisposition::Available {
                 job.result_disposition = ResultDisposition::Discarded;
             }
-            if let Some(result) = job.result.as_mut()
-                && result.transfers == 0
+            if job
+                .result
+                .as_ref()
+                .is_some_and(|result| result.transfers == 0)
             {
-                result.bytes = None;
-                released = job.result_reservation;
-                job.result_reservation = 0;
+                released = job.release_result_bytes();
             }
             let cleanup_complete = job
                 .result
@@ -3939,12 +4337,8 @@ impl JobRuntime {
                 .as_ref()
                 .is_some_and(|result| result.transfers == 0)
             {
-                let reservation = job.result_reservation;
-                if let Some(result) = job.result.as_mut() {
-                    result.bytes = None;
-                }
-                job.result_reservation = 0;
-                reservation
+                // One acknowledgement or discard settles both parts.
+                job.release_result_bytes()
             } else {
                 0
             };
@@ -4029,11 +4423,7 @@ impl JobRuntime {
                     .as_ref()
                     .is_some_and(|result| result.transfers == 0)
                 {
-                    let reservation = job.result_reservation;
-                    if let Some(result) = job.result.as_mut() {
-                        result.bytes = None;
-                    }
-                    job.result_reservation = 0;
+                    let reservation = job.release_result_bytes();
                     state.result_reserved_bytes =
                         state.result_reserved_bytes.saturating_sub(reservation);
                 }
@@ -4058,7 +4448,7 @@ impl JobRuntime {
                     && job
                         .result
                         .as_ref()
-                        .is_none_or(|result| result.bytes.is_none())
+                        .is_none_or(|result| !result.retains_bytes())
                     && job.result_disposition != ResultDisposition::Available
             })
             .map(|(id, _)| id.clone())
@@ -4150,6 +4540,15 @@ impl JobRuntime {
                     0,
                     u64::from(state.policy.retained_projection_concurrency),
                 ),
+                // Segments being frozen count with those waiting to be
+                // fetched; in use may stand above a lowered limit.
+                resource_usage(
+                    "worker",
+                    "staged-evidence-bytes",
+                    self.staged_evidence.staged(),
+                    0,
+                    self.staged_evidence.limit(),
+                ),
             ],
         }
     }
@@ -4170,6 +4569,42 @@ fn class_limit(policy: &JobRuntimePolicy, class: ScheduleClass) -> u32 {
     }
 }
 
+/// Whether the envelope of a Query Run that failed or was canceled with
+/// partial evidence correlates with its Job as a successful Run's must, and
+/// states no Results: its JSON within the result envelope bound, its route,
+/// identity and frozen policy, resources and settings the Job's own, and a
+/// Results payload of zero bytes under the Job's allowance. The envelope
+/// gains the Run's capture outcome and segment counts in a later change;
+/// until then the reference alone states the segment.
+fn interrupted_run_correlates(job: &JobRecord, envelope: &QueryRunEnvelopeV1, json: &[u8]) -> bool {
+    let (Some(query), Some(target_kind)) =
+        (job.declaration.query.as_ref(), job.target_kind.as_ref())
+    else {
+        return false;
+    };
+    job.class == ScheduleClass::Query
+        && json.len() <= MAX_RESULT_ENVELOPE_BYTES
+        && validate_query_run_envelope_v1(
+            envelope,
+            query,
+            &job.declaration.operation_key,
+            &job.declaration.function_id,
+            &job.worker_group_id,
+            &job.process_epoch,
+            target_kind,
+        )
+        .is_ok()
+        && envelope.run_id == job.id
+        && envelope.job_policy_revision == job.policy.revision
+        && envelope.job_policy == job.policy.values
+        && envelope.admission_policy_revision == job.admission_policy_revision
+        && job.query_resources.as_ref() == Some(&envelope.resources)
+        && job.query_settings.as_ref() == Some(&envelope.settings)
+        && envelope.result_coverage.result_payload_bytes == 0
+        && envelope.result_coverage.result_payload_limit_bytes
+            == result_allowance(&job.declaration, job.policy.values.result_payload_mib)
+}
+
 fn result_reference_matches(result: &ResultData, reference: &ResultReference) -> bool {
     reference.encoded_bytes == result.encoded_bytes
         && reference.object_sha256 == result.object_sha256
@@ -4178,6 +4613,10 @@ fn result_reference_matches(result: &ResultData, reference: &ResultReference) ->
             .as_ref()
             .and_then(|session| session.session_id.as_deref())
             == result.published_session_id.as_deref()
+        // The segment's identity outlives its chunks, so a late receipt of
+        // a released result still matches.
+        && reference.evidence_segment.as_ref()
+            == result.evidence.as_ref().map(|evidence| &evidence.reference)
 }
 
 fn validate_owner_for_class(
@@ -4396,6 +4835,10 @@ fn take_execution_locked(
         }
         .map(Duration::from_secs),
         cancel_drain: Duration::from_secs(job.policy.values.cancel_drain_seconds),
+        // Until the Job policy carries `runMetricsMib`, every Query freezes
+        // ADR-0181's default budget.
+        run_evidence_budget: (job.class == ScheduleClass::Query)
+            .then_some(DEFAULT_RUN_METRICS_BUDGET_BYTES),
     })
 }
 
@@ -4686,7 +5129,8 @@ mod tests {
         AwsRegionalEndpoint, ConnectionDefaultRegion, CredentialMaterial, DelegatedOutputAuthority,
         JobRequest, LocalSourceAuthority, LocalSourceForm, RemoteAddressing, RemoteEndpoint,
         RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity,
-        SourceAuthority, job_request, remote_endpoint, remote_region_binding, source_authority,
+        SourceAuthority, job_event, job_request, remote_endpoint, remote_region_binding,
+        source_authority,
     };
     use prisena_format_plugin_contract::{
         InspectionTargetKindV1, InspectionTargetShapeV1, MAX_GENERATION_RESULT_ENVELOPE_BYTES,
@@ -4804,6 +5248,8 @@ mod tests {
         cleanup_delay_millis: AtomicUsize,
         /// The result envelope the last Generation stated before publishing.
         stated_envelope: Mutex<Option<GenerationResultEnvelopeV1>>,
+        /// What evidence Queries saw: refused metric lines and stages.
+        evidence_events: Mutex<Vec<String>>,
     }
 
     impl TestAdapter {
@@ -4817,7 +5263,80 @@ mod tests {
                 revoked_revisions: Mutex::new(Vec::new()),
                 cleanup_delay_millis: AtomicUsize::new(0),
                 stated_envelope: Mutex::new(None),
+                evidence_events: Mutex::new(Vec::new()),
             })
+        }
+
+        fn evidence_events(&self) -> Vec<String> {
+            self.evidence_events.lock().unwrap().clone()
+        }
+
+        /// A lifecycle Query that keeps Run Evidence (ADR-0181), as its
+        /// private request names: `evidence` succeeds with its Results and
+        /// the test segment; `evidence-fail` and `evidence-cancel` (which
+        /// holds until canceled) end with the segment and an interrupted
+        /// envelope; `evidence-interrupted-success` states an interrupted
+        /// envelope beside a result; `evidence-forged-interruption` fails
+        /// with an envelope of another Worker; `evidence-foreign` also tries
+        /// a second writer and a segment of its own ledger before staging;
+        /// `evidence-panic` stages, then panics.
+        fn execute_with_evidence(
+            &self,
+            job: AdapterJob,
+            context: &JobExecutionContext,
+        ) -> Result<AdapterResult, AdapterFailure> {
+            let mode = job.private_request["evidence".len()..].to_vec();
+            if mode == b"-cancel" {
+                while !context.is_cancelled() {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }
+            let writer = context
+                .evidence_writer()
+                .ok_or_else(|| AdapterFailure::new("missingEvidenceWriter", "query"))?;
+            let segment = write_test_segment(writer, &self.evidence_events);
+            if mode == b"-foreign" {
+                self.evidence_events.lock().unwrap().push(format!(
+                    "second writer: {}",
+                    context.evidence_writer().is_some()
+                ));
+                let mut foreign = EvidenceSegmentWriter::standalone(MIB, MIB);
+                foreign.write_head(b"head").unwrap();
+                let foreign = foreign.finish(b"end").unwrap();
+                let refused = context
+                    .stage_run_evidence(QueryRunEvidence {
+                        segment: foreign,
+                        interrupted_run: None,
+                    })
+                    .unwrap_err();
+                self.evidence_events.lock().unwrap().push(refused.code);
+            }
+            let interrupted_run = match mode.as_slice() {
+                b"-fail" | b"-cancel" | b"-interrupted-success" => Some(test_interrupted_run(&job)),
+                b"-forged-interruption" => {
+                    let mut run = test_interrupted_run(&job);
+                    run.worker.worker_group_id = "forged.worker".into();
+                    Some(run)
+                }
+                _ => None,
+            };
+            context.stage_run_evidence(QueryRunEvidence {
+                segment,
+                interrupted_run,
+            })?;
+            match mode.as_slice() {
+                b"-panic" => panic!("controlled adapter unwind after staging evidence"),
+                b"-fail" | b"-forged-interruption" => {
+                    Err(AdapterFailure::new("queryExecutionFailed", "query"))
+                }
+                b"-cancel" => Err(AdapterFailure::canceled()),
+                _ => Ok(AdapterResult {
+                    query_run: Some(test_query_run(&job)),
+                    private_result: job.private_request,
+                    published_session_id: None,
+                    generation_result: None,
+                }),
+            }
         }
 
         fn release(&self) {
@@ -4870,6 +5389,11 @@ mod tests {
             // fails the Worker.
             if job.operation_key != "lifecycle.generate" {
                 context.report_progress("running", 1, Some(2));
+            }
+            if job.operation_key == "lifecycle.query"
+                && job.private_request.starts_with(b"evidence")
+            {
+                return self.execute_with_evidence(job, &context);
             }
             if matches!(
                 job.private_request.as_slice(),
@@ -5188,6 +5712,55 @@ mod tests {
         }
     }
 
+    /// The envelope of a lifecycle Query that ends failed or canceled with
+    /// partial evidence: no Results.
+    fn test_interrupted_run(job: &AdapterJob) -> QueryRunEnvelopeV1 {
+        let mut run = test_query_run(job);
+        run.result_coverage.result_payload_bytes = 0;
+        run
+    }
+
+    /// The test segment's metric lines; past the staged evidence limit the
+    /// rest are refused and the metric section is discarded whole.
+    const TEST_METRIC_LINES: usize = 8;
+    const TEST_METRIC_LINE_BYTES: usize = 300_000;
+
+    /// The test segment: its metric lines first, then its head and plan
+    /// phase (which the segment still places first), then its end record —
+    /// three chunks.
+    fn write_test_segment(
+        mut writer: EvidenceSegmentWriter,
+        events: &Mutex<Vec<String>>,
+    ) -> SealedEvidenceSegment {
+        for ordinal in 0..TEST_METRIC_LINES {
+            if let Err(error) =
+                writer.write_metric_line(&vec![b'a' + ordinal as u8; TEST_METRIC_LINE_BYTES])
+            {
+                events.lock().unwrap().push(format!("{error:?}"));
+                writer.discard_metrics();
+                break;
+            }
+        }
+        writer.write_head(br#"{"record":"head"}"#).unwrap();
+        writer.write_plan_line(&[b'p'; 1_000]).unwrap();
+        writer.finish(br#"{"record":"end"}"#).unwrap()
+    }
+
+    /// The bytes of the test segment when its metrics were kept.
+    fn test_segment_bytes() -> Vec<u8> {
+        let mut bytes = br#"{"record":"head"}"#.to_vec();
+        bytes.push(b'\n');
+        bytes.extend([b'p'; 1_000]);
+        bytes.push(b'\n');
+        for ordinal in 0..TEST_METRIC_LINES {
+            bytes.extend(vec![b'a' + ordinal as u8; TEST_METRIC_LINE_BYTES]);
+            bytes.push(b'\n');
+        }
+        bytes.extend(br#"{"record":"end"}"#);
+        bytes.push(b'\n');
+        bytes
+    }
+
     fn test_digest(bytes: &[u8]) -> Sha256Digest {
         Sha256Digest(format!("{:x}", Sha256::digest(bytes)))
     }
@@ -5203,7 +5776,14 @@ mod tests {
         policy: JobRuntimePolicy,
         adapter: Arc<TestAdapter>,
     ) -> (Arc<JobRuntime>, CancellationToken, OperationCatalogV1) {
-        let catalog = catalog();
+        runtime_with_catalog(policy, adapter, catalog())
+    }
+
+    fn runtime_with_catalog(
+        policy: JobRuntimePolicy,
+        adapter: Arc<TestAdapter>,
+        catalog: OperationCatalogV1,
+    ) -> (Arc<JobRuntime>, CancellationToken, OperationCatalogV1) {
         let shutdown = CancellationToken::new();
         let runtime = JobRuntime::new(
             &catalog,
@@ -6900,10 +7480,21 @@ mod tests {
         format!("{prefix}{}", "9".repeat(bytes - prefix.len()))
     }
 
+    /// The results whose snapshots the widest-snapshot test bounds.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum WidestResult {
+        Generation,
+        Query,
+        /// A failed Query whose result is its partial Run Evidence: the one
+        /// snapshot that carries both a failure and a result.
+        InterruptedQuery,
+    }
+
     /// A finished Job whose every snapshot field is at its widest, its result
-    /// carrying an envelope of the whole budget: a Query's Run envelope, or a
-    /// Generation's result envelope.
-    fn widest_result_record(query: bool) -> JobRecord {
+    /// carrying an envelope of the whole budget: a Query's Run envelope and
+    /// evidence segment identity, or a Generation's result envelope.
+    fn widest_result_record(kind: WidestResult) -> JobRecord {
+        let query = kind != WidestResult::Generation;
         let catalog = catalog();
         let operation_key = if query {
             "lifecycle.query"
@@ -6951,7 +7542,11 @@ mod tests {
                 document_revision: 0,
                 values: WorkerJobPolicyV1::default(),
             },
-            state: JobState::Succeeded,
+            state: if kind == WidestResult::InterruptedQuery {
+                JobState::Failed
+            } else {
+                JobState::Succeeded
+            },
             result_disposition: ResultDisposition::Available,
             progress: Some(JobProgress {
                 phase: Some("p".repeat(MAX_PROGRESS_VALUE_BYTES)),
@@ -6966,12 +7561,28 @@ mod tests {
             pending_progress: None,
             progress_updated_at: None,
             progress_flush_scheduled: false,
-            failure: None,
+            failure: (kind == WidestResult::InterruptedQuery).then(|| {
+                AdapterFailure::new(&"c".repeat(MAX_FAILURE_VALUE_BYTES), &"s".repeat(96))
+                    .with_diagnostic(
+                        prisena_format_plugin_contract::OperationDiagnosticV1::public_message(
+                            prisena_format_plugin_contract::OperationFailureStage::Execution,
+                            &"x".repeat(
+                                prisena_format_plugin_contract::MAX_OPERATION_DIAGNOSTIC_BYTES,
+                            ),
+                        ),
+                    )
+                    .into_operation_failure()
+                    .to_wire()
+            }),
             result: Some(ResultData {
                 result_id: format!("result-{id}"),
                 bytes: None,
                 encoded_bytes: u64::MAX,
                 object_sha256: vec![0xff; 32],
+                // An evidence-only result staged no frame; stating one only
+                // widens the snapshot's timing.
+                results_frame: true,
+                results_fetched: false,
                 expires_at: Instant::now() + Duration::from_secs(3_600),
                 transfer_allowance_deadline: None,
                 receipt_allowance: None,
@@ -6984,6 +7595,15 @@ mod tests {
                 query_run_envelope_json: query.then(|| envelope.clone()),
                 generation_result_envelope_json: (!query).then_some(envelope),
                 orphan_session_released: false,
+                evidence: query.then(|| ResultEvidence {
+                    reference: EvidenceSegmentReference {
+                        encoded_bytes: u64::MAX,
+                        chunks: u32::MAX,
+                        segment_sha256: vec![0xff; 32],
+                    },
+                    staged: None,
+                    next_chunk: 0,
+                }),
             }),
             // Installed credentials clear the request; stating it only widens
             // the snapshot.
@@ -7039,8 +7659,13 @@ mod tests {
             worker_epoch: Some(widest("epoch-", MAX_PROCESS_EPOCH_BYTES)),
             connection_epoch: u64::MAX,
         };
-        for query in [false, true] {
-            let snapshot = widest_result_record(query).snapshot(&context);
+        for kind in [
+            WidestResult::Generation,
+            WidestResult::Query,
+            WidestResult::InterruptedQuery,
+        ] {
+            let query = kind != WidestResult::Generation;
+            let snapshot = widest_result_record(kind).snapshot(&context);
             // State and dispositions are one-byte enumerations.
             let JobSnapshot {
                 job,
@@ -7084,9 +7709,10 @@ mod tests {
                 (*acknowledged_rows, *completed_outputs, *total_outputs),
                 (Some(u64::MAX), Some(u32::MAX), Some(u32::MAX))
             );
-            // A Job fails without a result, so a result snapshot carries no
-            // failure; `bound_job_snapshot_event` bounds a failure's detail.
-            assert!(failure.is_none());
+            // Only a Query that failed with partial evidence carries both a
+            // failure and a result; `bound_job_snapshot_event` bounds a
+            // failure's detail.
+            assert_eq!(failure.is_some(), kind == WidestResult::InterruptedQuery);
             let ResultReference {
                 context: result_context,
                 job: result_job,
@@ -7097,6 +7723,7 @@ mod tests {
                 call_policy,
                 query_run_envelope_json,
                 generation_result_envelope_json,
+                evidence_segment,
             } = result.as_ref().unwrap();
             assert_eq!(result_context.as_ref(), Some(&context));
             assert_eq!(result_job, job);
@@ -7121,6 +7748,15 @@ mod tests {
                 Some(MAX_RESULT_ENVELOPE_BYTES)
             );
             assert!(absent.is_none());
+            // A Query result names its evidence segment at its widest.
+            assert_eq!(
+                evidence_segment.as_ref().map(|segment| (
+                    segment.encoded_bytes,
+                    segment.chunks,
+                    segment.segment_sha256.len()
+                )),
+                query.then_some((u64::MAX, u32::MAX, 32))
+            );
             let CredentialRequest {
                 job: requested,
                 readiness_nonce,
@@ -7185,10 +7821,23 @@ mod tests {
                 rest <= RESULT_SNAPSHOT_RESERVE_BYTES,
                 "the rest of a result snapshot takes {rest} bytes"
             );
+            // Only the failure's detail may give way, never the result.
+            let Some(job_event::Event::Snapshot(sent)) = &event.event else {
+                panic!("a snapshot event carries its snapshot");
+            };
+            assert_eq!(sent.result, snapshot.result);
+            let detail_omitted = sent
+                .failure
+                .as_ref()
+                .is_some_and(|failure| failure.detail_omitted && failure.diagnostic.is_none());
             println!(
-                "widest {} result snapshot: {bytes} bytes, {rest} beside its envelope, {} bytes remaining",
-                if query { "Query" } else { "Generation" },
+                "widest {kind:?} result snapshot: {bytes} bytes, {rest} beside its envelope, {} bytes remaining{}",
                 CONTROL_ENCODED_MESSAGE_BYTES - bytes,
+                if detail_omitted {
+                    ", its failure's detail omitted"
+                } else {
+                    ""
+                },
             );
         }
     }
@@ -7354,12 +8003,22 @@ mod tests {
             runtime.result_reference(&result).unwrap().as_slice(),
             b"result"
         );
-        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
+        runtime.finish_result_transfer(
+            &id,
+            result.result_id.as_deref().unwrap(),
+            ResultObject::Results,
+            true,
+        );
         assert_eq!(
             runtime.result_reference(&result).unwrap().as_slice(),
             b"result"
         );
-        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
+        runtime.finish_result_transfer(
+            &id,
+            result.result_id.as_deref().unwrap(),
+            ResultObject::Results,
+            true,
+        );
         assert_eq!(
             AckDisposition::try_from(
                 runtime
@@ -7529,7 +8188,12 @@ mod tests {
             runtime.result_reference(&result).unwrap_err().code(),
             tonic::Code::FailedPrecondition
         );
-        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
+        runtime.finish_result_transfer(
+            &id,
+            result.result_id.as_deref().unwrap(),
+            ResultObject::Results,
+            true,
+        );
         assert_eq!(
             AckDisposition::try_from(runtime.acknowledge_result(result).unwrap().disposition)
                 .unwrap(),
@@ -7587,7 +8251,12 @@ mod tests {
             })
             .unwrap();
         tokio::time::sleep(Duration::from_millis(40)).await;
-        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
+        runtime.finish_result_transfer(
+            &id,
+            result.result_id.as_deref().unwrap(),
+            ResultObject::Results,
+            true,
+        );
 
         let receipt_deadline = runtime
             .state
@@ -7856,6 +8525,7 @@ mod tests {
             diagnostics: Some(worker.sampler()),
             diagnostic_job: 1,
             diagnostic_generation: 0,
+            run_evidence: None,
         };
         let before = worker.counters();
         let stage = prisena_format_plugin_contract::worker_diagnostics::Stage::OpenRead;
@@ -7913,6 +8583,7 @@ mod tests {
             diagnostics: None,
             diagnostic_job: 0,
             diagnostic_generation: 0,
+            run_evidence: None,
         };
 
         assert!(context.authorize_read_attempt().is_ok());
@@ -8732,6 +9403,659 @@ mod tests {
         assert_eq!(envelope.run_id, id);
         assert_eq!(envelope.result_coverage.result_payload_bytes, 5);
         assert_eq!(reference.object_sha256, Sha256::digest(b"query").to_vec());
+        // A Query that staged no evidence has no evidence part.
+        assert!(reference.evidence_segment.is_none());
+    }
+
+    /// One lifecycle Query of `payload` on `session`, owned in `window-1`.
+    fn query_request(
+        catalog: &OperationCatalogV1,
+        sequence: u64,
+        session: &str,
+        payload: &[u8],
+    ) -> SubmitJobRequest {
+        request(
+            catalog,
+            sequence,
+            "lifecycle.query",
+            owner(OwnerKind::Session, "window-1", session),
+            Some(session),
+            payload,
+        )
+    }
+
+    /// One whole transfer of `object`, finished as a completed stream
+    /// finishes it.
+    fn transfer(
+        runtime: &JobRuntime,
+        reference: &ResultReference,
+        object: ResultObject,
+    ) -> Result<Arc<Vec<u8>>, Status> {
+        let bytes = runtime.result_object(reference, object)?;
+        runtime.finish_result_transfer(
+            reference
+                .job
+                .as_ref()
+                .and_then(|job| job.job_id.as_deref())
+                .unwrap(),
+            reference.result_id.as_deref().unwrap(),
+            object,
+            true,
+        );
+        Ok(bytes)
+    }
+
+    /// Why a transfer of `object` is refused.
+    fn refusal(
+        runtime: &JobRuntime,
+        reference: &ResultReference,
+        object: ResultObject,
+    ) -> (tonic::Code, String) {
+        let status = runtime.result_object(reference, object).unwrap_err();
+        (status.code(), status.message().to_owned())
+    }
+
+    /// The staged evidence the Worker reports: in use and its limit.
+    fn staged_evidence_usage(runtime: &JobRuntime) -> (u64, Option<u64>) {
+        let state = runtime.lock().unwrap();
+        let report = runtime.resource_report_locked(&state, "policy-1".into());
+        report
+            .usage
+            .iter()
+            .find(|usage| usage.resource.as_deref() == Some("staged-evidence-bytes"))
+            .map(|usage| (usage.in_use, usage.limit))
+            .unwrap()
+    }
+
+    fn settle(
+        runtime: &JobRuntime,
+        reference: &ResultReference,
+        acknowledge: bool,
+    ) -> AckDisposition {
+        let acknowledgement = if acknowledge {
+            runtime.acknowledge_result(reference.clone())
+        } else {
+            runtime.discard_result(reference.clone())
+        };
+        AckDisposition::try_from(acknowledgement.unwrap().disposition).unwrap()
+    }
+
+    /// The Results object, then every evidence chunk, joined.
+    fn fetch_evidence(runtime: &JobRuntime, reference: &ResultReference) -> (Vec<u8>, Vec<u8>) {
+        let results = transfer(runtime, reference, ResultObject::Results).unwrap();
+        let chunks = reference.evidence_segment.as_ref().unwrap().chunks;
+        let segment = (0..chunks)
+            .flat_map(|ordinal| {
+                transfer(runtime, reference, ResultObject::EvidenceChunk(ordinal))
+                    .unwrap()
+                    .as_ref()
+                    .clone()
+            })
+            .collect();
+        (results.as_ref().clone(), segment)
+    }
+
+    /// A successful Query's result is its Results object and its evidence
+    /// segment (ADR-0181): the snapshot names the segment, each chunk is
+    /// served once and in order after a completed transfer of the Results
+    /// object, the Results object stays repeatable, and one acknowledgement
+    /// releases both parts and their staged evidence bytes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_query_result_serves_each_evidence_chunk_once_in_order_and_one_receipt_settles_both()
+    {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let id = submit(&runtime, query_request(&catalog, 2, &session, b"evidence")).unwrap();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let reading = snapshot(&runtime, &id);
+        let reference = reading.result.clone().unwrap();
+        let expected = test_segment_bytes();
+        assert_eq!(
+            reference.evidence_segment,
+            Some(EvidenceSegmentReference {
+                encoded_bytes: expected.len() as u64,
+                chunks: 3,
+                segment_sha256: Sha256::digest(&expected).to_vec(),
+            })
+        );
+        assert_eq!(
+            reading
+                .worker_timing
+                .and_then(|timing| timing.private_result_bytes),
+            Some(b"evidence".len() as u64)
+        );
+        assert_eq!(
+            staged_evidence_usage(&runtime),
+            (
+                expected.len() as u64,
+                Some(DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES)
+            )
+        );
+
+        let precondition = |message: &str| (tonic::Code::FailedPrecondition, message.to_owned());
+        assert_eq!(
+            refusal(&runtime, &reference, ResultObject::EvidenceChunk(0)),
+            precondition("the Results object is fetched first")
+        );
+        // A Results transfer that did not complete does not open the chunks.
+        runtime
+            .result_object(&reference, ResultObject::Results)
+            .unwrap();
+        runtime.finish_result_transfer(
+            &id,
+            reference.result_id.as_deref().unwrap(),
+            ResultObject::Results,
+            false,
+        );
+        assert_eq!(
+            refusal(&runtime, &reference, ResultObject::EvidenceChunk(0)),
+            precondition("the Results object is fetched first")
+        );
+        assert_eq!(
+            transfer(&runtime, &reference, ResultObject::Results)
+                .unwrap()
+                .as_slice(),
+            b"evidence"
+        );
+        assert_eq!(
+            refusal(&runtime, &reference, ResultObject::EvidenceChunk(1)),
+            precondition("evidence chunks are fetched in order")
+        );
+        let mut joined = Vec::new();
+        for ordinal in 0..3 {
+            let chunk =
+                transfer(&runtime, &reference, ResultObject::EvidenceChunk(ordinal)).unwrap();
+            assert_eq!(
+                chunk.len() as u64,
+                if ordinal < 2 {
+                    MIB
+                } else {
+                    expected.len() as u64 - 2 * MIB
+                }
+            );
+            joined.extend_from_slice(&chunk);
+            assert_eq!(
+                refusal(&runtime, &reference, ResultObject::EvidenceChunk(ordinal)),
+                precondition("evidence chunk was already fetched")
+            );
+        }
+        assert_eq!(joined, expected);
+        assert_eq!(
+            refusal(&runtime, &reference, ResultObject::EvidenceChunk(3)),
+            precondition("evidence chunk is out of range")
+        );
+        // The Results object stays repeatable.
+        assert_eq!(
+            transfer(&runtime, &reference, ResultObject::Results)
+                .unwrap()
+                .as_slice(),
+            b"evidence"
+        );
+        // A reference that names another segment is another result.
+        let mut forged = reference.clone();
+        forged.evidence_segment.as_mut().unwrap().segment_sha256[0] ^= 1;
+        assert_eq!(
+            refusal(&runtime, &forged, ResultObject::Results),
+            precondition("result identity mismatch")
+        );
+
+        assert_eq!(settle(&runtime, &reference, true), AckDisposition::Claimed);
+        assert_eq!(staged_evidence_usage(&runtime).0, 0);
+        for object in [ResultObject::Results, ResultObject::EvidenceChunk(0)] {
+            assert_eq!(
+                refusal(&runtime, &reference, object),
+                precondition("result is not available")
+            );
+        }
+        // A repeated receipt still matches the released segment.
+        assert_eq!(
+            settle(&runtime, &reference, true),
+            AckDisposition::AlreadyApplied
+        );
+        assert!(adapter.evidence_events().is_empty());
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// Staged evidence goes at every release point: a discard without any
+    /// fetch, an acknowledgement once the chunk transfer in flight ends,
+    /// unclaimed expiry, and the release of the Session that owns the Job.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn discard_receipt_expiry_and_release_drop_staged_evidence() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let staged = test_segment_bytes().len() as u64;
+        let finished = |sequence: u64| {
+            let runtime = Arc::clone(&runtime);
+            let request = query_request(&catalog, sequence, &session, b"evidence");
+            async move {
+                let id = submit(&runtime, request).unwrap();
+                wait_for_state(&runtime, &id, JobState::Succeeded).await;
+                assert_eq!(staged_evidence_usage(&runtime).0, staged);
+                (id.clone(), snapshot(&runtime, &id).result.unwrap())
+            }
+        };
+
+        let (_, discarded) = finished(2).await;
+        assert_eq!(
+            settle(&runtime, &discarded, false),
+            AckDisposition::Discarded
+        );
+        assert_eq!(staged_evidence_usage(&runtime).0, 0);
+
+        let (claimed_id, claimed) = finished(3).await;
+        transfer(&runtime, &claimed, ResultObject::Results).unwrap();
+        let in_flight = runtime
+            .result_object(&claimed, ResultObject::EvidenceChunk(0))
+            .unwrap();
+        assert_eq!(settle(&runtime, &claimed, true), AckDisposition::Claimed);
+        // The chunk in flight keeps the evidence until its transfer ends.
+        assert_eq!(staged_evidence_usage(&runtime).0, staged);
+        runtime.finish_result_transfer(
+            &claimed_id,
+            claimed.result_id.as_deref().unwrap(),
+            ResultObject::EvidenceChunk(0),
+            true,
+        );
+        assert_eq!(staged_evidence_usage(&runtime).0, 0);
+        assert_eq!(in_flight.len() as u64, MIB);
+
+        let (expired_id, expired) = finished(4).await;
+        runtime
+            .state
+            .lock()
+            .unwrap()
+            .jobs
+            .get_mut(&expired_id)
+            .unwrap()
+            .result
+            .as_mut()
+            .unwrap()
+            .expires_at = Instant::now() + Duration::from_millis(25);
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        assert_eq!(
+            refusal(&runtime, &expired, ResultObject::EvidenceChunk(0)),
+            (
+                tonic::Code::FailedPrecondition,
+                "result is not available".to_owned()
+            )
+        );
+        assert_eq!(
+            ResultDisposition::try_from(snapshot(&runtime, &expired_id).result_disposition)
+                .unwrap(),
+            ResultDisposition::Expired
+        );
+        assert_eq!(staged_evidence_usage(&runtime).0, 0);
+
+        let (released_id, _) = finished(5).await;
+        runtime
+            .release_session(
+                owner(OwnerKind::Session, "window-1", &session),
+                SessionReference {
+                    session_id: Some(session.clone()),
+                },
+            )
+            .unwrap();
+        assert_eq!(staged_evidence_usage(&runtime).0, 0);
+        assert_eq!(
+            ResultDisposition::try_from(snapshot(&runtime, &released_id).result_disposition)
+                .unwrap(),
+            ResultDisposition::Discarded
+        );
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// A Query that fails or is canceled after it kept partial evidence ends
+    /// with an evidence-only result (ADR-0181): an empty Results object and
+    /// the segment beside the Run's envelope, installed with the terminal
+    /// state, so its terminal snapshot is not its last; that follows its
+    /// claim or discard (ADR-0168).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_or_canceled_query_leaves_only_its_evidence_to_claim() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let expected = test_segment_bytes();
+        let evidence_only = |reading: &JobSnapshot| {
+            let reference = reading.result.clone().unwrap();
+            assert_eq!(
+                ResultDisposition::try_from(reading.result_disposition).unwrap(),
+                ResultDisposition::Available
+            );
+            assert_eq!(reference.encoded_bytes, 0);
+            assert_eq!(reference.object_sha256, Sha256::digest(b"").to_vec());
+            assert!(reference.published_session.is_none());
+            assert!(reference.generation_result_envelope_json.is_none());
+            assert_eq!(
+                reference
+                    .evidence_segment
+                    .as_ref()
+                    .map(|segment| segment.encoded_bytes),
+                Some(expected.len() as u64)
+            );
+            let envelope = serde_json::from_slice::<QueryRunEnvelopeV1>(
+                reference.query_run_envelope_json.as_deref().unwrap(),
+            )
+            .unwrap();
+            assert_eq!(envelope.result_coverage.result_payload_bytes, 0);
+            // No Results frame was staged.
+            assert_eq!(
+                reading
+                    .worker_timing
+                    .as_ref()
+                    .and_then(|timing| timing.private_result_bytes),
+                None
+            );
+            reference
+        };
+
+        let failed = submit(
+            &runtime,
+            query_request(&catalog, 2, &session, b"evidence-fail"),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &failed, JobState::Failed).await;
+        let reading = snapshot(&runtime, &failed);
+        assert_eq!(
+            reading
+                .failure
+                .as_ref()
+                .and_then(|failure| failure.code.as_deref()),
+            Some("queryExecutionFailed")
+        );
+        let reference = evidence_only(&reading);
+        assert_eq!(staged_evidence_usage(&runtime).0, expected.len() as u64);
+        // Its channel keeps reporting it, and nothing reaps it, until the
+        // result settles.
+        runtime.close_channel_job(&failed);
+        reap(&runtime);
+        assert!(runtime.lock().unwrap().jobs.contains_key(&failed));
+        let (results, segment) = fetch_evidence(&runtime, &reference);
+        assert!(results.is_empty());
+        assert_eq!(segment, expected);
+        assert_eq!(settle(&runtime, &reference, true), AckDisposition::Claimed);
+        assert_eq!(staged_evidence_usage(&runtime).0, 0);
+        reap(&runtime);
+        assert!(!runtime.lock().unwrap().jobs.contains_key(&failed));
+
+        let canceled = submit(
+            &runtime,
+            query_request(&catalog, 3, &session, b"evidence-cancel"),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &canceled, JobState::Running).await;
+        resource_cancel(&runtime, &canceled);
+        wait_for_state(&runtime, &canceled, JobState::Canceled).await;
+        let reading = snapshot(&runtime, &canceled);
+        assert!(reading.failure.is_none());
+        let reference = evidence_only(&reading);
+        // A discard needs no fetch; a late cancel is already applied.
+        assert_eq!(
+            AckDisposition::try_from(
+                runtime
+                    .cancel(CancelJobRequest {
+                        context: None,
+                        job: Some(JobReference {
+                            job_id: Some(canceled.clone()),
+                        }),
+                        cancellation_nonce: Some("cancel-again".into()),
+                    })
+                    .unwrap()
+                    .disposition
+            )
+            .unwrap(),
+            AckDisposition::AlreadyApplied
+        );
+        assert_eq!(
+            settle(&runtime, &reference, false),
+            AckDisposition::Discarded
+        );
+        assert_eq!(staged_evidence_usage(&runtime).0, 0);
+        {
+            // Each evidence-only result rode on its Job's terminal
+            // reservation, which its settlement released.
+            let state = runtime.lock().unwrap();
+            assert_eq!(state.result_reserved_bytes, 0);
+            assert_eq!(state.terminal_reservations, 0);
+        }
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// Evidence nobody can claim is dropped with its ledger bytes: a Query
+    /// canceled by its Session's release or by shutdown ends without a
+    /// result, a panicking adapter's deposit goes with it, and an adapter
+    /// gets one writer and cannot stage a segment of another ledger.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn evidence_nobody_can_claim_is_dropped() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+
+        let foreign = submit(
+            &runtime,
+            query_request(&catalog, 2, &session, b"evidence-foreign"),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &foreign, JobState::Succeeded).await;
+        assert_eq!(
+            adapter.evidence_events(),
+            ["second writer: false", "runEvidenceForeign"]
+        );
+        let reference = snapshot(&runtime, &foreign).result.unwrap();
+        assert!(reference.evidence_segment.is_some());
+        assert_eq!(
+            settle(&runtime, &reference, false),
+            AckDisposition::Discarded
+        );
+
+        let panicked = submit(
+            &runtime,
+            query_request(&catalog, 3, &session, b"evidence-panic"),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &panicked, JobState::Failed).await;
+        let reading = snapshot(&runtime, &panicked);
+        assert_eq!(
+            reading.failure.and_then(|failure| failure.code).as_deref(),
+            Some("adapterPanic")
+        );
+        assert!(reading.result.is_none());
+        assert_eq!(staged_evidence_usage(&runtime).0, 0);
+
+        let released = submit(
+            &runtime,
+            query_request(&catalog, 4, &session, b"evidence-cancel"),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &released, JobState::Running).await;
+        runtime
+            .release_session(
+                owner(OwnerKind::Session, "window-1", &session),
+                SessionReference {
+                    session_id: Some(session.clone()),
+                },
+            )
+            .unwrap();
+        wait_for_state(&runtime, &released, JobState::Canceled).await;
+        assert!(snapshot(&runtime, &released).result.is_none());
+        assert_eq!(staged_evidence_usage(&runtime).0, 0);
+
+        let other = open_session(&runtime, &catalog, 5, "window-1").await;
+        let stopped = submit(
+            &runtime,
+            query_request(&catalog, 6, &other, b"evidence-cancel"),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &stopped, JobState::Running).await;
+        assert!(runtime.shutdown().await);
+        assert_eq!(
+            runtime.lock().unwrap().jobs[&stopped].state,
+            JobState::Canceled
+        );
+        assert!(runtime.lock().unwrap().jobs[&stopped].result.is_none());
+        assert_eq!(staged_evidence_usage(&runtime).0, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// An interrupted Run's envelope beside a result, or one that does not
+    /// correlate with its Job, fails the Worker as a forged envelope does,
+    /// and its evidence is dropped.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_contradictory_interrupted_envelope_fails_the_worker_and_drops_its_evidence() {
+        for (payload, state, code) in [
+            (
+                b"evidence-interrupted-success".as_slice(),
+                JobState::Failed,
+                "invalidQueryRunEnvelope",
+            ),
+            (
+                b"evidence-forged-interruption".as_slice(),
+                JobState::Failed,
+                "queryExecutionFailed",
+            ),
+        ] {
+            let adapter = TestAdapter::new();
+            let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+            let session = open_session(&runtime, &catalog, 1, "window-1").await;
+            let id = submit(&runtime, query_request(&catalog, 2, &session, payload)).unwrap();
+            wait_for_state(&runtime, &id, state).await;
+            let reading = snapshot(&runtime, &id);
+            assert_eq!(
+                reading.failure.and_then(|failure| failure.code).as_deref(),
+                Some(code)
+            );
+            assert!(reading.result.is_none());
+            assert_eq!(staged_evidence_usage(&runtime).0, 0);
+            assert!(shutdown.is_cancelled());
+        }
+    }
+
+    /// The staged evidence limit is checked only while metric pages are
+    /// allocated: it never turns a submission away, and lowering it evicts
+    /// nothing staged; a Run whose metric pages it refuses keeps its plan.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn staged_evidence_never_refuses_a_submission_and_a_lower_limit_evicts_nothing() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) = runtime(
+            JobRuntimePolicy {
+                staged_evidence_bytes: 4 * MIB,
+                ..JobRuntimePolicy::default()
+            },
+            Arc::clone(&adapter),
+        );
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let first = submit(&runtime, query_request(&catalog, 2, &session, b"evidence")).unwrap();
+        wait_for_state(&runtime, &first, JobState::Succeeded).await;
+        let kept = test_segment_bytes().len() as u64;
+        assert_eq!(staged_evidence_usage(&runtime), (kept, Some(4 * MIB)));
+
+        runtime.staged_evidence.set_limit(MIB);
+        let second = submit(&runtime, query_request(&catalog, 3, &session, b"evidence")).unwrap();
+        wait_for_state(&runtime, &second, JobState::Succeeded).await;
+        assert_eq!(
+            adapter.evidence_events(),
+            [format!(
+                "{:?}",
+                crate::EvidenceWriteError::StagingFull { limit_bytes: MIB }
+            )]
+        );
+        let plan_only = snapshot(&runtime, &second).result.unwrap();
+        let plan = br#"{"record":"head"}"#.len() + 1 + 1_001 + br#"{"record":"end"}"#.len() + 1;
+        assert_eq!(
+            plan_only
+                .evidence_segment
+                .as_ref()
+                .map(|segment| (segment.encoded_bytes, segment.chunks)),
+            Some((plan as u64, 1))
+        );
+        assert_eq!(
+            staged_evidence_usage(&runtime),
+            (kept + plan as u64, Some(MIB))
+        );
+        // The first Run's evidence is still served whole.
+        let first_reference = snapshot(&runtime, &first).result.unwrap();
+        assert_eq!(
+            fetch_evidence(&runtime, &first_reference).1,
+            test_segment_bytes()
+        );
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// A revoked Connection Revision discards a finished Query's staged
+    /// evidence, and a running Query it cancels keeps none.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn revocation_discards_staged_evidence_and_a_revoked_run_keeps_none() {
+        let adapter = TestAdapter::new();
+        // The lifecycle Query reads only local sources; this one also reads
+        // a remote Session's, whose Connection Revision can be revoked.
+        let mut catalog = catalog();
+        for operation in &mut catalog.operations {
+            if operation.operation_key == "lifecycle.query" {
+                operation
+                    .required_authority
+                    .push(OperationAuthorityKindV1::RemoteRead);
+            }
+        }
+        let (runtime, shutdown, catalog) =
+            runtime_with_catalog(JobRuntimePolicy::default(), adapter, catalog);
+        let mut open = request(
+            &catalog,
+            1,
+            "lifecycle.open",
+            owner(OwnerKind::Open, "window-1", "open-remote"),
+            None,
+            b"remote",
+        );
+        open.source_authority = Some(remote_source("source-remote", "revision-remote"));
+        let open_id = submit(&runtime, open).unwrap();
+        wait_for_state(&runtime, &open_id, JobState::AwaitingCredentials).await;
+        supply_anonymous(&runtime, &open_id);
+        wait_for_state(&runtime, &open_id, JobState::Succeeded).await;
+        let opened = snapshot(&runtime, &open_id).result.unwrap();
+        let session = opened
+            .published_session
+            .as_ref()
+            .and_then(|session| session.session_id.clone())
+            .unwrap();
+        assert_eq!(settle(&runtime, &opened, true), AckDisposition::Claimed);
+        let remote_query = |sequence: u64, payload: &[u8]| {
+            let mut query = query_request(&catalog, sequence, &session, payload);
+            query.source_reference = Some("source-remote".into());
+            query.connection_revision = Some("revision-remote".into());
+            query
+        };
+        let finished = submit(&runtime, remote_query(2, b"evidence")).unwrap();
+        wait_for_state(&runtime, &finished, JobState::AwaitingCredentials).await;
+        supply_anonymous(&runtime, &finished);
+        wait_for_state(&runtime, &finished, JobState::Succeeded).await;
+        assert_eq!(
+            staged_evidence_usage(&runtime).0,
+            test_segment_bytes().len() as u64
+        );
+        let running = submit(&runtime, remote_query(3, b"evidence-cancel")).unwrap();
+        wait_for_state(&runtime, &running, JobState::AwaitingCredentials).await;
+        supply_anonymous(&runtime, &running);
+        wait_for_state(&runtime, &running, JobState::Running).await;
+
+        runtime
+            .revoke_connection_revision(RevokeConnectionRevisionRequest {
+                context: None,
+                connection_revision: Some("revision-remote".into()),
+                revocation_nonce: Some("revoke-evidence".into()),
+            })
+            .unwrap();
+        wait_for_state(&runtime, &running, JobState::Canceled).await;
+        assert!(snapshot(&runtime, &running).result.is_none());
+        assert_eq!(
+            ResultDisposition::try_from(snapshot(&runtime, &finished).result_disposition).unwrap(),
+            ResultDisposition::Discarded
+        );
+        assert_eq!(staged_evidence_usage(&runtime).0, 0);
+        assert!(!shutdown.is_cancelled());
     }
 
     /// A cancel that arrives while a result is prepared still wins, because

@@ -11,12 +11,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use prisena_format_plugin_contract::grpc::valid_wire_id;
+use prisena_format_plugin_contract::grpc::{EVIDENCE_CHUNK_BYTES, valid_wire_id};
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, ApplyAdmissionPolicyReply, CredentialAvailability, DelegatedOutputAuthority,
-    GenerationOutputDisposition as WireGenerationOutputDisposition, JobFailure, JobReference,
-    JobSnapshot, JobState, OwnerKind, OwnerReference, ResultDisposition, ResultReference,
-    SupplyCredentialsRequest,
+    EvidenceSegmentReference, GenerationOutputDisposition as WireGenerationOutputDisposition,
+    JobFailure, JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference, ResultDisposition,
+    ResultReference, SupplyCredentialsRequest,
 };
 use prisena_format_plugin_contract::{
     GeneratedOutputV1, GenerationOutputDispositionV1, GenerationResultEnvelopeV1,
@@ -33,6 +33,7 @@ use prisena_format_plugin_host::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::application_preferences::WorkerJobPolicyConstraint;
 use crate::connection_registry::{AccessLease, SessionAccessIntent, SessionSourceAuthority};
@@ -1110,6 +1111,9 @@ struct JobRecord {
     last_snapshot: Option<JobSnapshot>,
     generation_publication_fenced: bool,
     fetched_result: Option<HostJobResult>,
+    /// The delivery of the fetched result's evidence segment (ADR-0181). It
+    /// keeps no chunk bytes, only their order and running digest.
+    evidence: Option<EvidenceDelivery>,
     result_validated: bool,
     result_settled: bool,
     settlement_in_flight: bool,
@@ -1144,6 +1148,73 @@ impl CredentialReadiness {
             Self::Resolving(nonce) => Some(nonce),
             Self::Unclaimed | Self::Answered(_) => None,
         }
+    }
+}
+
+/// One chunk of a Query Run's evidence segment, delivered to its owner as
+/// fetched (ADR-0181). The Workbench keeps none of these bytes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HostEvidenceChunk {
+    /// The Worker-local Job identity, as the result's envelope states it.
+    pub worker_job_id: String,
+    pub ordinal: u32,
+    /// The chunk's first byte within the segment.
+    pub offset: u64,
+    pub bytes: Vec<u8>,
+    /// The segment's last chunk: the whole segment was verified against its
+    /// reference's length and SHA-256 before it was handed out.
+    pub final_chunk: bool,
+}
+
+/// How far the delivery of one result's evidence segment has come: chunks go
+/// in order, one at a time, each once, under a running digest of what was
+/// delivered. A failed chunk interrupts the delivery for good; the Results
+/// stay claimable.
+#[derive(Clone)]
+struct EvidenceDelivery {
+    segment: EvidenceSegmentReference,
+    next_ordinal: u32,
+    delivered_bytes: u64,
+    digest: Sha256,
+    in_flight: bool,
+    interrupted: bool,
+}
+
+/// Why a delivered chunk ended the delivery.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EvidenceDeliveryFault {
+    /// Every chunk arrived, but not the segment the reference states.
+    SegmentMismatch,
+}
+
+impl EvidenceDelivery {
+    fn new(segment: EvidenceSegmentReference) -> Self {
+        Self {
+            segment,
+            next_ordinal: 0,
+            delivered_bytes: 0,
+            digest: Sha256::new(),
+            in_flight: false,
+            interrupted: false,
+        }
+    }
+
+    /// Account one delivered chunk, the next in order; whether it was the
+    /// last. The last one is accepted only when the whole segment matches
+    /// its reference's length and SHA-256.
+    fn accept(&mut self, bytes: &[u8]) -> Result<bool, EvidenceDeliveryFault> {
+        self.digest.update(bytes);
+        self.delivered_bytes = self.delivered_bytes.saturating_add(bytes.len() as u64);
+        self.next_ordinal = self.next_ordinal.saturating_add(1);
+        let final_chunk = self.next_ordinal >= self.segment.chunks;
+        if final_chunk
+            && (self.delivered_bytes != self.segment.encoded_bytes
+                || self.digest.clone().finalize().as_slice() != self.segment.segment_sha256)
+        {
+            self.interrupted = true;
+            return Err(EvidenceDeliveryFault::SegmentMismatch);
+        }
+        Ok(final_chunk)
     }
 }
 
@@ -1189,6 +1260,8 @@ struct SettledResultIdentity {
     encoded_bytes: u64,
     object_sha256: Vec<u8>,
     published_session: Option<prisena_format_plugin_contract::grpc_wire::SessionReference>,
+    /// One receipt settles a Query's Results and its evidence segment.
+    evidence_segment: Option<EvidenceSegmentReference>,
 }
 
 impl SettledResultIdentity {
@@ -1200,6 +1273,7 @@ impl SettledResultIdentity {
             encoded_bytes: reference.encoded_bytes,
             object_sha256: reference.object_sha256.clone(),
             published_session: reference.published_session.clone(),
+            evidence_segment: reference.evidence_segment.clone(),
         }
     }
 
@@ -1222,6 +1296,10 @@ impl SettledResultIdentity {
                 .as_ref()
                 .and_then(|session| session.session_id.as_ref())
                 .map_or(0, String::len)
+            + self
+                .evidence_segment
+                .as_ref()
+                .map_or(0, |segment| segment.segment_sha256.len())
     }
 }
 
@@ -3303,6 +3381,136 @@ impl Workbench {
         Ok(Some(result))
     }
 
+    /// Fetch chunk `ordinal` of the fetched result's evidence segment
+    /// (ADR-0181) and hand it to its owner without keeping it. Chunks follow
+    /// the Results object, whose Run envelope must correlate first; they go
+    /// in order, one at a time and each once, and the last is returned only
+    /// once the whole segment matches its reference's length and SHA-256 (a
+    /// Worker that sent another segment fails its connection, as any
+    /// malformed result does). A chunk that cannot be delivered ends the
+    /// delivery without discarding the result, so its Results stay
+    /// claimable; there is no retry. A settled, settling or forgotten Job
+    /// reads `Ok(None)`, and so does a chunk that returns after its result
+    /// settled. Settlement never waits behind a chunk: this takes neither
+    /// the settlement gate nor the state lock across the transfer.
+    pub fn fetch_evidence_chunk(
+        &self,
+        job_id: &str,
+        ordinal: u32,
+    ) -> Result<Option<HostEvidenceChunk>, SelectedHostError> {
+        self.ensure_open()?;
+        let validated = {
+            let state = lock(&self.state)?;
+            let Some(job) = state.jobs.get(job_id) else {
+                return Ok(None);
+            };
+            if job.result_settled || job.settlement_in_flight {
+                return Ok(None);
+            }
+            if job.fetched_result.is_none() {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "result-not-fetched",
+                ));
+            }
+            job.result_validated
+        };
+        if !validated {
+            // No evidence flows for a Run that does not correlate.
+            self.validate_fetched_result(job_id)?;
+        }
+        let (route, reference, worker_job_id) = {
+            let mut state = lock(&self.state)?;
+            let Some(job) = state.jobs.get(job_id) else {
+                return Ok(None);
+            };
+            if job.result_settled || job.settlement_in_flight {
+                return Ok(None);
+            }
+            ensure_source_not_revoked(job.source.as_ref(), &state.revoked_connection_revisions)?;
+            let reference = job
+                .fetched_result
+                .as_ref()
+                .map(|result| result.reference.clone())
+                .ok_or_else(|| {
+                    SelectedHostError::new(
+                        SelectedHostErrorCode::OwnerMismatch,
+                        "result-not-fetched",
+                    )
+                })?;
+            let segment = reference.evidence_segment.clone().ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidState, "evidence-segment")
+            })?;
+            let job = state
+                .jobs
+                .get_mut(job_id)
+                .expect("Job presence was checked");
+            let delivery = job
+                .evidence
+                .get_or_insert_with(|| EvidenceDelivery::new(segment));
+            if delivery.interrupted {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidState,
+                    "evidence-interrupted",
+                ));
+            }
+            if delivery.in_flight || ordinal != delivery.next_ordinal {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::RequestConflict,
+                    "evidence-chunk-order",
+                ));
+            }
+            delivery.in_flight = true;
+            (job.route.clone(), reference, job.worker_job_id.clone())
+        };
+        let fetched = route.connection.fetch_evidence_chunk(reference, ordinal);
+        let mut state = lock(&self.state)?;
+        let source_revoked = state.jobs.get(job_id).is_some_and(|job| {
+            ensure_source_not_revoked(job.source.as_ref(), &state.revoked_connection_revisions)
+                .is_err()
+        });
+        let Some(job) = state.jobs.get_mut(job_id) else {
+            return Ok(None);
+        };
+        let settled = job.result_settled || job.settlement_in_flight;
+        let Some(delivery) = job.evidence.as_mut() else {
+            return Ok(None);
+        };
+        delivery.in_flight = false;
+        // A chunk that returns after its result settled reaches no owner.
+        if self.closed.load(Ordering::Acquire) || settled {
+            return Ok(None);
+        }
+        let bytes = match fetched {
+            Ok(bytes) if !source_revoked => bytes,
+            Ok(_) => {
+                delivery.interrupted = true;
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::PermissionDenied,
+                    "connection-revoked",
+                ));
+            }
+            Err(error) => {
+                delivery.interrupted = true;
+                return Err(error.into());
+            }
+        };
+        let final_chunk = match delivery.accept(&bytes) {
+            Ok(final_chunk) => final_chunk,
+            Err(EvidenceDeliveryFault::SegmentMismatch) => {
+                drop(state);
+                return Err(worker_identity_failure(&route, "worker-evidence-segment"));
+            }
+        };
+        Ok(Some(HostEvidenceChunk {
+            worker_job_id,
+            ordinal,
+            offset: u64::from(ordinal) * EVIDENCE_CHUNK_BYTES,
+            bytes,
+            final_chunk,
+        }))
+    }
+
     pub fn validate_fetched_result(&self, job_id: &str) -> Result<(), SelectedHostError> {
         let mut state = lock(&self.state)?;
         let source = state
@@ -3355,6 +3563,24 @@ impl Workbench {
                 return Err(SelectedHostError::new(
                     SelectedHostErrorCode::OwnerMismatch,
                     "query-run-correlation",
+                ));
+            }
+            // A failed or canceled Run's result is its partial evidence
+            // alone, beside an empty Results object (ADR-0181).
+            let interrupted = job.last_snapshot.as_ref().is_some_and(|snapshot| {
+                matches!(
+                    JobState::try_from(snapshot.state),
+                    Ok(JobState::Failed | JobState::Canceled)
+                )
+            });
+            if interrupted
+                && (result.reference.encoded_bytes != 0
+                    || !result.private_result.is_empty()
+                    || result.reference.evidence_segment.is_none())
+            {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "query-run-state",
                 ));
             }
         } else if result.query_run.is_some() {
@@ -3566,6 +3792,7 @@ impl Workbench {
         );
         if let Some(job) = state.jobs.get_mut(job_id) {
             job.fetched_result = None;
+            job.evidence = None;
             job.result_validated = false;
             job.result_settled = true;
             job.settled = true;
@@ -3943,6 +4170,7 @@ impl Workbench {
             }
             if let Some(job) = state.jobs.get_mut(job_id) {
                 job.fetched_result = None;
+                job.evidence = None;
                 job.result_validated = false;
             }
         }
@@ -4001,6 +4229,7 @@ impl Workbench {
             }
             if let Some(job) = state.jobs.get_mut(job_id) {
                 job.fetched_result = None;
+                job.evidence = None;
                 job.result_validated = false;
             }
         }
@@ -4369,6 +4598,7 @@ impl Workbench {
                 last_snapshot: None,
                 generation_publication_fenced: false,
                 fetched_result: None,
+                evidence: None,
                 result_validated: false,
                 result_settled: false,
                 settlement_in_flight: false,
@@ -4441,12 +4671,22 @@ fn validate_worker_snapshot(
     record: &JobRecord,
     snapshot: &JobSnapshot,
 ) -> Result<(), SelectedHostError> {
+    // Run Evidence, and a result of a failed or canceled Job, belong to a
+    // Query alone (ADR-0181).
+    let evidence_result = snapshot.result.as_ref().is_some_and(|result| {
+        result.evidence_segment.is_some()
+            || matches!(
+                JobState::try_from(snapshot.state),
+                Ok(JobState::Failed | JobState::Canceled)
+            )
+    });
     if snapshot.job.as_ref().and_then(|job| job.job_id.as_deref())
         != Some(record.worker_job_id.as_str())
         || snapshot.result.as_ref().is_some_and(|result| {
             result.job.as_ref().and_then(|job| job.job_id.as_deref())
                 != Some(record.worker_job_id.as_str())
         })
+        || (evidence_result && record.route.declaration.class != OperationClassV1::EngineExecution)
     {
         return Err(worker_identity_failure(
             &record.route,
@@ -5236,6 +5476,7 @@ mod tests {
             call_policy: None,
             query_run_envelope_json: None,
             generation_result_envelope_json: None,
+            evidence_segment: None,
         });
 
         let preserved =
@@ -5361,6 +5602,12 @@ mod tests {
             {
                 return Err(AdapterFailure::new("unknownSession", "session"));
             }
+            if let Some(outcome) = serde_json::from_slice::<serde_json::Value>(&job.private_request)
+                .ok()
+                .and_then(|request| request["evidence"].as_str().map(str::to_owned))
+            {
+                return host_test_query_with_evidence(&job, &context, &outcome);
+            }
             let query_run =
                 (job.operation_key == "lifecycle.query").then(|| host_test_query_run(&job));
             Ok(AdapterResult {
@@ -5401,6 +5648,67 @@ mod tests {
 
         fn release_owner(&self, _owner: &OwnerReference) {
             self.sessions.lock().unwrap().clear();
+        }
+    }
+
+    /// The test segment's one metric line: its segment spans two chunks.
+    const HOST_TEST_METRIC_BYTES: usize = 1_500_000;
+
+    /// The test segment: its head, its metric line and its end record.
+    fn host_test_segment_bytes() -> Vec<u8> {
+        let mut bytes = br#"{"record":"head"}"#.to_vec();
+        bytes.push(b'\n');
+        bytes.extend(vec![b'm'; HOST_TEST_METRIC_BYTES]);
+        bytes.push(b'\n');
+        bytes.extend(br#"{"record":"end"}"#);
+        bytes.push(b'\n');
+        bytes
+    }
+
+    /// A lifecycle Query that keeps Run Evidence (ADR-0181): `succeed`
+    /// returns its Results beside the test segment; `fail` fails and
+    /// `cancel` holds until canceled, each leaving the segment beside an
+    /// interrupted envelope.
+    fn host_test_query_with_evidence(
+        job: &AdapterJob,
+        context: &JobExecutionContext,
+        outcome: &str,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        if outcome == "cancel" {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !context.is_cancelled() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        let refused = |_| AdapterFailure::new("evidenceRefused", "query");
+        let mut writer = context
+            .evidence_writer()
+            .ok_or_else(|| AdapterFailure::new("missingEvidenceWriter", "query"))?;
+        writer
+            .write_metric_line(&vec![b'm'; HOST_TEST_METRIC_BYTES])
+            .map_err(refused)?;
+        writer
+            .write_head(br#"{"record":"head"}"#)
+            .map_err(refused)?;
+        let segment = writer.finish(br#"{"record":"end"}"#).map_err(refused)?;
+        let mut run = host_test_query_run(job);
+        let interrupted = outcome != "succeed";
+        if interrupted {
+            run.result_coverage.result_payload_bytes = 0;
+        }
+        context.stage_run_evidence(prisena_format_worker_runtime::QueryRunEvidence {
+            segment,
+            interrupted_run: interrupted.then(|| run.clone()),
+        })?;
+        match outcome {
+            "succeed" => Ok(AdapterResult {
+                private_result: br#"{"result":"complete"}"#.to_vec(),
+                published_session_id: None,
+                query_run: Some(run),
+                generation_result: None,
+            }),
+            "fail" => Err(AdapterFailure::new("queryExecutionFailed", "query")),
+            _ => Err(AdapterFailure::canceled()),
         }
     }
 
@@ -7140,6 +7448,395 @@ mod tests {
         peer.fence();
         let _ = workbench.shutdown();
         let _ = peer.shutdown();
+    }
+
+    /// A Window with one claimed Session of a fresh lifecycle Worker.
+    fn evidence_workbench(
+        name: &str,
+    ) -> (
+        Arc<WorkerConnection>,
+        JoinHandle<Result<(), GrpcRuntimeError>>,
+        Workbench,
+        String,
+    ) {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (worker, runtime) = connected_worker(&format!("worker-{name}"), 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                format!("entry-{name}"),
+                format!("epoch-{name}"),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(registry));
+        let workbench = process.create_workbench(&format!("window-{name}")).unwrap();
+        let (open_job, reference, _) = completed_open(&workbench, &worker, &format!("open-{name}"));
+        let session = workbench
+            .accept_decoded_result(&open_job, reference)
+            .unwrap()
+            .attachment
+            .unwrap()
+            .session_handle;
+        (worker, runtime, workbench, session)
+    }
+
+    /// Submit an evidence Query on `session` that ends as `outcome` names.
+    fn evidence_query(workbench: &Workbench, session: &str, outcome: &str) -> String {
+        workbench
+            .submit_session_query(
+                "parquet.query",
+                session,
+                PrivateFormatPayload::new(
+                    serde_json::to_vec(&serde_json::json!({ "evidence": outcome })).unwrap(),
+                )
+                .unwrap(),
+                frozen_policy(),
+            )
+            .unwrap()
+    }
+
+    fn wait_for_job_state(workbench: &Workbench, job_id: &str, expected: JobState) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while workbench
+            .poll_job(job_id)
+            .unwrap()
+            .and_then(|snapshot| JobState::try_from(snapshot.state).ok())
+            != Some(expected)
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Job did not reach {expected:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    fn close_evidence_workbench(
+        worker: Arc<WorkerConnection>,
+        runtime: JoinHandle<Result<(), GrpcRuntimeError>>,
+        workbench: Workbench,
+    ) {
+        let _ = worker.shutdown();
+        let _ = runtime.join();
+        workbench.fence();
+        let _ = workbench.shutdown();
+    }
+
+    #[test]
+    fn an_evidence_delivery_accepts_its_last_chunk_only_for_the_exact_segment() {
+        let digest = Sha256::digest(b"segment");
+        let segment = |encoded_bytes: u64| EvidenceSegmentReference {
+            encoded_bytes,
+            chunks: 2,
+            segment_sha256: digest.to_vec(),
+        };
+        let mut exact = EvidenceDelivery::new(segment(7));
+        assert_eq!(exact.accept(b"seg"), Ok(false));
+        assert_eq!(exact.accept(b"ment"), Ok(true));
+        assert!(!exact.interrupted);
+        let mut longer = EvidenceDelivery::new(segment(8));
+        assert_eq!(longer.accept(b"seg"), Ok(false));
+        assert_eq!(
+            longer.accept(b"ment"),
+            Err(EvidenceDeliveryFault::SegmentMismatch)
+        );
+        assert!(longer.interrupted);
+        let mut other = EvidenceDelivery::new(segment(7));
+        assert_eq!(other.accept(b"seg"), Ok(false));
+        assert_eq!(
+            other.accept(b"MENT"),
+            Err(EvidenceDeliveryFault::SegmentMismatch)
+        );
+    }
+
+    /// A Query's Run Evidence reaches its owner chunk by chunk after the
+    /// Results (ADR-0181): in order, one at a time and each once, never kept
+    /// by the Workbench, the last only after the whole segment matched its
+    /// reference; one receipt settles both parts and names the segment.
+    #[test]
+    fn a_query_delivers_its_evidence_in_order_and_one_receipt_settles_both() {
+        let (worker, runtime, workbench, session) = evidence_workbench("evidence-order");
+        let job = evidence_query(&workbench, &session, "succeed");
+        let reference = wait_for_result(&workbench, &job);
+        let expected = host_test_segment_bytes();
+        assert_eq!(
+            reference
+                .evidence_segment
+                .as_ref()
+                .map(|segment| (segment.encoded_bytes, segment.chunks)),
+            Some((expected.len() as u64, 2))
+        );
+        let early = workbench.fetch_evidence_chunk(&job, 0).unwrap_err();
+        assert_eq!(
+            (early.code, early.subject.as_str()),
+            (SelectedHostErrorCode::OwnerMismatch, "result-not-fetched")
+        );
+        let results = workbench.fetch_result(&job).unwrap().unwrap();
+        let ahead = workbench.fetch_evidence_chunk(&job, 1).unwrap_err();
+        assert_eq!(
+            (ahead.code, ahead.subject.as_str()),
+            (
+                SelectedHostErrorCode::RequestConflict,
+                "evidence-chunk-order"
+            )
+        );
+        let first = workbench.fetch_evidence_chunk(&job, 0).unwrap().unwrap();
+        assert_eq!(
+            (first.ordinal, first.offset, first.final_chunk),
+            (0, 0, false)
+        );
+        assert_eq!(
+            first.worker_job_id,
+            results.query_run.as_ref().unwrap().run_id
+        );
+        assert_eq!(
+            workbench.fetch_evidence_chunk(&job, 0).unwrap_err().code,
+            SelectedHostErrorCode::RequestConflict
+        );
+        let last = workbench.fetch_evidence_chunk(&job, 1).unwrap().unwrap();
+        assert_eq!(
+            (last.ordinal, last.offset, last.final_chunk),
+            (1, EVIDENCE_CHUNK_BYTES, true)
+        );
+        assert_eq!([first.bytes, last.bytes].concat(), expected);
+        // Only the Results are kept until settlement.
+        assert_eq!(
+            workbench.ownership_snapshot().fetched_result_bytes,
+            results.private_result.len() as u64
+        );
+        let receipt = workbench
+            .accept_decoded_result(&job, reference.clone())
+            .unwrap();
+        assert_eq!(receipt.disposition, AckDisposition::Claimed);
+        assert!(workbench.fetch_evidence_chunk(&job, 2).unwrap().is_none());
+        // The receipt names the segment: one of another segment is refused,
+        // the same one replays.
+        let mut other = reference.clone();
+        other.evidence_segment.as_mut().unwrap().segment_sha256[0] ^= 1;
+        assert_eq!(
+            workbench
+                .accept_decoded_result(&job, other)
+                .unwrap_err()
+                .code,
+            SelectedHostErrorCode::OwnerMismatch
+        );
+        assert_eq!(
+            workbench.accept_decoded_result(&job, reference).unwrap(),
+            receipt
+        );
+        assert!(worker.is_live());
+        close_evidence_workbench(worker, runtime, workbench);
+    }
+
+    /// A failed or canceled Query leaves only its evidence to claim
+    /// (ADR-0181). Settling during the delivery hands nothing more out, a
+    /// chunk the Worker refuses ends the delivery for good yet keeps the
+    /// Results claimable, and a discard needs no fetch.
+    #[test]
+    fn interrupted_queries_and_deliveries_keep_their_results_claimable() {
+        let (worker, runtime, workbench, session) = evidence_workbench("evidence-interrupted");
+        let failed = evidence_query(&workbench, &session, "fail");
+        let reference = wait_for_result(&workbench, &failed);
+        let reading = workbench.poll_job(&failed).unwrap().unwrap();
+        assert_eq!(JobState::try_from(reading.state).unwrap(), JobState::Failed);
+        assert_eq!(
+            reading.result_disposition,
+            ResultDisposition::Available as i32
+        );
+        assert_eq!(reference.encoded_bytes, 0);
+        let fetched = workbench.fetch_result(&failed).unwrap().unwrap();
+        assert!(fetched.private_result.is_empty());
+        assert!(
+            !workbench
+                .fetch_evidence_chunk(&failed, 0)
+                .unwrap()
+                .unwrap()
+                .final_chunk
+        );
+        assert_eq!(
+            workbench.discard_result(&failed, reference).unwrap(),
+            AckDisposition::Discarded
+        );
+        assert!(
+            workbench
+                .fetch_evidence_chunk(&failed, 1)
+                .unwrap()
+                .is_none()
+        );
+
+        let succeeded = evidence_query(&workbench, &session, "succeed");
+        let reference = wait_for_result(&workbench, &succeeded);
+        workbench.fetch_result(&succeeded).unwrap().unwrap();
+        // The Host asks for a chunk the Worker has not reached.
+        workbench
+            .state
+            .lock()
+            .unwrap()
+            .jobs
+            .get_mut(&succeeded)
+            .unwrap()
+            .evidence = Some(EvidenceDelivery {
+            next_ordinal: 1,
+            ..EvidenceDelivery::new(reference.evidence_segment.clone().unwrap())
+        });
+        let refused = workbench.fetch_evidence_chunk(&succeeded, 1).unwrap_err();
+        assert_eq!(
+            (refused.code, refused.subject.as_str()),
+            (SelectedHostErrorCode::InvalidState, "worker-state")
+        );
+        assert!(worker.is_live());
+        assert_eq!(
+            workbench
+                .fetch_evidence_chunk(&succeeded, 1)
+                .unwrap_err()
+                .subject,
+            "evidence-interrupted"
+        );
+        assert_eq!(
+            workbench
+                .accept_decoded_result(&succeeded, reference)
+                .unwrap()
+                .disposition,
+            AckDisposition::Claimed
+        );
+
+        let canceled = evidence_query(&workbench, &session, "cancel");
+        wait_for_job_state(&workbench, &canceled, JobState::Running);
+        assert_eq!(
+            workbench.cancel_job(&canceled).unwrap(),
+            AckDisposition::Fenced
+        );
+        let reference = wait_for_result(&workbench, &canceled);
+        assert_eq!(
+            JobState::try_from(workbench.poll_job(&canceled).unwrap().unwrap().state).unwrap(),
+            JobState::Canceled
+        );
+        assert!(reference.evidence_segment.is_some());
+        assert_eq!(
+            workbench
+                .settle_job_result(&canceled, false)
+                .unwrap()
+                .disposition,
+            AckDisposition::Discarded
+        );
+
+        // What an owner of a failed Run does: the empty Results object,
+        // every chunk, then one claim of both.
+        let claimed = evidence_query(&workbench, &session, "fail");
+        let reference = wait_for_result(&workbench, &claimed);
+        workbench.fetch_result(&claimed).unwrap().unwrap();
+        let first = workbench
+            .fetch_evidence_chunk(&claimed, 0)
+            .unwrap()
+            .unwrap();
+        let last = workbench
+            .fetch_evidence_chunk(&claimed, 1)
+            .unwrap()
+            .unwrap();
+        assert_eq!((first.final_chunk, last.final_chunk), (false, true));
+        assert_eq!(
+            [first.bytes, last.bytes].concat(),
+            host_test_segment_bytes()
+        );
+        assert_eq!(
+            workbench
+                .accept_decoded_result(&claimed, reference)
+                .unwrap()
+                .disposition,
+            AckDisposition::Claimed
+        );
+        assert!(
+            workbench
+                .fetch_evidence_chunk(&claimed, 2)
+                .unwrap()
+                .is_none()
+        );
+        assert!(worker.is_live());
+        close_evidence_workbench(worker, runtime, workbench);
+    }
+
+    /// A Worker whose chunks do not join into the segment its reference
+    /// states fails its connection, as any malformed result does; the last
+    /// chunk is never handed out.
+    #[test]
+    fn a_segment_that_does_not_match_its_reference_fails_the_worker_connection() {
+        let (worker, runtime, workbench, session) = evidence_workbench("evidence-mismatch");
+        let job = evidence_query(&workbench, &session, "succeed");
+        wait_for_result(&workbench, &job);
+        workbench.fetch_result(&job).unwrap().unwrap();
+        workbench.fetch_evidence_chunk(&job, 0).unwrap().unwrap();
+        // The Host's expectation changes, not the reference the Worker
+        // matches the fetch against.
+        workbench
+            .state
+            .lock()
+            .unwrap()
+            .jobs
+            .get_mut(&job)
+            .unwrap()
+            .evidence
+            .as_mut()
+            .unwrap()
+            .segment
+            .segment_sha256[0] ^= 1;
+        let mismatch = workbench.fetch_evidence_chunk(&job, 1).unwrap_err();
+        assert_eq!(
+            (mismatch.code, mismatch.subject.as_str()),
+            (
+                SelectedHostErrorCode::WorkerEpochFailed,
+                "worker-evidence-segment"
+            )
+        );
+        assert!(!worker.is_live());
+        assert_eq!(
+            workbench.fetch_evidence_chunk(&job, 1).unwrap_err().subject,
+            "evidence-interrupted"
+        );
+        close_evidence_workbench(worker, runtime, workbench);
+    }
+
+    /// Run Evidence, and a result of a failed or canceled Job, belong to a
+    /// Query alone: a Worker that states either for an Open fails its
+    /// connection.
+    #[test]
+    fn evidence_and_interrupted_results_belong_to_queries_alone() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (worker, runtime) = connected_worker("worker-evidence-class", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-evidence-class".into(),
+                "epoch-evidence-class".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(registry));
+        let workbench = process.create_workbench("window-evidence-class").unwrap();
+        let (open_job, _, _) = completed_open(&workbench, &worker, "open-evidence-class");
+        let record = workbench.state.lock().unwrap().jobs[&open_job].clone();
+        let reading = record.last_snapshot.clone().unwrap();
+        assert!(validate_worker_snapshot(&record, &reading).is_ok());
+        let mut failed = reading.clone();
+        failed.state = JobState::Failed as i32;
+        let mut evidence = reading;
+        evidence.result.as_mut().unwrap().evidence_segment = Some(EvidenceSegmentReference {
+            encoded_bytes: 1,
+            chunks: 1,
+            segment_sha256: vec![0; 32],
+        });
+        for refused in [evidence, failed] {
+            let error = validate_worker_snapshot(&record, &refused).unwrap_err();
+            assert_eq!(
+                (error.code, error.subject.as_str()),
+                (
+                    SelectedHostErrorCode::WorkerEpochFailed,
+                    "worker-job-snapshot"
+                )
+            );
+        }
+        assert!(!worker.is_live());
+        close_evidence_workbench(worker, runtime, workbench);
     }
 
     #[test]

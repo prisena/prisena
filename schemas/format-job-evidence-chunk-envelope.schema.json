@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "FormatPayloadKind": {
+      "description": "How the payload of one framed response is encoded: UTF-8 JSON, or a binary tabular frame (`[u32 BE header length][JSON header][Arrow IPC stream]`).",
+      "enum": [
+        "json",
+        "binary"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "The envelope of one framed evidence chunk (ADR-0181): the chunk's bytes follow it raw. They do not follow record or UTF-8 boundaries; only the joined chunks decode.",
+  "properties": {
+    "finalChunk": {
+      "description": "The segment's last chunk, sent only after the Host verified the whole segment's length and SHA-256 against its reference.",
+      "type": "boolean"
+    },
+    "offset": {
+      "description": "The chunk's first byte within the segment: `ordinal` × 1 MiB.",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ordinal": {
+      "format": "uint32",
+      "maximum": 527,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "payloadBytes": {
+      "description": "The exact length of the chunk that follows the envelope.",
+      "format": "uint64",
+      "maximum": 1048576,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "payloadKind": {
+      "$ref": "#/definitions/FormatPayloadKind",
+      "description": "Always `binary`."
+    },
+    "workerJobId": {
+      "description": "The Worker-local Job identity, as the result's envelope states it.",
+      "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "finalChunk",
+    "offset",
+    "ordinal",
+    "payloadBytes",
+    "payloadKind",
+    "workerJobId"
+  ],
+  "title": "FormatJobEvidenceChunkEnvelope",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

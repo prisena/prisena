@@ -13,6 +13,23 @@ interfaces are still experimental.
   it does not prove producers stopped or include later registrations. Current
   Query Jobs still use V2 capture.
 
+- Carry a Query Run's evidence segment from the Worker to the WebView
+  (ADR-0181). A Query Job's result can hold a second part: the Worker stages
+  the Run's NDJSON segment under a per-Run budget that counts every byte but
+  the plan phases (64 MiB until `runMetricsMib` exists) and a Worker-wide
+  staged evidence limit (256 MiB until `stagedEvidenceMib`), checked only as
+  metric pages are allocated, so neither refuses a submission and nothing
+  staged is evicted. After the Results object the Host fetches the segment
+  on the bulk lane in 1 MiB chunks, each once and in order, verifies the
+  joined segment's length and SHA-256 before it hands out the last chunk,
+  and keeps none of them; `fetch_format_job_result` with `evidenceChunk`
+  returns each chunk as one framed raw response. One acknowledgement or
+  discard settles both parts, and a chunk that cannot be delivered keeps the
+  Results claimable. A failed or canceled Query that kept partial evidence
+  finishes with an evidence-only result and states `resultAvailable` on its
+  terminal event. No Query stages a segment yet; the Query adapter and the
+  frontend reader adopt it next.
+
 - Query editors adapt to their own Pane's size ([#659](https://github.com/prisena/prisena/issues/659)).
   SQL keeps at least three visible lines; with the Tool Panel closed, the
   minimum 400×270 Window fits the editor and one Current Run line without

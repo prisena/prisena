@@ -16,14 +16,17 @@ use prisena_core::{
     ProcessWorkbenchRuntime, Workbench,
 };
 use prisena_format_plugin_host::contract::{
-    PlatformIdentity, WorkerJobSettingsV1, WorkerOpenReadPolicyV1,
+    InspectionTargetKindV1, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryEngineBindingV1,
+    QueryEngineVersionV1, QueryEvidenceAvailabilityV1, QueryEvidenceOutcomeV1,
+    QueryProfileIdentityV1, QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1,
+    QueryWorkerBindingV1, Sha256Digest, WorkerJobSettingsV1, WorkerOpenReadPolicyV1,
     lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
 };
 use prisena_format_plugin_host::{FrozenHostJobPolicy, WorkerConnection, WorkerConnectionConfig};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, GrpcRuntimeError,
     GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobExecutionContext, JobRuntimePolicy,
-    RetainedProjectionRequest,
+    QueryRunEvidence, RetainedProjectionRequest,
 };
 
 pub(crate) const WORKER_GROUP: &str = "test.parquet.worker";
@@ -31,11 +34,132 @@ pub(crate) const WORKER_GROUP: &str = "test.parquet.worker";
 /// Opens report `capture 1/2` and then follow their private request:
 /// `{"fail": code}` fails with that code, `{"holdMillis": n}` holds before
 /// succeeding, `{"holdUntilCanceled": true}` holds until canceled, anything
-/// else succeeds at once and publishes a new Session.
+/// else succeeds at once and publishes a new Session. A Query on a Session
+/// returns [`QUERY_RESULTS`] beside the Run Evidence segment of
+/// [`query_segment_bytes`] (ADR-0181).
 #[derive(Default)]
 pub(crate) struct LifecycleTestAdapter {
     next_session: AtomicU64,
     sessions: Mutex<BTreeSet<String>>,
+}
+
+/// What a lifecycle Query returns as its Results object.
+pub(crate) const QUERY_RESULTS: &[u8] = b"results";
+const QUERY_METRIC_BYTES: usize = 1_500_000;
+
+/// The lifecycle Query's evidence segment: its head, one metric line and its
+/// end record, two chunks long.
+pub(crate) fn query_segment_bytes() -> Vec<u8> {
+    let mut bytes = br#"{"record":"head"}"#.to_vec();
+    bytes.push(b'\n');
+    bytes.extend(vec![b'm'; QUERY_METRIC_BYTES]);
+    bytes.push(b'\n');
+    bytes.extend(br#"{"record":"end"}"#);
+    bytes.push(b'\n');
+    bytes
+}
+
+/// A lifecycle Query that keeps its Run Evidence beside its Results.
+fn query_with_evidence(
+    job: &AdapterJob,
+    context: &JobExecutionContext,
+) -> Result<AdapterResult, AdapterFailure> {
+    let refused = |_| AdapterFailure::new("evidenceRefused", "query");
+    let mut writer = context
+        .evidence_writer()
+        .ok_or_else(|| AdapterFailure::new("missingEvidenceWriter", "query"))?;
+    writer
+        .write_head(br#"{"record":"head"}"#)
+        .map_err(refused)?;
+    writer
+        .write_metric_line(&vec![b'm'; QUERY_METRIC_BYTES])
+        .map_err(refused)?;
+    let segment = writer.finish(br#"{"record":"end"}"#).map_err(refused)?;
+    context.stage_run_evidence(QueryRunEvidence {
+        segment,
+        interrupted_run: None,
+    })?;
+    Ok(AdapterResult {
+        private_result: QUERY_RESULTS.to_vec(),
+        published_session_id: None,
+        query_run: Some(query_run(job)),
+        generation_result: None,
+    })
+}
+
+/// The lifecycle Query's Run envelope for `job`.
+fn query_run(job: &AdapterJob) -> QueryRunEnvelopeV1 {
+    let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+        operating_system: std::env::consts::OS.into(),
+        architecture: std::env::consts::ARCH.into(),
+    });
+    let declaration = catalog
+        .operations
+        .into_iter()
+        .find(|operation| operation.operation_key == "lifecycle.query")
+        .and_then(|operation| operation.query)
+        .expect("lifecycle Query declaration");
+    QueryRunEnvelopeV1 {
+        schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
+        run_id: job.job_id.clone(),
+        function_id: job.function_id.clone(),
+        worker: QueryWorkerBindingV1 {
+            worker_group_id: job.worker_group_id.clone(),
+            process_epoch: job.process_epoch.clone(),
+            operation_key: job.operation_key.clone(),
+        },
+        target: QueryTargetBindingV1 {
+            target_kind: job
+                .target_kind
+                .clone()
+                .unwrap_or(InspectionTargetKindV1::from_static("parquetFile")),
+            private_binding_schema: QueryProfileIdentityV1 {
+                profile_id: "target.lifecycle.v1".into(),
+                sha256: Sha256Digest("d".repeat(64)),
+            },
+            revision: "revision-test".into(),
+        },
+        engine: QueryEngineBindingV1 {
+            engine_id: declaration.engine_id.clone(),
+            version: QueryEngineVersionV1::Available {
+                version: "55.1.0".into(),
+            },
+            execution_locus: declaration.execution_locus,
+        },
+        job_policy_revision: job.policy_revision.clone(),
+        job_policy: job.job_policy,
+        admission_policy_revision: job.admission_policy_revision.clone(),
+        resources: job.query_resources.clone().unwrap_or_default(),
+        settings: job
+            .query_settings
+            .clone()
+            .expect("Query Jobs carry their frozen settings"),
+        result_coverage: QueryResultCoverageV1 {
+            total_rows: 0,
+            retained_rows: 0,
+            total_batches: 0,
+            retained_batch_summaries: 0,
+            total_cells: 0,
+            retained_cells: 0,
+            total_plan_artifacts: 0,
+            retained_plan_artifacts: 0,
+            cell_character_limit: job.result_policy.cell_characters,
+            result_payload_bytes: QUERY_RESULTS.len() as u64,
+            result_payload_limit_bytes: job.result_policy.payload_bytes,
+            complete_execution: true,
+        },
+        evidence: declaration
+            .evidence
+            .iter()
+            .map(|item| QueryEvidenceOutcomeV1 {
+                kind: item.kind,
+                profile: item.profile.clone(),
+                execution_binding: item.execution_binding,
+                availability: QueryEvidenceAvailabilityV1::Available,
+                reason: None,
+            })
+            .collect(),
+    }
 }
 
 impl FormatWorkerAdapter for LifecycleTestAdapter {
@@ -44,6 +168,9 @@ impl FormatWorkerAdapter for LifecycleTestAdapter {
         job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
+        if job.operation_key == "lifecycle.query" {
+            return query_with_evidence(&job, &context);
+        }
         if job.operation_key != "lifecycle.open" {
             return Err(AdapterFailure::new("unsupported", "operation"));
         }

@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 
+use prisena_format_plugin_host::contract::grpc::{EVIDENCE_CHUNK_BYTES, MAX_EVIDENCE_CHUNKS};
 use prisena_format_plugin_host::contract::grpc_wire::AckDisposition;
 use prisena_format_plugin_host::contract::{
     GenerationResultEnvelopeV1, MAX_OPERATION_PRIVATE_PAYLOAD_BYTES, QueryRunEnvelopeV1,
@@ -155,7 +156,8 @@ pub enum FormatPayloadKind {
     Binary,
 }
 
-/// `fetch_format_job_result`: the framed result of one succeeded Job.
+/// `fetch_format_job_result`: the framed claimable result of one terminal
+/// Job, or one chunk of a Query Run's evidence segment.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormatJobResultRequest {
@@ -163,9 +165,26 @@ pub struct FormatJobResultRequest {
     /// How the caller decodes the private result: JSON (an Open, a page, a
     /// generation) or a binary tabular frame (a Query Run or a `rows`
     /// window). The Host checks a JSON result is JSON and restates the kind
-    /// in the envelope.
+    /// in the envelope. An evidence chunk is always `binary`.
     pub payload_kind: FormatPayloadKind,
+    /// One chunk of the Run's evidence segment instead of the result
+    /// (ADR-0181): fetched after the result, once each and in ordinal order,
+    /// and framed with a [`FormatJobEvidenceChunkEnvelope`]. Absent: the
+    /// result.
+    #[serde(default)]
+    #[schemars(
+        skip_serializing_if = "Option::is_none",
+        range(max = "MAX_EVIDENCE_CHUNK_ORDINAL")
+    )]
+    pub evidence_chunk: Option<u32>,
 }
+
+/// The highest evidence chunk ordinal of the longest segment.
+pub const MAX_EVIDENCE_CHUNK_ORDINAL: u32 = MAX_EVIDENCE_CHUNKS - 1;
+
+// The Worker cuts segments at the record contract's chunk length.
+const _: () =
+    assert!(prisena_model::run_evidence::RUN_EVIDENCE_CHUNK_BYTES == EVIDENCE_CHUNK_BYTES);
 
 /// `project_retained_format_evidence`: one zero-I/O projection.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -300,9 +319,11 @@ impl FormatJobWorkerTiming {
 /// command's Channel (`onEvent`) until the Job is terminal: `submitted` once
 /// the Host knows the Job, `progress` whenever a newer nonterminal reading
 /// differs from the last one sent, then exactly one terminal event —
-/// `completed` (the result is ready to fetch), `failed` or `canceled`. Every
-/// event names the dispatched Job. Progress counters are exact decimals.
-/// `completed` and `failed` may carry the Worker's diagnostic timing.
+/// `completed` (the result is ready to fetch), `failed` or `canceled`; the
+/// latter two state `resultAvailable` when a Query left its partial Run
+/// Evidence to claim. Every event names the dispatched Job. Progress
+/// counters are exact decimals. `completed` and `failed` may carry the
+/// Worker's diagnostic timing.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FormatJobEvent {
@@ -363,11 +384,20 @@ pub enum FormatJobEvent {
         detail_omitted: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         worker_timing: Option<FormatJobWorkerTiming>,
+        /// A failed Query that kept partial Run Evidence leaves it claimable
+        /// (ADR-0181): fetch the result, then its evidence chunks, then
+        /// acknowledge or discard it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        result_available: bool,
     },
     #[serde(rename_all = "camelCase")]
     Canceled {
         #[schemars(regex = "HOST_ID_PATTERN")]
         job_id: String,
+        /// A canceled Query that kept partial Run Evidence leaves it
+        /// claimable, as a failed one does.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        result_available: bool,
     },
 }
 
@@ -379,6 +409,29 @@ impl FormatJobEvent {
             Self::Completed { .. } | Self::Failed { .. } | Self::Canceled { .. }
         )
     }
+}
+
+/// The envelope of one framed evidence chunk (ADR-0181): the chunk's bytes
+/// follow it raw. They do not follow record or UTF-8 boundaries; only the
+/// joined chunks decode.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatJobEvidenceChunkEnvelope {
+    /// The Worker-local Job identity, as the result's envelope states it.
+    #[schemars(regex = "HOST_ID_PATTERN")]
+    pub worker_job_id: String,
+    /// Always `binary`.
+    pub payload_kind: FormatPayloadKind,
+    /// The exact length of the chunk that follows the envelope.
+    #[schemars(range(max = "EVIDENCE_CHUNK_BYTES"))]
+    pub payload_bytes: u64,
+    #[schemars(range(max = "MAX_EVIDENCE_CHUNK_ORDINAL"))]
+    pub ordinal: u32,
+    /// The chunk's first byte within the segment: `ordinal` × 1 MiB.
+    pub offset: u64,
+    /// The segment's last chunk, sent only after the Host verified the whole
+    /// segment's length and SHA-256 against its reference.
+    pub final_chunk: bool,
 }
 
 /// The envelope of one framed Job result: everything the Host knows about
@@ -460,8 +513,8 @@ pub struct RetainedProjectionEnvelope {
 // ---------------------------------------------------------------------------
 
 /// The most bytes the JSON envelope of one framed response may occupy. A Job
-/// result envelope carries at most a Query Run envelope (128 KiB) or a
-/// generation result envelope (256 KiB) beside a few scalars.
+/// result envelope carries at most a Query Run or a generation result
+/// envelope (each at most 60 KiB) beside a few scalars.
 pub const MAX_FRAME_ENVELOPE_BYTES: usize = 1024 * 1024;
 
 /// Why a framed response could not be built or split.
@@ -2139,9 +2192,24 @@ mod tests {
                 diagnostic: None,
                 detail_omitted: false,
                 worker_timing: None,
+                result_available: false,
             },
             FormatJobEvent::Canceled {
                 job_id: "job-2".into(),
+                result_available: false,
+            },
+            FormatJobEvent::Failed {
+                job_id: "job-3".into(),
+                code: "queryExecutionFailed".into(),
+                subject: None,
+                diagnostic: None,
+                detail_omitted: false,
+                worker_timing: None,
+                result_available: true,
+            },
+            FormatJobEvent::Canceled {
+                job_id: "job-4".into(),
+                result_available: true,
             },
         ];
         let encoded = events
@@ -2159,6 +2227,11 @@ mod tests {
                 serde_json::json!({ "kind": "completed", "jobId": "job-1" }),
                 serde_json::json!({ "kind": "failed", "jobId": "job-1", "code": "workerEpochFailed" }),
                 serde_json::json!({ "kind": "canceled", "jobId": "job-2" }),
+                serde_json::json!({
+                    "kind": "failed", "jobId": "job-3", "code": "queryExecutionFailed",
+                    "resultAvailable": true,
+                }),
+                serde_json::json!({ "kind": "canceled", "jobId": "job-4", "resultAvailable": true }),
             ]
         );
         assert_eq!(
@@ -2166,8 +2239,50 @@ mod tests {
                 .iter()
                 .map(FormatJobEvent::is_terminal)
                 .collect::<Vec<_>>(),
-            [false, false, true, true, true]
+            [false, false, true, true, true, true, true]
         );
+    }
+
+    #[test]
+    fn a_result_request_may_name_one_evidence_chunk() {
+        let result: FormatJobResultRequest =
+            serde_json::from_value(serde_json::json!({"jobId": "job-1", "payloadKind": "binary"}))
+                .unwrap();
+        assert_eq!(result.evidence_chunk, None);
+        let chunk: FormatJobResultRequest = serde_json::from_value(serde_json::json!({
+            "jobId": "job-1", "payloadKind": "binary", "evidenceChunk": 3,
+        }))
+        .unwrap();
+        assert_eq!(chunk.evidence_chunk, Some(3));
+        for refused in [
+            serde_json::json!({ "jobId": "job-1", "payloadKind": "binary", "evidenceChunk": -1 }),
+            serde_json::json!({ "jobId": "job-1", "payloadKind": "binary", "evidenceChunk": "3" }),
+            serde_json::json!({
+                "jobId": "job-1", "payloadKind": "binary", "evidenceChunk": u64::from(u32::MAX) + 1,
+            }),
+        ] {
+            assert!(serde_json::from_value::<FormatJobResultRequest>(refused).is_err());
+        }
+        assert_eq!(
+            serde_json::to_value(FormatJobEvidenceChunkEnvelope {
+                worker_job_id: "job-1".into(),
+                payload_kind: FormatPayloadKind::Binary,
+                payload_bytes: EVIDENCE_CHUNK_BYTES,
+                ordinal: 2,
+                offset: 2 * EVIDENCE_CHUNK_BYTES,
+                final_chunk: false,
+            })
+            .unwrap(),
+            serde_json::json!({
+                "workerJobId": "job-1",
+                "payloadKind": "binary",
+                "payloadBytes": 1_048_576,
+                "ordinal": 2,
+                "offset": 2_097_152,
+                "finalChunk": false,
+            })
+        );
+        assert_eq!(MAX_EVIDENCE_CHUNK_ORDINAL, 527);
     }
 
     #[test]

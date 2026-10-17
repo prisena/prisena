@@ -23,7 +23,10 @@ use crate::contract::grpc_wire::{
 };
 use crate::contract::{
     InspectionTargetKindV1, InspectionTargetShapeV1, MAX_GENERATED_OUTPUTS, PlatformIdentity,
-    lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
+    QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryEngineBindingV1, QueryEngineVersionV1,
+    QueryEvidenceAvailabilityV1, QueryEvidenceOutcomeV1, QueryProfileIdentityV1,
+    QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1, QueryWorkerBindingV1,
+    Sha256Digest, lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
 };
 use crate::{
     HostChannelJob, HostJobRequest, PreparedHostJob, WorkerConnection, WorkerConnectionConfig,
@@ -33,8 +36,9 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, GenerationExecution,
     GenerationOutputIdentity, GenerationPlan, GenerationStaging, GenerationWrittenOutput,
     GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobExecutionContext,
-    JobRuntimePolicy, RetainedProjectionRequest, execute_generation_job,
+    JobRuntimePolicy, QueryRunEvidence, RetainedProjectionRequest, execute_generation_job,
 };
+use sha2::{Digest, Sha256};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -122,6 +126,9 @@ impl FormatWorkerAdapter for ChannelAdapter {
         let request =
             serde_json::from_slice::<serde_json::Value>(&job.private_request).unwrap_or_default();
         context.report_progress("capture", 1, Some(2));
+        if job.operation_key == "lifecycle.query" {
+            return query_with_evidence(&job, &context, request["evidence"].as_str().unwrap_or(""));
+        }
         if let Some(code) = request["fail"].as_str() {
             return Err(AdapterFailure::new(code, "source"));
         }
@@ -173,6 +180,142 @@ impl FormatWorkerAdapter for ChannelAdapter {
             .lock()
             .unwrap()
             .push(session_id.to_owned());
+    }
+}
+
+/// What a successful evidence Query returns as its Results object.
+const QUERY_RESULTS: &[u8] = b"results";
+/// The test segment's one metric line: its segment spans two chunks.
+const QUERY_METRIC_BYTES: usize = 1_500_000;
+
+/// The test segment's bytes: its head, its metric line and its end record.
+fn query_segment_bytes() -> Vec<u8> {
+    let mut bytes = br#"{"record":"head"}"#.to_vec();
+    bytes.push(b'\n');
+    bytes.extend(vec![b'm'; QUERY_METRIC_BYTES]);
+    bytes.push(b'\n');
+    bytes.extend(br#"{"record":"end"}"#);
+    bytes.push(b'\n');
+    bytes
+}
+
+/// A lifecycle Query that keeps Run Evidence (ADR-0181): `succeed` returns
+/// its Results beside the test segment; `fail` fails and `cancel` holds
+/// until canceled, each leaving the segment beside an interrupted envelope.
+fn query_with_evidence(
+    job: &AdapterJob,
+    context: &JobExecutionContext,
+    outcome: &str,
+) -> Result<AdapterResult, AdapterFailure> {
+    if outcome == "cancel" {
+        while !context.is_cancelled() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    let refused = |_| AdapterFailure::new("evidenceRefused", "query");
+    let mut writer = context
+        .evidence_writer()
+        .ok_or_else(|| AdapterFailure::new("missingEvidenceWriter", "query"))?;
+    writer
+        .write_metric_line(&vec![b'm'; QUERY_METRIC_BYTES])
+        .map_err(refused)?;
+    writer
+        .write_head(br#"{"record":"head"}"#)
+        .map_err(refused)?;
+    let segment = writer.finish(br#"{"record":"end"}"#).map_err(refused)?;
+    let interrupted = outcome != "succeed";
+    let run = query_run(
+        job,
+        if interrupted {
+            0
+        } else {
+            QUERY_RESULTS.len() as u64
+        },
+    );
+    context.stage_run_evidence(QueryRunEvidence {
+        segment,
+        interrupted_run: interrupted.then(|| run.clone()),
+    })?;
+    match outcome {
+        "succeed" => Ok(AdapterResult {
+            private_result: QUERY_RESULTS.to_vec(),
+            published_session_id: None,
+            query_run: Some(run),
+            generation_result: None,
+        }),
+        "fail" => Err(AdapterFailure::new("queryExecutionFailed", "query")),
+        _ => Err(AdapterFailure::canceled()),
+    }
+}
+
+/// The lifecycle Query's Run envelope for `job`, its Results payload
+/// `result_payload_bytes` long.
+fn query_run(job: &AdapterJob, result_payload_bytes: u64) -> QueryRunEnvelopeV1 {
+    let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+        operating_system: std::env::consts::OS.into(),
+        architecture: std::env::consts::ARCH.into(),
+    });
+    let declaration = catalog
+        .operations
+        .iter()
+        .find(|operation| operation.operation_key == "lifecycle.query")
+        .and_then(|operation| operation.query.as_ref())
+        .expect("lifecycle Query declaration")
+        .clone();
+    QueryRunEnvelopeV1 {
+        schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
+        run_id: job.job_id.clone(),
+        function_id: job.function_id.clone(),
+        worker: QueryWorkerBindingV1 {
+            worker_group_id: job.worker_group_id.clone(),
+            process_epoch: job.process_epoch.clone(),
+            operation_key: job.operation_key.clone(),
+        },
+        target: QueryTargetBindingV1 {
+            target_kind: job.target_kind.clone().unwrap(),
+            private_binding_schema: QueryProfileIdentityV1 {
+                profile_id: "target.lifecycle.v1".into(),
+                sha256: Sha256Digest("e".repeat(64)),
+            },
+            revision: "revision-test".into(),
+        },
+        engine: QueryEngineBindingV1 {
+            engine_id: declaration.engine_id.clone(),
+            version: QueryEngineVersionV1::Available {
+                version: "55.1.0".into(),
+            },
+            execution_locus: declaration.execution_locus,
+        },
+        job_policy_revision: job.policy_revision.clone(),
+        job_policy: job.job_policy,
+        admission_policy_revision: job.admission_policy_revision.clone(),
+        resources: job.query_resources.clone().unwrap(),
+        settings: job.query_settings.clone().unwrap(),
+        result_coverage: QueryResultCoverageV1 {
+            total_rows: 0,
+            retained_rows: 0,
+            total_batches: 0,
+            retained_batch_summaries: 0,
+            total_cells: 0,
+            retained_cells: 0,
+            total_plan_artifacts: 0,
+            retained_plan_artifacts: 0,
+            cell_character_limit: job.result_policy.cell_characters,
+            result_payload_bytes,
+            result_payload_limit_bytes: job.result_policy.payload_bytes,
+            complete_execution: true,
+        },
+        evidence: declaration
+            .evidence
+            .iter()
+            .map(|item| QueryEvidenceOutcomeV1 {
+                kind: item.kind,
+                profile: item.profile.clone(),
+                execution_binding: item.execution_binding,
+                availability: QueryEvidenceAvailabilityV1::Available,
+                reason: None,
+            })
+            .collect(),
     }
 }
 
@@ -387,6 +530,55 @@ impl Hosted {
         self.connection.submit_on_channel(prepared).unwrap()
     }
 
+    /// Open this test binary and claim the Session it published: the
+    /// Session's id and its source reference.
+    fn claimed_session(&self) -> (String, String) {
+        let prepared = self.prepare_open(serde_json::json!({}));
+        let source_reference = prepared
+            .request
+            .source_authority
+            .as_ref()
+            .and_then(|authority| authority.source_reference.clone())
+            .unwrap();
+        let mut open = self.submit(&prepared);
+        let reference = Hosted::wait_for(&mut open, terminal).result.unwrap();
+        let session = reference
+            .published_session
+            .as_ref()
+            .and_then(|session| session.session_id.clone())
+            .unwrap();
+        assert_eq!(
+            open.acknowledge_result(reference).unwrap(),
+            AckDisposition::Claimed
+        );
+        (session, source_reference)
+    }
+
+    /// Prepare an evidence Query on `session` that ends as `outcome` names.
+    fn prepare_query(
+        &self,
+        (session, source_reference): &(String, String),
+        outcome: &str,
+    ) -> PreparedHostJob {
+        self.connection
+            .prepare_job(HostJobRequest {
+                operation_key: "lifecycle.query".into(),
+                owner: OwnerReference {
+                    kind: OwnerKind::Session as i32,
+                    window_id: Some("window-channel".into()),
+                    owner_id: Some(session.clone()),
+                },
+                session_id: Some(session.clone()),
+                private_request: serde_json::to_vec(&serde_json::json!({ "evidence": outcome }))
+                    .unwrap(),
+                source_reference: Some(source_reference.clone()),
+                connection_revision: None,
+                source_authority: None,
+                output_authority: None,
+            })
+            .unwrap()
+    }
+
     /// Wait until the Worker reports `job` reaching `reached`.
     fn wait_for(job: &mut HostChannelJob, reached: impl Fn(&JobSnapshot) -> bool) -> JobSnapshot {
         let deadline = Instant::now() + WAIT;
@@ -455,6 +647,143 @@ fn a_channel_job_pushes_its_result_and_settles_when_the_result_is_claimed() {
     let waited = Instant::now();
     assert!(!job.wait_changed(WAIT).unwrap());
     assert!(waited.elapsed() < WAIT);
+    assert!(hosted.connection.is_live());
+}
+
+/// A Query's result delivers its Run Evidence segment by chunk on the bulk
+/// lane after the Results object (ADR-0181): each chunk once and in order,
+/// the joined chunks matching the segment's reference. A repeated chunk is
+/// refused without harm to the connection, and one acknowledgement settles
+/// both parts with the Job's last snapshot.
+#[test]
+fn a_query_delivers_its_evidence_by_chunk_and_one_receipt_settles_it() {
+    let hosted = Hosted::start("epoch-channel-evidence");
+    let session = hosted.claimed_session();
+    let mut query = hosted.submit(&hosted.prepare_query(&session, "succeed"));
+    let finished = Hosted::wait_for(&mut query, terminal);
+    assert_eq!(state(&finished), JobState::Succeeded, "{finished:?}");
+    let reference = finished.result.unwrap();
+    let expected = query_segment_bytes();
+    let segment = reference.evidence_segment.clone().unwrap();
+    assert_eq!(
+        (segment.encoded_bytes, segment.chunks),
+        (expected.len() as u64, 2)
+    );
+    // The chunks follow the Results object.
+    assert_eq!(
+        hosted.connection.fetch_evidence_chunk(reference.clone(), 0),
+        Err(WorkerConnectionError::FailedPrecondition)
+    );
+    let result = hosted.connection.fetch_result(reference.clone()).unwrap();
+    assert_eq!(result.private_result, QUERY_RESULTS);
+    let mut joined = Vec::new();
+    for ordinal in 0..segment.chunks {
+        joined.extend(
+            hosted
+                .connection
+                .fetch_evidence_chunk(reference.clone(), ordinal)
+                .unwrap(),
+        );
+    }
+    assert_eq!(
+        Sha256::digest(&joined).as_slice(),
+        segment.segment_sha256.as_slice()
+    );
+    assert_eq!(joined, expected);
+    assert_eq!(
+        hosted.connection.fetch_evidence_chunk(reference.clone(), 1),
+        Err(WorkerConnectionError::FailedPrecondition)
+    );
+    assert_eq!(
+        hosted.connection.fetch_evidence_chunk(reference.clone(), 2),
+        Err(WorkerConnectionError::InvalidRequest)
+    );
+    assert!(hosted.connection.is_live());
+    assert!(!query.settled());
+    assert_eq!(
+        query.acknowledge_result(reference).unwrap(),
+        AckDisposition::Claimed
+    );
+    Hosted::wait_for(&mut query, |snapshot| {
+        snapshot.result_disposition == ResultDisposition::Claimed as i32
+    });
+    assert!(query.settled());
+    assert!(hosted.connection.is_live());
+}
+
+/// A Query that fails or is canceled after it kept partial evidence
+/// finishes with only that evidence to claim: its terminal snapshot is not
+/// its last, a late cancel is already applied, and the snapshot after the
+/// claim or discard is (ADR-0181, ADR-0168).
+#[test]
+fn an_interrupted_query_keeps_its_evidence_until_it_is_claimed_or_discarded() {
+    let hosted = Hosted::start("epoch-channel-interrupted");
+    let session = hosted.claimed_session();
+    let mut failed = hosted.submit(&hosted.prepare_query(&session, "fail"));
+    let finished = Hosted::wait_for(&mut failed, terminal);
+    assert_eq!(state(&finished), JobState::Failed, "{finished:?}");
+    assert_eq!(
+        finished
+            .failure
+            .as_ref()
+            .and_then(|failure| failure.code.as_deref()),
+        Some("queryExecutionFailed")
+    );
+    assert_eq!(
+        finished.result_disposition,
+        ResultDisposition::Available as i32
+    );
+    assert!(!failed.settled());
+    let reference = finished.result.clone().unwrap();
+    assert_eq!(reference.encoded_bytes, 0);
+    assert_eq!(failed.cancel().unwrap(), AckDisposition::AlreadyApplied);
+    let result = hosted.connection.fetch_result(reference.clone()).unwrap();
+    assert!(result.private_result.is_empty());
+    assert_eq!(
+        result
+            .query_run
+            .unwrap()
+            .result_coverage
+            .result_payload_bytes,
+        0
+    );
+    let joined = (0..2)
+        .flat_map(|ordinal| {
+            hosted
+                .connection
+                .fetch_evidence_chunk(reference.clone(), ordinal)
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(joined, query_segment_bytes());
+    assert_eq!(
+        failed.acknowledge_result(reference).unwrap(),
+        AckDisposition::Claimed
+    );
+    Hosted::wait_for(&mut failed, |snapshot| {
+        snapshot.result_disposition == ResultDisposition::Claimed as i32
+    });
+    assert!(failed.settled());
+    let _ = failed.wait_changed(Duration::ZERO);
+    assert!(!failed.wait_changed(WAIT).unwrap());
+
+    let mut canceled = hosted.submit(&hosted.prepare_query(&session, "cancel"));
+    Hosted::wait_for(&mut canceled, |snapshot| {
+        state(snapshot) == JobState::Running
+    });
+    assert_eq!(canceled.cancel().unwrap(), AckDisposition::Fenced);
+    let finished = Hosted::wait_for(&mut canceled, terminal);
+    assert_eq!(state(&finished), JobState::Canceled, "{finished:?}");
+    assert!(!canceled.settled());
+    // A discard needs no fetch.
+    assert_eq!(
+        canceled.discard_result(finished.result.unwrap()).unwrap(),
+        AckDisposition::Discarded
+    );
+    Hosted::wait_for(&mut canceled, |snapshot| {
+        snapshot.result_disposition == ResultDisposition::Discarded as i32
+    });
+    assert!(canceled.settled());
     assert!(hosted.connection.is_live());
 }
 

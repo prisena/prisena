@@ -34,7 +34,8 @@ use prisena_format_plugin_contract::{
         BULK_CHUNK_PAYLOAD_BYTES, BULK_ENCODED_MESSAGE_BYTES, CONTROL_ENCODED_MESSAGE_BYTES,
         HANDSHAKE_TIMEOUT_MILLIS, HTTP2_FLOW_CONTROL_WINDOW_BYTES,
         MAX_INLINE_PRIVATE_REQUEST_BYTES, MAX_TRANSFER_OBJECT_BYTES, TransferValidator,
-        submit_fits_control_message, valid_wire_id,
+        evidence_chunk_bytes, submit_fits_control_message, valid_evidence_segment_reference,
+        valid_wire_id,
     },
     grpc_wire::{
         AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
@@ -1071,11 +1072,64 @@ impl WorkerConnection {
 
     pub fn begin_fetch_result(
         &self,
+        reference: ResultReference,
+    ) -> Result<HostResultStream, WorkerConnectionError> {
+        let expected_bytes = reference.encoded_bytes;
+        let expected_sha256 = Some(reference.object_sha256.clone());
+        self.begin_fetch(reference, None, expected_bytes, expected_sha256)
+    }
+
+    /// Fetch chunk `ordinal` of a result's evidence segment (ADR-0181), as
+    /// its own transfer on the bulk lane, after the result itself. The
+    /// Worker serves each chunk once and in order and refuses a repeated,
+    /// out-of-order or expired one as a failed precondition, which leaves
+    /// the connection live. Every chunk but the last is exactly
+    /// `EVIDENCE_CHUNK_BYTES` long; a chunk of any other length fails the
+    /// connection as a malformed transfer does. The chunk's own digest is
+    /// the transfer's; the whole segment's SHA-256 is the caller's to check
+    /// once every chunk has arrived.
+    pub fn fetch_evidence_chunk(
+        &self,
+        reference: ResultReference,
+        ordinal: u32,
+    ) -> Result<Vec<u8>, WorkerConnectionError> {
+        let expected = reference
+            .evidence_segment
+            .as_ref()
+            .filter(|segment| valid_evidence_segment_reference(segment))
+            .and_then(|segment| evidence_chunk_bytes(segment.encoded_bytes, ordinal))
+            .ok_or(WorkerConnectionError::InvalidRequest)?;
+        let capacity =
+            usize::try_from(expected).map_err(|_| WorkerConnectionError::CapacityExceeded)?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(capacity)
+            .map_err(|_| WorkerConnectionError::CapacityExceeded)?;
+        let mut stream = self.begin_fetch(reference, Some(ordinal), expected, None)?;
+        while let Some(chunk) = stream.next_chunk()? {
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    }
+
+    /// Begin one result transfer: the result object, or one chunk of its
+    /// evidence segment. The stream holds the transfer to exactly
+    /// `expected_bytes` and, when given, `expected_sha256`.
+    fn begin_fetch(
+        &self,
         mut reference: ResultReference,
+        evidence_chunk: Option<u32>,
+        expected_bytes: u64,
+        expected_sha256: Option<Vec<u8>>,
     ) -> Result<HostResultStream, WorkerConnectionError> {
         reference.context = Some(self.inner.call_context.clone());
         let transfer_id = format!(
-            "result-{}-{}",
+            "{}-{}-{}",
+            if evidence_chunk.is_some() {
+                "evidence"
+            } else {
+                "result"
+            },
             self.inner.call_context.connection_epoch,
             next_identity(&self.inner.next_transfer)?
         );
@@ -1087,6 +1141,7 @@ impl WorkerConnection {
                 context: Some(self.inner.call_context.clone()),
                 result: Some(reference.clone()),
                 transfer_id: Some(transfer_id.clone()),
+                evidence_chunk,
             });
             request.set_timeout(timeout);
             async move { client.fetch_result(request).await }
@@ -1098,7 +1153,8 @@ impl WorkerConnection {
             inner: Arc::downgrade(&self.inner),
             validator: Some(TransferValidator::default()),
             transfer_id,
-            reference,
+            expected_bytes,
+            expected_sha256,
             deadline,
             finished: false,
         })
@@ -1666,7 +1722,11 @@ pub struct HostResultStream {
     inner: std::sync::Weak<ConnectionInner>,
     validator: Option<TransferValidator>,
     transfer_id: String,
-    reference: ResultReference,
+    /// The exact length the reference states for this transfer's object.
+    expected_bytes: u64,
+    /// The object's digest when the reference states it: a result object's.
+    /// An evidence chunk's digest is only the transfer's own.
+    expected_sha256: Option<Vec<u8>>,
     deadline: Instant,
     finished: bool,
 }
@@ -1691,15 +1751,22 @@ impl HostResultStream {
                 .finish()
                 .map_err(|_| self.fail(WorkerConnectionError::ProtocolFailure))?;
             if transfer.transfer_id != self.transfer_id
-                || transfer.encoded_bytes != self.reference.encoded_bytes
-                || transfer.object_sha256 != self.reference.object_sha256
+                || transfer.encoded_bytes != self.expected_bytes
+                || self
+                    .expected_sha256
+                    .as_ref()
+                    .is_some_and(|digest| transfer.object_sha256 != *digest)
             {
                 return Err(self.fail(WorkerConnectionError::ProtocolFailure));
             }
             self.finished = true;
             return Ok(None);
         };
-        if chunk.transfer_id.as_deref() != Some(self.transfer_id.as_str()) {
+        // Every transport chunk states the object's total; one that differs
+        // from the reference fails before its bytes are kept.
+        if chunk.transfer_id.as_deref() != Some(self.transfer_id.as_str())
+            || chunk.encoded_total != self.expected_bytes
+        {
             return Err(self.fail(WorkerConnectionError::ProtocolFailure));
         }
         let Some(validator) = self.validator.as_mut() else {
@@ -1926,6 +1993,14 @@ fn valid_job_snapshot(snapshot: &JobSnapshot, context: &CallContext) -> bool {
             .result
             .as_ref()
             .is_some_and(|result| !valid_result_reference(result, job_id, context))
+        // A failed or canceled Job's only result is a Query's partial Run
+        // Evidence (ADR-0181): an empty Results object beside the segment and
+        // the Run's envelope.
+        || (matches!(state, Some(JobState::Failed | JobState::Canceled))
+            && snapshot
+                .result
+                .as_ref()
+                .is_some_and(|result| !evidence_only_result(result)))
         || snapshot.credential_request.as_ref().is_some_and(|request| {
             request.job.as_ref() != snapshot.job.as_ref()
                 || request
@@ -2018,6 +2093,32 @@ fn valid_result_reference(result: &ResultReference, job_id: &str, context: &Call
                         |result| result.schema_version == GENERATION_RESULT_ENVELOPE_SCHEMA_V1,
                     )
             })
+        // An evidence segment is only ever a Query Run's, beside its
+        // envelope, and states its exact geometry.
+        && result.evidence_segment.as_ref().is_none_or(|segment| {
+            valid_evidence_segment_reference(segment)
+                && result.query_run_envelope_json.is_some()
+                && result.generation_result_envelope_json.is_none()
+                && result.published_session.is_none()
+        })
+}
+
+/// The SHA-256 of zero bytes: an evidence-only result's Results object.
+const EMPTY_OBJECT_SHA256: [u8; 32] = [
+    0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9, 0x24,
+    0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52, 0xb8, 0x55,
+];
+
+/// The result of a Query that failed or was canceled after it kept partial
+/// evidence: an empty Results object, the Run's envelope and the segment,
+/// and nothing a Session or a Generation publishes.
+fn evidence_only_result(result: &ResultReference) -> bool {
+    result.encoded_bytes == 0
+        && result.object_sha256 == EMPTY_OBJECT_SHA256
+        && result.evidence_segment.is_some()
+        && result.query_run_envelope_json.is_some()
+        && result.generation_result_envelope_json.is_none()
+        && result.published_session.is_none()
 }
 
 fn decode_ack(acknowledgement: ControlAck) -> Result<AckDisposition, WorkerConnectionError> {
@@ -2152,8 +2253,8 @@ mod tests {
         );
     }
     use prisena_format_plugin_contract::grpc_wire::{
-        JobAck, JobEvent, JobRequest, LaneHelloReply, LaneWatchEvent, ProjectionChunk,
-        RejectedJobRequest, ShutdownReply, TransferReceipt,
+        EvidenceSegmentReference, JobAck, JobEvent, JobRequest, LaneHelloReply, LaneWatchEvent,
+        ProjectionChunk, RejectedJobRequest, ShutdownReply, TransferReceipt,
         bulk_lane_server::{BulkLane, BulkLaneServer},
         control_lane_server::{ControlLane, ControlLaneServer},
         job_ack, job_event,
@@ -2163,14 +2264,54 @@ mod tests {
     /// A fake Worker's events in answer to one Job channel request.
     type JobScript = Arc<dyn Fn(&JobRequest) -> Vec<JobEvent> + Send + Sync>;
 
-    /// A fake Worker: a scripted Job channel and an injected projection
-    /// failure, served by the real tonic server over an inherited Unix
-    /// stream, which decodes requests and handles HTTP/2 deadlines.
+    /// A fake Worker's answer to one result fetch: its stream, or a refusal.
+    type FetchScript = Arc<
+        dyn Fn(&FetchResultRequest) -> Result<Vec<Result<TransferChunk, Status>>, Status>
+            + Send
+            + Sync,
+    >;
+
+    /// A fake Worker: a scripted Job channel and result fetch and an
+    /// injected projection failure, served by the real tonic server over an
+    /// inherited Unix stream, which decodes requests and handles HTTP/2
+    /// deadlines.
     #[derive(Clone, Default)]
     struct FakeWorker {
         projection_failure: Arc<Mutex<Option<Status>>>,
         projection_failure_in_stream: Arc<AtomicBool>,
         job_script: Arc<Mutex<Option<JobScript>>>,
+        fetch_script: Arc<Mutex<Option<FetchScript>>>,
+        fetched: Arc<Mutex<Vec<FetchResultRequest>>>,
+    }
+
+    /// The transport chunks a Worker sends for `bytes`, each stating
+    /// `encoded_total` as the object's length.
+    fn transfer_chunks(
+        bytes: &[u8],
+        transfer_id: &str,
+        encoded_total: u64,
+    ) -> Vec<Result<TransferChunk, Status>> {
+        let digest = Sha256::digest(bytes).to_vec();
+        let chunk = |ordinal: usize, offset: usize, payload: &[u8]| {
+            Ok(TransferChunk {
+                context: Some(CallContext::default()),
+                transfer_id: Some(transfer_id.into()),
+                ordinal: ordinal as u32,
+                offset: offset as u64,
+                encoded_total,
+                payload: payload.to_vec(),
+                final_chunk: offset + payload.len() == bytes.len(),
+                object_sha256: digest.clone(),
+            })
+        };
+        if bytes.is_empty() {
+            return vec![chunk(0, 0, &[])];
+        }
+        bytes
+            .chunks(BULK_CHUNK_PAYLOAD_BYTES)
+            .enumerate()
+            .map(|(ordinal, payload)| chunk(ordinal, ordinal * BULK_CHUNK_PAYLOAD_BYTES, payload))
+            .collect()
     }
 
     macro_rules! fake_control_lane {
@@ -2237,7 +2378,8 @@ mod tests {
     #[tonic::async_trait]
     impl BulkLane for FakeWorker {
         type WatchLaneStream = tokio_stream::Empty<Result<LaneWatchEvent, Status>>;
-        type FetchResultStream = tokio_stream::Empty<Result<TransferChunk, Status>>;
+        type FetchResultStream =
+            Pin<Box<dyn tokio_stream::Stream<Item = Result<TransferChunk, Status>> + Send>>;
         type ProjectRetainedStream =
             Pin<Box<dyn tokio_stream::Stream<Item = Result<ProjectionChunk, Status>> + Send>>;
         async fn hello(
@@ -2260,9 +2402,18 @@ mod tests {
         }
         async fn fetch_result(
             &self,
-            _: tonic::Request<FetchResultRequest>,
+            request: tonic::Request<FetchResultRequest>,
         ) -> Result<tonic::Response<Self::FetchResultStream>, Status> {
-            Err(Status::unimplemented("unused"))
+            let request = request.into_inner();
+            self.fetched.lock().unwrap().push(request.clone());
+            let script = self
+                .fetch_script
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or_else(|| Status::unimplemented("no result fetch script"))?;
+            let chunks = script(&request)?;
+            Ok(tonic::Response::new(Box::pin(tokio_stream::iter(chunks))))
         }
         async fn project_retained(
             &self,
@@ -2425,27 +2576,18 @@ mod tests {
         }
     }
 
-    /// The Host holds a result envelope to the budget the Worker holds it
-    /// to: one of exactly the budget is accepted, one byte more fails the
-    /// connection as any malformed result does.
-    #[test]
-    fn result_envelopes_are_held_to_the_shared_budget() {
-        use prisena_format_plugin_contract::grpc::MAX_RESULT_ENVELOPE_BYTES;
+    /// A Query Run envelope's JSON, as a result reference carries it.
+    fn query_run_json() -> Vec<u8> {
         use prisena_format_plugin_contract::{
-            GenerationWorkerBindingV1, QueryEngineBindingV1, QueryEngineVersionV1,
-            QueryExecutionLocusV1, QueryProfileIdentityV1, QueryResultCoverageV1,
-            QueryTargetBindingV1, QueryWorkerBindingV1, Sha256Digest,
+            QueryEngineBindingV1, QueryEngineVersionV1, QueryExecutionLocusV1,
+            QueryProfileIdentityV1, QueryResultCoverageV1, QueryTargetBindingV1,
+            QueryWorkerBindingV1, Sha256Digest,
         };
-        assert_eq!(MAX_QUERY_RUN_ENVELOPE_BYTES, MAX_RESULT_ENVELOPE_BYTES);
-        assert_eq!(
-            MAX_GENERATION_RESULT_ENVELOPE_BYTES,
-            MAX_RESULT_ENVELOPE_BYTES
-        );
         let profile = QueryProfileIdentityV1 {
             profile_id: "profile-1".into(),
             sha256: Sha256Digest("0".repeat(64)),
         };
-        let query = serde_json::to_vec(&QueryRunEnvelopeV1 {
+        serde_json::to_vec(&QueryRunEnvelopeV1 {
             schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
             run_id: "job-1".into(),
             function_id: "lifecycle.query".into(),
@@ -2490,8 +2632,13 @@ mod tests {
             },
             evidence: Vec::new(),
         })
-        .unwrap();
-        let generation = serde_json::to_vec(&GenerationResultEnvelopeV1 {
+        .unwrap()
+    }
+
+    /// A Generation result envelope's JSON, as a result reference carries it.
+    fn generation_result_json() -> Vec<u8> {
+        use prisena_format_plugin_contract::GenerationWorkerBindingV1;
+        serde_json::to_vec(&GenerationResultEnvelopeV1 {
             schema_version: GENERATION_RESULT_ENVELOPE_SCHEMA_V1.into(),
             generation_id: "generation-1".into(),
             function_id: "lifecycle.generate".into(),
@@ -2511,7 +2658,22 @@ mod tests {
             total_bytes: 0,
             outputs: Vec::new(),
         })
-        .unwrap();
+        .unwrap()
+    }
+
+    /// The Host holds a result envelope to the budget the Worker holds it
+    /// to: one of exactly the budget is accepted, one byte more fails the
+    /// connection as any malformed result does.
+    #[test]
+    fn result_envelopes_are_held_to_the_shared_budget() {
+        use prisena_format_plugin_contract::grpc::MAX_RESULT_ENVELOPE_BYTES;
+        assert_eq!(MAX_QUERY_RUN_ENVELOPE_BYTES, MAX_RESULT_ENVELOPE_BYTES);
+        assert_eq!(
+            MAX_GENERATION_RESULT_ENVELOPE_BYTES,
+            MAX_RESULT_ENVELOPE_BYTES
+        );
+        let query = query_run_json();
+        let generation = generation_result_json();
         let context = CallContext::default();
         let accepted = |query: Option<Vec<u8>>, generation: Option<Vec<u8>>| {
             valid_result_reference(
@@ -2527,6 +2689,7 @@ mod tests {
                     call_policy: None,
                     query_run_envelope_json: query,
                     generation_result_envelope_json: generation,
+                    evidence_segment: None,
                 },
                 "job-1",
                 &context,
@@ -2543,6 +2706,216 @@ mod tests {
         assert!(!accepted(Some(padded(&query, budget + 1)), None));
         assert!(accepted(None, Some(padded(&generation, budget))));
         assert!(!accepted(None, Some(padded(&generation, budget + 1))));
+    }
+
+    fn evidence_segment(encoded_bytes: u64, chunks: u32) -> EvidenceSegmentReference {
+        EvidenceSegmentReference {
+            encoded_bytes,
+            chunks,
+            segment_sha256: vec![7; 32],
+        }
+    }
+
+    /// The evidence-only result of a Query that failed or was canceled.
+    fn evidence_only_reference(segment: Option<EvidenceSegmentReference>) -> ResultReference {
+        ResultReference {
+            context: Some(CallContext::default()),
+            job: Some(JobReference {
+                job_id: Some("job-1".into()),
+            }),
+            result_id: Some("result-job-1".into()),
+            encoded_bytes: 0,
+            object_sha256: EMPTY_OBJECT_SHA256.to_vec(),
+            published_session: None,
+            call_policy: None,
+            query_run_envelope_json: Some(query_run_json()),
+            generation_result_envelope_json: None,
+            evidence_segment: segment,
+        }
+    }
+
+    /// An evidence segment reference states its exact geometry beside a
+    /// Query Run's envelope, and a failed or canceled Job's only result is
+    /// a Query's partial evidence: an empty Results object and the segment.
+    #[test]
+    fn evidence_references_and_interrupted_results_have_one_exact_shape() {
+        use prisena_format_plugin_contract::grpc::{EVIDENCE_CHUNK_BYTES, MAX_EVIDENCE_CHUNKS};
+        assert_eq!(
+            EMPTY_OBJECT_SHA256.as_slice(),
+            Sha256::digest(b"").as_slice()
+        );
+        let context = CallContext::default();
+        let accepted =
+            |reference: &ResultReference| valid_result_reference(reference, "job-1", &context);
+        let segment = evidence_segment(EVIDENCE_CHUNK_BYTES + 1, 2);
+        assert!(accepted(&evidence_only_reference(Some(segment.clone()))));
+        assert!(accepted(&evidence_only_reference(Some(evidence_segment(
+            MAX_EVIDENCE_CHUNKS as u64 * EVIDENCE_CHUNK_BYTES,
+            MAX_EVIDENCE_CHUNKS
+        )))));
+        for refused in [
+            evidence_segment(EVIDENCE_CHUNK_BYTES + 1, 1),
+            evidence_segment(0, 0),
+            evidence_segment(
+                MAX_EVIDENCE_CHUNKS as u64 * EVIDENCE_CHUNK_BYTES + 1,
+                MAX_EVIDENCE_CHUNKS + 1,
+            ),
+            EvidenceSegmentReference {
+                segment_sha256: vec![7; 31],
+                ..segment.clone()
+            },
+        ] {
+            assert!(
+                !accepted(&evidence_only_reference(Some(refused.clone()))),
+                "accepted {refused:?}"
+            );
+        }
+        // A segment belongs to a Query Run alone.
+        let mut without_envelope = evidence_only_reference(Some(segment.clone()));
+        without_envelope.query_run_envelope_json = None;
+        let mut with_session = evidence_only_reference(Some(segment.clone()));
+        with_session.published_session = Some(SessionReference {
+            session_id: Some("session-1".into()),
+        });
+        let mut with_generation = evidence_only_reference(Some(segment.clone()));
+        with_generation.generation_result_envelope_json = Some(generation_result_json());
+        for refused in [without_envelope, with_session, with_generation] {
+            assert!(!accepted(&refused));
+        }
+
+        let snapshot = |state: JobState, result: ResultReference| JobSnapshot {
+            job: Some(JobReference {
+                job_id: Some("job-1".into()),
+            }),
+            state: state as i32,
+            result_disposition: ResultDisposition::Available as i32,
+            result: Some(result),
+            ..Default::default()
+        };
+        let mut succeeded = evidence_only_reference(Some(segment.clone()));
+        succeeded.encoded_bytes = 2;
+        succeeded.object_sha256 = vec![0; 32];
+        assert!(valid_job_snapshot(
+            &snapshot(JobState::Succeeded, succeeded.clone()),
+            &context
+        ));
+        for state in [JobState::Failed, JobState::Canceled] {
+            assert!(valid_job_snapshot(
+                &snapshot(state, evidence_only_reference(Some(segment.clone()))),
+                &context
+            ));
+            let mut digest = evidence_only_reference(Some(segment.clone()));
+            digest.object_sha256 = vec![0; 32];
+            for refused in [succeeded.clone(), evidence_only_reference(None), digest] {
+                assert!(
+                    !valid_job_snapshot(&snapshot(state, refused.clone()), &context),
+                    "accepted a {state:?} Job's result {refused:?}"
+                );
+            }
+        }
+    }
+
+    /// An evidence chunk is its own transfer of exactly its length: the
+    /// connection asks for it by ordinal, a Worker refusal leaves the
+    /// connection live, and a chunk of any other length fails it.
+    #[test]
+    fn an_evidence_chunk_is_its_own_exact_transfer() {
+        use prisena_format_plugin_contract::grpc::EVIDENCE_CHUNK_BYTES;
+        let (connection, server) = fake_worker_connection();
+        let encoded = EVIDENCE_CHUNK_BYTES as usize + 10;
+        let segment_bytes = (0..encoded)
+            .map(|index| (index % 251) as u8)
+            .collect::<Vec<_>>();
+        let reference = evidence_only_reference(Some(evidence_segment(encoded as u64, 2)));
+        // Past the segment, or for a reference of another geometry, nothing
+        // is asked for.
+        assert_eq!(
+            connection.fetch_evidence_chunk(reference.clone(), 2),
+            Err(WorkerConnectionError::InvalidRequest)
+        );
+        let mut malformed = reference.clone();
+        malformed.evidence_segment.as_mut().unwrap().chunks = 1;
+        assert_eq!(
+            connection.fetch_evidence_chunk(malformed, 0),
+            Err(WorkerConnectionError::InvalidRequest)
+        );
+        assert!(server.fetched.lock().unwrap().is_empty());
+
+        let served = segment_bytes.clone();
+        *server.fetch_script.lock().unwrap() = Some(Arc::new(move |request| {
+            let ordinal = request
+                .evidence_chunk
+                .ok_or_else(|| Status::invalid_argument("not a chunk"))?
+                as usize;
+            let start = ordinal * EVIDENCE_CHUNK_BYTES as usize;
+            let end = (start + EVIDENCE_CHUNK_BYTES as usize).min(served.len());
+            Ok(transfer_chunks(
+                &served[start..end],
+                request.transfer_id.as_deref().unwrap(),
+                (end - start) as u64,
+            ))
+        }));
+        assert_eq!(
+            connection
+                .fetch_evidence_chunk(reference.clone(), 0)
+                .unwrap(),
+            segment_bytes[..EVIDENCE_CHUNK_BYTES as usize]
+        );
+        assert_eq!(
+            connection
+                .fetch_evidence_chunk(reference.clone(), 1)
+                .unwrap(),
+            segment_bytes[EVIDENCE_CHUNK_BYTES as usize..]
+        );
+        {
+            let fetched = server.fetched.lock().unwrap();
+            assert_eq!(
+                fetched
+                    .iter()
+                    .map(|request| request.evidence_chunk)
+                    .collect::<Vec<_>>(),
+                [Some(0), Some(1)]
+            );
+            for request in fetched.iter() {
+                assert!(
+                    request
+                        .transfer_id
+                        .as_deref()
+                        .is_some_and(|id| id.starts_with("evidence-"))
+                );
+                assert_eq!(
+                    request
+                        .result
+                        .as_ref()
+                        .and_then(|result| result.evidence_segment.as_ref()),
+                    reference.evidence_segment.as_ref()
+                );
+            }
+        }
+
+        *server.fetch_script.lock().unwrap() = Some(Arc::new(|_| {
+            Err(Status::failed_precondition(
+                "evidence chunk was already fetched",
+            ))
+        }));
+        assert_eq!(
+            connection.fetch_evidence_chunk(reference.clone(), 0),
+            Err(WorkerConnectionError::FailedPrecondition)
+        );
+        assert!(connection.is_live());
+
+        *server.fetch_script.lock().unwrap() = Some(Arc::new(|request| {
+            Ok(transfer_chunks(
+                &[1; 11],
+                request.transfer_id.as_deref().unwrap(),
+                11,
+            ))
+        }));
+        assert_eq!(
+            connection.fetch_evidence_chunk(reference, 1),
+            Err(WorkerConnectionError::ProtocolFailure)
+        );
+        assert!(!connection.is_live());
     }
 
     /// A submit too large for its control message is refused while it is

@@ -34,6 +34,52 @@ pub const AGGREGATE_CONTROL_BUFFER_BYTES: usize = 1024 * 1024;
 pub const AGGREGATE_BULK_BUFFER_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_TRANSFER_OBJECT_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_TRANSFER_CHUNKS: u32 = 4_096;
+/// One chunk of a Query Run's evidence segment (ADR-0181 decision 2): every
+/// chunk but the last is exactly this long, and each is its own transfer.
+pub const EVIDENCE_CHUNK_BYTES: u64 = 1024 * 1024;
+/// The plan phases of one evidence segment, which the per-Run budget never
+/// counts: bounded here instead, at the 16 MiB the V2 Results header that
+/// held them before allowed. Each phase also keeps its own limits.
+pub const MAX_EVIDENCE_PLAN_SECTION_BYTES: u64 = 16 * 1024 * 1024;
+/// The widest per-Run metrics budget ADR-0181 decision 4 allows (512 MiB).
+/// It counts every byte of a segment but its plan phases': the head, the
+/// operator instances, observations and summaries, and the end record.
+pub const MAX_RUN_METRICS_BUDGET_BYTES: u64 = 512 * 1024 * 1024;
+/// The longest evidence segment: the widest per-Run budget plus the plan
+/// phases' bound.
+pub const MAX_EVIDENCE_SEGMENT_BYTES: u64 =
+    MAX_RUN_METRICS_BUDGET_BYTES + MAX_EVIDENCE_PLAN_SECTION_BYTES;
+/// The chunks of the longest evidence segment.
+pub const MAX_EVIDENCE_CHUNKS: u32 =
+    MAX_EVIDENCE_SEGMENT_BYTES.div_ceil(EVIDENCE_CHUNK_BYTES) as u32;
+
+const _: () = {
+    // A chunk is one ordinary transfer and one framed raw IPC response.
+    assert!(EVIDENCE_CHUNK_BYTES <= MAX_TRANSFER_OBJECT_BYTES);
+    assert!(EVIDENCE_CHUNK_BYTES <= crate::MAX_OPERATION_PRIVATE_PAYLOAD_BYTES as u64);
+    assert!(
+        EVIDENCE_CHUNK_BYTES.div_ceil(BULK_CHUNK_PAYLOAD_BYTES as u64)
+            <= MAX_TRANSFER_CHUNKS as u64
+    );
+    assert!(MAX_EVIDENCE_SEGMENT_BYTES.div_ceil(EVIDENCE_CHUNK_BYTES) <= u32::MAX as u64);
+};
+
+/// The transport identity of an evidence segment of `encoded_bytes`, as a
+/// result reference states it: between one byte and
+/// [`MAX_EVIDENCE_SEGMENT_BYTES`], its chunk count exactly the bytes over
+/// [`EVIDENCE_CHUNK_BYTES`] rounded up, and a 32-byte SHA-256.
+pub fn valid_evidence_segment_reference(segment: &wire::EvidenceSegmentReference) -> bool {
+    (1..=MAX_EVIDENCE_SEGMENT_BYTES).contains(&segment.encoded_bytes)
+        && u64::from(segment.chunks) == segment.encoded_bytes.div_ceil(EVIDENCE_CHUNK_BYTES)
+        && segment.segment_sha256.len() == 32
+}
+
+/// The length of chunk `ordinal` of a segment of `encoded_bytes`: the fixed
+/// chunk length, or what remains for the last one. `None` past the segment.
+pub fn evidence_chunk_bytes(encoded_bytes: u64, ordinal: u32) -> Option<u64> {
+    let offset = u64::from(ordinal).checked_mul(EVIDENCE_CHUNK_BYTES)?;
+    (offset < encoded_bytes).then(|| EVIDENCE_CHUNK_BYTES.min(encoded_bytes - offset))
+}
 /// The descriptor lane carries what the gRPC lanes cannot: one `AF_UNIX`
 /// datagram per open descriptor, its only bytes the ticket that names it and
 /// its only right the descriptor (`SCM_RIGHTS`). A grant names its ticket
@@ -509,6 +555,55 @@ mod tests {
                 )
                 .unwrap_err(),
             TransferValidationError::BoundsExceeded
+        );
+    }
+
+    /// An evidence segment reference states its exact chunk geometry, and
+    /// every chunk but the last is exactly one evidence chunk long.
+    #[test]
+    fn evidence_segment_geometry_is_exact() {
+        assert_eq!(MAX_EVIDENCE_CHUNKS, 528);
+        let segment =
+            |encoded_bytes: u64, chunks: u32, digest: usize| wire::EvidenceSegmentReference {
+                encoded_bytes,
+                chunks,
+                segment_sha256: vec![0; digest],
+            };
+        for (encoded_bytes, chunks) in [
+            (1, 1),
+            (EVIDENCE_CHUNK_BYTES, 1),
+            (EVIDENCE_CHUNK_BYTES + 1, 2),
+            (MAX_EVIDENCE_SEGMENT_BYTES, MAX_EVIDENCE_CHUNKS),
+        ] {
+            assert!(valid_evidence_segment_reference(&segment(
+                encoded_bytes,
+                chunks,
+                32
+            )));
+        }
+        for refused in [
+            segment(0, 0, 32),
+            segment(1, 0, 32),
+            segment(1, 2, 32),
+            segment(EVIDENCE_CHUNK_BYTES + 1, 1, 32),
+            segment(MAX_EVIDENCE_SEGMENT_BYTES + 1, MAX_EVIDENCE_CHUNKS + 1, 32),
+            segment(1, 1, 31),
+            segment(1, 1, 33),
+        ] {
+            assert!(
+                !valid_evidence_segment_reference(&refused),
+                "accepted {refused:?}"
+            );
+        }
+        let encoded = 2 * EVIDENCE_CHUNK_BYTES + 7;
+        assert_eq!(evidence_chunk_bytes(encoded, 0), Some(EVIDENCE_CHUNK_BYTES));
+        assert_eq!(evidence_chunk_bytes(encoded, 1), Some(EVIDENCE_CHUNK_BYTES));
+        assert_eq!(evidence_chunk_bytes(encoded, 2), Some(7));
+        assert_eq!(evidence_chunk_bytes(encoded, 3), None);
+        assert_eq!(evidence_chunk_bytes(EVIDENCE_CHUNK_BYTES, 1), None);
+        assert_eq!(
+            evidence_chunk_bytes(u64::MAX, u32::MAX),
+            Some(EVIDENCE_CHUNK_BYTES)
         );
     }
 }

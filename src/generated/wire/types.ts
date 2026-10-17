@@ -713,7 +713,7 @@ export type EngineOptionDisposition = ("editable" | "unreachableUnderGuard" | "n
 export type ExecutionBinding = ("planOnly" | "sameExecutionInstance");
 export type FormatAckDisposition = ("unspecified" | "accepted" | "installed" | "alreadyApplied" | "notFound" | "fenced" | "released" | "claimed" | "discarded" | "unavailable");
 /**
- * One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. Every event names the dispatched Job. Progress counters are exact decimals. `completed` and `failed` may carry the Worker's diagnostic timing.
+ * One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`; the latter two state `resultAvailable` when a Query left its partial Run Evidence to claim. Every event names the dispatched Job. Progress counters are exact decimals. `completed` and `failed` may carry the Worker's diagnostic timing.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatJobEvent".
@@ -743,11 +743,19 @@ export type FormatJobEvent = ({
     readonly diagnostic?: OperationDiagnosticV1;
     readonly jobId: string;
     readonly kind: "failed";
+    /**
+     * A failed Query that kept partial Run Evidence leaves it claimable (ADR-0181): fetch the result, then its evidence chunks, then acknowledge or discard it.
+     */
+    readonly resultAvailable?: boolean;
     readonly subject?: string;
     readonly workerTiming?: FormatJobWorkerTiming;
 } | {
     readonly jobId: string;
     readonly kind: "canceled";
+    /**
+     * A canceled Query that kept partial Run Evidence leaves it claimable, as a failed one does.
+     */
+    readonly resultAvailable?: boolean;
 });
 /**
  * A nonterminal Job state, as a `progress` event reports it.
@@ -1707,6 +1715,7 @@ export interface WireRoots {
     readonly FormatDispatchResponse: FormatDispatchResponse;
     readonly FormatGenerationRequest: FormatGenerationRequest;
     readonly FormatJobEvent: FormatJobEvent;
+    readonly FormatJobEvidenceChunkEnvelope: FormatJobEvidenceChunkEnvelope;
     readonly FormatJobIdRequest: FormatJobIdRequest;
     readonly FormatJobReceipt: FormatJobReceipt;
     readonly FormatJobResultEnvelope: FormatJobResultEnvelope;
@@ -2769,6 +2778,35 @@ export interface FormatGenerationRequest {
     readonly workerGroupId?: string;
 }
 /**
+ * The envelope of one framed evidence chunk (ADR-0181): the chunk's bytes follow it raw. They do not follow record or UTF-8 boundaries; only the joined chunks decode.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FormatJobEvidenceChunkEnvelope".
+ */
+export interface FormatJobEvidenceChunkEnvelope {
+    /**
+     * The segment's last chunk, sent only after the Host verified the whole segment's length and SHA-256 against its reference.
+     */
+    readonly finalChunk: boolean;
+    /**
+     * The chunk's first byte within the segment: `ordinal` × 1 MiB.
+     */
+    readonly offset: number;
+    readonly ordinal: number;
+    /**
+     * The exact length of the chunk that follows the envelope.
+     */
+    readonly payloadBytes: number;
+    /**
+     * Always `binary`.
+     */
+    readonly payloadKind: FormatPayloadKind;
+    /**
+     * The Worker-local Job identity, as the result's envelope states it.
+     */
+    readonly workerJobId: string;
+}
+/**
  * `cancel_format_job`, `acknowledge_format_job_result` and `discard_format_job_result`.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -2809,15 +2847,19 @@ export interface FormatJobResultEnvelope {
     readonly workerJobId: string;
 }
 /**
- * `fetch_format_job_result`: the framed result of one succeeded Job.
+ * `fetch_format_job_result`: the framed claimable result of one terminal Job, or one chunk of a Query Run's evidence segment.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatJobResultRequest".
  */
 export interface FormatJobResultRequest {
+    /**
+     * One chunk of the Run's evidence segment instead of the result (ADR-0181): fetched after the result, once each and in ordinal order, and framed with a [`FormatJobEvidenceChunkEnvelope`]. Absent: the result.
+     */
+    readonly evidenceChunk?: number;
     readonly jobId: string;
     /**
-     * How the caller decodes the private result: JSON (an Open, a page, a generation) or a binary tabular frame (a Query Run or a `rows` window). The Host checks a JSON result is JSON and restates the kind in the envelope.
+     * How the caller decodes the private result: JSON (an Open, a page, a generation) or a binary tabular frame (a Query Run or a `rows` window). The Host checks a JSON result is JSON and restates the kind in the envelope. An evidence chunk is always `binary`.
      */
     readonly payloadKind: FormatPayloadKind;
 }

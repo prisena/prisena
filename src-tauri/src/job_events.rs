@@ -34,7 +34,7 @@ use prisena_core::{
     PendingCredentialResolution, SelectedHostError, SelectedHostErrorCode, Workbench,
     WorkerPresentationBinding,
 };
-use prisena_format_plugin_host::contract::grpc_wire::{JobSnapshot, JobState};
+use prisena_format_plugin_host::contract::grpc_wire::{JobSnapshot, JobState, ResultDisposition};
 use tauri::ipc::Channel;
 use tokio::sync::Notify;
 
@@ -572,7 +572,7 @@ impl WatchedJob {
             Some(FormatJobEvent::Completed { job_id, .. }) => {
                 (job_id, PluginPerformanceOutcome::Observed)
             }
-            Some(FormatJobEvent::Canceled { job_id }) => {
+            Some(FormatJobEvent::Canceled { job_id, .. }) => {
                 (job_id, PluginPerformanceOutcome::Canceled)
             }
             Some(FormatJobEvent::Failed { job_id, .. }) => {
@@ -695,6 +695,10 @@ fn observe_worker_diagnostics(workbench: &Workbench, job_id: &str, snapshot: &Jo
 /// The event one reading of a known Job states.
 fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
     let job_id = job_id.to_owned();
+    // A failed or canceled Query may leave its partial Run Evidence to claim
+    // (ADR-0181).
+    let result_available = snapshot.result.is_some()
+        && snapshot.result_disposition == ResultDisposition::Available as i32;
     let progress_state = match JobState::try_from(snapshot.state) {
         Ok(JobState::Succeeded) => {
             return FormatJobEvent::Completed {
@@ -703,7 +707,10 @@ fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
             };
         }
         Ok(JobState::Canceled) => {
-            return FormatJobEvent::Canceled { job_id };
+            return FormatJobEvent::Canceled {
+                job_id,
+                result_available,
+            };
         }
         Ok(JobState::Failed) => {
             let failure = snapshot.failure.as_ref();
@@ -721,6 +728,7 @@ fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
                     .and_then(|failure| failure.diagnostic),
                 detail_omitted: failure.is_some_and(|failure| failure.detail_omitted),
                 worker_timing: worker_timing(snapshot),
+                result_available,
             };
         }
         Ok(JobState::Queued) => FormatJobProgressState::Queued,
@@ -770,6 +778,8 @@ fn host_failure(job_id: String, error: &SelectedHostError) -> FormatJobEvent {
         diagnostic: None,
         detail_omitted: false,
         worker_timing: None,
+        // The Host lost the Job: nothing it can claim is left.
+        result_available: false,
     }
 }
 
@@ -1122,6 +1132,60 @@ mod tests {
         ))
         .unwrap();
         assert!(host.get("workerTiming").is_none());
+    }
+
+    /// A failed or canceled Query that left its partial Run Evidence to
+    /// claim says so on its terminal event (ADR-0181); once that result is
+    /// claimed, or when the Host lost the Job, it does not.
+    #[test]
+    fn an_interrupted_reading_with_claimable_evidence_states_its_result() {
+        use prisena_format_plugin_host::contract::grpc_wire::{JobFailure, ResultReference};
+        let reading = |state: JobState, disposition: ResultDisposition, result: bool| {
+            serde_json::to_value(reading_event(
+                "job-1",
+                &JobSnapshot {
+                    state: state as i32,
+                    result_disposition: disposition as i32,
+                    failure: (state == JobState::Failed).then(|| JobFailure {
+                        code: Some("queryExecutionFailed".into()),
+                        subject: Some("query".into()),
+                        ..Default::default()
+                    }),
+                    result: result.then(ResultReference::default),
+                    ..Default::default()
+                },
+            ))
+            .unwrap()
+        };
+        assert_eq!(
+            reading(JobState::Failed, ResultDisposition::Available, true),
+            serde_json::json!({
+                "kind": "failed", "jobId": "job-1", "code": "queryExecutionFailed",
+                "subject": "query", "resultAvailable": true,
+            })
+        );
+        assert_eq!(
+            reading(JobState::Canceled, ResultDisposition::Available, true),
+            serde_json::json!({ "kind": "canceled", "jobId": "job-1", "resultAvailable": true })
+        );
+        for (state, disposition, result) in [
+            (JobState::Failed, ResultDisposition::Claimed, true),
+            (JobState::Canceled, ResultDisposition::Discarded, true),
+            (JobState::Failed, ResultDisposition::Unspecified, false),
+            (JobState::Canceled, ResultDisposition::Unspecified, false),
+        ] {
+            assert!(
+                reading(state, disposition, result)
+                    .get("resultAvailable")
+                    .is_none()
+            );
+        }
+        let lost = serde_json::to_value(host_failure(
+            "job-1".into(),
+            &SelectedHostError::new(SelectedHostErrorCode::WorkerEpochFailed, "worker-epoch"),
+        ))
+        .unwrap();
+        assert!(lost.get("resultAvailable").is_none());
     }
 
     #[test]

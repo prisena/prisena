@@ -251,7 +251,13 @@ as they change ([ADR-0168](decisions/0168-carry-each-connections-jobs-on-one-ord
 projection each return as one framed raw response, `[u32 BE envelope
 length][JSON envelope][private payload]`: JSON payloads stay UTF-8 bytes the
 frontend parses once, tabular payloads stay Arrow-framed bytes, and no payload
-is base64-encoded or nested as JSON text. Requests carry private payloads as
+is base64-encoded or nested as JSON text. A Query result's Run Evidence
+segment, when the Worker staged one, follows its Results as further framed
+raw responses, one per 1 MiB chunk, each fetched once and in order; the Host
+verifies the joined segment against its reference and keeps none of it, and
+one acknowledgement settles both parts
+([ADR-0181](decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md)).
+No current Query stages one yet. Requests carry private payloads as
 nested JSON objects. Cancellation, acknowledgement and discard remain
 commands. The event vocabulary, the watch, the framing and when a Window
 forgets a settled Job are specified in the plugin guide's
