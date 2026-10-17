@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ContextMenuProvider } from "../src/components/overlays/ContextMenu";
+import { ContextMenuProvider, useContextMenu } from "../src/components/overlays/ContextMenu";
 import {
   contextMenuHasActions,
   elementContextMenuAnchor,
@@ -44,6 +44,7 @@ import {
   type WorkbenchLayoutTransition,
 } from "../src/workbenchLayout";
 import { stylesheet as styles } from "./stylesheet";
+import { buttonNamed, mountReactDom } from "./reactDomFixture";
 import { applyLayout, projectLayout, propertiesInPanelLayout } from "./workbenchLayoutFixtures";
 
 const t = (key: MessageKey, params?: Record<string, string | number>) => (
@@ -275,8 +276,8 @@ describe("Tab context menu", () => {
     expect(action(menu.entries, "tab.closeOtherRuns").label).toBe("Close Other Run Tabs (3)");
     expect(action(menu.entries, "tab.closeRunsToTheRight").label).toBe("Close Run Tabs to the Right (2)");
     expect(action(menu.entries, "tab.closeFailedCanceledRuns").label).toBe("Close Failed and Canceled Run Tabs (2)");
-    expect(action(menu.entries, "tab.closeOtherRuns").title).toBe("Kept open: Run 3, Run 4");
-    expect(action(menu.entries, "tab.closeFailedCanceledRuns").title).toBe("Kept open: Run 3");
+    expect(action(menu.entries, "tab.closeOtherRuns").description).toBe("Kept open: Run 3, Run 4");
+    expect(action(menu.entries, "tab.closeFailedCanceledRuns").description).toBe("Kept open: Run 3");
     action(menu.entries, "tab.closeOtherRuns").run();
     action(menu.entries, "tab.closeRunsToTheRight").run();
     action(menu.entries, "tab.closeFailedCanceledRuns").run();
@@ -309,6 +310,63 @@ describe("Tab context menu", () => {
     expect(action(pinned.entries, "tab.toggleRunPinned").label).toBe("Unpin");
     action(pinned.entries, "tab.toggleRunPinned").run();
     expect(pinned.calls).toEqual(["unpin own"]);
+  });
+
+  test("a Run Tab's menu runs close, Run, Pin, SQL, copy, split and window groups in that order", () => {
+    const own = runTab("own", "failed", { sessionId: "shared", displayOrdinal: 2 });
+    const older = runTab("older", "canceled", { sessionId: "shared", displayOrdinal: 1 });
+    const { actions } = recorder();
+    const entries = tabContextMenuEntries({
+      tab: own, tabs: [tabs[0], older, own], paneId: "pane-1", otherPaneId: "pane-2", canClose: canBulkCloseTab,
+      actions: { ...actions, moveTabToNewWindow() {}, moveTabToMainWindow() {} },
+      copyText() {}, number: createFormatters("en").number, t,
+    });
+    expect(labels(entries)).toEqual([
+      "Close", "Close Others", "Close to the Right", "Close All",
+      "—", "Close Other Run Tabs (1)", "Close Run Tabs to the Right (0)", "Close Failed and Canceled Run Tabs (2)",
+      "—", "Pin",
+      "—", "Use this SQL", "Copy SQL",
+      "—", "Copy Path", "Copy Name",
+      "—", "Split Right", "Split & Move",
+      "—", "Move into New Window", "Move into Main Window",
+    ]);
+    // A File Tab's menu gains none of the Run groups.
+    expect(labels(tabMenu().entries)).not.toContain("Pin");
+  });
+
+  test("a batch item's Kept open words are its accessible description, on a disabled item too", async () => {
+    const pinned = runTab("pinned", "failed", { sessionId: "shared", displayOrdinal: 3, pinned: true });
+    const own = runTab("own", "succeeded", { sessionId: "shared", displayOrdinal: 4 });
+    const { entries } = tabMenu({ tab: own, tabs: [own, pinned], canClose: canBulkCloseTab });
+    function Opener() {
+      const show = useContextMenu();
+      return <button type="button" onClick={() => show({
+        anchor: { x: 0, y: 0, width: 2, height: 2 }, entries, label: "own tab actions",
+      })}>Open</button>;
+    }
+    const dom = await mountReactDom(<ContextMenuProvider><Opener /></ContextMenuProvider>);
+    try {
+      await dom.click(buttonNamed(dom.container, "Open"));
+      const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+      const item = (label: string) => {
+        const found = items.find((candidate) => candidate.textContent === label);
+        if (!found) throw new Error(`No menu item ${label} in ${items.map((candidate) => candidate.textContent).join(", ")}`);
+        return found;
+      };
+      const describedBy = (element: HTMLElement) => document.getElementById(element.getAttribute("aria-describedby") ?? "");
+      // Pinned Run 3 is the only other Run: the item is disabled at (0) and says why.
+      const others = item("Close Other Run Tabs (0)");
+      expect(others.getAttribute("aria-disabled")).toBe("true");
+      expect(others.title).toBe("Kept open: Run 3");
+      expect(describedBy(others)?.textContent).toBe("Kept open: Run 3");
+      expect(describedBy(others)?.hidden).toBe(true);
+      // The words are the item's description, not part of its name.
+      expect(others.textContent).toBe("Close Other Run Tabs (0)");
+      expect(describedBy(item("Close All"))?.textContent).toBe("Kept open: Run 3");
+      // An item that leaves nothing open has no description.
+      expect(item("Close").hasAttribute("aria-describedby")).toBe(false);
+      expect(item("Copy SQL").hasAttribute("aria-describedby")).toBe(false);
+    } finally { await dom.dispose(); }
   });
 
   test("disables what a Pane of one Tab cannot do, as upstream's preconditions do", () => {

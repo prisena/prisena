@@ -1,15 +1,23 @@
-import { expect, test } from "bun:test";
-import type { QueryRun, RunState, WorkspaceTabBinding } from "../src/types";
+import { expect, spyOn, test } from "bun:test";
+import { inspectorApi } from "../src/api";
+import type { QueryRun, RunState, SessionQueryState, WorkspaceTabBinding } from "../src/types";
 import { createWorkspacePaneBindingsProjector } from "../src/workbench/workspaceBindings";
-import { canBulkCloseTab, runTabCloseTargets } from "../src/workbench/runTabActions";
+import { canBulkCloseTab, runTabCloseScope, runTabCloseTargets, runTabsLeftOpen } from "../src/workbench/runTabActions";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
-import { findTabPaneId, projectSessionState, runTabCanBulkClose, sessionTabReferenceCount } from "../src/workbench/workspaceSelectors";
+import {
+  editorSessionFor,
+  findTabPaneId,
+  projectSessionState,
+  runTabCanBulkClose,
+  sessionTabReferenceCount,
+} from "../src/workbench/workspaceSelectors";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { mockOverview } from "./documentFixtures";
+import { PARQUET_PROVIDER_ID } from "./pluginRunFixtures";
 import { acceptRun, completeRun, runTabOf, submitRun } from "./runFixtures";
 import { fileTabBinding, noopSessionActions, runExecution } from "./sessionFixtures";
 import { mockQueryRun } from "./tabularFixtures";
-import { runTabBinding } from "./workspaceFixtures";
+import { driveWorkspaceSources, runTabBinding } from "./workspaceFixtures";
 
 function open(state = createInspectorWorkspaceState(), sessionId = "source") {
   return reduce(state, { type: "session/opened", placement: "current", session: {
@@ -41,6 +49,54 @@ test("new Runs follow their Session's last Run in this Pane instead of unrelated
   const third = runTabOf(state, "source-3")!;
   expect(state.panes["pane-1"].tabIds).toEqual(["source", third.id, "other", other.id]);
   expect(state.panes["pane-2"].tabIds).toEqual([first.id, second.id]);
+});
+
+test("after Reopen a new Run follows the replaced Session's Runs, beside the File Tab that took their file's slot", async () => {
+  const worker = { workerGroupId: PARQUET_PROVIDER_ID, entryReference: "entry-1", epochReference: "entry-1:1" };
+  let state = reduce(createInspectorWorkspaceState(), { type: "session/opened", placement: "current", session: {
+    overview: { ...mockOverview, sessionId: "source", worker }, openedAt: mockOverview.modifiedAt, queryDraft: "SELECT 9",
+  } });
+  // The Worker that ran a Run is the one the Session's Revision is bound to.
+  for (const runId of ["run-1", "run-2"]) {
+    state = completeRun(state, "source", { ...mockQueryRun, runId, providerId: PARQUET_PROVIDER_ID }, { attemptId: runId });
+  }
+  state = open(state, "other");
+  const first = runTabOf(state, "run-1")!;
+  const second = runTabOf(state, "run-2")!;
+  expect(state.panes["pane-1"].tabIds).toEqual(["source", first.id, second.id, "other"]);
+  state = reduce(state, { type: "tab/activate", paneId: "pane-1", tabId: "source" });
+  state = reduce(state, { type: "workers/directory-applied", directoryRevision: "2", workers: [] });
+  expect(state.sessions.source?.presentation.state).toBe("lost");
+
+  const h = driveWorkspaceSources(state);
+  const reopened = spyOn(inspectorApi, "openLatestRevision").mockResolvedValue(
+    { ...mockOverview, sessionId: "successor", worker: { ...worker, epochReference: "entry-1:2" } },
+  );
+  try {
+    await h.actions.reopenLostSession("source");
+  } finally {
+    reopened.mockRestore();
+  }
+  state = h.state();
+  // Reopen hands the lost File Tab's slot to the successor (ADR-0145); the
+  // old Runs stay with their Session, whose editor is now the successor.
+  expect(state.panes["pane-1"].tabIds).toEqual(["successor", first.id, second.id, "other"]);
+  expect(editorSessionFor(state, "source")).toBe("successor");
+
+  state = acceptRun(submitRun(state, "successor", { attemptId: "attempt-3" }), "successor", {
+    attemptId: "attempt-3", runId: "run-3",
+  });
+  const third = runTabOf(state, "run-3")!;
+  expect(third.sessionId).toBe("successor");
+  // Not between the successor and Run 1: the file's Runs read 1, 2, 3.
+  expect(state.panes["pane-1"].tabIds).toEqual(["successor", first.id, second.id, third.id, "other"]);
+  expect([first, second, third].map((tab) => tab.execution.displayOrdinal)).toEqual([1, 2, 3]);
+
+  // A Run whose Session another file's editor took over is not this file's.
+  const another = acceptRun(submitRun(state, "other", { attemptId: "attempt-4" }), "other", {
+    attemptId: "attempt-4", runId: "run-4",
+  });
+  expect(another.panes["pane-1"].tabIds).toEqual(["successor", first.id, second.id, third.id, "other", runTabOf(another, "run-4")!.id]);
 });
 
 test("Run insertion follows the File Tab into an Editor Window and preserves the acceptance focus guard", () => {
@@ -80,22 +136,31 @@ test("Pin is local to a Run Tab, follows moves and never changes the Current Run
   expect(runTabOf(state, "run-2")?.pinned).toBe(false);
 });
 
+/** What the Runs menu's Close All Run Tabs would choose for this Session now. */
+function runsMenuTargets(query: SessionQueryState | undefined, sessionId = "source") {
+  return runTabCloseTargets(query?.openRunTabs ?? [], { kind: "all", sessionId }).map((tab) => tab.tabId);
+}
+
 test("pin changes invalidate the binding and close-target projection while preserving stable repeated reads", () => {
   let state = completed(open(), "run-1");
   const run = runTabOf(state, "run-1")!;
   const project = createWorkspacePaneBindingsProjector(() => noopSessionActions());
   const before = project(state);
-  expect(before[0].activeSession?.query.closableRunTabIds).toEqual([run.id]);
+  expect(runsMenuTargets(before[0].activeSession?.query)).toEqual([run.id]);
   expect(project(state)).toBe(before);
 
   state = reduce(state, { type: "tab/set-run-pinned", tabId: run.id, pinned: true });
   const pinned = project(state);
   expect(pinned).not.toBe(before);
   expect(pinned[0].tabs.find((tab) => tab.tabId === run.id)).toMatchObject({ pinned: true });
-  expect(pinned[0].activeSession?.query.closableRunTabIds).toEqual([]);
+  expect(runsMenuTargets(pinned[0].activeSession?.query)).toEqual([]);
+  expect(pinned[0].activeSession?.query.openRunTabs).toEqual([
+    { kind: "run", tabId: run.id, sessionId: "source", displayOrdinal: 1, pinned: true, closing: false, closeHeld: false,
+      execution: { state: "succeeded" } },
+  ]);
   expect(project(state)).toBe(pinned);
   state = reduce(state, { type: "tab/set-run-pinned", tabId: run.id, pinned: false });
-  expect(project(state)[0].activeSession?.query.closableRunTabIds).toEqual([run.id]);
+  expect(runsMenuTargets(project(state)[0].activeSession?.query)).toEqual([run.id]);
 });
 
 test("Session reference counts follow acceptance, movement, editor reopening and final native close", () => {
@@ -132,17 +197,17 @@ test("Session close targets include all its Panes and windows, and live checks r
   const first = runTabOf(state, "run-1")!;
   const second = runTabOf(state, "run-2")!;
   state = reduce(state, { type: "editor-window/detach", tabId: second.id, windowId: "editor-1" });
-  expect(projectSessionState(state, "source")?.query.closableRunTabIds).toEqual([first.id, second.id]);
+  expect(runsMenuTargets(projectSessionState(state, "source")?.query)).toEqual([first.id, second.id]);
   expect(runTabCanBulkClose(state, second.id)).toBe(true);
 
   state = acceptRun(submitRun(state, "source", { attemptId: "run-3" }), "source", { runId: "run-3", attemptId: "run-3" });
   expect(runTabCanBulkClose(state, runTabOf(state, "run-3")!.id)).toBe(false);
-  expect(projectSessionState(state, "source")?.query.closableRunTabIds).toEqual([first.id, second.id]);
+  expect(runsMenuTargets(projectSessionState(state, "source")?.query)).toEqual([first.id, second.id]);
 
   const closing = { ...state, sessions: { ...state.sessions, source: {
     ...state.sessions.source, closeRequest: { requestId: "close", tabId: "source" },
   } } };
-  expect(projectSessionState(closing, "source")?.query.closableRunTabIds).toEqual([]);
+  expect(runsMenuTargets(projectSessionState(closing, "source")?.query)).toEqual([]);
   expect(runTabCanBulkClose(closing, first.id)).toBe(false);
   expect(reduce(closing, { type: "tab/set-run-pinned", tabId: first.id, pinned: true })).toBe(closing);
   const held = { ...state, tabs: { [first.id]: first } };
@@ -179,4 +244,32 @@ test("Run context targets stay in the supplied Pane and Session, count only elig
   expect(tabs.filter(canBulkCloseTab).map((candidate) => candidate.tabId)).toEqual([
     "file", "left", "anchor", "other-session", "right-failed", "right-canceled",
   ]);
+});
+
+test("a batch's scope is its targets plus the Runs it leaves open, and only those are named as kept", () => {
+  const file = fileTabBinding(mockOverview, { tabId: "file" });
+  const tabs: WorkspaceTabBinding[] = [
+    file, tab("ended"), tab("pinned", "failed", "source", true), tab("queued", "queued"), tab("running", "running"),
+    { ...tab("held", "canceled"), closeHeld: true }, { ...tab("closing", "failed", "source", true), closing: true },
+    tab("foreign-pinned", "failed", "other", true),
+  ];
+  const ids = (list: readonly { tabId: string }[]) => list.map((candidate) => candidate.tabId);
+  for (const selection of [
+    { kind: "all", sessionId: "source" }, { kind: "failedCanceled", sessionId: "source" },
+    { kind: "other", tabId: "ended" }, { kind: "right", tabId: "ended" },
+  ] as const) {
+    const scope = runTabCloseScope(tabs, selection);
+    const targets = runTabCloseTargets(tabs, selection);
+    const kept = runTabsLeftOpen(scope);
+    // Nothing in scope is both closed and kept, and only an already closing
+    // Tab is neither: it is on its way out without this batch.
+    expect(ids(targets).filter((id) => ids(kept).includes(id))).toEqual([]);
+    expect(ids(scope).filter((id) => !ids(targets).includes(id) && !ids(kept).includes(id)))
+      .toEqual(ids(scope).includes("closing") ? ["closing"] : []);
+    expect(ids(scope)).not.toContain("foreign-pinned");
+  }
+  // Queued, running, pinned and held Runs are left open; File Tabs are never named.
+  expect(ids(runTabsLeftOpen(tabs))).toEqual(["pinned", "queued", "running", "held", "foreign-pinned"]);
+  expect(ids(runTabsLeftOpen(runTabCloseScope(tabs, { kind: "failedCanceled", sessionId: "source" }))))
+    .toEqual(["pinned", "held"]);
 });

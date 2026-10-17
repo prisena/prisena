@@ -152,6 +152,35 @@ comparison use the off state.
    remain available. Only a shorter Pane scrolls the page, remembering its
    position. Check light/dark/system, completion and Undo, full binding and
    refusal help, and a lost Session's Reopen above its retained editor.
+   Then organize Run Tabs ([#657](https://github.com/prisena/prisena/issues/657),
+   #656 scenario 34). With another file's Tab in the same Pane, each new Run
+   Tab opens after its file's last Run Tab, or right after the File Tab when
+   that Pane has none, so the file's Runs read in number order; after a lost
+   Session's Reopen, the new Session's first Run follows the earlier Runs
+   rather than landing before them. Inactive Run Tabs read Run N with the
+   whole SQL in hover, and the number is never cut: in the development build,
+   fail a Run past Run 10 and confirm that "Run 12" beside the failure badge
+   reads in full (and a three-digit one once the many-Tab check below passes
+   Run 100). Pin a Run: its pin replaces Close and stays in view, follows a
+   move to another Pane and to an Editor Window, and Close from its menu still
+   closes it; while its Session closes, the pin is dimmed. A Run Tab's menu
+   runs its close, Run, Pin, Use this SQL / Copy SQL, copy, split and window
+   groups in that order. Close Other Run Tabs, Close Run Tabs to the Right and
+   Close Failed and Canceled Run Tabs count only this file's Runs in that
+   Pane, and a zero count is disabled. Every batch, the Pane-wide ones
+   included, leaves queued, running and pinned Runs and names them as "Kept
+   open: …" in its hover and, under VoiceOver, as the item's description, a
+   disabled item's too. The Runs menu's Close Failed and Canceled Run Tabs
+   and Close All Run Tabs act across Panes and Editor Windows, name the same
+   kept Runs, stay at the menu's foot while its list scrolls, and come after
+   the list in Tab order. A closed Run's record stays in the Runs menu with
+   Use this SQL, and nothing closes by itself.
+   Then open many Run Tabs (#656 scenario 35): repeat a quick statement until
+   more than 100 Run Tabs are open. The WebView's memory (Activity Monitor or
+   Safari's Web Inspector) grows with the open Tabs without a crash, the
+   strip scrolls horizontally, a vertical wheel included, and the Runs menu's
+   Go to reaches the first, a middle and the last Run; Close All Run Tabs then
+   empties the strip of them and leaves their records.
 5. Choose **Data generator**, generate at least one TPC-H table as Parquet
    into a disposable folder, then open the published file and query it.
    Confirm cancellation and Window-close both drain the task without

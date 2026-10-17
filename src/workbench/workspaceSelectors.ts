@@ -13,6 +13,7 @@ import type {
   QueryRun,
   QueryRunExecution,
   RunRoutePage,
+  RunTabCloseCandidate,
   SessionActions,
   SessionBusy,
   SessionQueryState,
@@ -344,17 +345,29 @@ export function projectSessionQuery(state: InspectorWorkspaceState, session: Ins
     && session.inFlight.cancelRequested === true;
   // Count references once for this projection, even while a new Query runs
   // beside many ended Runs. A per-Run live guard would repeat this scan.
-  const closeHeld = state.runningSessionIds.includes(session.id) && sessionTabReferenceCount(state, session.id) <= 1;
+  const sessionCloseHeld = state.runningSessionIds.includes(session.id) && sessionTabReferenceCount(state, session.id) <= 1;
   const closing = session.closeRequest !== null;
-  const closableRunTabIds = session.runs.flatMap((run) => {
+  const openTabs = session.runs.flatMap((run) => {
     const tab = run.tabId === null ? undefined : state.tabs[run.tabId];
-    return tab?.kind === "run" && tab.sessionId === session.id && canBulkCloseRunTab({
-      pinned: tab.pinned, execution: tab.execution, closing, closeHeld,
-    }) ? [tab.id] : [];
+    // As `tabCloseHeld`: a pending Run's own Tab never waits on its Session.
+    return tab?.kind === "run" && tab.sessionId === session.id
+      ? [{ tab, closeHeld: sessionCloseHeld && !runStateIsPending(tab.execution.state) }] : [];
   });
-  const key = `${session.runtimeMetrics}:${submitting}:${cancelRequested}:${closableRunTabIds.join(",")}`;
+  const key = `${session.runtimeMetrics}:${submitting}:${cancelRequested}:${closing}:${openTabs.map(({ tab, closeHeld }) => (
+    `${tab.id}/${tab.execution.state}/${tab.pinned}/${closeHeld}`
+  )).join(",")}`;
   const cached = byState.get(key);
   if (cached && cached.refusal === session.refusal && cached.currentRun === session.currentRun) return cached;
+  const openRunTabs: readonly RunTabCloseCandidate[] = Object.freeze(openTabs.map(({ tab, closeHeld }) => Object.freeze({
+    kind: "run" as const,
+    tabId: tab.id,
+    sessionId: session.id,
+    displayOrdinal: tab.execution.displayOrdinal,
+    pinned: tab.pinned,
+    closing,
+    closeHeld,
+    execution: Object.freeze({ state: tab.execution.state }),
+  })));
   const view: SessionQueryState = Object.freeze({
     runtimeMetrics: session.runtimeMetrics,
     submitting,
@@ -362,10 +375,11 @@ export function projectSessionQuery(state: InspectorWorkspaceState, session: Ins
     refusal: session.refusal,
     currentRun: session.currentRun,
     runs: session.runs,
-    closableRunTabIds: Object.freeze(closableRunTabIds),
+    openRunTabs,
   });
-  // Pinning can change the eligible subset without replacing the Run Records.
-  // Keep the latest projection only, rather than every historical subset.
+  // Pinning or a Session close changes what a batch may close without
+  // replacing the Run Records. Keep the latest projection only, rather than
+  // every historical one.
   byState.clear();
   byState.set(key, view);
   return view;

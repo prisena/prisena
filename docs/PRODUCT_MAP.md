@@ -95,18 +95,22 @@ full metrics label below 320px. Run/Cancel and the checkbox stay available;
 full binding and refusal details have keyboard-accessible help. A still
 shorter Pane scrolls the page and remembers its position.
 
-New Run Tabs open after their Session's last Run Tab in the editor's Pane,
-or immediately after the File Tab when there is none. A Run Tab's context
+New Run Tabs open after their file's last Run Tab in the editor's Pane,
+or immediately after the File Tab when there is none; after Reopen the
+replaced Session's Runs count as the file's, so its Runs stay in number
+order. A Run Tab's context
 menu offers counted batch closes for other Runs, Runs to the right, or
 failed/canceled Runs of that Session in that Pane; the editor's Runs menu offers failed/canceled
-and all Run Tab closes across the Session's Panes and Editor Windows. Counts
+and all Run Tab closes across the Session's Panes and Editor Windows, kept in
+view at the foot of its scrolling list. Counts
 and targets are captured when the menu opens; zero-count actions stay disabled,
-queued/running and pinned Runs are left and named in hover, and eligibility
+queued/running and pinned Runs are left and named in the hover and accessible
+description, by the same rule in both menus, and eligibility
 is rechecked when closing. Each closed Tab releases its evidence and leaves
 its record; batches ask no confirmation and cannot be undone. There is no
 automatic closing or total limit on open Run Tabs. The strip stays on one
-scrollable row with compact inactive Run N titles and full SQL in hover;
-the Runs menu reaches every open Run.
+scrollable row with compact inactive Run N titles, each as wide as its number
+needs, and full SQL in hover; the Runs menu reaches every open Run.
 
 Open Latest and Reopen create a new Session/File Tab carrying the draft and the
 metrics checkbox, with an empty Runs menu; after Reopen, the old Run pages'

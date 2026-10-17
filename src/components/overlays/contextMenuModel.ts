@@ -11,8 +11,12 @@ export interface ContextMenuAction {
   readonly kind: "action";
   readonly id: string;
   readonly label: string;
-  /** A surface's explanation of what the action leaves in place. */
-  readonly title?: string;
+  /**
+   * A surface's explanation of what the action leaves in place. The item
+   * shows it as hover text and gives it as its accessible description, so a
+   * screen reader reaches it on a disabled item as well.
+   */
+  readonly description?: string;
   /** Drawn but inert when false, as upstream's disabled action item. */
   readonly enabled?: boolean;
   /**

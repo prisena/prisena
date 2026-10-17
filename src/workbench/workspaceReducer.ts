@@ -1209,7 +1209,14 @@ function stablePaneFallback(
     : getLeafPaneIds(state.layout)[0];
 }
 
-/** A new Run follows its Session's last Run in this Pane, or its File Tab (#657). */
+/**
+ * A new Run follows its file's last Run in this Pane, or its File Tab (#657
+ * Q1), so a file's Runs read in number order beside it. A file's Runs are
+ * every Run Tab whose editor is the submitting Session: its own, and after
+ * Reopen the replaced Session's too, which `editorSessionFor` hands to this
+ * one. The successor's File Tab takes the lost one's slot, so counting only
+ * its own Runs put its first Run before the earlier ones.
+ */
 function runTabInsertionIndex(
   state: InspectorWorkspaceState,
   paneId: PaneId,
@@ -1219,7 +1226,9 @@ function runTabInsertionIndex(
   const tabIds = state.panes[paneId]?.tabIds ?? [];
   for (let index = tabIds.length - 1; index >= 0; index--) {
     const tab = state.tabs[tabIds[index]];
-    if (tab?.kind === "run" && tab.sessionId === sessionId) return index + 1;
+    if (tab?.kind === "run" && (tab.sessionId === sessionId || editorSessionFor(state, tab.sessionId) === sessionId)) {
+      return index + 1;
+    }
   }
   const fileIndex = fileTabId ? tabIds.indexOf(fileTabId) : -1;
   return fileIndex === -1 ? tabIds.length : fileIndex + 1;

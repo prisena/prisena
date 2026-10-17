@@ -1,9 +1,11 @@
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import {
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
   type CSSProperties,
@@ -85,6 +87,7 @@ function ContextMenuSurface({
   onClose(): void;
 }) {
   const selectedFirst = useRef(false);
+  const descriptionIds = useId();
   const { anchor } = request;
   const anchorStyle: CSSProperties = {
     left: anchor.x,
@@ -136,7 +139,7 @@ function ContextMenuSurface({
             if (target instanceof HTMLElement && target.isConnected) target.focus();
           }}
         >
-          <ContextMenuEntries entries={request.entries} />
+          <ContextMenuEntries entries={request.entries} descriptionIds={descriptionIds} />
         </DropdownMenuPrimitive.Content>
       </DropdownMenuPrimitive.Portal>
     </DropdownMenuPrimitive.Root>
@@ -147,7 +150,19 @@ function firstEnabledItem(content: HTMLElement | null): HTMLElement | null {
   return content?.querySelector<HTMLElement>('[role^="menuitem"]:not([data-disabled])') ?? null;
 }
 
-function ContextMenuEntries({ entries }: { entries: readonly ContextMenuEntry[] }) {
+/**
+ * An action's description is its hover text and, through `aria-describedby`,
+ * its accessible description. The text sits in a hidden element beside the
+ * item rather than inside it, so it joins neither the item's name nor
+ * Radix's typeahead text. A disabled item keeps it: arrow keys pass over
+ * that item, as upstream's `focusOnlyEnabledItems` does, but a screen reader
+ * browsing the menu still reads why it is disabled.
+ */
+function ContextMenuEntries({ entries, descriptionIds }: {
+  entries: readonly ContextMenuEntry[];
+  /** This menu's prefix for description ids; entry ids are unique within a menu. */
+  descriptionIds: string;
+}) {
   return entries.map((entry, index) => {
     if (entry.kind === "separator") {
       return (
@@ -179,39 +194,43 @@ function ContextMenuEntries({ entries }: { entries: readonly ContextMenuEntry[] 
               collisionPadding={8}
               loop
             >
-              <ContextMenuEntries entries={entry.entries} />
+              <ContextMenuEntries entries={entry.entries} descriptionIds={descriptionIds} />
             </DropdownMenuPrimitive.SubContent>
           </DropdownMenuPrimitive.Portal>
         </DropdownMenuPrimitive.Sub>
       );
     }
-    if (entry.checked !== undefined) {
-      return (
-        <DropdownMenuPrimitive.CheckboxItem
-          key={entry.id}
-          className="context-menu__item"
-          checked={entry.checked}
-          title={entry.title}
-          disabled={entry.enabled === false}
-          onSelect={() => entry.run()}
-        >
-          <DropdownMenuPrimitive.ItemIndicator className="context-menu__check">
-            <WorkbenchIcon name="check" />
-          </DropdownMenuPrimitive.ItemIndicator>
-          <span className="context-menu__label">{entry.label}</span>
-        </DropdownMenuPrimitive.CheckboxItem>
-      );
-    }
-    return (
+    const descriptionId = entry.description === undefined ? undefined : `${descriptionIds}-${entry.id}`;
+    const item = entry.checked !== undefined ? (
+      <DropdownMenuPrimitive.CheckboxItem
+        className="context-menu__item"
+        checked={entry.checked}
+        title={entry.description}
+        aria-describedby={descriptionId}
+        disabled={entry.enabled === false}
+        onSelect={() => entry.run()}
+      >
+        <DropdownMenuPrimitive.ItemIndicator className="context-menu__check">
+          <WorkbenchIcon name="check" />
+        </DropdownMenuPrimitive.ItemIndicator>
+        <span className="context-menu__label">{entry.label}</span>
+      </DropdownMenuPrimitive.CheckboxItem>
+    ) : (
       <DropdownMenuPrimitive.Item
-        key={entry.id}
         className="context-menu__item"
         disabled={entry.enabled === false}
-        title={entry.title}
+        title={entry.description}
+        aria-describedby={descriptionId}
         onSelect={() => entry.run()}
       >
         <span className="context-menu__label">{entry.label}</span>
       </DropdownMenuPrimitive.Item>
+    );
+    return (
+      <Fragment key={entry.id}>
+        {item}
+        {descriptionId !== undefined && <span id={descriptionId} hidden>{entry.description}</span>}
+      </Fragment>
     );
   });
 }
