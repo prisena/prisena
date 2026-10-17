@@ -746,6 +746,68 @@ pub struct NativeMenuEventTarget {
 /// A native window label.
 pub const WINDOW_LABEL_PATTERN: &str = "^[a-zA-Z0-9/:_-]+$";
 
+/// One entry of the native Query menu (#658). Its item, its key in the
+/// WebView and the page's own control carry out the same command on the
+/// active Tab of the frontmost window.
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum QueryMenuCommand {
+    Run,
+    CancelRun,
+    Results,
+    Plan,
+    Profile,
+    EditSql,
+    UseRunSql,
+}
+
+impl QueryMenuCommand {
+    /// Every entry, in the menu's order.
+    pub const ALL: [Self; 7] = [
+        Self::Run,
+        Self::CancelRun,
+        Self::Results,
+        Self::Plan,
+        Self::Profile,
+        Self::EditSql,
+        Self::UseRunSql,
+    ];
+}
+
+/// `update_query_menu`: the Query menu entries that apply to the active Tab
+/// of the calling Workspace's focused window. Every other entry is greyed,
+/// never hidden.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueryMenuStateRequest {
+    #[schemars(length(max = 7))]
+    pub enabled: Vec<QueryMenuCommand>,
+}
+
+impl QueryMenuStateRequest {
+    /// The schema's item bound, which serde does not enforce; a repeated entry
+    /// is the same entry.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.enabled.len() > QueryMenuCommand::ALL.len() {
+            return Err("A Query menu state names more entries than the menu has");
+        }
+        Ok(())
+    }
+}
+
+/// The payload of a Query menu event: the command, and the Editor Window that
+/// was frontmost when an Editor Window rather than its Workspace owner was.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryMenuEvent {
+    pub command: QueryMenuCommand,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "WINDOW_LABEL_PATTERN")]
+    pub presenting_window: Option<String>,
+}
+
 // ---------------------------------------------------------------------------
 // Settings and Connections
 // ---------------------------------------------------------------------------
@@ -1990,6 +2052,49 @@ pub struct PluginPerformanceSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn query_menu_state_admits_only_the_closed_entries_within_their_count() {
+        let request: QueryMenuStateRequest = serde_json::from_value(serde_json::json!({
+            "enabled": ["run", "cancelRun", "results", "plan", "profile", "editSql", "useRunSql"]
+        }))
+        .unwrap();
+        assert_eq!(request.enabled, QueryMenuCommand::ALL);
+        assert!(request.validate().is_ok());
+        let repeated: QueryMenuStateRequest = serde_json::from_value(serde_json::json!({
+            "enabled": ["run", "run", "run", "run", "run", "run", "run", "run"]
+        }))
+        .unwrap();
+        assert!(repeated.validate().is_err());
+        for refused in [
+            serde_json::json!({ "enabled": ["find"] }),
+            serde_json::json!({ "enabled": ["Run"] }),
+            serde_json::json!({ "enabled": [], "window": "main" }),
+            serde_json::json!({}),
+        ] {
+            assert!(serde_json::from_value::<QueryMenuStateRequest>(refused).is_err());
+        }
+    }
+
+    #[test]
+    fn a_query_menu_event_names_an_editor_window_only_when_one_was_frontmost() {
+        assert_eq!(
+            serde_json::to_value(QueryMenuEvent {
+                command: QueryMenuCommand::CancelRun,
+                presenting_window: None,
+            })
+            .unwrap(),
+            serde_json::json!({ "command": "cancelRun" })
+        );
+        assert_eq!(
+            serde_json::to_value(QueryMenuEvent {
+                command: QueryMenuCommand::UseRunSql,
+                presenting_window: Some("prisena-editor-3".into()),
+            })
+            .unwrap(),
+            serde_json::json!({ "command": "useRunSql", "presentingWindow": "prisena-editor-3" })
+        );
+    }
 
     #[test]
     fn high_refresh_rate_requests_admit_only_the_typed_preference() {

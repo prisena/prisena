@@ -14,6 +14,8 @@ import type {
 import { RUN_VIEWS, offeredRunAddresses } from "../../workbench/runPages";
 import { RUN_VIEW_ICONS, RUN_VIEW_LABELS, runOrdinalName } from "../../workbench/runDisplayName";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { titleWithShortcut } from "../primitives/controlShortcut";
+import { queryControlShortcut } from "../query/queryShortcuts";
 import { runProfileReading, type RunProfileReading } from "../../workbench/runProfile";
 import { cx } from "../../shared/classNames";
 import { DeferredPlanPane } from "../plan/DeferredPlanPane";
@@ -135,7 +137,8 @@ export function RunEvidence({ session, execution, run, route, onNavigate, onSele
  * The page's three evidence Tabs, each with the count it reads: the rows the
  * Run produced, the plan phases it retained, the metric observations its
  * Profile reads, or that metrics were off. Arrow keys move between them, and
- * every choice is the same `selectRunView` the Outline's view rows use.
+ * every choice is the same `selectRunView` the Outline's view rows use. ⌘1–⌘3
+ * choose them too (#658 Q3), so each names its key at every width.
  */
 function RunEvidenceTabs({ id, view, run, profile, onSelect }: {
   id: string;
@@ -187,7 +190,8 @@ function RunEvidenceTabs({ id, view, run, profile, onSelect }: {
           aria-selected={item === view}
           aria-controls={`${id}-view`}
           aria-label={counts[item].label}
-          title={counts[item].label}
+          aria-keyshortcuts={queryControlShortcut(item, t).ariaKeyShortcuts}
+          title={titleWithShortcut(counts[item].label, queryControlShortcut(item, t), t)}
           tabIndex={item === view ? 0 : -1}
           className={cx("run-page__tab", item === view && "is-active")}
           data-run-view={item}

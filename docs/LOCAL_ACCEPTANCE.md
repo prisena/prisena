@@ -215,6 +215,27 @@ comparison use the off state.
    400×270 — below 240px tall the head and SQL give way and its actions sit
    beside the Tabs — and at 980×680 with both Side Bars open, in an Editor
    Window, and in light, dark and system appearance.
+
+   Then the keys and the **Query** menu ([#658](https://github.com/prisena/prisena/issues/658);
+   not yet accepted natively): with the caret in the SQL editor, ⌘↩ starts
+   exactly one Run per press (one Run Tab, one number) and inserts no line; it
+   does nothing on a Run page or while a `/* prisena-test:hold */` Run waits or
+   runs. ⌘. cancels that held Run from the editor page and from its Run page,
+   and moves no focus. With the Runs menu, the binding help or a Run Tab's
+   close confirmation open, ⌘. closes it as Escape (the confirmation keeps the
+   Run running) and ⌘↩ starts nothing. During Japanese or Chinese IME
+   composition in the SQL editor, ⌘↩ and ⌘. go to the input method. On a
+   succeeded Run, ⌘1, ⌘2 and ⌘3 show Results, Plan and Profile as its evidence
+   Tabs do; ⌘F and / (/ outside a text field) focus the Plan Map's search. The Query menu sits
+   before Window; its entries follow the active Tab (Run only on an idle editor
+   page with SQL, Cancel Run only while a Run waits or runs, Results/Plan,
+   Edit SQL and Use this SQL only on a Run page that offers them; Results,
+   Plan and Profile only on a Run page with delivered evidence) and choosing
+   one acts like its key, in the frontmost window.
+   Repeat in an Editor Window: its keys and the menu act on its own active
+   Tab, never the main window's. Confirm the keys reach WKWebView (no beep, no
+   second Run from the accelerator) and that choosing a menu entry with the
+   pointer acts exactly once.
 5. Choose **Data generator**, generate at least one TPC-H table as Parquet
    into a disposable folder, then open the published file and query it.
    Confirm cancellation and Window-close both drain the task without

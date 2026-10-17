@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "QueryMenuCommand": {
+      "description": "One entry of the native Query menu (#658). Its item, its key in the WebView and the page's own control carry out the same command on the active Tab of the frontmost window.",
+      "enum": [
+        "run",
+        "cancelRun",
+        "results",
+        "plan",
+        "profile",
+        "editSql",
+        "useRunSql"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "The payload of a Query menu event: the command, and the Editor Window that was frontmost when an Editor Window rather than its Workspace owner was.",
+  "properties": {
+    "command": {
+      "$ref": "#/definitions/QueryMenuCommand"
+    },
+    "presentingWindow": {
+      "pattern": "^[a-zA-Z0-9/:_-]+$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "command"
+  ],
+  "title": "QueryMenuEvent",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

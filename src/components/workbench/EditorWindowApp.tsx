@@ -11,6 +11,7 @@ import { InspectorWorkbench } from "./InspectorWorkbench";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { focusSqlEditor, preloadSqlEditor } from "../sql-editor/LazyCodeMirrorEditor";
 import { preloadDeferredPresentations } from "./deferredPresentations";
+import { deliverQueryMenuCommand } from "../../nativeQueryMenu";
 
 /**
  * How long a window that is already on screen stays a bare themed surface. The
@@ -79,7 +80,13 @@ export function EditorWindowApp({ id }: { id: string }) {
         // window. The target must never appear before the old UI releases it.
         if (snapshot === null || withdrawn) flushSync(() => setProps(snapshot));
         else setProps(snapshot);
-      }, { nativeLabel: label, onPresented: () => setPresented(true), onPerformanceState: state => { void performanceCaptureClient.start(state); }, focusSqlEditor });
+      }, {
+        nativeLabel: label, onPresented: () => setPresented(true),
+        onPerformanceState: state => { void performanceCaptureClient.start(state); }, focusSqlEditor,
+        // A native Query menu command the owner received for this window, which
+        // this window's Workbench decides against its own active Tab (#658 D3).
+        queryMenuCommand: deliverQueryMenuCommand,
+      });
       if (label) void performanceCaptureClient.start();
     }).catch(() => { if (!disposed) setFailed(true); });
     return () => {

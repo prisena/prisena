@@ -1568,6 +1568,17 @@ fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .collect::<Vec<_>>();
     children.push(&separator);
     file.prepend_items(&children)?;
+    // The Query menu stands where macOS puts an application's own menus,
+    // before the Window menu (#658).
+    let query = crate::query_menu::query_submenu(app)?;
+    let window_menu = menu
+        .items()?
+        .iter()
+        .position(|item| item.id() == tauri::menu::WINDOW_SUBMENU_ID);
+    match window_menu {
+        Some(position) => menu.insert(&query, position)?,
+        None => menu.append(&query)?,
+    }
     let help = menu.items()?.into_iter().find_map(|item| match item {
         MenuItemKind::Submenu(m) if m.text().ok().as_deref() == Some(native_shell_copy::HELP) => {
             Some(m)
@@ -1632,6 +1643,10 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         return;
     }
 
+    if let Some(command) = crate::query_menu::query_menu_command(id) {
+        crate::query_menu::dispatch(app, command);
+        return;
+    }
     if id == NEW_WINDOW_MENU_ID {
         let state = app.state::<SelectedHostState>();
         if let Ok(label) = state.next_window_label()
@@ -1730,6 +1745,7 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         crate::workbench_state::read_workbench_state,
         crate::workbench_state::remember_workbench_layout,
         crate::workbench_state::remember_presentation_choice,
+        crate::query_menu::update_query_menu,
     ])
 }
 
@@ -1749,6 +1765,7 @@ pub fn run() {
         .manage(host)
         .manage(Arc::clone(crate::performance_capture::recorder()))
         .manage(editor_windows::EditorWindowDirectory::default())
+        .manage(crate::query_menu::QueryMenuState::default())
         .manage(remote_roots::BucketCursorRegistry::default())
         .setup(move |app| {
             connection_runtime::install_application_registry(app);
@@ -1779,6 +1796,7 @@ pub fn run() {
             crate::native_hover::observe_window_event(app, window.label(), event);
             let directory = app.state::<editor_windows::EditorWindowDirectory>();
             editor_windows::observe_window_event(app, &directory, window.label(), event);
+            crate::query_menu::observe_window_event(app, window.label(), event);
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 crate::performance_capture::retire_owner(window.label());
                 crate::performance_capture::refresh_gates();
@@ -1856,6 +1874,23 @@ mod tests {
             ] {
                 assert!(ids.contains(&id));
             }
+        }
+    }
+
+    #[test]
+    fn query_menu_keys_and_ids_reuse_nothing_the_file_menu_owns() {
+        let file = file_menu_items(true);
+        for item in crate::query_menu::query_menu_items() {
+            assert!(file.iter().all(|(id, _, _)| *id != item.id));
+            if let Some(accelerator) = item.accelerator {
+                assert!(
+                    file.iter().all(|(_, _, owned)| *owned != accelerator),
+                    "{accelerator}"
+                );
+            }
+        }
+        for (id, _, _) in file {
+            assert_eq!(crate::query_menu::query_menu_command(id), None);
         }
     }
 

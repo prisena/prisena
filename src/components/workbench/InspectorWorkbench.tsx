@@ -73,12 +73,14 @@ import { connectNativeSettingsMenu } from "../../nativeSettingsMenu";
 import {
   WorkbenchPaneProjectionProvider,
   WorkbenchProjectionProvider,
+  useOpenReadersBusy,
   useWorkbenchActions,
   useWorkbenchLayout,
   useWorkbenchPane,
   WorkbenchToolRevealScope,
   type WorkbenchScrollMemory,
 } from "./WorkbenchProjectionContext";
+import { useQueryCommandInput } from "./queryCommandInput";
 import {
   inspectionPanelId,
   inspectionTabId,
@@ -423,6 +425,15 @@ function InspectorWorkbenchLayout({
     finish: finishWorkspaceEntryDrag,
     setDropTarget,
   }), [draggingWorkspaceEntry, dropTarget, finishWorkspaceEntryDrag]);
+  // ⌘↩, ⌘., ⌘1–⌘3, ⌘F and / act on this window's active Tab, and the native
+  // Query menu reaches the same commands through this window (#658, D3).
+  const openReadersBusy = useOpenReadersBusy();
+  useQueryCommandInput({
+    session: activeSession,
+    openReadersBusy,
+    formatCapabilities,
+    selectRunView: workspaceActions.selectRunView,
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {

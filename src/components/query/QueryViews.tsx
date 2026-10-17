@@ -21,6 +21,7 @@ import { Popover } from "../overlays/Popover";
 import { cx } from "../../shared/classNames";
 import { RunCancelButton, RunStateLight, RunStatusFacts, runStateLabel } from "../run/RunStatus";
 import { useRefusalForm, useRunLineGiveWay, type RefusalForm } from "./editorGiveWay";
+import { queryControlShortcut } from "./queryShortcuts";
 
 /**
  * The editor page of a File Tab (ADR-0180, layout E of #651): the Session's
@@ -109,6 +110,8 @@ export function QueryEditor({
                       busy={query.submitting}
                       disabled={disabled || pending || !sql.trim()}
                       title={blockedReason ?? undefined}
+                      // ⌘↩ runs from anywhere on this page, the SQL editor included (#658 Q1).
+                      shortcut={queryControlShortcut("run", t)}
                       onInvoke={() => void onRun(sql)}
                     />
                   )}

@@ -11,6 +11,15 @@ pub(crate) const SETTINGS: &str = "Settings…";
 pub(crate) const OPEN_WORKSPACE_ROOT: &str = "Open Workspace Folder";
 pub(crate) const HOST_TITLE: &str = "Prisena";
 
+pub(crate) const QUERY: &str = "Query";
+pub(crate) const QUERY_RUN: &str = "Run";
+pub(crate) const QUERY_CANCEL_RUN: &str = "Cancel Run";
+pub(crate) const QUERY_RESULTS: &str = "Results";
+pub(crate) const QUERY_PLAN: &str = "Plan";
+pub(crate) const QUERY_PROFILE: &str = "Profile";
+pub(crate) const QUERY_EDIT_SQL: &str = "Edit SQL";
+pub(crate) const QUERY_USE_RUN_SQL: &str = "Use this SQL";
+
 pub(crate) const PERFORMANCE: &str = "Performance";
 pub(crate) const PERFORMANCE_EXPORT: &str = "Export performance capture";
 

@@ -23,10 +23,11 @@ use prisena_core::host_api::{
     NewPluginOperationKind, NewPluginOperationSelection, OpenRootDisposition,
     PickGenerationDirectoryResponse, PickWorkspaceRootResponse, PluginPerformanceSnapshot,
     PortableSettingsExportResponse, PreferenceMutationRequest, PublishedGenerationDirectoryRequest,
-    PublishedGenerationOutputRequest, RegistryReplacementResponse, RemoteCommandError,
-    RetainedProjectionEnvelope, RetainedProjectionRequest, RetryFormatCapabilityEntryRequest,
-    SessionPresentationResponse, SessionSourceReopenRequest, WorkspaceSourceRequest,
-    WorkspaceWindowEvent, WorkspaceWindowGeometry,
+    PublishedGenerationOutputRequest, QueryMenuEvent, QueryMenuStateRequest,
+    RegistryReplacementResponse, RemoteCommandError, RetainedProjectionEnvelope,
+    RetainedProjectionRequest, RetryFormatCapabilityEntryRequest, SessionPresentationResponse,
+    SessionSourceReopenRequest, WorkspaceSourceRequest, WorkspaceWindowEvent,
+    WorkspaceWindowGeometry,
 };
 use prisena_core::workbench_state::{
     PresentationChoiceChanged, RememberPresentationChoiceRequest, RememberWorkbenchLayoutRequest,
@@ -108,6 +109,9 @@ pub fn roots() -> Vec<Root> {
         Root::input::<PublishedGenerationOutputRequest>(),
         Root::input::<PublishedGenerationDirectoryRequest>(),
         Root::output::<NativeMenuEventTarget>(),
+        // The native Query menu (#658): its greyed entries and its commands.
+        Root::input::<QueryMenuStateRequest>(),
+        Root::output::<QueryMenuEvent>(),
         // Settings.
         Root::output::<ApplicationSettingsView>(),
         Root::input::<PreferenceMutationRequest>(),

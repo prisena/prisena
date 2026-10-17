@@ -96,6 +96,29 @@ test("SQL editor focus reaches only the retained child's current connection", as
   f.stop();
 });
 
+test("a native Query menu command reaches only the frontmost child's current connection (#658 D3)", async () => {
+  const f = fixture();
+  await f.host.open("tab");
+  const calls: string[] = [];
+  expect(f.host.queryMenuCommand("prisena-editor-1", "run")).toBe(false);
+  const disconnect = f.bridge.connect("editor-1", f.childWindow, () => {}, {
+    nativeLabel: "prisena-editor-1",
+    queryMenuCommand(command) { calls.push(`old:${command}`); },
+  });
+  expect(f.host.queryMenuCommand("prisena-editor-1", "cancelRun")).toBe(true);
+  expect(f.host.queryMenuCommand("prisena-editor-9", "cancelRun")).toBe(false);
+  f.bridge.connect("editor-1", f.childWindow, () => {}, {
+    nativeLabel: "prisena-editor-1",
+    queryMenuCommand(command) { calls.push(`new:${command}`); },
+  });
+  disconnect();
+  f.host.queryMenuCommand("prisena-editor-1", "results");
+  f.bridge.windowClosing("editor-1", f.childWindow);
+  expect(f.host.queryMenuCommand("prisena-editor-1", "plan")).toBe(false);
+  expect(calls).toEqual(["old:cancelRun", "new:results"]);
+  f.stop();
+});
+
 test("only the child's retained File Tab can consume its owner's pending SQL undo baseline", async () => {
   const consumed: string[] = [];
   const f = fixture(false, undefined, undefined, (documentId) => {

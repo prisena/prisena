@@ -28,6 +28,21 @@ describe("DataActionButton", () => {
     expect(run).not.toContain("Run &amp; Observe");
   });
 
+  test("names its key while the key would start the operation, at every width", () => {
+    const shortcut = { ariaKeyShortcuts: "Meta+Enter", key: "⌘↩" } as const;
+    const ready = renderAction({ ...idle, shortcut });
+    expect(ready).toContain('aria-keyshortcuts="Meta+Enter"');
+    expect(ready).toContain('title="Run &amp; Observe (⌘↩)"');
+    // The label is what a narrow pane hides; the tooltip and the key stay on the control.
+    for (const held of [{ busy: true }, { disabled: true }] as const) {
+      const markup = renderAction({ ...idle, ...held, shortcut });
+      expect(markup).toContain('aria-keyshortcuts="Meta+Enter"');
+      expect(markup).not.toContain("(⌘↩)");
+    }
+    expect(renderAction({ ...idle, shortcut, disabled: true, title: "A source is opening" }))
+      .toContain('title="A source is opening"');
+  });
+
   test("keeps a blocked Run distinct from a running Run", () => {
     const markup = renderAction({
       ...idle,

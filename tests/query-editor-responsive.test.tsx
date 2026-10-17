@@ -245,7 +245,7 @@ test("Cancel draws the stop mark rather than Close, and keeps its words as its n
   const dom = await mountReactDom(editor(sessionQuery({ runs: [{ ...run, state: "running", durationMs: null }] }), { cancel() {} }));
   try {
     const cancel = buttonNamed(dom.container, "Cancel query");
-    expect(cancel.title).toBe("Cancel this Run");
+    expect(cancel.title).toBe("Cancel this Run (⌘.)");
     expect(cancel.querySelector(".codicon-debug-stop")).not.toBeNull();
     expect(cancel.querySelector(".codicon-close")).toBeNull();
   } finally { await dom.dispose(); }
@@ -337,6 +337,7 @@ test("a refusal without Failure details gives the focus to the alert itself, and
     expect(dom.container.querySelector(".query-refusal")).toBeNull();
     expect(dom.container.querySelector<HTMLElement>(".query-editor-page")!.dataset.refusal).toBeUndefined();
     expect(dom.container.querySelector('[role="status"]')?.textContent).toContain("Queued");
-    expect(buttonNamed(dom.container, "Cancel query").title).toBe("Cancel this Run");
+    expect(buttonNamed(dom.container, "Cancel query").title).toBe("Cancel this Run (⌘.)");
+    expect(buttonNamed(dom.container, "Cancel query").getAttribute("aria-keyshortcuts")).toBe("Meta+.");
   } finally { await dom.dispose(); }
 });

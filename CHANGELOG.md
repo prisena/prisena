@@ -142,6 +142,38 @@ interfaces are still experimental.
     `workbench.results` now means a Run's Results view and `workbench.arrow`
     its Batches.
 
+- Run, cancel and switch a Run's views from the keyboard and a native
+  **Query** menu ([#658](https://github.com/prisena/prisena/issues/658)).
+
+  | Key | Action | Where it acts | Does nothing |
+  | --- | --- | --- | --- |
+  | ⌘↩ | Run | The editor page, including inside the SQL editor | A Run page; while the Session's Run is queued or running |
+  | ⌘. | Cancel Run | The editor page's queued or running Current Run; a queued or running Run page's Run | Everywhere else |
+  | ⌘1 · ⌘2 · ⌘3 | Results · Plan · Profile | A Run page whose Run delivered evidence | The editor page; a queued, running, failed or canceled Run page |
+  | ⌘F · / | Focus the current view's search | A Run page's Plan Map (/ only outside a text field) | Elsewhere; ⌘F in the SQL editor stays its own find |
+
+  - ⌘1–⌘3 choose the Run page's Results, Plan and Profile views through the
+    same `selectRunView` as its evidence Tabs and the Outline's view rows, at
+    the address last chosen in each view.
+  - The SQL editor no longer binds ⌘↩ (CodeMirror's blank-line command), so
+    the key never inserts a line. A refused submission still explains itself
+    beside Run, and an accepted Run's Tab takes focus as a click on Run does;
+    ⌘. moves no focus.
+  - Every key yields to IME composition and to a component that already
+    handled it. An open dialog, menu or popover takes the key: ⌘. closes it
+    as Escape does, including the confirmation before closing a running Run's
+    Tab, and the other keys do nothing behind it. ⌘P, ⌘,, ⌘O, ⌘⇧O, ⌘⇧N, ⌃-
+    and ⌃⇧- keep their meanings.
+  - The menu bar's **Query** menu lists Run ⌘↩, Cancel Run ⌘., Results ⌘1,
+    Plan ⌘2, Profile ⌘3, Edit SQL and Use this SQL. Its entries are enabled
+    or greyed, never hidden, by the frontmost window's active Tab; choosing
+    one acts there as the key and the page's button do. Keys act on the
+    active Tab of the window they are pressed in, an Editor Window included.
+  - Run, Cancel and the Run page's three evidence Tabs name their key in
+    their tooltip and `aria-keyshortcuts` (`Meta+Enter`, `Meta+.`,
+    `Meta+1`–`Meta+3`) at every width, including when Run or Cancel shows
+    only its icon.
+
 - Split the standalone Run Evidence freezer into inventory and final value
   capture. Inventory copies the actual graph's identity and native labels and
   keeps its metric handles without directly retaining the execution plan.

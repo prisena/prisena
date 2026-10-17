@@ -233,7 +233,11 @@ the invoking Window and validate the requested native label against that
 directory. They grant no new source authority and cannot manage another
 Workspace's windows. Native focus/closed events are directed to that owner;
 Open menu actions target only the focused window's owner, and Settings targets
-only the focused presentation.
+only the focused presentation. A Query menu command is emitted (`emit_to`) to
+the focused window's owner only, which hands it to that window's own Tab
+actions; `update_query_menu` reports only which of the calling owner's Query
+menu entries are greyed, refuses an Editor Window label, and carries no
+source, Session or window authority (#658).
 
 ADR-0120 gives each popup a fresh WebKit user-content controller before Wry
 installs its scripts and message handler. WebKit's supplied opener configuration,
