@@ -8,22 +8,13 @@ import type {
 } from "../generated/wire/types";
 import { validateRunEvidenceRecordV1 } from "../generated/wire/validators";
 import { freezeWire, utf8ByteLength, validateWire, WireValidationError } from "./wire";
+import type {
+  RunEvidence, RunEvidenceHead, RunEvidenceOperator, RunEvidenceObservation, RunEvidenceSummary, RunEvidenceEnd,
+} from "../types";
 
-export type RunEvidenceHead = Extract<RunEvidenceRecordV1, { record: "head" }>;
-export type RunEvidenceOperator = Extract<RunEvidenceRecordV1, { record: "operator" }>;
-export type RunEvidenceObservation = Extract<RunEvidenceRecordV1, { record: "observation" }>;
-export type RunEvidenceSummary = Extract<RunEvidenceRecordV1, { record: "summary" }>;
-export type RunEvidenceEnd = Extract<RunEvidenceRecordV1, { record: "end" }>;
-
-/** Frontend delivery state over generated records, never a second wire schema. */
-export interface RunEvidence {
-  readonly head: RunEvidenceHead;
-  readonly planPhases: readonly RunPlanArtifactV1[];
-  readonly operators: readonly RunEvidenceOperator[];
-  readonly observations: readonly RunEvidenceObservation[];
-  readonly summaries: readonly RunEvidenceSummary[];
-  readonly end: RunEvidenceEnd;
-}
+export type {
+  RunEvidence, RunEvidenceHead, RunEvidenceOperator, RunEvidenceObservation, RunEvidenceSummary, RunEvidenceEnd,
+} from "../types";
 
 export interface RunEvidenceDecoderOptions {
   /** Trusted transfer allowance, checked against actual received bytes before decoding. */
