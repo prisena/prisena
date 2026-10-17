@@ -38,6 +38,8 @@ import type {
   QueryResourceSnapshotV1,
   QueryCaptureProfileV1,
   RuntimeMetricsCapture,
+  RunEvidenceRecordV1,
+  RunPlanArtifactV1,
   ObservedEngineOption,
   DocumentRowsAnnotation,
   WorkerPresentationBinding,
@@ -174,6 +176,22 @@ export type RemoteReadOperation =
  * becomes zero.
  */
 export type SessionResourceReportState = "current" | "lastReported" | "notReported";
+
+export type RunEvidenceHead = Extract<RunEvidenceRecordV1, { record: "head" }>;
+export type RunEvidenceOperator = Extract<RunEvidenceRecordV1, { record: "operator" }>;
+export type RunEvidenceObservation = Extract<RunEvidenceRecordV1, { record: "observation" }>;
+export type RunEvidenceSummary = Extract<RunEvidenceRecordV1, { record: "summary" }>;
+export type RunEvidenceEnd = Extract<RunEvidenceRecordV1, { record: "end" }>;
+
+/** Frontend delivery state over generated records, never a second wire schema. */
+export interface RunEvidence {
+  readonly head: RunEvidenceHead;
+  readonly planPhases: readonly RunPlanArtifactV1[];
+  readonly operators: readonly RunEvidenceOperator[];
+  readonly observations: readonly RunEvidenceObservation[];
+  readonly summaries: readonly RunEvidenceSummary[];
+  readonly end: RunEvidenceEnd;
+}
 
 /**
  * Whether a Session is live, or lost once the capability directory proved its

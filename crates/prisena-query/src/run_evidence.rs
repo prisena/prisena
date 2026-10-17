@@ -1,0 +1,745 @@
+//! Native prerequisites for ADR-0181. `ExecutedPlan` retains the exact root
+//! used for execution; freezing only copies evidence the engine exposes.
+//! Neither helper establishes a terminal barrier or claims completeness.
+//! The current Worker does not call the complete-evidence freezer yet.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fmt;
+use std::io::{self, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+use std::time::Duration;
+
+use datafusion::execution::TaskContext;
+use datafusion::physical_plan::coalesce_partitions::CoalescePartitionsExec;
+use datafusion::physical_plan::metrics::{
+    Count, Gauge, MetricCategory, MetricType, MetricValue, MetricsSet, PruningMetrics,
+    RatioMergeStrategy, RatioMetrics, Time, Timestamp,
+};
+use datafusion::physical_plan::{
+    ExecutionPlan, ExecutionPlanProperties, SendableRecordBatchStream, displayable, execute_stream,
+};
+use prisena_model::run_evidence::{
+    MetricCategoryV1, MetricLabelV1, MetricTypeV1, ObservedValueV1, OperatorMetricsV1,
+    OperatorParentV1, RatioMergeStrategyV1, RunEvidenceRecordV1, SummaryRuleV1, SummaryValueV1,
+};
+
+/// The actual execution root, including the otherwise temporary implicit
+/// CoalescePartitionsExec created by DataFusion for a multi-partition root.
+pub struct ExecutedPlan {
+    root: Arc<dyn ExecutionPlan>,
+    implicit_root: bool,
+}
+
+impl ExecutedPlan {
+    pub fn new(planned: Arc<dyn ExecutionPlan>) -> Self {
+        let implicit_root = planned.output_partitioning().partition_count() > 1;
+        let root = if implicit_root {
+            Arc::new(CoalescePartitionsExec::new(planned)) as Arc<dyn ExecutionPlan>
+        } else {
+            planned
+        };
+        Self {
+            root,
+            implicit_root,
+        }
+    }
+
+    pub fn root(&self) -> &Arc<dyn ExecutionPlan> {
+        &self.root
+    }
+    pub fn implicit_root(&self) -> bool {
+        self.implicit_root
+    }
+
+    /// DataFusion's zero-partition Empty stream remains unchanged. Other roots
+    /// already have one partition, so execute_stream creates no hidden wrapper.
+    pub fn execute(
+        &self,
+        context: Arc<TaskContext>,
+    ) -> datafusion::common::Result<SendableRecordBatchStream> {
+        execute_stream(Arc::clone(&self.root), context)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FrozenEvidenceCounts {
+    pub operator_instances: u32,
+    pub observations: u64,
+    pub summaries: u64,
+}
+
+/// Immutable encoded runtime records, with no engine objects or live atomics.
+/// The address lookup is Run-local and is only meaningful for this executed
+/// graph while its ExecutedPlan is still retained. Link a plan projection
+/// before releasing that root: allocator addresses can be reused afterward.
+/// The lookup retains no Arc and must never identify another Run's operators.
+#[derive(Debug)]
+pub struct FrozenRuntimeEvidence {
+    records: Vec<u8>,
+    counts: FrozenEvidenceCounts,
+    instances: HashMap<usize, u32>,
+}
+
+impl FrozenRuntimeEvidence {
+    pub fn encoded_records(&self) -> &[u8] {
+        &self.records
+    }
+    pub fn counts(&self) -> FrozenEvidenceCounts {
+        self.counts
+    }
+    pub fn instance_of(&self, plan: &Arc<dyn ExecutionPlan>) -> Option<u32> {
+        self.instances.get(&identity(plan)).copied()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FreezeFailureKind {
+    ExceedsBudget,
+    Canceled,
+    FormattingFailed,
+    FormatterPanicked,
+    ProducerPanicked,
+    EncodingFailed,
+    AllocationFailed,
+    IdentityOverflow,
+}
+
+/// Failure contains no truncated records. The count states observations
+/// already known to exist, including MetricsSets inspected before encoding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FreezeFailure {
+    kind: FreezeFailureKind,
+    at_least_observations: u64,
+}
+
+impl FreezeFailure {
+    pub fn kind(&self) -> FreezeFailureKind {
+        self.kind
+    }
+    pub fn at_least_observations(&self) -> u64 {
+        self.at_least_observations
+    }
+}
+
+type FreezeResult<T> = Result<T, FreezeFailureKind>;
+
+/// Freeze one retained graph after the caller establishes the appropriate
+/// execution/capture state. This function never executes a plan, waits for
+/// producers, or infers complete/partial/incomplete from a stream's end.
+/// `max_bytes` is the caller's remaining runtime-record allowance after
+/// accounting for other non-plan bytes such as head/end records. It counts
+/// exact encoded operator/observation/summary bytes and their LF separators;
+/// this helper neither emits nor budgets the complete segment by itself.
+/// A stop or failure discards the whole output, never a retained subset.
+pub fn freeze_runtime_evidence(
+    executed: &ExecutedPlan,
+    max_bytes: u64,
+    is_cancelled: impl Fn() -> bool,
+) -> Result<FrozenRuntimeEvidence, FreezeFailure> {
+    let mut observed = 0;
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        freeze_inner(executed, max_bytes, &is_cancelled, &mut observed)
+    }))
+    .unwrap_or(Err(FreezeFailureKind::ProducerPanicked));
+    result.map_err(|kind| FreezeFailure {
+        kind,
+        at_least_observations: observed,
+    })
+}
+
+fn identity(plan: &Arc<dyn ExecutionPlan>) -> usize {
+    Arc::as_ptr(plan).cast::<()>() as usize
+}
+
+fn check(cancel: &dyn Fn() -> bool) -> FreezeResult<()> {
+    if cancel() {
+        Err(FreezeFailureKind::Canceled)
+    } else {
+        Ok(())
+    }
+}
+
+struct Node {
+    plan: Arc<dyn ExecutionPlan>,
+    parents: Vec<OperatorParentV1>,
+    metrics: Option<MetricsSet>,
+}
+
+// Safe serialized lower bounds, including every required field. Real IDs,
+// names, displays and labels can only make records larger. Charging before
+// growing our graph/frontier bounds their scaffolding by the byte budget.
+const MIN_OPERATOR_BYTES: u64 = b"{\"record\":\"operator\",\"instance\":0,\"nativeKind\":\"\",\"nativeLabel\":\"\",\"implicit\":true,\"outputPartitions\":\"0\",\"metrics\":\"exposed\",\"observations\":0,\"parents\":[]}\n".len() as u64;
+const MIN_PARENT_BYTES: u64 = b"{\"parent\":0,\"input\":0}".len() as u64;
+const MIN_OBSERVATION_BYTES: u64 = b"{\"record\":\"observation\",\"instance\":0,\"position\":0,\"name\":\"\",\"metricType\":\"dev\",\"labels\":[],\"nativeDisplay\":\"\",\"value\":{\"variant\":\"custom\"}}\n".len() as u64;
+const MIN_LABEL_BYTES: usize = b"{\"name\":\"\",\"value\":\"\"}".len();
+
+fn charge(lower: &mut u64, bytes: u64, maximum: u64) -> FreezeResult<()> {
+    *lower = lower
+        .checked_add(bytes)
+        .ok_or(FreezeFailureKind::ExceedsBudget)?;
+    if *lower > maximum {
+        Err(FreezeFailureKind::ExceedsBudget)
+    } else {
+        Ok(())
+    }
+}
+
+fn freeze_inner(
+    executed: &ExecutedPlan,
+    max_bytes: u64,
+    cancel: &dyn Fn() -> bool,
+    observed: &mut u64,
+) -> FreezeResult<FrozenRuntimeEvidence> {
+    check(cancel)?;
+    let mut nodes: Vec<Node> = Vec::new();
+    let mut instances = HashMap::new();
+    let mut pending = vec![(Arc::clone(executed.root()), None)];
+    let mut lower = 0;
+    while let Some((plan, parent)) = pending.pop() {
+        check(cancel)?;
+        let key = identity(&plan);
+        if let Some(&instance) = instances.get(&key) {
+            if let Some(parent) = parent {
+                let node: &mut Node = &mut nodes[instance as usize];
+                node.parents
+                    .try_reserve(1)
+                    .map_err(|_| FreezeFailureKind::AllocationFailed)?;
+                node.parents.push(parent);
+            }
+            continue;
+        }
+        charge(&mut lower, MIN_OPERATOR_BYTES, max_bytes)?;
+        let instance =
+            u32::try_from(nodes.len()).map_err(|_| FreezeFailureKind::IdentityOverflow)?;
+        nodes
+            .try_reserve(1)
+            .map_err(|_| FreezeFailureKind::AllocationFailed)?;
+        instances
+            .try_reserve(1)
+            .map_err(|_| FreezeFailureKind::AllocationFailed)?;
+        instances.insert(key, instance);
+        let mut parents = Vec::new();
+        if let Some(parent) = parent {
+            parents
+                .try_reserve(1)
+                .map_err(|_| FreezeFailureKind::AllocationFailed)?;
+            parents.push(parent);
+        }
+        let children = plan.children();
+        charge(
+            &mut lower,
+            (children.len() as u64)
+                .checked_mul(MIN_PARENT_BYTES)
+                .ok_or(FreezeFailureKind::ExceedsBudget)?,
+            max_bytes,
+        )?;
+        pending
+            .try_reserve(children.len())
+            .map_err(|_| FreezeFailureKind::AllocationFailed)?;
+        for (input, child) in children.into_iter().enumerate().rev() {
+            pending.push((
+                Arc::clone(child),
+                Some(OperatorParentV1 {
+                    parent: instance,
+                    input: u32::try_from(input).map_err(|_| FreezeFailureKind::IdentityOverflow)?,
+                }),
+            ));
+        }
+        nodes.push(Node {
+            plan,
+            parents,
+            metrics: None,
+        });
+    }
+    let mut writer = RecordWriter {
+        bytes: Vec::new(),
+        maximum: max_bytes,
+        cancel,
+        stop: None,
+    };
+    for (index, node) in nodes.iter_mut().enumerate() {
+        check(cancel)?;
+        // Public DataFusion metrics() necessarily clones its MetricsSet. We
+        // call it once; no second traversal can miss or duplicate a registration.
+        node.metrics = node.plan.metrics();
+        let count = node.metrics.as_ref().map_or(0, |set| set.iter().count());
+        *observed = observed
+            .checked_add(count as u64)
+            .ok_or(FreezeFailureKind::IdentityOverflow)?;
+        charge(
+            &mut lower,
+            (count as u64)
+                .checked_mul(MIN_OBSERVATION_BYTES)
+                .ok_or(FreezeFailureKind::ExceedsBudget)?,
+            max_bytes,
+        )?;
+        let label = bounded_display(
+            &displayable(node.plan.as_ref()).one_line(),
+            writer.remaining(),
+            cancel,
+        )?;
+        writer.record(&RunEvidenceRecordV1::Operator {
+            instance: index as u32,
+            native_kind: node.plan.name(),
+            native_label: &label,
+            implicit: index == 0 && executed.implicit_root,
+            output_partitions: node
+                .plan
+                .output_partitioning()
+                .partition_count()
+                .to_string(),
+            metrics: if node.metrics.is_some() {
+                OperatorMetricsV1::Exposed
+            } else {
+                OperatorMetricsV1::NotExposed
+            },
+            observations: u32::try_from(count).map_err(|_| FreezeFailureKind::IdentityOverflow)?,
+            parents: std::mem::take(&mut node.parents),
+        })?;
+    }
+    let mut summaries = Vec::new();
+    for (instance, node) in nodes.iter().enumerate() {
+        let Some(metrics) = &node.metrics else {
+            continue;
+        };
+        let mut grouped: HashMap<(&str, std::mem::Discriminant<MetricValue>), usize> =
+            HashMap::new();
+        for (position, metric) in metrics.iter().enumerate() {
+            check(cancel)?;
+            let position =
+                u32::try_from(position).map_err(|_| FreezeFailureKind::IdentityOverflow)?;
+            let value = metric.value();
+            let name = value.name();
+            let metric_type = metric_type(metric.metric_type());
+            let category = metric.metric_category().map(category);
+            let source_labels = metric.labels();
+            let frozen = detached(value);
+            let native_display =
+                bounded_display(frozen.as_ref().unwrap_or(value), writer.remaining(), cancel)?;
+            if source_labels.len().saturating_mul(MIN_LABEL_BYTES) > writer.remaining() {
+                return Err(FreezeFailureKind::ExceedsBudget);
+            }
+            let mut labels = Vec::new();
+            labels
+                .try_reserve(source_labels.len())
+                .map_err(|_| FreezeFailureKind::AllocationFailed)?;
+            labels.extend(source_labels.iter().map(|label| MetricLabelV1 {
+                name: label.name(),
+                value: label.value(),
+            }));
+            let partition = metric
+                .partition()
+                .map(|partition| {
+                    u64::try_from(partition).map_err(|_| FreezeFailureKind::IdentityOverflow)
+                })
+                .transpose()?;
+            if partition.is_some_and(|partition| partition > 9_007_199_254_740_991) {
+                return Err(FreezeFailureKind::IdentityOverflow);
+            }
+            writer.record(&RunEvidenceRecordV1::Observation {
+                instance: instance as u32,
+                position,
+                name,
+                metric_type,
+                category,
+                partition,
+                labels,
+                native_display: &native_display,
+                value: match &frozen {
+                    Some(value) => observed_value(value)?,
+                    None => ObservedValueV1::Custom,
+                },
+            })?;
+            let Some(frozen) = frozen else { continue };
+            let key = (name, std::mem::discriminant(&frozen));
+            let index = if let Some(&index) = grouped.get(&key) {
+                index
+            } else {
+                summaries
+                    .try_reserve(1)
+                    .map_err(|_| FreezeFailureKind::AllocationFailed)?;
+                grouped
+                    .try_reserve(1)
+                    .map_err(|_| FreezeFailureKind::AllocationFailed)?;
+                let index = summaries.len();
+                summaries.push(Group {
+                    instance: instance as u32,
+                    name,
+                    metric_type,
+                    value: frozen.new_empty(),
+                    sources: Vec::new(),
+                    recorded: recorded(&frozen).map(|_| 0),
+                });
+                grouped.insert(key, index);
+                index
+            };
+            let group: &mut Group<'_> = &mut summaries[index];
+            group
+                .sources
+                .try_reserve(1)
+                .map_err(|_| FreezeFailureKind::AllocationFailed)?;
+            group.sources.push(position);
+            if let Some(recorded) = &mut group.recorded {
+                *recorded += u32::from(self::recorded(&frozen).unwrap_or(false));
+            }
+            group.value.aggregate(&frozen);
+        }
+    }
+    for group in &mut summaries {
+        check(cancel)?;
+        let native_display = bounded_display(&group.value, writer.remaining(), cancel)?;
+        writer.record(&RunEvidenceRecordV1::Summary {
+            instance: group.instance,
+            name: group.name,
+            metric_type: group.metric_type,
+            rule: summary_rule(&group.value),
+            sources: std::mem::take(&mut group.sources),
+            recorded: group.recorded,
+            native_display: &native_display,
+            value: summary_value(&group.value)?,
+        })?;
+    }
+    Ok(FrozenRuntimeEvidence {
+        records: writer.bytes,
+        counts: FrozenEvidenceCounts {
+            operator_instances: u32::try_from(nodes.len())
+                .map_err(|_| FreezeFailureKind::IdentityOverflow)?,
+            observations: *observed,
+            summaries: summaries.len() as u64,
+        },
+        instances,
+    })
+}
+
+struct Group<'a> {
+    instance: u32,
+    name: &'a str,
+    metric_type: MetricTypeV1,
+    value: MetricValue,
+    sources: Vec<u32>,
+    recorded: Option<u32>,
+}
+
+struct RecordWriter<'a> {
+    bytes: Vec<u8>,
+    maximum: u64,
+    cancel: &'a dyn Fn() -> bool,
+    stop: Option<FreezeFailureKind>,
+}
+
+impl RecordWriter<'_> {
+    fn remaining(&self) -> usize {
+        self.maximum
+            .saturating_sub(self.bytes.len() as u64)
+            .min(usize::MAX as u64) as usize
+    }
+    fn record(&mut self, record: &RunEvidenceRecordV1<'_>) -> FreezeResult<()> {
+        serde_json::to_writer(&mut *self, record)
+            .map_err(|_| self.stop.unwrap_or(FreezeFailureKind::EncodingFailed))?;
+        self.write_all(b"\n")
+            .map_err(|_| self.stop.unwrap_or(FreezeFailureKind::EncodingFailed))
+    }
+}
+
+impl Write for RecordWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.stop.is_some() {
+            return Err(io::Error::other("Run evidence capture stopped"));
+        }
+        let error = if (self.cancel)() {
+            Some(FreezeFailureKind::Canceled)
+        } else if bytes.len() > self.remaining() {
+            Some(FreezeFailureKind::ExceedsBudget)
+        } else if self.bytes.try_reserve(bytes.len()).is_err() {
+            Some(FreezeFailureKind::AllocationFailed)
+        } else {
+            None
+        };
+        if let Some(kind) = error {
+            self.stop = Some(kind);
+            return Err(io::Error::other("Run evidence capture stopped"));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn bounded_display(
+    value: &impl fmt::Display,
+    maximum: usize,
+    cancel: &dyn Fn() -> bool,
+) -> FreezeResult<String> {
+    struct Capture<'a> {
+        text: String,
+        maximum: usize,
+        cancel: &'a dyn Fn() -> bool,
+        stop: Option<FreezeFailureKind>,
+    }
+    impl fmt::Write for Capture<'_> {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            if self.stop.is_some() {
+                return Err(fmt::Error);
+            }
+            let error = if (self.cancel)() {
+                Some(FreezeFailureKind::Canceled)
+            } else if text.len() > self.maximum.saturating_sub(self.text.len()) {
+                Some(FreezeFailureKind::ExceedsBudget)
+            } else if self.text.try_reserve(text.len()).is_err() {
+                Some(FreezeFailureKind::AllocationFailed)
+            } else {
+                None
+            };
+            if let Some(kind) = error {
+                self.stop = Some(kind);
+                return Err(fmt::Error);
+            }
+            self.text.push_str(text);
+            Ok(())
+        }
+    }
+    let mut capture = Capture {
+        text: String::new(),
+        maximum,
+        cancel,
+        stop: None,
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        fmt::write(&mut capture, format_args!("{value}"))
+    }))
+    .map_err(|_| FreezeFailureKind::FormatterPanicked)?;
+    if let Some(kind) = capture.stop {
+        return Err(kind);
+    }
+    result.map_err(|_| FreezeFailureKind::FormattingFailed)?;
+    Ok(capture.text)
+}
+
+fn metric_type(value: MetricType) -> MetricTypeV1 {
+    match value {
+        MetricType::Summary => MetricTypeV1::Summary,
+        MetricType::Dev => MetricTypeV1::Dev,
+    }
+}
+fn category(value: MetricCategory) -> MetricCategoryV1 {
+    match value {
+        MetricCategory::Rows => MetricCategoryV1::Rows,
+        MetricCategory::Bytes => MetricCategoryV1::Bytes,
+        MetricCategory::Timing => MetricCategoryV1::Timing,
+        MetricCategory::Uncategorized => MetricCategoryV1::Uncategorized,
+    }
+}
+fn strategy(value: &RatioMergeStrategy) -> RatioMergeStrategyV1 {
+    match value {
+        RatioMergeStrategy::AddPartAddTotal => RatioMergeStrategyV1::AddPartAddTotal,
+        RatioMergeStrategy::AddPartSetTotal => RatioMergeStrategyV1::AddPartSetTotal,
+        RatioMergeStrategy::SetPartAddTotal => RatioMergeStrategyV1::SetPartAddTotal,
+    }
+}
+fn summary_rule(value: &MetricValue) -> SummaryRuleV1 {
+    match value {
+        MetricValue::StartTimestamp(_) => SummaryRuleV1::Earliest,
+        MetricValue::EndTimestamp(_) => SummaryRuleV1::Latest,
+        MetricValue::PruningMetrics { .. } => SummaryRuleV1::PruningSum,
+        MetricValue::Ratio { .. } => SummaryRuleV1::Ratio,
+        _ => SummaryRuleV1::Sum,
+    }
+}
+fn recorded(value: &MetricValue) -> Option<bool> {
+    match value {
+        MetricValue::ElapsedCompute(time) | MetricValue::Time { time, .. } => {
+            Some(time.value() != 0)
+        }
+        MetricValue::StartTimestamp(time) | MetricValue::EndTimestamp(time) => {
+            Some(time.value().is_some())
+        }
+        _ => None,
+    }
+}
+
+// Capture getters into fresh atomics, never clone a live MetricValue. Named
+// variants use an empty detached name: the real name remains in the record
+// and grouping key, and neither Display nor aggregate reads the inner name.
+fn detached(value: &MetricValue) -> Option<MetricValue> {
+    fn count(value: usize) -> Count {
+        let result = Count::new();
+        result.add(value);
+        result
+    }
+    fn gauge(value: usize) -> Gauge {
+        let result = Gauge::new();
+        result.set(value);
+        result
+    }
+    fn time(value: usize) -> Time {
+        let result = Time::new();
+        if value != 0 {
+            result.add_duration(Duration::from_nanos(value as u64));
+        }
+        result
+    }
+    fn timestamp(value: &Timestamp) -> Timestamp {
+        let captured = value.value();
+        let result = Timestamp::new();
+        if let Some(captured) = captured {
+            result.set(captured);
+        }
+        result
+    }
+    let name = Cow::Borrowed("");
+    Some(match value {
+        MetricValue::OutputRows(value) => MetricValue::OutputRows(count(value.value())),
+        MetricValue::ElapsedCompute(value) => MetricValue::ElapsedCompute(time(value.value())),
+        MetricValue::SpillCount(value) => MetricValue::SpillCount(count(value.value())),
+        MetricValue::SpilledBytes(value) => MetricValue::SpilledBytes(count(value.value())),
+        MetricValue::OutputBytes(value) => MetricValue::OutputBytes(count(value.value())),
+        MetricValue::OutputBatches(value) => MetricValue::OutputBatches(count(value.value())),
+        MetricValue::SpilledRows(value) => MetricValue::SpilledRows(count(value.value())),
+        MetricValue::CurrentMemoryUsage(value) => {
+            MetricValue::CurrentMemoryUsage(gauge(value.value()))
+        }
+        MetricValue::Count { count: value, .. } => MetricValue::Count {
+            name,
+            count: count(value.value()),
+        },
+        MetricValue::Gauge { gauge: value, .. } => MetricValue::Gauge {
+            name,
+            gauge: gauge(value.value()),
+        },
+        MetricValue::PeakMemoryUsage { gauge: value, .. } => MetricValue::PeakMemoryUsage {
+            name,
+            gauge: gauge(value.value()),
+        },
+        MetricValue::Time { time: value, .. } => MetricValue::Time {
+            name,
+            time: time(value.value()),
+        },
+        MetricValue::StartTimestamp(value) => MetricValue::StartTimestamp(timestamp(value)),
+        MetricValue::EndTimestamp(value) => MetricValue::EndTimestamp(timestamp(value)),
+        MetricValue::PruningMetrics {
+            pruning_metrics: value,
+            ..
+        } => {
+            let pruned = value.pruned();
+            let matched = value.matched();
+            let fully_matched = value.fully_matched();
+            let result = PruningMetrics::new();
+            result.add_pruned(pruned);
+            result.add_matched(matched);
+            result.add_fully_matched(fully_matched);
+            MetricValue::PruningMetrics {
+                name,
+                pruning_metrics: result,
+            }
+        }
+        MetricValue::Ratio {
+            ratio_metrics: value,
+            ..
+        } => {
+            let part = value.part();
+            let total = value.total();
+            let result = RatioMetrics::new()
+                .with_merge_strategy(value.merge_strategy().clone())
+                .with_display_raw_values(value.display_raw_values());
+            result.set_part(part);
+            result.set_total(total);
+            MetricValue::Ratio {
+                name,
+                ratio_metrics: result,
+            }
+        }
+        MetricValue::Custom { .. } => return None,
+    })
+}
+
+fn timestamp_value(value: &Timestamp) -> FreezeResult<Option<String>> {
+    value
+        .value()
+        .map(|value| {
+            let text = value.format("%Y-%m-%dT%H:%M:%S%.9fZ").to_string();
+            // The wire's four-digit UTC year shape cannot represent Chrono's
+            // extended years. Refuse the capture rather than rewrite the value.
+            if text.len() != 30 || !text.is_ascii() {
+                return Err(FreezeFailureKind::EncodingFailed);
+            }
+            Ok(text)
+        })
+        .transpose()
+}
+
+macro_rules! wire_value {
+    ($value:expr, $wire:ident) => {
+        match $value {
+            MetricValue::OutputRows(value) => $wire::OutputRows {
+                count: value.value().to_string(),
+            },
+            MetricValue::ElapsedCompute(value) => $wire::ElapsedCompute {
+                nanos: value.value().to_string(),
+            },
+            MetricValue::SpillCount(value) => $wire::SpillCount {
+                count: value.value().to_string(),
+            },
+            MetricValue::SpilledBytes(value) => $wire::SpilledBytes {
+                count: value.value().to_string(),
+            },
+            MetricValue::OutputBytes(value) => $wire::OutputBytes {
+                count: value.value().to_string(),
+            },
+            MetricValue::OutputBatches(value) => $wire::OutputBatches {
+                count: value.value().to_string(),
+            },
+            MetricValue::SpilledRows(value) => $wire::SpilledRows {
+                count: value.value().to_string(),
+            },
+            MetricValue::CurrentMemoryUsage(value) => $wire::CurrentMemoryUsage {
+                gauge: value.value().to_string(),
+            },
+            MetricValue::Count { count: value, .. } => $wire::Count {
+                count: value.value().to_string(),
+            },
+            MetricValue::Gauge { gauge: value, .. } => $wire::Gauge {
+                gauge: value.value().to_string(),
+            },
+            MetricValue::PeakMemoryUsage { gauge: value, .. } => $wire::PeakMemoryUsage {
+                gauge: value.value().to_string(),
+            },
+            MetricValue::Time { time: value, .. } => $wire::Time {
+                nanos: value.value().to_string(),
+            },
+            MetricValue::StartTimestamp(value) => $wire::StartTimestamp {
+                timestamp: timestamp_value(value)?,
+            },
+            MetricValue::EndTimestamp(value) => $wire::EndTimestamp {
+                timestamp: timestamp_value(value)?,
+            },
+            MetricValue::PruningMetrics {
+                pruning_metrics: value,
+                ..
+            } => $wire::PruningMetrics {
+                pruned: value.pruned().to_string(),
+                matched: value.matched().to_string(),
+                fully_matched: value.fully_matched().to_string(),
+            },
+            MetricValue::Ratio {
+                ratio_metrics: value,
+                ..
+            } => $wire::Ratio {
+                part: value.part().to_string(),
+                total: value.total().to_string(),
+                merge_strategy: strategy(value.merge_strategy()),
+                display_raw_values: value.display_raw_values(),
+            },
+            MetricValue::Custom { .. } => return Err(FreezeFailureKind::EncodingFailed),
+        }
+    };
+}
+fn observed_value(value: &MetricValue) -> FreezeResult<ObservedValueV1> {
+    Ok(wire_value!(value, ObservedValueV1))
+}
+fn summary_value(value: &MetricValue) -> FreezeResult<SummaryValueV1> {
+    Ok(wire_value!(value, SummaryValueV1))
+}

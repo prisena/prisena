@@ -544,10 +544,25 @@ ordered labels and Run-local identities. Its separate plan-only types use
 plan-shortfall facts per node, without the current frame's metric fields or
 metric shortfalls; summaries
 exclude Custom values and name their engine rule and source observations.
-This is the model foundation only: no current Worker operation emits these
-records, and the V2 capture and frame limits above remain the implemented
-runtime behavior. The terminal barrier, budgets, segment transfer and reader
-adoption follow with their implementations.
+The native prerequisite `prisena-query::run_evidence` retains the actual
+execution root (including DataFusion's implicit multi-partition coalescer) and
+can freeze its runtime records. The freezer reads native values into detached
+copies once, preserves duplicates and ordered labels, and delegates summaries
+to `MetricValue::aggregate` over those frozen values. Its remaining-byte
+allowance counts encoded runtime records and line endings; the future segment
+owner must also account for the head and end as non-plan bytes. Any failure
+discards the runtime records, without a truncated subset. The freezer does
+not establish producer quiescence or a Capture Outcome.
+The standalone frontend `src/api/runEvidence.ts` accepts arbitrary UTF-8 and
+record chunk boundaries under a trusted total-byte allowance, uses the
+generated validator and checks request echoes, plan bounds, identities,
+references, engine-summary sources and terminal counts. It publishes runtime
+collections only after full validation; complete plan phases remain available
+after interruption with runtime links unavailable.
+No current Worker operation emits these records or calls this freezer or
+reader. The V2 capture and frame limits above remain the implemented runtime
+behavior. The terminal barrier, configured budgets, staging, segment transfer
+and reader adoption follow with their implementations.
 
 The SDK's `document_support.rs` holds the adapter helpers: `encode_open_document`,
 `encode_document_page` and `encode_outline_children` validate and encode,

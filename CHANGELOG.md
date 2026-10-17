@@ -5,6 +5,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retain DataFusion's actual multi-partition execution root, including its
+  implicit `CoalescePartitionsExec`, for the Executed plan and spill readings.
+  Add a separate native Run Evidence freezer and incremental frontend NDJSON
+  reader: native values are detached once, summaries use the engine's rules,
+  and runtime records are kept whole or discarded on a byte-budget failure.
+  The reader validates arbitrary chunk boundaries, identities and counts before
+  publishing observations. These helpers prepare ADR-0181; current Jobs still
+  use V2 results, without the new terminal barrier or segmented delivery.
+
 - Define the separate Run Evidence record contract of ADR-0181 and generate
   its TypeScript types and validator. The model keeps all 17 native metric
   variants, exact decimal-string values, nanosecond timestamps, ordered labels
