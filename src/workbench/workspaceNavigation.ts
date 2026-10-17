@@ -58,7 +58,8 @@ export function workspaceNavigationTarget(state: InspectorWorkspaceState, locati
     const session = state.sessions[location.sessionId];
     if (!session) return { status: "missing" };
     if (location.kind === "run") {
-      if (tab.kind !== "run" || tab.execution.runId !== location.runId || !runRouteIsOffered(tab.run, location.route)) return { status: "missing" };
+      if (tab.kind !== "run" || tab.execution.runId !== location.runId
+        || !runRouteIsOffered(tab.run, tab.evidence, location.route)) return { status: "missing" };
     } else {
       if (tab.kind !== "file") return { status: "missing" };
       if (location.route.root === "file") {
@@ -228,7 +229,7 @@ function resolvedRunLocation(state: InspectorWorkspaceState, location: Navigatio
   if (location.kind !== "run") return location;
   const tab = state.tabs[location.tabId];
   if (tab?.kind !== "run" || tab.execution.runId !== location.runId) return location;
-  const route = resolveRunRoute(tab.run, location.route);
+  const route = resolveRunRoute(tab.run, tab.evidence, location.route);
   return route === location.route ? location : { ...location, route };
 }
 

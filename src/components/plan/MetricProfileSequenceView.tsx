@@ -7,13 +7,13 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { describePlanShortfall } from "./planShortfalls";
-import { PlanNodeShortfalls } from "./PlanNodeShortfalls";
 import { useI18n } from "../../i18n";
 import { usePresentationChoice } from "../../shared/presentationMemory";
 import { useObservedSize } from "../../shared/useObservedSize";
-import type { PlanProjection } from "../../types";
+import type { RunMetricsEvidence } from "../../types";
+import { metricExactText } from "../../workbench/runMetrics";
 import { WORKBENCH_PRESENTATION } from "../../workbenchState";
+import { MetricValueText } from "./ProfileMetricList";
 import {
   createMetricProfileModel,
   type MetricProfileModel,
@@ -29,12 +29,16 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 const METRIC_PROFILE_SORTS: readonly MetricProfileSort[] = ["planOrder", "valueDescending"];
 
 export interface MetricProfileViewProps {
-  projection: PlanProjection;
-  selectedNodeId: string | null;
-  onSelectNode(nodeId: string): void;
-  durationMs: number;
-  totalRows: number;
-  totalBatches: number;
+  /** The Run's metrics, as its Run Evidence segment delivered them. */
+  metrics: RunMetricsEvidence;
+  /** Whether the capture was complete: only then do observations compare by value. */
+  comparable: boolean;
+  selectedInstance: number | null;
+  onSelectInstance(instance: number): void;
+  durationMs: number | null;
+  /** The Run's totals; `null` for a failed or canceled Run, which has no Results. */
+  totalRows: number | null;
+  totalBatches: number | null;
 }
 
 /**
@@ -43,9 +47,10 @@ export interface MetricProfileViewProps {
  * remain inside metricProfileModel.
  */
 export function MetricProfileSequenceView({
-  projection,
-  selectedNodeId,
-  onSelectNode,
+  metrics,
+  comparable,
+  selectedInstance,
+  onSelectInstance,
   durationMs,
   totalRows,
   totalBatches,
@@ -53,7 +58,8 @@ export function MetricProfileSequenceView({
 }: MetricProfileViewProps & { profile?: MetricProfileModel }) {
   const { formats, t } = useI18n();
   const profileId = useId().replaceAll(":", "");
-  const profile = useMemo(() => compiledProfile ?? createMetricProfileModel(projection), [compiledProfile, projection]);
+  const profile = useMemo(() => compiledProfile ?? createMetricProfileModel(metrics, comparable),
+    [compiledProfile, metrics, comparable]);
   const [metricId, setMetricId] = useState(profile.metricKeys[0]?.id ?? "");
   const [metricQuery, setMetricQuery] = useState("");
   // The order the reader reads every profile in, kept across Runs and restarts (ADR-0173).
@@ -65,7 +71,7 @@ export function MetricProfileSequenceView({
   );
   const [selectedObservation, setSelectedObservation] = useState<{
     id: string;
-    nodeId: string;
+    instance: number;
   } | null>(null);
   const [activeObservationId, setActiveObservationId] = useState<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -97,8 +103,8 @@ export function MetricProfileSequenceView({
     metricId,
     sort,
     selectedObservationId:
-      selectedObservation?.nodeId === selectedNodeId ? selectedObservation.id : null,
-    selectedNodeId,
+      selectedObservation?.instance === selectedInstance ? selectedObservation.id : null,
+    selectedInstance,
     activeObservationId,
     scrollTop,
     viewportHeight,
@@ -111,7 +117,7 @@ export function MetricProfileSequenceView({
     setScrollTop(frame.clampedScrollTop);
   }, [frame.clampedScrollTop]);
 
-  const revealSelectionKey = `${metricId}\u0000${frame.sort}\u0000${selectedNodeId ?? ""}\u0000${viewportHeight}`;
+  const revealSelectionKey = `${metricId}\u0000${frame.sort}\u0000${selectedInstance ?? ""}\u0000${viewportHeight}`;
   useLayoutEffect(() => {
     if (revealSelectionKeyRef.current === revealSelectionKey) return;
     revealSelectionKeyRef.current = revealSelectionKey;
@@ -147,8 +153,8 @@ export function MetricProfileSequenceView({
   const selectObservationTarget = (target: MetricProfileNavigationTarget | null) => {
     if (!target) return;
     setActiveObservationId(target.id);
-    setSelectedObservation({ id: target.id, nodeId: target.nodeId });
-    onSelectNode(target.nodeId);
+    setSelectedObservation({ id: target.id, instance: target.instance });
+    onSelectInstance(target.instance);
     const list = observationListRef.current;
     if (list) list.scrollTop = target.centeredScrollTop;
     setScrollTop(target.centeredScrollTop);
@@ -192,14 +198,19 @@ export function MetricProfileSequenceView({
     });
   };
 
+  const durationText = durationMs === null ? "—" : formats.duration(durationMs);
+  // A failed or canceled Run has no Results to total (#656 scenario 10).
+  const rowsSummary = totalRows === null || totalBatches === null
+    ? <Summary value="—" label={t("plan.resultRows")} detail={t("plan.resultRowsUnavailable")} />
+    : <Summary value={formats.number(totalRows)} label={t("plan.resultRows")} detail={t("plan.resultBatches", { batches: formats.number(totalBatches) })} />;
   if (!frame.metric) {
     return (
       <div className="plan-profile-view plan-profile-view--empty">
         <div className="plan-profile-summary">
-          <Summary value={formats.number(profile.summary.capturedNodeCount)} label={t("plan.operators")} />
+          <Summary value={formats.number(profile.summary.operatorCount)} label={t("plan.operators")} />
           <Summary value="0" label={t("plan.metricObservations")} />
-          <Summary value={formats.duration(durationMs)} label={t("plan.runDuration")} />
-          <Summary value={formats.number(totalRows)} label={t("plan.resultRows")} detail={t("plan.resultBatches", { batches: formats.number(totalBatches) })} />
+          <Summary value={durationText} label={t("plan.runDuration")} />
+          {rowsSummary}
         </div>
         <div className="plan-profile-empty">
           <strong>{t("plan.noProfileMetrics")}</strong>
@@ -212,17 +223,15 @@ export function MetricProfileSequenceView({
   const metricPosition = profile.metricKeys.findIndex((metric) => metric.id === frame.metric!.id);
   const status = t("plan.profileVisibility", {
     observations: formats.number(frame.observationCount),
-    nodes: formats.number(frame.metric.reportedNodeCount),
-    totalNodes: formats.number(profile.summary.capturedNodeCount),
+    nodes: formats.number(frame.metric.reportedOperatorCount),
+    totalNodes: formats.number(profile.summary.operatorCount),
   });
   const scaleDescription = describeScale(frame.scale, t);
   const labels = frame.metric.labels.map((label) => `${label.name}=${label.value}`).join(" · ");
-  const partitionEvidence = frame.metric.partition === undefined
-    ? null
-    : t("plan.partition", { partition: frame.metric.partition });
-  const sequenceScope = partitionEvidence
-    ? `${frame.metric.scope} · ${partitionEvidence}`
-    : frame.metric.scope;
+  const partitionEvidence = frame.metric.partition === null
+    ? t("plan.metricAllPartitions")
+    : t("plan.partition", { partition: formats.number(frame.metric.partition) });
+  const sequenceScope = `${frame.metric.variant} · ${partitionEvidence}`;
   const metricPositionText = t("plan.profileMetricPosition", {
     current: formats.number(metricPosition + 1),
     total: formats.number(profile.metricKeys.length),
@@ -239,10 +248,10 @@ export function MetricProfileSequenceView({
   return (
     <div className="plan-profile-view">
       <div className="plan-profile-summary">
-        <Summary value={formats.number(profile.summary.capturedNodeCount)} label={t("plan.operators")} />
+        <Summary value={formats.number(profile.summary.operatorCount)} label={t("plan.operators")} />
         <Summary value={formats.number(profile.summary.observationCount)} label={t("plan.metricObservations")} detail={t("plan.profileMetricSequences", { count: formats.number(profile.summary.metricKeyCount) })} />
-        <Summary value={formats.duration(durationMs)} label={t("plan.runDuration")} detail={t("plan.profileRunContext")} />
-        <Summary value={formats.number(totalRows)} label={t("plan.resultRows")} detail={t("plan.resultBatches", { batches: formats.number(totalBatches) })} />
+        <Summary value={durationText} label={t("plan.runDuration")} detail={t("plan.profileRunContext")} />
+        {rowsSummary}
       </div>
 
       <div className="plan-profile-metric-nav">
@@ -299,10 +308,8 @@ export function MetricProfileSequenceView({
           <strong title={frame.metric.name}>{frame.metric.name}</strong>
           <span>
             <code>{frame.metric.unit}</code>
-            <code>{frame.metric.scope}</code>
-            {partitionEvidence && <code>{partitionEvidence}</code>}
-            <code>{frame.metric.mode}</code>
-            <code>{frame.metric.aggregation}</code>
+            <code>{frame.metric.variant}</code>
+            <code>{partitionEvidence}</code>
           </span>
           {labels && <small title={labels}>{labels}</small>}
         </div>
@@ -346,8 +353,6 @@ export function MetricProfileSequenceView({
           metric: frame.metric.name,
           unit: frame.metric.unit,
           scope: sequenceScope,
-          mode: frame.metric.mode,
-          aggregation: frame.metric.aggregation,
           labels: labels || t("plan.profileNoLabels"),
         })}
         aria-activedescendant={frame.activeIndex >= 0 ? `${profileId}-observation-${frame.activeIndex}` : undefined}
@@ -367,21 +372,19 @@ export function MetricProfileSequenceView({
       >
         <div className="plan-profile-observations__spacer" style={{ height: frame.totalHeight }}>
           {frame.rows.map((row) => {
-            const observation = row.observation;
-            const selected = observation.id === frame.selectedObservationId;
-            const active = observation.id === frame.activeObservationId;
-            const partition = observation.metric.partition === undefined
-              ? null
-              : t("plan.partition", { partition: observation.metric.partition });
-            const scopeEvidence = partition
-              ? `${observation.metric.scope} · ${partition}`
-              : observation.metric.scope;
+            const entry = row.observation;
+            const { operator, observation } = entry;
+            const selected = entry.id === frame.selectedObservationId;
+            const active = entry.id === frame.activeObservationId;
+            const partition = observation.partition === undefined
+              ? t("plan.metricAllPartitions")
+              : t("plan.partition", { partition: formats.number(observation.partition) });
             return (
               <div
                 id={`${profileId}-observation-${row.index}`}
                 className={cx(
                   "plan-profile-observation",
-                  `plan-node-tone--${dataFusionPresentationTone(observation.node.nativeKind)}`,
+                  `plan-node-tone--${dataFusionPresentationTone(operator.nativeKind)}`,
                   selected && "is-selected",
                   active && "is-active",
                 )}
@@ -390,14 +393,15 @@ export function MetricProfileSequenceView({
                 aria-posinset={row.index + 1}
                 aria-setsize={frame.observationCount}
                 aria-label={t("plan.profileObservationAria", {
-                  operator: observation.node.nativeKind,
-                  label: observation.node.nativeLabel,
-                  metric: observation.metric.name,
-                  value: observation.metric.value,
-                  unit: observation.metric.unit,
-                  scope: scopeEvidence,
-                }) + (observation.node.shortfalls?.length ? ` · ${observation.node.shortfalls.map(fact => describePlanShortfall(fact, t, formats.number)).join(" · ")}` : "")}
-                key={observation.id}
+                  operator: operator.nativeKind,
+                  label: operator.nativeLabel,
+                  metric: observation.name,
+                  value: metricExactText(observation.value) ?? observation.nativeDisplay,
+                  unit: frame.metric!.unit,
+                  scope: partition,
+                })}
+                key={entry.id}
+                data-observation={entry.id}
                 style={{
                   height: frame.rowHeight,
                   transform: `translateY(${row.index * frame.rowHeight}px)`,
@@ -408,21 +412,19 @@ export function MetricProfileSequenceView({
                   list?.focus();
                   if (list) list.scrollTop = pointerScrollTop;
                   setScrollTop(pointerScrollTop);
-                  setActiveObservationId(observation.id);
-                  setSelectedObservation({ id: observation.id, nodeId: observation.node.id });
-                  onSelectNode(observation.node.id);
+                  setActiveObservationId(entry.id);
+                  setSelectedObservation({ id: entry.id, instance: operator.instance });
+                  onSelectInstance(operator.instance);
                 }}
               >
                 <span className="plan-profile-observation__position">
-                  {String(frame.sort === "valueDescending" ? row.index + 1 : observation.planOrder + 1).padStart(2, "0")}
+                  {String(frame.sort === "valueDescending" ? row.index + 1 : entry.planOrder).padStart(2, "0")}
                 </span>
                 <span className="plan-profile-observation__operator">
                   <i />
                   <span>
-                    <strong>{observation.node.nativeKind}</strong>
-                    {observation.node.shortfalls?.length
-                      ? <PlanNodeShortfalls node={observation.node} compact />
-                      : <small title={observation.node.nativeLabel}>{observation.node.nativeLabel}</small>}
+                    <strong>{operator.nativeKind}</strong>
+                    <small title={operator.nativeLabel}>{operator.nativeLabel}</small>
                   </span>
                 </span>
                 <span
@@ -438,10 +440,9 @@ export function MetricProfileSequenceView({
                     : <i style={{ width: `${row.relativeFraction * 100}%` }} />}
                 </span>
                 <span className="plan-profile-observation__value">
-                  <strong title={`${observation.metric.value} ${observation.metric.unit}`}>
-                    <code>{observation.metric.value}</code>
-                  </strong>
-                  <small>{observation.metric.unit} · {scopeEvidence}</small>
+                  <MetricValueText value={observation.value} nativeDisplay={observation.nativeDisplay} />
+                  <small>{partition}{observation.labels.length > 0
+                    ? ` · ${observation.labels.map((label) => `${label.name}=${label.value}`).join(" · ")}` : ""}</small>
                 </span>
               </div>
             );
@@ -496,15 +497,11 @@ function describeScale(
   if (scale.kind === "relativeMaximum") return t("plan.profileScaleRelative");
   if (scale.kind === "allZero") return t("plan.profileScaleZero");
   switch (scale.reason) {
-    case "incompleteProjection":
+    case "incompleteCapture":
       return t("plan.profileScaleIncomplete");
     case "nonQuantitativeUnit":
       return t("plan.profileScaleNative");
     case "insufficientObservations":
       return t("plan.profileScaleSingle");
-    case "nonNumericValues":
-      return t("plan.profileScaleNonNumeric");
-    case "negativeValues":
-      return t("plan.profileScaleNegative");
   }
 }

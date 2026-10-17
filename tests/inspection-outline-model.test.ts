@@ -343,12 +343,12 @@ describe("Run Tabs and Quick Access", () => {
       producer: null,
     };
     const current: InspectionSessionBinding = { ...sessionBinding({ tab: runTab, runSnapshot: mockQueryRun }),
-      runAddresses: offeredRunAddresses(mockQueryRun) };
+      runAddresses: offeredRunAddresses(mockQueryRun, mockQueryRun.evidence) };
     const projected = rows(current, ["run", "run:results", "run:plan", "run:profile"]);
     expect(projected.map((row) => row.id)).toEqual([
       "run",
       "run:results", "run:results:rows", "run:results:batches",
-      "run:plan", ...mockQueryRun.planEvidence.artifacts.map((artifact) => `run:plan:${artifact.phase.nativeId}`),
+      "run:plan", ...mockQueryRun.evidence.plan.artifacts.map((artifact) => `run:plan:${artifact.phase.nativeId}`),
       "run:profile", "run:profile:operators", "run:profile:observations",
     ]);
     expect(projected.filter((row) => row.current).map((row) => row.id)).toEqual(["run:results:rows"]);

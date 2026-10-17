@@ -1,0 +1,171 @@
+{
+  "workerJobId": "job-3",
+  "payloadKind": "binary",
+  "payloadBytes": 51602,
+  "publishesSession": false,
+  "queryRun": {
+    "schemaVersion": "prisena-query-run-envelope-v3",
+    "runId": "job-3",
+    "functionId": "csv.query",
+    "worker": {
+      "workerGroupId": "prisena.plugin.csv.v1",
+      "processEpoch": "epoch-e2e-csv",
+      "operationKey": "csv.query.v1"
+    },
+    "target": {
+      "targetKind": "csvFile",
+      "privateBindingSchema": {
+        "profileId": "target.csv.session.v1",
+        "sha256": "7866bdccff42fa016751b7eb0a41595be7b56c06c3d31695eb74f0ebee54a0a1"
+      },
+      "revision": "revision-8848c4ffc72bad1caa65ffba"
+    },
+    "engine": {
+      "engineId": "datafusion",
+      "version": {
+        "availability": "available",
+        "version": "55.1.0"
+      },
+      "executionLocus": "workerProcess"
+    },
+    "jobPolicyRevision": "settings-0",
+    "jobPolicy": {
+      "credentialWaitSeconds": 15,
+      "cancelDrainSeconds": 30,
+      "queryExecutionSeconds": null,
+      "generateExecutionSeconds": null,
+      "resultRows": 500,
+      "resultBatchSummaries": 64,
+      "resultCellCharacters": 4096,
+      "resultPayloadMib": 8,
+      "unclaimedResultSeconds": 600,
+      "runMetricsMib": 64,
+      "openRead": {
+        "sessionRetainedMib": 256,
+        "processRetainedMib": 1024,
+        "processSessions": 32,
+        "openDeadlineSeconds": 60,
+        "evidenceWindowRows": 50
+      }
+    },
+    "admissionPolicyRevision": "settings-0",
+    "resources": {
+      "cohortId": "query-cohort-0",
+      "policyRevision": "settings-0",
+      "queryMemoryMib": null,
+      "queryExecutionUnits": null,
+      "executionWeight": 1
+    },
+    "settings": {
+      "schema": {
+        "profileId": "settings.datafusion.csv.v2",
+        "sha256": "74538318eb116edbc09eaba44ea4331bbb820c86c74473c6abff13f00c4c3baf"
+      },
+      "values": [
+        {
+          "valueKind": "nullableInteger",
+          "key": "queryEngine.memoryLimitMib",
+          "value": null
+        },
+        {
+          "valueKind": "boolean",
+          "key": "queryEngine.diskSpill",
+          "value": true
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.targetPartitions",
+          "value": 0
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.executorThreads",
+          "value": 1
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.batchSize",
+          "value": 8192
+        }
+      ]
+    },
+    "resultCoverage": {
+      "totalRows": 2,
+      "retainedRows": 2,
+      "totalBatches": 1,
+      "retainedBatchSummaries": 1,
+      "totalCells": 6,
+      "retainedCells": 6,
+      "totalPlanArtifacts": 4,
+      "retainedPlanArtifacts": 4,
+      "cellCharacterLimit": 4096,
+      "resultPayloadBytes": 51602,
+      "resultPayloadLimitBytes": 8388608,
+      "completeExecution": true
+    },
+    "capture": {
+      "outcome": "complete"
+    },
+    "evidenceSegment": {
+      "bytes": 15726,
+      "chunkBytes": 1048576,
+      "chunks": 1,
+      "planPhases": 4,
+      "operatorInstances": 1,
+      "observations": 21,
+      "summaries": 15
+    },
+    "evidence": [
+      {
+        "kind": "raw",
+        "profile": {
+          "profileId": "evidence.datafusion.raw.csv.v1",
+          "sha256": "c282bab8d7e0400cab04b5450c9aadb1ce31e33315a603bfb3d88b2312e1f631"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "map",
+        "profile": {
+          "profileId": "evidence.datafusion.map.csv.v1",
+          "sha256": "c83e81e4842ecf445f1d43f0497b48e6bf9be097f3908fa359c8c40771c40c87"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "profile",
+        "profile": {
+          "profileId": "evidence.datafusion.profile.csv.v1",
+          "sha256": "d6071ec074deada7297cc54e1eb44ae91f6462558449bfc8910ec57e0336b19b"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "metrics",
+        "profile": {
+          "profileId": "evidence.datafusion.metrics.csv.v1",
+          "sha256": "5401adb6dfb37c48abb4a2c0f90aef6e53f95ee25ccec2489a3cbe4385054484"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "planOnly",
+        "profile": {
+          "profileId": "evidence.datafusion.plan-only.csv.v1",
+          "sha256": "b07ba8d4bb2b61c7b4927c3a22077dc3796b4d71944fc19bc32b64b2d7bf2d23"
+        },
+        "executionBinding": "planOnly",
+        "availability": "available",
+        "reason": null
+      }
+    ]
+  }
+}

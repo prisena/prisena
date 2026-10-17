@@ -37,6 +37,7 @@ import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag
 import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
 import { queryMenuEnabled, workspaceQueryCommandSubject } from "./workbench/queryCommands";
 import { presentQueryTab } from "./workbench/queryPresentation";
+import { runViewsSelectable } from "./workbench/runPages";
 import { focusSqlEditor, notePriorSqlDraft } from "./components/sql-editor/LazyCodeMirrorEditor";
 import { takePriorSqlDraft } from "./components/sql-editor/sqlDraftHistory";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
@@ -465,7 +466,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
       dispatch({ type: "run/view-selected", tabId, view });
       // Shown now, or already: a Run Tab with evidence standing at that view.
       const tab = workspaceRef.current.tabs[tabId];
-      return tab?.kind === "run" && tab.run !== null && tab.route.view === view;
+      return tab?.kind === "run" && runViewsSelectable(tab.run, tab.evidence) && tab.route.view === view;
     },
     setSplitRatio(splitId, ratio) {
       dispatch({ type: "layout/set-split-ratio", splitId, ratio });

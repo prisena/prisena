@@ -1,6 +1,7 @@
 import type {
   QueryRun,
   RunAddresses,
+  RunEvidence,
   RunProfilePart,
   RunResultsPart,
   RunRoute,
@@ -48,41 +49,50 @@ export const DEFAULT_RUN_PAGE_CHOICE: RunPageChoice = Object.freeze({
 
 const NO_ADDRESSES: RunAddresses = Object.freeze({
   delivered: false,
+  results: false,
   batches: false,
   phases: Object.freeze([]),
   profile: false,
 });
 
 /**
- * The addresses one Run's own evidence offers: Results' Rows always and its
- * Batches when it retained batch summaries, every plan phase it retained,
- * and Profile when it captured metrics. A Run with no delivered evidence —
- * queued, running, failed or canceled — has none. One frozen object per
- * immutable Run, so projections stay referentially equal.
+ * The addresses one Run's own evidence offers: Results' Rows when it
+ * delivered Results and their Batches when it retained batch summaries,
+ * every plan phase its Run Evidence delivered, and Profile when its capture
+ * kept metrics. A succeeded Run delivers Results and evidence; a failed or
+ * canceled one may deliver evidence alone (ADR-0181 decision 3). A Run that
+ * delivered nothing — queued, running, or ended without evidence — has
+ * none. One frozen object per immutable Run, so projections stay
+ * referentially equal.
  */
-export function offeredRunAddresses(run: QueryRun | null): RunAddresses {
-  if (run === null) return NO_ADDRESSES;
-  const cached = addressesByRun.get(run);
+export function offeredRunAddresses(run: QueryRun | null, evidence: RunEvidence | null): RunAddresses {
+  if (run === null && evidence === null) return NO_ADDRESSES;
+  let byRun = addressesByEvidence.get(evidence ?? NO_EVIDENCE);
+  if (!byRun) addressesByEvidence.set(evidence ?? NO_EVIDENCE, byRun = new WeakMap());
+  const cached = byRun.get(run ?? NO_RESULTS);
   if (cached) return cached;
   const addresses: RunAddresses = Object.freeze({
     delivered: true,
-    batches: run.batches.length > 0,
-    phases: Object.freeze(retainedPhases(run)),
-    profile: runProfileSource(run) !== null,
+    results: run !== null,
+    batches: run !== null && run.batches.length > 0,
+    phases: Object.freeze(retainedPhases(evidence)),
+    profile: runProfileSource(evidence) !== null,
   });
-  addressesByRun.set(run, addresses);
+  byRun.set(run ?? NO_RESULTS, addresses);
   return addresses;
 }
 
-const addressesByRun = new WeakMap<QueryRun, RunAddresses>();
+const NO_EVIDENCE = Object.freeze({});
+const NO_RESULTS = Object.freeze({});
+const addressesByEvidence = new WeakMap<object, WeakMap<object, RunAddresses>>();
 
 /**
  * The Run's plan phases in the engine's order, once each: a phase is addressed
  * by its engine id, which names the same phase on every Run.
  */
-function retainedPhases(run: QueryRun): { readonly id: string; readonly name: string }[] {
+function retainedPhases(evidence: RunEvidence | null): { readonly id: string; readonly name: string }[] {
   const seen = new Set<string>();
-  return [...run.planEvidence.artifacts]
+  return [...evidence?.plan.artifacts ?? []]
     .sort((left, right) => left.phase.order - right.phase.order)
     .flatMap((artifact) => {
       if (seen.has(artifact.phase.nativeId)) return [];
@@ -94,10 +104,10 @@ function retainedPhases(run: QueryRun): { readonly id: string; readonly name: st
 /**
  * The phase a Plan address shows when it names none: the executed plan, the
  * phase that ran, else the last phase of the same execution instance, else
- * the last one the Run retained.
+ * the last one the Run delivered.
  */
-export function preferredRunPhase(run: QueryRun): string | null {
-  const artifacts = [...run.planEvidence.artifacts].sort((left, right) => left.phase.order - right.phase.order);
+export function preferredRunPhase(evidence: RunEvidence | null): string | null {
+  const artifacts = [...evidence?.plan.artifacts ?? []].sort((left, right) => left.phase.order - right.phase.order);
   return (artifacts.find((artifact) => artifact.phase.nativeId === "physical.executed")
     ?? [...artifacts].reverse().find((artifact) => artifact.executionBinding === "sameExecutionInstance")
     ?? artifacts.at(-1))?.phase.nativeId ?? null;
@@ -120,37 +130,37 @@ export function initialRunRoute(choice: RunPageChoice): RunRoute {
 /**
  * The address one Run's page shows for `route`: the route itself where the
  * Run has it, else the nearest address it does have — its Rows for Batches it
- * did not retain, its preferred phase for a phase it did not retain. A Run
- * without delivered evidence keeps the route until it has some. The chosen
- * view always stays: every view states what it has, or why it has nothing.
+ * did not retain, its preferred phase for a phase it did not deliver. A Run
+ * that delivered nothing keeps the route until it does. The chosen view
+ * always stays: every view states what it has, or why it has nothing.
  */
-export function resolveRunRoute(run: QueryRun | null, route: RunRoute): RunRoute {
-  if (run === null) return route;
+export function resolveRunRoute(run: QueryRun | null, evidence: RunEvidence | null, route: RunRoute): RunRoute {
+  if (run === null && evidence === null) return route;
   if (route.view === "results") {
-    return route.part === "batches" && run.batches.length === 0
+    return route.part === "batches" && !(run !== null && run.batches.length > 0)
       ? { root: "run", view: "results", part: "rows" }
       : route;
   }
   if (route.view === "plan") {
-    const phases = offeredRunAddresses(run).phases;
+    const phases = offeredRunAddresses(run, evidence).phases;
     if (route.phase !== null && phases.some((phase) => phase.id === route.phase)) return route;
-    const preferred = preferredRunPhase(run);
+    const preferred = preferredRunPhase(evidence);
     return preferred === route.phase ? route : { root: "run", view: "plan", phase: preferred };
   }
   return route;
 }
 
 /**
- * Whether a Run Tab may stand at `route`. A Run without delivered evidence
+ * Whether a Run Tab may stand at `route`. A Run that delivered nothing
  * stands at whichever view was chosen when it was accepted and states its
  * outcome there; a delivered Run stands only at an address its evidence has.
  * A route of any other shape — a retired Summary or Arrow page, a plugin's
  * private page — is no address at all.
  */
-export function runRouteIsOffered(run: QueryRun | null, route: RunRoute): boolean {
+export function runRouteIsOffered(run: QueryRun | null, evidence: RunEvidence | null, route: RunRoute): boolean {
   if (!isRunRoute(route)) return false;
-  if (run === null) return true;
-  const resolved = resolveRunRoute(run, route);
+  if (run === null && evidence === null) return true;
+  const resolved = resolveRunRoute(run, evidence, route);
   return sameRunRoute(resolved, route);
 }
 
@@ -172,9 +182,13 @@ export function isRunRoute(value: unknown): value is RunRoute {
   }
 }
 
-/** Whether the reader can choose a view of this Run now: only a Run with evidence has views. */
-export function runViewsSelectable(run: QueryRun | null): run is QueryRun {
-  return run !== null;
+/**
+ * Whether the reader can choose a view of this Run now: only a Run that
+ * delivered Results or Run Evidence has views; a failed or canceled Run's
+ * evidence offers Plan and Profile, and its Results say why it has no rows.
+ */
+export function runViewsSelectable(run: QueryRun | null, evidence: RunEvidence | null): boolean {
+  return run !== null || evidence !== null;
 }
 
 /**
@@ -183,13 +197,14 @@ export function runViewsSelectable(run: QueryRun | null): run is QueryRun {
  * it, as far as this Run has it (ADR-0182 decision 2).
  */
 export function runViewRouteFor(
-  run: QueryRun,
+  run: QueryRun | null,
+  evidence: RunEvidence | null,
   current: RunRoute,
   choice: RunPageChoice,
   view: RunView,
 ): RunRoute {
   if (current.view === view) return current;
-  return resolveRunRoute(run, runViewRoute(choice, view));
+  return resolveRunRoute(run, evidence, runViewRoute(choice, view));
 }
 
 /** The choice once the reader chose `route`: its view, and its address in that view. */

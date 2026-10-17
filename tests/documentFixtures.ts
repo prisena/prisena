@@ -40,8 +40,12 @@ export interface RecordedDocument {
   projection(operation: DocumentOperationRef): unknown;
   /** The recorded first window of one rows read, as its framed bytes. */
   rowsFrame(operation: DocumentOperationRef): Uint8Array;
-  /** The recorded Query Run frame, when the plugin records one. */
-  queryFrame(): Uint8Array;
+  /** The recorded Query Run's Results frame, when the plugin records one. */
+  queryFrame(runtimeMetrics?: "collect" | "off"): Uint8Array;
+  /** The recorded Query Run's framed-result envelope, as JSON. */
+  queryEnvelope(runtimeMetrics?: "collect" | "off"): unknown;
+  /** The recorded Query Run's whole Run Evidence segment. */
+  queryEvidence(runtimeMetrics?: "collect" | "off"): Uint8Array;
 }
 
 function file(pluginId: string, name: string): URL {
@@ -60,11 +64,14 @@ export function recordedDocument(pluginId: string): RecordedDocument {
     rowsFrame: (operation) => new Uint8Array(readFileSync(
       file(pluginId, recordedOperation(index.rows, operation).file),
     )),
-    queryFrame: () => {
-      if (index.query === null) throw new Error(`${pluginId} records no Query`);
-      return new Uint8Array(readFileSync(file(pluginId, index.query.file)));
-    },
+    queryFrame: (runtimeMetrics = "collect") => new Uint8Array(readFileSync(file(pluginId, recordedRun(runtimeMetrics).file))),
+    queryEnvelope: (runtimeMetrics = "collect") => JSON.parse(readFileSync(file(pluginId, recordedRun(runtimeMetrics).envelope), "utf8")),
+    queryEvidence: (runtimeMetrics = "collect") => new Uint8Array(readFileSync(file(pluginId, recordedRun(runtimeMetrics).evidence))),
   };
+  function recordedRun(runtimeMetrics: "collect" | "off") {
+    if (index.query === null) throw new Error(`${pluginId} records no Query`);
+    return index.query[runtimeMetrics];
+  }
 }
 
 export const parquetDocument = recordedDocument("parquet");

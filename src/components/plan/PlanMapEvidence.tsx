@@ -1,11 +1,22 @@
 import { useI18n } from "../../i18n";
-import type { PlanCompleteness } from "../../types";
+import type { PlanCompleteness, RunEvidenceSummary } from "../../types";
+import { metricExactText } from "../../workbench/runMetrics";
 import {
   formatPlanMetricDisplayValue,
   formatPlanMetricExactValue,
   type PlanMapMetricPreview,
 } from "./planMapModel";
 
+type Translate = ReturnType<typeof useI18n>["t"];
+type Formats = ReturnType<typeof useI18n>["formats"];
+
+/**
+ * A Map card's metric reading (ADR-0182 decision 4): one engine Metric
+ * Summary of its Operator Instance, by the rule it names, beside its first
+ * `output_rows`, or that the instance reported none. A phase that reads no
+ * metrics draws nothing here. A Time of zero reads as not recorded and keeps
+ * its exact 0 in the card's title.
+ */
 export function PlanMapMetricObservation({
   preview,
   description,
@@ -14,6 +25,7 @@ export function PlanMapMetricObservation({
   description: string;
 }) {
   const { formats, t } = useI18n();
+  if (preview.kind === "absent") return null;
   if (preview.kind === "none") {
     return (
       <span className="plan-map-node__metric" aria-hidden="true">
@@ -22,54 +34,44 @@ export function PlanMapMetricObservation({
     );
   }
 
-  const { metric } = preview;
-  const partitionEvidence = metric.partition === undefined
-    ? null
-    : t("plan.partition", { partition: metric.partition });
-  const scopeEvidence = partitionEvidence
-    ? `${metric.scope} · ${partitionEvidence}`
-    : metric.scope;
-  const additionalObservationCount = preview.observationCount - 1 - (preview.outputRows ? 1 : 0);
-  const labels = metric.labels.map((label) => `${label.name}=${label.value}`).join(" · ");
-  const outputRowsMetric = preview.outputRows?.metric ?? null;
-  const displayMetric = formatPlanMetricDisplayValue(metric);
+  const { summary } = preview;
+  const additional = preview.summaryCount - 1 - (preview.outputRows ? 1 : 0);
+  const outputRows = preview.outputRows?.summary ?? null;
+  const display = formatPlanMetricDisplayValue(summary.value);
+  const exact = metricExactText(summary.value) ?? summary.nativeDisplay;
+  const outputRowsExact = outputRows ? metricExactText(outputRows.value) ?? outputRows.nativeDisplay : undefined;
 
   return (
     <span
       className="plan-map-node__metric"
       aria-hidden="true"
       title={description}
-      data-plan-metric-preview="captured-observation"
-      data-plan-metric-value={metric.value}
-      data-plan-metric-unit={metric.unit}
-      data-plan-metric-mode={metric.mode}
-      data-plan-metric-scope={metric.scope}
-      data-plan-metric-aggregation={metric.aggregation}
-      data-plan-metric-partition={metric.partition}
-      data-plan-metric-labels={labels || undefined}
-      data-plan-metric-observation-index={preview.observationIndex}
+      data-plan-metric-preview="summary"
+      data-plan-metric-value={exact}
+      data-plan-metric-variant={summary.value.variant}
+      data-plan-metric-rule={summary.rule}
+      data-plan-metric-summary-index={preview.summaryIndex}
+      data-plan-metric-summary-count={preview.summaryCount}
       data-plan-metric-observation-count={preview.observationCount}
-      data-plan-output-rows-value={outputRowsMetric?.value}
-      data-plan-output-rows-unit={outputRowsMetric?.unit}
-      data-plan-output-rows-observation-index={preview.outputRows?.observationIndex}
+      data-plan-output-rows-value={outputRowsExact}
     >
       <strong className="plan-map-node__metric-value">
-        <code title={`${metric.value} ${metric.unit}`}>{displayMetric.value}</code>
-        <small>{displayMetric.unit}</small>
+        {display === null
+          ? <em className="plan-metric-not-recorded" title={exact}>{t("plan.metricNotRecorded")}</em>
+          : <><code title={exact}>{display.value}</code><small>{display.unit}</small></>}
       </strong>
       <span className="plan-map-node__metric-context">
-        <small>{metric.name}</small>
-        <code>{scopeEvidence}</code>
-        {outputRowsMetric && (
-          <strong className="plan-map-node__output-rows" title={`${outputRowsMetric.name}: ${outputRowsMetric.value} ${outputRowsMetric.unit}`}>
-            <small>{outputRowsMetric.name}</small>
-            <code>{formatPlanMetricExactValue(outputRowsMetric.value)}</code>
-            <small>{outputRowsMetric.unit}</small>
+        <small>{summary.name}</small>
+        <code>{t(RULE_LABELS[summary.rule])}</code>
+        {outputRows && outputRowsExact !== undefined && (
+          <strong className="plan-map-node__output-rows" title={`${outputRows.name}: ${outputRowsExact}`}>
+            <small>{outputRows.name}</small>
+            <code>{formatPlanMetricExactValue(outputRowsExact)}</code>
           </strong>
         )}
-        {additionalObservationCount > 0 && (
+        {additional > 0 && (
           <em>{t("plan.mapMetricAdditionalShort", {
-            count: formats.number(additionalObservationCount),
+            count: formats.number(additional),
           })}</em>
         )}
       </span>
@@ -77,100 +79,62 @@ export function PlanMapMetricObservation({
   );
 }
 
+/** The engine rule a summary names (ADR-0181 decision 8), as Profile also states it. */
+export const RULE_LABELS = {
+  sum: "plan.metricRuleSum",
+  earliest: "plan.metricRuleEarliest",
+  latest: "plan.metricRuleLatest",
+  pruningSum: "plan.metricRulePruningSum",
+  ratio: "plan.metricRuleRatio",
+} as const satisfies Record<RunEvidenceSummary["rule"], Parameters<Translate>[0]>;
+
 export function describePlanMapMetricPreview(
   preview: PlanMapMetricPreview,
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
+  t: Translate,
+  formats: Formats,
 ) {
+  if (preview.kind === "absent") return "";
   if (preview.kind === "none") return t("plan.noNodeMetrics");
-  const primary = describePlanMapMetricObservation(
-    preview.metric,
-    preview.observationIndex,
-    preview.observationCount,
-    t,
-    formats,
-  );
+  const primary = describeSummary(preview.summary, preview.summaryIndex, preview, t, formats);
   if (!preview.outputRows) return primary;
-  return `${primary} ${describePlanMapMetricObservation(
-    preview.outputRows.metric,
-    preview.outputRows.observationIndex,
-    preview.observationCount,
-    t,
-    formats,
-  )}`;
+  return `${primary} ${describeSummary(preview.outputRows.summary, preview.outputRows.summaryIndex, preview, t, formats)}`;
 }
 
-function describePlanMapMetricObservation(
-  metric: Extract<PlanMapMetricPreview, { kind: "capturedObservation" }>["metric"],
-  observationIndex: number,
-  observationCount: number,
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
+function describeSummary(
+  summary: RunEvidenceSummary,
+  index: number,
+  preview: Extract<PlanMapMetricPreview, { kind: "summary" }>,
+  t: Translate,
+  formats: Formats,
 ) {
-  const partitionEvidence = metric.partition === undefined
-    ? null
-    : t("plan.partition", { partition: metric.partition });
-  const scopeEvidence = partitionEvidence
-    ? `${metric.scope} · ${partitionEvidence}`
-    : metric.scope;
-  const labels = metric.labels.map((label) => `${label.name}=${label.value}`).join(" · ");
+  const exact = metricExactText(summary.value);
   return t("plan.mapMetricPreviewTitle", {
-    current: formats.number(observationIndex + 1),
-    total: formats.number(observationCount),
-    metric: metric.name,
-    value: metric.value,
-    unit: metric.unit,
-    mode: metric.mode,
-    scope: scopeEvidence,
-    aggregation: metric.aggregation,
-    labels: labels || t("plan.profileNoLabels"),
+    current: formats.number(index + 1),
+    total: formats.number(preview.summaryCount),
+    metric: summary.name,
+    value: exact ?? summary.nativeDisplay,
+    display: summary.nativeDisplay,
+    rule: t(RULE_LABELS[summary.rule]),
+    sources: formats.number(summary.sources.length),
+    observations: formats.number(preview.observationCount),
   });
 }
 
 export function summarizePlanMapMetricPreview(
   preview: PlanMapMetricPreview,
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
+  t: Translate,
+  formats: Formats,
 ) {
+  if (preview.kind === "absent") return "";
   if (preview.kind === "none") return t("plan.noNodeMetrics");
-  const primary = summarizePlanMapMetricObservation(
-    preview.metric,
-    preview.observationIndex,
-    preview.observationCount,
-    t,
-    formats,
-  );
-  if (!preview.outputRows) return primary;
-  return `${primary} ${summarizePlanMapMetricObservation(
-    preview.outputRows.metric,
-    preview.outputRows.observationIndex,
-    preview.observationCount,
-    t,
-    formats,
-  )}`;
-}
-
-function summarizePlanMapMetricObservation(
-  metric: Extract<PlanMapMetricPreview, { kind: "capturedObservation" }>["metric"],
-  observationIndex: number,
-  observationCount: number,
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
-) {
-  const partitionEvidence = metric.partition === undefined
-    ? null
-    : t("plan.partition", { partition: metric.partition });
-  const scopeEvidence = partitionEvidence
-    ? `${metric.scope} · ${partitionEvidence}`
-    : metric.scope;
-  return t("plan.mapMetricPreviewAria", {
-    current: formats.number(observationIndex + 1),
-    total: formats.number(observationCount),
-    metric: metric.name,
-    value: metric.value,
-    unit: metric.unit,
-    scope: scopeEvidence,
+  const summarize = (summary: RunEvidenceSummary) => t("plan.mapMetricPreviewAria", {
+    metric: summary.name,
+    display: summary.nativeDisplay,
+    rule: t(RULE_LABELS[summary.rule]),
   });
+  return preview.outputRows
+    ? `${summarize(preview.summary)} ${summarize(preview.outputRows.summary)}`
+    : summarize(preview.summary);
 }
 
 export function describeCollapsedPlanMapBranch(

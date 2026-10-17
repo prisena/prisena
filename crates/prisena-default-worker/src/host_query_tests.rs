@@ -249,12 +249,27 @@ impl HostedPlugin {
     }
 
     fn submit_function_query(&self, function_id: &str, session_handle: &str, sql: &str) -> String {
+        self.submit_function_query_with(function_id, session_handle, sql, "collect")
+    }
+
+    /// Submit with the Run Input's runtime metrics `collect` or `off`.
+    fn submit_function_query_with(
+        &self,
+        function_id: &str,
+        session_handle: &str,
+        sql: &str,
+        runtime_metrics: &str,
+    ) -> String {
         self.workbench
             .submit_session_query(
                 function_id,
                 session_handle,
                 PrivateFormatPayload::new(
-                    serde_json::to_vec(&serde_json::json!({ "sql": sql, "captureProfile": { "runtimeMetrics": "collect" } })).unwrap(),
+                    serde_json::to_vec(&serde_json::json!({
+                        "sql": sql,
+                        "captureProfile": { "runtimeMetrics": runtime_metrics },
+                    }))
+                    .unwrap(),
                 )
                 .unwrap(),
                 Self::policy(),
@@ -265,6 +280,52 @@ impl HostedPlugin {
     /// Run one Query to success and return its validated frame.
     fn query(&self, session_handle: &str, sql: &str) -> Vec<u8> {
         self.function_query("parquet.query", session_handle, sql)
+    }
+
+    /// One succeeded Query claimed as the WebView claims it (ADR-0181
+    /// decision 2): its Results frame, then every chunk of its Run Evidence
+    /// segment once, in order, then one acknowledgement for both.
+    fn claim_query(&self, session_handle: &str, sql: &str) -> ClaimedQuery {
+        self.claim_function_query("parquet.query", session_handle, sql)
+    }
+
+    fn claim_function_query(
+        &self,
+        function_id: &str,
+        session_handle: &str,
+        sql: &str,
+    ) -> ClaimedQuery {
+        self.claim_function_query_with(function_id, session_handle, sql, "collect")
+    }
+
+    fn claim_function_query_with(
+        &self,
+        function_id: &str,
+        session_handle: &str,
+        sql: &str,
+        runtime_metrics: &str,
+    ) -> ClaimedQuery {
+        let job_id =
+            self.submit_function_query_with(function_id, session_handle, sql, runtime_metrics);
+        let snapshot = self.wait_terminal(&job_id);
+        assert_eq!(state(&snapshot), JobState::Succeeded, "{snapshot:?}");
+        let result = self.workbench.fetch_result(&job_id).unwrap().unwrap();
+        let worker_job_id = result
+            .reference
+            .job
+            .as_ref()
+            .and_then(|job| job.job_id.clone())
+            .expect("a result names its Worker Job");
+        let (envelope, segment) = run_evidence_segment(self, &job_id);
+        self.workbench
+            .accept_decoded_result(&job_id, snapshot.result.unwrap())
+            .unwrap();
+        ClaimedQuery {
+            frame: result.private_result,
+            worker_job_id,
+            envelope,
+            segment,
+        }
     }
 
     fn function_query(&self, function_id: &str, session_handle: &str, sql: &str) -> Vec<u8> {
@@ -487,12 +548,14 @@ fn rows(batches: &[RecordBatch]) -> usize {
     batches.iter().map(RecordBatch::num_rows).sum()
 }
 
-/// Open, `SELECT * FROM data LIMIT 5`, decode the frame, assert 5 Arrow rows.
+/// Open, `SELECT * FROM data LIMIT 5`, decode the frame, assert 5 Arrow rows
+/// and a Results header without plan evidence beside a segment of the four
+/// plan phases (scenario 30).
 fn select_five_rows(plugin_id: &str) {
     let hosted = HostedPlugin::start(plugin_id);
     let session = hosted.open_demo();
-    let frame = hosted.query(&session, "SELECT * FROM data LIMIT 5");
-    let (header, schema, batches) = decode_frame(&frame);
+    let claimed = hosted.claim_query(&session, "SELECT * FROM data LIMIT 5");
+    let (header, schema, batches) = decode_frame(&claimed.frame);
     assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA);
     assert_eq!(header["sql"], "SELECT * FROM data LIMIT 5");
     assert_eq!(header["engineVersion"], datafusion::DATAFUSION_VERSION);
@@ -510,13 +573,8 @@ fn select_five_rows(plugin_id: &str) {
             .iter()
             .any(|field| field.name() == "trip_id")
     );
-    assert_eq!(
-        header["planEvidence"]["artifacts"]
-            .as_array()
-            .unwrap()
-            .len(),
-        4
-    );
+    assert!(header.get("planEvidence").is_none());
+    assert_eq!(claimed.plan_phases().len(), 4);
     assert!(
         !header["observedEngineOptions"]
             .as_array()
@@ -531,6 +589,71 @@ fn parquet_query_runs_through_the_host_api_and_returns_arrow_rows() {
     select_five_rows("parquet");
 }
 
+/// One Query's Results frame, Run envelope and Run Evidence segment, as
+/// the WebView receives them.
+struct ClaimedQuery {
+    frame: Vec<u8>,
+    /// The Worker-local Job identity the result's envelope states.
+    worker_job_id: String,
+    envelope: prisena_format_plugin_contract::QueryRunEnvelopeV1,
+    /// The segment's chunks, joined in order.
+    segment: Vec<u8>,
+}
+
+impl ClaimedQuery {
+    fn records(&self) -> Vec<serde_json::Value> {
+        segment_records(&self.segment)
+    }
+
+    /// The segment's four plan phases, in order.
+    fn plan_phases(&self) -> Vec<serde_json::Value> {
+        self.records()
+            .into_iter()
+            .filter(|record| record["record"] == "planPhase")
+            .map(|record| record["artifact"].clone())
+            .collect()
+    }
+}
+
+fn segment_records(bytes: &[u8]) -> Vec<serde_json::Value> {
+    bytes
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_slice(line).unwrap())
+        .collect()
+}
+
+/// Fetch a fetched result's Run Evidence segment chunk by chunk, as the
+/// WebView does, and return its bytes with the envelope that states them.
+fn run_evidence_segment(
+    hosted: &HostedPlugin,
+    job_id: &str,
+) -> (prisena_format_plugin_contract::QueryRunEnvelopeV1, Vec<u8>) {
+    workbench_evidence_segment(&hosted.workbench, job_id)
+}
+
+/// [`run_evidence_segment`] through any Workbench.
+fn workbench_evidence_segment(
+    workbench: &Workbench,
+    job_id: &str,
+) -> (prisena_format_plugin_contract::QueryRunEnvelopeV1, Vec<u8>) {
+    let result = workbench.fetch_result(job_id).unwrap().unwrap();
+    let envelope = result.query_run.expect("a Query states its Run envelope");
+    let segment = envelope.evidence_segment;
+    let mut bytes = Vec::new();
+    for ordinal in 0..segment.chunks {
+        let chunk = workbench
+            .fetch_evidence_chunk(job_id, ordinal)
+            .unwrap()
+            .expect("each chunk is fetched once, in order");
+        assert_eq!(chunk.ordinal, ordinal);
+        assert_eq!(chunk.final_chunk, ordinal + 1 == segment.chunks);
+        bytes.extend(chunk.bytes);
+    }
+    assert_eq!(bytes.len() as u64, segment.bytes);
+    (envelope, bytes)
+}
+
 /// Fetch a result's Run Evidence segment chunk by chunk, as the WebView
 /// does, and return its records with the envelope that states them.
 fn run_evidence_records(
@@ -540,27 +663,8 @@ fn run_evidence_records(
     prisena_format_plugin_contract::QueryRunEnvelopeV1,
     Vec<serde_json::Value>,
 ) {
-    let result = hosted.workbench.fetch_result(job_id).unwrap().unwrap();
-    let envelope = result.query_run.expect("a Query states its Run envelope");
-    let segment = envelope.evidence_segment;
-    let mut bytes = Vec::new();
-    for ordinal in 0..segment.chunks {
-        let chunk = hosted
-            .workbench
-            .fetch_evidence_chunk(job_id, ordinal)
-            .unwrap()
-            .expect("each chunk is fetched once, in order");
-        assert_eq!(chunk.ordinal, ordinal);
-        assert_eq!(chunk.final_chunk, ordinal + 1 == segment.chunks);
-        bytes.extend(chunk.bytes);
-    }
-    assert_eq!(bytes.len() as u64, segment.bytes);
-    let records = bytes
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-        .map(|line| serde_json::from_slice(line).unwrap())
-        .collect::<Vec<serde_json::Value>>();
-    (envelope, records)
+    let (envelope, bytes) = run_evidence_segment(hosted, job_id);
+    (envelope, segment_records(&bytes))
 }
 
 fn kinds(records: &[serde_json::Value]) -> Vec<&str> {
@@ -832,7 +936,8 @@ fn parquet_metadata_queries_count_from_the_retained_rows_and_keep_the_revision()
     let (session, _) = hosted.open_file("parquet.open.v1", &path, b"{}").unwrap();
 
     let sql = "SELECT COUNT(*) AS n FROM pages";
-    let (header, _, batches) = decode_frame(&hosted.query(&session, sql));
+    let claimed = hosted.claim_query(&session, sql);
+    let (header, _, batches) = decode_frame(&claimed.frame);
     assert_eq!(header["tables"], serde_json::json!(["pages"]));
     let pages = batches[0]
         .column(0)
@@ -841,7 +946,7 @@ fn parquet_metadata_queries_count_from_the_retained_rows_and_keep_the_revision()
         .unwrap()
         .value(0);
     assert_eq!(pages, 888);
-    let plan = header["planEvidence"].to_string();
+    let plan = serde_json::to_string(&claimed.plan_phases()).unwrap();
     assert!(plan.contains("PlaceholderRowExec"), "{plan}");
     assert!(!plan.contains("DataSourceExec"), "{plan}");
 
@@ -1675,7 +1780,7 @@ fn record_document_payloads(
 ) {
     use prisena_model::browser_mock::{
         BROWSER_MOCK_DOCUMENTS_SCHEMA_V1, BrowserMockDocumentIndexV1, RecordedOperationClass,
-        RecordedQuery,
+        RecordedQuery, RecordedQueryRun,
     };
     use prisena_model::document::OpenDocumentResultV1;
     let hosted = HostedPlugin::start(plugin_id);
@@ -1740,13 +1845,47 @@ fn record_document_payloads(
         .expect("an operation key names its format");
     let query_function = format!("{format_id}.query");
     let query = hosted.describes_function(&query_function).then(|| {
-        let frame = hosted.function_query(&query_function, &session, query);
-        let (header, _, _) = decode_frame(&frame);
-        assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA);
-        std::fs::write(directory.join("query-run.bin"), &frame).unwrap();
+        // Claimed as the WebView claims a Run (ADR-0181 decision 2): the
+        // Results frame, the envelope the Host frames it with, and every
+        // chunk of the Run Evidence segment, joined — once with runtime
+        // metrics collected and once with them off.
+        let record = |runtime_metrics: &str, prefix: &str| {
+            let claimed =
+                hosted.claim_function_query_with(&query_function, &session, query, runtime_metrics);
+            let (header, _, _) = decode_frame(&claimed.frame);
+            assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA);
+            let envelope = prisena_core::host_api::FormatJobResultEnvelope {
+                worker_job_id: claimed.worker_job_id.clone(),
+                payload_kind: prisena_core::host_api::FormatPayloadKind::Binary,
+                payload_bytes: claimed.frame.len() as u64,
+                publishes_session: false,
+                query_run: Some(claimed.envelope.clone()),
+                generation_result: None,
+            };
+            assert_eq!(
+                claimed.segment.len() as u64,
+                claimed.envelope.evidence_segment.bytes
+            );
+            let run = RecordedQueryRun {
+                file: format!("{prefix}-run.bin"),
+                envelope: format!("{prefix}-envelope.json"),
+                evidence: format!("{prefix}-evidence.bin"),
+            };
+            std::fs::write(directory.join(&run.file), &claimed.frame).unwrap();
+            std::fs::write(
+                directory.join(&run.envelope),
+                format!("{}\n", serde_json::to_string_pretty(&envelope).unwrap()),
+            )
+            .unwrap();
+            std::fs::write(directory.join(&run.evidence), &claimed.segment).unwrap();
+            run
+        };
+        let collect = record("collect", "query");
+        let off = record("off", "query-off");
         RecordedQuery {
             sql: query.to_owned(),
-            file: "query-run.bin".to_owned(),
+            collect,
+            off,
         }
     });
     let (projections, rows) = (recorder.projections, recorder.rows);

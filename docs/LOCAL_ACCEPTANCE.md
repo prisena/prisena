@@ -198,9 +198,9 @@ comparison use the off state.
    selecting an operator puts its quick look beside the Map (kind, label,
    attributes with output schema, then its summary metrics) with **Show in
    Profile** and **Show in Raw**, the latter marking its Raw line, and a Plan
-   Phase Pair shows the same quick look on each side. Profile states what its
-   bounded metrics hold, and a Run made with metrics off says so and offers
-   its SQL with metrics. Choosing a view by its Tab, a toggle or an Outline
+   Phase Pair shows the same quick look on each side. Profile reads every
+   Operator Instance's observations, and a Run made with metrics off says so
+   and offers its SQL with metrics. Choosing a view by its Tab, a toggle or an Outline
    row adds a Back/Forward position, Back returns to the view before, and the
    next Run opens on the view chosen last. The Secondary Side Bar's Properties
    states the file with its Revision and access (remote requests and bytes
@@ -215,6 +215,38 @@ comparison use the off state.
    400×270 — below 240px tall the head and SQL give way and its actions sit
    beside the Tabs — and at 980×680 with both Side Bars open, in an Editor
    Window, and in light, dark and system appearance.
+
+   Then read Runs' Run Evidence (ADR-0181; #656 scenarios 8, 18, 26, 28, 32
+   and 33; not yet accepted natively). With Collect metrics on, run the
+   Browser Mock's recorded statement (`test-data/mock/documents/parquet/index.json`,
+   `query.sql`) against `prisena-demo.parquet` (scenario 18): Profile's
+   Operators lists every Operator Instance, including the RepartitionExec that
+   reports more than the 64 observations the retired header kept per node; each
+   instance's other observations open behind its disclosure; the DataSourceExec
+   keeps its repeated `output_rows` of partition 0 as two rows; a Time the
+   engine did not record reads "not recorded" with its exact 0 in the hover;
+   and Observations reaches every sequence by search. Then the Capture
+   Outcomes (scenario 26), none of which changes the Run's state: a succeeded
+   Run is complete (no head word; Profile's Tab its count); with metrics off
+   Profile's Tab reads `off`; a long real Query canceled with metrics on ends
+   Canceled with "partial metrics" in its head, its Plan and Profile offered,
+   its Results saying it has no rows and Profile saying why once; with
+   "Metrics budget for one Run" lowered to 16 MiB, a statement whose metrics
+   exceed it keeps its Results and Plan, and Profile says at least how many
+   observations exceeded which budget and to raise it in Settings › Worker;
+   a Run canceled while its evidence is delivered reads "metrics not kept"
+   and Profile "you canceled while they were being kept". Worker loss
+   (scenarios 8 and 28): stop the Worker (`pkill -9 -f prisena-default-worker`)
+   while a `/* prisena-test:hold */` Run waits — it fails as `workerLost`, and
+   every ended Run keeps its Results, Plan and Profile; stopped while a large
+   segment is still arriving, the Run keeps its Results, Plan names the phases
+   that arrived (`3 of 4`) and Profile says its Worker stopped while they were
+   being delivered. Closing a Run Tab during delivery (scenario 32) closes it
+   at once and installs nothing; the resource report's
+   `staged-evidence-bytes` returns to its earlier value once a Run's evidence
+   is acknowledged, discarded or released. Across windows (scenario 33): with
+   the Worker stopped, move a Run Tab to an Editor Window and back — its Plan
+   and Profile still read, since nothing is fetched again.
 
    Then the keys and the **Query** menu ([#658](https://github.com/prisena/prisena/issues/658);
    not yet accepted natively): with the caret in the SQL editor, ⌘↩ starts

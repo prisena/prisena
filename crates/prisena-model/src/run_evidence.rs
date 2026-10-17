@@ -3,10 +3,10 @@
 //! one JSON record per line (NDJSON) and fetched in fixed chunks of
 //! [`RUN_EVIDENCE_CHUNK_BYTES`].
 //!
-//! These are additive, serialize-only output definitions. The current Query
-//! executor still emits its V2 frame and bounded metrics; this module does
-//! not implement capture, staging or segmented delivery. A later change will
-//! emit these records and decode them with their generated validators.
+//! Every started Query writes one (the Worker crate's Query executor); the
+//! WebView decodes it with the validators generated from these
+//! serialize-only definitions. A Run's Results frame
+//! (`prisena-query-run-result-v3`) carries neither its plan nor its metrics.
 //!
 //! The segment holds, in byte order: one `head`, the four `planPhase`
 //! records of [`RUN_PLAN_PHASES_V1`] in that order, then — when the Run
@@ -17,8 +17,8 @@
 //! field-length caps: the per-Run budget keeps all runtime evidence or none of
 //! it (ADR-0181 decisions 4 and 8). The head and the plan phases sit outside
 //! that budget and are bounded on their own: every collection and string in
-//! them has a static cap (the V2 header's identity, SQL and engine-version
-//! caps, the plan maxima of `query_result`, [`MAX_RUN_PLAN_IDENTITY_CHARS`]
+//! them has a static cap (the Results header's identity, SQL and
+//! engine-version caps, the plan maxima of `query_result`, [`MAX_RUN_PLAN_IDENTITY_CHARS`]
 //! and [`MAX_RUN_PLAN_PROJECTIONS_V1`]), so the plan half of a segment has a
 //! total bound. A byte bound is stated as `maxLength`, which it implies; the
 //! decoder checks the exact UTF-8 bytes against the head's declared limits.
@@ -96,13 +96,13 @@ pub const MAX_RUN_PLAN_PROJECTIONS_V1: usize = 1;
 /// index (`{runId}/plan/{phase}/node/{n}`), which stays below twice the Run
 /// identity's cap.
 pub const MAX_RUN_PLAN_IDENTITY_CHARS: usize = 2 * MAX_IDENTITY_CHARS;
-/// The operator graph's established name; the version distinguishes the new
-/// plan-only nodes from the current V2 frame's metric-bearing graph nodes.
+/// The operator graph's established name; the version distinguishes these
+/// plan-only nodes from the retired V2 frame's metric-bearing graph nodes.
 pub const RUN_PLAN_PROJECTION_SCHEMA: &str = crate::query_result::OPERATOR_GRAPH_SCHEMA;
 /// Version 2 removes bounded embedded metrics and links executed nodes to
 /// the Run Evidence segment's independently complete operator instances.
 pub const RUN_PLAN_PROJECTION_VERSION: u16 = 2;
-/// One fact for each of the eight plan-only shortfall kinds. The future
+/// One fact for each of the eight plan-only shortfall kinds. The WebView's
 /// decoder also checks kind uniqueness; runtime metrics have no shortfalls.
 const MAX_PLAN_NODE_SHORTFALLS_V1: usize = 8;
 /// A canonical non-negative decimal integer, without a field-length cap.
@@ -285,8 +285,8 @@ pub struct RunPlanProducerV1 {
     pub engine_version: &'static str,
 }
 
-/// The plan-only limits stated by the new segment. The current V2 frame's
-/// metric count and field-length caps deliberately do not enter this contract.
+/// The plan-only limits a segment states. The retired V2 frame's metric
+/// count and field-length caps deliberately do not enter this contract.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunPlanEvidenceLimitsV1 {
@@ -318,9 +318,10 @@ impl RunPlanEvidenceLimitsV1 {
     };
 }
 
-/// One phase in the new segment, independent of the current frame's embedded
-/// bounded metric projections. The raw plan and its graph retain their own
-/// limits, and every string and collection here has a static cap.
+/// One plan phase of a segment, without metrics: a Run's metrics are its
+/// operator, observation and summary records. The raw plan and its graph
+/// retain their own limits, and every string and collection here has a
+/// static cap.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunPlanArtifactV1 {
@@ -404,8 +405,8 @@ pub struct RunPlanNodeAttributeV1 {
     pub value: String,
 }
 
-/// The graph version inside the first Run Evidence segment format. The
-/// legacy metric-bearing projection remains at version 1 in the V2 frame.
+/// The graph version inside the first Run Evidence segment format; version 1
+/// was the retired V2 frame's metric-bearing projection.
 #[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunPlanProjectionSchemaV1 {

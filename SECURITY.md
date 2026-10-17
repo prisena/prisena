@@ -518,8 +518,9 @@ automated and Browser Mock checks cover distinct scopes.
   range, return an explicit unavailable result rather than exposing encoded
   values as rows.
 - Plan Artifacts and Plan Projections have explicit per-Artifact text, node,
-  edge, attribute, metric, label, and warning limits. Any truncation or partial
-  coverage is reported in the evidence payload.
+  edge, attribute and warning limits. Any truncation or partial coverage is
+  reported in the evidence payload. A Run's metrics are never truncated: its
+  per-Run budget either keeps every observation or keeps none and says so.
 - The application has no arbitrary WebView shell command or inbound server.
   Its supervised Worker process and explicit S3-compatible discovery/reading
   are deliberate native process and network interfaces.

@@ -60,11 +60,11 @@ describe("every plugin's Run is the one shared Run", () => {
   test("offered addresses follow the Run's own evidence, whichever plugin produced it", () => {
     const parquet = mockParquetPluginRun("run-parquet");
     const counted = parquetPluginRun({ ...mockQueryRun, runId: "run-count" }, COUNT_PROVIDER);
-    expect(offeredRunAddresses(parquet)).toMatchObject({ delivered: true, batches: true, profile: true });
-    expect(offeredRunAddresses(parquet).phases.map((phase) => phase.id)).toEqual(
-      mockQueryRun.planEvidence.artifacts.map((artifact) => artifact.phase.nativeId));
-    expect(offeredRunAddresses(counted)).toEqual(offeredRunAddresses(parquet));
-    expect(offeredRunAddresses(parquet)).toBe(offeredRunAddresses(parquet));
+    expect(offeredRunAddresses(parquet, parquet.evidence)).toMatchObject({ delivered: true, results: true, batches: true, profile: true });
+    expect(offeredRunAddresses(parquet, parquet.evidence).phases.map((phase) => phase.id)).toEqual(
+      mockQueryRun.evidence.plan.artifacts.map((artifact) => artifact.phase.nativeId));
+    expect(offeredRunAddresses(counted, counted.evidence)).toEqual(offeredRunAddresses(parquet, parquet.evidence));
+    expect(offeredRunAddresses(parquet, parquet.evidence)).toBe(offeredRunAddresses(parquet, parquet.evidence));
   });
 });
 
@@ -169,8 +169,8 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
 
   test("a newer Run leaves the older Run Tab's snapshot and pages untouched", () => {
     const older = mockParquetPluginRun("run-older");
-    const newer = mockParquetPluginRun("run-newer", { totalRows: 7,
-      planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] } });
+    const newer = mockParquetPluginRun("run-newer", { totalRows: 7, evidence: { ...mockQueryRun.evidence,
+      plan: { ...mockQueryRun.evidence.plan, artifacts: [] } } });
     let state = reduce(running(opened(), "session-a", "attempt-1", "run-older"), { type: "run/succeeded",
       sessionId: "session-a", attemptId: "attempt-1", query: older });
     const [first] = runTabs(state);
@@ -185,11 +185,12 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     if (oldTab?.kind !== "run") throw new Error("Older Run Tab disappeared");
     expect(oldTab.run).toBe(first.run);
     expect(oldTab.run).toEqual({ ...older, displayOrdinal: 1 });
-    expect(offeredRunAddresses(oldTab.run).phases.length).toBeGreaterThan(0);
+    expect(oldTab.evidence).toBe(oldTab.run?.evidence ?? null);
+    expect(offeredRunAddresses(oldTab.run, oldTab.evidence).phases.length).toBeGreaterThan(0);
     expect(oldTab.route).toEqual({ root: "run", view: "plan", phase: "physical.executed" });
     const newTab = tabs.find(tab => tab.id !== first.id);
     expect(newTab?.kind === "run" && newTab.run).toEqual({ ...newer, displayOrdinal: 2 });
-    expect(newTab?.kind === "run" && offeredRunAddresses(newTab.run).phases).toEqual([]);
+    expect(newTab?.kind === "run" && offeredRunAddresses(newTab.run, newTab.evidence).phases).toEqual([]);
     // The chosen view carried to the newer Run's page, which retained no phase.
     expect(newTab?.kind === "run" && newTab.route).toEqual({ root: "run", view: "plan", phase: null });
   });
@@ -204,7 +205,8 @@ describe("Browser Mock publishes its recorded Run as the Session's producer", ()
     expect(run.providerId).toBe(PARQUET_PROVIDER_ID);
     expect(run.sql).toBe("SELECT 1");
     expect(run.table.numRows).toBe(recordedQueryRun.table.numRows);
-    expect(run.planEvidence.origin).toBe("browserMock");
+    expect(run.evidence.origin).toBe("browserMock");
+    expect(run.evidence.capture).toEqual({ outcome: "complete" });
     let state = reduce(createInspectorWorkspaceState(), { type: "session/opened",
       placement: "current", session: { overview, openedAt: overview.modifiedAt } });
     state = running(state, overview.sessionId, "attempt-mock", run.runId);
@@ -214,7 +216,7 @@ describe("Browser Mock publishes its recorded Run as the Session's producer", ()
 
     const { worker: _producer, ...standalone } = overview;
     const producerless = await browserMockDocumentQueryRun(standalone,
-      { runId: "run-standalone", sql: "SELECT 1", durationMs: 1 });
+      { runId: "run-standalone", sql: "SELECT 1", durationMs: 1, captureProfile: { runtimeMetrics: "collect" } });
     expect(producerless.providerId).toBeNull();
   });
 });

@@ -46,6 +46,7 @@ import { activeWorkspaceNavigationLocation } from "../src/workbench/workspaceNav
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { mockOverview } from "./documentFixtures";
+import { runEvidenceFor } from "./planEvidenceFixtures";
 import { idleGeneratorController } from "./generationFixtures";
 import { buttonNamed, mountReactDom } from "./reactDomFixture";
 import { PLANNING_FAILURE, acceptRun, completeRun, runTabOf, submitRun, succeedRun } from "./runFixtures";
@@ -301,11 +302,11 @@ describe("scenario 40: Results' two views (ADR-0182 decision 2)", () => {
   });
 
   test("a Run without summaries is never addressed at its Batches", () => {
-    expect(offeredRunAddresses(unbatched).batches).toBe(false);
-    expect(resolveRunRoute(unbatched, BATCHES)).toEqual(ROWS);
-    expect(runRouteIsOffered(unbatched, BATCHES)).toBe(false);
-    expect(offeredRunAddresses(mockQueryRun).batches).toBe(true);
-    expect(runRouteIsOffered(mockQueryRun, BATCHES)).toBe(true);
+    expect(offeredRunAddresses(unbatched, unbatched.evidence).batches).toBe(false);
+    expect(resolveRunRoute(unbatched, unbatched.evidence, BATCHES)).toEqual(ROWS);
+    expect(runRouteIsOffered(unbatched, unbatched.evidence, BATCHES)).toBe(false);
+    expect(offeredRunAddresses(mockQueryRun, mockQueryRun.evidence).batches).toBe(true);
+    expect(runRouteIsOffered(mockQueryRun, mockQueryRun.evidence, BATCHES)).toBe(true);
   });
 });
 
@@ -395,7 +396,7 @@ describe("scenario 42: a Run Tab's Outline (ADR-0182 decision 5)", () => {
     } finally { await outline.dom.dispose(); }
 
     // No Plan retained and no metrics captured: neither view is listed.
-    const bare = { ...unbatched, planEvidence: { ...unbatched.planEvidence, artifacts: [] } };
+    const bare: QueryRun = { ...unbatched, evidence: runEvidenceFor({ ...unbatched.evidence.plan, artifacts: [] }, null) };
     const minimal = await mountOutline(runSession(bare, ROWS));
     try {
       expect(minimal.rows().map((element) => element.textContent)).toEqual(["Run", "Results", "Rows"]);
@@ -415,7 +416,7 @@ describe("scenario 42: a Run Tab's Outline (ADR-0182 decision 5)", () => {
     const outline = await mountOutline(runSession(mockQueryRun, EXECUTED));
     try {
       // The current view opens on its phases, in the engine's names.
-      const phases = mockQueryRun.planEvidence.artifacts.map((artifact) => artifact.phase.nativeName);
+      const phases = mockQueryRun.evidence.plan.artifacts.map((artifact) => artifact.phase.nativeName);
       for (const phase of phases) expect(outline.row(phase)).toBeDefined();
       expect(outline.row("Physical executed").getAttribute("aria-current")).toBe("location");
       await outline.dom.click(outline.row("Optimized logical"));
@@ -445,10 +446,10 @@ describe("scenario 44: navigation between a Run page's views (ADR-0182 decision 
       { root: "run", view: "profile", part: "operators", operator: "node-1" }, { root: "run", view: "metrics" },
       { root: "run", view: "plan", phase: "physical.unretained" },
     ]) {
-      expect(isRunRoute(route) && runRouteIsOffered(mockQueryRun, route as RunRoute)).toBe(false);
+      expect(isRunRoute(route) && runRouteIsOffered(mockQueryRun, mockQueryRun.evidence, route as RunRoute)).toBe(false);
       expect(go(state, "run-1", route as unknown as InspectionRoute)).toBe(state);
     }
-    expect(RUN_VIEWS.map((view) => isRunRoute(resolveRunRoute(mockQueryRun,
+    expect(RUN_VIEWS.map((view) => isRunRoute(resolveRunRoute(mockQueryRun, mockQueryRun.evidence,
       view === "results" ? ROWS : view === "plan" ? { root: "run", view, phase: null } : OPERATORS)))).toEqual([true, true, true]);
   });
 
@@ -536,8 +537,9 @@ describe("scenario 44: navigation between a Run page's views (ADR-0182 decision 
     expect(routeOf(state, "run-3")).toEqual(BATCHES);
     // A phase the next Run did not retain falls to its executed phase.
     state = go(choose(state, "run-3", "plan"), "run-3", OPTIMIZED);
-    const executedOnly = { ...mockQueryRun, planEvidence: { ...mockQueryRun.planEvidence,
-      artifacts: mockQueryRun.planEvidence.artifacts.filter((artifact) => artifact.phase.nativeId === "physical.executed") } };
+    const executedOnly: QueryRun = { ...mockQueryRun, evidence: runEvidenceFor({ ...mockQueryRun.evidence.plan,
+      artifacts: mockQueryRun.evidence.plan.artifacts.filter((artifact) => artifact.phase.nativeId === "physical.executed") },
+    mockQueryRun.evidence.metrics) };
     state = ran(state, "run-4", executedOnly);
     expect(routeOf(state, "run-4")).toEqual(EXECUTED);
     expect(state.runPage).toMatchObject({ view: "plan", phase: "logical.optimized" });

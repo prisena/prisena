@@ -657,15 +657,23 @@ describe("Browser Mock document replay", () => {
     expect(() => decodeRecordedDocumentIndex({ ...object(fixtureJson("index.json")), classes: {} }))
       .toThrow("states no class for csv.schema");
     expect(index.rows.map((entry) => [entry.functionId, entry.offset, entry.limit])).toEqual([["csv.preview", 0, 50]]);
-    expect(index.query).toEqual({ sql: "SELECT * FROM data LIMIT 100", file: "query-run.bin" });
+    // Both Runs of the recorded statement, each claimed whole (ADR-0181).
+    expect(index.query).toEqual({
+      sql: "SELECT * FROM data LIMIT 100",
+      collect: { file: "query-run.bin", envelope: "query-envelope.json", evidence: "query-evidence.bin" },
+      off: { file: "query-off-run.bin", envelope: "query-off-envelope.json", evidence: "query-off-evidence.bin" },
+    });
     const raw = object(fixtureJson("index.json"));
     // A plugin without Query records `null`; the recorder always writes the field.
     expect(decodeRecordedDocumentIndex({ ...raw, query: null }).query).toBeNull();
     expect(() => decodeRecordedDocumentIndex({ ...raw, query: undefined })).toThrow("is missing query");
-    expect(() => decodeRecordedDocumentIndex({ ...raw, query: { sql: "", file: "query-run.bin" } }))
+    const query = index.query!;
+    expect(() => decodeRecordedDocumentIndex({ ...raw, query: { ...query, sql: "" } }))
       .toThrow("does not match its pattern at /query/sql");
-    expect(() => decodeRecordedDocumentIndex({ ...raw, query: { sql: "SELECT 1", file: "../x.bin" } }))
-      .toThrow("does not match its pattern at /query/file");
+    expect(() => decodeRecordedDocumentIndex({ ...raw, query: { ...query, collect: { ...query.collect, file: "../x.bin" } } }))
+      .toThrow("does not match its pattern at /query/collect/file");
+    expect(() => decodeRecordedDocumentIndex({ ...raw, query: { ...query, off: { ...query.off, evidence: "../x.bin" } } }))
+      .toThrow("does not match its pattern at /query/off/evidence");
     expect(() => decodeRecordedDocumentIndex({ ...raw, open: "../open.json" }))
       .toThrow("does not match its pattern at /open");
     expect(() => decodeRecordedDocumentIndex({ ...raw, classes: { "csv.schema": "retainedProjection", "../x": "liveRead" } }))

@@ -1,8 +1,7 @@
 //! The plan half of a Run Evidence segment (ADR-0181 decision 3): the four
-//! plan phases as operator graph v2, without the bounded V2 node metrics —
-//! a Run's metrics travel as its operator, observation and summary records —
-//! and with every Executed node naming the operator instance it draws
-//! (decision 6).
+//! plan phases as operator graph v2, without metrics — a Run's metrics
+//! travel as its operator, observation and summary records — and with every
+//! Executed node naming the operator instance it draws (decision 6).
 
 use prisena_model::query_result::{
     PlanArtifact, PlanNodeShortfall, PlanNodeShortfallKind, PlanProjection, PlanProjectionNode,
@@ -23,8 +22,8 @@ pub const RUN_PLAN_PRODUCER: RunPlanProducerV1 = RunPlanProducerV1 {
 /// The limits every production plan phase is held to.
 pub const RUN_PLAN_LIMITS: RunPlanEvidenceLimitsV1 = RunPlanEvidenceLimitsV1::PRODUCTION;
 
-/// The segment's plan phases, in the executor's order, from its metric-free
-/// artifacts. `executed_instances` names, per Executed projection node in
+/// The segment's plan phases, in the executor's order, from the executor's
+/// metric-free artifacts. `executed_instances` names, per Executed projection node in
 /// order, the operator instance it draws; it is empty when the capture kept
 /// no operator records, and then no node names one.
 ///
@@ -123,40 +122,30 @@ fn run_plan_node(node: &PlanProjectionNode, instance: Option<u32>) -> RunPlanPro
             })
             .collect(),
         operator_instance_id: instance,
-        shortfalls: node
-            .shortfalls
-            .iter()
-            .filter_map(run_plan_shortfall)
-            .collect(),
+        shortfalls: node.shortfalls.iter().map(run_plan_shortfall).collect(),
     }
 }
 
-/// A metric-free projection has no metric shortfalls; any other kind maps
-/// one to one.
-fn run_plan_shortfall(shortfall: &PlanNodeShortfall) -> Option<RunPlanNodeShortfallV1> {
-    use PlanNodeShortfallKind as V2;
+/// Every projection shortfall kind maps one to one: a projection cuts only
+/// its own graph, never a metric.
+fn run_plan_shortfall(shortfall: &PlanNodeShortfall) -> RunPlanNodeShortfallV1 {
+    use PlanNodeShortfallKind as Drawn;
     use RunPlanNodeShortfallKindV1 as Kind;
     let kind = match shortfall.kind {
-        V2::Nodes => Kind::Nodes,
-        V2::Edges => Kind::Edges,
-        V2::Attributes => Kind::Attributes,
-        V2::NodeKindBytes => Kind::NodeKindBytes,
-        V2::NodeLabelBytes => Kind::NodeLabelBytes,
-        V2::AttributeNameBytes => Kind::AttributeNameBytes,
-        V2::AttributeValueBytes => Kind::AttributeValueBytes,
-        V2::EmbeddedSubqueries => Kind::EmbeddedSubqueries,
-        V2::Metrics
-        | V2::MetricLabels
-        | V2::MetricNameBytes
-        | V2::MetricValueBytes
-        | V2::MetricLabelNameBytes
-        | V2::MetricLabelValueBytes => return None,
+        Drawn::Nodes => Kind::Nodes,
+        Drawn::Edges => Kind::Edges,
+        Drawn::Attributes => Kind::Attributes,
+        Drawn::NodeKindBytes => Kind::NodeKindBytes,
+        Drawn::NodeLabelBytes => Kind::NodeLabelBytes,
+        Drawn::AttributeNameBytes => Kind::AttributeNameBytes,
+        Drawn::AttributeValueBytes => Kind::AttributeValueBytes,
+        Drawn::EmbeddedSubqueries => Kind::EmbeddedSubqueries,
     };
-    Some(RunPlanNodeShortfallV1 {
+    RunPlanNodeShortfallV1 {
         kind,
         limit: shortfall.limit,
         omitted: shortfall.omitted,
         at_least: shortfall.at_least,
         warning_indices: shortfall.warning_indices.clone(),
-    })
+    }
 }

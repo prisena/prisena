@@ -1040,11 +1040,6 @@ export type PickWorkspaceRootResponse = ({
 });
 export type PlanCompleteness = ("complete" | "truncated");
 export type PlanEdgeKind = "input";
-export type PlanMetricAggregation = "engineDefined";
-export type PlanMetricMode = "actual";
-export type PlanMetricScope = ("operator" | "operatorPartition");
-export type PlanMetricUnit = ("rows" | "bytes" | "nanoseconds" | "count" | "timestamp" | "ratio" | "native");
-export type PlanNodeShortfallKind = ("nodes" | "edges" | "attributes" | "metrics" | "metricLabels" | "nodeKindBytes" | "nodeLabelBytes" | "attributeNameBytes" | "attributeValueBytes" | "metricNameBytes" | "metricValueBytes" | "metricLabelNameBytes" | "metricLabelValueBytes" | "embeddedSubqueries");
 export type PlanPhaseFamily = ("logical" | "physical" | "runtime");
 export type PluginPerformanceCode = ("available" | "unavailable" | "pointerInput" | "keyboardInput" | "otherInput" | "actionTab" | "actionTool" | "actionDocument" | "actionExecute" | "actionCancel" | "actionOpen" | "focused" | "unfocused" | "visible" | "hidden" | "suspendedGap" | "normalBuild" | "profilingBuild" | "windowChanged" | "profilerWorkbenchMount" | "profilerWorkbenchUpdate" | "profilerWorkbenchNestedUpdate" | "profilerDocumentMount" | "profilerDocumentUpdate" | "profilerDocumentNestedUpdate" | "profilerResultGridMount" | "profilerResultGridUpdate" | "profilerResultGridNestedUpdate" | "profilerToolsMount" | "profilerToolsUpdate" | "profilerToolsNestedUpdate" | "profilerEditorProjectionMount" | "profilerEditorProjectionUpdate" | "profilerEditorProjectionNestedUpdate" | "partial" | "queueClassLimit" | "queueExecutionPermit" | "queueWeightedUnits" | "queueMemoryOvercommit" | "queueWindowRotation" | "queueProtectedHead" | "nativeClockProved" | "missingBegin" | "missingEnd" | "stillRunningAtCutoff" | "logicalOwnership" | "unknownPayloads" | "encodedEquivalent" | "replaced" | "capacity" | "notObserved" | "routeChanged" | "notVisible" | "feedbackSuperseded" | "requestCanceled" | "requestFailed" | "publicationRejected" | "admissionRejected" | "controlRefused" | "tooLate" | "notCanceled" | "invalidClock" | "frameUnavailable" | "noFrames" | "frameLimit" | "rafYesLongTaskYes" | "rafYesLongTaskNo" | "rafNoLongTaskYes" | "rafNoLongTaskNo" | "runResult" | "preview" | "document" | "invalidIdentity" | "invalidCatalog" | "duplicateWorker" | "duplicateOperation" | "unknownWorker" | "unknownOperation" | "ownerMismatch" | "invalidAuthority" | "requestConflict" | "referenceNotFound" | "invalidState" | "permissionDenied" | "payloadTooLarge" | "capacityExceeded" | "operationInFlight" | "operationCancelled" | "workerFailure" | "workerEpochFailed" | "adapterPanic" | "adapterState" | "adapterUnavailable" | "canceled" | "cleanupFailed" | "connectionRevisionRevoked" | "credentialExpired" | "credentialTimeout" | "credentialUnavailable" | "csvContractViolation" | "destinationChanged" | "directoryUnavailable" | "duplicateSession" | "endpointUnavailable" | "executionTimeout" | "generatedReadbackFailed" | "generatedReadbackMismatch" | "generationOutputMismatch" | "incompleteOutput" | "invalid" | "invalidByteWindow" | "invalidCredential" | "invalidDocument" | "invalidGenerationRequest" | "invalidGenerationResultEnvelope" | "invalidOpenBudget" | "invalidProjection" | "invalidQueryDeclaration" | "invalidQueryRunEnvelope" | "invalidReadPolicy" | "invalidReadRange" | "invalidRequest" | "invalidSessionPublication" | "invalidSource" | "linkedOutput" | "missingGenerationResultEnvelope" | "missingOutput" | "missingOutputAuthority" | "missingOwner" | "missingQueryRunEnvelope" | "missingQueryTarget" | "missingSession" | "missingSessionPublication" | "missingSessionSource" | "nameConflict" | "objectUnavailable" | "openBudgetOverflow" | "openDeadlineExceeded" | "openSourceByteLimit" | "outputAuthorityMismatch" | "outputDepthExceeded" | "outputEntriesExceeded" | "outputExists" | "outputIdentityMismatch" | "outputSizeInvalid" | "outputSizeMismatch" | "outputTypeMismatch" | "pageBytesFailed" | "pageIntrospectionFailed" | "parquetCaptureFailed" | "previewFailed" | "privateResult" | "privateSchemaMismatch" | "providerBuildFailed" | "publicationStateInvalid" | "publicationStateUnknown" | "publicationUnavailable" | "queryDeclarationMissing" | "queryExecutionFailed" | "queryHoldExpired" | "queryInjectedFailure" | "queryMemoryExhausted" | "queryPlanningFailed" | "querySettingsInvalid" | "querySettingsMissing" | "queryTableInvalid" | "readAttemptTimeout" | "readByteLimit" | "readDeadlineExceeded" | "readRangeLimit" | "readRequestLimit" | "resultPreparationFailed" | "resultTooLarge" | "retainedAccountOverflow" | "revisionGuardUnavailable" | "runtimeUnavailable" | "sessionOwnerMismatch" | "sessionRetentionLimit" | "sessionSourceMismatch" | "shortRead" | "sourceChanged" | "sourceFenced" | "sourceKindMismatch" | "sourceOutsideScope" | "sourceReadFailed" | "sourceReleased" | "sourceUnavailable" | "stagingConflict" | "symlinkOutput" | "unexpectedGenerationResultEnvelope" | "unexpectedOutput" | "unexpectedQueryRunEnvelope" | "unexpectedSessionPublication" | "unknownSession" | "unspecified" | "unsupported" | "unsupportedOutputMember" | "unsupportedSource" | "workerRetentionLimit" | "workerSessionLimit" | "writeFailed" | "queryExecutionBudgetExceeded" | "queryResourcePolicyDraining" | "queryMemoryOvercommitted" | "otherFailure");
 /**
@@ -1814,7 +1809,7 @@ export interface WireRoots {
     readonly QueryMenuEvent: QueryMenuEvent;
     readonly QueryMenuStateRequest: QueryMenuStateRequest;
     readonly QueryRequestV1: QueryRequestV1;
-    readonly QueryRunResultHeaderV2: QueryRunResultHeaderV2;
+    readonly QueryRunResultHeaderV3: QueryRunResultHeaderV3;
     readonly QuickLookAccount: QuickLookAccount;
     readonly QuickLookRequest: QuickLookRequest;
     readonly QuickLookSeedV1: QuickLookSeedV1;
@@ -3759,37 +3754,6 @@ export interface PerformanceWebviewEnvironmentV1 {
     readonly occlusion: PerformanceFeatureAvailabilityV1;
     readonly refreshIntervalUs?: number;
 }
-export interface PlanArtifact {
-    readonly artifactId: string;
-    readonly availability: ArtifactAvailability;
-    readonly executionBinding: ExecutionBinding;
-    readonly phase: PlanPhase;
-    readonly projections: readonly PlanProjection[];
-    readonly raw: RawPlanEvidence;
-    /**
-     * @maxItems 16
-     */
-    readonly warnings: readonly string[];
-}
-/**
- * Versioned plan evidence of one terminal execution run. The limits apply to the plan evidence only, not to the complete result.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "PlanEvidence".
- */
-export interface PlanEvidence {
-    /**
-     * @maxItems 4
-     */
-    readonly artifacts: readonly PlanArtifact[];
-    readonly limits: PlanEvidenceLimits;
-    readonly producer: PlanProducer;
-    readonly schemaVersion: 1;
-    /**
-     * @maxItems 16
-     */
-    readonly warnings: readonly string[];
-}
 /**
  * The plan evidence a segment's `head` states: what the plan phases that follow were produced by and held to.
  *
@@ -3809,119 +3773,6 @@ export interface PlanEvidenceHeadV1 {
      * @maxItems 16
      */
     readonly warnings: readonly string[];
-}
-/**
- * The plan evidence limits the producer applied.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "PlanEvidenceLimits".
- */
-export interface PlanEvidenceLimits {
-    readonly maxArtifacts: number;
-    readonly maxAttributeNameBytes: number;
-    readonly maxAttributeValueBytes: number;
-    readonly maxAttributesPerNode: number;
-    readonly maxEdges: number;
-    readonly maxMetricLabelNameBytes: number;
-    readonly maxMetricLabelValueBytes: number;
-    readonly maxMetricLabels: number;
-    readonly maxMetricNameBytes: number;
-    readonly maxMetricValueBytes: number;
-    readonly maxMetricsPerNode: number;
-    readonly maxNodeKindBytes: number;
-    readonly maxNodeLabelBytes: number;
-    readonly maxNodes: number;
-    readonly maxRawBytes: number;
-    readonly maxWarningsPerScope: number;
-}
-export interface PlanMetricLabel {
-    readonly name: string;
-    readonly value: string;
-}
-export interface PlanNodeAttribute {
-    readonly name: string;
-    readonly value: string;
-}
-/**
- * Producer-measured omissions on this node, aggregated by kind. Byte kinds sum omitted UTF-8 bytes; metricLabels sums labels of retained metrics only. Nodes counts only observed pending roots, never unseen descendants.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "PlanNodeShortfall".
- */
-export interface PlanNodeShortfall {
-    readonly atLeast: boolean;
-    readonly kind: PlanNodeShortfallKind;
-    readonly limit: number;
-    readonly omitted: number;
-    /**
-     * Indices into this projection's verbatim, bounded warnings. Empty when the scope's warning cap excluded the original warning.
-     *
-     * @maxItems 16
-     */
-    readonly warningIndices: readonly number[];
-}
-export interface PlanPhase {
-    readonly family: PlanPhaseFamily;
-    readonly nativeId: string;
-    readonly nativeName: string;
-    readonly order: number;
-}
-export interface PlanProducer {
-    readonly engineVersion: string;
-    readonly namespace: string;
-}
-/**
- * A bounded operator graph built directly from the engine's plan objects.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "PlanProjection".
- */
-export interface PlanProjection {
-    readonly completeness: PlanCompleteness;
-    readonly derivedFrom: string;
-    /**
-     * @maxItems 4096
-     */
-    readonly edges: readonly PlanProjectionEdge[];
-    /**
-     * @maxItems 2048
-     */
-    readonly nodes: readonly PlanProjectionNode[];
-    /**
-     * @maxItems 2048
-     */
-    readonly roots: readonly string[];
-    readonly schema: PlanProjectionSchema;
-    /**
-     * @maxItems 16
-     */
-    readonly warnings: readonly string[];
-}
-export interface PlanProjectionEdge {
-    readonly kind: PlanEdgeKind;
-    readonly source: string;
-    readonly target: string;
-}
-export interface PlanProjectionNode {
-    /**
-     * @maxItems 16
-     */
-    readonly attributes: readonly PlanNodeAttribute[];
-    readonly id: string;
-    /**
-     * @maxItems 64
-     */
-    readonly metrics: readonly RunMetric[];
-    readonly nativeKind: string;
-    readonly nativeLabel: string;
-    /**
-     * @maxItems 14
-     */
-    readonly shortfalls?: readonly PlanNodeShortfall[];
-}
-export interface PlanProjectionSchema {
-    readonly name: "prisena.operator-graph";
-    readonly version: 1;
 }
 /**
  * One bounded, data-free timing record. Deserialization admits the closed vocabulary; the native side checks the numeric and identity bounds the schema states before it prints a record.
@@ -4243,12 +4094,12 @@ export interface QueryRunEnvelopeV1 {
     readonly worker: QueryWorkerBindingV1;
 }
 /**
- * The JSON header of one Query Run frame. It borrows the execution output, so the Worker encodes it without copying the plan evidence.
+ * The JSON header of one Query Run frame: what the Results hold, and nothing of the plan or its metrics, which the Run Evidence segment carries (ADR-0181 decision 3), so the Job's result allowance serves the rows alone. It borrows the execution output, so the Worker encodes it without copying.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "QueryRunResultHeaderV2".
+ * via the `definition` "QueryRunResultHeaderV3".
  */
-export interface QueryRunResultHeaderV2 {
+export interface QueryRunResultHeaderV3 {
     /**
      * @maxItems 4096
      */
@@ -4265,15 +4116,14 @@ export interface QueryRunResultHeaderV2 {
      * @maxItems 1024
      */
     readonly observedEngineOptions: readonly ObservedEngineOption[];
-    readonly planEvidence: PlanEvidence;
     /**
      * The Worker-local Job identity; the frontend requires the accepted one.
      */
     readonly runId: string;
     /**
-     * [`QUERY_RUN_RESULT_SCHEMA_V2`].
+     * [`QUERY_RUN_RESULT_SCHEMA_V3`].
      */
-    readonly schemaVersion: "prisena-query-run-result-v2";
+    readonly schemaVersion: "prisena-query-run-result-v3";
     /**
      * The accepted statement, restated.
      */
@@ -4524,14 +4374,41 @@ export interface RecordedOperation {
     };
 }
 /**
- * The one Query the recorder ran against the recorded Session.
+ * The one Query statement the recorder ran against the recorded Session, once with runtime metrics collected and once with them off (ADR-0180 decision 9), so the Browser Mock replays either Run Input as recorded.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "RecordedQuery".
  */
 export interface RecordedQuery {
-    readonly file: string;
+    /**
+     * The Run with runtime metrics collected, a newly opened file's default.
+     */
+    readonly collect: RecordedQueryRun;
+    /**
+     * The same statement with metrics off: its plan phases alone.
+     */
+    readonly off: RecordedQueryRun;
     readonly sql: string;
+}
+/**
+ * One Run of the recorded statement, claimed as the WebView claims one (ADR-0181 decision 2): its Results frame, the envelope the Host framed it with, and its whole Run Evidence segment.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RecordedQueryRun".
+ */
+export interface RecordedQueryRun {
+    /**
+     * The result's envelope (`FormatJobResultEnvelope`) as JSON: its Run envelope states the Capture Outcome and the segment's geometry.
+     */
+    readonly envelope: string;
+    /**
+     * The Run Evidence segment's bytes, its chunks joined in order.
+     */
+    readonly evidence: string;
+    /**
+     * The Results frame's bytes.
+     */
+    readonly file: string;
 }
 /**
  * The recorded first window of one `rows` read, as its framed bytes.
@@ -4692,29 +4569,7 @@ export interface RevocationOutcome {
     readonly revokedRevisionCount: number;
 }
 /**
- * One terminal operator metric.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "RunMetric".
- */
-export interface RunMetric {
-    readonly aggregation: PlanMetricAggregation;
-    /**
-     * @maxItems 16
-     */
-    readonly labels: readonly PlanMetricLabel[];
-    readonly mode: PlanMetricMode;
-    readonly name: string;
-    /**
-     * Present exactly for an `operatorPartition` metric.
-     */
-    readonly partition?: number;
-    readonly scope: PlanMetricScope;
-    readonly unit: PlanMetricUnit;
-    readonly value: string;
-}
-/**
- * One phase in the new segment, independent of the current frame's embedded bounded metric projections. The raw plan and its graph retain their own limits, and every string and collection here has a static cap.
+ * One plan phase of a segment, without metrics: a Run's metrics are its operator, observation and summary records. The raw plan and its graph retain their own limits, and every string and collection here has a static cap.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "RunPlanArtifactV1".
@@ -4742,7 +4597,7 @@ export interface RunPlanArtifactV1 {
     readonly warnings: readonly string[];
 }
 /**
- * The plan-only limits stated by the new segment. The current V2 frame's metric count and field-length caps deliberately do not enter this contract.
+ * The plan-only limits a segment states. The retired V2 frame's metric count and field-length caps deliberately do not enter this contract.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "RunPlanEvidenceLimitsV1".
@@ -4839,7 +4694,7 @@ export interface RunPlanProjectionNodeV1 {
     readonly shortfalls?: readonly RunPlanNodeShortfallV1[];
 }
 /**
- * The graph version inside the first Run Evidence segment format. The legacy metric-bearing projection remains at version 1 in the V2 frame.
+ * The graph version inside the first Run Evidence segment format; version 1 was the retired V2 frame's metric-bearing projection.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "RunPlanProjectionSchemaV1".

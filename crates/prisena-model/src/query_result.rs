@@ -1,12 +1,18 @@
 //! The Query Run result frame (ADR-0155 decision 4): the private request a
-//! Query operation accepts, the JSON header of its tabular frame
-//! (`prisena-query-run-result-v2`) and the plan evidence the header restates.
+//! Query operation accepts and the JSON header of its tabular frame
+//! (`prisena-query-run-result-v3`), which describes the Results alone
+//! (ADR-0181 decision 3).
 //!
-//! The Worker's shared Query executor fills these from one DataFusion
-//! execution (`prisena-query`); the frontend decodes the header with the
-//! validator generated from the same types. The static maxima below are the
-//! plan evidence's production limits, which the evidence also states in its
-//! own `limits`; the frontend holds each artifact to the stated limits.
+//! The Worker's shared Query executor fills the header from one DataFusion
+//! execution (`prisena-query`); the frontend decodes it with the validator
+//! generated from the same type. A Run's plan phases and metrics travel in
+//! its Run Evidence segment ([`crate::run_evidence`]), not in this header.
+//!
+//! The plan types below ([`PlanEvidence`], [`PlanArtifact`] and what they
+//! hold) are the executor's own drawing of the four plan phases, which the
+//! segment restates as its `planPhase` records; they cross no process
+//! boundary themselves. The static maxima are the plan phases' production
+//! limits, which every segment also states in its head.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -16,7 +22,7 @@ use crate::document::{MAX_QUERY_TABLES, QUERY_TABLE_NAME_PATTERN};
 use crate::wire::NON_EMPTY_PATTERN;
 
 /// `schemaVersion` of a Query Run frame header.
-pub const QUERY_RUN_RESULT_SCHEMA_V2: &str = "prisena-query-run-result-v2";
+pub const QUERY_RUN_RESULT_SCHEMA_V3: &str = "prisena-query-run-result-v3";
 /// `schema.name` of an operator-graph projection.
 pub const OPERATOR_GRAPH_SCHEMA: &str = "prisena.operator-graph";
 /// The only plan text media type.
@@ -63,26 +69,14 @@ pub const MAX_NODE_ATTRIBUTES: usize = 16;
 pub const MAX_ATTRIBUTE_NAME_BYTES: usize = 128;
 /// UTF-8 bytes of an attribute value.
 pub const MAX_ATTRIBUTE_VALUE_BYTES: usize = 4_096;
-/// Metrics of one operator.
-pub const MAX_NODE_METRICS: usize = 64;
-/// UTF-8 bytes of a metric name.
-pub const MAX_METRIC_NAME_BYTES: usize = 256;
-/// UTF-8 bytes of a metric value.
-pub const MAX_METRIC_VALUE_BYTES: usize = 512;
-/// Labels of one metric.
-pub const MAX_METRIC_LABELS: usize = 16;
-/// UTF-8 bytes of a metric label name.
-pub const MAX_METRIC_LABEL_NAME_BYTES: usize = 128;
-/// UTF-8 bytes of a metric label value.
-pub const MAX_METRIC_LABEL_VALUE_BYTES: usize = 512;
 /// Warnings of one evidence, artifact or projection scope.
 pub const MAX_WARNINGS_PER_SCOPE: usize = 16;
 /// One aggregate per closed shortfall kind on a captured operator.
-pub const MAX_NODE_SHORTFALLS: usize = 14;
+pub const MAX_NODE_SHORTFALLS: usize = 8;
 
 crate::constant_schemas! {
-    /// The constant `schemaVersion` of a [`QueryRunResultHeaderV2`].
-    query_run_result_schema = QUERY_RUN_RESULT_SCHEMA_V2;
+    /// The constant `schemaVersion` of a [`QueryRunResultHeaderV3`].
+    query_run_result_schema = QUERY_RUN_RESULT_SCHEMA_V3;
     /// The constant `schema.name` of a [`PlanProjection`].
     operator_graph_schema = OPERATOR_GRAPH_SCHEMA;
     /// The constant `mediaType` of a [`NativePlanEvidence`].
@@ -203,12 +197,15 @@ pub struct QueryRunCoverage {
     pub byte_limited: bool,
 }
 
-/// The JSON header of one Query Run frame. It borrows the execution output,
-/// so the Worker encodes it without copying the plan evidence.
+/// The JSON header of one Query Run frame: what the Results hold, and
+/// nothing of the plan or its metrics, which the Run Evidence segment
+/// carries (ADR-0181 decision 3), so the Job's result allowance serves the
+/// rows alone. It borrows the execution output, so the Worker encodes it
+/// without copying.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct QueryRunResultHeaderV2<'a> {
-    /// [`QUERY_RUN_RESULT_SCHEMA_V2`].
+pub struct QueryRunResultHeaderV3<'a> {
+    /// [`QUERY_RUN_RESULT_SCHEMA_V3`].
     #[schemars(schema_with = "query_run_result_schema")]
     pub schema_version: &'static str,
     /// The Worker-local Job identity; the frontend requires the accepted one.
@@ -231,7 +228,6 @@ pub struct QueryRunResultHeaderV2<'a> {
     pub tables: &'a [String],
     #[schemars(regex = "NON_EMPTY_PATTERN", length(max = "MAX_ENGINE_VERSION_CHARS"))]
     pub engine_version: &'static str,
-    pub plan_evidence: &'a PlanEvidence,
     /// One per Arrow field, in schema order.
     #[schemars(length(max = "MAX_RESULT_COLUMNS"))]
     pub columns: &'a [ResultColumn],
@@ -242,8 +238,9 @@ pub struct QueryRunResultHeaderV2<'a> {
     pub coverage: QueryRunCoverage,
 }
 
-/// Versioned plan evidence of one terminal execution run. The limits apply
-/// to the plan evidence only, not to the complete result.
+/// The four plan phases one execution drew, with the limits they were drawn
+/// to and their own warnings: the executor's account, which a Run Evidence
+/// segment restates as its head and `planPhase` records.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanEvidence {
@@ -277,12 +274,6 @@ pub struct PlanEvidenceLimits {
     pub max_attributes_per_node: usize,
     pub max_attribute_name_bytes: usize,
     pub max_attribute_value_bytes: usize,
-    pub max_metrics_per_node: usize,
-    pub max_metric_name_bytes: usize,
-    pub max_metric_value_bytes: usize,
-    pub max_metric_labels: usize,
-    pub max_metric_label_name_bytes: usize,
-    pub max_metric_label_value_bytes: usize,
     pub max_warnings_per_scope: usize,
 }
 
@@ -298,12 +289,6 @@ impl PlanEvidenceLimits {
         max_attributes_per_node: MAX_NODE_ATTRIBUTES,
         max_attribute_name_bytes: MAX_ATTRIBUTE_NAME_BYTES,
         max_attribute_value_bytes: MAX_ATTRIBUTE_VALUE_BYTES,
-        max_metrics_per_node: MAX_NODE_METRICS,
-        max_metric_name_bytes: MAX_METRIC_NAME_BYTES,
-        max_metric_value_bytes: MAX_METRIC_VALUE_BYTES,
-        max_metric_labels: MAX_METRIC_LABELS,
-        max_metric_label_name_bytes: MAX_METRIC_LABEL_NAME_BYTES,
-        max_metric_label_value_bytes: MAX_METRIC_LABEL_VALUE_BYTES,
         max_warnings_per_scope: MAX_WARNINGS_PER_SCOPE,
     };
 }
@@ -410,16 +395,16 @@ pub struct PlanProjectionNode {
     pub native_label: String,
     #[schemars(length(max = "MAX_NODE_ATTRIBUTES"))]
     pub attributes: Vec<PlanNodeAttribute>,
-    #[schemars(length(max = "MAX_NODE_METRICS"))]
-    pub metrics: Vec<RunMetric>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = "MAX_NODE_SHORTFALLS"))]
     pub shortfalls: Vec<PlanNodeShortfall>,
 }
 
 /// Producer-measured omissions on this node, aggregated by kind. Byte kinds
-/// sum omitted UTF-8 bytes; metricLabels sums labels of retained metrics only.
-/// Nodes counts only observed pending roots, never unseen descendants.
+/// sum omitted UTF-8 bytes. Nodes counts only observed pending roots, never
+/// unseen descendants. Only a projection is cut: a Run's metrics belong to
+/// its operator instances, which no projection limit reaches (ADR-0180
+/// decision 14).
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanNodeShortfall {
@@ -439,16 +424,10 @@ pub enum PlanNodeShortfallKind {
     Nodes,
     Edges,
     Attributes,
-    Metrics,
-    MetricLabels,
     NodeKindBytes,
     NodeLabelBytes,
     AttributeNameBytes,
     AttributeValueBytes,
-    MetricNameBytes,
-    MetricValueBytes,
-    MetricLabelNameBytes,
-    MetricLabelValueBytes,
     EmbeddedSubqueries,
 }
 
@@ -471,60 +450,4 @@ pub struct PlanProjectionEdge {
 #[serde(rename_all = "camelCase")]
 pub enum PlanEdgeKind {
     Input,
-}
-
-/// One terminal operator metric.
-#[derive(Clone, Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct RunMetric {
-    #[schemars(regex = "NON_EMPTY_PATTERN")]
-    pub name: String,
-    pub value: String,
-    pub unit: PlanMetricUnit,
-    pub mode: PlanMetricMode,
-    pub scope: PlanMetricScope,
-    pub aggregation: PlanMetricAggregation,
-    /// Present exactly for an `operatorPartition` metric.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub partition: Option<usize>,
-    #[schemars(length(max = "MAX_METRIC_LABELS"))]
-    pub labels: Vec<PlanMetricLabel>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum PlanMetricUnit {
-    Rows,
-    Bytes,
-    Nanoseconds,
-    Count,
-    Timestamp,
-    Ratio,
-    Native,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum PlanMetricMode {
-    Actual,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum PlanMetricScope {
-    Operator,
-    OperatorPartition,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum PlanMetricAggregation {
-    EngineDefined,
-}
-
-#[derive(Clone, Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PlanMetricLabel {
-    pub name: String,
-    pub value: String,
 }

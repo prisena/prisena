@@ -20,8 +20,8 @@ pub use execution_lifecycle::{
     DrainTotals, ExecutedCapture, ExecutedCaptureRequest, ExecutionRunStage,
     PLAN_INCOMPLETE_WARNING, PendingFreeze, PlannedRun, RunOutput, prepare_datafusion_run,
 };
-/// Exact execution-root ownership and additive complete runtime freezing.
-/// The Worker still uses its V2 bounded capture until segmented delivery lands.
+/// Exact execution-root ownership and complete runtime freezing: the
+/// operator, observation and summary records of a Run Evidence segment.
 pub mod run_evidence;
 #[cfg(test)]
 mod run_evidence_tests;
@@ -45,10 +45,9 @@ pub use prisena_model::query_result::{
 };
 use prisena_model::query_result::{
     ArtifactAvailability, ExecutionBinding, OPERATOR_GRAPH_SCHEMA, PLAN_TEXT_MEDIA_TYPE,
-    PlanCompleteness, PlanEdgeKind, PlanMetricAggregation, PlanMetricLabel, PlanMetricMode,
-    PlanMetricScope, PlanMetricUnit, PlanNodeAttribute, PlanNodeShortfall, PlanNodeShortfallKind,
+    PlanCompleteness, PlanEdgeKind, PlanNodeAttribute, PlanNodeShortfall, PlanNodeShortfallKind,
     PlanPhaseFamily, PlanProducer, PlanProjection, PlanProjectionEdge, PlanProjectionNode,
-    PlanProjectionSchema, RunMetric, RuntimeMetricsCapture,
+    PlanProjectionSchema, RuntimeMetricsCapture,
 };
 use prisena_model::{CommandResult, DataTypeFamily, fnv1a};
 
@@ -66,8 +65,10 @@ const MAX_CELL_CHARS: usize = prisena_model::query_result::MAX_CELL_CHARACTERS a
 /// `resultPayloadMib` is normally smaller.
 const MAX_RESULT_BYTES: u64 = prisena_model::query_result::MAX_RESULT_PAYLOAD_BYTES;
 
-/// One terminal execution: plan evidence, totals over every produced row and
-/// batch, and the bounded retained rows.
+/// One terminal execution: its four plan phases, totals over every produced
+/// row and batch, and the bounded retained rows. The plan phases are the
+/// Run Evidence segment's (ADR-0181 decision 3); the Results frame carries
+/// none of them.
 pub struct ExecutionRunOutput {
     pub spill: Option<SpillObservation>,
     pub plan_evidence: PlanEvidence,
@@ -76,12 +77,6 @@ pub struct ExecutionRunOutput {
     pub total_batches: usize,
     pub batches: Vec<ArrowBatchSummary>,
     pub retained: RetainedRows,
-}
-
-impl ExecutionRunOutput {
-    pub fn retained_plan_artifacts(&self) -> usize {
-        self.plan_evidence.artifacts.len()
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -108,8 +103,8 @@ pub enum ExecutionTimingStage {
     Planning,
     /// Stream startup and complete drainage, including bounded retention.
     Execution,
-    /// Exact executed-plan terminal metrics and evidence collection,
-    /// including bounded plan formatting and operator projection.
+    /// The terminal capture: the Executed phase's bounded Raw text and
+    /// operator projection, and the metric inventory and freeze.
     Metrics,
 }
 
@@ -562,45 +557,17 @@ fn logical_artifact(
     )
 }
 
+/// A physical phase: the engine's Raw text, with the runtime metrics of the
+/// executed instance when they were collected (`raw_metrics`, the Executed
+/// phase only), and an operator graph whose nodes carry no metric: a Run's
+/// metrics are its Run Evidence segment's observations, which no projection
+/// limit reaches (ADR-0180 decision 14). With `instances`, every projected
+/// node also names the operator instance it draws (ADR-0181 decision 6).
 fn physical_artifact(
     run_id: &str,
     phase: PlanPhase,
     plan: &Arc<dyn ExecutionPlan>,
-    include_metrics: bool,
-    limits: PlanEvidenceLimits,
-    instances: Option<&run_evidence::RuntimeEvidenceInventory>,
-) -> (PlanArtifact, Vec<Option<u32>>) {
-    physical_artifact_drawn(
-        run_id,
-        phase,
-        plan,
-        include_metrics,
-        include_metrics,
-        limits,
-        instances,
-    )
-}
-
-/// The Run Evidence segment's Executed phase: the engine's Raw text with its
-/// runtime metrics when they were collected, and an operator graph without
-/// the bounded node metrics, whose nodes name their operator instances.
-fn segment_physical_artifact(
-    run_id: &str,
-    phase: PlanPhase,
-    plan: &Arc<dyn ExecutionPlan>,
     raw_metrics: bool,
-    limits: PlanEvidenceLimits,
-    instances: Option<&run_evidence::RuntimeEvidenceInventory>,
-) -> (PlanArtifact, Vec<Option<u32>>) {
-    physical_artifact_drawn(run_id, phase, plan, raw_metrics, false, limits, instances)
-}
-
-fn physical_artifact_drawn(
-    run_id: &str,
-    phase: PlanPhase,
-    plan: &Arc<dyn ExecutionPlan>,
-    raw_metrics: bool,
-    projection_metrics: bool,
     limits: PlanEvidenceLimits,
     instances: Option<&run_evidence::RuntimeEvidenceInventory>,
 ) -> (PlanArtifact, Vec<Option<u32>>) {
@@ -619,8 +586,7 @@ fn physical_artifact_drawn(
             .to_string()
     };
     let (raw, raw_warning) = capture_native_text(raw_text, limits.max_raw_bytes);
-    let (projection, node_instances) =
-        project_physical(&artifact_id, plan, projection_metrics, limits, instances);
+    let (projection, node_instances) = project_physical(&artifact_id, plan, limits, instances);
     let artifact = finish_artifact(
         artifact_id,
         phase,
@@ -748,7 +714,6 @@ fn project_logical(
             native_kind,
             native_label,
             attributes,
-            metrics: Vec::new(),
             shortfalls,
         });
 
@@ -766,7 +731,6 @@ fn project_logical(
 fn project_physical(
     artifact_id: &str,
     plan: &Arc<dyn ExecutionPlan>,
-    include_metrics: bool,
     limits: PlanEvidenceLimits,
     instances: Option<&run_evidence::RuntimeEvidenceInventory>,
 ) -> (PlanProjection, Vec<Option<u32>>) {
@@ -813,18 +777,12 @@ fn project_physical(
             PlanNodeShortfallKind::NodeLabelBytes,
         );
         let attributes = capture.physical_attributes(node.as_ref());
-        let metrics = if include_metrics {
-            capture.physical_metrics(node.as_ref())
-        } else {
-            Vec::new()
-        };
         let shortfalls = capture.finish();
         build.nodes.push(PlanProjectionNode {
             id: id.clone(),
             native_kind,
             native_label,
             attributes,
-            metrics,
             shortfalls,
         });
         node_instances.push(instances.and_then(|instances| instances.instance_of(&node)));
@@ -874,7 +832,7 @@ impl<'a> NodeCapture<'a> {
                 warning_indices: Vec::new(),
             });
         // The source collections/strings exist already; this adds no traversal
-        // of omitted metrics, labels or attributes and no new retained values.
+        // of omitted attributes and no new retained values.
         let total = fact.omitted.checked_add(omitted);
         fact.at_least |= total.is_none();
         fact.omitted = total.unwrap_or(usize::MAX);
@@ -1024,125 +982,6 @@ impl<'a> NodeCapture<'a> {
         );
         attributes.push(PlanNodeAttribute { name, value });
     }
-
-    fn physical_metrics(&mut self, plan: &dyn ExecutionPlan) -> Vec<RunMetric> {
-        let Some(metrics) = plan.metrics() else {
-            return Vec::new();
-        };
-        // DataFusion 55 exposes a slice iterator behind `impl Iterator`.
-        // Its exact size hint counts omissions without visiting dropped values.
-        let (total, upper) = metrics.iter().size_hint();
-        let omitted = total.saturating_sub(self.limits.max_metrics_per_node);
-        let mut output = Vec::new();
-        for metric in metrics.iter().take(self.limits.max_metrics_per_node) {
-            let (value, unit) = metric_value(metric.value());
-            let name = self.text(
-                metric.value().name().to_string(),
-                self.limits.max_metric_name_bytes,
-                "Metric name",
-                PlanNodeShortfallKind::MetricNameBytes,
-            );
-            let value = self.text(
-                value,
-                self.limits.max_metric_value_bytes,
-                "Metric value",
-                PlanNodeShortfallKind::MetricValueBytes,
-            );
-            let omitted = metric
-                .labels()
-                .len()
-                .saturating_sub(self.limits.max_metric_labels);
-            let mut labels = Vec::new();
-            for label in metric.labels().iter().take(self.limits.max_metric_labels) {
-                labels.push(PlanMetricLabel {
-                    name: self.text(
-                        label.name().to_string(),
-                        self.limits.max_metric_label_name_bytes,
-                        "Metric label name",
-                        PlanNodeShortfallKind::MetricLabelNameBytes,
-                    ),
-                    value: self.text(
-                        label.value().to_string(),
-                        self.limits.max_metric_label_value_bytes,
-                        "Metric label value",
-                        PlanNodeShortfallKind::MetricLabelValueBytes,
-                    ),
-                });
-            }
-            if omitted > 0 {
-                self.shortfall(
-                    PlanNodeShortfallKind::MetricLabels,
-                    self.limits.max_metric_labels,
-                    omitted,
-                    format!(
-                        "Metric labels were truncated at {} items per metric.",
-                        self.limits.max_metric_labels
-                    ),
-                );
-            }
-            output.push(RunMetric {
-                name,
-                value,
-                unit,
-                mode: PlanMetricMode::Actual,
-                scope: if metric.partition().is_some() {
-                    PlanMetricScope::OperatorPartition
-                } else {
-                    PlanMetricScope::Operator
-                },
-                aggregation: PlanMetricAggregation::EngineDefined,
-                partition: metric.partition(),
-                labels,
-            });
-        }
-        if omitted > 0 {
-            self.shortfall(
-                PlanNodeShortfallKind::Metrics,
-                self.limits.max_metrics_per_node,
-                omitted,
-                format!(
-                    "Operator metrics were truncated at {} items per node.",
-                    self.limits.max_metrics_per_node
-                ),
-            );
-            self.shortfalls
-                .get_mut(&PlanNodeShortfallKind::Metrics)
-                .unwrap()
-                .at_least = upper != Some(total);
-        }
-        output
-    }
-}
-
-fn metric_value(value: &MetricValue) -> (String, PlanMetricUnit) {
-    match value {
-        MetricValue::OutputRows(count) => (count.value().to_string(), PlanMetricUnit::Rows),
-        MetricValue::ElapsedCompute(time) => {
-            (time.value().to_string(), PlanMetricUnit::Nanoseconds)
-        }
-        MetricValue::SpillCount(count) => (count.value().to_string(), PlanMetricUnit::Count),
-        MetricValue::SpilledBytes(bytes) | MetricValue::OutputBytes(bytes) => {
-            (bytes.value().to_string(), PlanMetricUnit::Bytes)
-        }
-        MetricValue::OutputBatches(count) => (count.value().to_string(), PlanMetricUnit::Count),
-        MetricValue::SpilledRows(count) => (count.value().to_string(), PlanMetricUnit::Rows),
-        MetricValue::CurrentMemoryUsage(gauge) | MetricValue::PeakMemoryUsage { gauge, .. } => {
-            (gauge.value().to_string(), PlanMetricUnit::Bytes)
-        }
-        MetricValue::Count { count, .. } => (count.value().to_string(), PlanMetricUnit::Count),
-        MetricValue::Gauge { gauge, .. } => (gauge.value().to_string(), PlanMetricUnit::Native),
-        MetricValue::Time { time, .. } => (time.value().to_string(), PlanMetricUnit::Nanoseconds),
-        MetricValue::StartTimestamp(timestamp) | MetricValue::EndTimestamp(timestamp) => {
-            (timestamp.to_string(), PlanMetricUnit::Timestamp)
-        }
-        MetricValue::Ratio { ratio_metrics, .. } => (
-            format!("{}/{}", ratio_metrics.part(), ratio_metrics.total()),
-            PlanMetricUnit::Ratio,
-        ),
-        MetricValue::PruningMetrics { .. } | MetricValue::Custom { .. } => {
-            (value.to_string(), PlanMetricUnit::Native)
-        }
-    }
 }
 
 fn truncate_utf8_bytes(mut value: String, max_bytes: usize) -> (String, bool) {
@@ -1268,28 +1107,6 @@ mod tests {
         assert!(!source.resources_exhausted);
     }
 
-    #[test]
-    fn peak_memory_metrics_keep_the_engines_byte_unit() {
-        use datafusion::physical_plan::metrics::Gauge;
-
-        let gauge = Gauge::new();
-        gauge.set(4_096);
-        assert_eq!(
-            metric_value(&MetricValue::PeakMemoryUsage {
-                name: "peak_mem_used".into(),
-                gauge: gauge.clone(),
-            }),
-            ("4096".into(), PlanMetricUnit::Bytes)
-        );
-        assert_eq!(
-            metric_value(&MetricValue::Gauge {
-                name: "custom_gauge".into(),
-                gauge,
-            }),
-            ("4096".into(), PlanMetricUnit::Native)
-        );
-    }
-
     async fn execute_scalar(sql: &str) -> ExecutionRunOutput {
         let context = SessionContext::new();
         let dataframe = context.sql(sql).await.expect("query should plan");
@@ -1371,14 +1188,16 @@ mod tests {
             ExecutionBinding::SameExecutionInstance
         ));
         assert_eq!(executed.raw.completeness, PlanCompleteness::Complete);
+        // The engine's Raw text states the runtime metrics; the operator graph
+        // carries none: a Run's metrics are its segment's observations.
         assert!(executed.raw.text.contains("output_rows"));
+        let json = serde_json::to_value(executed).expect("executed phase should serialize");
         assert!(
-            executed
-                .projections
+            json["projections"][0]["nodes"]
+                .as_array()
+                .unwrap()
                 .iter()
-                .flat_map(|projection| projection.nodes.iter())
-                .flat_map(|node| node.metrics.iter())
-                .any(|metric| metric.name == "output_rows")
+                .all(|node| node.get("metrics").is_none())
         );
 
         let json = serde_json::to_value(&output.plan_evidence)
@@ -1455,19 +1274,16 @@ mod tests {
     async fn terminal_metrics_come_from_the_executed_physical_arc() {
         let output = execute_scalar("SELECT * FROM (VALUES (1), (2), (3)) AS t(value)").await;
         assert_eq!(output.total_rows, 3);
-        let planned = &output.plan_evidence.artifacts[2].projections[0];
-        assert!(planned.nodes.iter().all(|node| node.metrics.is_empty()));
-
+        // The Planned phase is drawn before execution, without runtime
+        // metrics; the Executed phase's Raw text reads the drained instance.
+        assert!(
+            !output.plan_evidence.artifacts[2]
+                .raw
+                .text
+                .contains("output_rows")
+        );
         let executed = &output.plan_evidence.artifacts[3];
-        let output_rows = executed.projections[0]
-            .nodes
-            .iter()
-            .flat_map(|node| &node.metrics)
-            .filter(|metric| metric.name == "output_rows")
-            .map(|metric| metric.value.as_str())
-            .collect::<Vec<_>>();
-        assert!(output_rows.contains(&"3"));
-        assert!(executed.raw.text.contains("output_rows"));
+        assert!(executed.raw.text.contains("output_rows{partition=0}=3"));
     }
 
     /// With collection off, the Run keeps its Results, totals and all four
@@ -1496,12 +1312,6 @@ mod tests {
         assert_eq!(output.plan_evidence.artifacts.len(), 4);
         let executed = &output.plan_evidence.artifacts[3];
         assert_eq!(executed.phase.native_id, "physical.executed");
-        assert!(
-            executed.projections[0]
-                .nodes
-                .iter()
-                .all(|node| node.metrics.is_empty())
-        );
         assert!(!executed.raw.text.contains("output_rows"));
         // No spill observation traverses the metrics either.
         assert!(output.spill.is_none());
@@ -1528,22 +1338,13 @@ mod tests {
         .unwrap();
         assert_eq!(output.total_rows, 3);
         assert_eq!(output.retained.rows, 2);
-        assert!(
-            output.plan_evidence.artifacts[2].projections[0]
-                .nodes
-                .iter()
-                .all(|node| node.metrics.is_empty())
-        );
         let executed = &output.plan_evidence.artifacts[3];
         assert_eq!(
             executed.execution_binding,
             ExecutionBinding::SameExecutionInstance
         );
-        assert!(executed.projections[0].nodes.iter().any(|node| {
-            node.metrics
-                .iter()
-                .any(|metric| metric.name == "output_rows" && metric.value == "3")
-        }));
+        // Exact plan metrics of the drained instance, not the retained rows.
+        assert!(executed.raw.text.contains("output_rows{partition=0}=3"));
         let observed = observed.into_inner().unwrap();
         assert_eq!(
             observed.iter().map(|(stage, _)| *stage).collect::<Vec<_>>(),
@@ -1680,31 +1481,6 @@ mod tests {
     }
 
     #[test]
-    fn node_metric_shortfalls_measure_omissions_without_changing_the_64_bound() {
-        let plan = spill_plan(vec![], 1, 103, false); // 105 real metrics
-        let limits = PlanEvidenceLimits::PRODUCTION;
-        let first = project_physical("r/plan/executed", &plan, true, limits, None).0;
-        let second = project_physical("r/plan/executed", &plan, true, limits, None).0;
-        let node = &first.nodes[0];
-        assert_eq!(node.metrics.len(), 64);
-        let fact = node
-            .shortfalls
-            .iter()
-            .find(|s| s.kind == PlanNodeShortfallKind::Metrics)
-            .unwrap();
-        assert_eq!((fact.omitted, fact.limit, fact.at_least), (41, 64, false));
-        assert_eq!(
-            first.warnings[fact.warning_indices[0]],
-            "Operator metrics were truncated at 64 items per node."
-        );
-        assert_eq!(first.completeness, PlanCompleteness::Truncated);
-        assert_eq!(
-            serde_json::to_value(first).unwrap(),
-            serde_json::to_value(second).unwrap()
-        );
-    }
-
-    #[test]
     fn attribute_shortfalls_count_only_rejected_attributes_and_omitted_utf8_bytes() {
         let limits = PlanEvidenceLimits {
             max_attributes_per_node: 1,
@@ -1727,48 +1503,6 @@ mod tests {
         assert_eq!(omitted(PlanNodeShortfallKind::Attributes), 2);
         assert_eq!(omitted(PlanNodeShortfallKind::AttributeNameBytes), 1);
         assert_eq!(omitted(PlanNodeShortfallKind::AttributeValueBytes), 3);
-    }
-
-    #[test]
-    fn metric_labels_shortfalls_count_labels_of_retained_metrics_only() {
-        use datafusion::physical_plan::metrics::{Count, Label, Metric, MetricsSet};
-        let mut metrics = MetricsSet::new();
-        for _ in 0..3 {
-            metrics.push(Arc::new(Metric::new_with_labels(
-                MetricValue::OutputRows(Count::new()),
-                None,
-                (0..20)
-                    .map(|i| Label::new("label", i.to_string()))
-                    .collect(),
-            )));
-        }
-        let plan: Arc<dyn ExecutionPlan> = Arc::new(SpillPlan {
-            base: spill_plan(vec![], 0, 0, false),
-            children: vec![],
-            metrics,
-            panic: false,
-        });
-        let limits = PlanEvidenceLimits {
-            max_metrics_per_node: 2,
-            ..PlanEvidenceLimits::PRODUCTION
-        };
-        let projection = project_physical("r/plan/executed", &plan, true, limits, None).0;
-        let node = &projection.nodes[0];
-        assert_eq!(node.metrics.len(), 2);
-        assert!(node.metrics.iter().all(|m| m.labels.len() == 16));
-        let labels = node
-            .shortfalls
-            .iter()
-            .find(|s| s.kind == PlanNodeShortfallKind::MetricLabels)
-            .unwrap();
-        assert_eq!(
-            (labels.omitted, labels.limit, labels.at_least),
-            (8, 16, false)
-        );
-        assert_eq!(
-            projection.warnings[labels.warning_indices[0]],
-            "Metric labels were truncated at 16 items per metric."
-        );
     }
 
     #[tokio::test]

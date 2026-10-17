@@ -348,10 +348,24 @@ export function withPluginPayloadPerformance<T>(
   work: (sample: PluginPayloadPerformance | undefined) => T,
 ): T {
   if (!sample || sample.model) return work(sample);
+  const scope = openPluginPayloadPerformance(sample);
+  try { return work(scope.sample); } finally { scope.close(); }
+}
+
+/**
+ * A payload scope that spans awaits, such as a Query Run's claim and the
+ * Run built from it: its model measures sum into one `pluginModel` record,
+ * emitted once on `close`. Inside another scope, it is that scope.
+ */
+export function openPluginPayloadPerformance(
+  sample: PluginPayloadPerformance | undefined,
+): { readonly sample: PluginPayloadPerformance | undefined; close(): void } {
+  if (!sample || sample.model) return { sample, close() {} };
   let observed = false;
   let failed = false;
   let invalidClock = false;
   let durationMs = 0;
+  let closed = false;
   const scoped: PluginPayloadPerformance = {
     ...sample,
     model: {
@@ -371,15 +385,18 @@ export function withPluginPayloadPerformance<T>(
       },
     },
   };
-  try { return work(scoped); } finally {
-    if (observed) {
+  return {
+    sample: scoped,
+    close() {
+      if (closed || !observed) return;
+      closed = true;
       recordPluginPerformanceDuration(sample.context, "pluginModel", invalidClock ? 0 : durationMs, {
         ...(sample.jobId === undefined ? {} : { jobId: sample.jobId }),
         outcome: failed || invalidClock ? "failed" : "observed",
         ...(invalidClock ? { safeCode: "invalidClock" } : {}),
       });
-    }
-  }
+    },
+  };
 }
 
 /** Host capture state owns the default-off runtime gate. */

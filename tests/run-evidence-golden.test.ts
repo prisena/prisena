@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { RunEvidenceDecoder, type RunEvidence, type RunEvidenceHead } from "../src/api/runEvidence";
+import { RunEvidenceDecoder, type RunEvidenceHead, type RunEvidenceSegment } from "../src/api/runEvidence";
 
 // `run-evidence-golden.ndjson` is written by the Rust freezer
 // (`prisena-query`'s `golden_run_evidence_segment_matches_the_tracked_fixture`
@@ -10,7 +10,7 @@ import { RunEvidenceDecoder, type RunEvidence, type RunEvidenceHead } from "../s
 const GOLDEN = readFileSync(new URL("./fixtures/run-evidence-golden.ndjson", import.meta.url));
 const MIB = 1024 * 1024;
 
-function decodeInChunks(size: number): RunEvidence {
+function decodeInChunks(size: number): RunEvidenceSegment {
   const head = JSON.parse(new TextDecoder().decode(GOLDEN.subarray(0, GOLDEN.indexOf(10)))) as RunEvidenceHead;
   const reader = new RunEvidenceDecoder({ maxBytes: GOLDEN.byteLength, expected: head });
   for (let offset = 0; offset < GOLDEN.byteLength; offset += size) reader.push(GOLDEN.subarray(offset, offset + size));

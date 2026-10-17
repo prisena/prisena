@@ -765,6 +765,15 @@
   ],
   "query": {
     "sql": "SELECT pickup_location.borough AS borough, date_trunc('day', pickup_at) AS pickup_day, count(*) AS trips, round(avg(trip_distance), 2) AS avg_distance, max(fare_amount) AS max_fare, array_agg(DISTINCT payment['type']) AS payment_types, min(trip_id) AS first_trip FROM data GROUP BY 1, 2 ORDER BY trips DESC, borough, pickup_day",
-    "file": "query-run.bin"
+    "collect": {
+      "file": "query-run.bin",
+      "envelope": "query-envelope.json",
+      "evidence": "query-evidence.bin"
+    },
+    "off": {
+      "file": "query-off-run.bin",
+      "envelope": "query-off-envelope.json",
+      "evidence": "query-off-evidence.bin"
+    }
   }
 }

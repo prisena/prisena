@@ -28,8 +28,8 @@ describe("Artifact-local Plan selection", () => {
     );
   });
 
-  test("returns null when the Artifact has no supported operator Projection", () => {
-    const rawOnly = { ...artifactFor("logical.optimized"), projections: [] };
+  test("returns null when the Artifact's projection draws no operator", () => {
+    const rawOnly = drawsNothing(artifactFor("logical.optimized"));
 
     expect(selectedPlanProjectionNode(rawOnly, new Map())).toBeNull();
   });
@@ -87,7 +87,7 @@ describe("Artifact-local Plan selection", () => {
     expect(rememberPlanProjectionNode(remembered, artifactA, foreignNode.id)).toBe(remembered);
     expect(rememberPlanProjectionNode(remembered, artifactA, "unknown-node")).toBe(remembered);
 
-    const rawOnly = { ...artifactA, projections: [] };
+    const rawOnly = drawsNothing(artifactA);
     expect(rememberPlanProjectionNode(remembered, rawOnly, nodeA.id)).toBe(remembered);
   });
 });
@@ -101,4 +101,10 @@ function withProjection(
     ...artifact,
     projections: [{ ...projection, ...changes }],
   };
+}
+
+/** `artifact` with a projection that draws no operator: only its Raw text reads it. */
+function drawsNothing(artifact: PlanArtifact): PlanArtifact {
+  const [projection] = artifact.projections;
+  return { ...artifact, projections: [{ ...projection, nodes: [], edges: [], roots: [] }] };
 }

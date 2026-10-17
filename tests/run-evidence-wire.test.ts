@@ -1,12 +1,11 @@
 import { expect, test } from "bun:test";
-import { decodeTabularFrame } from "../src/api/tabularPayload";
 import { validateWire } from "../src/api/wire";
-import { validateQueryRunResultHeaderV2, validateRunEvidenceRecordV1 } from "../src/generated/wire/validators";
+import { validateRunEvidenceRecordV1 } from "../src/generated/wire/validators";
 import type { ObservedValueV1, RunEvidenceRecordV1 } from "../src/generated/wire/types";
-import { recordedQueryBytes } from "./tabularFixtures";
+import { parquetDocument } from "./documentFixtures";
 
-// These fixtures exercise the additive wire model, not a segment decoder or
-// a claim that capture, delivery or a terminal barrier is implemented.
+// These fixtures exercise the wire model of one segment line, not its
+// decoder or a claim that capture, delivery or a terminal barrier happened.
 const LARGE = "9007199254740993";
 const U128_MAX = "340282366920938463463374607431768211455";
 const U64_MAX = "18446744073709551615";
@@ -45,31 +44,15 @@ function accepted(record: RunEvidenceRecordV1): RunEvidenceRecordV1 {
 }
 
 function recordKinds(): readonly RunEvidenceRecordV1[] {
-  const plan = validateWire(decodeTabularFrame(recordedQueryBytes()).header,
-    validateQueryRunResultHeaderV2, "recorded Query").planEvidence;
-  const limits = {
-    maxArtifacts: plan.limits.maxArtifacts, maxRawBytes: plan.limits.maxRawBytes,
-    maxNodes: plan.limits.maxNodes, maxEdges: plan.limits.maxEdges,
-    maxNodeKindBytes: plan.limits.maxNodeKindBytes, maxNodeLabelBytes: plan.limits.maxNodeLabelBytes,
-    maxAttributesPerNode: plan.limits.maxAttributesPerNode,
-    maxAttributeNameBytes: plan.limits.maxAttributeNameBytes, maxAttributeValueBytes: plan.limits.maxAttributeValueBytes,
-    maxWarningsPerScope: plan.limits.maxWarningsPerScope,
-  };
-  const artifact = plan.artifacts[0]!;
-  const projection = artifact.projections[0]!;
-  // The additive plan-only fixture carries no legacy metric payload or cap.
-  const planOnlyArtifact = { ...artifact, projections: [{
-    ...projection, schema: { name: "prisena.operator-graph", version: 2 } as const,
-    nodes: projection.nodes.map((node) => ({
-      id: node.id, nativeKind: node.nativeKind, nativeLabel: node.nativeLabel, attributes: node.attributes,
-    })),
-  }] satisfies [unknown] };
+  // The recorded Worker segment's own head and first plan phase.
+  const recorded = new TextDecoder().decode(parquetDocument.queryEvidence()).split("\n")
+    .filter((line) => line.length > 0).map((line) => JSON.parse(line) as RunEvidenceRecordV1);
+  const head = recorded.find((record) => record.record === "head");
+  const phase = recorded.find((record) => record.record === "planPhase");
+  if (head?.record !== "head" || phase?.record !== "planPhase") throw new Error("the recorded segment holds a head and plan phases");
   return [
-    { record: "head", schemaVersion: "prisena-run-evidence-v1", runId: "run-fixture", sql: "SELECT * FROM data",
-      targetRevision: "revision-fixture", engineVersion: plan.producer.engineVersion,
-      captureProfile: { runtimeMetrics: "collect" },
-      plan: { schemaVersion: 1, producer: plan.producer, limits, warnings: [] } },
-    { record: "planPhase", artifact: planOnlyArtifact },
+    head,
+    phase,
     { record: "operator", instance: 0, nativeKind: "ValuesExec", nativeLabel: "ValuesExec: rows=1",
       implicit: false, outputPartitions: "1", metrics: "exposed", observations: 1, parents: [] },
     observation({ variant: "count", count: LARGE }),

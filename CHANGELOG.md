@@ -5,6 +5,29 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The WebView now reads every Run's Run Evidence segment (ADR-0181). A Query
+  Run's claim fetches its Results frame, then each 1 MiB chunk of its segment
+  once, in order, then acknowledges both once; a failed or canceled Run that
+  left evidence is claimed the same way, without Results. The Results frame
+  becomes `prisena-query-run-result-v3`, without plan evidence: its Executed
+  phase is drawn once, and the bounded V2 node metrics, their six limits and
+  their six metric shortfall kinds are gone — a plan node now names at most
+  eight shortfalls, each of its own projection. Plan reads the segment's phases and,
+  on its Executed phase, the engine summaries of each operator's instance;
+  Profile reads every Operator Instance and every observation, repeats kept,
+  values above 2^53 exact, a Time of zero and a `null` timestamp as not
+  recorded. Once a Run's Results decoded it always installs: a chunk refused
+  or invalid, or its Worker stopping, keeps its Results and the plan phases
+  that arrived whole (Plan says `3 of 4`), and its metrics are not kept; a
+  cancel during delivery is "not kept, canceled while keeping"; closing its
+  Run Tab during delivery releases the Job. A failed or canceled Run that
+  left evidence offers Plan and Profile, and its Results say it has no rows.
+  The Capture Outcome is shown, never as the Run's state: one word in the
+  head for partial metrics or metrics not kept, `partial · N`, `not kept` or
+  `off` on Profile's Tab, and its reason once, in Profile. The Browser Mock
+  re-records two Runs — metrics collected and off — each with its envelope
+  and segment, replayed through the production decoders in 1 MiB chunks.
+
 - Every started Query now writes its Run Evidence segment (ADR-0181): its
   head, the operator, observation and summary records its terminal capture
   kept, its four plan phases as operator graph v2 with the Executed nodes

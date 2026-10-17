@@ -15,10 +15,11 @@ import {
 import type { ViewportHeight } from "../table/VirtualTable";
 import type {
   PlanArtifact,
-  PlanEvidence,
   PlanProjection,
   PlanProjectionNode,
+  RunEvidence,
 } from "../../types";
+import { artifactMetrics, nodeObservations, type RunMetricsIndex } from "../../workbench/runMetrics";
 import { PlanMapView } from "./PlanMapView";
 import { PlanEvidenceBadge } from "./PlanEvidenceBadge";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
@@ -39,11 +40,13 @@ export interface PhasePairProfileLink {
   show(nodeId: string): void;
 }
 
-/** What each side's quick look leads to: Profile for its phase, and its line in Raw. */
+/** What each side's quick look leads to: Profile for its phase, and its line in Raw; and the metrics it reads. */
 interface PhasePairWays {
   readonly rawFocus: Readonly<Record<PhasePairSide, string | null>>;
   readonly profileLink: PhasePairProfileLink | null;
   showInRaw(side: PhasePairSide, nodeId: string): void;
+  /** The Run's metrics one phase reads: only the Executed phase's. */
+  metricsOf(artifact: PlanArtifact): RunMetricsIndex | null;
 }
 
 /**
@@ -76,7 +79,7 @@ type PhasePairEvidenceState =
 
 /**
  * Same-Run Plan Phase Pair presentation. The interface deliberately accepts
- * one Run identity plus its immutable PlanEvidence and exposes no alignment,
+ * one Run identity plus its immutable Run Evidence and exposes no alignment,
  * persistence, or backend seam; all pair state is ephemeral presentation state.
  */
 export function PlanComparePane({
@@ -89,7 +92,7 @@ export function PlanComparePane({
 }: {
   runId: string;
   displayName?: string;
-  evidence: PlanEvidence;
+  evidence: RunEvidence;
   height: ViewportHeight;
   onClose(): void;
   /** The Run's Profile reads this artifact's operators: show one there. */
@@ -98,9 +101,10 @@ export function PlanComparePane({
   const { t } = useI18n();
   // The operator each side's quick look asked to see in Raw (ADR-0182).
   const [rawFocus, setRawFocus] = useState<Record<PhasePairSide, string | null>>({ A: null, B: null });
+  const plan = evidence.plan;
   const artifacts = useMemo(
-    () => [...evidence.artifacts].sort((left, right) => left.phase.order - right.phase.order),
-    [evidence.artifacts],
+    () => [...plan.artifacts].sort((left, right) => left.phase.order - right.phase.order),
+    [plan.artifacts],
   );
   const initialPair = useMemo(() => chooseInitialPair(artifacts), [artifacts]);
   const [stage, setStage] = useState<PhasePairStage>("overview");
@@ -172,10 +176,10 @@ export function PlanComparePane({
       }));
       setView((current) => pairAvailableView(current, leftArtifact, nextArtifact));
     }
-    setSelectionAnnouncement(formatSelectionAnnouncement(side, nextArtifact, nextNode, t));
+    setSelectionAnnouncement(formatSelectionAnnouncement(side, nextArtifact, nextNode, metricsOf(nextArtifact), t));
   };
-  const warnings = evidence.warnings;
-  const diagnostics = evidence.normalizationDiagnostics ?? [];
+  const warnings = plan.warnings;
+  const metricsOf = (artifact: PlanArtifact) => artifactMetrics(evidence, artifact);
 
   return (
     <section
@@ -194,15 +198,15 @@ export function PlanComparePane({
         className="plan-phase-pair__header"
         title={t("plan.phasePairTitle")}
         subtitle={<span title={runId}>{t("plan.phasePairProducer", {
-          producer: evidence.producer.namespace,
-          version: evidence.producer.engineVersion,
+          producer: plan.producer?.namespace ?? t("plan.producerUnknown"),
+          version: plan.producer?.engineVersion ?? "",
           runName: displayName ?? runId,
         })}</span>}
         actionsClassName="plan-phase-pair__header-actions"
         actions={(
           <>
-          <PlanEvidenceBadge provenance={evidence.origin === "browserMock" ? "mock" : "native"}>
-            {evidence.origin === "browserMock" ? t("plan.browserMock") : t("plan.nativeEvidence")}
+          <PlanEvidenceBadge provenance={plan.origin === "browserMock" ? "mock" : "native"}>
+            {plan.origin === "browserMock" ? t("plan.browserMock") : t("plan.nativeEvidence")}
           </PlanEvidenceBadge>
           <button type="button" className="plan-phase-pair__close control-button" onClick={onClose}>{t("plan.phasePairClose")}</button>
           </>
@@ -230,18 +234,11 @@ export function PlanComparePane({
           <span title={warnings.join("\n")}>{warnings.join(" · ")}</span>
         </div>
       )}
-      {diagnostics.length > 0 && (
-        <div className="plan-pane__normalization" role="status">
-          <strong>{t("plan.normalizationTitle")}</strong>
-          <span title={diagnostics.map((diagnostic) => diagnostic.code).join("\n")}>
-            {t("plan.phasePairValidationDiagnostics", { count: diagnostics.length })}
-          </span>
-        </div>
-      )}
 
       {stage === "overview" ? (
         <PhasePairOverview
           artifacts={artifacts}
+          metricsOf={metricsOf}
           leftArtifact={leftArtifact}
           rightArtifact={rightArtifact}
           onChooseArtifact={chooseArtifact}
@@ -264,6 +261,7 @@ export function PlanComparePane({
               setRawFocus((current) => ({ ...current, [side]: nodeId }));
               setView("raw");
             },
+            metricsOf,
           }}
           onChooseArtifact={(side, artifactId) => {
             setRawFocus((current) => ({ ...current, [side]: null }));
@@ -279,6 +277,7 @@ export function PlanComparePane({
               side,
               selectedArtifact,
               projectionNode(operatorProjection(selectedArtifact), nodeId),
+              metricsOf(selectedArtifact),
               t,
             ));
           }}
@@ -301,12 +300,14 @@ export function PlanComparePane({
 
 function PhasePairOverview({
   artifacts,
+  metricsOf,
   leftArtifact,
   rightArtifact,
   onChooseArtifact,
   onOpen,
 }: {
   artifacts: PlanArtifact[];
+  metricsOf(artifact: PlanArtifact): RunMetricsIndex | null;
   leftArtifact: PlanArtifact;
   rightArtifact: PlanArtifact;
   onChooseArtifact(side: PhasePairSide, artifactId: string): void;
@@ -338,7 +339,7 @@ function PhasePairOverview({
           </thead>
           <tbody>
             {artifacts.map((artifact) => {
-              const summary = summarizeArtifact(artifact);
+              const summary = summarizeArtifact(artifact, metricsOf(artifact));
               const isLeft = artifact.artifactId === leftArtifact.artifactId;
               const isRight = artifact.artifactId === rightArtifact.artifactId;
               return (
@@ -668,12 +669,14 @@ function PhasePairSurface({
         evidence: surfaceStateLabel,
       })}
     >
-      <PlanMapView projection={projection} selectedNodeId={selectedNode?.id ?? null} onSelectNode={onSelectNode} />
+      <PlanMapView projection={projection} metrics={ways.metricsOf(artifact)}
+        selectedNodeId={selectedNode?.id ?? null} onSelectNode={onSelectNode} />
       <PhasePairNodeEvidence
         side={side}
         artifact={artifact}
         projection={projection}
         node={selectedNode}
+        metrics={ways.metricsOf(artifact)}
         onShowInProfile={ways.profileLink?.artifactId === artifact.artifactId && selectedNode
           ? () => ways.profileLink?.show(selectedNode.id) : null}
         onShowInRaw={selectedNode ? () => ways.showInRaw(side, selectedNode.id) : null}
@@ -692,6 +695,7 @@ export function PhasePairNodeEvidence({
   artifact,
   projection,
   node,
+  metrics = null,
   onShowInProfile = null,
   onShowInRaw = null,
 }: {
@@ -699,6 +703,8 @@ export function PhasePairNodeEvidence({
   artifact: PlanArtifact;
   projection: PlanProjection;
   node: PlanProjectionNode | null;
+  /** The Run's metrics this phase reads; `null` for a phase that reads none. */
+  metrics?: RunMetricsIndex | null;
   onShowInProfile?: (() => void) | null;
   onShowInRaw?: (() => void) | null;
 }) {
@@ -720,7 +726,7 @@ export function PhasePairNodeEvidence({
           {node
             ? t("plan.phasePairEvidenceCounts", {
                 attributes: formats.number(node.attributes.length),
-                metrics: formats.number(node.metrics.length),
+                metrics: formats.number(nodeObservations(metrics, node).length),
               })
             : t("plan.phasePairNoSelection")}
         </span>
@@ -744,7 +750,7 @@ export function PhasePairNodeEvidence({
         })}
         tabIndex={0}
       >
-        <PlanNodeInspector artifact={artifact} node={node}
+        <PlanNodeInspector artifact={artifact} node={node} metrics={metrics}
           onShowInProfile={onShowInProfile} onShowInRaw={onShowInRaw} />
       </div>
     </details>
@@ -859,6 +865,7 @@ function formatSelectionAnnouncement(
   side: PhasePairSide,
   artifact: PlanArtifact,
   node: PlanProjectionNode | null,
+  metrics: RunMetricsIndex | null,
   t: ReturnType<typeof useI18n>["t"],
 ) {
   return t("plan.phasePairSelectionAnnouncement", {
@@ -866,14 +873,19 @@ function formatSelectionAnnouncement(
     phase: artifact.phase.nativeName,
     operator: node?.nativeKind ?? t("plan.phasePairNoSelection"),
     attributes: node?.attributes.length ?? 0,
-    metrics: node?.metrics.length ?? 0,
+    metrics: node ? nodeObservations(metrics, node).length : 0,
   });
 }
 
-function summarizeArtifact(artifact: PlanArtifact) {
+/**
+ * One phase's row of the overview: its graph's size and, for the phase that
+ * reads them, every observation the Run delivered — counted from its
+ * Operator Instances, not from the nodes a cut projection drew.
+ */
+function summarizeArtifact(artifact: PlanArtifact, metrics: RunMetricsIndex | null) {
   const projection = operatorProjection(artifact);
   if (!projection) return null;
-  const metricCount = projection.nodes.reduce((total, node) => total + node.metrics.length, 0);
+  const metricCount = metrics?.observationCount ?? 0;
   return {
     completeness: projection.completeness,
     nodes: projection.nodes.length,

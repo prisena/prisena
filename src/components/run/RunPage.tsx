@@ -6,6 +6,7 @@ import type {
   InspectionSessionBinding,
   QueryRun,
   QueryRunExecution,
+  RunEvidence as RunEvidenceRecord,
   RunRoute,
   RunView,
 } from "../../types";
@@ -20,6 +21,7 @@ import {
   RunElapsedTime,
   RunStateLight,
   RunStatusFacts,
+  runCaptureWord,
   runReadingLabel,
   runStateLabel,
 } from "./RunStatus";
@@ -49,7 +51,10 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView }:
   const { actions } = session;
   const differs = sqlDiffersBeyondWhitespace(session.ui.queryDraft, execution.input.sql);
   const metricsOff = execution.input.captureProfile.runtimeMetrics === "off";
-  const run = runEvidenceOf(session, execution);
+  const delivered = runEvidenceOf(session, execution);
+  // What became of the Run's metrics, in one word beside its state (#655
+  // Q6); the reason is Profile's to say. Metrics off is the SQL line's.
+  const captureWord = delivered?.evidence ? runCaptureWord(delivered.evidence.capture) : null;
   // A failed or canceled Run states why first; partial evidence such a Run
   // delivers is read under it, as a succeeded Run's is (#653 D1).
   const outcome = execution.state === "failed" && execution.failure ? (
@@ -62,7 +67,8 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView }:
   ) : execution.state === "canceled" ? (
     <div className="run-page__outcome run-page__note" role="status">
       <RunStateLight state="canceled" />
-      <p>{t("run.canceledNote", { name })}</p>
+      {/* With evidence, its Results view says it has no rows. */}
+      <p>{t(delivered?.evidence ? "run.canceledNoteWithEvidence" : "run.canceledNote", { name })}</p>
     </div>
   ) : null;
   return (
@@ -71,13 +77,18 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView }:
       aria-label={name}
       data-run-state={execution.state}
     >
-      <div className={cx("run-page__layout", run !== null && "has-evidence", outcome !== null && "has-outcome")}>
+      <div className={cx("run-page__layout", delivered !== null && "has-evidence", outcome !== null && "has-outcome")}>
         <header className="run-page__head">
           <h2 className="run-page__title" title={execution.runId}>{name}</h2>
           <span className={cx("run-page__status", `is-${execution.state}`)} role="status" aria-live="polite">
             <RunStateLight state={execution.state} />
             <span className="run-page__state">{t(runStateLabel(execution.state))}</span>
             <RunStatusFacts durationMs={execution.durationMs} />
+            {captureWord && (
+              <span className={cx("run-page__capture", `is-${captureWord.tone}`)} data-capture-outcome={delivered?.evidence?.capture.outcome}>
+                {t(captureWord.label)}
+              </span>
+            )}
           </span>
           {/* The clock ticks outside the live region, so it is never re-announced. */}
           {pending && (
@@ -110,12 +121,13 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView }:
         ) : (
           <>
             {outcome}
-            {run !== null && (
+            {delivered !== null && (
               <RunEvidence
-                key={run.runId}
+                key={execution.runId}
                 session={session}
                 execution={execution}
-                run={run}
+                run={delivered.run}
+                evidence={delivered.evidence}
                 route={route}
                 onNavigate={onNavigate}
                 onSelectView={onSelectView}
@@ -129,16 +141,23 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView }:
 }
 
 /**
- * The evidence this Run Tab's page reads: its own Run's delivered snapshot
- * under the producer its Tab froze, never a newer Session result. Only a
- * succeeded Run delivers one today; the Run Evidence segment (ADR-0181) adds
- * the partial evidence of a failed or canceled Run, read through this seam.
+ * What this Run Tab's page reads: its own Run's delivered Results under the
+ * producer its Tab froze, never a newer Session result, and the Run Evidence
+ * its Tab holds (ADR-0181) — a succeeded Run's beside its Results (the same
+ * object), or the partial evidence of a failed or canceled Run alone. `null`
+ * while the Run waits or runs, and once it ended without leaving either.
  */
-function runEvidenceOf(session: InspectionSessionBinding, execution: QueryRunExecution): QueryRun | null {
-  const run = session.runSnapshot ?? null;
-  if (run === null || session.tab.kind !== "run" || runStateIsPending(execution.state)) return null;
-  return run.runId === execution.runId && run.providerId === (session.tab.producer?.workerGroupId ?? null)
-    ? run : null;
+function runEvidenceOf(
+  session: InspectionSessionBinding,
+  execution: QueryRunExecution,
+): { readonly run: QueryRun | null; readonly evidence: RunEvidenceRecord | null } | null {
+  if (session.tab.kind !== "run" || runStateIsPending(execution.state)) return null;
+  const snapshot = session.runSnapshot ?? null;
+  const run = snapshot !== null && snapshot.runId === execution.runId
+    && snapshot.providerId === (session.tab.producer?.workerGroupId ?? null) ? snapshot : null;
+  // A Run's evidence travels with its Results when it has them.
+  const evidence = run !== null ? run.evidence : session.runEvidence ?? null;
+  return run === null && evidence === null ? null : { run, evidence };
 }
 
 /** The frozen SQL, folded to its first line; Show SQL unfolds it. */

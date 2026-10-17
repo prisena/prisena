@@ -61,7 +61,7 @@ export function navigationChoiceLabel(state: InspectorWorkspaceState, choice: Na
   const { overview } = session;
   let page: string;
   if (location.kind === "run" && tab.kind === "run") {
-    page = `${runExecutionDisplayName(tab.execution, t)} · ${runRouteLabel(location.route, tab.run, t)}`;
+    page = `${runExecutionDisplayName(tab.execution, t)} · ${runRouteLabel(location.route, tab.evidence, t)}`;
   } else if (location.kind === "file" && location.route.root === "file") {
     const id = documentPageIdOfRoute(location.route.file, overview, session.document.descriptors);
     page = overview.document.pages.find(item => item.id === id)?.title

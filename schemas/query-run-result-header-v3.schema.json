@@ -1,0 +1,342 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "ArrowBatchSummary": {
+      "additionalProperties": false,
+      "description": "One produced record batch, summarized.",
+      "properties": {
+        "allocationBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "columns": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "maxLength": 256,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "layoutSignature": {
+          "maxLength": 256,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "logicalBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nullCount": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partition": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schemaFingerprint": {
+          "maxLength": 256,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "sequence": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "allocationBytes",
+        "columns",
+        "id",
+        "layoutSignature",
+        "logicalBytes",
+        "nullCount",
+        "partition",
+        "rows",
+        "schemaFingerprint",
+        "sequence"
+      ],
+      "type": "object"
+    },
+    "DataTypeFamily": {
+      "description": "One of the seven Data Type families a Format Adapter classifies a type into.\n\nSerialises to the family's lowercase name (`number`, `text`, …) beside the untouched type label, so a consumer reads the family and never parses the label. The name is the registry's source identity for the family's mark.",
+      "oneOf": [
+        {
+          "description": "Integers, floats and decimals of any width or precision.",
+          "enum": [
+            "number"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Character strings, enumerations, UUIDs and JSON text.",
+          "enum": [
+            "text"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Dates, times, timestamps, intervals and durations.",
+          "enum": [
+            "temporal"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Two-valued or three-valued logic.",
+          "enum": [
+            "boolean"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Structs, lists, maps, unions and other containers of other types.",
+          "enum": [
+            "nested"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Byte strings, fixed-length or not, and BSON.",
+          "enum": [
+            "binary"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A type the vocabulary does not place, including null.",
+          "enum": [
+            "other"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ObservedEngineOption": {
+      "additionalProperties": false,
+      "description": "One engine configuration entry the executing Worker observed.",
+      "properties": {
+        "description": {
+          "maxLength": 4096,
+          "type": "string"
+        },
+        "key": {
+          "maxLength": 256,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 4096,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "description",
+        "key",
+        "value"
+      ],
+      "type": "object"
+    },
+    "QueryRunCoverage": {
+      "additionalProperties": false,
+      "description": "What bounded the retained rows of one Query Run.",
+      "properties": {
+        "byteLimited": {
+          "description": "Rows were dropped at the encoded payload bound.",
+          "type": "boolean"
+        },
+        "cellCharacterLimit": {
+          "format": "uint64",
+          "maximum": 65536,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "payloadLimitBytes": {
+          "format": "uint64",
+          "maximum": 67108864,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "retainedBatchSummaries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retainedRows": {
+          "format": "uint64",
+          "maximum": 100000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rowLimit": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rowLimited": {
+          "description": "More rows were produced than the row bound retains.",
+          "type": "boolean"
+        },
+        "totalBatches": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalRows": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncatedCells": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "byteLimited",
+        "cellCharacterLimit",
+        "payloadLimitBytes",
+        "retainedBatchSummaries",
+        "retainedRows",
+        "rowLimit",
+        "rowLimited",
+        "totalBatches",
+        "totalRows",
+        "truncatedCells"
+      ],
+      "type": "object"
+    },
+    "ResultColumn": {
+      "additionalProperties": false,
+      "description": "One result column: the Arrow field's name, its exact type label and the family classified from the Arrow type (never from the label). A Query frame and a `rows` window describe their columns alike.",
+      "properties": {
+        "name": {
+          "maxLength": 256,
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "typeFamily": {
+          "$ref": "#/definitions/DataTypeFamily"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "typeFamily"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The JSON header of one Query Run frame: what the Results hold, and nothing of the plan or its metrics, which the Run Evidence segment carries (ADR-0181 decision 3), so the Job's result allowance serves the rows alone. It borrows the execution output, so the Worker encodes it without copying.",
+  "properties": {
+    "batches": {
+      "items": {
+        "$ref": "#/definitions/ArrowBatchSummary"
+      },
+      "maxItems": 4096,
+      "type": "array"
+    },
+    "columns": {
+      "description": "One per Arrow field, in schema order.",
+      "items": {
+        "$ref": "#/definitions/ResultColumn"
+      },
+      "maxItems": 4096,
+      "type": "array"
+    },
+    "coverage": {
+      "$ref": "#/definitions/QueryRunCoverage"
+    },
+    "engineVersion": {
+      "maxLength": 96,
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    },
+    "observedEngineOptions": {
+      "items": {
+        "$ref": "#/definitions/ObservedEngineOption"
+      },
+      "maxItems": 1024,
+      "type": "array"
+    },
+    "runId": {
+      "description": "The Worker-local Job identity; the frontend requires the accepted one.",
+      "maxLength": 256,
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": "prisena-query-run-result-v3",
+      "description": "[`QUERY_RUN_RESULT_SCHEMA_V3`].",
+      "type": "string"
+    },
+    "sql": {
+      "description": "The accepted statement, restated.",
+      "maxLength": 1048576,
+      "type": "string"
+    },
+    "tables": {
+      "description": "The Session tables the statement's plan reads, subqueries included: `data` first when it reads it, then the tables beside it in the order the plugin registers them. Empty when it reads none, such as `SELECT 1` or a read of `information_schema` alone.",
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+        "type": "string"
+      },
+      "maxItems": 17,
+      "type": "array"
+    },
+    "targetRevision": {
+      "description": "The Session's source Revision, restated.",
+      "maxLength": 256,
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "batches",
+    "columns",
+    "coverage",
+    "engineVersion",
+    "observedEngineOptions",
+    "runId",
+    "schemaVersion",
+    "sql",
+    "tables",
+    "targetRevision"
+  ],
+  "title": "QueryRunResultHeaderV3",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

@@ -12,6 +12,7 @@ import {
 import { useI18n } from "../../i18n";
 import { clamp } from "../../shared/math";
 import type { PlanProjection } from "../../types";
+import type { RunMetricsIndex } from "../../workbench/runMetrics";
 import { ArtifactNodePath } from "./ArtifactNodePath";
 import { PlanMapConnectors } from "./PlanMapConnectors";
 import { PlanMapControls } from "./PlanMapControls";
@@ -32,6 +33,8 @@ import { usePlanMapViewport } from "./usePlanMapViewport";
 
 interface PlanMapViewProps {
   projection: PlanProjection;
+  /** The Run's metrics its Operator Instances' cards read; `null` for a phase that reads none. */
+  metrics?: RunMetricsIndex | null;
   selectedNodeId: string | null;
   onSelectNode(nodeId: string): void;
 }
@@ -47,6 +50,7 @@ export function PlanMapView(props: PlanMapViewProps) {
 
 function PlanMapDocument({
   projection,
+  metrics = null,
   selectedNodeId,
   onSelectNode,
 }: PlanMapViewProps) {
@@ -55,7 +59,7 @@ function PlanMapDocument({
   const treeId = `${mapId}-tree`;
   const statusId = `${mapId}-status`;
   const helpId = `${mapId}-help`;
-  const compiled = useMemo(() => compilePlanMap(projection), [projection]);
+  const compiled = useMemo(() => compilePlanMap(projection, metrics), [projection, metrics]);
   const [query, setQuery] = useState("");
   const [collapsedNodeIds, setCollapsedNodeIds] = useState<Set<string>>(() => new Set());
   const [activeResultIndex, setActiveResultIndex] = useState(-1);

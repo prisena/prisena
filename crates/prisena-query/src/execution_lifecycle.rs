@@ -26,7 +26,7 @@ use crate::{
     ExecutionTimingObserver, ExecutionTimingStage, PlanArtifact, PlanEvidence, PlanEvidenceLimits,
     PlanPhase, PlanPhaseFamily, PlanProducer, ResultColumn, RowRetainer, RuntimeMetricsCapture,
     SpillObservation, TabularRetention, batch_summary, logical_artifact, observe_timing,
-    physical_artifact, run_evidence, segment_physical_artifact, spill_observation,
+    physical_artifact, run_evidence, spill_observation,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -62,8 +62,8 @@ pub struct PlannedRun {
     lifecycle: Lifecycle,
 }
 
-/// Build one physical plan and its first three legacy plan artifacts. Nothing
-/// here calls ExecutionPlan::execute or inspects runtime metrics.
+/// Build one physical plan and its first three plan phases. Nothing here
+/// calls ExecutionPlan::execute or inspects runtime metrics.
 pub async fn prepare_datafusion_run(
     dataframe: DataFrame,
     run_id: &str,
@@ -308,13 +308,16 @@ impl PlannedRun {
         }
     }
 
-    /// Draw the Executed phase from the exact executed root and, when the
-    /// Run Input collects runtime metrics, take the inventory of its metric
-    /// handles. Call it while this owner still holds the plan and after the
-    /// producers' runtime has stopped (or its bound passed), so membership is
-    /// final (ADR-0180 decision 10). A panic in an operator's metrics or
-    /// display never fails the Run: the phase is drawn without runtime
-    /// metrics and the capture is not kept (decision 11).
+    /// Draw the Executed phase from the exact executed root, once, and, when
+    /// the Run Input collects runtime metrics, take the inventory of its
+    /// metric handles. The phase's Raw text states the engine's runtime
+    /// metrics when they were collected; its operator graph carries none,
+    /// and each node names the operator instance it draws. Call it while
+    /// this owner still holds the plan and after the producers' runtime has
+    /// stopped (or its bound passed), so membership is final (ADR-0180
+    /// decision 10). A panic in an operator's metrics or display never fails
+    /// the Run: the phase is drawn without runtime metrics and the capture is
+    /// not kept (decision 11).
     pub fn capture_executed(&self, request: ExecutedCaptureRequest<'_>) -> ExecutedCapture {
         let collect =
             request.runtime_metrics == RuntimeMetricsCapture::Collect && self.lifecycle.started;
@@ -335,28 +338,17 @@ impl PlannedRun {
             family: PlanPhaseFamily::Runtime,
         };
         let drawn = catch_unwind(AssertUnwindSafe(|| {
-            let (artifact, instances) = physical_artifact(
+            physical_artifact(
                 &self.run_id,
                 phase.clone(),
                 root,
                 collect,
                 self.limits,
                 links,
-            );
-            let (segment_artifact, _) = segment_physical_artifact(
-                &self.run_id,
-                phase.clone(),
-                root,
-                collect,
-                self.limits,
-                links,
-            );
-            (artifact, segment_artifact, instances)
+            )
         }));
-        let (artifact, segment_artifact, instances, inventory) = match drawn {
-            Ok((artifact, segment_artifact, instances)) => {
-                (artifact, segment_artifact, instances, inventory)
-            }
+        let (artifact, instances, inventory) = match drawn {
+            Ok((artifact, instances)) => (artifact, instances, inventory),
             Err(_) => {
                 let (artifact, _) = match catch_unwind(AssertUnwindSafe(|| {
                     physical_artifact(&self.run_id, phase, root, false, self.limits, None)
@@ -367,13 +359,12 @@ impl PlannedRun {
                     Err(panic) => std::panic::resume_unwind(panic),
                 };
                 let failed = collect.then(|| Err(run_evidence::FreezeFailure::panicked()));
-                (artifact.clone(), artifact, Vec::new(), failed)
+                (artifact, Vec::new(), failed)
             }
         };
         let spill = (collect && request.spill).then(|| spill_observation(root));
         ExecutedCapture {
             artifact,
-            segment_artifact,
             spill,
             pending: PendingFreeze {
                 inventory,
@@ -460,15 +451,14 @@ pub struct ExecutedCaptureRequest<'a> {
     pub spill: bool,
 }
 
-/// The Executed phase, drawn while the plan was alive, and the metric
+/// The Executed phase, drawn once while the plan was alive, and the metric
 /// handles to freeze once it is released.
 pub struct ExecutedCapture {
-    /// The Executed phase of the Results frame's bounded V2 plan evidence.
-    pub artifact: PlanArtifact,
-    /// The same phase for the Run Evidence segment: no bounded node
-    /// metrics; its nodes name their operator instances
+    /// The Executed phase of the Run Evidence segment: Raw text with the
+    /// collected runtime metrics, and an operator graph without metrics
+    /// whose nodes name their operator instances
     /// ([`crate::segment_plan::run_plan_phases`]).
-    pub segment_artifact: PlanArtifact,
+    pub artifact: PlanArtifact,
     pub spill: Option<SpillObservation>,
     pub pending: PendingFreeze,
 }

@@ -3,10 +3,13 @@ import { I18nProvider } from "../src/i18n";
 import { PhasePairNodeEvidence, PlanComparePane } from "../src/components/plan/PlanComparePane";
 import { PlanPane } from "../src/components/plan/PlanPane";
 import { PlanNodeInspector } from "../src/components/plan/PlanNodeInspector";
-import type { PlanArtifact, QueryRun } from "../src/types";
+import type { PlanArtifact, QueryRun, RunEvidence } from "../src/types";
+import { runMetricsIndex } from "../src/workbench/runMetrics";
 import {
   mockPlanArtifactFor,
+  mockRunMetrics,
   requiredOperatorProjection,
+  runEvidenceFor,
 } from "./planEvidenceFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { attributeOf, englishMarkup as render, openingTag } from "./markupQueries";
@@ -29,10 +32,10 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
     const executed = renderPlan(mockQueryRun);
     expect(openingTag(executed, "aria-selected", "true")).toContain('role="tab"');
     expect(selectedPhase(executed)).toBe("physical.executed");
-    const optimized = render(<PlanPane query={mockQueryRun} phase="logical.optimized" onSelectPhase={() => {}} />);
+    const optimized = render(<PlanPane runId={mockQueryRun.runId} evidence={mockQueryRun.evidence} phase="logical.optimized" onSelectPhase={() => {}} />);
     expect(selectedPhase(optimized)).toBe("logical.optimized");
     // A phase this Run did not retain falls back to its preferred phase.
-    const unknown = render(<PlanPane query={mockQueryRun} phase="physical.unknown" onSelectPhase={() => {}} />);
+    const unknown = render(<PlanPane runId={mockQueryRun.runId} evidence={mockQueryRun.evidence} phase="physical.unknown" onSelectPhase={() => {}} />);
     expect(selectedPhase(unknown)).toBe("physical.executed");
   });
 
@@ -51,10 +54,10 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
   test("offers Profile only for the phase whose operators Profile reads", () => {
     const executed = mockPlanArtifactFor("physical.executed");
     const shown: string[] = [];
-    const link = { artifactId: executed.artifactId, show: (nodeId: string) => { shown.push(nodeId); } };
-    const markup = render(<PlanPane query={mockQueryRun} onShowInProfile={link} />);
+    const link = { artifactId: executed.artifactId, show: (nodeId: string) => { shown.push(nodeId); }, showProfile: () => {} };
+    const markup = render(<PlanPane runId={mockQueryRun.runId} evidence={mockQueryRun.evidence} onShowInProfile={link} />);
     expect(markup).toMatch(/>All [\d,]+ in Profile<\/button>/);
-    const logical = render(<PlanPane query={mockQueryRun} phase="logical.optimized" onSelectPhase={() => {}}
+    const logical = render(<PlanPane runId={mockQueryRun.runId} evidence={mockQueryRun.evidence} phase="logical.optimized" onSelectPhase={() => {}}
       onShowInProfile={link} />);
     expect(logical).not.toMatch(/in Profile<\/button>/);
     expect(logical).toContain(">Show in Raw</button>");
@@ -62,7 +65,7 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
 
   test("Show in Raw draws the phase's Raw text with the operator's line marked", async () => {
     const executed = mockPlanArtifactFor("physical.executed");
-    const dom = await mountReactDom(<I18nProvider><PlanPane query={mockQueryRun} height={480} /></I18nProvider>);
+    const dom = await mountReactDom(<I18nProvider><PlanPane runId={mockQueryRun.runId} evidence={mockQueryRun.evidence} height={480} /></I18nProvider>);
     try {
       await dom.click(buttonNamed(dom.container, "Show in Raw"));
       expect(dom.container.querySelector('[aria-label="Raw Plan artifact for Physical executed"]')).not.toBeNull();
@@ -75,25 +78,70 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
   });
 
   test("names the Run that is not there, with nothing to read", () => {
-    const markup = render(<PlanPane query={null} />);
+    const markup = render(<PlanPane runId="run-none" evidence={null} />);
     expect(markup).toContain("Run a query to capture engine-native Plan evidence.");
   });
 
   test("draws a Raw-only phase without a quick look", () => {
-    const artifact = { ...mockPlanArtifactFor("physical.executed"), projections: [] };
+    const executed = mockPlanArtifactFor("physical.executed");
+    const artifact: PlanArtifact = { ...executed, projections: [{ ...executed.projections[0], nodes: [], edges: [], roots: [] }] };
     const markup = renderPlan(queryWithArtifact(artifact));
 
     expect(markup).toContain('role="region" aria-label="Raw Plan artifact for Physical executed"');
     expect(markup).not.toContain("captured operator evidence");
   });
 
+  test("a phase that did not arrive is said once: 3 of 4, and the quick look reads no metrics", () => {
+    // Delivery stopped after the Planned phase: the Executed phase and every
+    // observation were dropped, the capture not kept (ADR-0181 decision 5).
+    const plan = { ...mockQueryRun.evidence.plan,
+      artifacts: mockQueryRun.evidence.plan.artifacts.filter((artifact) => artifact.phase.nativeId !== "physical.executed") };
+    const interrupted: RunEvidence = { ...runEvidenceFor(plan, null, { outcome: "notKept", reason: "deliveryInterrupted" }),
+      interruption: "chunkUnavailable" };
+    const markup = renderPlan(mockQueryRun, interrupted);
+    expect(markup.match(/3 of 4 plan phases · the others were not delivered/g)).toHaveLength(1);
+    expect(selectedPhase(markup)).toBe("physical.planned");
+    expect(markup).not.toContain("physical.executed");
+    expect(markup).toContain("This phase reads no metrics");
+    // Every phase delivered is the rest state, and says nothing of delivery.
+    expect(renderPlan(mockQueryRun)).not.toContain("plan phases · the others were not delivered");
+    // Nothing arrived at all: the view says so, rather than an empty Plan.
+    const none: RunEvidence = { ...interrupted, plan: { ...plan, artifacts: [] } };
+    expect(renderPlan(mockQueryRun, none)).toContain("None of this Run&#x27;s 4 plan phases was delivered.");
+  });
+
+  test("a cut Raw text of the Executed phase points to Profile, where every metric is", async () => {
+    const executed = mockPlanArtifactFor("physical.executed");
+    const cut: PlanArtifact = { ...executed, raw: { ...executed.raw, completeness: "truncated" } };
+    let shown = 0;
+    const link = { artifactId: cut.artifactId, show: () => {}, showProfile: () => { shown += 1; } };
+    const run = queryWithArtifact(cut);
+    const dom = await mountReactDom(<I18nProvider><PlanPane runId={run.runId} evidence={run.evidence} height={480}
+      onShowInProfile={link} /></I18nProvider>);
+    try {
+      await dom.click(buttonNamed(dom.container, "Raw"));
+      expect(dom.container.textContent).toContain("Capture budget reached");
+      await dom.click(buttonNamed(dom.container, "Every metric is in Profile"));
+      expect(shown).toBe(1);
+    } finally { await dom.dispose(); }
+    // A complete Raw text needs no pointer.
+    const whole = await mountReactDom(<I18nProvider><PlanPane runId={mockQueryRun.runId} evidence={mockQueryRun.evidence}
+      height={480} onShowInProfile={{ ...link, artifactId: executed.artifactId }} /></I18nProvider>);
+    try {
+      await whole.click(buttonNamed(whole.container, "Raw"));
+      expect(whole.container.textContent).not.toContain("Every metric is in Profile");
+    } finally { await whole.dispose(); }
+  });
+
   test("a Plan Phase Pair shows the same quick look on each side", () => {
     const artifact = mockPlanArtifactFor("physical.executed");
     const projection = requiredOperatorProjection(artifact);
     const node = projection.nodes[0]!;
+    const metrics = runMetricsIndex(mockRunMetrics);
     const side = render(<PhasePairNodeEvidence side="A" artifact={artifact} projection={projection} node={node}
+      metrics={metrics} onShowInProfile={() => {}} onShowInRaw={() => {}} />);
+    const quickLook = render(<PlanNodeInspector artifact={artifact} node={node} metrics={metrics}
       onShowInProfile={() => {}} onShowInRaw={() => {}} />);
-    const quickLook = render(<PlanNodeInspector artifact={artifact} node={node} onShowInProfile={() => {}} onShowInRaw={() => {}} />);
     // The tray holds exactly the quick look the Map draws beside it.
     expect(side).toContain(quickLook);
     expect(side).toContain(">Show in Raw</button>");
@@ -103,7 +151,7 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
     const markup = render(
       <PlanComparePane
         runId={mockQueryRun.runId}
-        evidence={mockQueryRun.planEvidence}
+        evidence={mockQueryRun.evidence}
         height="fill"
         onClose={() => {}}
       />,
@@ -121,16 +169,16 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
   test("keeps one quick look to each Plan view", () => {
     const markup = render(
       <>
-        <PlanPane query={mockQueryRun} />
-        <PlanPane query={{ ...mockQueryRun, runId: "run · independent-pane" }} />
+        <PlanPane runId={mockQueryRun.runId} evidence={mockQueryRun.evidence} />
+        <PlanPane runId="run · independent-pane" evidence={mockQueryRun.evidence} />
       </>,
     );
     expect(markup.match(/captured operator evidence/g)).toHaveLength(2);
   });
 });
 
-function renderPlan(query: QueryRun) {
-  return render(<PlanPane query={query} />);
+function renderPlan(query: QueryRun, evidence: RunEvidence = query.evidence) {
+  return render(<PlanPane runId={query.runId} evidence={evidence} />);
 }
 
 /** The engine id of the selected phase tab. */
@@ -143,9 +191,6 @@ function queryWithArtifact(artifact: PlanArtifact): QueryRun {
   return {
     ...mockQueryRun,
     runId: `run · ${artifact.artifactId}`,
-    planEvidence: {
-      ...mockQueryRun.planEvidence,
-      artifacts: [artifact],
-    },
+    evidence: runEvidenceFor({ ...mockQueryRun.evidence.plan, artifacts: [artifact] }, mockQueryRun.evidence.metrics),
   };
 }

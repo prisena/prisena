@@ -262,6 +262,11 @@
 .run-page__title { margin: 0; color: var(--text-heading); font-size: var(--font-size-base); font-weight: 650; white-space: nowrap; }
 .run-page__status { min-width: 0; display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; }
 .run-page__status.is-failed .run-page__state { color: var(--status-danger-fg); font-weight: 600; }
+/* What became of the Run's metrics, one word beside its state (#655 Q6): its
+ * reason is Profile's to say. A cancel the reader made reads neutral; metrics
+ * lost to a budget, a freeze or a delivery read as a warning. */
+.run-page__capture { padding: 0 6px; color: var(--text-muted); border: 1px solid var(--border-subtle); border-radius: 999px; font-size: var(--font-size-2xs); line-height: 16px; }
+.run-page__capture.is-warning { color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); }
 .run-page__actions { grid-area: actions; align-self: center; }
 .run-page__actions > button { min-width: 74px; }
 
@@ -306,6 +311,9 @@
 .run-view__toolbar { min-width: 0; min-height: 32px; display: flex; align-items: center; gap: 10px; padding: 3px 6px; overflow: hidden; background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle); }
 .run-view__toggle { flex: none; }
 .run-view__coverage { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+/* The reason an incomplete or partial capture is read with, said once over its Profile. */
+.run-view:has(> .run-view__note) { grid-template-rows: auto auto minmax(0, 1fr); }
+.run-view__note { margin: 0; padding: 6px 10px; color: var(--text-secondary); background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle); font-size: var(--font-size-xs); line-height: 1.5; }
 .run-view__surface { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 .run-view__surface > * { min-width: 0; min-height: 0; }
 .run-view__surface--empty,

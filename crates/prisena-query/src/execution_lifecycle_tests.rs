@@ -470,14 +470,15 @@ async fn a_multi_partition_executed_phase_starts_at_its_implicit_coalescer_with_
             .text
             .starts_with("CoalescePartitionsExec")
     );
-    assert_eq!(
-        executed_root
-            .metrics
-            .iter()
-            .filter(|metric| metric.name == "output_rows")
-            .map(|metric| metric.value.as_str())
-            .collect::<Vec<_>>(),
-        ["12"]
+    // Its Raw line reads the wrapper's own drained rows; the operator graph
+    // carries no metric (ADR-0180 decision 14).
+    assert!(
+        executed_phase
+            .raw
+            .text
+            .lines()
+            .next()
+            .is_some_and(|line| line.contains("output_rows{partition=0}=12"))
     );
     // The coalescer's child is the planned root, drawn again below it.
     assert_eq!(

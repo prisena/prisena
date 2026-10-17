@@ -9,7 +9,7 @@ import {
   FormatFrontendError,
   type FormatCapabilities,
 } from "../formats/frontend";
-import { QueryCanceledError } from "../api/queryOperation";
+import { QueryCanceledError, QueryFailedWithEvidence } from "../api/queryOperation";
 import {
   enabledPluginPerformanceContext,
   observePluginPerformance,
@@ -97,6 +97,11 @@ export async function executeSessionQuery(
       onProgress(reading) {
         dispatch({ type: "run/progress", sessionId, attemptId, reading });
       },
+      // The Run ended and its claim passed the point of no return: Worker
+      // loss no longer fails it (ADR-0181 decision 5, #654 Q5).
+      onDelivering() {
+        dispatch({ type: "run/delivering", sessionId, attemptId });
+      },
     });
     pluginRenderPerformance.expire(feedbackKey, "feedbackSuperseded", "canceled");
     pluginRenderPerformance.expire(cancelFeedbackKey, "feedbackSuperseded", "canceled");
@@ -120,13 +125,17 @@ export async function executeSessionQuery(
     return settle("succeeded");
   } catch (error) {
     pluginRenderPerformance.expire(feedbackKey, "requestFailed", "failed");
+    // A failed or canceled Run carries the partial Run Evidence it left.
     if (error instanceof QueryCanceledError) {
       pluginRenderPerformance.expire(cancelFeedbackKey, "feedbackSuperseded", "canceled");
-      dispatch({ type: "run/canceled", sessionId, attemptId, endedAtMillis: performance.now() });
+      dispatch({ type: "run/canceled", sessionId, attemptId, endedAtMillis: performance.now(), evidence: error.evidence });
       return settle("canceled");
     }
     pluginRenderPerformance.expire(cancelFeedbackKey, "requestFailed", "failed");
-    dispatch({ type: "run/failed", sessionId, attemptId, endedAtMillis: performance.now(), error: queryFailureFromError(error) });
+    dispatch({
+      type: "run/failed", sessionId, attemptId, endedAtMillis: performance.now(), error: queryFailureFromError(error),
+      evidence: error instanceof QueryFailedWithEvidence ? error.evidence : null,
+    });
     return settle("failed");
   }
 }
@@ -134,7 +143,9 @@ export async function executeSessionQuery(
 /**
  * Cancel the Session's accepted, unfinished Run (ADR-0180 decision 4). From a
  * Run Tab only that Tab's own Run; a submission not yet accepted has no
- * Cancel. A late cancel leaves the Run to end as it would have.
+ * Cancel. A late cancel leaves the Run to end as it would have; one during
+ * its evidence's delivery stops the delivery and keeps what arrived, the
+ * capture not kept as canceled (ADR-0181 decision 5).
  */
 export async function cancelSessionQuery(
   workspaceRef: RefObject<InspectorWorkspaceState>,
@@ -168,4 +179,15 @@ export async function cancelSessionQuery(
   }
   pluginRenderPerformance.expire(cancelFeedbackKey, "controlRefused", "failed");
   dispatch({ type: "run/cancel-refused", sessionId, attemptId });
+}
+
+/**
+ * The Session's unfinished Run lost its Tab (ADR-0180 decision 6): whatever
+ * its phase, its claim fetches nothing more and releases the Job instead of
+ * acknowledging it (ADR-0181 decision 5, #654 D9).
+ */
+export function releaseSessionQuery(workspace: InspectorWorkspaceState, sessionId: string, runId: string): void {
+  const inFlight = getSessionState(workspace, sessionId)?.inFlight;
+  if (!inFlight || inFlight.runId !== runId) return;
+  inspectorApi.releaseQuery(sessionId, inFlight.attemptId);
 }

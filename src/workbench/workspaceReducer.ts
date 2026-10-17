@@ -9,6 +9,7 @@ import type {
   PaneId,
   QueryFailure,
   QueryRun,
+  RunEvidence,
   QueryRunExecution,
   RunRecord,
   RunState,
@@ -435,8 +436,9 @@ function reduceInspectorWorkspace(
       // One of the Run page's three views, by its evidence Tab, ⌘1–⌘3 (#658) or
       // the Query menu: the same navigation as its toggle or Outline row.
       const tab = state.tabs[action.tabId];
-      if (tab?.kind !== "run" || !runViewsSelectable(tab.run)) return state;
-      return navigateWorkspaceTab(state, tab.id, runViewRouteFor(tab.run, tab.route, state.runPage, action.view));
+      if (tab?.kind !== "run" || !runViewsSelectable(tab.run, tab.evidence)) return state;
+      return navigateWorkspaceTab(state, tab.id,
+        runViewRouteFor(tab.run, tab.evidence, tab.route, state.runPage, action.view));
     }
     case "session/set-query-draft":
       if (state.sessions[action.sessionId]?.closeRequest) return state;
@@ -481,6 +483,14 @@ function reduceInspectorWorkspace(
         return execution.reading === action.reading && execution.state === runState
           ? execution : { ...execution, reading: action.reading, state: runState };
       });
+    case "run/delivering": {
+      const inFlight = state.sessions[action.sessionId]?.inFlight;
+      // Only an accepted Run delivers what it left.
+      if (inFlight?.attemptId !== action.attemptId || inFlight.runId === null || inFlight.delivering) return state;
+      return updateSession(state, action.sessionId, (current) => ({
+        ...current, inFlight: { ...inFlight, delivering: true },
+      }));
+    }
     case "run/cancel-requested":
     case "run/cancel-refused": {
       const requested = action.type === "run/cancel-requested";
@@ -510,14 +520,15 @@ function reduceInspectorWorkspace(
       if (action.query.runId !== inFlight.runId) return next === state ? state : next;
       // Admission precedes every mutation: a refused Run keeps no evidence.
       if (!runPublicationAdmitted(next, session.id, action.query)) return next === state ? state : next;
-      return endRun(next, session.id, "succeeded", action.query.durationMs, null, action.query);
+      return endRun(next, session.id, "succeeded", action.query.durationMs, null, action.query, action.query.evidence);
     }
     case "run/failed": {
       const session = state.sessions[action.sessionId];
       const inFlight = session?.inFlight;
       if (!session || inFlight?.attemptId !== action.attemptId) return state;
       if (inFlight.runId === null) return refuseSubmission(state, session.id, action.error);
-      return endRun(state, session.id, "failed", elapsedSince(inFlight, action.endedAtMillis), action.error, null);
+      return endRun(state, session.id, "failed", elapsedSince(inFlight, action.endedAtMillis), action.error, null,
+        action.evidence ?? null);
     }
     case "run/canceled": {
       const session = state.sessions[action.sessionId];
@@ -529,7 +540,8 @@ function reduceInspectorWorkspace(
           code: "submissionCanceled", subject: null, detailOmitted: false,
         });
       }
-      return endRun(state, session.id, "canceled", elapsedSince(inFlight, action.endedAtMillis), null, null);
+      return endRun(state, session.id, "canceled", elapsedSince(inFlight, action.endedAtMillis), null, null,
+        action.evidence ?? null);
     }
     case "tab/set-run-pinned": {
       const tab = state.tabs[action.tabId];
@@ -779,6 +791,7 @@ function acceptRun(
     pinned: false,
     execution,
     run: null,
+    evidence: null,
     producer,
   };
   const previousActivePaneId = state.activePaneId;
@@ -848,8 +861,9 @@ function reduceSubmissionOrRun(
 
 /**
  * The accepted Run ended (ADR-0180 decision 11): its Tab, when still open,
- * holds the outcome from now on, its record keeps the state and duration, and
- * the Session can start another Run.
+ * holds the outcome from now on — a succeeded Run's Results and every Run's
+ * delivered evidence, in one terminal publication (#654 D1) — its record
+ * keeps the state and duration, and the Session can start another Run.
  */
 function endRun(
   state: InspectorWorkspaceState,
@@ -858,6 +872,7 @@ function endRun(
   durationMs: number | null,
   failure: QueryFailure | null,
   result: QueryRun | null,
+  evidence: RunEvidence | null,
 ): InspectorWorkspaceState {
   const session = state.sessions[sessionId];
   const runId = session?.inFlight?.runId;
@@ -880,7 +895,7 @@ function endRun(
     // The view chosen at acceptance stays; an address this Run's evidence
     // does not have becomes its nearest one (ADR-0182).
     next = updateTab(next, tab.id, (current) => current.kind === "run"
-      ? { ...current, execution, run, route: resolveRunRoute(run, current.route) }
+      ? { ...current, execution, run, evidence, route: resolveRunRoute(run, evidence, current.route) }
       : current);
   }
   return next;
@@ -1313,7 +1328,8 @@ function navigateWorkspaceTab(
     if (sourceTab.kind === "run") {
       // A Run Tab addresses only what its own immutable Run offers, and a
       // Run with no evidence yet has no view to choose (ADR-0182).
-      if (!runViewsSelectable(sourceTab.run) || !runRouteIsOffered(sourceTab.run, requestedRoute)) return state;
+      if (!runViewsSelectable(sourceTab.run, sourceTab.evidence)
+        || !runRouteIsOffered(sourceTab.run, sourceTab.evidence, requestedRoute)) return state;
       const activated = updateAndActivateTab(state, sourceTab.id, {
         ...sourceTab,
         route: requestedRoute,
@@ -1728,14 +1744,18 @@ function applyWorkerDirectory(
     next = { ...next, sessions: { ...next.sessions, [session.id]: lost } };
     // The unfinished Query went with the Worker (ADR-0180 decision 7): an
     // accepted Run fails as `workerLost` on its own Run Tab; a submission is
-    // refused. Ended Runs stay readable as delivered.
+    // refused. Ended Runs stay readable as delivered. A Run whose claim is
+    // under way already ended: its claim settles it as its Worker reported
+    // it, with what was delivered (ADR-0181 decision 5, #654 Q5).
     const inFlight = session.inFlight;
-    if (inFlight?.runId) {
-      next = endRun(next, session.id, "failed", null, WORKER_LOST_FAILURE, null);
-    } else if (inFlight) {
-      next = refuseSubmission(next, session.id, WORKER_LOST_FAILURE);
+    if (inFlight?.delivering !== true) {
+      if (inFlight?.runId) {
+        next = endRun(next, session.id, "failed", null, WORKER_LOST_FAILURE, null, null);
+      } else if (inFlight) {
+        next = refuseSubmission(next, session.id, WORKER_LOST_FAILURE);
+      }
+      next = withoutRunningQuery(next, session.id);
     }
-    next = withoutRunningQuery(next, session.id);
     for (const tab of Object.values(next.tabs)) {
       if (tab.kind !== "file" || tab.sessionId !== session.id) continue;
       next = updateTab(next, tab.id, (current) => (

@@ -124,10 +124,13 @@ export function loadBrowserMockSeed(): Promise<BrowserMockSeed | null> {
       }
       const overview = freshMockOverview(template, mockSeedEntryId);
       const recorded = BUILD_QUERY ? await browserMockRecordedQuery(manifest.targetKind) : null;
+      // The seeded Run is accepted as a newly opened file's are: metrics
+      // collected (ADR-0180 decision 9).
       const run = recorded === null ? undefined : await browserMockDocumentQueryRun(overview, {
         runId: "mock-run-seeded",
         sql: recorded.sql,
         durationMs: 1_842,
+        captureProfile: { runtimeMetrics: "collect" },
       }).catch(() => undefined);
       return { overview, run };
     }

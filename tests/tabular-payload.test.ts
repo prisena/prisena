@@ -8,7 +8,7 @@ import {
   decodeTabularFrame,
   queryRunFromPayload,
 } from "../src/api/tabularPayload";
-import { documentRowsFrame, recordedQueryBytes, tabularFrame } from "./tabularFixtures";
+import { documentRowsFrame, recordedQueryBytes, recordedRunEvidence, tabularFrame } from "./tabularFixtures";
 import { PARQUET_PAGES, parquetDocument } from "./documentFixtures";
 import { PluginPerformanceLog, type PluginPayloadPerformance } from "../src/api/pluginPerformance";
 import { WireValidationError } from "../src/api/wire";
@@ -61,15 +61,20 @@ describe("tabular frame decoding", () => {
 });
 
 describe("Query Run payloads", () => {
-  test("the recorded Worker Query frame decodes into the shared Run", () => {
+  test("the recorded Worker Query frame decodes into the shared Run, its evidence beside it", () => {
     const decoded = decodeQueryRunPayload(recordedQueryBytes(), null);
     expect(decoded.header.coverage.retainedRows).toBe(decoded.table.numRows);
     expect(decoded.header.columns.map(column => column.name))
       .toEqual(decoded.table.schema.fields.map(field => field.name));
-    expect(decoded.header.planEvidence.artifacts.length).toBe(4);
+    // The v3 header describes the Results alone (#656 scenario 30).
+    expect("planEvidence" in decoded.header).toBe(false);
+    const evidence = recordedRunEvidence();
     const run = queryRunFromPayload(decoded, {
       runId: "job-1", durationMs: 3, sql: decoded.header.sql, targetBinding: null, providerId: "prisena.plugin.parquet.v1",
+      evidence,
     });
+    expect(run.evidence).toBe(evidence);
+    expect(run.evidence.plan.artifacts).toHaveLength(4);
     expect(run.table).toBe(decoded.table);
     expect(run.totalRows).toBe(decoded.header.coverage.totalRows);
     expect(run.encodedPayloadBytes).toBe(recordedQueryBytes().byteLength);
@@ -79,7 +84,7 @@ describe("Query Run payloads", () => {
   test("a Run freezes resource evidence independently of later readings or configuration", () => {
     const decoded = decodeQueryRunPayload(recordedQueryBytes(), null);
     const resources = { cohortId: "query-cohort-7", policyRevision: "settings-12", queryMemoryMib: 256, queryExecutionUnits: 4, executionWeight: 2 };
-    const run = queryRunFromPayload(decoded, { runId: "job-1", durationMs: 3, sql: decoded.header.sql, targetBinding: null, providerId: "prisena.plugin.parquet.v1", resources });
+    const run = queryRunFromPayload(decoded, { runId: "job-1", durationMs: 3, sql: decoded.header.sql, targetBinding: null, providerId: "prisena.plugin.parquet.v1", resources, evidence: recordedRunEvidence() });
     resources.queryExecutionUnits = 1;
     resources.cohortId = "query-cohort-8";
     expect(run.resources?.queryExecutionUnits).toBe(4);
@@ -101,8 +106,10 @@ describe("Query Run payloads", () => {
     const frame = (patch: Record<string, unknown>) => tabularFrame(queryHeader(patch), ids());
     expect(decodeQueryRunPayload(frame({}), null).table.numRows).toBe(2);
     expect(() => decodeQueryRunPayload(frame({ extra: true }), null)).toThrow("has the undeclared field extra");
-    expect(() => decodeQueryRunPayload(frame({ schemaVersion: "prisena-query-run-result-v1" }), null))
-      .toThrow('must be "prisena-query-run-result-v2" at /schemaVersion');
+    expect(() => decodeQueryRunPayload(frame({ schemaVersion: "prisena-query-run-result-v2" }), null))
+      .toThrow('must be "prisena-query-run-result-v3" at /schemaVersion');
+    // The retired V2 header's plan evidence is an undeclared field now.
+    expect(() => decodeQueryRunPayload(frame({ planEvidence: {} }), null)).toThrow("has the undeclared field planEvidence");
     expect(() => decodeQueryRunPayload(frame({ columns: [{ name: "other", type: "Int32", typeFamily: "number" }] }), null))
       .toThrow("Arrow schema");
     const coverage = queryHeader().coverage as Record<string, unknown>;
@@ -115,7 +122,7 @@ describe("Query Run payloads", () => {
     expect(() => decodeQueryRunPayload(frame({ observedEngineOptions: Array.from({ length: 1_025 },
       (_, index) => ({ key: `k${index}`, value: null, description: "" })) }), null))
       .toThrow("exceeds its bound of 1024 items at /observedEngineOptions");
-    expect(QUERY_RUN_RESULT_SCHEMA).toBe("prisena-query-run-result-v2");
+    expect(QUERY_RUN_RESULT_SCHEMA).toBe("prisena-query-run-result-v3");
   });
 });
 
@@ -190,7 +197,7 @@ describe("opt-in tabular decode timings", () => {
   test("a Query reports each phase once and sums only Arrow decode and Arrow/header checks", () => {
     const { log, performance, clocks } = timings();
     const payload = recordedQueryBytes();
-    const observed = decodeQueryRunPayload(payload, null, "native", performance);
+    const observed = decodeQueryRunPayload(payload, null, performance);
     const plain = decodeQueryRunPayload(payload, null);
     expect(observed.header).toEqual(plain.header);
     expect(tableToIPC(observed.table, "stream")).toEqual(tableToIPC(plain.table, "stream"));
@@ -233,7 +240,7 @@ describe("opt-in tabular decode timings", () => {
   test("a generated schema refusal remains a WireValidationError and does not start model construction", () => {
     const { log, performance } = timings();
     const payload = tabularFrame(queryHeader({ extra: true }), ids());
-    expect(() => decodeQueryRunPayload(payload, null, "native", performance)).toThrow(WireValidationError);
+    expect(() => decodeQueryRunPayload(payload, null, performance)).toThrow(WireValidationError);
     const records = log.snapshot().records;
     expect(records.map(record => record.stage).sort()).toEqual(["jsonDecode", "pluginValidate", "tabularDecode"]);
     expect(records.find(record => record.stage === "pluginValidate")?.outcome).toBe("failed");
@@ -247,7 +254,7 @@ describe("opt-in tabular decode timings", () => {
       columns: [{ name: "other", type: "Int32", typeFamily: "number" }],
       tables: ["repeated", "repeated"],
     }), ids());
-    expect(() => decodeQueryRunPayload(payload, null, "native", performance)).toThrow("columns disagree with the Arrow schema");
+    expect(() => decodeQueryRunPayload(payload, null, performance)).toThrow("columns disagree with the Arrow schema");
     const records = log.snapshot().records;
     expect(records.map(record => record.stage).sort()).toEqual(["jsonDecode", "pluginValidate", "tabularDecode"]);
     expect(records.find(record => record.stage === "pluginValidate")?.outcome ?? "observed").toBe("observed");
@@ -312,11 +319,11 @@ describe("opt-in tabular decode timings", () => {
     const brokenSink: PluginPayloadPerformance = {
       context: { operation: "query", log: { record: () => { throw new Error("unavailable"); } }, now: () => ++clocks },
     };
-    const observed = decodeQueryRunPayload(payload, null, "native", brokenSink);
+    const observed = decodeQueryRunPayload(payload, null, brokenSink);
     expect(observed.header).toEqual(decodeQueryRunPayload(payload, null).header);
     const brokenClock: PluginPayloadPerformance = {
       context: { operation: "query", log: { record: () => true }, now: () => { throw new Error("unavailable"); } },
     };
-    expect(decodeQueryRunPayload(payload, null, "native", brokenClock).header).toEqual(observed.header);
+    expect(decodeQueryRunPayload(payload, null, brokenClock).header).toEqual(observed.header);
   });
 });

@@ -8,13 +8,12 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useI18n } from "../../i18n";
-import { runDisplayName } from "../../workbench/runDisplayName";
+import { artifactMetrics } from "../../workbench/runMetrics";
 import { TABLE_HEIGHT } from "../table/tableGeometry";
 import type { ViewportHeight } from "../table/VirtualTable";
 import type {
   PlanArtifact,
-  PlanEvidenceDiagnostic,
-  QueryRun,
+  RunEvidence,
 } from "../../types";
 import { PlanCaptureWarnings } from "./PlanCaptureWarnings";
 import { PlanMapView } from "./PlanMapView";
@@ -39,14 +38,29 @@ import { WORKBENCH_PRESENTATION } from "../../workbenchState";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
+/** The way from Plan to Profile: one Executed operator's Operator Instance, or Profile itself. */
+export interface PlanProfileLink {
+  /** The phase whose nodes Profile's Operator Instances draw: the Executed phase. */
+  readonly artifactId: string;
+  /** Show the instance this node draws in Profile, selected there. */
+  show(nodeId: string): void;
+  /** Show Profile, where every observation is (ADR-0180 decision 14). */
+  showProfile(): void;
+}
+
 /**
- * A Run page's Plan view (ADR-0182): one retained plan phase at a time, the
+ * A Run page's Plan view (ADR-0182): one delivered plan phase at a time, the
  * phase its address names, drawn as its Map or its authoritative Raw text —
  * a presentation choice, not an address — with the selected operator's quick
- * look beside the Map.
+ * look beside the Map. The phases are the Run Evidence segment's (ADR-0181
+ * decision 3); a phase that did not arrive is unavailable and the view says
+ * so, `3 of 4` (#656 scenario 15). Metrics are read from the Run's metrics
+ * index, only for the Executed phase.
  */
 export function PlanPane({
-  query,
+  runId,
+  displayName,
+  evidence,
   height = TABLE_HEIGHT.plan,
   phase,
   onSelectPhase,
@@ -54,7 +68,11 @@ export function PlanPane({
   onPresentationChange,
   onShowInProfile,
 }: {
-  query: QueryRun | null;
+  runId: string;
+  /** The Run's name, for the Phase Pair. */
+  displayName?: string;
+  /** The Run's evidence; `null` when it delivered none. */
+  evidence: RunEvidence | null;
   height?: ViewportHeight;
   /**
    * The phase the Run page's address names, by the engine's phase id; the
@@ -67,14 +85,11 @@ export function PlanPane({
   /** The page's presentation of this Run's phases; omitted, the pane keeps its own. */
   presentation?: PlanPresentationState;
   onPresentationChange?(next: PlanPresentationState): void;
-  /**
-   * Show an operator's captured metrics in the Run's Profile, which reads the
-   * operators of one phase; omitted where Profile has none of this Run's.
-   */
-  onShowInProfile?: { readonly artifactId: string; show(nodeId: string): void } | null;
+  /** The way to the Run's Profile; omitted where Profile reads none of this Run's metrics. */
+  onShowInProfile?: PlanProfileLink | null;
 }) {
   const { t } = useI18n();
-  if (!query) {
+  if (!evidence) {
     return (
       <div className="plan-pane plan-pane--unavailable" role="status">
         <div className="plan-pane__unavailable">
@@ -86,8 +101,10 @@ export function PlanPane({
   }
   return (
     <PopulatedPlanPane
-      key={query.runId}
-      query={query}
+      key={runId}
+      runId={runId}
+      displayName={displayName}
+      evidence={evidence}
       height={height}
       phase={phase}
       onSelectPhase={onSelectPhase}
@@ -99,7 +116,9 @@ export function PlanPane({
 }
 
 function PopulatedPlanPane({
-  query,
+  runId,
+  displayName,
+  evidence,
   height,
   phase,
   onSelectPhase,
@@ -107,15 +126,17 @@ function PopulatedPlanPane({
   onPresentationChange,
   onShowInProfile,
 }: {
-  query: QueryRun;
+  runId: string;
+  displayName?: string;
+  evidence: RunEvidence;
   height: ViewportHeight;
   phase: string | null | undefined;
   onSelectPhase?(phase: string): void;
   presentation?: PlanPresentationState;
   onPresentationChange?(next: PlanPresentationState): void;
-  onShowInProfile: { readonly artifactId: string; show(nodeId: string): void } | null;
+  onShowInProfile: PlanProfileLink | null;
 }) {
-  const { t } = useI18n();
+  const { t, formats } = useI18n();
   const paneId = useId().replaceAll(":", "");
   const selectedPhaseRef = useRef<HTMLButtonElement | null>(null);
   const compareButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -127,15 +148,20 @@ function PopulatedPlanPane({
     else setLocalPresentation(next);
   };
   const [localPhase, setLocalPhase] = useState<string | null>(null);
+  const plan = evidence.plan;
   const artifacts = useMemo(
-    () => [...query.planEvidence.artifacts].sort((left, right) => left.phase.order - right.phase.order),
-    [query.planEvidence.artifacts],
+    () => [...plan.artifacts].sort((left, right) => left.phase.order - right.phase.order),
+    [plan.artifacts],
   );
+  // The phases the segment holds that did not arrive whole (ADR-0181 decision 5).
+  const undelivered = Math.max(0, plan.expectedPhases - artifacts.length);
   const shownPhase = phase === undefined ? localPhase : phase;
   const artifact = artifacts.find((item) => item.phase.nativeId === shownPhase)
     ?? preferredArtifact(artifacts)
     ?? null;
   const projection = artifact ? operatorProjection(artifact) : null;
+  // Only the Executed phase reads the Run's metrics (ADR-0180 decision 12).
+  const metrics = artifact ? artifactMetrics(evidence, artifact) : null;
   // The representation the reader last chose for any Plan, kept across Runs
   // and restarts (ADR-0173): Map or Raw.
   const [preferredView, setPreferredView] = usePresentationChoice(
@@ -150,15 +176,6 @@ function PopulatedPlanPane({
   const selectedNode = artifact
     ? selectedPlanProjectionNode(artifact, presentation.selections)
     : null;
-  const normalizationDiagnostics = query.planEvidence.normalizationDiagnostics ?? [];
-  const visibleNormalizationDiagnostics = normalizationDiagnostics
-    .slice(0, 8)
-    .map((diagnostic) => formatNormalizationDiagnostic(diagnostic, t));
-  if (normalizationDiagnostics.length > visibleNormalizationDiagnostics.length) {
-    visibleNormalizationDiagnostics.push(t("plan.normalizationMore", {
-      count: normalizationDiagnostics.length - visibleNormalizationDiagnostics.length,
-    }));
-  }
 
   useEffect(() => {
     if (artifact) {
@@ -170,10 +187,9 @@ function PopulatedPlanPane({
     return (
       <div className="plan-pane plan-pane--unavailable" role="status">
         <div className="plan-pane__unavailable">
-          <p>{t("plan.noArtifacts")}</p>
-          {visibleNormalizationDiagnostics.length > 0 && (
-            <NormalizationNotice messages={visibleNormalizationDiagnostics} />
-          )}
+          <p>{undelivered > 0
+            ? t("plan.phasesNotDelivered", { count: formats.number(undelivered) })
+            : t("plan.noArtifacts")}</p>
         </div>
       </div>
     );
@@ -182,9 +198,9 @@ function PopulatedPlanPane({
   if (mode === "phasePair") {
     return (
       <PlanComparePane
-        runId={query.runId}
-        displayName={runDisplayName(query, t)}
-        evidence={query.planEvidence}
+        runId={runId}
+        displayName={displayName}
+        evidence={evidence}
         height={height}
         onShowInProfile={onShowInProfile}
         onClose={() => {
@@ -240,8 +256,8 @@ function PopulatedPlanPane({
   const profileLink = onShowInProfile !== null && onShowInProfile.artifactId === artifact.artifactId
     ? onShowInProfile : null;
   const producer = t("plan.producedBy", {
-    producer: query.planEvidence.producer.namespace,
-    version: query.planEvidence.producer.engineVersion,
+    producer: plan.producer?.namespace ?? t("plan.producerUnknown"),
+    version: plan.producer?.engineVersion ?? "",
   });
 
   return (
@@ -313,9 +329,9 @@ function PopulatedPlanPane({
           >
             {t("plan.comparePhases")}
           </button>
-          <span className="plan-pane__origin" title={`${producer} · ${query.runId}`}>
-            <PlanEvidenceBadge provenance={query.planEvidence.origin === "browserMock" ? "mock" : "native"}>
-              {query.planEvidence.origin === "browserMock"
+          <span className="plan-pane__origin" title={`${producer} · ${runId}`}>
+            <PlanEvidenceBadge provenance={plan.origin === "browserMock" ? "mock" : "native"}>
+              {plan.origin === "browserMock"
                 ? t("plan.browserMock")
                 : t("plan.nativeEvidence")}
             </PlanEvidenceBadge>
@@ -333,9 +349,9 @@ function PopulatedPlanPane({
       >
       {/* What the artifact lacks, and only that (ADR-0157, ADR-0175): a
         * complete artifact of the executed instance, read from the engine's
-        * own capture, is the rest state and says nothing. */}
-      {(completeness !== "complete" || artifact.executionBinding !== "sameExecutionInstance"
-        || query.planEvidence.contract === "legacyText") && (
+        * own capture, every phase delivered, is the rest state and says
+        * nothing. A phase that did not arrive is said once (#656 scenario 15). */}
+      {(completeness !== "complete" || artifact.executionBinding !== "sameExecutionInstance" || undelivered > 0) && (
         <div className="plan-pane__evidence-bar">
           {completeness !== "complete" && (
             <PlanEvidenceBadge completeness={completeness}>{t("plan.truncated")}</PlanEvidenceBadge>
@@ -343,18 +359,19 @@ function PopulatedPlanPane({
           {artifact.executionBinding !== "sameExecutionInstance" && (
             <PlanEvidenceBadge>{t("plan.planOnly")}</PlanEvidenceBadge>
           )}
-          {query.planEvidence.contract === "legacyText" && (
-            <PlanEvidenceBadge provenance="legacy">{t("plan.legacyFallback")}</PlanEvidenceBadge>
+          {undelivered > 0 && (
+            <PlanEvidenceBadge completeness="truncated">
+              {t("plan.phasesDelivered", {
+                count: formats.number(artifacts.length),
+                total: formats.number(plan.expectedPhases),
+              })}
+            </PlanEvidenceBadge>
           )}
         </div>
       )}
 
-      <PlanCaptureWarnings runWarnings={query.planEvidence.warnings} artifact={artifact}
+      <PlanCaptureWarnings runWarnings={plan.warnings} artifact={artifact}
         projection={projection} onSelectNode={nodeId => { selectNode(nodeId); if (activeView === "raw") selectView("map"); }} />
-
-      {visibleNormalizationDiagnostics.length > 0 && (
-        <NormalizationNotice messages={visibleNormalizationDiagnostics} />
-      )}
 
       <div className="plan-pane__surface">
         {activeView === "raw" ? (
@@ -362,6 +379,7 @@ function PopulatedPlanPane({
             artifact={artifact}
             height={height}
             markedNodeId={presentation.rawFocus.get(artifact.artifactId) ?? null}
+            onShowProfile={profileLink ? () => profileLink.showProfile() : null}
           />
         ) : projection ? (
           <div
@@ -372,6 +390,7 @@ function PopulatedPlanPane({
             <div className="plan-structured-view__primary">
               <PlanMapView
                 projection={projection}
+                metrics={metrics}
                 selectedNodeId={selectedNode?.id ?? null}
                 onSelectNode={selectNode}
               />
@@ -380,6 +399,7 @@ function PopulatedPlanPane({
               <PlanNodeInspector
                 artifact={artifact}
                 node={selectedNode}
+                metrics={metrics}
                 tabIndex={0}
                 onShowInProfile={profileLink && selectedNode ? () => profileLink.show(selectedNode.id) : null}
                 onShowInRaw={selectedNode ? () => showInRaw(selectedNode.id) : null}
@@ -393,51 +413,7 @@ function PopulatedPlanPane({
   );
 }
 
-function NormalizationNotice({ messages }: { messages: string[] }) {
-  const { t } = useI18n();
-  return (
-    <div className="plan-pane__normalization" role="status">
-      <strong>{t("plan.normalizationTitle")}</strong>
-      <span title={messages.join("\n")}>{messages.join(" · ")}</span>
-    </div>
-  );
-}
-
-function formatNormalizationDiagnostic(
-  diagnostic: PlanEvidenceDiagnostic,
-  t: ReturnType<typeof useI18n>["t"],
-) {
-  switch (diagnostic.code) {
-    case "invalidStructuredEnvelope":
-      return t("plan.normalizationInvalidEnvelope");
-    case "invalidPlanLimits":
-      return t("plan.normalizationInvalidLimits");
-    case "lossyStructuredEnvelope":
-      return t("plan.normalizationLossyEnvelope");
-    case "droppedArtifact":
-      return t("plan.normalizationDroppedArtifact", {
-        artifact: diagnostic.artifactIndex + 1,
-      });
-    case "lossyArtifact":
-      return t("plan.normalizationLossyArtifact", {
-        artifact: diagnostic.artifactIndex + 1,
-      });
-    case "droppedProjection":
-      return t("plan.normalizationDroppedProjection", {
-        artifact: diagnostic.artifactIndex + 1,
-        projection: diagnostic.projectionIndex + 1,
-      });
-    case "lossyProjection":
-      return t("plan.normalizationLossyProjection", {
-        artifact: diagnostic.artifactIndex + 1,
-        projection: diagnostic.projectionIndex + 1,
-      });
-    case "noReadablePlanEvidence":
-      return t("plan.normalizationNoEvidence");
-  }
-}
-
-function preferredArtifact(artifacts: PlanArtifact[]) {
+function preferredArtifact(artifacts: readonly PlanArtifact[]) {
   return artifacts.find((artifact) => artifact.phase.nativeId === "physical.executed")
     ?? [...artifacts].reverse().find((artifact) => artifact.executionBinding === "sameExecutionInstance")
     ?? artifacts.at(-1)

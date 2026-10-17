@@ -69,7 +69,27 @@ pub struct RecordedRows {
     pub file: String,
 }
 
-/// The one Query the recorder ran against the recorded Session.
+/// One Run of the recorded statement, claimed as the WebView claims one
+/// (ADR-0181 decision 2): its Results frame, the envelope the Host framed it
+/// with, and its whole Run Evidence segment.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecordedQueryRun {
+    /// The Results frame's bytes.
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub file: String,
+    /// The result's envelope (`FormatJobResultEnvelope`) as JSON: its Run
+    /// envelope states the Capture Outcome and the segment's geometry.
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub envelope: String,
+    /// The Run Evidence segment's bytes, its chunks joined in order.
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub evidence: String,
+}
+
+/// The one Query statement the recorder ran against the recorded Session,
+/// once with runtime metrics collected and once with them off (ADR-0180
+/// decision 9), so the Browser Mock replays either Run Input as recorded.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RecordedQuery {
@@ -78,8 +98,10 @@ pub struct RecordedQuery {
         length(max = "MAX_RECORDED_QUERY_CHARS")
     )]
     pub sql: String,
-    #[schemars(regex = "RECORDED_NAME_PATTERN")]
-    pub file: String,
+    /// The Run with runtime metrics collected, a newly opened file's default.
+    pub collect: RecordedQueryRun,
+    /// The same statement with metrics off: its plan phases alone.
+    pub off: RecordedQueryRun,
 }
 
 /// One document plugin's recording: its Open result, the replies of every

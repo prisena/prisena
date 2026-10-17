@@ -110,21 +110,21 @@ fn evidence(output: &DataFusionQueryOutput) -> String {
         artifacts[3].execution_binding,
         ExecutionBinding::SameExecutionInstance
     ));
-    assert!(
-        artifacts[2]
-            .projections
-            .iter()
-            .flat_map(|projection| &projection.nodes)
-            .all(|node| node.metrics.is_empty())
+    // The Planned phase is drawn before execution; the Executed phase's Raw
+    // text reads the drained instance, in the engine's own display: its
+    // root, one output partition, produced every row.
+    assert!(!artifacts[2].raw.text.contains("output_rows"));
+    let terminal_rows = format!(
+        "output_rows{{partition=0}}={}",
+        datafusion::common::human_readable_count(output.execution.total_rows as usize)
     );
-    let terminal_rows = output.execution.total_rows.to_string();
     assert!(
         artifacts[3]
-            .projections
-            .iter()
-            .flat_map(|projection| &projection.nodes)
-            .flat_map(|node| &node.metrics)
-            .any(|metric| metric.name == "output_rows" && metric.value == terminal_rows)
+            .raw
+            .text
+            .lines()
+            .next()
+            .is_some_and(|line| line.contains(&terminal_rows))
     );
     format!("{:x}", Sha256::digest(artifacts[2].raw.text.as_bytes()))
 }

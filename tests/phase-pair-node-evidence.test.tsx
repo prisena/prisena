@@ -9,55 +9,48 @@ import type {
   PlanEvidence,
   PlanProjection,
   PlanProjectionNode,
+  RunEvidence,
+  RunMetricsEvidence,
 } from "../src/types";
-import { planArtifact, planMetric, planNode, planProjection } from "./planEvidenceFixtures";
+import { runMetricsIndex, type RunMetricsIndex } from "../src/workbench/runMetrics";
+import {
+  planArtifact, planNode, planObservation, planOperator, planProjection, planSummary, runEvidenceFor,
+} from "./planEvidenceFixtures";
 import { attributeOf, englishMarkup as render, escapeRegExp, openingTag } from "./markupQueries";
 
 describe("PhasePairNodeEvidence", () => {
   test("keeps colliding node references scoped to their own Artifact evidence", () => {
-    const leftNode = node({
-      label: "A predicate · pickup_at",
-      attributeValue: "A-only-predicate",
-      metricValue: "9007199254740993",
-      metricLabel: "side=A",
-      partition: 3,
-    });
-    const rightNode = node({
-      label: "B predicate · fare_amount",
-      attributeValue: "B-only-predicate",
-      metricValue: "42",
-      metricLabel: "side=B",
-      partition: 7,
-    });
-    const leftArtifact = artifact("artifact:logical-A", "Logical A", "complete", leftNode);
-    const rightArtifact = artifact("artifact:logical-B", "Logical B", "truncated", rightNode);
+    const leftNode = node({ label: "A predicate · pickup_at", attributeValue: "A-only-predicate", instance: 0 });
+    const rightNode = node({ label: "B predicate · fare_amount", attributeValue: "B-only-predicate" });
+    const leftArtifact = artifact("artifact:executed-A", "Executed A", "complete", leftNode, "physical.executed");
+    const rightArtifact = artifact("artifact:planned-B", "Planned B", "truncated", rightNode, "physical.planned");
+    // Only the Executed side reads the Run's metrics: its instance's summary, exact past 2^53.
+    const metrics = metricsOf("9007199254740993");
 
-    const leftMarkup = renderEvidence("A", leftArtifact, leftNode);
-    const rightMarkup = renderEvidence("B", rightArtifact, rightNode);
+    const leftMarkup = renderEvidence("A", leftArtifact, leftNode, metrics);
+    const rightMarkup = renderEvidence("B", rightArtifact, rightNode, null);
 
     expect(leftMarkup).toContain("A predicate · pickup_at");
     expect(leftMarkup).toContain("A-only-predicate");
-    expect(leftMarkup).toContain("9007199254740993");
-    expect(leftMarkup).toContain("operatorPartition");
-    expect(leftMarkup).toContain("engineDefined");
-    expect(leftMarkup).toContain("actual");
-    expect(leftMarkup).toContain("side=A");
-    expect(leftMarkup).toContain("artifact:logical-A");
+    expect(leftMarkup).toContain("9,007,199,254,740,993");
+    expect(leftMarkup).toContain('title="9007199254740993 · 9007199254740993"');
+    expect(leftMarkup).toContain("2 observations");
+    expect(leftMarkup).toContain("1 attributes · 2 metric observations");
+    expect(leftMarkup).toContain("artifact:executed-A");
     expect(leftMarkup).toContain("node-1");
     expect(leftMarkup).not.toContain("B-only-predicate");
-    expect(leftMarkup).not.toContain("side=B");
-    expect(leftMarkup).not.toContain("artifact:logical-B");
+    expect(leftMarkup).not.toContain("artifact:planned-B");
 
     expect(rightMarkup).toContain("B predicate · fare_amount");
     expect(rightMarkup).toContain("B-only-predicate");
-    expect(rightMarkup).toContain(">42<");
-    expect(rightMarkup).toContain("side=B");
-    expect(rightMarkup).toContain("artifact:logical-B");
+    expect(rightMarkup).toContain("This phase reads no metrics");
+    expect(rightMarkup).toContain("1 attributes · 0 metric observations");
+    expect(rightMarkup).toContain("artifact:planned-B");
     expect(rightMarkup).toContain("node-1");
     expect(rightMarkup).toContain("Truncated");
     expect(rightMarkup).not.toContain("A-only-predicate");
-    expect(rightMarkup).not.toContain("side=A");
-    expect(rightMarkup).not.toContain("artifact:logical-A");
+    expect(rightMarkup).not.toContain("9,007,199,254,740,993");
+    expect(rightMarkup).not.toContain("artifact:executed-A");
 
     for (const markup of [leftMarkup, rightMarkup]) {
       const lower = markup.toLowerCase();
@@ -92,13 +85,15 @@ describe("PhasePairNodeEvidence", () => {
     expect(markup).not.toContain("<details open");
   });
 
-  test("reports uncaptured metrics without inventing a zero observation", () => {
-    const emptyNode = planNode("node-0", "TableScan · data");
-    const currentArtifact = artifact("artifact:empty", "Logical", "complete", emptyNode);
-    const markup = renderEvidence("A", currentArtifact, emptyNode);
+  test("reports an instance that observed nothing without inventing a zero observation", () => {
+    const emptyNode = planNode("node-0", "TableScan · data", 0);
+    const currentArtifact = artifact("artifact:empty", "Executed", "complete", emptyNode, "physical.executed");
+    const silent: RunMetricsEvidence = { operators: [planOperator({ instance: 0 })], observations: [], summaries: [] };
+    const markup = renderEvidence("A", currentArtifact, emptyNode, runMetricsIndex(silent));
 
-    expect(markup).toContain("No metrics were captured for this operator in this phase.");
-    expect(markup).not.toContain("Exact value");
+    expect(markup).toContain("This operator reported no metrics.");
+    expect(markup).toContain("0 metric observations");
+    expect(markup).not.toContain("plan-metric-value");
   });
 });
 
@@ -130,16 +125,17 @@ describe("Phase Pair view-scoped completeness", () => {
     expect(surfaceLabel).toContain("Truncated");
   });
 
-  test("fails a requested Map closed to explicitly complete Raw evidence when one Projection is absent", () => {
+  test("fails a requested Map closed to explicitly complete Raw evidence when one Projection draws nothing", () => {
     const { evidence, leftArtifact } = mismatchedEvidence();
+    const [projection] = leftArtifact.projections;
     const withoutProjection: PlanArtifact = {
       ...leftArtifact,
-      projections: [],
+      projections: [{ ...projection, nodes: [], edges: [], roots: [] }],
     };
-    const markup = renderTwinCanvas({
-      ...evidence,
-      artifacts: [withoutProjection, evidence.artifacts[1]],
-    }, "map");
+    const markup = renderTwinCanvas(runEvidenceFor({
+      ...evidence.plan,
+      artifacts: [withoutProjection, evidence.plan.artifacts[1]!],
+    }, null), "map");
     const panel = artifactPanel(markup, "A");
     const picker = artifactPicker(panel);
     const surface = openingTag(panel, "role", "region");
@@ -158,6 +154,7 @@ function renderEvidence(
   side: "A" | "B",
   currentArtifact: PlanArtifact,
   currentNode: PlanProjectionNode,
+  metrics: RunMetricsIndex | null,
 ) {
   return render(
     <PhasePairNodeEvidence
@@ -165,11 +162,24 @@ function renderEvidence(
       artifact={currentArtifact}
       projection={currentArtifact.projections[0]}
       node={currentNode}
+      metrics={metrics}
     />,
   );
 }
 
-function renderCompare(evidence: PlanEvidence) {
+/** Instance 0's two partitions of `output_rows`, and the engine summary of them, `total`. */
+function metricsOf(total: string): RunMetricsIndex {
+  const observations = ["4", "5"].map((count, position) => planObservation({
+    instance: 0, position, name: "output_rows", partition: position, value: { variant: "outputRows", count },
+  }));
+  return runMetricsIndex({
+    operators: [planOperator({ instance: 0, observations: 2 })],
+    observations,
+    summaries: [{ ...planSummary(observations[0]!, observations, { variant: "outputRows", count: total }), nativeDisplay: total }],
+  });
+}
+
+function renderCompare(evidence: RunEvidence) {
   return render(
     <PlanComparePane
       runId="run:phase-pair-completeness"
@@ -185,7 +195,7 @@ function renderCompare(evidence: PlanEvidence) {
  * root presentation-state initializers so the same production component can
  * be exercised through pure SSR without adding a test-only production prop.
  */
-function renderTwinCanvas(evidence: PlanEvidence, requestedView: "map" | "raw") {
+function renderTwinCanvas(evidence: RunEvidence, requestedView: "map" | "raw") {
   const originalUseState = React.useState;
   let stageOverridden = false;
   let viewOverridden = false;
@@ -218,35 +228,22 @@ function mismatchedEvidence() {
   const { leftNode, rightNode } = pairNodes();
   const leftArtifact = artifact("artifact:A", "Logical A", "truncated", leftNode);
   const rightArtifact = artifact("artifact:B", "Logical B", "truncated", rightNode);
-  const evidence: PlanEvidence = {
-    schemaVersion: 1,
+  const plan: PlanEvidence = {
     origin: "native",
-    contract: "structured",
     producer: { namespace: "datafusion", engineVersion: "test" },
     limits: null,
     artifacts: [leftArtifact, rightArtifact],
     warnings: [],
+    expectedPhases: 2,
   };
-  return { evidence, leftArtifact };
+  return { evidence: runEvidenceFor(plan, null), leftArtifact };
 }
 
 /** One distinct operator selection for each side of the pair. */
 function pairNodes() {
   return {
-    leftNode: node({
-      label: "A node",
-      attributeValue: "left",
-      metricValue: "1",
-      metricLabel: "side=A",
-      partition: 0,
-    }),
-    rightNode: node({
-      label: "B node",
-      attributeValue: "right",
-      metricValue: "2",
-      metricLabel: "side=B",
-      partition: 1,
-    }),
+    leftNode: node({ label: "A node", attributeValue: "left" }),
+    rightNode: node({ label: "B node", attributeValue: "right" }),
   };
 }
 
@@ -275,30 +272,19 @@ function artifactPicker(panel: string) {
 function node({
   label,
   attributeValue,
-  metricValue,
-  metricLabel,
-  partition,
+  instance,
 }: {
   label: string;
   attributeValue: string;
-  metricValue: string;
-  metricLabel: string;
-  partition: number;
+  /** The Operator Instance an Executed node draws. */
+  instance?: number;
 }): PlanProjectionNode {
-  const [labelName, labelValue] = metricLabel.split("=");
   return {
     id: "node-1",
     nativeKind: "FilterExec",
     nativeLabel: label,
     attributes: [{ name: "predicate", value: attributeValue }],
-    metrics: [planMetric({
-      name: "output_rows",
-      value: metricValue,
-      unit: "rows",
-      scope: "operatorPartition",
-      partition,
-      labels: [{ name: labelName, value: labelValue }],
-    })],
+    ...(instance === undefined ? {} : { operatorInstanceId: instance }),
   };
 }
 
@@ -307,10 +293,13 @@ function artifact(
   nativeName: string,
   completeness: PlanProjection["completeness"],
   currentNode: PlanProjectionNode,
+  nativeId = artifactId,
 ): PlanArtifact {
   return planArtifact({
     artifactId,
+    nativeId,
     nativeName,
+    ...(nativeId === "physical.executed" ? { family: "runtime" as const, executionBinding: "sameExecutionInstance" as const } : {}),
     order: artifactId.endsWith("B") ? 1 : 0,
     projection: planProjection([currentNode], [], [currentNode.id], {
       artifactId,

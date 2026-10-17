@@ -35,7 +35,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Tool placement | `activeTabTools`, `PreviewToolView`, `PhysicalEntriesToolView` and `SelectedBytesToolView` over the current page's blocks | A block's `tool` decides where it appears instead of its page: `preview` rows are read into the Preview Tool on request, `physical` blocks (Parquet's decoded Page entries) are drawn only by the Physical entries Tool, offered while the current page has any, and a page's `properties` blocks (its own facts about its subject: the file's on the landing page) are drawn only by the Properties Tool, which states the routed page's subject and the file's where a page states none of its own (ADR-0158). The Selected bytes Tool is offered only on a Bytes page whose page holds its `bytes` block, and states the bytes that page selected, read only as the numbers exactly their length holds (`readSelectionAs`, ADR-0178) |
 | Byte selection | `documentBytesSelection`/`documentBytesSelectionPort` in `src/workbench/documentBytesSelection.ts` | One presentation-only channel per Tab between a Bytes page and the Selected bytes Tool: the page publishes its view, its selection's first and last bytes and its first 64 bytes (`MAX_SELECTION_BYTES`, `null` where unread; none for a view the producer cannot read) and clears only its own; the Tool's one request selects a span, which the page clamps and carries out as the reader's own selection. It holds no window, performs no read and is never persisted |
 | Run page | `RunPage`, `RunEvidence` and `RunResultsView` under `src/components/run/`, over `src/workbench/runPages.ts` (`offeredRunAddresses`, `resolveRunRoute`, `runRouteIsOffered`, `RunPageChoice`) and the `run/view-selected` action behind `selectRunView` | Read one Run's evidence on its page as three views that are its Route's addresses (ADR-0182): Results (Rows or Batches), Plan (one retained phase) and Profile (Operators or Observations); offer only the addresses its own immutable Run has; carry the chosen view to the next Run Tab; state its Run's facts the page does not in Properties (`runProperties.tsx`) |
-| Plan presentation | `PlanPane`, `PlanComparePane`, `MetricProfileView` and Profile's one data boundary `src/workbench/runProfile.ts` | Render a Run page's Plan phase as Map or Raw, a presentation choice, with the selected operator's quick look beside the Map, and its interim Profile over the bounded node metrics, while retaining native Plan semantics; hold only transient selected-node IDs per page, never in the Outline |
+| Plan presentation | `PlanPane`, `PlanComparePane`, `MetricProfileView`, Profile's one data boundary `src/workbench/runProfile.ts` and the metrics index `src/workbench/runMetrics.ts` | Render a Run page's Plan phase, read from its Run Evidence segment, as Map or Raw, a presentation choice, with the selected operator's quick look beside the Map, and its interim Profile over every Operator Instance's observations, while retaining native Plan semantics; hold only transient selected-node and selected-instance IDs per page, never in the Outline |
 | Theme and language | `src/theme/` and `src/i18n/` | Own semantic appearance and static UI copy |
 
 Keep interfaces small and put complexity behind them. The accepted remote
@@ -170,7 +170,22 @@ registry, or detached window.
   The Run Tab then holds its own outcome for good: a succeeded Run's page
   with its Results, Plan and Profile views as its evidence allows, a failed
   Run's typed failure (`workerLost` when its Worker stopped), or a canceled
-  Run's note; later Runs never rewrite older Run Tabs.
+  Run's note; later Runs never rewrite older Run Tabs. Its Run Evidence
+  (ADR-0181) lives in one place, the Run Tab (`evidence`, a succeeded Run's
+  the same object as its Run's), read through `runEvidenceOf`,
+  `offeredRunAddresses` and `runProfileReading`. A failed or canceled Run
+  that left evidence offers Plan and Profile beside its failure or note, and
+  its Results say it has no rows. The Capture Outcome is the Run's, never its
+  state: the head shows one word for a partial capture or one not kept,
+  Profile's evidence Tab reads `partial · N`, `not kept` or `off`, and only
+  Profile says why.
+- From the decoded Results — or a failed or canceled Run's terminal event
+  that left evidence — a Run is delivering (`run/delivering`): the Session
+  still refuses a second Run; Worker loss no longer fails it as `workerLost`,
+  its claim settles it with what arrived; a cancel stops the delivery and
+  keeps no metrics; closing its Run Tab releases the Job
+  (`releaseSessionQuery`). A Worker lost before that point fails the Run as
+  `workerLost`.
 - A Run page's views are the Run Route's addresses (ADR-0182): Results (Rows,
   or Batches — its retained Arrow batch summaries under the batch total,
   unavailable with its reason where none were retained), Plan (one retained
@@ -402,23 +417,30 @@ registry, or detached window.
   frontend code must not parse Raw text to invent topology.
 - Projection node references are scoped to one Artifact and Projection version.
   They do not assert identity across Plan Phases, Execution Runs, or engines.
-- A Run page's Plan view draws one retained phase, Map or Raw. The selected
-  operator's quick look sits beside the Map (ADR-0182 decision 4): its kind,
-  label and attributes with its output schema, then its summary-type metrics
-  (today the bounded V2 node metrics), then the ways to its observations in
-  Profile and to its line in Raw. A Plan Phase Pair shows the same quick look
+- A Run page's Plan view draws one delivered phase, Map or Raw; a phase that
+  did not arrive is said once (`3 of 4`). The selected operator's quick look
+  sits beside the Map (ADR-0182 decision 4): its kind, label and attributes
+  with its output schema, then, on the Executed phase only, its Operator
+  Instance's summary-type engine summaries, then the ways to its
+  observations in Profile and to its line in Raw. A cut Raw text points to
+  Profile, where every metric is. A Plan Phase Pair shows the same quick look
   on each side; the Outline holds no inspector. Selections are transient
   presentation of the page, keyed by artifact, and never part of a Route.
 - Show in Raw marks the operator's line through a presentation-only text
   locator (`rawLineOfNode`): the k-th line naming the k-th operator with that
   label, where the projection and the text count the same labels, and no
   line where they do not. It never parses Raw text into topology.
-- Profile is interim. Its one data boundary, `src/workbench/runProfile.ts`,
-  reads the executed phase's bounded V2 node metrics (`boundedPlanMetrics`)
-  and states their coverage as captured; it fabricates no count and claims no
-  completeness. A Run with metrics off, or none captured, states why it has
-  no Profile. ADR-0181's evidence segment replaces that source behind the
-  same boundary.
+- Profile is interim (the full #655 Profile replaces its views). Its one data
+  boundary, `src/workbench/runProfile.ts`, reads the Run Evidence segment's
+  metrics — every Operator Instance, every observation, the engine
+  summaries — and its Capture Outcome; it fabricates no count. A Run with
+  metrics off, or a capture not kept, states why it has no Profile, with the
+  remedy where one exists. `src/workbench/runMetrics.ts` indexes one Run's
+  metrics by instance and reads one value exactly: decimal text, ratio and
+  pruning parts, RFC 3339 timestamps, a Custom metric's native display, and a
+  BigInt quantity for counts, gauges and times only. A Time of zero and a
+  `null` timestamp read as not recorded and keep their exact value; repeats
+  of a name, partition and labels stay separate rows.
 
 ## Security surface
 

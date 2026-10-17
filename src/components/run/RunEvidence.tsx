@@ -1,11 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
-import { useI18n } from "../../i18n";
+import { useI18n, type MessageKey } from "../../i18n";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
   QueryRun,
   QueryRunExecution,
+  RunEvidence as RunEvidenceRecord,
   RunProfilePart,
   RunResultsPart,
   RunRoute,
@@ -13,6 +14,7 @@ import type {
 } from "../../types";
 import { RUN_VIEWS, offeredRunAddresses } from "../../workbench/runPages";
 import { RUN_VIEW_ICONS, RUN_VIEW_LABELS, runOrdinalName } from "../../workbench/runDisplayName";
+import { projectionNodesByInstance } from "../../workbench/runMetrics";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { titleWithShortcut } from "../primitives/controlShortcut";
 import { queryControlShortcut } from "../query/queryShortcuts";
@@ -20,9 +22,12 @@ import { runProfileReading, type RunProfileReading } from "../../workbench/runPr
 import { cx } from "../../shared/classNames";
 import { DeferredPlanPane } from "../plan/DeferredPlanPane";
 import { DeferredMetricProfileView } from "../plan/DeferredMetricProfileView";
-import type { PlanPresentationState } from "../plan/planModel";
+import { operatorProjection, type PlanPresentationState } from "../plan/planModel";
 import { RunResultsView } from "./RunResultsView";
 import { RunViewToggle, RunViewToolbar } from "./RunViewToolbar";
+
+type Translate = ReturnType<typeof useI18n>["t"];
+type Formats = ReturnType<typeof useI18n>["formats"];
 
 const NO_PLAN_PRESENTATION: PlanPresentationState = Object.freeze({
   selections: new Map(),
@@ -36,50 +41,75 @@ const NO_PLAN_PRESENTATION: PlanPresentationState = Object.freeze({
  * evidence Tab or the Outline (`selectRunView`, also ⌘1–⌘3's entry), its second view by
  * its toggle; every choice is a navigation, so Back returns to the view
  * before. The selected operator is read beside the Plan Map, and Plan and
- * Profile lead to each other with the same operator selected.
+ * Profile lead to each other with the same Operator Instance selected.
+ *
+ * A succeeded Run reads its Results and its Run Evidence; a failed or
+ * canceled Run that left evidence reads its Plan and Profile, and its
+ * Results say it has no rows (#656 scenario 10, #653 D1).
  *
  * Its two children — the Tabs and the view — are the Run page's own rows, so
  * the page can lay its actions beside the Tabs when it is short.
  */
-export function RunEvidence({ session, execution, run, route, onNavigate, onSelectView }: {
+export function RunEvidence({ session, execution, run, evidence, route, onNavigate, onSelectView }: {
   session: InspectionSessionBinding;
   execution: QueryRunExecution;
-  run: QueryRun;
+  /** The Run's delivered Results; `null` for a failed or canceled Run. */
+  run: QueryRun | null;
+  /** The Run Evidence its segment delivered; `null` when it left none. */
+  evidence: RunEvidenceRecord | null;
   route: RunRoute;
   onNavigate(route: InspectionRoute): void;
   onSelectView(view: RunView): void;
 }) {
   const id = useId().replaceAll(":", "");
+  const { t } = useI18n();
+  const name = runOrdinalName(execution.displayOrdinal, t);
   // The Run's delivered evidence is on its page: the Query's render commit
   // (a development performance probe; a no-op when none is armed). Its grid
   // reports its own first visible rows, when its Rows are the view shown.
-  const runId = run.runId;
+  const runId = execution.runId;
   useLayoutEffect(() => pluginRenderPerformance.committed(runId), [runId]);
   // How this page presents its phases while it is shown (presentation only).
   const [plan, setPlan] = useState<PlanPresentationState>(NO_PLAN_PRESENTATION);
+  // The Operator Instance Profile reads; Plan's Executed phase selects its node.
+  const [profileInstance, setProfileInstance] = useState<number | null>(null);
   const scrollTops = useRef<Record<RunResultsPart, number>>({ rows: 0, batches: 0 });
-  const profile = runProfileReading(execution, run);
-  const profileSource = profile.status === "available" ? profile.source : null;
-  const selectOperator = (artifactId: string, nodeId: string): PlanPresentationState => {
+  const profile = runProfileReading(evidence);
+  const executed = evidence?.plan.artifacts.find((artifact) => artifact.phase.nativeId === "physical.executed") ?? null;
+  const executedProjection = executed ? operatorProjection(executed) : null;
+  const selectNode = (artifactId: string, nodeId: string): PlanPresentationState => {
     const selections = new Map(plan.selections);
     selections.set(artifactId, nodeId);
     return { ...plan, selections };
   };
-  const showInProfile = profileSource ? {
-    artifactId: profileSource.artifact.artifactId,
+  // The node an Operator Instance is drawn by first on the Executed Map.
+  const nodeOf = (instance: number) => executedProjection
+    ? projectionNodesByInstance(executedProjection).get(instance)?.[0] ?? null : null;
+  const selectedInstance = profileInstance
+    ?? instanceOfNode(executedProjection, executed ? plan.selections.get(executed.artifactId) ?? null : null);
+  const showInProfile = profile.status === "available" && executed ? {
+    artifactId: executed.artifactId,
     show(nodeId: string) {
-      setPlan(selectOperator(profileSource.artifact.artifactId, nodeId));
+      setPlan(selectNode(executed.artifactId, nodeId));
+      setProfileInstance(instanceOfNode(executedProjection, nodeId));
       onNavigate({ root: "run", view: "profile", part: "operators" });
     },
+    showProfile() { onNavigate({ root: "run", view: "profile", part: "operators" }); },
   } : null;
-  const showInPlan = (nodeId: string) => {
-    if (!profileSource) return;
-    const artifact = profileSource.artifact;
-    const next = selectOperator(artifact.artifactId, nodeId);
+  const selectInstance = (instance: number) => {
+    setProfileInstance(instance);
+    const nodeId = nodeOf(instance);
+    if (executed && nodeId !== null) setPlan(selectNode(executed.artifactId, nodeId));
+  };
+  const showInPlan = (instance: number) => {
+    const nodeId = nodeOf(instance);
+    if (!executed || nodeId === null) return;
+    const next = selectNode(executed.artifactId, nodeId);
     const representations = new Map(next.representations);
-    representations.set(artifact.artifactId, "map");
+    representations.set(executed.artifactId, "map");
     setPlan({ ...next, representations });
-    onNavigate({ root: "run", view: "plan", phase: artifact.phase.nativeId });
+    setProfileInstance(instance);
+    onNavigate({ root: "run", view: "plan", phase: executed.phase.nativeId });
   };
 
   return (
@@ -88,6 +118,7 @@ export function RunEvidence({ session, execution, run, route, onNavigate, onSele
         id={id}
         view={route.view}
         run={run}
+        evidence={evidence}
         profile={profile}
         onSelect={onSelectView}
       />
@@ -98,16 +129,24 @@ export function RunEvidence({ session, execution, run, route, onNavigate, onSele
         aria-labelledby={`${id}-tab-${route.view}`}
       >
         {route.view === "results" ? (
-          <RunResultsView
-            run={run}
-            part={route.part}
-            scrollTop={scrollTops.current[route.part]}
-            onScrollTopChange={(part, top) => { scrollTops.current[part] = top; }}
-            onSelectPart={(part) => onNavigate({ root: "run", view: "results", part })}
-          />
+          run !== null ? (
+            <RunResultsView
+              run={run}
+              part={route.part}
+              scrollTop={scrollTops.current[route.part]}
+              onScrollTopChange={(part, top) => { scrollTops.current[part] = top; }}
+              onSelectPart={(part) => onNavigate({ root: "run", view: "results", part })}
+            />
+          ) : (
+            <div className="run-view run-view--empty" role="status">
+              <p>{t(execution.state === "canceled" ? "run.resultsNoneCanceled" : "run.resultsNoneFailed", { name })}</p>
+            </div>
+          )
         ) : route.view === "plan" ? (
           <DeferredPlanPane
-            query={run}
+            runId={execution.runId}
+            displayName={name}
+            evidence={evidence}
             height="fill"
             phase={route.phase}
             onSelectPhase={(phase) => onNavigate({ root: "run", view: "plan", phase })}
@@ -122,9 +161,10 @@ export function RunEvidence({ session, execution, run, route, onNavigate, onSele
             run={run}
             reading={profile}
             part={route.part}
-            selectedNodeId={profileSource ? plan.selections.get(profileSource.artifact.artifactId) ?? null : null}
-            onSelectNode={(nodeId) => { if (profileSource) setPlan(selectOperator(profileSource.artifact.artifactId, nodeId)); }}
-            onShowInPlan={showInPlan}
+            selectedInstance={selectedInstance}
+            onSelectInstance={selectInstance}
+            onShowInPlan={executedProjection ? showInPlan : null}
+            drawnInstance={(instance) => nodeOf(instance) !== null}
             onSelectPart={(part) => onNavigate({ root: "run", view: "profile", part })}
           />
         )}
@@ -133,39 +173,85 @@ export function RunEvidence({ session, execution, run, route, onNavigate, onSele
   );
 }
 
+/** The instance an Executed node draws; `null` for no node or no link. */
+function instanceOfNode(projection: ReturnType<typeof operatorProjection>, nodeId: string | null): number | null {
+  if (!projection || nodeId === null) return null;
+  return projection.nodes.find((node) => node.id === nodeId)?.operatorInstanceId ?? null;
+}
+
+/** The count a Profile Tab reads (#655 Q6): its observations, or what became of its capture. */
+function profileCount(profile: RunProfileReading, formats: Formats, t: Translate): {
+  readonly text: string | null;
+  readonly label: string;
+  readonly quiet: boolean;
+} {
+  switch (profile.status) {
+    case "available": {
+      const count = profile.source.observationCount;
+      const capture = profile.source.capture;
+      if (capture.outcome === "partial") {
+        return {
+          text: t("run.tabProfilePartial", { count: formats.compact(count) }),
+          label: t("run.tabProfilePartialLabel", { count: formats.number(count) }),
+          quiet: true,
+        };
+      }
+      return {
+        text: formats.compact(count),
+        label: t(capture.outcome === "incomplete" ? "run.tabProfileIncompleteLabel" : "run.tabProfileLabel",
+          { count: formats.number(count) }),
+        quiet: false,
+      };
+    }
+    case "notKept":
+      return { text: t("run.tabProfileNotKept"), label: t("run.tabProfileNotKeptLabel"), quiet: true };
+    case "off":
+      return { text: t("run.tabProfileOff"), label: t("run.tabProfileOffLabel"), quiet: true };
+    case "notDelivered":
+      return { text: null, label: t(RUN_VIEW_LABELS.profile), quiet: false };
+  }
+}
+
 /**
  * The page's three evidence Tabs, each with the count it reads: the rows the
- * Run produced, the plan phases it retained, the metric observations its
- * Profile reads, or that metrics were off. Arrow keys move between them, and
- * every choice is the same `selectRunView` the Outline's view rows use. ⌘1–⌘3
- * choose them too (#658 Q3), so each names its key at every width.
+ * Run produced, the plan phases it delivered (`3 of 4` when one did not
+ * arrive), the metric observations its Profile reads or what became of its
+ * capture. Arrow keys move between them, and every choice is the same
+ * `selectRunView` the Outline's view rows use. ⌘1–⌘3 choose them too (#658
+ * Q3), so each names its key at every width.
  */
-function RunEvidenceTabs({ id, view, run, profile, onSelect }: {
+function RunEvidenceTabs({ id, view, run, evidence, profile, onSelect }: {
   id: string;
   view: RunView;
-  run: QueryRun;
+  run: QueryRun | null;
+  evidence: RunEvidenceRecord | null;
   profile: RunProfileReading;
   onSelect(view: RunView): void;
 }) {
   const { formats, t } = useI18n();
-  const phases = offeredRunAddresses(run).phases.length;
-  const counts: Record<RunView, { readonly text: string | null; readonly label: string }> = {
-    results: {
-      text: formats.compact(run.totalRows),
-      label: t("run.tabResultsLabel", { count: formats.number(run.totalRows) }),
-    },
-    plan: {
-      text: formats.compact(phases),
-      label: t("run.tabPlanLabel", { count: formats.number(phases) }),
-    },
-    profile: profile.status === "available"
+  const phases = offeredRunAddresses(run, evidence).phases.length;
+  const expected = evidence?.plan.expectedPhases ?? phases;
+  const profileTab = profileCount(profile, formats, t);
+  const counts: Record<RunView, { readonly text: string | null; readonly label: string; readonly quiet: boolean }> = {
+    results: run !== null
       ? {
-          text: formats.compact(profile.source.observationCount),
-          label: t("run.tabProfileLabel", { count: formats.number(profile.source.observationCount) }),
+          text: formats.compact(run.totalRows),
+          label: t("run.tabResultsLabel", { count: formats.number(run.totalRows) }),
+          quiet: false,
         }
-      : profile.status === "off"
-        ? { text: t("run.tabProfileOff"), label: t("run.tabProfileOffLabel") }
-        : { text: null, label: t(RUN_VIEW_LABELS.profile) },
+      : { text: null, label: t("run.tabResultsNoneLabel"), quiet: false },
+    plan: phases < expected
+      ? {
+          text: t("run.tabPlanPartial", { count: formats.number(phases), total: formats.number(expected) }),
+          label: t("run.tabPlanPartialLabel", { count: formats.number(phases), total: formats.number(expected) }),
+          quiet: true,
+        }
+      : {
+          text: formats.compact(phases),
+          label: t("run.tabPlanLabel", { count: formats.number(phases) }),
+          quiet: false,
+        },
+    profile: profileTab,
   };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
     let next: number | null = null;
@@ -201,7 +287,7 @@ function RunEvidenceTabs({ id, view, run, profile, onSelect }: {
           <WorkbenchIcon name={RUN_VIEW_ICONS[item]} />
           <span className="run-page__tab-label">{t(RUN_VIEW_LABELS[item])}</span>
           {counts[item].text !== null && (
-            <span className={cx("run-page__tab-count", item === "profile" && profile.status === "off" && "is-off")}
+            <span className={cx("run-page__tab-count", counts[item].quiet && "is-off")}
               aria-hidden="true">{counts[item].text}</span>
           )}
         </button>
@@ -211,27 +297,95 @@ function RunEvidenceTabs({ id, view, run, profile, onSelect }: {
 }
 
 /**
- * The Profile view (interim, ADR-0182): its Operators or Observations over
- * the bounded capture `runProfileReading` names, or why it has nothing — a
- * Run made with metrics off offers its SQL back with metrics on.
+ * Why a capture was not kept, once, as Profile says it (#655 Q6): the budget
+ * and at least how many observations it held, a freeze that failed, the
+ * reader's cancel, or the delivery that stopped and why.
  */
-function RunProfile({ session, execution, run, reading, part, selectedNodeId, onSelectNode, onShowInPlan, onSelectPart }: {
+export function notKeptReason(
+  reading: Extract<RunProfileReading, { status: "notKept" }>,
+  name: string,
+  formats: Formats,
+  t: Translate,
+): { readonly text: string; readonly remedy: MessageKey | null } {
+  const { capture, interruption } = reading;
+  switch (capture.reason) {
+    case "exceedsBudget":
+      return capture.budget === "stagedEvidence"
+        ? {
+            text: t("run.profileNotKeptStaged", {
+              name, budget: formats.number(capture.budgetMib ?? 0),
+              count: formats.number(capture.atLeastObservations ?? 0),
+            }),
+            remedy: "run.profileNotKeptStagedRemedy",
+          }
+        : {
+            text: t("run.profileNotKeptBudget", {
+              name, budget: formats.number(capture.budgetMib ?? 0),
+              count: formats.number(capture.atLeastObservations ?? 0),
+            }),
+            remedy: "run.profileNotKeptBudgetRemedy",
+          };
+    case "freezeFailed":
+      return { text: t("run.profileNotKeptFreeze", { name }), remedy: null };
+    case "canceledWhileKeeping":
+      return { text: t("run.profileNotKeptCanceled", { name }), remedy: null };
+    case "deliveryInterrupted":
+      return {
+        text: t(interruption === "workerStopped" ? "run.profileNotKeptWorkerStopped"
+          : interruption === "chunkInvalid" ? "run.profileNotKeptChunkInvalid" : "run.profileNotKeptChunkUnavailable",
+        { name }),
+        remedy: null,
+      };
+  }
+}
+
+/**
+ * The reason an incomplete or partial capture is read with, said once on top
+ * of its Profile (#655 Q6): its observations stay readable.
+ */
+function captureNote(
+  capture: Extract<RunProfileReading, { status: "available" }>["source"]["capture"],
+  execution: QueryRunExecution,
+  t: Translate,
+): string | null {
+  if (capture.outcome === "partial") {
+    return t(execution.state === "canceled" ? "run.profilePartialCanceled" : "run.profilePartialFailed");
+  }
+  if (capture.outcome === "incomplete") {
+    return t(capture.reason === "producerTrackingUnavailable"
+      ? "run.profileIncompleteUntracked" : "run.profileIncompleteRunning");
+  }
+  return null;
+}
+
+/**
+ * The Profile view (interim, ADR-0182): its Operators or Observations over
+ * the Run's Run Evidence (`runProfileReading`), or why it has nothing — a
+ * Run made with metrics off offers its SQL back with metrics on, a capture
+ * not kept says why and what to do.
+ */
+function RunProfile({
+  session, execution, run, reading, part, selectedInstance, onSelectInstance, onShowInPlan, drawnInstance, onSelectPart,
+}: {
   session: InspectionSessionBinding;
   execution: QueryRunExecution;
-  run: QueryRun;
+  run: QueryRun | null;
   reading: RunProfileReading;
   part: RunProfilePart;
-  selectedNodeId: string | null;
-  onSelectNode(nodeId: string): void;
-  onShowInPlan(nodeId: string): void;
+  selectedInstance: number | null;
+  onSelectInstance(instance: number): void;
+  onShowInPlan: ((instance: number) => void) | null;
+  drawnInstance(instance: number): boolean;
   onSelectPart(part: RunProfilePart): void;
 }) {
   const { formats, t } = useI18n();
+  const name = runOrdinalName(execution.displayOrdinal, t);
   if (reading.status !== "available") {
-    const name = runOrdinalName(execution.displayOrdinal, t);
+    const notKept = reading.status === "notKept" ? notKeptReason(reading, name, formats, t) : null;
     return (
-      <div className="run-view run-view--empty" role="status">
-        <p>{t(reading.status === "off" ? "run.profileOff" : "run.profileNone", { name })}</p>
+      <div className="run-view run-view--empty" role="status" data-profile-status={reading.status}>
+        <p>{notKept?.text ?? t(reading.status === "off" ? "run.profileOff" : "run.profileNone", { name })}</p>
+        {notKept?.remedy && <p>{t(notKept.remedy)}</p>}
         {reading.status === "off" && session.actions.useRunSql && (
           <button type="button" className="control-button"
             title={t("run.useThisSqlWithMetricsHint")}
@@ -243,6 +397,7 @@ function RunProfile({ session, execution, run, reading, part, selectedNodeId, on
     );
   }
   const { source } = reading;
+  const note = captureNote(source.capture, execution, t);
   return (
     <div className="run-view run-profile-view">
       <RunViewToolbar>
@@ -255,27 +410,27 @@ function RunProfile({ session, execution, run, reading, part, selectedNodeId, on
           ]}
           onSelect={onSelectPart}
         />
-        {/* The bounded capture says what it is: captured observations on the
-          * operators of one phase, never a complete count. */}
         <span className="run-view__coverage">
-          {t("run.profileCaptured", {
+          {t("run.profileCoverage", {
             observations: formats.number(source.observationCount),
             operators: formats.number(source.operatorCount),
-            phase: source.artifact.phase.nativeName,
           })}
         </span>
       </RunViewToolbar>
+      {note !== null && <p className="run-view__note" role="note" data-capture-outcome={source.capture.outcome}>{note}</p>}
       <div className="run-view__surface">
         <DeferredMetricProfileView
-          key={source.artifact.artifactId}
-          projection={source.projection}
+          key={execution.runId}
+          metrics={source.metrics}
+          comparable={source.capture.outcome === "complete"}
           part={part}
-          selectedNodeId={selectedNodeId}
-          onSelectNode={onSelectNode}
+          selectedInstance={selectedInstance}
+          onSelectInstance={onSelectInstance}
           onShowInPlan={onShowInPlan}
-          durationMs={run.durationMs}
-          totalRows={run.totalRows}
-          totalBatches={run.totalBatches}
+          drawnInstance={drawnInstance}
+          durationMs={run?.durationMs ?? execution.durationMs}
+          totalRows={run?.totalRows ?? null}
+          totalBatches={run?.totalBatches ?? null}
         />
       </div>
     </div>

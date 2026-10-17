@@ -40,11 +40,12 @@ export interface OrderedPlanNode {
   childIds: string[];
 }
 
+/** A phase's operator graph (version 2: nodes carry no metrics; Executed nodes name their instances). */
 export function operatorProjection(artifact: PlanArtifact): PlanProjection | null {
   return artifact.projections.find(
     (projection) =>
       projection.schema.name === "prisena.operator-graph" &&
-      projection.schema.version === 1 &&
+      projection.schema.version === 2 &&
       projection.derivedFrom === artifact.artifactId,
   ) ?? null;
 }

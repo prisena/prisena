@@ -1,7 +1,7 @@
 import type { WorkbenchIconName } from "../components/primitives/WorkbenchIcon";
 import type { MessageKey } from "../i18n";
 import { createFormatters } from "../format";
-import type { QueryRun, RunProfilePart, RunResultsPart, RunRoute, RunView } from "../types";
+import type { RunEvidence, RunProfilePart, RunResultsPart, RunRoute, RunView } from "../types";
 
 type Translate = (key: MessageKey, values?: Record<string, string | number>) => string;
 const SQL_EXCERPT_LIMIT = 64;
@@ -50,11 +50,11 @@ export const RUN_PART_LABELS: Readonly<Record<RunResultsPart | RunProfilePart, M
  * view, then its Rows or Batches, its phase in the engine's own name, or its
  * Operators or Observations — `Plan › Physical executed`.
  */
-export function runRouteLabel(route: RunRoute, run: QueryRun | null, t: Translate): string {
+export function runRouteLabel(route: RunRoute, evidence: RunEvidence | null, t: Translate): string {
   const view = t(RUN_VIEW_LABELS[route.view]);
   if (route.view === "plan") {
     if (route.phase === null) return view;
-    const phase = run?.planEvidence.artifacts.find((artifact) => artifact.phase.nativeId === route.phase)
+    const phase = evidence?.plan.artifacts.find((artifact) => artifact.phase.nativeId === route.phase)
       ?.phase.nativeName ?? route.phase;
     return t("run.addressLabel", { view, part: phase });
   }

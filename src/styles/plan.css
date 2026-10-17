@@ -75,6 +75,15 @@
 .plan-node-inspector__metrics { display: grid; gap: 6px; }
 .plan-node-inspector__ways { flex-wrap: wrap; margin-top: 8px; gap: 6px; }
 .plan-raw-view__unlocated { color: var(--text-muted); font-size: var(--font-size-xs); }
+/* A cut Raw text points to Profile, where every metric is (ADR-0180 decision 14). */
+.plan-raw-view__profile { flex: none; min-height: 20px; padding: 0 7px; font-size: 11px; }
+
+/* One metric value: its readable form, the exact value in its title. A value
+ * the engine did not record says so, muted, and keeps its exact value. */
+.plan-metric-value { min-width: 0; display: inline-flex; align-items: baseline; gap: 4px; color: var(--text-primary); }
+.plan-metric-value > code { color: var(--text-muted); }
+.plan-metric-value.is-native > code { color: var(--text-secondary); }
+.plan-metric-not-recorded { color: var(--text-faint); font-style: italic; font-weight: normal; }
 
 .plan-map-module { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: auto 32px minmax(0, 1fr) auto; color: var(--text-secondary); background: var(--surface-code); container: plan-map / inline-size; }
 .plan-map-controls { min-width: 0; min-height: 40px; display: flex; align-items: center; gap: 6px; padding: 6px 7px; background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle); }
@@ -163,8 +172,9 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .plan-map-node__metric-context > code { flex: 0 1 auto; min-width: 18px; overflow: hidden; color: var(--evidence-derived); font:  11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .plan-map-node__metric-context > em { flex: 0 0 auto; padding: 1px 3px; color: var(--text-muted); background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font: normal  11px var(--font-mono); white-space: nowrap; }
 .plan-map-node__output-rows { min-width: 0; flex: 0 1 auto; display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 4px; overflow: hidden; color: var(--evidence-derived); background: color-mix(in srgb, var(--evidence-derived) 10%, var(--surface-raised)); border: 1px solid color-mix(in srgb, var(--evidence-derived) 30%, var(--border-subtle)); border-radius: var(--radius-control); font-weight: 600; white-space: nowrap; }
-.plan-map-node__output-rows > small:first-child { max-width: 58px; overflow: hidden; color: var(--evidence-derived); font:  11px var(--font-mono); text-overflow: ellipsis; }
-.plan-map-node__output-rows > code { min-width: 0; overflow: hidden; color: var(--text-primary); font:  11px var(--font-mono); text-overflow: ellipsis; }
+.plan-map-node__output-rows > small:first-child { min-width: 12px; max-width: 58px; flex: 0 1 auto; overflow: hidden; color: var(--evidence-derived); font:  11px var(--font-mono); text-overflow: ellipsis; }
+/* The value is the reading: its name gives way first. */
+.plan-map-node__output-rows > code { flex: none; color: var(--text-primary); font:  11px var(--font-mono); }
 .plan-map-node__output-rows > small:last-child { color: var(--text-muted); font:  11px var(--font-mono); }
 .plan-map-node__metric-empty { justify-self: end; overflow: hidden; max-width: 120px; color: var(--text-faint); font-size: var(--font-size-2xs); text-overflow: ellipsis; white-space: nowrap; }
 .plan-map-node__search-marker { position: absolute; top: 5px; right: 4px; width: 3px; height: calc(100% - 10px); background: var(--plan-search-match); border-radius: 2px; }
@@ -418,16 +428,16 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .plan-profile-operator > header > button { justify-self: start; color: var(--text-primary); background: transparent; font-weight: 600; text-align: left; }
 .plan-profile-operator > header > button > small { color: var(--text-muted); font-weight: normal; }
 .plan-profile-operator > p { margin: 6px 0; color: var(--text-muted); font-size: var(--font-size-xs); }
+.plan-profile-operator > header > .plan-profile-operator__plan { justify-self: start; min-height: 20px; padding: 0 7px; font-size: 11px; }
+.plan-profile-operator > .plan-profile-operator__implicit { font-style: italic; }
 .plan-profile-key-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 6px 12px; margin: 8px 0; }
 .plan-profile-key-metrics h4 { margin: 0 0 4px; color: var(--text-primary); font: 11px var(--font-mono); }
 .plan-profile-metric-list ul { margin: 0; padding: 0; list-style: none; }
 .plan-profile-metric-list li { padding: 4px 0; border-bottom: 1px solid var(--border-subtle); font-size: var(--font-size-xs); }
 .plan-profile-metric-list li > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
-.plan-profile-metric-list li > div > strong { margin-left: auto; color: var(--text-primary); }
+.plan-profile-metric-list li > div > .plan-metric-value { margin-left: auto; }
 .plan-profile-metric-list code { overflow-wrap: anywhere; }
 .plan-profile-metric-list small { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 2px; color: var(--text-muted); font-size: 11px; }
 .plan-profile-metric-list .pager { margin-top: 4px; }
-/* The qualifier every metric of a list shares, stated once over it. */
-.plan-profile-metric-list > .plan-profile-metric-list__qualifier { margin: 0 0 2px; }
 .plan-profile-other-metrics { margin-top: 6px; }
 .plan-profile-other-metrics summary { color: var(--text-secondary); cursor: pointer; font-size: var(--font-size-xs); }
