@@ -28,6 +28,7 @@ import { documentPageIdOfRoute } from "../formats/frontend/documentModel";
 import { documentHasPendingReads, EMPTY_TAB_ROWS, type DocumentSessionState } from "./documentState";
 import { getLeafPaneIds } from "./layoutTree";
 import { offeredRunPages } from "./runPages";
+import { runStateIsPending } from "./runRecords";
 import {
   createEmptyWorkspaceEntryCollection,
   isSessionTab,
@@ -296,7 +297,7 @@ export function projectSessionState(
     ? documentView(session, tab.rows, tab.preview)
     : documentView(session, EMPTY_TAB_ROWS, null);
   return {
-    tab: projectInspectionTab(tab, session, tabCloseHeld(state, session.id)),
+    tab: projectInspectionTab(tab, session, tabCloseHeld(state, tab)),
     route: tab.route,
     document,
     runSnapshot: tab.kind === "run" ? tab.run : null,
@@ -326,12 +327,15 @@ export function projectSessionQuery(session: InspectionSessionState): SessionQue
   let byState = sessionQueries.get(session.runs);
   if (!byState) sessionQueries.set(session.runs, byState = new Map());
   const submitting = session.inFlight !== null && session.inFlight.runId === null;
-  const key = `${session.runtimeMetrics}:${submitting}`;
+  const cancelRequested = session.inFlight !== null && session.inFlight.runId !== null
+    && session.inFlight.cancelRequested === true;
+  const key = `${session.runtimeMetrics}:${submitting}:${cancelRequested}`;
   const cached = byState.get(key);
   if (cached && cached.refusal === session.refusal) return cached;
   const view: SessionQueryState = Object.freeze({
     runtimeMetrics: session.runtimeMetrics,
     submitting,
+    cancelRequested,
     refusal: session.refusal,
     runs: session.runs,
   });
@@ -342,9 +346,12 @@ export function projectSessionQuery(session: InspectionSessionState): SessionQue
 /**
  * Whether closing a Session's Tab has to wait: it is the Session's last Tab
  * while the Session's Query still settles, and the native close waits for it.
+ * A queued or running Run's own Tab never waits here: its Close asks, then
+ * cancels the Run and waits for it to settle (ADR-0180 decision 6).
  */
-function tabCloseHeld(state: InspectorWorkspaceState, sessionId: string): boolean {
-  return state.runningSessionIds.includes(sessionId) && sessionTabReferenceCount(state, sessionId) <= 1;
+function tabCloseHeld(state: InspectorWorkspaceState, tab: InspectionSessionTabState): boolean {
+  if (tab.kind === "run" && runStateIsPending(tab.execution.state)) return false;
+  return state.runningSessionIds.includes(tab.sessionId) && sessionTabReferenceCount(state, tab.sessionId) <= 1;
 }
 
 export function projectPaneState(
@@ -385,7 +392,7 @@ export function projectPaneState(
         }];
       }
       const session = state.sessions[tab.sessionId];
-      return session ? [projectInspectionTab(tab, session, tabCloseHeld(state, session.id))] : [];
+      return session ? [projectInspectionTab(tab, session, tabCloseHeld(state, tab))] : [];
     }),
     activeTabId: pane.activeTabId,
     activeSession: pane.activeTabId

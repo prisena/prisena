@@ -89,6 +89,8 @@ export interface SessionQueryInFlight {
   readonly acceptedAtMillis: number | null;
   /** The submission's own latest reading, before it was accepted. */
   readonly reading?: QueryExecutionReading;
+  /** The accepted Run's cancel was asked for and not refused. */
+  readonly cancelRequested?: boolean;
 }
 
 /** A Session accepts new Worker I/O only while live and not closing. */

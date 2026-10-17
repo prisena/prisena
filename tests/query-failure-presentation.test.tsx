@@ -114,7 +114,7 @@ test("unknown codes keep today's sentence and raw code/subject", () => {
   expect(markup).not.toContain("This SQL could not be planned.");
 });
 
-test("the next accepted Run clears a refusal and keeps the earlier Run", () => {
+test("the next submission clears a refusal and keeps the earlier Run", () => {
   let state = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" });
   state = completeRun(state, "source", { ...mockQueryRun, runId: "old" }, { attemptId: "attempt-old" });
   const older = Object.values(state.tabs).find((tab) => tab.kind === "run")!;

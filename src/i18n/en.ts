@@ -1415,6 +1415,7 @@ export const en = {
   "query.metricsOff": "metrics off",
   "query.refusedKicker": "Run did not start",
   "query.failureWorkerLostHeadline": "The Worker stopped before this Run finished.",
+  "query.refusedWorkerLostHeadline": "The Worker stopped before the Run was accepted.",
   "query.failureWorkerLostGuidance": "This is not a problem with the SQL. Reopen the file once its Worker is ready, then run it again.",
   "query.cancelHint": "Cancel this Run",
   "run.ordinalName": "Run {ordinal}",

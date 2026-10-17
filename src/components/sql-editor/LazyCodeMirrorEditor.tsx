@@ -1,5 +1,6 @@
 import { lazy, type ComponentType } from "react";
 import type { SessionCodeMirrorEditorProps } from "./SessionCodeMirrorEditor";
+export { notePriorSqlDraft } from "./sqlDraftHistory";
 
 let releaseLoadedDocument: ((documentId: string) => void) | null = null;
 let requestLoadedFocus: ((documentId: string) => void) | null = null;

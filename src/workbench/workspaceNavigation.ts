@@ -216,17 +216,20 @@ function isUserNavigation(before: InspectorWorkspaceState, after: InspectorWorks
 
 function isCompletion(action: InspectorWorkspaceAction): boolean {
   return action.type === "session/opened" || action.type === "workspace/open-resolved-existing"
+    || action.type === "workspace/open-resolved-run-only"
     || action.type === "run/accepted" || action.type === "run/succeeded" || action.type === "run/failed"
     || action.type === "run/canceled";
 }
 
 function openingMapping(before: InspectorWorkspaceState, after: InspectorWorkspaceState, action: InspectorWorkspaceAction) {
-  if ((action.type !== "session/opened" && action.type !== "workspace/open-resolved-existing") || !action.openRequestId || before === after) return null;
+  if ((action.type !== "session/opened" && action.type !== "workspace/open-resolved-existing"
+    && action.type !== "workspace/open-resolved-run-only") || !action.openRequestId || before === after) return null;
   const tab = Object.values(before.tabs).find((tab): tab is OpeningTabState => tab.kind === "opening" && tab.openRequestId === action.openRequestId);
   if (!tab) return null;
   const request = before.openAttempts[action.openRequestId];
-  if (action.type === "workspace/open-resolved-existing" && (!request || request.closeRequested || request.cancelRequest !== "idle")) return null;
-  const targetId = action.type === "session/opened" ? action.session.overview.sessionId : action.targetTabId;
+  if (action.type !== "session/opened" && (!request || request.closeRequested || request.cancelRequest !== "idle")) return null;
+  const targetId = action.type === "session/opened" ? action.session.overview.sessionId
+    : action.type === "workspace/open-resolved-run-only" ? action.sessionId : action.targetTabId;
   const target = workspaceNavigationLocation(after, targetId);
   return target?.kind === "file" ? { tabId: tab.id, target } : null;
 }

@@ -177,3 +177,33 @@ test("a second quick Query for the same Session is refused without running SQL",
   expect(await executeSessionQuery(h.workspaceRef, h.dispatch, "source", "source", SELECT_ALL_SQL, completeFormatFrontends)).toBe("busy");
   expect(await executeSessionQuery(h.workspaceRef, h.dispatch, "source", "missing", SELECT_ALL_SQL, completeFormatFrontends)).toBe("closed");
 });
+
+test("a run-only Session's File Tab comes back without taking focus from where the reader moved, and not at all after a cancel", async () => {
+  const base = () => {
+    let state = opened(withRun(opened(createInspectorWorkspaceState(), "source")), "other");
+    state = reduce(state, { type: "tab/close", tabId: "source" });
+    return state;
+  };
+  const moved = harness(base());
+  const gate = deferred<WorkspaceActivation>();
+  spyOn(inspectorApi, "activateWorkspaceEntry").mockImplementation(() => gate.promise);
+  const pending = moved.actions.activateWorkspaceEntry("root", "entry", { mode: "focusOrOpen", targetPaneId: "pane-1" });
+  moved.dispatch({ type: "tab/activate", paneId: "pane-1", tabId: "other" });
+  gate.resolve(existing);
+  await pending;
+  expect(moved.state().tabs.source?.kind).toBe("file");
+  expect(moved.state().panes["pane-1"]?.activeTabId).toBe("other");
+  expect(Object.keys(moved.state().openAttempts)).toEqual([]);
+  mock.restore();
+
+  const canceled = harness(base());
+  const gate2 = deferred<WorkspaceActivation>();
+  spyOn(inspectorApi, "activateWorkspaceEntry").mockImplementation(() => gate2.promise);
+  const pending2 = canceled.actions.activateWorkspaceEntry("root", "entry", { mode: "focusOrOpen", targetPaneId: "pane-1" });
+  const openRequestId = Object.keys(canceled.state().openAttempts)[0]!;
+  canceled.dispatch({ type: "workspace/open-cancel-requested", openRequestId, close: true });
+  gate2.resolve(existing);
+  await pending2;
+  expect(canceled.state().tabs.source).toBeUndefined();
+  expect(Object.values(canceled.state().tabs).some((tab) => tab.kind === "opening")).toBe(false);
+});

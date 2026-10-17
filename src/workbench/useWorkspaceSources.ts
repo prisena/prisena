@@ -43,6 +43,7 @@ import {
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import { cancelSessionQuery, executeSessionQuery, SELECT_ALL_SQL, sessionQuerySettled } from "./queryExecution";
 import { runStateIsPending } from "./runRecords";
+import { notePriorSqlDraft } from "../components/sql-editor/sqlDraftHistory";
 import { isRequestableCallability, useFormatCapabilities } from "../formats/frontend";
 
 export function useWorkspaceSources({
@@ -409,6 +410,7 @@ export function useWorkspaceSources({
     }
     // One undoable edit of the draft; the editor page shows only when this
     // File Tab is the one in front, so a reader who moved on keeps their Tab.
+    notePriorSqlDraft(sessionId, current.sessions[sessionId]?.queryDraft ?? "");
     dispatch({ type: "session/set-query-draft", sessionId, sql: SELECT_ALL_SQL });
     const presented = workspaceRef.current.panes[workspaceRef.current.activePaneId]?.activeTabId === tabId;
     if (presented) dispatch({ type: "tab/navigate", sourceTabId: tabId, route: { root: "query" } });
@@ -502,18 +504,12 @@ export function useWorkspaceSources({
         // back, in the Pane the Open was asked for, rather than a second
         // Session for the same source (ADR-0180 decision 4).
         const runOnly = findRunOnlyActivationSession(current, activation.sessionIds, activation.sourceRevision);
-        const pendingTab = Object.values(current.tabs).find((tab) => (
-          tab.kind === "opening" && tab.openRequestId === openRequestId
-        ));
-        const reopenPaneId = (pendingTab ? findTabPaneId(current, pendingTab.id) : null) ?? targetPaneId;
         if (runOnly && dispatch({
-          type: "session/file-tab-reopened", sessionId: runOnly, paneId: reopenPaneId,
+          type: "workspace/open-resolved-run-only", openRequestId, sessionId: runOnly,
           route: shouldQuery ? { root: "query" } : overviewRoute(current.sessions[runOnly]!.overview),
         })) {
           const reopened = workspaceRef.current.tabs[runOnly];
-          const resolved = reopened?.kind === "file"
-            && dispatch({ type: "workspace/open-resolved-existing", openRequestId, targetTabId: reopened.id });
-          if (resolved && shouldQuery) await queryOpenedEntry(runOnly, reopened.id);
+          if (reopened?.kind === "file" && shouldQuery) await queryOpenedEntry(runOnly, reopened.id);
           return;
         }
         throw new Error("The matching Session was closed; retry opening this source.");

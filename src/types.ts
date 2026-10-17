@@ -517,6 +517,8 @@ export interface RunRecord {
   readonly durationMs: number | null;
   /** The Run's open Tab; `null` once that Tab closed, and it is not reopened. */
   readonly tabId: string | null;
+  /** When its Tab closed, in this Session's close order; `null` while open. */
+  readonly closedSequence: number | null;
 }
 
 /** What a Session's editor page shows of its Query (ADR-0180). */
@@ -525,6 +527,8 @@ export interface SessionQueryState {
   readonly runtimeMetrics: RuntimeMetricsCapture;
   /** A submission is waiting to be accepted or refused. */
   readonly submitting: boolean;
+  /** The Current Run's cancel was asked for and is waiting for its answer. */
+  readonly cancelRequested: boolean;
   /** Why the last submission was refused, until the next one is made. */
   readonly refusal: QueryFailure | null;
   /** This Session's Run Records in acceptance order; the last is the Current Run. */

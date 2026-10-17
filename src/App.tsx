@@ -32,7 +32,7 @@ import { editorTabPlacement, projectEditorWindowState } from "./workbench/editor
 import { closeEditorWindowTabs } from "./workbench/closeEditorWindow";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
-import { focusSqlEditor } from "./components/sql-editor/LazyCodeMirrorEditor";
+import { focusSqlEditor, notePriorSqlDraft } from "./components/sql-editor/LazyCodeMirrorEditor";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
@@ -266,6 +266,9 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     useRunSql(runId, options) {
       const record = workspaceRef.current.sessions[sessionId]?.runs.find((run) => run.runId === runId);
       if (!record) return;
+      const target = editorSessionFor(workspaceRef.current, sessionId);
+      const previous = target ? workspaceRef.current.sessions[target]?.queryDraft : undefined;
+      if (target && previous !== undefined) notePriorSqlDraft(target, previous);
       dispatch({
         type: "session/editor-requested", sourceTabId: tabId, sql: record.input.sql,
         ...(options?.collectMetrics ? { collectMetrics: true } : {}),

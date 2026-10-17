@@ -322,6 +322,23 @@ function reduceInspectorWorkspace(
       const ended = closeWorkspaceTab(finishOpenRequest(state, action.openRequestId), opening.id);
       return present ? activateWorkspaceTab(ended, paneId, target.id) : ended;
     }
+    case "workspace/open-resolved-run-only": {
+      const request = state.openAttempts[action.openRequestId];
+      const opening = currentOpeningTab(state, action.openRequestId);
+      const session = state.sessions[action.sessionId];
+      const paneId = opening ? findTabPaneId(state, opening.id) : null;
+      if (!request || !opening || !paneId || !session || session.closeRequest
+        || fileTabForSession(state, session.id) || state.tabs[session.id]) return state;
+      const ended = finishOpenRequest(state, action.openRequestId);
+      // A canceled or closed Open reopens nothing.
+      if (request.closeRequested || request.cancelRequest !== "idle") return closeWorkspaceTab(ended, opening.id);
+      const present = openMayPresent(state, action.openRequestId)
+        && state.panes[state.activePaneId]?.activeTabId === opening.id;
+      const at = state.panes[paneId]?.tabIds.indexOf(opening.id) ?? -1;
+      const reopened = reopenSessionFileTab(ended, session.id, paneId, at < 0 ? undefined : at, action.route, present);
+      const closed = closeWorkspaceTab(reopened, opening.id);
+      return present ? activateWorkspaceTab(closed, paneId, session.id) : closed;
+    }
     case "workspace/open-cancelled": {
       if (!state.openAttempts[action.openRequestId]) return state;
       const tab = currentOpeningTab(state, action.openRequestId);
@@ -418,7 +435,7 @@ function reduceInspectorWorkspace(
     case "session/editor-requested":
       return requestSessionEditor(state, action);
     case "session/file-tab-reopened":
-      return reopenSessionFileTab(state, action.sessionId, action.paneId, undefined, action.route);
+      return reopenSessionFileTab(state, action.sessionId, action.paneId, undefined, action.route, true);
     case "session/set-scroll":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
@@ -450,7 +467,14 @@ function reduceInspectorWorkspace(
     case "run/cancel-requested":
     case "run/cancel-refused": {
       const requested = action.type === "run/cancel-requested";
-      return reduceSubmissionOrRun(state, action.sessionId, action.attemptId, null, (execution) => (
+      const inFlight = state.sessions[action.sessionId]?.inFlight;
+      // A submission has no Cancel until it is accepted (identity rules D1).
+      if (inFlight?.attemptId !== action.attemptId || inFlight.runId === null) return state;
+      const marked = Boolean(inFlight.cancelRequested) === requested ? state
+        : updateSession(state, action.sessionId, (current) => ({
+            ...current, inFlight: { ...inFlight, cancelRequested: requested },
+          }));
+      return reduceSubmissionOrRun(marked, action.sessionId, action.attemptId, null, (execution) => (
         Boolean(execution.cancelRequested) === requested ? execution : { ...execution, cancelRequested: requested }
       ));
     }
@@ -721,6 +745,7 @@ function acceptRun(
     state: "queued",
     durationMs: null,
     tabId,
+    closedSequence: null,
   });
   const producer = session.overview.worker ? Object.freeze({ ...session.overview.worker }) : null;
   const tab: InspectionTabState = {
@@ -894,7 +919,7 @@ function requestSessionEditor(
   const paneId = findTabPaneId(next, source.id) ?? findSessionPaneId(next, session.id);
   if (!paneId) return next;
   const sourceIndex = next.panes[paneId]?.tabIds.indexOf(source.id) ?? -1;
-  return reopenSessionFileTab(next, session.id, paneId, sourceIndex < 0 ? undefined : sourceIndex + 1, { root: "query" });
+  return reopenSessionFileTab(next, session.id, paneId, sourceIndex < 0 ? undefined : sourceIndex + 1, { root: "query" }, true);
 }
 
 /**
@@ -908,6 +933,7 @@ function reopenSessionFileTab(
   paneId: PaneId,
   index: number | undefined,
   route: InspectionRoute,
+  activate: boolean,
 ): InspectorWorkspaceState {
   const session = state.sessions[sessionId];
   const pane = state.panes[paneId];
@@ -924,13 +950,13 @@ function reopenSessionFileTab(
   return {
     ...state,
     tabs: { ...state.tabs, [tab.id]: tab },
-    activePaneId: paneId,
+    activePaneId: activate ? paneId : state.activePaneId,
     panes: {
       ...state.panes,
       [paneId]: {
         ...pane,
         tabIds: [...pane.tabIds.slice(0, at), tab.id, ...pane.tabIds.slice(at)],
-        activeTabId: tab.id,
+        activeTabId: activate ? tab.id : pane.activeTabId,
       },
     },
   };

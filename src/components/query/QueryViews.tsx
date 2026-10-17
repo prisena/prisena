@@ -90,7 +90,7 @@ export function QueryEditor({
             {/* One Run at a time per Session: while the Current Run waits or
               * runs, Run is its Cancel, and the page has no other. */}
             {pending && onCancel
-              ? <RunCancelButton onCancel={onCancel} />
+              ? <RunCancelButton requested={query.cancelRequested} onCancel={onCancel} />
               : (
                 <DataActionButton
                   kind="run"

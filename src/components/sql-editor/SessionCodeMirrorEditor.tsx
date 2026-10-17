@@ -27,7 +27,7 @@ import {
   type SQLConfig,
 } from "@codemirror/lang-sql";
 import { searchKeymap } from "@codemirror/search";
-import { Annotation, EditorState, StateEffect } from "@codemirror/state";
+import { Annotation, EditorState, StateEffect, type Extension } from "@codemirror/state";
 import { styleTags, tags } from "@lezer/highlight";
 import {
   EditorView,
@@ -45,6 +45,7 @@ import {
   type SqlCompletionSchema,
 } from "./sqlCompletionModel";
 import { cx } from "../../shared/classNames";
+import { forgetPriorSqlDraft, takePriorSqlDraft } from "./sqlDraftHistory";
 
 export interface SessionCodeMirrorEditorProps {
   documentId: string;
@@ -68,15 +69,21 @@ let pendingFocus: string | null = null;
  */
 export function requestSqlEditorFocus(documentId: string): void {
   pendingFocus = documentId;
-  const view = views.get(documentId);
-  if (view) focusPending(view, documentId);
+  if (views.has(documentId)) focusPending(documentId);
 }
 
-function focusPending(view: EditorView, documentId: string): void {
+function focusPending(documentId: string): void {
   if (pendingFocus !== documentId) return;
-  pendingFocus = null;
-  // After the page that hosts it is shown and laid out.
-  requestAnimationFrame(() => view.focus());
+  // After the page that hosts it is shown and laid out; the view is looked
+  // up then, so a setup, cleanup and setup in one commit (StrictMode) still
+  // focuses the editor that stayed.
+  requestAnimationFrame(() => {
+    if (pendingFocus !== documentId) return;
+    const view = views.get(documentId);
+    if (!view) return;
+    pendingFocus = null;
+    view.focus();
+  });
 }
 const externalDraftSync = Annotation.define<boolean>();
 const PrisenaSQL = StandardSQL.configureLanguage({
@@ -96,6 +103,7 @@ export function sqlEditorConfigurationIdentity(
 }
 
 export function releaseCodeMirrorDocument(documentId: string) {
+  forgetPriorSqlDraft(documentId);
   documents.delete(documentId);
   callbacks.delete(documentId);
   releasedDocuments.add(documentId);
@@ -130,18 +138,15 @@ export function SessionCodeMirrorEditor({
     // A draft replaced while its editor was not drawn (Use this SQL from a
     // Run page) is applied as an edit of the retained state, so Undo still
     // brings the previous SQL back.
-    const initial = retained === undefined
-      ? EditorState.create({ doc: value, extensions })
-      : retained.doc.toString() === value
-        ? retained
-        : retained.update({
-            annotations: externalDraftSync.of(true),
-            changes: { from: 0, to: retained.doc.length, insert: value },
-          }).state;
+    // Without retained state, a draft noted before a replacement is where the
+    // editor's history starts, so Undo can bring it back.
+    // A note is only for an editor without state; one that has state applies
+    // the replacement as its own edit, so the note is dropped either way.
+    const initial = startingEditorState(retained, takePriorSqlDraft(documentId), value, extensions);
     const view = new EditorView({ state: initial, parent: host });
     viewRef.current = view;
     views.set(documentId, view);
-    focusPending(view, documentId);
+    focusPending(documentId);
     return () => {
       if (releasedDocuments.has(documentId)) documents.delete(documentId);
       else documents.set(documentId, view.state);
@@ -164,6 +169,8 @@ export function SessionCodeMirrorEditor({
 
   useEffect(() => {
     const view = viewRef.current;
+    // A drawn editor takes a replacement as its own undoable edit.
+    if (view) forgetPriorSqlDraft(documentId);
     if (!view || view.state.doc.toString() === value) return;
     view.dispatch({
       annotations: externalDraftSync.of(true),
@@ -178,6 +185,26 @@ export function SessionCodeMirrorEditor({
       data-sql-document={documentId}
     />
   );
+}
+
+/**
+ * The state an editor mounts with: its retained state, or one started from a
+ * draft noted before a replacement, with the current draft applied as an
+ * edit either way, so Undo brings back what was replaced.
+ */
+export function startingEditorState(
+  retained: EditorState | undefined,
+  prior: string | undefined,
+  value: string,
+  extensions: Extension,
+): EditorState {
+  const base = retained ?? (prior !== undefined ? EditorState.create({ doc: prior, extensions }) : undefined);
+  if (base === undefined) return EditorState.create({ doc: value, extensions });
+  if (base.doc.toString() === value) return base;
+  return base.update({
+    annotations: externalDraftSync.of(true),
+    changes: { from: 0, to: base.doc.length, insert: value },
+  }).state;
 }
 
 function sqlConfiguration(completion: SqlCompletionSchema): SQLConfig {

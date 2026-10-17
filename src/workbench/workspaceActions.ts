@@ -67,6 +67,12 @@ export type InspectorWorkspaceAction =
     }
   /** A successful Open matched an existing File; resolve the placeholder atomically. */
   | { type: "workspace/open-resolved-existing"; openRequestId: string; targetTabId: string }
+  /**
+   * A successful Open matched a live Session that only Run Tabs reference:
+   * its File Tab takes the Opening Tab's slot (ADR-0180 decision 4), and is
+   * shown only under the rule a resolved existing Open follows.
+   */
+  | { type: "workspace/open-resolved-run-only"; openRequestId: string; sessionId: string; route: InspectionRoute }
   | { type: "workspace/open-cancelled"; openRequestId: string }
   | { type: "workspace/open-failed"; error: string; openRequestId: string }
   | { type: "workspace-root/selection-started" }

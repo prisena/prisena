@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
+import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 import { useI18n } from "../../i18n";
 import type { InspectionSessionBinding, QueryRunExecution } from "../../types";
 import { runStateIsPending, sqlDiffersBeyondWhitespace } from "../../workbench/runRecords";
@@ -44,8 +45,14 @@ export function RunPage({ session, execution, children }: {
         <span className={cx("run-page__status", `is-${execution.state}`)} role="status" aria-live="polite">
           <RunStateLight state={execution.state} />
           <span className="run-page__state">{t(runStateLabel(execution.state))}</span>
-          <RunStatusFacts durationMs={execution.durationMs} startedAtMillis={execution.acceptedAtMillis} />
+          <RunStatusFacts durationMs={execution.durationMs} />
         </span>
+        {/* The clock ticks outside the live region, so it is never re-announced. */}
+        {pending && (
+          <span className="run-status-fact" aria-hidden="true">
+            <RunElapsedTime startedAtMillis={execution.acceptedAtMillis} />
+          </span>
+        )}
         <span className="run-page__actions control-row">
           {pending && actions.cancelQuery && (
             <RunCancelButton
@@ -65,7 +72,7 @@ export function RunPage({ session, execution, children }: {
           )}
         </span>
       </header>
-      <RunSqlFold sql={execution.input.sql} metricsOff={metricsOff} />
+      <RunSqlFold key={execution.runId} sql={execution.input.sql} metricsOff={metricsOff} />
       <div className="run-page__body">
         {pending ? <RunWaiting session={session} execution={execution} />
           : execution.state === "failed" && execution.failure ? (
@@ -108,6 +115,13 @@ function RunSqlFold({ sql, metricsOff }: { sql: string; metricsOff: boolean }) {
 /** A Run that is queued or running: what the Worker last said, and for how long. */
 function RunWaiting({ session, execution }: { session: InspectionSessionBinding; execution: QueryRunExecution }) {
   const { t } = useI18n();
+  // The Run's first feedback, and its cancel's, is this page (development
+  // performance probes; a no-op when none is armed).
+  const feedbackKey = `feedback:${execution.attemptId}`;
+  useLayoutEffect(() => pluginRenderPerformance.committed(feedbackKey), [feedbackKey]);
+  const cancelFeedbackKey = execution.cancelRequested ? `cancel-feedback:${execution.attemptId}` : undefined;
+  useLayoutEffect(() => cancelFeedbackKey
+    ? pluginRenderPerformance.committed(cancelFeedbackKey) : undefined, [cancelFeedbackKey]);
   const reading = execution.reading;
   const phase = reading?.phase;
   const phaseCopy = phase === "execute" ? "query.phaseExecute"

@@ -45,23 +45,30 @@ export function updateRunRecord(
   return updated;
 }
 
-/** A Run Tab closed: its record stays, without a Tab, under the closed-record bound. */
+/**
+ * A Run Tab closed: its record stays, without a Tab, under the closed-record
+ * bound. Records keep acceptance order (the last is the Current Run); the
+ * bound drops the record whose Tab closed longest ago.
+ */
 export function closeRunRecord(records: readonly RunRecord[], tabId: string): readonly RunRecord[] {
   const index = records.findIndex((record) => record.tabId === tabId);
   if (index < 0) return records;
+  const closedSequence = records.reduce((latest, record) => Math.max(latest, record.closedSequence ?? 0), 0) + 1;
   const closed = [...records];
-  closed[index] = { ...records[index], tabId: null };
+  closed[index] = { ...records[index], tabId: null, closedSequence };
   return capClosedRunRecords(closed);
 }
 
 function capClosedRunRecords(records: readonly RunRecord[]): readonly RunRecord[] {
-  let closed = records.filter((record) => record.tabId === null).length;
-  if (closed <= MAX_CLOSED_RUN_RECORDS) return records;
-  return records.filter((record) => {
-    if (record.tabId !== null || closed <= MAX_CLOSED_RUN_RECORDS) return true;
-    closed -= 1;
-    return false;
-  });
+  const order = records
+    .filter((record) => record.tabId === null)
+    .map((record) => record.closedSequence ?? 0)
+    .sort((left, right) => left - right);
+  const excess = order.length - MAX_CLOSED_RUN_RECORDS;
+  if (excess <= 0) return records;
+  // Sequences are unique within a Session, so this drops exactly `excess`.
+  const cutoff = order[excess - 1];
+  return records.filter((record) => record.tabId !== null || (record.closedSequence ?? 0) > cutoff);
 }
 
 /**

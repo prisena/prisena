@@ -19,7 +19,8 @@ import {
   inspectorWorkspaceReducer as reduce,
   WORKER_LOST_FAILURE,
 } from "../src/workbench/workspaceReducer";
-import { projectSessionState } from "../src/workbench/workspaceSelectors";
+import { projectPaneState, projectSessionState } from "../src/workbench/workspaceSelectors";
+import { workbenchTabCloseDisabled, workbenchTabRunPending } from "../src/components/workbench/PaneNavigation";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { mockOverview } from "./documentFixtures";
 import {
@@ -135,7 +136,7 @@ test("the Current Run is the newest accepted one, whatever its state", () => {
 
 test("the editor page shows the Current Run on one line and Cancel replaces Run while it waits", () => {
   const pending: RunRecord = {
-    runId: "run-2", displayOrdinal: 2, state: "running", durationMs: null, tabId: "run-tab-2",
+    runId: "run-2", displayOrdinal: 2, state: "running", durationMs: null, tabId: "run-tab-2", closedSequence: null,
     input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } },
   };
   const markup = renderToStaticMarkup(<I18nProvider><QueryEditor
@@ -192,7 +193,7 @@ test("Runs menu records keep every open Run and the 100 most recently closed", (
   let records: readonly RunRecord[] = [];
   for (let index = 1; index <= MAX_CLOSED_RUN_RECORDS + 3; index++) {
     records = appendRunRecord(records, {
-      runId: `run-${index}`, displayOrdinal: index, state: "succeeded", durationMs: 1, tabId: `tab-${index}`,
+      runId: `run-${index}`, displayOrdinal: index, state: "succeeded", durationMs: 1, tabId: `tab-${index}`, closedSequence: null,
       input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } },
     });
   }
@@ -201,6 +202,33 @@ test("Runs menu records keep every open Run and the 100 most recently closed", (
   // The oldest closed ones went silently; the open one stays.
   expect(records[0]?.runId).toBe("run-3");
   expect(records.at(-1)).toMatchObject({ runId: `run-${MAX_CLOSED_RUN_RECORDS + 3}`, tabId: `tab-${MAX_CLOSED_RUN_RECORDS + 3}` });
+});
+
+test("the closed-record bound drops the record whose Tab closed longest ago, not the oldest Run", () => {
+  let records: readonly RunRecord[] = [];
+  for (let index = 1; index <= MAX_CLOSED_RUN_RECORDS + 1; index++) {
+    records = appendRunRecord(records, {
+      runId: `run-${index}`, displayOrdinal: index, state: "succeeded", durationMs: 1, tabId: `tab-${index}`, closedSequence: null,
+      input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } },
+    });
+  }
+  // Run 1's Tab stays open while Runs 2–101 close, then Run 1 closes last.
+  for (let index = 2; index <= MAX_CLOSED_RUN_RECORDS + 1; index++) records = closeRunRecord(records, `tab-${index}`);
+  records = closeRunRecord(records, "tab-1");
+  expect(records).toHaveLength(MAX_CLOSED_RUN_RECORDS);
+  expect(records.some((record) => record.runId === "run-1")).toBe(true);
+  expect(records.some((record) => record.runId === "run-2")).toBe(false);
+  // Acceptance order stays, so the Current Run is still the last accepted.
+  expect(records.at(-1)?.runId).toBe(`run-${MAX_CLOSED_RUN_RECORDS + 1}`);
+});
+
+test("a running Run's Tab stays closable, after asking, when it is its Session's last Tab", () => {
+  let state = acceptRun(submitRun(opened(), SOURCE), SOURCE, { runId: "run-1" });
+  state = reduce(state, { type: "tab/close", tabId: SOURCE });
+  const [tab] = projectPaneState(state, "pane-1")?.tabs ?? [];
+  expect(tab).toMatchObject({ kind: "run", closeHeld: false });
+  expect(workbenchTabCloseDisabled(tab!)).toBe(false);
+  expect(workbenchTabRunPending(tab!)).toBe(true);
 });
 
 test("closing a pending Run's Tab needs the confirmed cancel; closing an ended one keeps its record", () => {

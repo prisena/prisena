@@ -58,7 +58,7 @@ describe("Inspector Workbench shell", () => {
     // The editor page is never covered: it shows the SQL and the Run line.
     const source = session("query-source", { root: "query" });
     source.query = { ...source.query, runs: [{ runId: "run-test", displayOrdinal: 1, state: "running",
-      durationMs: null, tabId: "run-tab", input: execution.input }] };
+      durationMs: null, tabId: "run-tab", closedSequence: null, input: execution.input }] };
     const editor = editorOf(renderOne(source, { runningSessionId: "query-source" }));
     expect(editor).toContain("query-editor-panel");
     expect(editor).not.toContain(' hidden=""');

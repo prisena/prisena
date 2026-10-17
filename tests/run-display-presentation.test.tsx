@@ -73,7 +73,7 @@ test("page/result/inline-summary titles use the shared name, retaining the exact
       <QueryEditor
         sessionId="source" sql="SELECT 1"
         query={sessionQuery({ runs: [{ runId: run.runId, displayOrdinal: 1, state: "succeeded", durationMs: 1,
-          tabId: "run-tab", input: { sql: run.sql, captureProfile: { runtimeMetrics: "collect" } } }] })}
+          tabId: "run-tab", closedSequence: null, input: { sql: run.sql, captureProfile: { runtimeMetrics: "collect" } } }] })}
         completion={{ fields: [], tables: [] }} onSqlChange={() => {}} onRun={async () => {}}
       />
     </I18nProvider>,

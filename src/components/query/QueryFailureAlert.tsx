@@ -21,7 +21,7 @@ export function QueryFailureAlert({ failure, tables, refused = false }: {
       {refused && <span className="query-error__kicker">{t("query.refusedKicker")}</span>}
       <strong>
         {planning ? t("query.failurePlanningHeadline")
-          : workerLost ? t("query.failureWorkerLostHeadline")
+          : workerLost ? t(refused ? "query.refusedWorkerLostHeadline" : "query.failureWorkerLostHeadline")
             : failure.message}
       </strong>
       {planning && (
