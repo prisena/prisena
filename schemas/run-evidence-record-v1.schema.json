@@ -1,0 +1,1683 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "ArtifactAvailability": {
+      "enum": [
+        "available"
+      ],
+      "type": "string"
+    },
+    "ExecutionBinding": {
+      "enum": [
+        "planOnly",
+        "sameExecutionInstance"
+      ],
+      "type": "string"
+    },
+    "MetricCategoryV1": {
+      "description": "The engine's semantic category, kept as declared: an explicit `uncategorized` differs from none.",
+      "enum": [
+        "rows",
+        "bytes",
+        "timing",
+        "uncategorized"
+      ],
+      "type": "string"
+    },
+    "MetricLabelV1": {
+      "additionalProperties": false,
+      "description": "One metric label, as the engine ordered it.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "MetricTypeV1": {
+      "enum": [
+        "summary",
+        "dev"
+      ],
+      "type": "string"
+    },
+    "ObservedValueV1": {
+      "description": "One frozen value, tagged by its DataFusion 55.1.0 `MetricValue` variant (all 17). Integers are decimal strings ([`DECIMAL_PATTERN`]). A Time of `\"0\"` is the engine's \"not recorded\" and is kept raw; a timestamp is `null` when none was recorded. A Custom marker has no numeric value: its observation's `nativeDisplay` is the only value the engine exposed.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "outputRows"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "spillCount"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "spilledBytes"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "outputBytes"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "outputBatches"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "spilledRows"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "count"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "gauge": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "currentMemoryUsage"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "gauge",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "gauge": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "gauge"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "gauge",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "gauge": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "peakMemoryUsage"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "gauge",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "nanos": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "elapsedCompute"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "nanos",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "nanos": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "time"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "nanos",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "timestamp": {
+              "description": "`null` when none was recorded.",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z(?![\\s\\S])",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "variant": {
+              "enum": [
+                "startTimestamp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "timestamp",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "timestamp": {
+              "description": "`null` when none was recorded.",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z(?![\\s\\S])",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "variant": {
+              "enum": [
+                "endTimestamp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "timestamp",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "fullyMatched": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "matched": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "pruned": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "pruningMetrics"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "fullyMatched",
+            "matched",
+            "pruned",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "displayRawValues": {
+              "type": "boolean"
+            },
+            "mergeStrategy": {
+              "$ref": "#/definitions/RatioMergeStrategyV1"
+            },
+            "part": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "total": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "ratio"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "displayRawValues",
+            "mergeStrategy",
+            "part",
+            "total",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "variant": {
+              "enum": [
+                "custom"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "variant"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OperatorMetricsV1": {
+      "description": "Whether an operator exposed a metrics set (`ExecutionPlan::metrics()`).",
+      "oneOf": [
+        {
+          "enum": [
+            "exposed"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "`metrics()` was `None`.",
+          "enum": [
+            "notExposed"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "OperatorParentV1": {
+      "additionalProperties": false,
+      "description": "One parent edge of an operator instance: the parent's instance and this instance's index among that parent's inputs.",
+      "properties": {
+        "input": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parent": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input",
+        "parent"
+      ],
+      "type": "object"
+    },
+    "PlanCompleteness": {
+      "enum": [
+        "complete",
+        "truncated"
+      ],
+      "type": "string"
+    },
+    "PlanEdgeKind": {
+      "enum": [
+        "input"
+      ],
+      "type": "string"
+    },
+    "PlanEvidenceHeadV1": {
+      "additionalProperties": false,
+      "description": "The plan evidence a segment's `head` states: what the plan phases that follow were produced by and held to.",
+      "properties": {
+        "limits": {
+          "$ref": "#/definitions/RunPlanEvidenceLimitsV1"
+        },
+        "producer": {
+          "$ref": "#/definitions/PlanProducer"
+        },
+        "schemaVersion": {
+          "const": 1,
+          "description": "The constant `1`.",
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        }
+      },
+      "required": [
+        "limits",
+        "producer",
+        "schemaVersion",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "PlanNodeAttribute": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "PlanPhase": {
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "$ref": "#/definitions/PlanPhaseFamily"
+        },
+        "nativeId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "nativeName": {
+          "type": "string"
+        },
+        "order": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "family",
+        "nativeId",
+        "nativeName",
+        "order"
+      ],
+      "type": "object"
+    },
+    "PlanPhaseFamily": {
+      "enum": [
+        "logical",
+        "physical",
+        "runtime"
+      ],
+      "type": "string"
+    },
+    "PlanProducer": {
+      "additionalProperties": false,
+      "properties": {
+        "engineVersion": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "engineVersion",
+        "namespace"
+      ],
+      "type": "object"
+    },
+    "PlanProjectionEdge": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/PlanEdgeKind"
+        },
+        "source": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "source",
+        "target"
+      ],
+      "type": "object"
+    },
+    "QueryCaptureProfileV1": {
+      "additionalProperties": false,
+      "description": "What a Run asks Prisena to capture beside its Results (ADR-0180 decision 9).",
+      "properties": {
+        "runtimeMetrics": {
+          "$ref": "#/definitions/RuntimeMetricsCapture"
+        }
+      },
+      "required": [
+        "runtimeMetrics"
+      ],
+      "type": "object"
+    },
+    "RatioMergeStrategyV1": {
+      "description": "How a ratio merges, as the engine declares it.",
+      "enum": [
+        "addPartAddTotal",
+        "addPartSetTotal",
+        "setPartAddTotal"
+      ],
+      "type": "string"
+    },
+    "RawPlanEvidence": {
+      "additionalProperties": false,
+      "description": "The authoritative native plan text, bounded in UTF-8 bytes.",
+      "properties": {
+        "authoritative": {
+          "const": true,
+          "type": "boolean"
+        },
+        "capturedBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "completeness": {
+          "$ref": "#/definitions/PlanCompleteness"
+        },
+        "mediaType": {
+          "const": "text/plain",
+          "type": "string"
+        },
+        "originalBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "maxLength": 1048576,
+          "type": "string"
+        }
+      },
+      "required": [
+        "authoritative",
+        "capturedBytes",
+        "completeness",
+        "mediaType",
+        "originalBytes",
+        "text"
+      ],
+      "type": "object"
+    },
+    "RunPlanArtifactV1": {
+      "additionalProperties": false,
+      "description": "One phase in the new segment, independent of the current frame's embedded bounded metric projections. The raw plan and its graph retain their own limits.",
+      "properties": {
+        "artifactId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "availability": {
+          "$ref": "#/definitions/ArtifactAvailability"
+        },
+        "executionBinding": {
+          "$ref": "#/definitions/ExecutionBinding"
+        },
+        "phase": {
+          "$ref": "#/definitions/PlanPhase"
+        },
+        "projections": {
+          "items": {
+            "$ref": "#/definitions/RunPlanProjectionV1"
+          },
+          "type": "array"
+        },
+        "raw": {
+          "$ref": "#/definitions/RawPlanEvidence"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        }
+      },
+      "required": [
+        "artifactId",
+        "availability",
+        "executionBinding",
+        "phase",
+        "projections",
+        "raw",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "RunPlanEvidenceLimitsV1": {
+      "additionalProperties": false,
+      "description": "The plan-only limits stated by the new segment. The current V2 frame's metric count and field-length caps deliberately do not enter this contract.",
+      "properties": {
+        "maxArtifacts": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxAttributeNameBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxAttributeValueBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxAttributesPerNode": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxEdges": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxNodeKindBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxNodeLabelBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxNodes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxRawBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxWarningsPerScope": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "maxArtifacts",
+        "maxAttributeNameBytes",
+        "maxAttributeValueBytes",
+        "maxAttributesPerNode",
+        "maxEdges",
+        "maxNodeKindBytes",
+        "maxNodeLabelBytes",
+        "maxNodes",
+        "maxRawBytes",
+        "maxWarningsPerScope"
+      ],
+      "type": "object"
+    },
+    "RunPlanNodeShortfallKindV1": {
+      "description": "Only a plan projection can be truncated. Complete observations are not attached to projection nodes and have no truncation or shortfall kinds.",
+      "enum": [
+        "nodes",
+        "edges",
+        "attributes",
+        "nodeKindBytes",
+        "nodeLabelBytes",
+        "attributeNameBytes",
+        "attributeValueBytes",
+        "embeddedSubqueries"
+      ],
+      "type": "string"
+    },
+    "RunPlanNodeShortfallV1": {
+      "additionalProperties": false,
+      "properties": {
+        "atLeast": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/definitions/RunPlanNodeShortfallKindV1"
+        },
+        "limit": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "omitted": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warningIndices": {
+          "items": {
+            "format": "uint",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 16,
+          "type": "array"
+        }
+      },
+      "required": [
+        "atLeast",
+        "kind",
+        "limit",
+        "omitted",
+        "warningIndices"
+      ],
+      "type": "object"
+    },
+    "RunPlanProjectionNodeV1": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "items": {
+            "$ref": "#/definitions/PlanNodeAttribute"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "nativeKind": {
+          "type": "string"
+        },
+        "nativeLabel": {
+          "type": "string"
+        },
+        "operatorInstanceId": {
+          "description": "The instance drawn by an Executed projection, when runtime metrics were collected. Other phases have no executed-graph instance identity.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shortfalls": {
+          "items": {
+            "$ref": "#/definitions/RunPlanNodeShortfallV1"
+          },
+          "maxItems": 8,
+          "type": "array"
+        }
+      },
+      "required": [
+        "attributes",
+        "id",
+        "nativeKind",
+        "nativeLabel"
+      ],
+      "type": "object"
+    },
+    "RunPlanProjectionSchemaV1": {
+      "additionalProperties": false,
+      "description": "The graph version inside the first Run Evidence segment format. The legacy metric-bearing projection remains at version 1 in the V2 frame.",
+      "properties": {
+        "name": {
+          "const": "prisena.operator-graph",
+          "type": "string"
+        },
+        "version": {
+          "const": 2,
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "RunPlanProjectionV1": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/definitions/PlanCompleteness"
+        },
+        "derivedFrom": {
+          "type": "string"
+        },
+        "edges": {
+          "items": {
+            "$ref": "#/definitions/PlanProjectionEdge"
+          },
+          "maxItems": 4096,
+          "type": "array"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/definitions/RunPlanProjectionNodeV1"
+          },
+          "maxItems": 2048,
+          "type": "array"
+        },
+        "roots": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2048,
+          "type": "array"
+        },
+        "schema": {
+          "$ref": "#/definitions/RunPlanProjectionSchemaV1"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        }
+      },
+      "required": [
+        "completeness",
+        "derivedFrom",
+        "edges",
+        "nodes",
+        "roots",
+        "schema",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "RuntimeMetricsCapture": {
+      "description": "Whether Prisena collects the engine's runtime metrics for one Run. An enumeration rather than a flag, so a capture depth can be added later. `off` stops Prisena's own capture only: nothing traverses, freezes, formats or keeps runtime metrics, and the engine's own counters still run.",
+      "enum": [
+        "collect",
+        "off"
+      ],
+      "type": "string"
+    },
+    "SummaryRuleV1": {
+      "description": "The rule a summary merged its sources by (DataFusion 55.1.0 `MetricValue::aggregate`, over the frozen values).",
+      "oneOf": [
+        {
+          "description": "DataFusion count, gauge and time aggregation, including peak gauges. This names the engine rule, not arbitrary-precision mathematical addition: native counters have machine-word arithmetic, and each zero Time source contributes one nanosecond when DataFusion aggregates it.",
+          "enum": [
+            "sum"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Start timestamps: the earliest recorded.",
+          "enum": [
+            "earliest"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "End timestamps: the latest recorded.",
+          "enum": [
+            "latest"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Pruning: each of its three parts summed.",
+          "enum": [
+            "pruningSum"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Ratio: merged in position order by the first source's strategy.",
+          "enum": [
+            "ratio"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "SummaryValueV1": {
+      "description": "A frozen engine-rule summary. Custom cannot occur here because the engine's native display is its only exposed form and ADR-0181 excludes Custom merging. The producer derives these from frozen sources with DataFusion's own rule, including its machine-word arithmetic and Time's minimum-one-nanosecond contribution per source; this model performs no aggregation.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "outputRows"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "spillCount"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "spilledBytes"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "outputBytes"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "outputBatches"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "spilledRows"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "count"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "gauge": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "currentMemoryUsage"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "gauge",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "gauge": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "gauge"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "gauge",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "gauge": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "peakMemoryUsage"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "gauge",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "nanos": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "elapsedCompute"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "nanos",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "nanos": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "time"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "nanos",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "timestamp": {
+              "description": "`null` when none was recorded.",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z(?![\\s\\S])",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "variant": {
+              "enum": [
+                "startTimestamp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "timestamp",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "timestamp": {
+              "description": "`null` when none was recorded.",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z(?![\\s\\S])",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "variant": {
+              "enum": [
+                "endTimestamp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "timestamp",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "fullyMatched": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "matched": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "pruned": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "pruningMetrics"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "fullyMatched",
+            "matched",
+            "pruned",
+            "variant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "displayRawValues": {
+              "type": "boolean"
+            },
+            "mergeStrategy": {
+              "$ref": "#/definitions/RatioMergeStrategyV1"
+            },
+            "part": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "total": {
+              "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+              "type": "string"
+            },
+            "variant": {
+              "enum": [
+                "ratio"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "displayRawValues",
+            "mergeStrategy",
+            "part",
+            "total",
+            "variant"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "description": "One line of the segment. Byte order in the segment: `head`, `planPhase` × n, `operator` × …, `observation` × …, `summary` × …, `end`. Struct variants only: schemars renders internally tagged newtype variants as `allOf`, which a closed object cannot express.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "What the segment belongs to and how its plan phases were held.",
+      "properties": {
+        "captureProfile": {
+          "$ref": "#/definitions/QueryCaptureProfileV1",
+          "description": "The frozen Run Input's capture profile."
+        },
+        "engineVersion": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "plan": {
+          "$ref": "#/definitions/PlanEvidenceHeadV1"
+        },
+        "record": {
+          "enum": [
+            "head"
+          ],
+          "type": "string"
+        },
+        "runId": {
+          "description": "The Worker-local Job identity, as the Results header states it.",
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "schemaVersion": {
+          "const": "prisena-run-evidence-v1",
+          "description": "[`RUN_EVIDENCE_SCHEMA_V1`].",
+          "type": "string"
+        },
+        "sql": {
+          "description": "The accepted statement, restated.",
+          "type": "string"
+        },
+        "targetRevision": {
+          "description": "The Session's source Revision, restated.",
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "captureProfile",
+        "engineVersion",
+        "plan",
+        "record",
+        "runId",
+        "schemaVersion",
+        "sql",
+        "targetRevision"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "One plan phase: its native Raw text and operator-graph projection, held to the plan's own limits. An Executed-phase projection node names the operator instance it draws.",
+      "properties": {
+        "artifact": {
+          "$ref": "#/definitions/RunPlanArtifactV1"
+        },
+        "record": {
+          "enum": [
+            "planPhase"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact",
+        "record"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "One operator instance of the executed graph, numbered in a deterministic pre-order walk from the executed root (instance 0), implicit wrappers included. A shared instance is numbered once and lists every parent edge.",
+      "properties": {
+        "implicit": {
+          "description": "A wrapper Prisena added exactly where the engine would.",
+          "type": "boolean"
+        },
+        "instance": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "metrics": {
+          "$ref": "#/definitions/OperatorMetricsV1",
+          "description": "Whether the operator exposed a metrics set at all."
+        },
+        "nativeKind": {
+          "description": "`ExecutionPlan::name()`.",
+          "type": "string"
+        },
+        "nativeLabel": {
+          "description": "The engine's one-line display of the operator, in full.",
+          "type": "string"
+        },
+        "observations": {
+          "description": "How many `observation` records of this instance follow.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outputPartitions": {
+          "description": "The engine's partition count, encoded without narrowing its usize.",
+          "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
+          "type": "string"
+        },
+        "parents": {
+          "description": "Every parent edge; empty for the executed root.",
+          "items": {
+            "$ref": "#/definitions/OperatorParentV1"
+          },
+          "type": "array"
+        },
+        "record": {
+          "enum": [
+            "operator"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "implicit",
+        "instance",
+        "metrics",
+        "nativeKind",
+        "nativeLabel",
+        "observations",
+        "outputPartitions",
+        "parents",
+        "record"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "One observation exactly as the engine held it when frozen. Observations that repeat a name, partition and labels are each kept.",
+      "properties": {
+        "category": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/MetricCategoryV1"
+            }
+          ],
+          "description": "The engine's category; absent when the metric declared none."
+        },
+        "instance": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "labels": {
+          "description": "Every label, in the engine's order; repeated names are kept.",
+          "items": {
+            "$ref": "#/definitions/MetricLabelV1"
+          },
+          "type": "array"
+        },
+        "metricType": {
+          "$ref": "#/definitions/MetricTypeV1"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nativeDisplay": {
+          "description": "The engine's display of this value, in full. For Custom this is the only exposed value; the marker carries no invented numeric form.",
+          "type": "string"
+        },
+        "partition": {
+          "description": "The engine's partition ID; absent means all of this operator's partitions. IDs remain JSON integers under #654 resolution Q7; the generated schema admits only exactly representable integers, without narrowing them to u32.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "position": {
+          "description": "Its index in the instance's `MetricsSet::iter()`.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "record": {
+          "enum": [
+            "observation"
+          ],
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/definitions/ObservedValueV1"
+        }
+      },
+      "required": [
+        "instance",
+        "labels",
+        "metricType",
+        "name",
+        "nativeDisplay",
+        "position",
+        "record",
+        "value"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "One instance's observations of one name and one variant merged by the engine's own rule. Derived, never an observation; Custom values are never summarized. A single observation gets a summary too.",
+      "properties": {
+        "instance": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "metricType": {
+          "$ref": "#/definitions/MetricTypeV1",
+          "description": "The first source's type."
+        },
+        "name": {
+          "type": "string"
+        },
+        "nativeDisplay": {
+          "description": "The native display of the engine-rule summary over frozen sources.",
+          "type": "string"
+        },
+        "record": {
+          "enum": [
+            "summary"
+          ],
+          "type": "string"
+        },
+        "recorded": {
+          "description": "For a time: the sources that recorded a nonzero value; for a timestamp: the sources that recorded one.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rule": {
+          "$ref": "#/definitions/SummaryRuleV1"
+        },
+        "sources": {
+          "description": "The positions it merged, ascending.",
+          "items": {
+            "format": "uint32",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "value": {
+          "$ref": "#/definitions/SummaryValueV1",
+          "description": "The same variant as its sources."
+        }
+      },
+      "required": [
+        "instance",
+        "metricType",
+        "name",
+        "nativeDisplay",
+        "record",
+        "rule",
+        "sources",
+        "value"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "The last record: how many of each kind the segment holds.",
+      "properties": {
+        "observations": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "operatorInstances": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "planPhases": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "record": {
+          "enum": [
+            "end"
+          ],
+          "type": "string"
+        },
+        "summaries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "observations",
+        "operatorInstances",
+        "planPhases",
+        "record",
+        "summaries"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "RunEvidenceRecordV1",
+  "x-prisena-direction": "output"
+}

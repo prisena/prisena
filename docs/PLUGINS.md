@@ -533,6 +533,22 @@ The full metric-sequence explorer retains its existing virtual window,
 qualification and keyboard navigation. Incomplete projections still suppress
 relative magnitudes; no missing metric, ratio or timing is filled in.
 
+The additive ADR-0181 record contract is defined in
+`prisena-model/src/run_evidence.rs` and exported as
+`schemas/run-evidence-record-v1.schema.json`, with generated TypeScript types
+and a validator. It defines `head`, `planPhase`, `operator`, `observation`,
+`summary` and `end` records, exact decimal-string values for all 17 native
+metric variants, nanosecond UTC timestamps or explicit `null`, native displays,
+ordered labels and Run-local identities. Its separate plan-only types use
+`prisena.operator-graph` version 2 and retain plan bounds and up to eight
+plan-shortfall facts per node, without the current frame's metric fields or
+metric shortfalls; summaries
+exclude Custom values and name their engine rule and source observations.
+This is the model foundation only: no current Worker operation emits these
+records, and the V2 capture and frame limits above remain the implemented
+runtime behavior. The terminal barrier, budgets, segment transfer and reader
+adoption follow with their implementations.
+
 The SDK's `document_support.rs` holds the adapter helpers: `encode_open_document`,
 `encode_document_page` and `encode_outline_children` validate and encode,
 `operation_of` names one of the plugin's own Functions, `decode_rows_request`

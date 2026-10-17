@@ -5,6 +5,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Define the separate Run Evidence record contract of ADR-0181 and generate
+  its TypeScript types and validator. The model keeps all 17 native metric
+  variants, exact decimal-string values, nanosecond timestamps, ordered labels
+  and native displays; engine summaries identify their rule and sources and
+  exclude Custom metrics. Plan-only projections use operator-graph version 2,
+  separate from observations.
+  This adds the model foundation; current Query Jobs still use their V2 frame
+  while capture and segment delivery are implemented in subsequent slices.
+
 - Run Tabs can be pinned and closed in batches ([#657](https://github.com/prisena/prisena/issues/657),
   the second slice of the Query redesign).
   - A new Run Tab opens after its Session's last Run Tab in the editor's

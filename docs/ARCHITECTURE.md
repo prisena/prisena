@@ -186,14 +186,14 @@ decision 6, phase P6): Tauri command requests and replies, Job Channel
 messages, the envelopes of framed raw responses, event payloads and Worker
 private payloads. Command and event types live in `prisena-core` (`host_api`
 and the modules that own them), private payloads in
-`prisena-model` (`document`, `query_result`), the plugin contract crate and a
+`prisena-model` (`document`, `query_result`, `run_evidence`), the plugin contract crate and a
 plugin's own engine-free wire crate (`plugins/formats/<id>/wire`: the Parquet
 plugin's Quick Look seed, request and account). Each derives `schemars::JsonSchema` and states its bounds next
-to its fields: lengths, list sizes, integer ranges (64-bit counts capped at
+to its fields: lengths, list sizes, JSON integer ranges (capped at
 2^53 − 1), patterns and constant `schemaVersion` strings.
 
-`crates/prisena-schemas` registers the 68 root types (43 the frontend
-receives, 25 it sends) and exports them as `schemas/<root>.schema.json`
+`crates/prisena-schemas` registers the 93 root types (61 output contracts and
+32 input contracts, including opt-in diagnostics) and exports them as `schemas/<root>.schema.json`
 (draft-07; closed objects; tagged enums as `oneOf`; a field Rust always
 serializes is required and, for an `Option`, nullable, while a field Rust skips
 when absent is optional and never `null`). `scripts/generate-types.ts` renders
@@ -202,6 +202,17 @@ when absent is optional and never `null`). `scripts/generate-types.ts` renders
 only, no runtime schema compilation, string lengths in UTF-16 code units).
 Both are checked in and never edited: `bun run wire:write` regenerates them and
 `bun run wire:check` fails on drift.
+
+`run_evidence` defines the additive ADR-0181 record contract: a head, plan
+phases, operator instances, observations, engine summaries and an end record.
+Its exact engine integers are decimal strings, timestamps retain nanoseconds
+or explicit `null`, and native displays and ordered labels stay verbatim.
+Plan-only projections use `prisena.operator-graph` version 2, with no embedded
+metrics, and have their own bounds; observations are independent of their nodes
+and metric limits. This schema and its generated validator are a
+foundation for the separate evidence segment. Current Query Jobs still emit
+the V2 result frame; capture, budget enforcement and segmented delivery have
+not yet adopted this contract.
 
 Every reply passes its generated validator (`src/api/wire.ts`) and then the
 rules a schema cannot state, at its call site: UTF-8 byte bounds,
