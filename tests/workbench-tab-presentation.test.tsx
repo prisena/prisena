@@ -2,10 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { workbenchTabContexts, workbenchTabSourcePath, workbenchTabTitle } from "../src/components/workbench/workbenchTabPresentation";
 import { interpolate, type MessageKey } from "../src/i18n";
 import { messages as en } from "../src/i18n";
-import type { OpeningTabBinding, WorkspaceTabBinding } from "../src/types";
+import type { OpeningTabBinding, RunState, WorkspaceTabBinding } from "../src/types";
 import { generationJob } from "./generationFixtures";
 import { elementWith, openingTag, textOf } from "./markupQueries";
 import { fileTabBinding, runExecution, sessionBinding } from "./sessionFixtures";
+import { stylesheet } from "./stylesheet";
 import { installWindowStub, paneOf, renderWorkbench, twoColumns } from "./workbenchFixtures";
 
 const t = (key: MessageKey, params?: Record<string, string | number>) => interpolate(en[key], params);
@@ -137,6 +138,38 @@ describe("Tab label presentation", () => {
     expect(rendered).not.toContain('aria-label="Close Run');
   });
 
+  test("an inactive Run Tab names only its grouped Run number; the active one keeps its SQL excerpt", () => {
+    const source = file("source", "/warehouse/orders.parquet");
+    const sql = "SELECT count(*) FROM data";
+    const run = (ordinal: number, state: RunState): Extract<WorkspaceTabBinding, { kind: "run" }> => ({
+      ...source, tabId: `run-${ordinal}`, kind: "run", runId: `opaque-${ordinal}`, displayOrdinal: ordinal, pinned: false,
+      hasError: state === "failed",
+      execution: runExecution({
+        runId: `opaque-${ordinal}`, displayOrdinal: ordinal, state, input: { sql, captureProfile: { runtimeMetrics: "collect" } },
+      }),
+      route: { root: "run", page: "summary" },
+    });
+    const runs = [run(9, "succeeded"), run(12, "failed"), run(88, "failed"), run(123, "canceled"), run(1234, "failed")];
+    const pane = paneOf(sessionBinding({ tab: source }));
+    pane.tabs = [source, ...runs];
+    const html = renderWorkbench([pane]);
+    const strip = (tabId: string) => elementWith(html, "data-workspace-tab", tabId);
+    expect(runs.map((tab) => textOf(elementWith(strip(tab.tabId), "class", "workbench-tab__name"))))
+      .toEqual(["Run 9", "Run 12", "Run 88", "Run 123", "Run 1,234"]);
+    // A failed one also carries its error badge and stays compact: no SQL on the strip.
+    expect(strip("run-1234")).toContain('class="workbench-tab__error"');
+    expect(textOf(elementWith(strip("run-1234"), "role", "tab"))).toBe("Run 1,234");
+    expect(openingTag(strip("run-1234"), "role", "tab")).toContain(sql);
+
+    const active = runs[4];
+    const route = { root: "run", page: "summary" } as const;
+    const activePane = paneOf({ ...sessionBinding({ tab: source }), route, runExecution: active.execution, tab: active });
+    activePane.tabs = [source, ...runs];
+    const activeTab = elementWith(renderWorkbench([activePane]), "data-workspace-tab", active.tabId);
+    expect(activeTab).toContain("is-active");
+    expect(textOf(elementWith(activeTab, "class", "workbench-tab__name"))).toBe(`Run 1,234 · ${sql}`);
+  });
+
   test("renders distinct names, retained Session ordinals and complete tooltips in one strip", () => {
     const first = file("a", "/warehouse/orders.parquet");
     const second = { ...file("b", "/archive/orders.parquet"), duplicateOrdinal: 2 };
@@ -169,5 +202,90 @@ describe("Tab label presentation", () => {
     const rendered = elementWith(html, "data-workspace-tab", tab.tabId);
     expect(openingTag(rendered, "role", "tab")).toContain("s3://bucket/warehouse/orders.parquet");
     expect(openingTag(rendered, "role", "tab")).toContain('aria-busy="true"');
+  });
+});
+
+/** Every rule of the sheet in source order, comments dropped, with its selector list. */
+const cssRules = [...stylesheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]*)\{([^{}]*)\}/g)]
+  .map((match, order) => ({ order, selectors: match[1].trim().split(/\s*,\s*/u), declarations: match[2] }));
+
+/** The value a rule's declarations give `property`, if any. */
+function declared(declarations: string, property: string): string | undefined {
+  return new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`, "u").exec(declarations)?.[1]?.trim();
+}
+
+function ruleFor(selector: string) {
+  const found = cssRules.find((rule) => rule.selectors.includes(selector));
+  if (!found) throw new Error(`No rule for ${selector}`);
+  return found;
+}
+
+/** A selector's specificity — ids, classes, types — enough for the Tab strip's own selectors. */
+function specificity(selector: string): readonly [number, number, number] {
+  let ids = 0;
+  let classes = 0;
+  let types = 0;
+  const rest = selector.replace(/:(?:not|is|has)\(([^()]*)\)/gu, (_whole, inner: string) => {
+    const [a, b, c] = specificity(inner);
+    ids += a; classes += b; types += c;
+    return " ";
+  }).replace(/:where\([^()]*\)/gu, " ");
+  ids += rest.match(/#[\w-]+/gu)?.length ?? 0;
+  classes += (rest.match(/\.[\w-]+/gu)?.length ?? 0) + (rest.match(/\[[^\]]*\]/gu)?.length ?? 0)
+    + (rest.match(/(?<!:):(?!:)[\w-]+/gu)?.length ?? 0);
+  types += (rest.match(/::[\w-]+/gu)?.length ?? 0) + (rest.match(/(?:^|[\s>+~])[a-z][\w-]*/giu)?.length ?? 0);
+  return [ids, classes, types];
+}
+
+/** Whether `winner` beats `loser` in the cascade: more specific, or as specific and later. */
+function outranks(winner: { selector: string; order: number }, loser: { selector: string; order: number }): boolean {
+  const [a, b] = [specificity(winner.selector), specificity(loser.selector)];
+  for (let index = 0; index < 3; index++) if (a[index] !== b[index]) return a[index] > b[index];
+  return winner.order > loser.order;
+}
+
+describe("Run Tab strip stylesheet", () => {
+  test("an inactive Run Tab is as wide as its label up to the Tab limit, and nothing caps it below that", () => {
+    // #657 Q4: the strip scrolls rather than squeezing an inactive Run Tab,
+    // which keeps "Run N" whole — a fixed 120px once cut "Run 12" beside an
+    // error badge to "Run 1…".
+    const inactive = ruleFor(".pane-local-tabs .workbench-tab.is-run:not(.is-active)");
+    expect(declared(inactive.declarations, "flex")).toBe("0 0 auto");
+    expect(declared(inactive.declarations, "max-width")).toBe("var(--tab-width-limit)");
+    // Only the shared floor names a length for a Run Tab: nothing caps or fixes its width.
+    const runRules = cssRules.filter((rule) => rule.selectors.some((selector) => selector.includes(".workbench-tab.is-run")));
+    expect(runRules.length).toBeGreaterThanOrEqual(2);
+    for (const rule of runRules) {
+      for (const property of ["width", "max-width", "flex", "flex-basis"]) {
+        expect(declared(rule.declarations, property) ?? "").not.toMatch(/\dpx/u);
+      }
+    }
+    expect(declared(ruleFor(".pane-local-tabs .workbench-tab.is-run").declarations, "min-width"))
+      .toBe("min(120px, var(--tab-width-limit))");
+    // The name is the part that gives way, and only once the Tab meets its limit.
+    const name = ruleFor(".workbench-tab__name");
+    expect(declared(name.declarations, "flex")).toBe("1");
+    expect(declared(name.declarations, "min-width")).toBe("0");
+    expect(declared(name.declarations, "white-space")).toBe("nowrap");
+    expect(declared(ruleFor(".workbench-tab").declarations, "--tab-width-limit")).toBe("clamp(80px, calc(100cqi - 120px), 320px)");
+  });
+
+  test("a disabled Close or Unpin outranks every rule that reveals the button", () => {
+    const opacityRules = cssRules.flatMap((rule) => rule.selectors
+      // Selectors whose subject is the button itself, not something inside it.
+      .filter((selector) => /\.workbench-tab__close(?::[\w-]+(?:\([^)]*\))?)*$/u.test(selector))
+      .map((selector) => ({ selector, order: rule.order, opacity: declared(rule.declarations, "opacity") }))
+      .filter((entry) => entry.opacity !== undefined));
+    const disabled = opacityRules.filter((entry) => entry.selector.endsWith(":disabled"));
+    expect(disabled.map((entry) => entry.opacity)).toEqual([".42"]);
+    const reveals = opacityRules.filter((entry) => entry.opacity === "1");
+    expect(reveals.map((entry) => entry.selector)).toEqual([
+      ".workbench-tab:hover .workbench-tab__close",
+      ".workbench-tab:focus-within .workbench-tab__close",
+      ".workbench-tab.is-active .workbench-tab__close",
+      ".workbench-tab.is-pinned .workbench-tab__close",
+    ]);
+    for (const reveal of reveals) expect({ reveal: reveal.selector, outranked: outranks(disabled[0], reveal) })
+      .toEqual({ reveal: reveal.selector, outranked: true });
   });
 });

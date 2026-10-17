@@ -123,9 +123,15 @@
   .query-editor-panel .sql-gutter span { height: 16px; line-height: 16px; }
 }
 
-.query-runs-menu { width: min(620px, calc(100vw - 32px)); max-height: min(420px, calc(100vh - 80px)); overflow: auto; }
+/* Only the list scrolls. The caption stays above it and the batch closes stay
+ * at the menu's foot, after the list in reading and focus order, however many
+ * Runs are open (#657, #656 scenario 35). The menu also keeps to the room
+ * Radix finds on its side of the trigger, so neither end leaves the Window. */
+.query-runs-menu { width: min(620px, calc(100vw - 32px)); max-height: min(420px, calc(100vh - 80px), var(--radix-popover-content-available-height, 420px)); display: flex; flex-direction: column; overflow: hidden; }
+.query-runs-menu > .query-runs-menu__caption,
+.query-runs-menu > .query-runs-menu__footer { flex: none; }
 .query-runs-menu__trigger .workbench-icon { width: 12px; height: 12px; }
-.query-runs-menu__list { min-width: 0; display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.query-runs-menu__list { min-width: 0; min-height: 0; flex: 1 1 auto; display: grid; align-content: start; gap: 2px; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
 .query-runs-menu__row { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: var(--radius-control); }
 .query-runs-menu__row:hover { background: var(--list-hover-bg); }
 .query-runs-menu__run { min-width: 0; flex: 1 1 auto; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; }

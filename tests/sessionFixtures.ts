@@ -7,6 +7,8 @@ import type {
   InspectorWorkspaceActions,
   QueryRun,
   QueryRunExecution,
+  RunRecord,
+  RunTabCloseCandidate,
   SessionActions,
   SessionQueryState,
   SessionUiState,
@@ -92,7 +94,19 @@ export function sessionQuery(overrides: Partial<SessionQueryState> = {}): Sessio
   return {
     runtimeMetrics: "collect", submitting: false, cancelRequested: false, refusal: null,
     currentRun: overrides.runs?.at(-1) ?? null, runs: [], ...overrides,
-    closableRunTabIds: overrides.closableRunTabIds ?? [],
+    openRunTabs: overrides.openRunTabs ?? [],
+  };
+}
+
+/** An open Run Tab as a Session's Runs menu reads it: unpinned and closable unless a test says otherwise. */
+export function openRunTab(
+  record: RunRecord,
+  sessionId: string,
+  overrides: Partial<RunTabCloseCandidate> = {},
+): RunTabCloseCandidate {
+  return {
+    kind: "run", tabId: record.tabId ?? `tab-${record.runId}`, sessionId, displayOrdinal: record.displayOrdinal,
+    pinned: false, closing: false, closeHeld: false, execution: { state: record.state }, ...overrides,
   };
 }
 

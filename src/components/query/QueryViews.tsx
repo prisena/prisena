@@ -1,13 +1,16 @@
-import { useState } from "react";
-import { useI18n } from "../../i18n";
+import { Fragment, useId, useState } from "react";
+import { useI18n, type MessageKey } from "../../i18n";
 import type {
   InspectorErrorCategory,
   QueryFailure,
   RunRecord,
+  RunTabCloseCandidate,
   RuntimeMetricsCapture,
   SessionQueryState,
 } from "../../types";
 import { runStateIsPending, sqlDiffersBeyondWhitespace } from "../../workbench/runRecords";
+import { runTabCloseScope, runTabCloseTargets, type RunTabCloseSelection } from "../../workbench/runTabActions";
+import { runTabsKeptDescription } from "../run/runTabMenuPresentation";
 import { QueryFailureAlert } from "./QueryFailureAlert";
 import { Panel } from "../primitives/Panel";
 import { DataActionButton } from "../primitives/DataActionButton";
@@ -129,11 +132,12 @@ export function QueryEditor({
             </div>
           )}
           <QueryRunLine
+            sessionId={sessionId}
             draft={sql}
             current={current}
             refused={query.refusal !== null}
             runs={query.runs}
-            closableRunTabIds={query.closableRunTabIds}
+            openRunTabs={query.openRunTabs}
             onGoToRun={onGoToRun}
             onUseRunSql={onUseRunSql}
             onCloseRunTabs={onCloseRunTabs}
@@ -234,12 +238,13 @@ function MetricsCheckbox({ value, onChange }: {
  * The Current Run on one line: its state, the way to its page while its Tab
  * is open, whether the draft moved on from it, and the Runs menu.
  */
-function QueryRunLine({ draft, current, refused, runs, closableRunTabIds, onGoToRun, onUseRunSql, onCloseRunTabs }: {
+function QueryRunLine({ sessionId, draft, current, refused, runs, openRunTabs, onGoToRun, onUseRunSql, onCloseRunTabs }: {
+  sessionId: string;
   draft: string;
   current: RunRecord | null;
   refused: boolean;
   runs: readonly RunRecord[];
-  closableRunTabIds: readonly string[];
+  openRunTabs: readonly RunTabCloseCandidate[];
   onGoToRun?(runId: string): void;
   onUseRunSql?(runId: string): void;
   onCloseRunTabs?(tabIds: readonly string[]): Promise<void>;
@@ -267,7 +272,7 @@ function QueryRunLine({ draft, current, refused, runs, closableRunTabIds, onGoTo
           )}
         </>
       )}
-      <RunsMenu runs={runs} closableRunTabIds={closableRunTabIds}
+      <RunsMenu sessionId={sessionId} runs={runs} openRunTabs={openRunTabs}
         onGoToRun={onGoToRun} onUseRunSql={onUseRunSql} onCloseRunTabs={onCloseRunTabs} />
     </div>
   );
@@ -312,36 +317,23 @@ function SqlChangedChip({ run, onUseRunSql }: { run: RunRecord; onUseRunSql?(run
  * Tab is open and the 100 most recently closed. An open one can be gone to;
  * every one can give its SQL back to the editor.
  */
-function RunsMenu({ runs, closableRunTabIds, onGoToRun, onUseRunSql, onCloseRunTabs }: {
+function RunsMenu({ sessionId, runs, openRunTabs, onGoToRun, onUseRunSql, onCloseRunTabs }: {
+  sessionId: string;
   runs: readonly RunRecord[];
-  closableRunTabIds: readonly string[];
+  openRunTabs: readonly RunTabCloseCandidate[];
   onGoToRun?(runId: string): void;
   onUseRunSql?(runId: string): void;
   onCloseRunTabs?(tabIds: readonly string[]): Promise<void>;
 }) {
   const { t, formats } = useI18n();
+  const descriptionIds = useId();
   const [open, setOpen] = useState(false);
   // Counts and candidate identities belong to the moment the menu opens.
   // The owner checks their live protection again before closing each Tab.
-  const [closeSnapshot, setCloseSnapshot] = useState<{
-    runs: readonly RunRecord[]; closable: ReadonlySet<string>;
-  } | null>(null);
+  const [closeSnapshot, setCloseSnapshot] = useState<readonly RunTabCloseCandidate[]>([]);
   const changeOpen = (nextOpen: boolean) => {
-    setCloseSnapshot(nextOpen ? { runs, closable: new Set(closableRunTabIds) } : null);
+    setCloseSnapshot(nextOpen ? openRunTabs : []);
     setOpen(nextOpen);
-  };
-  const closeScope = closeSnapshot?.runs.filter((run) => run.tabId !== null) ?? [];
-  const closable = closeSnapshot?.closable ?? new Set<string>();
-  const closeTargets = (failedCanceled: boolean) => closeScope.flatMap((run) => (
-    run.tabId !== null && closable.has(run.tabId)
-      && (!failedCanceled || run.state === "failed" || run.state === "canceled") ? [run.tabId] : []
-  ));
-  const keptTitle = (failedCanceled: boolean) => {
-    const kept = closeScope.filter((run) => run.tabId !== null && !closable.has(run.tabId)
-      && (!failedCanceled || run.state === "failed" || run.state === "canceled"));
-    return kept.length > 0 ? t("run.bulkCloseKept", {
-      names: kept.map((run) => t("run.ordinalName", { ordinal: formats.number(run.displayOrdinal) })).join(", "),
-    }) : undefined;
   };
   if (runs.length === 0) return null;
   const newestFirst = [...runs].reverse();
@@ -390,26 +382,40 @@ function RunsMenu({ runs, closableRunTabIds, onGoToRun, onUseRunSql, onCloseRunT
           </li>
         ))}
       </ol>
+      {/* The batch closes come after the list in reading and focus order
+        * and stay at the menu's foot while only the list scrolls. */}
       <div className="query-runs-menu__footer">
-        {([true, false] as const).map((failedCanceled) => {
-          const targets = closeTargets(failedCanceled);
+        {RUNS_MENU_BATCH_CLOSES.map(({ kind, label }) => {
+          const selection: RunTabCloseSelection = { kind, sessionId };
+          const targets = runTabCloseTargets(closeSnapshot, selection).map((tab) => tab.tabId);
+          // Named for hover and, through the hidden description, for a
+          // screen reader, which reaches it on a disabled button too.
+          const kept = runTabsKeptDescription(runTabCloseScope(closeSnapshot, selection), t);
+          const descriptionId = kept === undefined ? undefined : `${descriptionIds}-${kind}`;
           return (
-            <button type="button" className="query-runs-menu__close-action"
-              key={String(failedCanceled)} disabled={!onCloseRunTabs || targets.length === 0}
-              title={keptTitle(failedCanceled)} onClick={() => {
-                changeOpen(false);
-                void onCloseRunTabs?.(targets);
-              }}>
-              {t(failedCanceled ? "run.closeFailedCanceledTabs" : "run.closeAllTabs", {
-                count: formats.number(targets.length),
-              })}
-            </button>
+            <Fragment key={kind}>
+              <button type="button" className="query-runs-menu__close-action"
+                disabled={!onCloseRunTabs || targets.length === 0}
+                title={kept} aria-describedby={descriptionId} onClick={() => {
+                  changeOpen(false);
+                  void onCloseRunTabs?.(targets);
+                }}>
+                {t(label, { count: formats.number(targets.length) })}
+              </button>
+              {descriptionId !== undefined && <span id={descriptionId} hidden>{kept}</span>}
+            </Fragment>
           );
         })}
       </div>
     </Popover>
   );
 }
+
+/** The Runs menu's batch closes, over the Session's every open Run Tab (#657 Q2). */
+const RUNS_MENU_BATCH_CLOSES = [
+  { kind: "failedCanceled", label: "run.closeFailedCanceledTabs" },
+  { kind: "all", label: "run.closeAllTabs" },
+] as const satisfies readonly { kind: RunTabCloseSelection["kind"]; label: MessageKey }[];
 
 function firstLine(sql: string): string {
   return sql.trim().split(/\r?\n/u)[0] ?? "";

@@ -696,34 +696,60 @@ and an inactive Pane retains a quieter selected Tab. The strip scrolls
 horizontally when names cannot fit, keeping the current Tab reachable. Tool
 Tabs are not connected; see the next section.
 
-An accepted Run Tab opens after the last Run Tab of its Session in the
+An accepted Run Tab opens after the last Run Tab of its file in the
 submitting File Tab's Pane; when that Pane has none, it opens immediately
-after the File Tab. The strip stays on one line, converts vertical wheel
+after the File Tab. A file's Run Tabs are those whose editor is the
+submitting Session (`editorSessionFor`): its own and, after Reopen, the
+replaced Session's, so the successor's first Run follows the earlier Runs
+rather than landing between them and the File Tab that took the lost one's
+slot. The strip stays on one line, converts vertical wheel
 movement into horizontal scrolling and scrolls the active Tab into view.
 Inactive Run Tabs keep the compact Run N title, with the full SQL in hover.
+Such a Tab is as wide as its number, state glyph, error badge and Close or
+Unpin slot need ("Run 1,234" included), at least 120px and at most the Tab
+width limit, and does not shrink: a crowded strip scrolls instead. The active
+Run Tab shows its number and SQL excerpt within the limit.
 
 Only Run Tabs can be pinned. Pinning changes no placement or ownership:
 `pinned` is frontend Tab state, follows Pane and Editor Window moves, ends
 when the Tab closes and is never persisted. A pinned Tab's close button
-becomes an Unpin button; its menu still offers an explicit Close. Every batch
-close leaves queued, running and pinned Runs.
+becomes an Unpin button, in view at rest and dimmed like a disabled Close
+while its Session closes; its menu still offers an explicit Close. Every
+batch close leaves queued, running and pinned Runs.
 
 A Run Tab's context menu keeps the Pane-wide Close, Close Others, Close to
 the Right and Close All group, then adds Close Other Run Tabs, Close Run Tabs
 to the Right and Close Failed and Canceled Run Tabs for that Session in that
 Pane, plus Pin / Unpin, Use this SQL and Copy SQL. The editor's Runs menu ends
 with Close Failed and Canceled Run Tabs and Close All Run Tabs for the whole
-Session, across Panes and Editor Windows. Run batch counts and targets come from
-the menu-opening snapshot; zero-count actions stay disabled, and hover names
-the queued, running or pinned Runs they leave. The owner checks live
-eligibility before closing each selected Tab, so a newly protected Tab stays.
-Long context menus retain a viewport-bounded internal scroll area, with
-keyboard navigation reaching their last action in a short Window.
-Batch closes ask no confirmation and cannot be undone; each closes through
-the ordinary ownership path, releasing evidence and retaining its Run Record.
-There is no automatic closing, limit on open Runs or warning for opening many Runs.
-`src/workbench/runTabActions.ts` owns the shared batch selection rules;
-`runTabCanBulkClose` checks the current Workspace before closing.
+Session, across Panes and Editor Windows. Its list scrolls under a fixed
+caption, and the two batch closes stay at its foot, after the list in
+reading and focus order; the menu keeps to the height its popover has on its
+side of the trigger. Run batch counts and targets come from the
+menu-opening snapshot; zero-count actions stay disabled. Every batch action,
+in either menu and in the Pane-wide group, names the Run Tabs in its scope
+that it leaves open — queued, running, pinned, or held while the Session's
+last Query settles; one whose Session is already closing is not named — as
+"Kept open: Run 3, Run 5". The words are the action's hover text and, through
+`aria-describedby` to a hidden element, its accessible description, so a
+screen reader reaches them on a disabled zero-count action as well. Arrow keys
+pass over a disabled context-menu item, as upstream's menus do. The owner
+checks live eligibility before closing each selected Tab, so a newly
+protected Tab stays. Long context menus retain a viewport-bounded internal
+scroll area, with keyboard navigation reaching their last action in a short
+Window. Batch closes ask no confirmation and cannot be undone; each closes
+through the ordinary ownership path, releasing evidence and retaining its Run
+Record. There is no automatic closing, limit on open Runs or warning for
+opening many Runs.
+
+`src/workbench/runTabActions.ts` owns the batch selection rules for both
+menus: `runTabCloseScope` (the Run Tabs an action addresses),
+`runTabCloseTargets` (those it may close) and `runTabsLeftOpen` (those it
+leaves). A Run Tab's menu applies them to its Pane's Tab bindings; the Runs
+menu applies them to the Session's `openRunTabs`, which the Session's Query
+projection builds from the same Tab state. `closeRunTabsInTurn`
+(`src/workbench/closeRunTabs.ts`) closes a menu's choice one Tab at a time,
+asking `runTabCanBulkClose` against the current Workspace before each.
 
 Tabs keep their source-provided names. When equal titles in the same strip
 refer to distinct source paths, the Tab and its overflow entry show the

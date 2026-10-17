@@ -67,9 +67,11 @@
 .pane-local-tabs::-webkit-scrollbar-thumb { background: transparent; border-radius: var(--radius-control); }
 .pane-tab-bar:hover .pane-local-tabs { scrollbar-color: var(--surface-selection-neutral) transparent; }
 .pane-tab-bar:hover .pane-local-tabs::-webkit-scrollbar-thumb { background: var(--surface-selection-neutral); }
-/* Inactive Tabs fit their labels, then share the remaining width. Reserve
- * the strip gutter, group handle and up to three actions before capping a Tab.
- * The active Tab uses its natural width, including Close, within that budget. */
+/* Inactive File, Opening and generation Tabs fit their labels, then share the
+ * remaining width; an inactive Run Tab keeps its own compact width (below).
+ * Reserve the strip gutter, group handle and up to three actions before
+ * capping a Tab. The active Tab uses its natural width, including Close,
+ * within that budget. */
 /* An unselected Tab is its label on the strip in `tab.inactiveForeground`; a
  * hovered one fills the strip's height with the foreground at 6% over it. */
 .workbench-tab { --tab-width-limit: clamp(80px, calc(100cqi - 120px), 320px); position: relative; min-width: 80px; max-width: fit-content; height: 32px; margin: 0; flex: 1 1 0; display: flex; align-items: center; color: var(--editor-tab-inactive-fg); background: transparent; border-radius: var(--radius-control); cursor: grab; user-select: none; }
@@ -79,9 +81,14 @@
 .workbench-tab.is-active,
 .workbench-tab.is-active:hover { z-index: 1; color: var(--text-secondary); background: var(--surface-workbench); border-radius: 5px 5px 0 0; box-shadow: none; }
 .pane-local-tabs .workbench-tab.is-active { min-width: 80px; max-width: var(--tab-width-limit); flex: 0 0 auto; }
-/* Keep the short Run ordinal readable before the SQL excerpt gives up space. */
+/* A Run Tab is never narrower than 120px, or the limit when that is less. The
+ * active one names its Run and SQL excerpt within the limit, as any active Tab
+ * does. An inactive one names only "Run N", its whole SQL in the hover (#657
+ * Q4), and is as wide as that number, its state glyph, an error badge and the
+ * Close or Unpin slot need — "Run 1,234" included — up to the limit. It keeps
+ * that width: a crowded strip scrolls rather than cutting the number. */
 .pane-local-tabs .workbench-tab.is-run { min-width: min(120px, var(--tab-width-limit)); }
-.pane-local-tabs .workbench-tab.is-run:not(.is-active) { max-width: min(120px, var(--tab-width-limit)); flex: 0 0 min(120px, var(--tab-width-limit)); }
+.pane-local-tabs .workbench-tab.is-run:not(.is-active) { max-width: var(--tab-width-limit); flex: 0 0 auto; }
 .workspace-column.is-active .workbench-tab.is-active { color: var(--list-selection-fg); }
 .workspace-column:not(.is-active) .workbench-tab.is-active .workbench-tab__name { color: var(--text-muted); }
 .workbench-tab.is-dragging { opacity: .32; }
@@ -126,9 +133,13 @@
 .workbench-tab:hover .workbench-tab__close,
 .workbench-tab:focus-within .workbench-tab__close,
 .workbench-tab.is-active .workbench-tab__close { opacity: 1; }
+/* A pinned Run Tab's Unpin stays in view at rest. */
 .workbench-tab.is-pinned .workbench-tab__close { opacity: 1; }
 .workbench-tab__close:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
-.workbench-tab__close:disabled { opacity: .42; cursor: not-allowed; }
+/* A refused Close or Unpin looks refused in every state. This rule matches
+ * the reveals above in specificity and follows them, so neither hover, focus,
+ * the active Tab nor a pin draws a disabled button at full strength. */
+.workbench-tab .workbench-tab__close:disabled { opacity: .42; cursor: not-allowed; }
 .pane-tab-bar__actions { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; padding: 0 4px; }
 .pane-tab-bar__actions button { width: 26px; height: 26px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); font: 11px var(--font-mono); }
 .pane-tab-bar__actions button:is(:hover, [data-state="open"]):not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }

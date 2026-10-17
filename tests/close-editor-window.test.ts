@@ -6,7 +6,7 @@ import { driveWorkspaceSources } from "./workspaceFixtures";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { closeEditorWindowTabs } from "../src/workbench/closeEditorWindow";
 import { editorWindowTabIds } from "../src/workbench/editorWindowState";
-import { findTabPaneId } from "../src/workbench/workspaceSelectors";
+import { findTabPaneId, projectSessionState } from "../src/workbench/workspaceSelectors";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 
 /** Three File Tabs, each its Session's only Tab, all moved into one Editor Window. */
@@ -115,4 +115,38 @@ test("closing an Editor Window by hand sends a running Run's Tab back without as
   expect(runTabOf(after, "running")?.execution.state).toBe("queued");
   expect(runTabOf(after, "running")?.execution.cancelRequested).toBeFalsy();
   expect(after.sessions.source?.inFlight?.runId).toBe("running");
+});
+
+test("closing an Editor Window closes its ended pinned Run and returns a pending pinned one with its pin", async () => {
+  let state = reduce(createInspectorWorkspaceState(), { type: "session/opened", placement: "current", session: {
+    overview: { ...mockOverview, sessionId: "source" }, openedAt: mockOverview.modifiedAt, queryDraft: "SELECT 1",
+  } });
+  state = completeRun(state, "source", { ...mockQueryRun, runId: "ended" }, { attemptId: "attempt-ended" });
+  state = acceptRun(submitRun(state, "source", { attemptId: "attempt-running" }), "source", {
+    attemptId: "attempt-running", runId: "running",
+  });
+  const ended = runTabOf(state, "ended")!;
+  const running = runTabOf(state, "running")!;
+  for (const tab of [ended, running]) state = reduce(state, { type: "tab/set-run-pinned", tabId: tab.id, pinned: true });
+  state = reduce(state, { type: "editor-window/detach", tabId: ended.id, windowId: "editor-1" });
+  state = reduce(state, { type: "editor-window/move-tab", tabId: running.id, windowId: "editor-1" });
+  // The pins travelled with the Tabs into the window (#657 D4).
+  expect(runTabOf(state, "ended")?.pinned).toBe(true);
+  expect(runTabOf(state, "running")?.pinned).toBe(true);
+  const h = driveWorkspaceSources(state);
+  await closeEditorWindowTabs("editor-1", {
+    read: h.state,
+    closeTab: h.actions.closeTab,
+    returnRemaining: (windowId) => { h.dispatch({ type: "editor-window/return", windowId }); },
+  });
+  const after = h.state();
+  // A pin keeps a Tab out of batches only: closing its window is its own Close.
+  expect(after.tabs[ended.id]).toBeUndefined();
+  expect(after.sessions.source?.runs.find((record) => record.runId === "ended")?.tabId).toBeNull();
+  // The pending one came back to the main window beside its file, still pinned and running.
+  expect(editorWindowTabIds(after, "editor-1")).toEqual([]);
+  expect(findTabPaneId(after, running.id)).toBe(findTabPaneId(after, "source"));
+  expect(runTabOf(after, "running")).toMatchObject({ pinned: true, execution: { state: "queued" } });
+  expect(after.sessions.source?.inFlight?.runId).toBe("running");
+  expect(projectSessionState(after, running.id)?.tab).toMatchObject({ kind: "run", pinned: true });
 });

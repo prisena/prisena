@@ -30,6 +30,7 @@ import type {
 } from "./types";
 import { editorTabPlacement, projectEditorWindowState } from "./workbench/editorWindowState";
 import { closeEditorWindowTabs } from "./workbench/closeEditorWindow";
+import { closeRunTabsInTurn } from "./workbench/closeRunTabs";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
 import { presentQueryTab } from "./workbench/queryPresentation";
@@ -45,7 +46,6 @@ import {
   getSessionState,
   getTabState,
   projectWorkspaceRootBinding,
-  runTabCanBulkClose,
   sessionTabRoute,
 } from "./workbench/workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workbench/workspaceState";
@@ -186,11 +186,10 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     dispatch,
     initializeSession,
   });
-  const closeRunTabs = useCallback(async (tabIds: readonly string[]) => {
-    for (const tabId of new Set(tabIds)) {
-      if (runTabCanBulkClose(workspaceRef.current, tabId)) await closeTab(tabId);
-    }
-  }, [closeTab, workspaceRef]);
+  const closeRunTabs = useCallback((tabIds: readonly string[]) => closeRunTabsInTurn(tabIds, {
+    read: () => workspaceRef.current,
+    closeTab,
+  }), [closeTab, workspaceRef]);
   closeEditorWindow.current = (windowId) => closeEditorWindowTabs(windowId, {
     read: () => workspaceRef.current,
     closeTab,

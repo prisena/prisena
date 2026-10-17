@@ -561,18 +561,32 @@ const FIGURES: readonly Specimen[] = [
 
 /* ── Navigation ───────────────────────────────────────────────────────────── */
 
-function editorTab(options: { name: string; iconHtml: string; active?: boolean; run?: boolean; busy?: boolean; context?: string; duplicate?: string; error?: string; title?: string }): string {
-  const classes = ["workbench-tab", options.run ? "is-run" : "", options.active ? "is-active" : ""].filter(Boolean).join(" ");
+function editorTab(options: { name: string; iconHtml: string; active?: boolean; run?: boolean; pinned?: boolean; busy?: boolean; context?: string; duplicate?: string; error?: string; title?: string }): string {
+  const classes = ["workbench-tab", options.run ? "is-run" : "", options.pinned ? "is-pinned" : "", options.active ? "is-active" : ""].filter(Boolean).join(" ");
+  // A pinned Run Tab's close button is its Unpin, drawn with the pin mark.
+  const close = options.pinned
+    ? `<button type="button" class="workbench-tab__close" aria-label="${t("run.unpinNamedTab", { name: options.name })}" title="${t("run.unpinTab")}">${icon("pin")}</button>`
+    : `<button type="button" class="workbench-tab__close" aria-label="${t("workspace.closeTab", { name: options.name })}">${icon("close")}</button>`;
   return `<div class="${classes}">
           <button type="button" role="tab" aria-selected="${options.active ? "true" : "false"}"${options.busy ? ' aria-busy="true"' : ""} tabindex="${options.active ? 0 : -1}" title="${options.title ?? options.name}">
             <span class="workbench-tab__icon" aria-hidden="true">${options.iconHtml}</span>
-            <span class="workbench-tab__name">${options.name}</span>${options.context ? `
+            <span class="workbench-tab__name">${options.name}</span>${options.pinned ? `
+            <span class="visually-hidden">${t("run.pinned")}</span>` : ""}${options.context ? `
             <span class="workbench-tab__context">${options.context}</span>` : ""}${options.error ? `
             <span class="workbench-tab__error" aria-label="${options.error}" title="${options.error}">${icon("error")}</span>` : ""}${options.duplicate ? `
             <span class="workbench-tab__duplicate">${options.duplicate}</span>` : ""}
           </button>
-          <button type="button" class="workbench-tab__close" aria-label="Close ${options.name}">${icon("close")}</button>
+          ${close}
         </div>`;
+}
+
+/** An inactive Run Tab names only its Run; its hover holds the state, the Run's id and its whole SQL. */
+function runTabTooltip(ordinal: number, state: "stateRunning" | "stateFailed", runId: string, sql: string): string {
+  return [
+    t("run.displayName", { ordinal: f.number(ordinal), sql }),
+    `${t(`run.${state}`)} · ${runId}`,
+    sql,
+  ].join("&#10;");
 }
 
 function crumb(tone: string, iconName: string, label: string, current = false): string {
@@ -604,8 +618,8 @@ const NAVIGATION: readonly Specimen[] = [
   {
     id: "editor-tabs",
     title: "Editor Tabs and Structural Breadcrumb",
-    note: "The Editor's 54px navigation: a 32px Tab strip over a 22px breadcrumb. The selected Tab joins the Editor plane with 5px concave shoulders. A running Tab swaps its icon for a spinner and sets aria-busy; a colliding name gets its path suffix and a session ordinal; a failed open carries a danger badge. There is no dirty marker. Each crumb is a way back, coloured by its level; the current crumb opens the anchored structure picker.",
-    cite: "PaneNavigation.tsx:153-303, 768-908 · panes.css:48-185",
+    note: "The Editor's 54px navigation: a 32px Tab strip over a 22px breadcrumb. The selected Tab joins the Editor plane with 5px concave shoulders. An inactive Run Tab names only its Run — Run N, the SQL in its hover — and is as wide as that number, its state and badge need, never cut; the strip scrolls instead. A queued or running Run swaps its icon for a spinner and sets aria-busy; a failed one shows its state light and a danger badge; a pinned one shows its Unpin pin where Close would be, in view at rest. A colliding name gets its path suffix and a session ordinal; a failed open carries a danger badge. There is no dirty marker. Each crumb is a way back, coloured by its level; the current crumb opens the anchored structure picker.",
+    cite: "PaneNavigation.tsx:91-355, 489-773, 874-983 · panes.css:50-198",
     sample: true,
     wide: true,
     plane: "backdrop",
@@ -616,7 +630,8 @@ const NAVIGATION: readonly Specimen[] = [
       <div class="pane-tab-bar">
         <div class="pane-local-tabs" role="tablist" aria-label="Column 1 tabs">
         ${editorTab({ name: "sample.parquet", iconHtml: icon("parquet"), active: true })}
-        ${editorTab({ name: "Run 2 · SELECT count(*) FROM sample", iconHtml: '<span class="spinner" aria-hidden="true"></span>', run: true, busy: true })}
+        ${editorTab({ name: t("run.ordinalName", { ordinal: f.number(2) }), iconHtml: '<span class="spinner" aria-hidden="true"></span>', run: true, busy: true, title: runTabTooltip(2, "stateRunning", "01JQ4Q7B", "SELECT count(*) FROM sample") })}
+        ${editorTab({ name: t("run.ordinalName", { ordinal: f.number(1_234) }), iconHtml: '<span class="run-state-light is-failed" aria-hidden="true"></span>', run: true, pinned: true, error: t("workspace.tabHasError"), title: runTabTooltip(1_234, "stateFailed", "01JQ4Q9C", "SELECT amount FROM sample") })}
         ${editorTab({ name: "events.parquet", iconHtml: icon("parquet"), context: "data/2026", duplicate: "#2" })}
         ${editorTab({ name: "broken.parquet", iconHtml: icon("dataFile"), error: "Open failed" })}
         </div>

@@ -20,8 +20,8 @@ import {
 } from "../overlays/contextMenuModel";
 import type { WorkbenchActivity } from "./ActivityBar";
 import { BUILD_GENERATOR, BUILD_QUERY } from "../../buildSelection";
-import { runTabCloseTargets } from "../../workbench/runTabActions";
-import { runTabsKeptTitle } from "../run/runTabMenuPresentation";
+import { runTabCloseScope, runTabCloseTargets, type RunTabCloseSelection } from "../../workbench/runTabActions";
+import { runTabsKeptDescription } from "../run/runTabMenuPresentation";
 
 /**
  * What the Shell's context menus offer.
@@ -111,7 +111,7 @@ export function tabContextMenuEntries({
   };
   const batchAction = (id: string, label: string, scope: readonly WorkspaceTabBinding[]): ContextMenuAction => ({
     ...action(id, label, scope.some(canClose), () => closeEach(scope)),
-    title: runTabsKeptTitle(scope, t),
+    description: runTabsKeptDescription(scope, t),
   });
   const closeGroup: ContextMenuEntry[] = [
     action("tab.close", t("contextMenu.close"), closeOne ? closeOne.enabled(tab) : canClose(tab), () => {
@@ -126,23 +126,20 @@ export function tabContextMenuEntries({
   const pinGroup: ContextMenuEntry[] = [];
   const sqlGroup: ContextMenuEntry[] = [];
   if (tab.kind === "run") {
-    const sessionTabs = tabs.filter((candidate) => candidate.kind === "run" && candidate.sessionId === tab.sessionId);
-    const choices = [
-      { id: "tab.closeOtherRuns", label: "run.closeOtherTabs", scope: sessionTabs.filter((candidate) => candidate.tabId !== tab.tabId),
-        targets: runTabCloseTargets(tabs, { kind: "other", tabId: tab.tabId }) },
-      { id: "tab.closeRunsToTheRight", label: "run.closeTabsToRight", scope: toTheRight.filter((candidate) => candidate.kind === "run" && candidate.sessionId === tab.sessionId),
-        targets: runTabCloseTargets(tabs, { kind: "right", tabId: tab.tabId }) },
-      { id: "tab.closeFailedCanceledRuns", label: "run.closeFailedCanceledTabs", scope: sessionTabs.filter((candidate) => candidate.kind === "run" && (candidate.execution.state === "failed" || candidate.execution.state === "canceled")),
-        targets: runTabCloseTargets(tabs, { kind: "failedCanceled", sessionId: tab.sessionId }) },
-    ] as const;
+    const choices: readonly { id: string; label: MessageKey; selection: RunTabCloseSelection }[] = [
+      { id: "tab.closeOtherRuns", label: "run.closeOtherTabs", selection: { kind: "other", tabId: tab.tabId } },
+      { id: "tab.closeRunsToTheRight", label: "run.closeTabsToRight", selection: { kind: "right", tabId: tab.tabId } },
+      { id: "tab.closeFailedCanceledRuns", label: "run.closeFailedCanceledTabs",
+        selection: { kind: "failedCanceled", sessionId: tab.sessionId } },
+    ];
     for (const choice of choices) {
       // The menu freezes both its count and identities when it opens; the
       // action itself still uses ordinary closes against the current state.
-      const targets = choice.targets.filter(canClose).map((candidate) => candidate.tabId);
+      const targets = runTabCloseTargets(tabs, choice.selection).filter(canClose).map((candidate) => candidate.tabId);
       runGroup.push({
         ...action(choice.id, t(choice.label, { count: number(targets.length) }), targets.length > 0,
           () => { void actions.closeRunTabs(targets); }),
-        title: runTabsKeptTitle(choice.scope, t),
+        description: runTabsKeptDescription(runTabCloseScope(tabs, choice.selection), t),
       });
     }
     pinGroup.push(action("tab.toggleRunPinned", t(tab.pinned ? "run.unpinTab" : "run.pinTab"), !tab.closing,

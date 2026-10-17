@@ -57,6 +57,25 @@ interfaces are still experimental.
   reaches; current V2 Runs show that wrapper in their Planned and Executed
   phases. Production Query Jobs still use the V2 frame.
 
+- Fix the Run Tab organization of [#657](https://github.com/prisena/prisena/issues/657)
+  as [#665](https://github.com/prisena/prisena/pull/665) shipped it.
+  - An inactive Run Tab is as wide as its **Run N** needs, up to the Tab
+    width limit. A fixed 120px cut "Run 12" and every later number beside a
+    failed Run's badge to "Run 1…", and "Run 1,234" even without one. A
+    crowded strip still scrolls rather than squeezing it.
+  - A disabled Close or Unpin, such as a pinned Run's while its Session
+    closes, stays dimmed on the active and the hovered Tab.
+  - After Reopen, a new Run follows the replaced Session's Runs instead of
+    landing between them and the File Tab that took the lost one's slot.
+  - The Runs menu uses the same batch rules as a Run Tab's menu instead of
+    its own copy. Every batch names the Runs it leaves open by one rule:
+    queued, running, pinned, or held while the Session's last Query settles.
+    That **Kept open** text is also the action's accessible description, so
+    a screen reader reaches it on a disabled action too.
+  - The Runs menu's batch closes stay at its foot while only its list
+    scrolls, and the menu keeps to the room beside its trigger, so neither
+    end leaves the Window.
+
 - Split the standalone Run Evidence freezer into inventory and final value
   capture. Inventory copies the actual graph's identity and native labels and
   keeps its metric handles without directly retaining the execution plan.

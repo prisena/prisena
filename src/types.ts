@@ -553,8 +553,31 @@ export interface SessionQueryState {
   readonly currentRun: RunRecord | null;
   /** This Session's bounded Runs menu, in acceptance order. */
   readonly runs: readonly RunRecord[];
-  /** Open Run Tabs that a batch close may close, across this Session's Panes and windows. */
-  readonly closableRunTabIds: readonly string[];
+  /**
+   * This Session's open Run Tabs across its Panes and Editor Windows, in
+   * acceptance order, as the batch-close rules of `runTabActions.ts` read
+   * them. The Runs menu's batch closes count, choose and describe from these.
+   */
+  readonly openRunTabs: readonly RunTabCloseCandidate[];
+}
+
+/**
+ * What the batch-close rules read of one open Run Tab (#657). A Pane strip's
+ * Run Tab bindings are candidates as they stand; a Session's Runs menu gets
+ * one for each of its open Run Tabs (`SessionQueryState.openRunTabs`), so a
+ * Run Tab's menu and the Runs menu apply the same rules to the same facts.
+ */
+export interface RunTabCloseCandidate {
+  readonly kind: "run";
+  readonly tabId: string;
+  readonly sessionId: string;
+  readonly displayOrdinal: number;
+  readonly pinned: boolean;
+  /** Its Session is closing, so the Tab is on its way out already. */
+  readonly closing: boolean;
+  /** The Session's last Tab while its Query settles; no Close takes it yet. */
+  readonly closeHeld: boolean;
+  readonly execution: Pick<QueryRunExecution, "state">;
 }
 
 // ---------------------------------------------------------------------------

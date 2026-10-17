@@ -21,7 +21,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
 | Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own the one open Root's generation/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
-| Run Tab actions | `src/workbench/runTabActions.ts`, `runTabCanBulkClose` and `tab/set-run-pinned` | Select batch-close targets from a menu-opening snapshot, protect queued/running and pinned Run Tabs, recheck current close eligibility, and keep the pin on the Tab through Pane and Editor Window moves |
+| Run Tab actions | `src/workbench/runTabActions.ts` (`runTabCloseScope`, `runTabCloseTargets`, `runTabsLeftOpen`), `SessionQueryState.openRunTabs`, `closeRunTabsInTurn` with `runTabCanBulkClose`, and `tab/set-run-pinned` | Hold the one set of batch-close rules both the Run Tab menu and the Runs menu apply: select targets from a menu-opening snapshot, protect queued/running and pinned Run Tabs, name the Runs a batch leaves open, recheck current close eligibility, and keep the pin on the Tab through Pane and Editor Window moves |
 | Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, `restoreWorkbenchLayout`, `transitionMaskedWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own seven fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, stacked Views' shares and every sash's range, snap line and reset (ADR-0174), responsive suppression, transient maximize/occlusion, reset defaults, which remembered layout it accepts, and the startup Welcome's mask; never own active-Tab policy, Workspace, Editor subroutes, evidence state, or the I/O that remembers a layout (`src/workbenchState.ts`, ADR-0173) |
 | Workbench Tab state | Discriminated File/Run/generation/opening Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route over its Session's document pages, its bounded inline `rows` windows and one replaceable page-local Preview window; a File Route may name a `view` of its page, `bytes` (ADR-0178), a place one level below the page for history, scroll, busy state and the breadcrumb (`inspectionRouteKey`) that every Tool, the Outline row and the page's reads follow as the page itself (`inspectionRoutePage`, `documentPageIdOfRoute`); let a Run Tab own one accepted Run from acceptance (ADR-0180: queued or running, then frozen at its one end — succeeded, failed, `workerLost` among the failures, or canceled), a succeeded Run's immutable delivered snapshot (`null` before delivery and for any other end) and a mutable Run Route; let a generation Tab (ADR-0092) own one Session-less copy of a generation snapshot that follows the live job only while it runs |
 | Opening Tab state | Correlation-bound `opening` Tab and source Open transitions under `src/workbench/` (ADR-0116) | Own the pending source's Tab placement, progress projection, cancellability and failure surface without a Session; replace that exact moved/reordered slot on successful publication, release the placeholder on every terminal path, and remove canceled Tabs only after native drain. Carry name, path, remoteness and a replayable origin as request-time display hints, never derived from progress. Display requested local metadata bytes separately from received remote bytes; only the latter supports average download speed |
@@ -156,8 +156,11 @@ registry, or detached window.
   freezes the SQL and the Session's metrics checkbox into the Run Input
   (`captureProfile.runtimeMetrics`, `collect` by default for a new file) and
   submits. The Job's `submitted` is acceptance: the Run Tab opens then, in the
-  Pane of the File Tab that submitted it, after that Session's last Run Tab
-  there or immediately after the File Tab when there is none. It is queued or
+  Pane of the File Tab that submitted it, after that file's last Run Tab
+  there or immediately after the File Tab when there is none. A file's Run
+  Tabs are those whose editor (`editorSessionFor`) is the submitting Session,
+  so after Reopen the replaced Session's Runs count and the successor's first
+  Run follows them. It is queued or
   running with its Cancel, and takes focus only if the reader has not moved
   since pressing Run. The
   File Tab stays in Query. A submission refused before acceptance is not a
@@ -184,9 +187,15 @@ registry, or detached window.
   Close All Run Tabs for that Session across all Panes and Editor Windows.
   Run batch counts and target ids are captured when the menu opens; zero-count
   items stay disabled. All batch actions skip queued, running and pinned
-  Runs, exclude them from the count and name them in hover. Closing rechecks
-  live eligibility for each target, asks no confirmation and cannot be undone;
-  each Tab releases its evidence and leaves its Run Record as ordinary Close does.
+  Runs and exclude them from the count. Each names the Run Tabs of its scope
+  that it leaves open (`runTabsLeftOpen`: queued, running, pinned, or held
+  while the Session's last Query settles, never one already closing) in its
+  hover text and accessible description, with the same rule in both menus.
+  The Runs menu reads its Session's `openRunTabs` from the Query projection,
+  so both menus select with `runTabActions.ts`. Closing
+  (`closeRunTabsInTurn`) rechecks live eligibility for each target, asks no
+  confirmation and cannot be undone; each Tab releases its evidence and
+  leaves its Run Record as ordinary Close does.
 - Every Run page carries Edit SQL, and Use this SQL while the editor holds
   different SQL. Both reach the editor of the Run's Session — after Reopen,
   the Session that replaced it — reopening a closed File Tab beside the Run
