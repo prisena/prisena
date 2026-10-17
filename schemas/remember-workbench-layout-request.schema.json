@@ -31,7 +31,7 @@
           "items": {
             "$ref": "#/definitions/WorkbenchViewId"
           },
-          "maxItems": 7,
+          "maxItems": 6,
           "type": "array"
         },
         "panelAlignment": {
@@ -112,7 +112,7 @@
           "items": {
             "$ref": "#/definitions/WorkbenchViewId"
           },
-          "maxItems": 7,
+          "maxItems": 6,
           "type": "array"
         },
         "visible": {
@@ -128,15 +128,14 @@
       "type": "object"
     },
     "WorkbenchViewId": {
-      "description": "One Tool View the Workbench owns.",
+      "description": "One Tool View the Workbench owns: the closed set of six (ADR-0182).",
       "enum": [
         "workspaceExplorer",
         "activeTabOutline",
         "properties",
         "preview",
         "physicalEntries",
-        "selectedBytes",
-        "runResult"
+        "selectedBytes"
       ],
       "type": "string"
     },
@@ -163,12 +162,6 @@
           "type": "integer"
         },
         "properties": {
-          "format": "uint32",
-          "maximum": 16384,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "runResult": {
           "format": "uint32",
           "maximum": 16384,
           "minimum": 1,

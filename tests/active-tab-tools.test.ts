@@ -48,7 +48,6 @@ describe("active Tab Tool availability", () => {
       preview: null,
       physicalEntries: null,
       selectedBytes: null,
-      runResult: null,
     });
   });
 

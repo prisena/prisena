@@ -6,15 +6,10 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
 } from "react";
 import { useI18n } from "../../i18n";
 import { runDisplayName } from "../../workbench/runDisplayName";
 import { TABLE_HEIGHT } from "../table/tableGeometry";
-import {
-  CollapsiblePanelHeader,
-  usePanelDisclosure,
-} from "../primitives/Panel";
 import type { ViewportHeight } from "../table/VirtualTable";
 import type {
   PlanArtifact,
@@ -22,13 +17,13 @@ import type {
   QueryRun,
 } from "../../types";
 import { PlanCaptureWarnings } from "./PlanCaptureWarnings";
-import { MetricProfileView } from "./MetricProfileView";
 import { PlanMapView } from "./PlanMapView";
 import { PlanComparePane } from "./PlanComparePane";
 import { PlanEvidenceBadge } from "./PlanEvidenceBadge";
+import { PlanNodeInspector } from "./PlanNodeInspector";
 import { PlanRawView } from "./PlanRawView";
-import { usePlanInspectorPublisher } from "./PlanInspectorProjectionContext";
 import {
+  EMPTY_PLAN_PRESENTATION,
   PLAN_REPRESENTATIONS,
   operatorProjection,
   rememberPlanRepresentation,
@@ -36,6 +31,7 @@ import {
   resolvePlanRepresentation,
   selectedPlanRepresentation,
   selectedPlanProjectionNode,
+  type PlanPresentationState,
   type PlanRepresentation,
 } from "./planModel";
 import { usePresentationChoice } from "../../shared/presentationMemory";
@@ -43,75 +39,116 @@ import { WORKBENCH_PRESENTATION } from "../../workbenchState";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
+/**
+ * A Run page's Plan view (ADR-0182): one retained plan phase at a time, the
+ * phase its address names, drawn as its Map or its authoritative Raw text —
+ * a presentation choice, not an address — with the selected operator's quick
+ * look beside the Map.
+ */
 export function PlanPane({
   query,
   height = TABLE_HEIGHT.plan,
-  tabId,
+  phase,
+  onSelectPhase,
+  presentation,
+  onPresentationChange,
+  onShowInProfile,
 }: {
   query: QueryRun | null;
   height?: ViewportHeight;
-  tabId?: string;
+  /**
+   * The phase the Run page's address names, by the engine's phase id; the
+   * Run's preferred phase where it names none or one this Run did not retain.
+   * Omitted, the pane keeps its own choice.
+   */
+  phase?: string | null;
+  /** Choosing a phase is a navigation to its address. */
+  onSelectPhase?(phase: string): void;
+  /** The page's presentation of this Run's phases; omitted, the pane keeps its own. */
+  presentation?: PlanPresentationState;
+  onPresentationChange?(next: PlanPresentationState): void;
+  /**
+   * Show an operator's captured metrics in the Run's Profile, which reads the
+   * operators of one phase; omitted where Profile has none of this Run's.
+   */
+  onShowInProfile?: { readonly artifactId: string; show(nodeId: string): void } | null;
 }) {
   const { t } = useI18n();
   if (!query) {
     return (
-      <UnavailablePlanPanel title={t("plan.unavailableTitle")}>
+      <div className="plan-pane plan-pane--unavailable" role="status">
         <div className="plan-pane__unavailable">
           <WorkbenchIcon name="unavailable" />
           <p>{t("plan.unavailableMessage")}</p>
         </div>
-      </UnavailablePlanPanel>
+      </div>
     );
   }
-  return <PopulatedPlanPane key={query.runId} query={query} height={height} tabId={tabId} />;
+  return (
+    <PopulatedPlanPane
+      key={query.runId}
+      query={query}
+      height={height}
+      phase={phase}
+      onSelectPhase={onSelectPhase}
+      presentation={presentation}
+      onPresentationChange={onPresentationChange}
+      onShowInProfile={onShowInProfile ?? null}
+    />
+  );
 }
 
 function PopulatedPlanPane({
   query,
   height,
-  tabId,
+  phase,
+  onSelectPhase,
+  presentation: controlledPresentation,
+  onPresentationChange,
+  onShowInProfile,
 }: {
   query: QueryRun;
   height: ViewportHeight;
-  tabId?: string;
+  phase: string | null | undefined;
+  onSelectPhase?(phase: string): void;
+  presentation?: PlanPresentationState;
+  onPresentationChange?(next: PlanPresentationState): void;
+  onShowInProfile: { readonly artifactId: string; show(nodeId: string): void } | null;
 }) {
   const { t } = useI18n();
   const paneId = useId().replaceAll(":", "");
   const selectedPhaseRef = useRef<HTMLButtonElement | null>(null);
   const compareButtonRef = useRef<HTMLButtonElement | null>(null);
   const [mode, setMode] = useState<"inspect" | "phasePair">("inspect");
-  const panelDisclosure = usePanelDisclosure();
-  const publishInspector = usePlanInspectorPublisher();
+  const [localPresentation, setLocalPresentation] = useState<PlanPresentationState>(EMPTY_PLAN_PRESENTATION);
+  const presentation = controlledPresentation ?? localPresentation;
+  const present = (next: PlanPresentationState) => {
+    if (onPresentationChange) onPresentationChange(next);
+    else setLocalPresentation(next);
+  };
+  const [localPhase, setLocalPhase] = useState<string | null>(null);
   const artifacts = useMemo(
     () => [...query.planEvidence.artifacts].sort((left, right) => left.phase.order - right.phase.order),
     [query.planEvidence.artifacts],
   );
-  const initialArtifact = preferredArtifact(artifacts);
-  const [artifactId, setArtifactId] = useState(initialArtifact?.artifactId ?? "");
-  const artifact = artifacts.find((item) => item.artifactId === artifactId)
-    ?? initialArtifact
+  const shownPhase = phase === undefined ? localPhase : phase;
+  const artifact = artifacts.find((item) => item.phase.nativeId === shownPhase)
+    ?? preferredArtifact(artifacts)
     ?? null;
   const projection = artifact ? operatorProjection(artifact) : null;
-  const [representations, setRepresentations] = useState<ReadonlyMap<
-    string,
-    PlanRepresentation
-  >>(() => new Map());
   // The representation the reader last chose for any Plan, kept across Runs
-  // and restarts (ADR-0173). "profile" resolves exactly as no choice does.
+  // and restarts (ADR-0173): Map or Raw.
   const [preferredView, setPreferredView] = usePresentationChoice(
     WORKBENCH_PRESENTATION,
     "plan.representation",
     PLAN_REPRESENTATIONS,
-    "profile",
+    "map",
   );
   const activeView = artifact
-    ? selectedPlanRepresentation(artifact, representations, preferredView)
+    ? selectedPlanRepresentation(artifact, presentation.representations, preferredView)
     : "raw";
-  const [selectedNodeIds, setSelectedNodeIds] = useState<ReadonlyMap<string, string>>(
-    () => new Map(),
-  );
   const selectedNode = artifact
-    ? selectedPlanProjectionNode(artifact, selectedNodeIds)
+    ? selectedPlanProjectionNode(artifact, presentation.selections)
     : null;
   const normalizationDiagnostics = query.planEvidence.normalizationDiagnostics ?? [];
   const visibleNormalizationDiagnostics = normalizationDiagnostics
@@ -125,43 +162,20 @@ function PopulatedPlanPane({
 
   useEffect(() => {
     if (artifact) {
-      selectedPhaseRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      selectedPhaseRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
   }, [artifact?.artifactId]);
 
-  useEffect(() => {
-    if (!publishInspector || !tabId) return;
-    publishInspector(tabId, {
-      runId: query.runId,
-      mode,
-      artifactId: artifact?.artifactId ?? null,
-      nodeId: selectedNode?.id ?? null,
-      representation: activeView,
-    });
-  }, [
-    activeView,
-    artifact?.artifactId,
-    mode,
-    publishInspector,
-    query.runId,
-    selectedNode?.id,
-    tabId,
-  ]);
-
-  useEffect(() => () => {
-    if (publishInspector && tabId) publishInspector(tabId, null);
-  }, [publishInspector, tabId]);
-
   if (!artifact) {
     return (
-      <UnavailablePlanPanel title={t("plan.title")}>
+      <div className="plan-pane plan-pane--unavailable" role="status">
         <div className="plan-pane__unavailable">
           <p>{t("plan.noArtifacts")}</p>
           {visibleNormalizationDiagnostics.length > 0 && (
             <NormalizationNotice messages={visibleNormalizationDiagnostics} />
           )}
         </div>
-      </UnavailablePlanPanel>
+      </div>
     );
   }
 
@@ -172,6 +186,7 @@ function PopulatedPlanPane({
         displayName={runDisplayName(query, t)}
         evidence={query.planEvidence}
         height={height}
+        onShowInProfile={onShowInProfile}
         onClose={() => {
           setMode("inspect");
           window.requestAnimationFrame(() => compareButtonRef.current?.focus());
@@ -181,84 +196,62 @@ function PopulatedPlanPane({
   }
 
   const selectArtifact = (nextArtifact: PlanArtifact) => {
-    setArtifactId(nextArtifact.artifactId);
+    if (onSelectPhase) onSelectPhase(nextArtifact.phase.nativeId);
+    else setLocalPhase(nextArtifact.phase.nativeId);
   };
   const selectView = (nextView: PlanRepresentation) => {
-    setRepresentations((current) => (
-      rememberPlanRepresentation(current, artifact, nextView)
-    ));
+    present({
+      ...presentation,
+      representations: rememberPlanRepresentation(presentation.representations, artifact, nextView),
+    });
     if (resolvePlanRepresentation(artifact, nextView) === nextView) setPreferredView(nextView);
   };
   const selectNode = (nodeId: string) => {
-    setSelectedNodeIds((current) => (
-      rememberPlanProjectionNode(current, artifact, nodeId)
-    ));
+    // Another operator ends the Raw line the quick look asked for.
+    const rawFocus = new Map(presentation.rawFocus);
+    rawFocus.delete(artifact.artifactId);
+    present({
+      ...presentation,
+      selections: rememberPlanProjectionNode(presentation.selections, artifact, nodeId),
+      rawFocus: rawFocus.size === presentation.rawFocus.size ? presentation.rawFocus : rawFocus,
+    });
+  };
+  const showInRaw = (nodeId: string) => {
+    const rawFocus = new Map(presentation.rawFocus);
+    rawFocus.set(artifact.artifactId, nodeId);
+    present({
+      selections: rememberPlanProjectionNode(presentation.selections, artifact, nodeId),
+      representations: rememberPlanRepresentation(presentation.representations, artifact, "raw"),
+      rawFocus,
+    });
   };
   const completeness = activeView === "raw"
     ? artifact.raw.completeness
     : projection?.completeness ?? artifact.raw.completeness;
-  const hasMetrics = Boolean(projection?.nodes.some((node) => node.metrics.length > 0));
   const viewOptions: Array<{
     id: PlanRepresentation;
     label: string;
     enabled: boolean;
   }> = [
     { id: "map", label: t("plan.map"), enabled: Boolean(projection?.nodes.length) },
-    { id: "profile", label: t("plan.profile"), enabled: hasMetrics },
     { id: "raw", label: t("plan.raw"), enabled: true },
   ];
   const activePhaseIndex = artifacts.findIndex((item) => item.artifactId === artifact.artifactId);
+  const profileLink = onShowInProfile !== null && onShowInProfile.artifactId === artifact.artifactId
+    ? onShowInProfile : null;
+  const producer = t("plan.producedBy", {
+    producer: query.planEvidence.producer.namespace,
+    version: query.planEvidence.producer.engineVersion,
+  });
 
   return (
     <section
-      className={cx(
-        "panel",
-        "plan-pane",
-        height === "fill" && "is-fill",
-        !panelDisclosure.expanded && "is-collapsed",
-      )}
+      className={cx("plan-pane", height === "fill" && "is-fill")}
+      aria-label={t("plan.title")}
       style={{
         "--plan-pane-height": height === "fill" ? "100%" : `${height}px`,
       } as CSSProperties}
     >
-      <CollapsiblePanelHeader
-        className="plan-pane__header"
-        title={t("plan.title")}
-        subtitle={<span title={query.runId}>{t("plan.producer", {
-          producer: query.planEvidence.producer.namespace,
-          version: query.planEvidence.producer.engineVersion,
-          runName: runDisplayName(query, t),
-        })}</span>}
-        bodyId={panelDisclosure.bodyId}
-        expanded={panelDisclosure.expanded}
-        onToggle={panelDisclosure.toggle}
-        actionsClassName="plan-pane__origin"
-        actions={(
-          <>
-          <button
-            ref={compareButtonRef}
-            type="button"
-            className="plan-pane__phase-pair-button control-button"
-            disabled={artifacts.length < 2}
-            title={artifacts.length < 2 ? t("plan.compareUnavailable") : undefined}
-            onClick={() => setMode("phasePair")}
-          >
-            {t("plan.comparePhases")}
-          </button>
-          <PlanEvidenceBadge provenance={query.planEvidence.origin === "browserMock" ? "mock" : "native"}>
-            {query.planEvidence.origin === "browserMock"
-              ? t("plan.browserMock")
-              : t("plan.nativeEvidence")}
-          </PlanEvidenceBadge>
-          </>
-        )}
-      />
-
-      <div
-        id={panelDisclosure.bodyId}
-        className="panel__collapsible-body plan-pane__body"
-        hidden={!panelDisclosure.expanded}
-      >
       <div className="plan-pane__toolbar">
         <div
           className="plan-phase-tabs segmented-control"
@@ -310,6 +303,24 @@ function PopulatedPlanPane({
               </button>
             ))}
           </div>
+          <button
+            ref={compareButtonRef}
+            type="button"
+            className="plan-pane__phase-pair-button control-button"
+            disabled={artifacts.length < 2}
+            title={artifacts.length < 2 ? t("plan.compareUnavailable") : undefined}
+            onClick={() => setMode("phasePair")}
+          >
+            {t("plan.comparePhases")}
+          </button>
+          <span className="plan-pane__origin" title={`${producer} · ${query.runId}`}>
+            <PlanEvidenceBadge provenance={query.planEvidence.origin === "browserMock" ? "mock" : "native"}>
+              {query.planEvidence.origin === "browserMock"
+                ? t("plan.browserMock")
+                : t("plan.nativeEvidence")}
+            </PlanEvidenceBadge>
+            <span className="plan-pane__producer">{producer}</span>
+          </span>
         </div>
       </div>
 
@@ -347,63 +358,36 @@ function PopulatedPlanPane({
 
       <div className="plan-pane__surface">
         {activeView === "raw" ? (
-          <PlanRawView artifact={artifact} height={height} />
+          <PlanRawView
+            artifact={artifact}
+            height={height}
+            markedNodeId={presentation.rawFocus.get(artifact.artifactId) ?? null}
+          />
         ) : projection ? (
           <div
-            className="plan-structured-view"
+            className="plan-structured-view has-quick-look"
             role="region"
-            aria-label={activeView === "map" ? t("plan.map") : t("plan.profile")}
+            aria-label={t("plan.map")}
           >
             <div className="plan-structured-view__primary">
-              {activeView === "map" ? (
-                <PlanMapView
-                  projection={projection}
-                  selectedNodeId={selectedNode?.id ?? null}
-                  onSelectNode={selectNode}
-                />
-              ) : (
-                <MetricProfileView
-                  key={artifact.artifactId}
-                  projection={projection}
-                  selectedNodeId={selectedNode?.id ?? null}
-                  onSelectNode={selectNode}
-                  durationMs={query.durationMs}
-                  totalRows={query.totalRows}
-                  totalBatches={query.totalBatches}
-                />
-              )}
+              <PlanMapView
+                projection={projection}
+                selectedNodeId={selectedNode?.id ?? null}
+                onSelectNode={selectNode}
+              />
+            </div>
+            <div className="plan-structured-view__quick-look">
+              <PlanNodeInspector
+                artifact={artifact}
+                node={selectedNode}
+                tabIndex={0}
+                onShowInProfile={profileLink && selectedNode ? () => profileLink.show(selectedNode.id) : null}
+                onShowInRaw={selectedNode ? () => showInRaw(selectedNode.id) : null}
+              />
             </div>
           </div>
         ) : null}
       </div>
-      </div>
-      </div>
-    </section>
-  );
-}
-
-function UnavailablePlanPanel({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  const disclosure = usePanelDisclosure();
-  return (
-    <section className={cx("panel", "plan-pane", !disclosure.expanded && "is-collapsed")}>
-      <CollapsiblePanelHeader
-        title={title}
-        bodyId={disclosure.bodyId}
-        expanded={disclosure.expanded}
-        onToggle={disclosure.toggle}
-      />
-      <div
-        id={disclosure.bodyId}
-        className="panel__collapsible-body plan-pane__body plan-pane__body--unavailable"
-        hidden={!disclosure.expanded}
-      >
-        {children}
       </div>
     </section>
   );

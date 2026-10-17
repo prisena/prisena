@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useI18n } from "../../i18n";
-import type { InspectionRoute } from "../../types";
+import type { InspectionRoute, RunView } from "../../types";
 import { InspectionSessionOutline } from "./InspectionSessionOutline";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
@@ -9,11 +9,6 @@ import {
 } from "./WorkbenchProjectionContext";
 import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
-import { PlanNodeInspector } from "../plan/PlanNodeInspector";
-import {
-  usePlanInspectorProjection,
-  resolvePlanInspectorEvidence,
-} from "../plan/PlanInspectorProjectionContext";
 import { cx } from "../../shared/classNames";
 
 const SHARED_OUTLINE_ID = "shared-active-tab-outline";
@@ -21,7 +16,9 @@ const SHARED_OUTLINE_ID = "shared-active-tab-outline";
 /**
  * One Tool-surface projection of the active Pane's active Tab. It owns only
  * its collapsed presentation state; typed navigation still enters the
- * Workspace action seam and the reducer remains the Route authority.
+ * Workspace action seam and the reducer remains the Route authority. A Run
+ * Tab's Outline lists its page's addresses; the selected operator is read on
+ * the page, beside its Plan Map, never here (ADR-0182).
  */
 export function SharedTabOutline({
   showHeader = true,
@@ -50,20 +47,15 @@ export function SharedTabOutline({
   // `showHeader`, which the Tool View — this component's one caller — always
   // passes as false, so a branch there would state a case nothing can reach.
   const openingTab = activePane?.tabs.find((tab) => tab.tabId === activePane.activeTabId && tab.kind === "opening");
-  const planSelection = usePlanInspectorProjection(session?.tab.tabId ?? null);
-  // A Run Tab inspects its own immutable snapshot, never the Session's
-  // newer Latest Run.
-  const runSnapshot = session?.tab.kind === "run" ? session.runSnapshot ?? null : null;
-  const planInspector = session
-    && runSnapshot
-    && session.route.root === "run"
-    && session.route.page === "plans"
-    ? resolvePlanInspectorEvidence(runSnapshot, planSelection)
-    : null;
   const visible = expanded && session !== null;
   const navigate = (route: InspectionRoute) => {
     if (!session || session.tab.closing) return;
     workspaceActions.navigate(session.tab.tabId, route);
+  };
+  // A Run view's row chooses the view as its evidence Tab does.
+  const selectRunView = (view: RunView) => {
+    if (!session || session.tab.closing || session.tab.kind !== "run") return;
+    workspaceActions.selectRunView(session.tab.tabId, view);
   };
 
   return (
@@ -100,7 +92,6 @@ export function SharedTabOutline({
       )}
       <div
         id={SHARED_OUTLINE_ID}
-        className={planInspector ? "has-plan-inspector" : undefined}
         hidden={!visible}
       >
         {session && (
@@ -109,16 +100,8 @@ export function SharedTabOutline({
             session={session}
             labels={inspectionNavigationLabels(session, t)}
             onNavigate={navigate}
+            onSelectRunView={session.tab.kind === "run" ? selectRunView : undefined}
           />
-        )}
-        {planInspector && (
-          <div className="shared-tab-outline__plan-inspector">
-            <PlanNodeInspector
-              artifact={planInspector.artifact}
-              node={planInspector.node}
-              tabIndex={0}
-            />
-          </div>
         )}
       </div>
       {!showHeader && !session && (

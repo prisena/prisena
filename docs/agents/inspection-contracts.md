@@ -22,18 +22,19 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | --- | --- | --- |
 | Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own the one open Root's generation/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
 | Run Tab actions | `src/workbench/runTabActions.ts` (`runTabCloseScope`, `runTabCloseTargets`, `runTabsLeftOpen`), `SessionQueryState.openRunTabs`, `closeRunTabsInTurn` with `runTabCanBulkClose`, and `tab/set-run-pinned` | Hold the one set of batch-close rules both the Run Tab menu and the Runs menu apply: select targets from a menu-opening snapshot, protect queued/running and pinned Run Tabs, name the Runs a batch leaves open, recheck current close eligibility, and keep the pin on the Tab through Pane and Editor Window moves |
-| Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, `restoreWorkbenchLayout`, `transitionMaskedWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own seven fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, stacked Views' shares and every sash's range, snap line and reset (ADR-0174), responsive suppression, transient maximize/occlusion, reset defaults, which remembered layout it accepts, and the startup Welcome's mask; never own active-Tab policy, Workspace, Editor subroutes, evidence state, or the I/O that remembers a layout (`src/workbenchState.ts`, ADR-0173) |
-| Workbench Tab state | Discriminated File/Run/generation/opening Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route over its Session's document pages, its bounded inline `rows` windows and one replaceable page-local Preview window; a File Route may name a `view` of its page, `bytes` (ADR-0178), a place one level below the page for history, scroll, busy state and the breadcrumb (`inspectionRouteKey`) that every Tool, the Outline row and the page's reads follow as the page itself (`inspectionRoutePage`, `documentPageIdOfRoute`); let a Run Tab own one accepted Run from acceptance (ADR-0180: queued or running, then frozen at its one end — succeeded, failed, `workerLost` among the failures, or canceled), a succeeded Run's immutable delivered snapshot (`null` before delivery and for any other end) and a mutable Run Route; let a generation Tab (ADR-0092) own one Session-less copy of a generation snapshot that follows the live job only while it runs |
+| Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, `restoreWorkbenchLayout`, `transitionMaskedWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own six fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, stacked Views' shares and every sash's range, snap line and reset (ADR-0174), responsive suppression, transient maximize/occlusion, reset defaults, which remembered layout it accepts, and the startup Welcome's mask; never own active-Tab policy, Workspace, Editor subroutes, evidence state, or the I/O that remembers a layout (`src/workbenchState.ts`, ADR-0173) |
+| Workbench Tab state | Discriminated File/Run/generation/opening Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route over its Session's document pages, its bounded inline `rows` windows and one replaceable page-local Preview window; a File Route may name a `view` of its page, `bytes` (ADR-0178), a place one level below the page for history, scroll, busy state and the breadcrumb (`inspectionRouteKey`) that every Tool, the Outline row and the page's reads follow as the page itself (`inspectionRoutePage`, `documentPageIdOfRoute`); let a Run Tab own one accepted Run from acceptance (ADR-0180: queued or running, then frozen at its one end — succeeded, failed, `workerLost` among the failures, or canceled), a succeeded Run's immutable delivered snapshot (`null` before delivery and for any other end) and a mutable Run Route, one address of its page (ADR-0182); let a generation Tab (ADR-0092) own one Session-less copy of a generation snapshot that follows the live job only while it runs |
 | Opening Tab state | Correlation-bound `opening` Tab and source Open transitions under `src/workbench/` (ADR-0116) | Own the pending source's Tab placement, progress projection, cancellability and failure surface without a Session; replace that exact moved/reordered slot on successful publication, release the placeholder on every terminal path, and remove canceled Tabs only after native drain. Carry name, path, remoteness and a replayable origin as request-time display hints, never derived from progress. Display requested local metadata bytes separately from received remote bytes; only the latter supports average download speed |
 | Inspection Session state | The one typed Document state (`src/workbench/documentState.ts`) under Workbench-owned bindings | Own one Revision, the Inspection Document and the pages, deferred-page descriptors and outline listings projected from it, SQL draft, metrics checkbox, Run Records (ADR-0180), and native lifetime until its final File/Run Tab closes |
 | Source adapter | `inspectorApi` in `src/api/index.ts`, the Job client `src/api/formatOperation.ts`, the generated validators behind `src/api/wire.ts`, and the Document, rows and Run decoders | Decode Tauri command replies, Job Channel events and framed responses, or Browser Mock replays of recorded Worker payloads |
 | Native Workspace Root registry | `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or prepared S3 Mount Root per native Window, bounded lazy enumeration, opaque references, generation invalidation of subsequent discovery, candidate activation guarded **at acceptance**, and discovery-only removal. ADR-0117 makes the wait between acceptance and capture unbounded, so an accepted request carries its own native source grant and is no longer re-checked against the Root's generation; refreshing or removing a Root affects later discovery, not a request already accepted |
 | Workbench host | The `Workbench`, `FormatWorkerRegistry` and `ProcessWorkbenchRuntime` in `crates/prisena-core/src/host.rs` | Own Window-scoped opaque Host Session Handles, safe Worker Presentation Bindings, bounded Session Presentation Records, atomic decoded-result attachment, File/Run reference counts, epoch-loss state, submission retirement and background release; the Host performs no structure or cross-Worker resource admission |
 | Native command façade | The generic entries in the `tauri::generate_handler!` list in `src-tauri/src/host.rs` | Derive Window-local ownership from the invoking WebviewWindow, expose the generic Job/Session/generation, Workspace, discovery, Settings/Connection and Window lifecycle commands, and own native pickers/credential presentation; hold no per-format command, format writer, inspection, evidence, execution, or object-body S3 transport implementation |
-| Presentation | The one Document renderer (`src/components/document/`), the shared Run pages and `src/components/` primitives; a plugin's frontend module adds only its `custom` block renderers | Every document page is an Account Grid of one account per block, drawn as a spec sheet (ADR-0156), with typed identity, coverage and provenance; absent values state their reason and nothing fabricates absent evidence. Each reading is stated once and nothing explains itself; a table draws one reading per cell between column rules, and no row, fact or rail reading grows past one line (ADR-0175). Every layer page opens with its figures, then one picture of its parts (a Structure overview, or a `bars` or `series` block), then its details (ADR-0177). A page's one `bytes` block is a preview on the page and is browsed whole on its Bytes page (`DocumentBytesPage`, ADR-0178), which fills its pane as the Query editor does and whose grid alone scrolls |
+| Presentation | The one Document renderer (`src/components/document/`), the shared Run page and `src/components/` primitives; a plugin's frontend module adds only its `custom` block renderers | Every document page is an Account Grid of one account per block, drawn as a spec sheet (ADR-0156), with typed identity, coverage and provenance; absent values state their reason and nothing fabricates absent evidence. Each reading is stated once and nothing explains itself; a table draws one reading per cell between column rules, and no row, fact or rail reading grows past one line (ADR-0175). Every layer page opens with its figures, then one picture of its parts (a Structure overview, or a `bars` or `series` block), then its details (ADR-0177). A page's one `bytes` block is a preview on the page and is browsed whole on its Bytes page (`DocumentBytesPage`, ADR-0178), which fills its pane as the Query editor does and whose grid alone scrolls |
 | Tool placement | `activeTabTools`, `PreviewToolView`, `PhysicalEntriesToolView` and `SelectedBytesToolView` over the current page's blocks | A block's `tool` decides where it appears instead of its page: `preview` rows are read into the Preview Tool on request, `physical` blocks (Parquet's decoded Page entries) are drawn only by the Physical entries Tool, offered while the current page has any, and a page's `properties` blocks (its own facts about its subject: the file's on the landing page) are drawn only by the Properties Tool, which states the routed page's subject and the file's where a page states none of its own (ADR-0158). The Selected bytes Tool is offered only on a Bytes page whose page holds its `bytes` block, and states the bytes that page selected, read only as the numbers exactly their length holds (`readSelectionAs`, ADR-0178) |
 | Byte selection | `documentBytesSelection`/`documentBytesSelectionPort` in `src/workbench/documentBytesSelection.ts` | One presentation-only channel per Tab between a Bytes page and the Selected bytes Tool: the page publishes its view, its selection's first and last bytes and its first 64 bytes (`MAX_SELECTION_BYTES`, `null` where unread; none for a view the producer cannot read) and clears only its own; the Tool's one request selects a span, which the page clamps and carries out as the reader's own selection. It holds no window, performs no read and is never persisted |
-| Plan presentation | `PlanPane`, `PlanInspectorProjectionContext`, and `SharedTabOutline` | Render supported Map/Profile/Raw views while retaining native Plan semantics; publish only transient selected-node IDs and resolve the single Plan Inspector against immutable Run evidence in Outline |
+| Run page | `RunPage`, `RunEvidence` and `RunResultsView` under `src/components/run/`, over `src/workbench/runPages.ts` (`offeredRunAddresses`, `resolveRunRoute`, `runRouteIsOffered`, `RunPageChoice`) and the `run/view-selected` action behind `selectRunView` | Read one Run's evidence on its page as three views that are its Route's addresses (ADR-0182): Results (Rows or Batches), Plan (one retained phase) and Profile (Operators or Observations); offer only the addresses its own immutable Run has; carry the chosen view to the next Run Tab; state its Run's facts the page does not in Properties (`runProperties.tsx`) |
+| Plan presentation | `PlanPane`, `PlanComparePane`, `MetricProfileView` and Profile's one data boundary `src/workbench/runProfile.ts` | Render a Run page's Plan phase as Map or Raw, a presentation choice, with the selected operator's quick look beside the Map, and its interim Profile over the bounded node metrics, while retaining native Plan semantics; hold only transient selected-node IDs per page, never in the Outline |
 | Theme and language | `src/theme/` and `src/i18n/` | Own semantic appearance and static UI copy |
 
 Keep interfaces small and put complexity behind them. The accepted remote
@@ -45,26 +46,26 @@ is not proof that the native remote seam or its acceptance gates work.
 
 The ADR-0034/ADR-0035/ADR-0040 Tool Dock Layout, with ADR-0045's implemented
 restoration of Physical entries as a sixth fixed View and ADR-0178's Selected
-byte as a seventh, is a separate
+bytes as a seventh — six again since ADR-0182 retired Run Result — is a separate
 presentation module, orthogonal to the Workspace Editor Split Tree above. It
 may own only fixed Tool View placement, order, visibility, collapse/active
 state, requested/effective region sizes, Bottom Panel position/alignment,
 explicit empty-region projection, ADR-0046's transient maximize/occlusion
 state, and reset defaults. Its Explorer, active-Tab Outline, Properties, Preview,
-Physical entries, Selected bytes, and Run Result views project existing typed
-state. The pure availability projection admits Properties plus Preview for a
+Physical entries and Selected bytes views project existing typed state. The pure availability projection admits Properties plus Preview for a
 File Tab, conditionally admits Physical entries while the current page carries
 `physical` blocks and Selected bytes while the Tab shows a page's Bytes page
-whose page holds its bytes, and admits only Run Result for a Run Tab without
-mutating remembered Tool placement. The Properties Tool (ADR-0158, formerly the File
+whose page holds its bytes, and admits only Properties, whose subject is the
+Run, for a Run Tab, without mutating remembered Tool placement. The Properties Tool (ADR-0158, formerly the File
 Tool of ADR-0156 and the Evidence Tool before it) states only the routed
 page's `properties` blocks under its subject, the landing page's (the file's)
 where the routed page states none — the file's path and Revision among its
 Source facts, not repeated on the subject line (ADR-0175); it states
 nothing while the routed page is still being read, and must not invent logs,
 chronology, timestamps, native observations, or query Results; Preview never falls back to
-a Run; and Run Result resolves only the active Run Tab's immutable
-snapshot. A document page's Properties read asks the Dock to show the
+a Run; and a Run Tab's Properties resolves only the active Run Tab's
+immutable producer-bound snapshot, stating what is known so far before one
+is delivered. A document page's Properties read asks the Dock to show the
 Properties Tool through the one intent the editor subtree may send, `view.reveal`
 (`WorkbenchToolRevealScope`); it never places the View. Outline disclosure
 and Plan presentation IDs own no Route or evidence. Tool drag uses a separate adapter and payload namespace from File/Run
@@ -165,10 +166,29 @@ registry, or detached window.
   since pressing Run. The
   File Tab stays in Query. A submission refused before acceptance is not a
   Run: no Tab, no number, and its reason stays beside Run on the editor page.
-  The Run Tab then holds its own outcome for good: a succeeded Run's Summary,
-  Plans, Results and Arrow as its evidence allows, a failed Run's typed
-  failure (`workerLost` when its Worker stopped), or a canceled Run's note;
-  later Runs never rewrite older Run Tabs.
+  The Run Tab then holds its own outcome for good: a succeeded Run's page
+  with its Results, Plan and Profile views as its evidence allows, a failed
+  Run's typed failure (`workerLost` when its Worker stopped), or a canceled
+  Run's note; later Runs never rewrite older Run Tabs.
+- A Run page's views are the Run Route's addresses (ADR-0182): Results (Rows,
+  or Batches — its retained Arrow batch summaries under the batch total,
+  unavailable with its reason where none were retained), Plan (one retained
+  phase, by its engine id; Map or Raw is a presentation choice, not an
+  address) and Profile (Operators or Observations). The page offers them as
+  evidence Tabs, each stating the count it reads. Its evidence Tab and an
+  Outline view row choose a view (`selectRunView(tabId, view)`, the entry
+  ⌘1–⌘3 are to call, #658) at the address last chosen in it; a toggle or an Outline address row goes to that
+  address. Every choice is a Navigation History visit, and the view the
+  reader last went to — by a choice or by Back and Forward — carries to the
+  next Run Tab from its acceptance (`RunPageChoice`).
+  On delivery a Run Tab shows the nearest address its Run has
+  (`resolveRunRoute`): its Rows for Batches it retained no summaries of, its
+  executed phase for a phase it did not retain. `runRouteIsOffered` refuses
+  every other address and every malformed or retired one (the Summary,
+  Arrow and plugin pages). A queued or running Run states its state and has
+  no view to choose; a failed or canceled Run keeps its note and gets
+  evidence Tabs only where it delivered evidence (`runEvidenceOf`, none
+  today). Nothing on the page names a Tool.
 - The Session keeps its Run Records in acceptance order (number, frozen Run
   Input, state, duration, open Tab) and separately keeps the Current Run, its
   most recently accepted Run, whatever its state. Evicting a closed record
@@ -249,6 +269,13 @@ registry, or detached window.
   must identify one page; an Outline-only descriptor opens through the
   document-link action, never an unregistered Route. Breadcrumb discovery
   does not restart a reader-canceled Outline reveal.
+  For a Run Tab the Outline lists its page's addresses instead (ADR-0182
+  decision 5): Results (Rows, and Batches where summaries were retained),
+  Plan (each retained phase, in the engine's names) and Profile (Operators,
+  Observations, where metrics were captured) — only what the Run has, nothing
+  under a queued or running Run, and no Operator Instances. It marks the
+  current address and opens its view; activating an address shows it, and
+  activating a view's row chooses that view as its evidence Tab does.
 - The Session owns its Revision, the pages and listings projected from its
   document, SQL draft, metrics checkbox, Run Records (and so its Current Run)
   and, after Reopen, the link to the Session that replaced it, but no durable
@@ -314,10 +341,12 @@ registry, or detached window.
   the whole window until release.
 - The default stacks the Outline under the Explorer in the Primary Side Bar,
   docks Properties alone in the Secondary Side Bar and keeps Preview, Physical
-  entries, Selected bytes and Run Result in the Panel (ADR-0174, ADR-0178). A
+  entries and Selected bytes in the Panel (ADR-0174, ADR-0178, ADR-0182). A
   Workspace window's requested layout is remembered across restarts in the
-  Workbench State Document (ADR-0173; schema 3 since ADR-0178, which reads a
-  schema 1 or 2 layout with Selected bytes inserted after Physical entries); a
+  Workbench State Document (ADR-0173; schema 4 since ADR-0182, which reads a
+  schema 1, 2 or 3 layout without Run Result, its Region's first remaining
+  View active where Run Result was, and a schema 1 or 2 layout with Selected
+  bytes inserted after Physical entries); a
   remembered layout the layout module refuses is ignored whole. The empty startup Welcome masks every Region without
   rewriting the request, until the first Tab or the reader opens one. An
   Editor Window starts from its owner's current layout, asked through the
@@ -329,12 +358,13 @@ registry, or detached window.
   active Tool, and Alignment. Restore reprojects the remembered request against
   the current viewport. This is ADR-0046's deliberate deviation from
   Code-OSS's Center-only top/bottom maximize behavior.
-- Tool availability is a pure active-Tab projection over seven fixed identities:
+- Tool availability is a pure active-Tab projection over six fixed identities:
   a File Tab exposes Properties and, when its producer declares data Preview,
   Preview; a page carrying `physical` blocks additionally exposes Physical
   entries; a page's Bytes page whose page holds its bytes additionally exposes
-  Selected bytes, which entering that page reveals as the results route
-  reveals Run Result; and a Run Tab exposes only Run Result. Navigating to a page whose
+  Selected bytes, which entering that page reveals; and a Run Tab exposes the
+  Explorer, the Outline and Properties, whose subject is its Run, so no Tool
+  is revealed when a Run ends or one of its views opens (ADR-0182). Navigating to a page whose
   projection has not been read changes no Tool availability. A page's detail
   read (ADR-0160) runs once a File Tab shows its projection, on its own for
   a local source and on the page's Read for a remote one; the projection, and
@@ -347,16 +377,15 @@ registry, or detached window.
   holds no window of the page it shows, the Tool reads that page's rows
   (ADR-0179): on its own for a local source, through the Session I/O's
   `ensurePreview`, and on the Tool's Read for a remote one. It offers no
-  Close. Run Result resolves only the active Run Tab's immutable
+  Close. A Run Tab's Properties resolves only the active Run Tab's immutable
   producer-bound snapshot.
 - An explicitly visible Tool region keeps its requested size even when no
   assigned Tool applies to the active Tab (ADR-0035). The pure projection names
   unassigned, inapplicable and reader-collapsed states. The adapter offers
   `region.toggle` to hide an inapplicable region; a genuinely empty region and
-  Tool drags retain the drop invitation. Run Result labels the existing Panel
-  maximize intent and keeps its context disclosure as a remembered
-  presentation choice (ADR-0173), without ownership changes or changes to
-  Arrow paging. Hiding the Panel's last Tool also leaves maximized mode.
+  Tool drags retain the drop invitation. On a Run Tab no Panel Tool applies,
+  so the Panel says so and offers its close action. Hiding the Panel's last
+  Tool also leaves maximized mode.
 - Physical entries is a contextual Tool View beside Preview, not a Preview
   mode, and never occupies the Preview window. It draws the current page's
   `physical` blocks, which only an explicit read projected; mounting or
@@ -372,6 +401,23 @@ registry, or detached window.
   frontend code must not parse Raw text to invent topology.
 - Projection node references are scoped to one Artifact and Projection version.
   They do not assert identity across Plan Phases, Execution Runs, or engines.
+- A Run page's Plan view draws one retained phase, Map or Raw. The selected
+  operator's quick look sits beside the Map (ADR-0182 decision 4): its kind,
+  label and attributes with its output schema, then its summary-type metrics
+  (today the bounded V2 node metrics), then the ways to its observations in
+  Profile and to its line in Raw. A Plan Phase Pair shows the same quick look
+  on each side; the Outline holds no inspector. Selections are transient
+  presentation of the page, keyed by artifact, and never part of a Route.
+- Show in Raw marks the operator's line through a presentation-only text
+  locator (`rawLineOfNode`): the k-th line naming the k-th operator with that
+  label, where the projection and the text count the same labels, and no
+  line where they do not. It never parses Raw text into topology.
+- Profile is interim. Its one data boundary, `src/workbench/runProfile.ts`,
+  reads the executed phase's bounded V2 node metrics (`boundedPlanMetrics`)
+  and states their coverage as captured; it fabricates no count and claims no
+  completeness. A Run with metrics off, or none captured, states why it has
+  no Profile. ADR-0181's evidence segment replaces that source behind the
+  same boundary.
 
 ## Security surface
 

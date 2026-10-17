@@ -1,11 +1,12 @@
 // Real recorded Worker frame, production renderers; browser presentation only.
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nProvider, useI18n } from "../../src/i18n";
 import { PlanPane } from "../../src/components/plan/PlanPane";
-import { PlanNodeInspector } from "../../src/components/plan/PlanNodeInspector";
-import { PlanInspectorProjectionProvider, resolvePlanInspectorEvidence, usePlanInspectorProjection } from "../../src/components/plan/PlanInspectorProjectionContext";
+import { MetricProfileView } from "../../src/components/plan/MetricProfileView";
 import { decodeQueryRunPayload, queryRunFromPayload } from "../../src/api/tabularPayload";
-import type { QueryRun } from "../../src/types";
+import type { QueryRun, RunProfilePart } from "../../src/types";
+import { runProfileSource } from "../../src/workbench/runProfile";
 import "@vscode/codicons/dist/codicon.css";
 import "../../src/styles.css";
 
@@ -21,16 +22,29 @@ const decoded = decodeQueryRunPayload(await response.arrayBuffer(), null, "brows
 const query = queryRunFromPayload(decoded, { runId: decoded.header.runId, sql: decoded.header.sql,
   durationMs: 0, providerId: null, targetBinding: null });
 
+/**
+ * The Plan view with its quick look beside the Map, and the interim Profile
+ * the Run page reads (ADR-0182), side by side over one recorded Run.
+ */
 function Fixture({ query }: { query: QueryRun }) {
   const { t } = useI18n();
-  const selection = usePlanInspectorProjection("fixture");
-  const inspector = resolvePlanInspectorEvidence(query, selection);
+  const source = runProfileSource(query);
+  const [part, setPart] = useState<RunProfilePart>("operators");
+  const [selected, setSelected] = useState<string | null>(null);
   return <div style={{ height: "100vh", display: "flex", flexDirection: "column", padding: 12, gap: 8 }}>
     <header><strong>{t("plan.fixtureRecorded")}</strong><small style={{ display: "block" }}>{t("plan.fixtureContext")}</small><code style={{ display: "block", overflowWrap: "anywhere" }}>{query.sql}</code></header>
-    <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: inspector ? "minmax(0, 1fr) 280px" : "minmax(0, 1fr)", gap: 8 }}>
-      <PlanPane query={query} height="fill" tabId="fixture" />
-      {inspector && <PlanNodeInspector artifact={inspector.artifact} node={inspector.node} />}
+    <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: source ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)", gap: 8 }}>
+      <PlanPane query={query} height="fill" />
+      {source && <div style={{ minHeight: 0, display: "grid", gridTemplateRows: "auto minmax(0, 1fr)" }}>
+        <div className="segmented-control">
+          {(["operators", "observations"] as const).map((item) => (
+            <button key={item} type="button" aria-pressed={part === item} onClick={() => setPart(item)}>{item}</button>
+          ))}
+        </div>
+        <MetricProfileView projection={source.projection} part={part} selectedNodeId={selected} onSelectNode={setSelected}
+          durationMs={query.durationMs} totalRows={query.totalRows} totalBatches={query.totalBatches} />
+      </div>}
     </div>
   </div>;
 }
-createRoot(document.querySelector<HTMLDivElement>("#fixture")!).render(<I18nProvider><PlanInspectorProjectionProvider><Fixture query={query} /></PlanInspectorProjectionProvider></I18nProvider>);
+createRoot(document.querySelector<HTMLDivElement>("#fixture")!).render(<I18nProvider><Fixture query={query} /></I18nProvider>);

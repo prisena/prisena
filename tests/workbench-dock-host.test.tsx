@@ -125,18 +125,16 @@ describe("Workbench Dock host", () => {
     );
   });
 
-  test("projects a Run Result as the sole effective Panel tab", () => {
-    const markup = renderDock(undefined, { views: ["workspaceExplorer", "activeTabOutline", "runResult"] });
+  test("a Run Tab's Tools draw no Panel tab and its Properties beside the page (ADR-0182)", () => {
+    const markup = renderDock(undefined, { views: ["workspaceExplorer", "activeTabOutline", "properties"] });
 
-    expect(markup).toContain('data-workbench-dock-tab-view="runResult"');
-    expect(markup).not.toContain('data-workbench-dock-tab-view="properties"');
+    expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="preview"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="physicalEntries"');
-    expect(markup).toContain(
-      'id="workbench-dock-tab-bottomPanel-runResult" type="button" role="tab" aria-selected="true" aria-controls="workbench-dock-panel-bottomPanel-runResult" tabindex="0"',
-    );
-    expect(markup).toContain("runResult-content");
-    expect(markup).not.toContain("file-content");
+    expect(markup).toContain('data-workbench-empty-region="bottomPanel"');
+    expect(markup).toContain('data-workbench-empty-reason="inapplicable"');
+    expect(markup).toContain("properties-content");
+    expect(markup).not.toContain("runResult-content");
     expect(markup).not.toContain("preview-content");
   });
 
@@ -159,7 +157,7 @@ describe("Workbench Dock host", () => {
     )).toBe(1);
     expect(applyLayout(state, { type: "view.reorder", view: "properties", toIndex: 1 })).toMatchObject({
       regions: {
-        bottomPanel: { views: ["preview", "properties", "physicalEntries", "selectedBytes", "runResult"] },
+        bottomPanel: { views: ["preview", "properties", "physicalEntries", "selectedBytes"] },
       },
     });
   });

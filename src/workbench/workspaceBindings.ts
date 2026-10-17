@@ -322,7 +322,7 @@ function sameSessionBinding(
     document: leftDocument,
     runSnapshot: leftRunSnapshot,
     runExecution: leftRunExecution,
-    runPages: leftRunPages,
+    runAddresses: leftRunAddresses,
     producer: leftProducer,
     query: leftQuery,
     ui: leftUi,
@@ -335,7 +335,7 @@ function sameSessionBinding(
     document: rightDocument,
     runSnapshot: rightRunSnapshot,
     runExecution: rightRunExecution,
-    runPages: rightRunPages,
+    runAddresses: rightRunAddresses,
     producer: rightProducer,
     query: rightQuery,
     ui: rightUi,
@@ -353,7 +353,7 @@ function sameSessionBinding(
     && leftDocument === rightDocument
     && leftRunSnapshot === rightRunSnapshot
     && leftRunExecution === rightRunExecution
-    && leftRunPages === rightRunPages
+    && leftRunAddresses === rightRunAddresses
     && leftProducer === rightProducer
     && leftQuery === rightQuery
     && sameSessionUiState(leftUi, rightUi);

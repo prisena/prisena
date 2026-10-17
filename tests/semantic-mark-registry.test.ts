@@ -93,7 +93,7 @@ describe("semantic mark registry", () => {
     for (const name of ["fieldRequired", "fieldOptional", "fieldRepeated"] as const) {
       expect(SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]].colorOwner).toBeNull();
     }
-    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(77);
+    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(78);
     expect(WORKBENCH_ICON_BINDINGS.pin).toBe("workbench.pin");
     expect(SEMANTIC_MARK_BY_ID["workbench.pin"].renditions.standard).toMatchObject({ provider: "codicon", name: "pinned" });
     // Cancel stops a Run: the stop square that answers Run's triangle, never
@@ -112,6 +112,11 @@ describe("semantic mark registry", () => {
     // file's, because the subject it states is not always a file.
     expect(WORKBENCH_ICON_BINDINGS.properties).toBe("workbench.properties");
     expect(SEMANTIC_MARK_BY_ID["workbench.properties"].renditions.standard).toMatchObject({ provider: "codicon", name: "info" });
+    // A Run page's Profile view has its own mark (ADR-0182): its Results
+    // keep the results mark and its Plan the plan mark.
+    expect(WORKBENCH_ICON_BINDINGS.profile).toBe("workbench.profile");
+    expect(SEMANTIC_MARK_BY_ID["workbench.profile"].renditions.standard).toMatchObject({ provider: "codicon", name: "pulse" });
+    expect(new Set([WORKBENCH_ICON_BINDINGS.results, WORKBENCH_ICON_BINDINGS.plan, WORKBENCH_ICON_BINDINGS.profile]).size).toBe(3);
   });
 
   test("every mark is reachable through a binding or the hand-drawn module", () => {

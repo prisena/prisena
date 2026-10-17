@@ -69,7 +69,7 @@ export const revealView = (view: WorkbenchViewId): WorkbenchLayoutTransition => 
 
 /** Every Bottom Panel View moved to the Secondary Side Bar, emptying the Panel. */
 export const EMPTY_BOTTOM_PANEL: readonly WorkbenchLayoutTransition[] = (
-  ["preview", "physicalEntries", "selectedBytes", "runResult"] as const
+  ["preview", "physicalEntries", "selectedBytes"] as const
 ).map((view) => moveView(view, "secondarySidebar"));
 
 /**

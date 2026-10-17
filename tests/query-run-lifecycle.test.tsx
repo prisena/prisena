@@ -383,20 +383,27 @@ test("a Run page states its outcome and carries Edit SQL; Use this SQL only when
       })}
       execution={runExecution({ state, durationMs: state === "running" ? null : 120,
         failure: state === "failed" ? PLANNING_FAILURE : null })}
-    >
-      <p>evidence</p>
-    </RunPage>
+      route={{ root: "run", view: "plan", phase: null }}
+      onNavigate={() => {}}
+      onSelectView={() => {}}
+    />
   </I18nProvider>);
   const running = render("running", "SELECT * FROM data");
   expect(running).toContain("Cancel query");
   expect(running).toContain("Edit SQL");
   expect(running).not.toContain("Use this SQL");
-  expect(running).not.toContain("evidence");
+  // A Run with no evidence yet has no views to choose (ADR-0182).
+  expect(running).not.toContain('aria-label="Run evidence"');
   const failed = render("failed", "SELECT 2");
   expect(failed).toContain("This SQL could not be planned.");
   expect(failed).toContain("Use this SQL");
   expect(failed).not.toContain("Cancel query");
-  expect(render("canceled", "SELECT * FROM data")).toContain("Run 1 was canceled.");
+  // Nothing is delivered for a failed or canceled Run yet, so its page states
+  // its outcome alone; partial evidence follows the Run Evidence segment.
+  expect(failed).not.toContain('aria-label="Run evidence"');
+  const canceled = render("canceled", "SELECT * FROM data");
+  expect(canceled).toContain("Run 1 was canceled.");
+  expect(canceled).not.toContain('aria-label="Run evidence"');
 });
 
 test("the editor submits the frozen Run Input, opens the Run at acceptance and cancels that Run", async () => {

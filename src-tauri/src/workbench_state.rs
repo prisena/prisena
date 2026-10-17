@@ -235,7 +235,7 @@ mod tests {
             "regions": {
                 "primarySidebar": region(serde_json::json!(["workspaceExplorer", "activeTabOutline"]), "workspaceExplorer", 280),
                 "secondarySidebar": region(serde_json::json!(["properties"]), "properties", 360),
-                "bottomPanel": region(serde_json::json!(["preview", "physicalEntries", "selectedBytes", "runResult"]), "preview", 220),
+                "bottomPanel": region(serde_json::json!(["preview", "physicalEntries", "selectedBytes"]), "preview", 220),
             },
             "collapsedViews": [],
             "viewSizes": { "workspaceExplorer": 236, "activeTabOutline": 412 },
@@ -270,6 +270,12 @@ mod tests {
             remember(&workspace, &zero_sized).unwrap_err(),
             serde_json::json!("workbenchLayoutInvalid")
         );
+        // The retired Run Result View is no View of schema 4 (ADR-0182): a
+        // body naming it never reaches the document.
+        let mut retired = layout.clone();
+        retired["regions"]["bottomPanel"]["views"] =
+            serde_json::json!(["preview", "physicalEntries", "selectedBytes", "runResult"]);
+        assert!(remember(&workspace, &retired).is_err());
 
         let choose = |choice: serde_json::Value| {
             get_ipc_response(

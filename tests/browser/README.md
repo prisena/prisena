@@ -141,8 +141,9 @@ This uses illustrative Arrow data in a browser client realm. It does not prove
 native Open/Query transport, WKWebView scheduling, native stderr collection or
 Editor Window handoff. An Editor Window's separate client realm does not share
 the owner's weak table correlations or pending grid probes; a grid commit
-there leaves the owner probe unobserved until it expires. Summary-only expiry
-is covered by the pure probe tests rather than this DOM fixture.
+there leaves the owner probe unobserved until it expires. Expiry while a Run
+page shows another view than its Rows is covered by the pure probe tests
+rather than this DOM fixture.
 
 ## Performance capture preview
 

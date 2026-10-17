@@ -1,11 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { PlanComparePane } from "../src/components/plan/PlanComparePane";
+import { I18nProvider } from "../src/i18n";
+import { PhasePairNodeEvidence, PlanComparePane } from "../src/components/plan/PlanComparePane";
 import { PlanPane } from "../src/components/plan/PlanPane";
 import { PlanNodeInspector } from "../src/components/plan/PlanNodeInspector";
-import {
-  resolvePlanInspectorEvidence,
-  type PlanInspectorProjection,
-} from "../src/components/plan/PlanInspectorProjectionContext";
 import type { PlanArtifact, QueryRun } from "../src/types";
 import {
   mockPlanArtifactFor,
@@ -13,66 +10,93 @@ import {
 } from "./planEvidenceFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { attributeOf, englishMarkup as render, openingTag } from "./markupQueries";
+import { buttonNamed, mountReactDom } from "./reactDomFixture";
 
-describe("single-Artifact Plan Inspector disclosure", () => {
-  test("wraps the populated Plan panel in the shared, initially expanded disclosure", () => {
+describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
+  test("shows one retained phase at a time, its phases a tablist over its artifact", () => {
     const markup = renderPlan(mockQueryRun);
-    const toggle = openingTag(markup, "data-panel-disclosure", "true");
-    const bodyId = attributeOf(toggle, "aria-controls");
-
-    expect(toggle).toContain('aria-expanded="true"');
-    expect(bodyId).not.toBe("");
-    expect(markup).toContain(`id="${bodyId}"`);
     expect(markup).toContain('role="tablist" aria-label="Native Plan phase"');
     expect(markup).toContain('role="tabpanel"');
+    // The Run page's evidence Tab already names Plan: no collapsible header repeats it.
+    expect(markup).not.toContain('data-panel-disclosure="true"');
+    // Map or Raw is a presentation choice; Profile is the Run page's own view.
+    const views = openingTag(markup, "aria-label", "Plan representation");
+    expect(views).toContain('role="toolbar"');
+    expect(markup).not.toMatch(/<button[^>]*>Profile<\/button>/);
   });
 
-  test("resolves typed operator evidence for the Outline Inspector", () => {
-    const resolved = resolvePlanInspectorEvidence(mockQueryRun, null);
-    expect(resolved).not.toBeNull();
-    const markup = render(
-      <PlanNodeInspector
-        artifact={resolved!.artifact}
-        node={resolved!.node}
-      />,
-    );
+  test("draws the phase its address names, the executed phase where it names none", () => {
+    const executed = renderPlan(mockQueryRun);
+    expect(openingTag(executed, "aria-selected", "true")).toContain('role="tab"');
+    expect(selectedPhase(executed)).toBe("physical.executed");
+    const optimized = render(<PlanPane query={mockQueryRun} phase="logical.optimized" onSelectPhase={() => {}} />);
+    expect(selectedPhase(optimized)).toBe("logical.optimized");
+    // A phase this Run did not retain falls back to its preferred phase.
+    const unknown = render(<PlanPane query={mockQueryRun} phase="physical.unknown" onSelectPhase={() => {}} />);
+    expect(selectedPhase(unknown)).toBe("physical.executed");
+  });
 
+  test("puts the selected operator's quick look beside the Map, once", () => {
+    const markup = renderPlan(mockQueryRun);
+    expect(markup).toContain('class="plan-structured-view has-quick-look"');
+    expect(markup.match(/captured operator evidence/g)).toHaveLength(1);
+    // Kind, label and attributes with the output schema first.
     expect(markup).toContain("outputSchema");
-    expect(markup).toContain("|-- borough: utf8 (nullable = true)");
     expect(markup).toContain("<pre>");
+    // Then its key metrics and the ways to the rest.
+    expect(markup).toContain("Key metrics");
+    expect(markup).toContain(">Show in Raw</button>");
   });
 
-  test("keeps the unavailable Plan body mounted behind the same disclosure contract", () => {
-    const markup = render(<PlanPane query={null} />);
-    const toggle = openingTag(markup, "data-panel-disclosure", "true");
-    const bodyId = attributeOf(toggle, "aria-controls");
+  test("offers Profile only for the phase whose operators Profile reads", () => {
+    const executed = mockPlanArtifactFor("physical.executed");
+    const shown: string[] = [];
+    const link = { artifactId: executed.artifactId, show: (nodeId: string) => { shown.push(nodeId); } };
+    const markup = render(<PlanPane query={mockQueryRun} onShowInProfile={link} />);
+    expect(markup).toMatch(/>All [\d,]+ in Profile<\/button>/);
+    const logical = render(<PlanPane query={mockQueryRun} phase="logical.optimized" onSelectPhase={() => {}}
+      onShowInProfile={link} />);
+    expect(logical).not.toMatch(/in Profile<\/button>/);
+    expect(logical).toContain(">Show in Raw</button>");
+  });
 
-    expect(toggle).toContain('aria-expanded="true"');
-    expect(markup).toContain(`id="${bodyId}"`);
+  test("Show in Raw draws the phase's Raw text with the operator's line marked", async () => {
+    const executed = mockPlanArtifactFor("physical.executed");
+    const dom = await mountReactDom(<I18nProvider><PlanPane query={mockQueryRun} height={480} /></I18nProvider>);
+    try {
+      await dom.click(buttonNamed(dom.container, "Show in Raw"));
+      expect(dom.container.querySelector('[aria-label="Raw Plan artifact for Physical executed"]')).not.toBeNull();
+      expect(buttonNamed(dom.container, "Raw").getAttribute("aria-pressed")).toBe("true");
+      const marked = dom.container.querySelector(".plan-line.is-marked");
+      const root = requiredOperatorProjection(executed).nodes[0]!;
+      if (marked) expect(marked.textContent).toContain(root.nativeKind);
+      else expect(dom.container.textContent).toContain("This operator's line is not located in the retained Raw text");
+    } finally { await dom.dispose(); }
+  });
+
+  test("names the Run that is not there, with nothing to read", () => {
+    const markup = render(<PlanPane query={null} />);
     expect(markup).toContain("Run a query to capture engine-native Plan evidence.");
   });
 
-  test("gives Profile the full central Plan surface without a second Inspector column", () => {
-    const markup = renderPlan(mockQueryRun);
-
-    expect(markup).toContain('role="region" aria-label="Profile"');
-    expect(markup).not.toContain("captured operator evidence");
-  });
-
-  test("gives Map the same full central surface", () => {
-    const artifact = withoutMetrics(mockPlanArtifactFor("physical.executed"));
-    const markup = renderPlan(queryWithArtifact(artifact));
-
-    expect(markup).toContain('role="region" aria-label="Map"');
-    expect(markup).not.toContain("captured operator evidence");
-  });
-
-  test("does not expose a single-Artifact Inspector control for Raw-only evidence", () => {
+  test("draws a Raw-only phase without a quick look", () => {
     const artifact = { ...mockPlanArtifactFor("physical.executed"), projections: [] };
     const markup = renderPlan(queryWithArtifact(artifact));
 
     expect(markup).toContain('role="region" aria-label="Raw Plan artifact for Physical executed"');
     expect(markup).not.toContain("captured operator evidence");
+  });
+
+  test("a Plan Phase Pair shows the same quick look on each side", () => {
+    const artifact = mockPlanArtifactFor("physical.executed");
+    const projection = requiredOperatorProjection(artifact);
+    const node = projection.nodes[0]!;
+    const side = render(<PhasePairNodeEvidence side="A" artifact={artifact} projection={projection} node={node}
+      onShowInProfile={() => {}} onShowInRaw={() => {}} />);
+    const quickLook = render(<PlanNodeInspector artifact={artifact} node={node} onShowInProfile={() => {}} onShowInRaw={() => {}} />);
+    // The tray holds exactly the quick look the Map draws beside it.
+    expect(side).toContain(quickLook);
+    expect(side).toContain(">Show in Raw</button>");
   });
 
   test("wraps Phase Pair content while keeping its header actions outside the toggle", () => {
@@ -92,48 +116,16 @@ describe("single-Artifact Plan Inspector disclosure", () => {
     expect(markup).toContain(`id="${bodyId}"`);
     expect(toggleMarkup).not.toContain("Single phase");
     expect(markup).toContain("Single phase");
-    // Its evidence trays stay outside any single-Artifact Inspector.
-    expect(markup).not.toContain("captured operator evidence");
   });
 
-  test("never recreates a central Inspector when multiple Plan Panes render", () => {
+  test("keeps one quick look to each Plan view", () => {
     const markup = render(
       <>
         <PlanPane query={mockQueryRun} />
         <PlanPane query={{ ...mockQueryRun, runId: "run · independent-pane" }} />
       </>,
     );
-    expect(markup).not.toContain("captured operator evidence");
-  });
-
-  test("keeps selection IDs scoped to one exact Run and Artifact", () => {
-    const artifact = mockPlanArtifactFor("physical.executed");
-    const projection = requiredOperatorProjection(artifact);
-    const nonRoot = projection.nodes.find(
-      (node) => !projection.roots.includes(node.id),
-    );
-    expect(nonRoot).toBeDefined();
-    // Inspects that node's Profile in this Run's Artifact unless a case changes one field.
-    const resolve = (change: Partial<PlanInspectorProjection>) => resolvePlanInspectorEvidence(mockQueryRun, {
-      runId: mockQueryRun.runId,
-      mode: "inspect",
-      artifactId: artifact.artifactId,
-      nodeId: nonRoot!.id,
-      representation: "profile",
-      ...change,
-    });
-
-    const selected = resolve({});
-    expect(selected?.artifact.artifactId).toBe(artifact.artifactId);
-    expect(selected?.node?.id).toBe(nonRoot!.id);
-
-    const staleRun = resolve({ runId: "run · stale" });
-    expect(staleRun?.node?.id).not.toBe(nonRoot!.id);
-
-    const unknownArtifact = resolve({ artifactId: "artifact · stale" });
-    expect(unknownArtifact?.node?.id).not.toBe(nonRoot!.id);
-    expect(resolve({ mode: "phasePair" })).toBeNull();
-    expect(resolve({ representation: "raw" })).toBeNull();
+    expect(markup.match(/captured operator evidence/g)).toHaveLength(2);
   });
 });
 
@@ -141,14 +133,10 @@ function renderPlan(query: QueryRun) {
   return render(<PlanPane query={query} />);
 }
 
-function withoutMetrics(artifact: PlanArtifact): PlanArtifact {
-  return {
-    ...artifact,
-    projections: artifact.projections.map((projection) => ({
-      ...projection,
-      nodes: projection.nodes.map((node) => ({ ...node, metrics: [] })),
-    })),
-  };
+/** The engine id of the selected phase tab. */
+function selectedPhase(markup: string): string | null {
+  const tab = markup.match(/<button[^>]*role="tab"[^>]*aria-selected="true"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+  return tab.match(/<small>([^<]+)<\/small>/)?.[1] ?? null;
 }
 
 function queryWithArtifact(artifact: PlanArtifact): QueryRun {

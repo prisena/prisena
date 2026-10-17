@@ -28,8 +28,8 @@ function manyOperators(count: number) {
   const expanded = { ...projection, nodes, edges: [], roots: nodes.map(node => node.id) };
   return { artifact: { ...artifact, projections: [expanded] }, projection: expanded };
 }
-const props = (projection: PlanProjection) => ({ projection, selectedNodeId: projection.nodes[0].id,
-  onSelectNode: () => {}, durationMs: 20, totalRows: 1, totalBatches: 1 });
+const props = (projection: PlanProjection, part: "operators" | "observations" = "operators") => ({ projection,
+  selectedNodeId: projection.nodes[0].id, onSelectNode: () => {}, durationMs: 20, totalRows: 1, totalBatches: 1, part });
 
 describe("located plan shortfalls", () => {
   test("merges exact warnings across all three scopes without losing occurrence counts or references", () => {
@@ -77,23 +77,23 @@ describe("located plan shortfalls", () => {
     expect(markup).toContain("at least 1 input roots omitted");
     expect(markup).toContain("descendants not counted");
   });
-  test("operator links select the referenced node and the sequence disclosure retains incomplete scaling", async () => {
+  test("operator links select the referenced node and Observations retains incomplete scaling", async () => {
     const { artifact, projection } = evidence();
     let selected = "";
-    const dom = await mountReactDom(<I18nProvider><PlanCaptureWarnings runWarnings={[]} artifact={artifact} projection={projection} onSelectNode={id => { selected = id; }} /><MetricProfileView {...props(projection)} /></I18nProvider>);
+    const dom = await mountReactDom(<I18nProvider><PlanCaptureWarnings runWarnings={[]} artifact={artifact} projection={projection} onSelectNode={id => { selected = id; }} /><MetricProfileView {...props(projection, "observations")} /></I18nProvider>);
     try {
       const link = dom.container.querySelector<HTMLButtonElement>(".plan-warning-operators button")!;
       await dom.click(link);
       expect(selected).toBe(projection.nodes[0].id);
-      const sequenceButton = buttonNamed(dom.container, `All metric sequences (${createMetricProfileModel(projection).summary.metricKeyCount})`);
-      expect(sequenceButton.getAttribute("aria-expanded")).toBe("false");
-      await dom.click(sequenceButton);
-      expect(sequenceButton.getAttribute("aria-expanded")).toBe("true");
+      // Observations is Profile's second view, chosen by the Run page (ADR-0182).
+      expect(createMetricProfileModel(projection).summary.metricKeyCount).toBeGreaterThan(0);
       expect(dom.container.querySelector('[role="listbox"]')).not.toBeNull();
       expect(dom.container.querySelectorAll(".plan-profile-observation__bar:not(.is-unavailable)")).toHaveLength(0);
-      await dom.click(buttonNamed(dom.container, "Show operators"));
-      expect(dom.container.querySelector(".plan-profile-operators")).not.toBeNull();
+      expect(dom.container.querySelector(".plan-profile-operators")).toBeNull();
     } finally { await dom.dispose(); }
+    const operators = englishMarkup(<MetricProfileView {...props(projection, "operators")} />);
+    expect(operators).toContain('class="plan-profile-operators"');
+    expect(operators).not.toContain('role="listbox"');
   });
   test("the full 2,048 affected operators remain reachable through bounded link windows", async () => {
     const { artifact, projection } = manyOperators(2048);

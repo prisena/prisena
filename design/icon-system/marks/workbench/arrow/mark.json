@@ -1,7 +1,7 @@
 {
   "id": "workbench.arrow",
   "namespace": "workbench",
-  "meaning": "The Arrow batches page of a Run.",
+  "meaning": "A Run's Arrow batches: the batch summaries its Results view reads as Batches.",
   "colorOwner": null,
   "renditions": {
     "standard": {

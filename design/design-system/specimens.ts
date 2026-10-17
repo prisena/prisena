@@ -675,7 +675,7 @@ const NAVIGATION: readonly Specimen[] = [
   <div class="workbench-dock-tabs">
     <div class="workbench-dock-tabs__tablist" role="tablist" aria-label="Panel · Tool views">
       <div class="workbench-dock-tab is-active" role="presentation"><button type="button" role="tab" aria-selected="true" tabindex="0" class="is-active">${icon("preview")}<span>${t("shell.previewView")}</span></button></div>
-      <div class="workbench-dock-tab" role="presentation"><button type="button" role="tab" aria-selected="false" tabindex="-1">${icon("results")}<span>${t("shell.runResultView")}</span></button></div>
+      <div class="workbench-dock-tab" role="presentation"><button type="button" role="tab" aria-selected="false" tabindex="-1">${icon("introspect")}<span>${t("shell.physicalEntriesView")}</span></button></div>
       <div class="workbench-dock-tab" role="presentation"><button type="button" role="tab" aria-selected="false" tabindex="-1">${icon("bytes")}<span>${t("shell.selectedBytesView")}</span></button></div>
     </div>
     <div class="workbench-dock-tabs__actions" role="presentation">
@@ -1000,10 +1000,10 @@ const FEEDBACK: readonly Specimen[] = [
     id: "empty",
     title: "Empty and unavailable",
     note: "An empty surface names what is missing and, where one exists, the one action that fills it. A scope the Preview cannot serve says so with its reason and code — absence is a reasoned state, never a blank or a zero.",
-    cite: "layout-modes.css:5-8 · document.css:404-419 · en.ts:1280-1281",
+    cite: "RunEvidence.tsx RunProfile · query-run.css run-view · document.css:404-419",
     wide: true,
     layout: "block",
-    html: `<div class="run-empty-state" style="min-height:180px"><span aria-hidden="true">${icon("plan")}</span><strong>${t("run.emptyTitle")}</strong><p>${t("run.emptyMessage")}</p><button type="button">${t("commandCenter.runTab")}</button></div>
+    html: `<div class="run-view run-view--empty" role="status" style="min-height:120px"><p>${t("run.profileOff", { name: "Run 3" })}</p><button type="button" class="control-button">${t("run.useThisSqlWithMetrics")}</button></div>
 <div class="document-rows-unavailable" role="status">${icon("unavailable")}<div><strong>${t("document.rowsUnavailableTitle")}</strong><p>This scope's rows cannot be located from the retained structure: the Page carries no row range.</p><code>pageRowRangeUnknown</code></div></div>`,
   },
 ];

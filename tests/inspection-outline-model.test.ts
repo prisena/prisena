@@ -38,7 +38,7 @@ import type {
   InspectionSessionBinding,
 } from "../src/types";
 import { MAX_SESSION_OUTLINE_NODES } from "../src/workbench/documentState";
-import { offeredRunPages } from "../src/workbench/runPages";
+import { offeredRunAddresses } from "../src/workbench/runPages";
 import { PARQUET_PAGES, mockOverview, operation, parquetDocument, recordedListing, recordedPage } from "./documentFixtures";
 import { fileTabBinding, runExecution, sessionBinding } from "./sessionFixtures";
 import { mockQueryRun } from "./tabularFixtures";
@@ -50,9 +50,13 @@ const labels: InspectionNavigationLabels = {
   revision: "Revision",
   query: "Query",
   run: "Run",
-  runSummary: "Summary",
-  plans: "Plans",
-  arrow: "Arrow",
+  runResults: "Results",
+  runRows: "Rows",
+  runBatches: "Batches",
+  runPlan: "Plan",
+  runProfile: "Profile",
+  runOperators: "Operators",
+  runObservations: "Observations",
   loading: "Listing…",
   loadMore: "Load more",
   loadMoreAria: (label) => `Load more children of ${label}`,
@@ -326,7 +330,7 @@ describe("the document Outline", () => {
 });
 
 describe("Run Tabs and Quick Access", () => {
-  test("a produced Run exposes exactly the shared pages its evidence offers", () => {
+  test("a produced Run lists its page's addresses: Results, its phases and Profile (ADR-0182)", () => {
     const runTab = {
       ...fileTabBinding(),
       kind: "run" as const,
@@ -335,13 +339,19 @@ describe("Run Tabs and Quick Access", () => {
       displayOrdinal: 1,
       pinned: false,
       execution: runExecution({ runId: mockQueryRun.runId }),
-      route: { root: "run" as const, page: "summary" as const },
+      route: { root: "run" as const, view: "results" as const, part: "rows" as const },
       producer: null,
     };
     const current: InspectionSessionBinding = { ...sessionBinding({ tab: runTab, runSnapshot: mockQueryRun }),
-      runPages: offeredRunPages(mockQueryRun) };
-    const projected = rows(current, ["run"]);
-    expect(projected.map((row) => row.id)).toEqual(["run", "run:summary", "run:plans", "run:arrow"]);
+      runAddresses: offeredRunAddresses(mockQueryRun) };
+    const projected = rows(current, ["run", "run:results", "run:plan", "run:profile"]);
+    expect(projected.map((row) => row.id)).toEqual([
+      "run",
+      "run:results", "run:results:rows", "run:results:batches",
+      "run:plan", ...mockQueryRun.planEvidence.artifacts.map((artifact) => `run:plan:${artifact.phase.nativeId}`),
+      "run:profile", "run:profile:operators", "run:profile:observations",
+    ]);
+    expect(projected.filter((row) => row.current).map((row) => row.id)).toEqual(["run:results:rows"]);
   });
 
   test("Quick Access offers the pages the Session can open without a read", () => {

@@ -187,10 +187,6 @@
 .workbench-dock-region.is-tabbed .shared-tab-outline { background: var(--surface-workbench); }
 .shared-tab-outline.is-content-only.is-expanded { height: 100%; }
 .shared-tab-outline.is-content-only > div { height: 100%; }
-.shared-tab-outline.is-content-only > div.has-plan-inspector { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
-.shared-tab-outline.is-content-only > div.has-plan-inspector > .inspection-session-outline { max-height: 126px; padding-bottom: 6px; border-bottom: 1px solid var(--border-tool); }
-.shared-tab-outline__plan-inspector { min-width: 0; min-height: 0; overflow: hidden; }
-.shared-tab-outline__plan-inspector > .plan-node-inspector { width: 100%; height: 100%; background: transparent; }
 .shared-tab-outline__empty { margin: 0; padding: 18px 12px; color: var(--text-muted); font-size: 12px; text-align: center; }
 
 /* The Properties Tool View (ADR-0158, the File Tool of ADR-0156): the
@@ -221,6 +217,7 @@
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-snapshot { --properties-tone: var(--semantic-metadata); }
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-manifest { --properties-tone: var(--level-manifest); }
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-data { --properties-tone: var(--semantic-data); }
+.properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-run { --properties-tone: var(--run-marker); }
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-level-1 { --properties-tone: var(--level-1); }
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-level-2 { --properties-tone: var(--level-2); }
 .properties-tool-view :is(.properties-tool__identity, .properties-tool__group).is-level-3 { --properties-tone: var(--level-3); }

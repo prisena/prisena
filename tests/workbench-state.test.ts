@@ -111,6 +111,31 @@ describe("Workbench state", () => {
     expect(rememberedWorkbenchLayout()).toBeNull();
   });
 
+  test("reads schema 4's six Views, and refuses a layout naming the Run Result View (ADR-0182)", async () => {
+    // The Host reads a schema 1, 2 or 3 document as schema 4 before any window
+    // sees it (crates/prisena-core); a view still naming `runResult` is no
+    // schema 4 layout, so the window starts from the defaults.
+    const retired = {
+      ...remembered,
+      regions: { ...remembered.regions, bottomPanel: { ...remembered.regions.bottomPanel,
+        views: [...remembered.regions.bottomPanel.views, "runResult"], activeViewId: "runResult" } },
+      viewSizes: { ...remembered.viewSizes, runResult: 240 },
+    };
+    for (const layout of [retired, { ...remembered, viewSizes: { runResult: 240 } }]) {
+      const fake = fakeBridge(async () => ({ layout, presentation: { "workbench.plan-map.zoom": "110" } }));
+      resetWorkbenchStateForTests(fake.bridge);
+      await loadWorkbenchState();
+      expect(rememberedWorkbenchLayout()).toBeNull();
+      expect(WORKBENCH_PRESENTATION.read("plan-map.zoom")).toBeNull();
+    }
+    const current = fakeBridge(async () => ({ layout: remembered, presentation: {} }));
+    resetWorkbenchStateForTests(current.bridge);
+    await loadWorkbenchState();
+    const views = Object.values(rememberedWorkbenchLayout()!.regions).flatMap((region) => region.views);
+    expect(views).toHaveLength(6);
+    expect(views).not.toContain("runResult");
+  });
+
   test("hands a layout back once the reader pauses, and never repeats one", async () => {
     const fake = fakeBridge(async () => ({ layout: remembered, presentation: {} }));
     resetWorkbenchStateForTests(fake.bridge);

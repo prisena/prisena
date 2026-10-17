@@ -62,6 +62,7 @@ describe("the operator reading's metric lists", () => {
     const markup = englishMarkup(
       <OperatorReading
         projection={projection}
+        part="operators"
         selectedNodeId={null}
         onSelectNode={() => {}}
         durationMs={1_840}

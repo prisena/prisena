@@ -78,7 +78,7 @@ export function runTabBinding(
     displayOrdinal: 1,
     pinned: false,
     execution: runExecution({ runId }),
-    route: { root: "run", page: "results" },
+    route: { root: "run", view: "results", part: "rows" },
     producer: null,
     ...overrides,
   };

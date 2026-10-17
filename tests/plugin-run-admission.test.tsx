@@ -2,7 +2,7 @@ import { queryFailureFromError } from "../src/workbench/queryFailure";
 import { describe, expect, test } from "bun:test";
 import { mockOverview } from "./documentFixtures";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { admitRunPublication, offeredRunPages } from "../src/workbench/runPages";
+import { admitRunPublication, offeredRunAddresses } from "../src/workbench/runPages";
 import { inspectorApi } from "../src/api";
 import { freshMockOverview, loadBrowserMockSeed } from "../src/api/browserFixtures";
 import { browserMockDocumentQueryRun } from "../src/api/browserMockDocuments";
@@ -57,12 +57,14 @@ function runTabs(state: InspectorWorkspaceState) {
 }
 
 describe("every plugin's Run is the one shared Run", () => {
-  test("offered pages follow the Run's own evidence, whichever plugin produced it", () => {
+  test("offered addresses follow the Run's own evidence, whichever plugin produced it", () => {
     const parquet = mockParquetPluginRun("run-parquet");
     const counted = parquetPluginRun({ ...mockQueryRun, runId: "run-count" }, COUNT_PROVIDER);
-    expect(offeredRunPages(parquet)).toEqual(["summary", "plans", "arrow"]);
-    expect(offeredRunPages(counted)).toEqual(offeredRunPages(parquet));
-    expect(offeredRunPages(parquet)).toBe(offeredRunPages(parquet));
+    expect(offeredRunAddresses(parquet)).toMatchObject({ delivered: true, batches: true, profile: true });
+    expect(offeredRunAddresses(parquet).phases.map((phase) => phase.id)).toEqual(
+      mockQueryRun.planEvidence.artifacts.map((artifact) => artifact.phase.nativeId));
+    expect(offeredRunAddresses(counted)).toEqual(offeredRunAddresses(parquet));
+    expect(offeredRunAddresses(parquet)).toBe(offeredRunAddresses(parquet));
   });
 });
 
@@ -174,7 +176,7 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     const [first] = runTabs(state);
     if (first?.kind !== "run") throw new Error("Missing older Run Tab");
     state = reduce(state, { type: "tab/navigate", sourceTabId: first.id, route: { root: "run",
-      page: "plans" } });
+      view: "plan", phase: "physical.executed" } });
     state = reduce(running(state, "session-a", "attempt-2", "run-newer"), { type: "run/succeeded",
       sessionId: "session-a", attemptId: "attempt-2", query: newer });
     const tabs = runTabs(state);
@@ -183,11 +185,13 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     if (oldTab?.kind !== "run") throw new Error("Older Run Tab disappeared");
     expect(oldTab.run).toBe(first.run);
     expect(oldTab.run).toEqual({ ...older, displayOrdinal: 1 });
-    expect(offeredRunPages(oldTab.run)).toContain("plans");
-    expect(oldTab.route).toEqual({ root: "run", page: "plans" });
+    expect(offeredRunAddresses(oldTab.run).phases.length).toBeGreaterThan(0);
+    expect(oldTab.route).toEqual({ root: "run", view: "plan", phase: "physical.executed" });
     const newTab = tabs.find(tab => tab.id !== first.id);
     expect(newTab?.kind === "run" && newTab.run).toEqual({ ...newer, displayOrdinal: 2 });
-    expect(newTab?.kind === "run" && offeredRunPages(newTab.run)).not.toContain("plans");
+    expect(newTab?.kind === "run" && offeredRunAddresses(newTab.run).phases).toEqual([]);
+    // The chosen view carried to the newer Run's page, which retained no phase.
+    expect(newTab?.kind === "run" && newTab.route).toEqual({ root: "run", view: "plan", phase: null });
   });
 });
 

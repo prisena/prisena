@@ -81,7 +81,7 @@ describe("Pane-local Tab source labels", () => {
     const runTab = (tabId: string, path: string, name: string, runId: string, ordinal: number, sql: string): WorkspaceTabBinding => ({
       ...file(tabId, path, name), kind: "run", runId, displayOrdinal: ordinal, pinned: false,
       execution: runExecution({ runId, displayOrdinal: ordinal, input: { sql, captureProfile: { runtimeMetrics: "collect" } } }),
-      route: { root: "run", page: "summary" },
+      route: { root: "run", view: "results", part: "rows" },
     });
     const first = runTab("a", "/warehouse/orders.parquet", "orders.parquet", "opaque-a", 3, "SELECT COUNT(*) FROM data");
     const second = runTab("b", "/warehouse/customers.parquet", "customers.parquet", "opaque-b", 3, "SELECT\nCOUNT(*) FROM data");
@@ -125,7 +125,7 @@ describe("Tab label presentation", () => {
     const run: WorkspaceTabBinding = {
       ...source, tabId: "run-tab", kind: "run", runId: "opaque-run", displayOrdinal: 3, pinned: true,
       execution: runExecution({ runId: "opaque-run", displayOrdinal: 3, input: { sql, captureProfile: { runtimeMetrics: "collect" } } }),
-      route: { root: "run", page: "summary" },
+      route: { root: "run", view: "results", part: "rows" },
     };
     const pane = paneOf(sessionBinding({ tab: source }));
     pane.tabs = [source, run];
@@ -147,7 +147,7 @@ describe("Tab label presentation", () => {
       execution: runExecution({
         runId: `opaque-${ordinal}`, displayOrdinal: ordinal, state, input: { sql, captureProfile: { runtimeMetrics: "collect" } },
       }),
-      route: { root: "run", page: "summary" },
+      route: { root: "run", view: "results", part: "rows" },
     });
     const runs = [run(9, "succeeded"), run(12, "failed"), run(88, "failed"), run(123, "canceled"), run(1234, "failed")];
     const pane = paneOf(sessionBinding({ tab: source }));
@@ -162,7 +162,7 @@ describe("Tab label presentation", () => {
     expect(openingTag(strip("run-1234"), "role", "tab")).toContain(sql);
 
     const active = runs[4];
-    const route = { root: "run", page: "summary" } as const;
+    const route = { root: "run", view: "results", part: "rows" } as const;
     const activePane = paneOf({ ...sessionBinding({ tab: source }), route, runExecution: active.execution, tab: active });
     activePane.tabs = [source, ...runs];
     const activeTab = elementWith(renderWorkbench([activePane]), "data-workspace-tab", active.tabId);

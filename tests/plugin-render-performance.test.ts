@@ -251,26 +251,26 @@ test("a real grid viewport commits once from its Job start without claiming a pa
   expect(f.probe.hasPendingGrid("job-grid")).toBe(false);
 });
 
-test("Summary and Rows commit independently for the same Query Job", () => {
+test("the Run page and its Rows commit independently for the same Query Job", () => {
   const f = fixture();
   f.probe.arm(f.context, { key: "job-query", jobId: "job-query" }, 0);
   f.probe.arm(f.context, { key: "job-query", jobId: "job-query", kind: "grid" }, 0);
-  const summaryCleanup = f.probe.committed("job-query");
+  const pageCleanup = f.probe.committed("job-query");
   expect(f.stages()).toEqual(["renderCommit"]);
   expect(f.timers.size).toBe(2);
   f.probe.committed("job-query", "grid");
   expect(f.stages()).toEqual(["renderCommit", "gridFirstVisible"]);
   f.nextFrame();
   f.nextFrame();
-  summaryCleanup?.();
+  pageCleanup?.();
   expect(f.stages()).toEqual(["renderCommit", "gridFirstVisible", "firstFrameOpportunity"]);
   expect(f.flushes).toBe(2);
 });
 
-test("a Query left in Summary and an empty grid expire without claiming visible rows", () => {
+test("a Run page on another view than its Rows and an empty grid expire without claiming visible rows", () => {
   const f = fixture();
   // Neither route calls committed(kind=grid): only a real nonempty viewport can.
-  for (const key of ["job-summary", "job-empty"]) {
+  for (const key of ["job-plan-view", "job-empty"]) {
     f.probe.arm(f.context, { key, jobId: key, kind: "grid" }, 0);
     f.nextTimeout();
     f.probe.committed(key, "grid");
@@ -282,7 +282,7 @@ test("a Query left in Summary and an empty grid expire without claiming visible 
   expect(f.timers.size).toBe(0);
 });
 
-test("grid expiry cannot consume a pending Summary and hidden grids never claim visibility", () => {
+test("grid expiry cannot consume a pending page commit and hidden grids never claim visibility", () => {
   const f = fixture(false);
   f.probe.arm(f.context, { key: "job-grid", jobId: "job-grid" }, 0);
   f.probe.arm(f.context, { key: "job-grid", jobId: "job-grid", kind: "grid" }, 0);

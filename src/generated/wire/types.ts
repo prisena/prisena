@@ -1685,12 +1685,12 @@ export type WorkbenchPanelAlignment = ("left" | "center" | "right" | "justify");
  */
 export type WorkbenchPanelPosition = ("bottom" | "left" | "right");
 /**
- * One Tool View the Workbench owns.
+ * One Tool View the Workbench owns: the closed set of six (ADR-0182).
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "WorkbenchViewId".
  */
-export type WorkbenchViewId = ("workspaceExplorer" | "activeTabOutline" | "properties" | "preview" | "physicalEntries" | "selectedBytes" | "runResult");
+export type WorkbenchViewId = ("workspaceExplorer" | "activeTabOutline" | "properties" | "preview" | "physicalEntries" | "selectedBytes");
 export type WorkerAvailabilityStatusV1 = ("notStarted" | "starting" | "ready" | "failed" | "stopping");
 export type WorkerJobCatalogState = ("verified" | "unresolved");
 export type WorkerJobPolicyConstraint = ("catalogUnresolved" | "workerUnavailable" | "acknowledgementPending" | "acknowledgementTimedOut" | "policyRejected" | "workerProtocolFailed");
@@ -4930,7 +4930,7 @@ export interface WorkbenchLayoutRegions {
  */
 export interface WorkbenchLayoutState {
     /**
-     * @maxItems 7
+     * @maxItems 6
      */
     readonly collapsedViews: readonly WorkbenchViewId[];
     readonly panelAlignment: WorkbenchPanelAlignment;
@@ -4956,7 +4956,7 @@ export interface WorkbenchRegionState {
     readonly activeViewId: (WorkbenchViewId | null);
     readonly requestedSize: number;
     /**
-     * @maxItems 7
+     * @maxItems 6
      */
     readonly views: readonly WorkbenchViewId[];
     readonly visible: boolean;
@@ -4990,7 +4990,6 @@ export interface WorkbenchViewSizes {
     readonly physicalEntries?: number;
     readonly preview?: number;
     readonly properties?: number;
-    readonly runResult?: number;
     readonly selectedBytes?: number;
     readonly workspaceExplorer?: number;
 }

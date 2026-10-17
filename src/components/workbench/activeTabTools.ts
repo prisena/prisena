@@ -13,12 +13,10 @@ import type {
   DocumentBlockTool,
   DocumentPreviewSlot,
   InspectionSessionBinding,
+  QueryRun,
+  QueryRunExecution,
 } from "../../types";
 import type { WorkbenchViewId } from "../../workbenchLayout";
-import {
-  projectActiveRunContext,
-  type ActiveRunContext,
-} from "./activeRunContext";
 
 /** One block of the active page, by its position on the page. */
 export interface ActivePageBlock {
@@ -94,6 +92,24 @@ export interface ActivePropertiesContext {
   readonly blocks: readonly ActivePageBlock[];
 }
 
+/**
+ * What the Properties Tool states on a Run Tab (ADR-0182 decision 3): its
+ * subject is the Run, the same on every view of the Run's page and never
+ * following a selection on it.
+ */
+export interface ActiveRunPropertiesContext {
+  readonly kind: "runProperties";
+  readonly sessionId: string;
+  readonly tabId: string;
+  /** The accepted Run the Tab holds, whatever its state. */
+  readonly execution: QueryRunExecution;
+  /**
+   * The Run's delivered evidence, once it succeeded; `null` before, for any
+   * other end, and for a snapshot that is not this Tab's own Run.
+   */
+  readonly run: QueryRun | null;
+}
+
 export type ActiveTabToolsProjection =
   | {
       readonly activeTabKind: "none";
@@ -102,7 +118,6 @@ export type ActiveTabToolsProjection =
       readonly preview: null;
       readonly physicalEntries: null;
       readonly selectedBytes: null;
-      readonly runResult: null;
     }
   | {
       readonly activeTabKind: "file";
@@ -111,16 +126,14 @@ export type ActiveTabToolsProjection =
       readonly preview: ActivePreviewContext | null;
       readonly physicalEntries: ActivePhysicalContext | null;
       readonly selectedBytes: ActiveSelectedBytesContext | null;
-      readonly runResult: null;
     }
   | {
       readonly activeTabKind: "run";
       readonly availableViews: readonly WorkbenchViewId[];
-      readonly properties: null;
+      readonly properties: ActiveRunPropertiesContext;
       readonly preview: null;
       readonly physicalEntries: null;
       readonly selectedBytes: null;
-      readonly runResult: ActiveRunContext | null;
     };
 
 const SHELL_VIEWS = [
@@ -133,9 +146,11 @@ const FILE_VIEWS = [
   "properties",
 ] as const satisfies readonly WorkbenchViewId[];
 
+// A Run is read on its page (ADR-0182): its Tab admits the Explorer, the
+// Outline of its page's addresses and Properties stating the Run.
 const RUN_VIEWS = [
   ...SHELL_VIEWS,
-  "runResult",
+  "properties",
 ] as const satisfies readonly WorkbenchViewId[];
 
 /** The active page's identity and projected blocks; none on a non-document route. */
@@ -216,7 +231,8 @@ function projectProperties(
  * with nothing to preview); the Physical entries Tool only while the page it
  * shows has blocks that Tool presents; and the Selected bytes Tool only while
  * it shows a page's Bytes page with the page's bytes (ADR-0178). A Run Tab
- * offers only its immutable result.
+ * offers Properties, whose subject is its Run (ADR-0182); its Results, Plan
+ * and Profile are its page's, so no Tool is offered for them.
  */
 export function projectActiveTabTools(
   session: InspectionSessionBinding | null,
@@ -230,18 +246,16 @@ export function projectActiveTabTools(
       preview: null,
       physicalEntries: null,
       selectedBytes: null,
-      runResult: null,
     };
   }
-  if (session.tab.kind !== "file") {
+  if (session.tab.kind === "run") {
     return {
       activeTabKind: "run",
       availableViews: RUN_VIEWS,
-      properties: null,
+      properties: projectRunProperties(session, session.tab),
       preview: null,
       physicalEntries: null,
       selectedBytes: null,
-      runResult: projectActiveRunContext(session),
     };
   }
   const producer = session.producer ?? session.document.overview.worker ?? null;
@@ -272,7 +286,29 @@ export function projectActiveTabTools(
     preview,
     physicalEntries,
     selectedBytes,
-    runResult: null,
+  };
+}
+
+/**
+ * The Run a Run Tab's Properties states: the Tab's own accepted Run, with its
+ * delivered evidence only when that evidence is exactly this Tab's Run under
+ * the producer the Tab froze. A mismatched snapshot fails closed, so a newer
+ * Session result never reads as an older Run Tab's.
+ */
+function projectRunProperties(
+  session: InspectionSessionBinding,
+  tab: Extract<InspectionSessionBinding["tab"], { kind: "run" }>,
+): ActiveRunPropertiesContext {
+  const run = session.runSnapshot ?? null;
+  const own = run !== null
+    && run.runId === tab.runId
+    && run.providerId === (tab.producer?.workerGroupId ?? null);
+  return {
+    kind: "runProperties",
+    sessionId: tab.sessionId,
+    tabId: tab.tabId,
+    execution: tab.execution,
+    run: own ? run : null,
   };
 }
 

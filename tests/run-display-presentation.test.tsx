@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider, messages, interpolate, type MessageKey } from "../src/i18n";
 import { runDisplayName } from "../src/workbench/runDisplayName";
-import { RunSummaryPage, RunResultsPage, ArrowAccountPage } from "../src/components/run/RunAccountPages";
+import { RunPage } from "../src/components/run/RunPage";
 import { QueryEditor } from "../src/components/query/QueryViews";
 import { PlanPane } from "../src/components/plan/PlanPane";
 import { PlanComparePane } from "../src/components/plan/PlanComparePane";
@@ -11,7 +11,8 @@ import { createInspectorWorkspaceState } from "../src/workbench/workspaceReducer
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
 import { breadcrumbTrail } from "../src/components/workbench/PaneNavigation";
 import { completeFormatFrontends } from "./workspaceFixtures";
-import { noopSessionActions, sessionQuery } from "./sessionFixtures";
+import { noopSessionActions, runExecution, sessionBinding, sessionQuery } from "./sessionFixtures";
+import { runTabBinding } from "./workspaceFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { mockOverview } from "./documentFixtures";
 
@@ -38,34 +39,27 @@ test("Run ordinal presentation uses the i18n number formatter", () => {
   expect(runDisplayName({ ...run, displayOrdinal: 1000 }, t)).toBe("Run 1,000 · SELECT COUNT(*) FROM data");
 });
 
-test("Plans and Phase Pair headers name the Run, retaining the producer and exact handle", () => {
-  const headers = [
-    <PlanPane query={run} />,
-    <PlanComparePane runId={run.runId} displayName={name} evidence={run.planEvidence} height="fill" onClose={() => {}} />,
-  ];
-  for (const header of headers) {
-    const markup = renderToStaticMarkup(<I18nProvider>{header}</I18nProvider>);
-    expect(markup).toContain(`title="${run.runId}"`);
-    expect(markup).toContain(name);
-    expect(markup).toContain(run.planEvidence.producer.namespace);
-    expect(markup).toContain(run.planEvidence.producer.engineVersion);
-  }
+test("the Plan view keeps its producer and exact handle; the Phase Pair header names the Run", () => {
+  // The Run page names the Run; its Plan view states where the plan came from.
+  const plan = renderToStaticMarkup(<I18nProvider><PlanPane query={run} /></I18nProvider>);
+  expect(plan).toContain(`${run.planEvidence.producer.namespace} ${run.planEvidence.producer.engineVersion} · ${run.runId}`);
+  expect(plan).not.toContain(name);
+  const pair = renderToStaticMarkup(<I18nProvider>
+    <PlanComparePane runId={run.runId} displayName={name} evidence={run.planEvidence} height="fill" onClose={() => {}} />
+  </I18nProvider>);
+  expect(pair).toContain(`title="${run.runId}"`);
+  expect(pair).toContain(name);
+  expect(pair).toContain(run.planEvidence.producer.namespace);
+  expect(pair).toContain(run.planEvidence.producer.engineVersion);
 });
 
-test("page/result/inline-summary titles use the shared name, retaining the exact handle", () => {
-  const pages = [
-    <RunSummaryPage query={run} onNavigate={() => {}} />,
-    <RunResultsPage query={run} />,
-    <ArrowAccountPage query={run} />,
-  ];
-  for (const page of pages) {
-    const markup = renderToStaticMarkup(<I18nProvider>{page}</I18nProvider>);
-    expect(markup).toContain(`<h1 title="${run.runId}">${name}</h1>`);
-  }
-  const summary = renderToStaticMarkup(
-    <I18nProvider><RunSummaryPage query={run} onNavigate={() => {}} /></I18nProvider>,
-  );
-  expect(summary).toContain(`<summary>Run handle</summary><code>${run.runId}</code>`);
+test("the Run page names the Run by its number, retaining the exact handle in its hover", () => {
+  const execution = runExecution({ runId: run.runId, displayOrdinal: 3 });
+  const page = renderToStaticMarkup(<I18nProvider>
+    <RunPage session={sessionBinding({ tab: runTabBinding(run.runId, { execution, displayOrdinal: 3 }), runSnapshot: run })}
+      execution={execution} route={{ root: "run", view: "results", part: "rows" }} onNavigate={() => {}} onSelectView={() => {}} />
+  </I18nProvider>);
+  expect(page).toContain(`<h2 class="run-page__title" title="${run.runId}">Run 3</h2>`);
   // The editor page's run line goes by the Run's number alone; its Tab and
   // pages carry the full name.
   const inline = renderToStaticMarkup(
@@ -92,6 +86,6 @@ test("breadcrumb and navigation labels project the owner's admitted name", () =>
   expect(navigationChoiceLabel(state, {
     index: 0,
     windowId: null,
-    target: { kind: "run", tabId: tab.id, sessionId: "source", runId: run.runId, route: { root: "run", page: "summary" } },
+    target: { kind: "run", tabId: tab.id, sessionId: "source", runId: run.runId, route: { root: "run", view: "results", part: "rows" } },
   }, t)).toContain(label);
 });

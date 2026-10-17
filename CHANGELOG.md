@@ -106,6 +106,42 @@ interfaces are still experimental.
     scrolls, and the menu keeps to the room beside its trigger, so neither
     end leaves the Window.
 
+- Read a Run's evidence on its page and retire the Run Result Tool
+  ([ADR-0182](docs/decisions/0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md),
+  map [#649](https://github.com/prisena/prisena/issues/649)).
+  - A succeeded Run's page has three views, chosen by its evidence Tabs (each
+    stating its count) or the Outline: **Results** (Rows, or Batches with the
+    batch total), **Plan** (one retained phase, Map or Raw) and **Profile**
+    (Operators, Observations). Each choice is a Back/Forward position, and
+    the view chosen carries to the next Run's page. The Summary and Arrow
+    pages are gone; their batch summaries are Results' Batches, unavailable
+    with the reason where none were retained.
+  - The selected operator's quick look sits beside the Plan Map: its kind,
+    label, attributes with output schema, then its summary metrics, with
+    **Show in Profile** and **Show in Raw**. A Plan Phase Pair shows it on
+    each side; the Outline no longer holds a Plan inspector.
+  - Profile is interim: it reads the executed phase's bounded node metrics
+    and says what they hold, never a complete capture, until ADR-0181's
+    evidence segment is delivered.
+  - Properties states the Run on a Run Tab: the file it read with its
+    Revision, access, remote requests and bytes and any cleartext warning,
+    the bounds that held its Results back and any truncated cells, its Table
+    Bindings, resource reservation and engine settings, the same on every
+    view. A queued or running Run states what is known so far.
+  - The Outline lists a Run Tab's addresses — Results, its retained phases in
+    the engine's names, Profile — only what the Run has, nothing under a
+    queued or running Run.
+  - The Run Result Tool, its context rail and its two automatic reveals are
+    removed. On a Run Tab the Panel says it has no Tool for the Tab and offers
+    Hide Panel; nothing opens or hides by itself.
+  - The Workbench State Document is schema 4: a schema 1, 2 or 3 layout loses
+    the Run Result View, its Region's first remaining View becoming active
+    where it was, and keeps everything else; the rail's remembered choice is
+    dropped.
+  - Marks: a new `workbench.profile` mark (pulse) for the Profile view;
+    `workbench.results` now means a Run's Results view and `workbench.arrow`
+    its Batches.
+
 - Split the standalone Run Evidence freezer into inventory and final value
   capture. Inventory copies the actual graph's identity and native labels and
   keeps its metric handles without directly retaining the execution plan.

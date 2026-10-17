@@ -55,7 +55,7 @@ describe("Workbench Layout", () => {
           requestedSize: 360,
         },
         bottomPanel: {
-          views: ["preview", "physicalEntries", "selectedBytes", "runResult"],
+          views: ["preview", "physicalEntries", "selectedBytes"],
           activeViewId: "preview",
           visible: true,
           requestedSize: 220,
@@ -122,10 +122,11 @@ describe("Workbench Layout", () => {
       undefined,
       ["workspaceExplorer", "activeTabOutline", "properties", "preview"],
     );
+    // A Run Tab's Tools: the Explorer, its Outline and the Run's Properties (ADR-0182).
     const runProjection = projectLayout(
       state,
       undefined,
-      ["workspaceExplorer", "activeTabOutline", "runResult"],
+      ["workspaceExplorer", "activeTabOutline", "properties"],
     );
     const introspectedPageProjection = projectLayout(
       state,
@@ -157,8 +158,8 @@ describe("Workbench Layout", () => {
       panelCanMaximize: true,
       regions: {
         bottomPanel: {
-          activeViewId: "runResult",
-          views: [{ id: "runResult", collapsed: false }],
+          activeViewId: "properties",
+          views: [{ id: "properties", collapsed: false }],
         },
       },
     });
@@ -174,7 +175,7 @@ describe("Workbench Layout", () => {
       },
     });
     expect(state.regions.bottomPanel).toEqual({
-      views: ["properties", "preview", "physicalEntries", "selectedBytes", "runResult"],
+      views: ["properties", "preview", "physicalEntries", "selectedBytes"],
       activeViewId: "properties",
       visible: true,
       requestedSize: 220,
@@ -269,11 +270,12 @@ describe("Workbench Layout", () => {
     const runProjection = projectLayout(
       previewActive,
       undefined,
-      ["workspaceExplorer", "activeTabOutline", "runResult"],
+      ["workspaceExplorer", "activeTabOutline", "properties"],
     );
 
     expect(fileProjection.regions.bottomPanel.activeViewId).toBe("preview");
-    expect(runProjection.regions.bottomPanel.activeViewId).toBe("runResult");
+    // A Run Tab has no Panel Tool; the Panel keeps the File Tab's active View.
+    expect(runProjection.regions.bottomPanel).toMatchObject({ activeViewId: null, emptyReason: "inapplicable" });
     expect(previewActive.regions.bottomPanel.activeViewId).toBe("preview");
   });
 
@@ -498,7 +500,7 @@ describe("Workbench Layout", () => {
           visible: true,
         },
         bottomPanel: {
-          views: ["preview", "physicalEntries", "selectedBytes", "runResult"],
+          views: ["preview", "physicalEntries", "selectedBytes"],
           activeViewId: "preview",
           visible: true,
         },
@@ -520,7 +522,7 @@ describe("Workbench Layout", () => {
     expect(moved).toMatchObject({
       regions: {
         bottomPanel: {
-          views: ["properties", "preview", "physicalEntries", "selectedBytes", "runResult", "activeTabOutline"],
+          views: ["properties", "preview", "physicalEntries", "selectedBytes", "activeTabOutline"],
           activeViewId: "activeTabOutline",
         },
         secondarySidebar: {
@@ -542,13 +544,12 @@ describe("Workbench Layout", () => {
       MAXIMIZE_PANEL,
       { type: "view.toggleCollapsed", view: "preview" },
       { type: "view.toggleCollapsed", view: "physicalEntries" },
-      { type: "view.toggleCollapsed", view: "selectedBytes" },
     );
     expect(maximized).toMatchObject({
       panelMaximized: true,
-      regions: { bottomPanel: { visible: true, activeViewId: "runResult" } },
+      regions: { bottomPanel: { visible: true, activeViewId: "selectedBytes" } },
     });
-    const closed = applyLayout(maximized, { type: "view.toggleCollapsed", view: "runResult" });
+    const closed = applyLayout(maximized, { type: "view.toggleCollapsed", view: "selectedBytes" });
     expect(closed).toMatchObject({
       panelMaximized: false,
       regions: { bottomPanel: { visible: false, activeViewId: null } },
@@ -568,8 +569,8 @@ describe("Workbench Layout", () => {
       collapsedViews: ["workspaceExplorer"],
       regions: {
         bottomPanel: {
-          views: ["properties", "preview", "physicalEntries", "selectedBytes", "runResult", "workspaceExplorer"],
-          activeViewId: "runResult",
+          views: ["properties", "preview", "physicalEntries", "selectedBytes", "workspaceExplorer"],
+          activeViewId: "selectedBytes",
           visible: true,
         },
       },

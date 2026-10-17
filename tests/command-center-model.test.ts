@@ -5,14 +5,19 @@ import {
   nextCommandCenterIndex,
 } from "../src/components/workbench/CommandCenter";
 import { nextStructuralNavigationIndex } from "../src/components/workbench/StructuralQuickNavigation";
+import { interpolate, messages, type MessageKey } from "../src/i18n";
+
+const interpolatingT = (key: MessageKey, values?: Record<string, string | number>) => interpolate(messages[key], values);
 
 describe("bounded Command Center keyboard model", () => {
-  test("labels every shared Run page by its own page", () => {
-    const t = ((key: string) => key) as Parameters<typeof commandRouteLabel>[1];
-    expect(commandRouteLabel({ root: "run", page: "summary" }, t)).toBe("workspace.outlineRunSummary");
-    expect(commandRouteLabel({ root: "run", page: "plans" }, t)).toBe("nav.plans");
-    expect(commandRouteLabel({ root: "run", page: "results" }, t)).toBe("nav.results");
-    expect(commandRouteLabel({ root: "run", page: "arrow" }, t)).toBe("nav.arrow");
+  test("labels every Run page address by its view and second view (ADR-0182)", () => {
+    const t = interpolatingT as Parameters<typeof commandRouteLabel>[1];
+    expect(commandRouteLabel({ root: "run", view: "results", part: "rows" }, t)).toBe("Results › Rows");
+    expect(commandRouteLabel({ root: "run", view: "results", part: "batches" }, t)).toBe("Results › Batches");
+    expect(commandRouteLabel({ root: "run", view: "plan", phase: "physical.executed" }, t)).toBe("Plan › physical.executed");
+    expect(commandRouteLabel({ root: "run", view: "plan", phase: null }, t)).toBe("Plan");
+    expect(commandRouteLabel({ root: "run", view: "profile", part: "operators" }, t)).toBe("Profile › Operators");
+    expect(commandRouteLabel({ root: "run", view: "profile", part: "observations" }, t)).toBe("Profile › Observations");
   });
 
   test("admits exactly the fixed macOS Quick Access shortcut", () => {

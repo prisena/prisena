@@ -41,9 +41,11 @@ through the generic Inspection Document path with no frontend code of its own
   holds it and what its parts decode to. A remote file's Page reads its detail when you ask.
 - **Query with SQL.** Apache DataFusion executes read-only queries against the
   open file as `data`. Each accepted query gets its own numbered Run Tab: a
-  succeeded Run keeps its plans, results and Arrow batch summaries, with
-  runtime metrics while Collect metrics is on; a failed or canceled Run keeps
-  its page.
+  succeeded Run is read on its page as Results (its rows, or its Arrow batch
+  summaries), Plan (one plan phase, as a map or the engine's text) and Profile
+  (the runtime metrics it kept while Collect metrics is on), with what it read
+  and the bounds it kept to in Properties; a failed or canceled Run keeps its
+  page.
 - **Generate test data.** Create new TPC-H-derived Parquet datasets with
   configurable Row Groups, Pages, compression, dictionary encoding, and
   indexes. Generation never overwrites an existing output directory.
@@ -155,7 +157,8 @@ Worker binary ends up.
    SELECT * FROM data LIMIT 100;
    ```
 
-4. Inspect the new Run's Plans, Results, and Arrow views. A later query
+4. Read the new Run's Results, Plan and Profile views from the Tabs on its
+   page; the next Run opens on the view you chose last. A later query
    creates a new Run without replacing an older open Run. If you navigate away
    while it runs, completion leaves your newer browsing position in place.
 5. To create sample files, choose **Data generator**, select TPC-H tables and

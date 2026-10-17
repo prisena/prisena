@@ -50,7 +50,7 @@ plugin installation.
 | Format Plugin contract and host | Common messages, the build identity, process supervision, epochs, routing and failure fences | No per-plugin package or in-process format fallback |
 | Worker runtime | Bounded scheduling, authority checks, cancellation/drain, result transfer and Session release | Common lifecycle without format semantics |
 | Plugin native adapter | Format arena, source/revision checks, the Inspection Document it publishes, Query provider and selected writer behavior | Private implementation inside that plugin's Worker process |
-| Workbench frontend | Tabs, layout, focus, Tools, request correlation, the one typed Document state and renderer, and the shared Run pages | One owner Workspace reducer; Editor Windows project the same owner; no shared file names a plugin's page, scope or evidence type |
+| Workbench frontend | Tabs, layout, focus, Tools, request correlation, the one typed Document state and renderer, and the shared Run page | One owner Workspace reducer; Editor Windows project the same owner; no shared file names a plugin's page, scope or evidence type |
 | Plugin frontend (optional) | Renderers of the plugin's own `custom` block kinds and its SQL defaults | Renderers keep React state and read only through the Session's scoped `project`/`rows`/`openLink`; no Workbench state, action, route or Run page |
 
 The common frontend renders in a shared environment. Independent backend
@@ -377,8 +377,10 @@ frozen settings, row and byte bounds, cancellation and result encoding. The
 result is one framed payload, a JSON header followed by an Arrow IPC stream,
 delivered as the payload of one framed raw response (`fetch_format_job_result`)
 and decoded once by `src/api/tabularPayload.ts`; Data Preview rows use the
-same framing. The frontend renders every Run with one shared presentation
-(Summary, Plans, Results in the virtualized `ArrowGrid`, Arrow account).
+same framing. The frontend renders every Run with one shared page whose
+views are its addresses (ADR-0182): Results (Rows in the virtualized
+`ArrowGrid`, or the retained Arrow batch summaries), Plan (one retained phase)
+and Profile.
 Plugins never see SQL and define no private Run type. Exact bounds and header
 fields are documented in the plugin guide's
 [payloads](PLUGINS.md#payloads-across-the-boundary) section.
@@ -562,8 +564,8 @@ A Run exists from acceptance, the Job's `submitted` (ADR-0180): it gets its
 Workspace-wide number and its own Run Tab at once, queued or running with its
 Cancel, and the Tab keeps its outcome when it ends. A successful Run publishes a
 complete immutable Run into its Tab: common identity, provenance and coverage
-envelope plus the shared framed result, presented by the shared Run pages,
-Result Tool and Outline for every plugin. A failed or canceled Run keeps its own
+envelope plus the shared framed result, presented for every plugin by the
+shared Run page, its Properties and the Outline (ADR-0182). A failed or canceled Run keeps its own
 page, number and record; a submission refused before acceptance is not a Run
 and stays beside Run on the editor page. The Session's Current Run is its most
 recently accepted Run, whatever its state, retained separately even when its
@@ -620,6 +622,20 @@ navigation. Query success activates its new Run only while that original
 intent is still current; background success still publishes a Run, and failure
 or cancellation preserves a newer File Route. Returning to the same place does
 not revive an older display intent.
+
+A Run page's views are addresses of its Tab (ADR-0182 decision 2).
+Choosing one by its evidence Tab (`selectRunView`, the `run/view-selected`
+action, which is also the entry ⌘1–⌘3 are to call, #658), by its toggle or by
+an Outline row is a visit;
+choosing the view the page shows is none. A Run with no delivered evidence
+has no view to choose. A Run that ends on a nearer address of its own Tab —
+its Rows for Batches it retained no summaries of, its executed phase for a
+phase it did not retain (`resolveRunRoute`) — corrects that Tab's positions
+to the address it shows; only showing another Tab is a visit. The view the
+reader last went to on a Run page — by a choice or by Back and Forward — and
+the address last shown in each view carry to the next Run Tab at its
+acceptance (`RunPageChoice` in `src/workbench/runPages.ts`), as Workspace
+presentation that is never persisted.
 
 `navigationController.ts` projects the same reachable targets for the buttons
 and execution. It begins a fenced replay, awaits the target's current window,
@@ -805,8 +821,9 @@ either side, and a tabbed side bar, use the same presentation (Code-OSS
 1.139.1 pane tabs).
 
 The default layout docks Properties alone in the Secondary Side Bar and keeps
-Preview, Physical entries, Selected bytes and Run Result in the Panel; Reset
-Layout returns to it. A window starts from the remembered layout when the
+Preview, Physical entries and Selected bytes in the Panel; Reset Layout
+returns to it. Six Tool Views are fixed (ADR-0182): a Run Tab's Results,
+Plan and Profile are its page's views, never a Tool's. A window starts from the remembered layout when the
 layout module accepts it (`restoreWorkbenchLayout`), else the default. The
 empty startup Welcome closes every Region over that request without rewriting
 it (`transitionMaskedWorkbenchLayout`): the first Tab opens the remembered
@@ -821,21 +838,34 @@ assigned Tools are inapplicable to the active Tab or reader-collapsed. Explicit
 region visibility and requested size remain intact (ADR-0035). The adapter
 states inapplicability and offers the existing `region.toggle` visibility intent;
 a genuinely empty region, and any empty region during a Tool drag, retain the
-drop invitation. Run Result's Panel strip labels its existing
-`panel.toggleMaximized` action; it does not change Tool placement.
+drop invitation. On a Run Tab only the Explorer, the Outline and Properties
+apply, so the Panel states that it has no Tool for the Tab and offers its
+close action; the Secondary Side Bar holds the Run's Properties. No Region
+opens or hides when a Run ends or one of its views opens (ADR-0182
+decision 6).
 
-`ToolPage` contains Preview, Physical entries and Run Result on that continuous
+`ToolPage` contains Preview and Physical entries on that continuous
 neutral surface. Its subject uses the Document's identity grammar
 (`AccountSubjectBar`): a 30px emblem tinted in the Tool's tone (data for
-Preview and Run Result, the Page level for Physical entries), the Tool's kind
-as an eyebrow, and the subject's name as an `h2`. The name is the one the
-page's subject bar gives: the file's name on its landing page, else the page's
-title; for Run Result, the stable Run display name with its exact id in hover
-text. It never depends on which read opened
-the Tool. A source line follows only where nothing else states the source:
-Run Result, whose Run Tab has no breadcrumb or Properties naming its file. A
-kind or source the name already says is omitted, and an empty or ready page
-states one short line or its reads, never an explanation (ADR-0175).
+Preview, the Page level for Physical entries), the Tool's kind as an eyebrow,
+and the subject's name as an `h2`. The name is the one the page's subject bar
+gives: the file's name on its landing page, else the page's title. It never
+depends on which read opened the Tool. A kind or source the name already says
+is omitted, and an empty or ready page states one short line or its reads,
+never an explanation (ADR-0175).
+
+On a Run Tab the Properties Tool's subject is the Run (ADR-0182 decision 3,
+`src/components/run/runProperties.tsx`): an identity line with its number
+(its exact handle in hover) and, for a remote read, its access tag with the
+cleartext warning, then the file it read with its Revision, access and remote
+requests and bytes; the bounds that limited its Results, each marked where it
+held them back, and any truncated cells; its Table Bindings, resource
+reservation and engine settings; and its handle. A delivered Run states only
+the target its own evidence names; a queued or running Run states what is
+known so far, the file and Revision its Session reads. It repeats nothing
+the page states — name, state, duration, row and metric counts, SQL,
+coverage line, capture — reads the same on every view, and never follows a
+selection.
 
 The Selected bytes Tool is not a `ToolPage`: it speaks the Properties Tool's
 grammar (ADR-0158), sharing its balanced list (`PropertiesList`), with an
@@ -853,9 +883,9 @@ the producer cannot read; the Tool's one request, selecting a span (a header
 field's bytes), is carried out by the page as the reader's own selection.
 The channel holds no window and performs no read.
 
-Loaded Preview and Run Result place that subject and their controls at the top
-of the left context rail, with no global header row above the work area. The
-right Arrow table uses the full work area height. These split pages have a
+Loaded Preview places that subject and its controls at the top of the left
+context rail, with no global header row above the work area. The right Arrow
+table uses the full work area height. These split pages have a
 10px top inset and no bottom inset; the rail's text sits on the Document's
 15px edge, and its fact bands reach 6px past it. The work area's text starts
 12px from the seam, matching the rail's trailing room. One resize separator
@@ -870,12 +900,9 @@ too long for its line ends in an ellipsis, its words its tooltip (ADR-0175).
 Preview states what its rows are — the page's own rows block names them, and
 a read through a link to another subject names that subject by its scope
 trail, cut in its middle — its columns and notes, and its range only where no
-Pager states it; the Revision is the Properties Tool's. Run
-Result states its capture, bounds, duration and Revision, then its whole SQL
-statement, wrapped. Its context toggle is a remembered presentation choice
-(ADR-0173), kept across Tab and Tool remounts, windows and restarts, without
-changing the immutable Run. The metadata rail's visibility and width and the
-metadata columns are remembered the same way. A compact strip keeps the restore
+Pager states it; the Revision is the Properties Tool's. The metadata rail's
+visibility and width and the metadata columns are remembered presentation
+choices (ADR-0173), kept across Tab and Tool remounts, windows and restarts. A compact strip keeps the restore
 control reachable and focused while the rail and separator are hidden.
 The metadata choices are a segmented strip, grouped as
 "Metadata display" where Preview adds Metadata columns; each toggle keeps one
@@ -990,17 +1017,24 @@ only to the vault.
 The Workbench State Document (ADR-0173, `prisena-core::workbench_state`)
 remembers Workbench state, not configuration: the Tool Dock layout a Workspace
 window last requested — with each stacked View's height, at most one per View
-within 1..16384px (ADR-0174), over the seven fixed Views (schema 3,
-ADR-0178) — and at most 64 presentation choices
+within 1..16384px (ADR-0174), over the six fixed Views (schema 4,
+ADR-0182) — and at most 64 presentation choices
 keyed `<owner>.<name>` with short tokens. It is `workbench-state.json` beside
 the settings mirrors: owner-only, read without following links, bounded to
 64 KiB, strict, and replaced through a synchronized same-directory candidate
 without a backup mirror. A damaged document is discarded and replaced by the
-next write; a newer schema's document is neither read nor overwritten; a
-schema 1 or 2 document is read as schema 3, with the Selected bytes Tool
-inserted right after Physical entries in whichever Region holds it, and the
-next write replaces it; a schema 2 document that already names that Tool is
-damaged; the last writer wins. `read_workbench_state` returns it, `remember_workbench_layout` keeps a
+next write; a newer schema's document is neither read nor overwritten. A
+schema 1, 2 or 3 document is read as schema 4 and the next write replaces
+it: the Run Result View leaves its Region, whose first remaining View becomes
+active where it was, its size goes and the Run Result rail's presentation
+choice (`workbench.run-result.context`) is dropped; every other placement,
+size, collapsed View and choice is kept. A schema 1 or 2 document also gains
+the Selected bytes Tool right after Physical entries in whichever Region
+holds it (ADR-0178). A legacy document that does not place the Run Result
+View exactly once, a schema 2 document that already names the Selected bytes
+Tool, and a schema 4 document that names the Run Result View are damaged.
+The build before ADR-0182 reads schema 4 as newer and leaves it untouched;
+the last writer wins. `read_workbench_state` returns it, `remember_workbench_layout` keeps a
 Workspace window's layout (an Editor Window's Workbench never sends one: its
 `invoke` arrives as its owner's) and `remember_presentation_choice` broadcasts
 `prisena://workbench-state/presentation-choice-changed` to every window. It

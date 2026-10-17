@@ -33,6 +33,19 @@ type PhasePairStage = "overview" | "sideBySide";
 type PhasePairView = "map" | "raw";
 type PhasePairSide = "A" | "B";
 
+/** Profile reads one artifact's operators; its quick look offers the way there. */
+export interface PhasePairProfileLink {
+  readonly artifactId: string;
+  show(nodeId: string): void;
+}
+
+/** What each side's quick look leads to: Profile for its phase, and its line in Raw. */
+interface PhasePairWays {
+  readonly rawFocus: Readonly<Record<PhasePairSide, string | null>>;
+  readonly profileLink: PhasePairProfileLink | null;
+  showInRaw(side: PhasePairSide, nodeId: string): void;
+}
+
 /**
  * Each Artifact keeps at least this much of the canvas beside the 10px
  * splitter; anywhere between, the splitter follows the pointer (ADR-0174).
@@ -72,14 +85,19 @@ export function PlanComparePane({
   evidence,
   height,
   onClose,
+  onShowInProfile = null,
 }: {
   runId: string;
   displayName?: string;
   evidence: PlanEvidence;
   height: ViewportHeight;
   onClose(): void;
+  /** The Run's Profile reads this artifact's operators: show one there. */
+  onShowInProfile?: PhasePairProfileLink | null;
 }) {
   const { t } = useI18n();
+  // The operator each side's quick look asked to see in Raw (ADR-0182).
+  const [rawFocus, setRawFocus] = useState<Record<PhasePairSide, string | null>>({ A: null, B: null });
   const artifacts = useMemo(
     () => [...evidence.artifacts].sort((left, right) => left.phase.order - right.phase.order),
     [evidence.artifacts],
@@ -239,10 +257,22 @@ export function PlanComparePane({
           splitPercent={splitPercent}
           selectedNodeIds={selectedNodeIds}
           selectionAnnouncement={selectionAnnouncement}
-          onChooseArtifact={chooseArtifact}
+          ways={{
+            rawFocus,
+            profileLink: onShowInProfile,
+            showInRaw: (side, nodeId) => {
+              setRawFocus((current) => ({ ...current, [side]: nodeId }));
+              setView("raw");
+            },
+          }}
+          onChooseArtifact={(side, artifactId) => {
+            setRawFocus((current) => ({ ...current, [side]: null }));
+            chooseArtifact(side, artifactId);
+          }}
           onChangeView={setView}
           onChangeSplit={setSplitPercent}
           onSelectNode={(side, nodeId) => {
+            setRawFocus((current) => current[side] === null ? current : { ...current, [side]: null });
             setSelectedNodeIds((current) => ({ ...current, [side]: nodeId }));
             const selectedArtifact = side === "A" ? leftArtifact : rightArtifact;
             setSelectionAnnouncement(formatSelectionAnnouncement(
@@ -383,6 +413,7 @@ function PhasePairCanvas({
   splitPercent,
   selectedNodeIds,
   selectionAnnouncement,
+  ways,
   onChooseArtifact,
   onChangeView,
   onChangeSplit,
@@ -398,6 +429,7 @@ function PhasePairCanvas({
   splitPercent: number;
   selectedNodeIds: Record<PhasePairSide, string | null>;
   selectionAnnouncement: string;
+  ways: PhasePairWays;
   onChooseArtifact(side: PhasePairSide, artifactId: string): void;
   onChangeView(view: PhasePairView): void;
   onChangeSplit(value: number): void;
@@ -464,6 +496,7 @@ function PhasePairCanvas({
           view={view}
           height={height}
           selectedNodeId={selectedNodeIds.A}
+          ways={ways}
           onSelectNode={(nodeId) => onSelectNode("A", nodeId)}
           onChooseArtifact={(artifactId) => onChooseArtifact("A", artifactId)}
         />
@@ -501,6 +534,7 @@ function PhasePairCanvas({
           view={view}
           height={height}
           selectedNodeId={selectedNodeIds.B}
+          ways={ways}
           onSelectNode={(nodeId) => onSelectNode("B", nodeId)}
           onChooseArtifact={(artifactId) => onChooseArtifact("B", artifactId)}
         />
@@ -522,6 +556,7 @@ function PhasePairArtifactPanel({
   view,
   height,
   selectedNodeId,
+  ways,
   onSelectNode,
   onChooseArtifact,
 }: {
@@ -532,6 +567,7 @@ function PhasePairArtifactPanel({
   view: PhasePairView;
   height: ViewportHeight;
   selectedNodeId: string | null;
+  ways: PhasePairWays;
   onSelectNode(nodeId: string | null): void;
   onChooseArtifact(artifactId: string): void;
 }) {
@@ -574,6 +610,7 @@ function PhasePairArtifactPanel({
         surfaceStateLabel={surfaceStateLabel}
         height={height}
         selectedNodeId={selectedNodeId}
+        ways={ways}
         onSelectNode={onSelectNode}
       />
     </article>
@@ -587,6 +624,7 @@ function PhasePairSurface({
   surfaceStateLabel,
   height,
   selectedNodeId,
+  ways,
   onSelectNode,
 }: {
   side: PhasePairSide;
@@ -595,6 +633,7 @@ function PhasePairSurface({
   surfaceStateLabel: string;
   height: ViewportHeight;
   selectedNodeId: string | null;
+  ways: PhasePairWays;
   onSelectNode(nodeId: string | null): void;
 }) {
   const { t } = useI18n();
@@ -608,6 +647,7 @@ function PhasePairSurface({
         <PlanRawView
           artifact={artifact}
           height={height === "fill" ? "fill" : Math.max(180, height - 78)}
+          markedNodeId={ways.rawFocus[side]}
         />
       </div>
     );
@@ -634,26 +674,33 @@ function PhasePairSurface({
         artifact={artifact}
         projection={projection}
         node={selectedNode}
+        onShowInProfile={ways.profileLink?.artifactId === artifact.artifactId && selectedNode
+          ? () => ways.profileLink?.show(selectedNode.id) : null}
+        onShowInRaw={selectedNode ? () => ways.showInRaw(side, selectedNode.id) : null}
       />
     </div>
   );
 }
 
 /**
- * Artifact-local Phase Pair chrome around the existing single-Artifact
- * inspector. It exposes captured Projection evidence only; it never aligns or
- * compares the selected node with the other side.
+ * Artifact-local Phase Pair chrome around the same quick look the Plan Map
+ * draws beside it (ADR-0182). It exposes captured Projection evidence only;
+ * it never aligns or compares the selected node with the other side.
  */
 export function PhasePairNodeEvidence({
   side,
   artifact,
   projection,
   node,
+  onShowInProfile = null,
+  onShowInRaw = null,
 }: {
   side: PhasePairSide;
   artifact: PlanArtifact;
   projection: PlanProjection;
   node: PlanProjectionNode | null;
+  onShowInProfile?: (() => void) | null;
+  onShowInRaw?: (() => void) | null;
 }) {
   const { formats, t } = useI18n();
   const bodyId = useId().replaceAll(":", "");
@@ -697,7 +744,8 @@ export function PhasePairNodeEvidence({
         })}
         tabIndex={0}
       >
-        <PlanNodeInspector artifact={artifact} node={node} />
+        <PlanNodeInspector artifact={artifact} node={node}
+          onShowInProfile={onShowInProfile} onShowInRaw={onShowInRaw} />
       </div>
     </details>
   );

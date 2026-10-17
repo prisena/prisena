@@ -74,8 +74,8 @@ owner. Closing or refreshing the Root leaves open work intact.
 | Page detail | A physical Page's own page completes itself with its detail read ([ADR-0160](decisions/0160-read-a-pages-detail-when-it-opens.md)): header facts in the Properties Tool, a preview of the Page's first 64 bytes, decompressed layout and value provenance on the page, and decoded physical entries in the Physical entries Tool | Read from the source when a local Page is shown, and on the page's Read for a remote one; the Page's retained facts stay if it fails; physical positions are not logical rows or inferred byte spans |
 | Page bytes | The Page's Bytes page ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)), opened from its preview or its Bytes read and filling its pane as the Query editor does: its complete bytes on disk from the header through the stored payload, in Page or file offsets, and for a compressed Page its decompressed payload in payload offsets, as hexadecimal or binary with ASCII, as many bytes a row as the width allows; a strip and legend of its parts, each in its own hue; a go-to offset; one byte or a span selected by pressing bytes (a click, then Shift- or ⌘-click; a press dragged across them, scrolling the grid when held past its edge; Shift and the arrow keys; ⌘A), a legend entry selecting its part. The Selected bytes Tool, in the bottom Panel by default, states the selection's offsets and length, one byte in each base or a span's hexadecimal and UTF-8 text, the little-endian numbers exactly its length holds (1, 2, 4 or 8 bytes, or exactly one varint), the header field that holds it with every field of the header, each selecting its bytes, and its parts' decoded facts | 16 KiB windows read as the reader browses, at most 32 held; readings and text only for selections of at most 64 bytes; a payload decoded only within the 8 MiB limit; fields only for the header and only from the bytes the detail read checked; no per-value byte spans, copy, big-endian readings, numbers of other lengths, byte-range input or editing |
 | Query | The editor page: read-only DataFusion SQL against the fixed table `data`, bound to the Session's exact source Revision, and against the metadata tables a plugin registers beside it (Parquet: `row_groups`, `column_chunks`, `pages`, built from the retained structure with no read of the file); completion offers each table's columns and a Run names the tables it read. A "Collect metrics" checkbox beside Run (on for a new file, kept per Session) and one line for the Current Run: its state, Go to Run N, "SQL changed since Run N" and the Runs menu (every open Run and the 100 most recently closed, each with Use this SQL) | One unfinished Query per Session: while the Current Run waits or runs, Run is its Cancel. A submission refused before the Worker accepts it is not a Run and says why beside Run. Successful execution drains the output stream. With metrics off the Run keeps its Results and all four plan phases, the Executed one without runtime metrics |
-| Run | One Run Tab per accepted Run, opened at acceptance with its queued or running page and Cancel, then its own outcome: a succeeded Run's immutable producer-owned Summary, offered Plans, Results and Arrow views; a failed Run's typed failure (`workerLost` when its Worker stopped); a canceled Run's note. Every Run page has Edit SQL, and Use this SQL while the editor differs | Authoritative totals stay distinct from bounded captured rows/batches and unavailable evidence. Run numbers are assigned at acceptance and never reused; closing a Run Tab releases its evidence and keeps its record, and the Tab is not reopened |
-| Plans | Native artifacts with available Map/Profile/Raw and same-Run Phase Pair presentation | Optional evidence is labelled; raw text does not establish scan bindings or semantic comparison |
+| Run | One Run Tab per accepted Run, opened at acceptance with its queued or running page and Cancel, then its own outcome: a succeeded Run's immutable producer-owned page of three views ([ADR-0182](decisions/0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md)) — Results (Rows, or Batches: the retained batch summaries under the batch total), Plan (one retained phase) and Profile (Operators, Observations) — chosen by its evidence Tabs or the Outline, each choice a Back/Forward position and the chosen view carrying to the next Run; a failed Run's typed failure (`workerLost` when its Worker stopped); a canceled Run's note. Its Properties state the file it read with its Revision and access, the bounds that held its Results back, its Table Bindings, resource reservation and engine settings. Every Run page has Edit SQL, and Use this SQL while the editor differs | Authoritative totals stay distinct from bounded captured rows/batches and unavailable evidence; Batches without retained summaries is unavailable and says why. Profile is interim: it reads the executed phase's bounded node metrics and states what they hold, never a complete capture. Run numbers are assigned at acceptance and never reused; closing a Run Tab releases its evidence and keeps its record, and the Tab is not reopened |
+| Plans | Native artifacts, one phase at a time on the Run page as Map or Raw, the selected operator's quick look (kind, label, attributes with output schema, summary metrics, ways to Profile and its Raw line) beside the Map, and same-Run Phase Pair presentation with that quick look on each side | Optional evidence is labelled; raw text does not establish scan bindings or semantic comparison, and locating an operator's Raw line reads only its label |
 | Inspection Document (every plugin) | Outline and pages of typed blocks from the plugin's Open; retained pages projected on navigation, live pages only on the link or Read that asks for them; `rows` windows read on an explicit action and paged, except that the Preview Tool reads the page it shows while the reader sees it on a local source (ADR-0179). While the Session's own Query holds its Worker lane, live-read actions (Read rows, Read into Preview, a page's Read or Read detail, links to live pages) are drawn disabled with "Waits for the running Query on this Session", and a read that still arrives is refused with that typed reason where it was asked for | Retained pages are projections of the Open's evidence and never wait; only a live page or a rows window reads the source; a refusal makes no native call; the Browser Mock replays recorded Worker responses |
 
 Every accepted Run, succeeded, failed or canceled, has its own Run Tab and
@@ -85,8 +85,8 @@ a queued or running Run's Tab cancels the Run after a confirmation; batch
 closes skip it and pinned Runs. A Run Tab can be pinned in place; its pin
 follows Pane and Editor Window moves, and its Unpin button replaces the close
 button. Explicit Close still closes it. Every plugin's Run
-uses the shared Run pages; a Run offers Plans and Arrow only when its own
-evidence retained them.
+uses the shared Run page; a Run offers Batches, a plan phase and Profile only
+when its own evidence retained them.
 
 The Query editor keeps three visible SQL lines and one Current Run line in
 the minimum Window with the Tool Panel closed. Its own page size controls
@@ -119,7 +119,7 @@ scrollable row with compact inactive Run N titles, each as wide as its number
 needs, and full SQL in hover; the Runs menu reaches every open Run.
 
 Open Latest and Reopen create a new Session/File Tab carrying the draft and the
-metrics checkbox, with an empty Runs menu; after Reopen, the old Run pages'
+metrics checkbox, with an empty Runs menu; after Reopen, the old Run page's
 Edit SQL and Use this SQL reach the new editor. The previous Revision and Run
 provenance remain unchanged. Revision witnesses are not file copies or universal
 content hashes, so retained structure can stay readable when later live reads
@@ -147,10 +147,14 @@ distinguishes tested behavior from outstanding native cases.
 
 Six fixed Tool Views project the active context:
 
-- Explorer discovers sources; Outline projects the active Tab's bounded address tree.
-- File context exposes Evidence and Preview; explicit matching physical detail
-  additionally exposes Physical entries.
-- Run context exposes Run Result from the active immutable Run snapshot.
+- Explorer discovers sources; Outline projects the active Tab's bounded
+  address tree, for a Run Tab its page's addresses.
+- File context exposes Properties and Preview; explicit matching physical
+  detail additionally exposes Physical entries, and a page's Bytes page
+  Selected bytes.
+- Run context exposes Properties, whose subject is the active immutable Run;
+  its Results, Plan and Profile are its page's, so the Panel has no Tool for
+  it and says so. No Region opens or hides when a Run ends or a view opens.
 
 Tool placement, region visibility, Bottom Panel alignment/maximize and Editor
 layout are presentation state. Breadcrumbs and structural quick navigation remain
@@ -159,17 +163,17 @@ owner. The UI has light, dark and system appearance and currently English copy.
 
 The Outline stands under the Explorer on the left by default, Properties
 reads alone in the Secondary Side Bar, and the Panel holds Preview, Physical
-entries and Run Result (ADR-0174). Every boundary — Side Bars, the Panel, the
+entries and Selected bytes (ADR-0174, ADR-0178). Every boundary — Side Bars, the Panel, the
 Views stacked in a Side Bar, Editor Splits, the data Tools' metadata rail,
 the Plan's Phase Pair and the Settings window — drags freely down to its
 minimum and up to what the window can give, and windows go down to 400×270. A restart keeps the Tool
 Dock layout, including each stacked View's height, the main window's position
 and size, and the reader's presentation choices — the Quick Look's colour, range and numbers, the
 Plan's view and its map's zoom and Fit width, the metric profile's order, the data Tools' metadata
-rail and columns, the Run Result's context, and the Bytes page's Hex or Binary and offsets — in
+rail and columns, and the Bytes page's Hex or Binary and offsets — in
 the Workbench State Document and AppKit's frame autosave (ADR-0173). A layout remembered before
 the Selected bytes Tool existed keeps its arrangement, with that Tool beside Physical entries
-(ADR-0178). The empty startup Welcome
+(ADR-0178); one remembered with the retired Run Result Tool keeps everything else (ADR-0182). The empty startup Welcome
 opens with every Region closed; the first Tab restores them. Editor layout,
 open Tabs, Sessions and Runs remain process-local.
 
@@ -274,6 +278,11 @@ The following are not current product capabilities or accepted guarantees:
 - Saved Session/Run history, Workspace restoration (reopening Roots, Tabs or
   Sessions; each Editor Window's own layout), semantic cross-Run or
   cross-Session comparison, synchronized navigation, export or collaboration.
+- A Run Profile over complete runtime evidence: Profile reads the bounded
+  node metrics the current Query capture keeps until ADR-0181's evidence
+  segment is delivered, and the full Profile reading design (#655) waits for
+  it. Evidence views on failed or canceled Run pages wait for partial
+  evidence to be delivered.
 - Deep Arrow buffer inspection, byte views of other subjects than a physical
   Page (a Column Chunk or the footer) and lossless paged access to
   arbitrarily large Plan artifacts.

@@ -1,7 +1,7 @@
 {
   "id": "workbench.results",
   "namespace": "workbench",
-  "meaning": "The Run Result Tool.",
+  "meaning": "Rows of a table: a Run's Results and the Rows they show, and the Preview Tool's rows.",
   "colorOwner": null,
   "renditions": {
     "standard": {

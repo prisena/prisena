@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import type { DocumentRowsWindow, InspectionRoute, QueryRun, WorkerPresentationBinding } from "../src/types";
-import { offeredRunPages } from "../src/workbench/runPages";
+import { offeredRunAddresses } from "../src/workbench/runPages";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
@@ -140,11 +140,11 @@ test("File and Run Tabs of one Session keep independent routes", () => {
   let { state, run } = queried("query-1", mockParquetPluginRun("job-1"));
   const schema: InspectionRoute = { root: "file", file: { kind: "parquetFile", page: { page: "document", pageId: "schema" } } };
   state = reduce(state, { type: "tab/navigate", sourceTabId: "session-a", route: schema });
-  state = reduce(state, { type: "tab/navigate", sourceTabId: run.id, route: { root: "run", page: "plans" } });
+  state = reduce(state, { type: "tab/navigate", sourceTabId: run.id, route: { root: "run", view: "plan", phase: "physical.executed" } });
   const file = state.tabs["session-a"];
   expect(file?.kind === "file" ? file.route : null).toEqual(schema);
   const runTab = state.tabs[run.id];
-  expect(runTab?.kind === "run" ? runTab.route : null).toEqual({ root: "run", page: "plans" });
+  expect(runTab?.kind === "run" ? runTab.route : null).toEqual({ root: "run", view: "plan", phase: "physical.executed" });
   state = reduce(state, { type: "tab/close", tabId: "session-a" });
   expect(state.sessions["session-a"]).toBeDefined();
   expect(state.tabs[run.id]?.kind).toBe("run");
@@ -261,29 +261,32 @@ test("a delayed page projection cannot publish into a closed File Tab's Session"
   }
 });
 
-test("a Run Tab starts on the shared Summary and refuses pages its Run does not offer", () => {
+test("a Run Tab starts on its Results and refuses addresses its Run does not offer", () => {
   const { state, run } = queried("query-private", mockParquetPluginRun("job-private"));
-  expect(run.route).toEqual({ root: "run", page: "summary" });
+  expect(run.route).toEqual({ root: "run", view: "results", part: "rows" });
   // A retired plugin-private Run route is not an address any Run offers.
   const retired = { root: "run", page: "plugin", providerId: producer.workerGroupId,
     key: "plans" } as unknown as InspectionRoute;
   expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id, route: retired })).toBe(state);
 });
 
-test("a Run without retained Plan or Arrow evidence offers only its Summary page", () => {
+test("a Run without retained Plan or batch evidence offers only the addresses it has", () => {
   const { state, run } = queried("query-bounded", mockParquetPluginRun("job-bounded", {
     planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] },
     batches: [], totalBatches: 0 }));
-  expect(offeredRunPages(run.run)).toEqual(["summary"]);
-  expect(run.route).toEqual({ root: "run", page: "summary" });
-  for (const page of ["plans", "arrow"] as const) {
-    expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id,
-      route: { root: "run", page } })).toBe(state);
+  expect(offeredRunAddresses(run.run)).toEqual({ delivered: true, batches: false, phases: [], profile: false });
+  expect(run.route).toEqual({ root: "run", view: "results", part: "rows" });
+  // Batches it did not retain, and a phase it did not retain, are no address.
+  for (const route of [{ root: "run", view: "results", part: "batches" },
+    { root: "run", view: "plan", phase: "physical.executed" }] as const) {
+    expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id, route })).toBe(state);
   }
-  // Results opens the Run Result Tool and is always addressable.
-  const results = reduce(state, { type: "tab/navigate", sourceTabId: run.id,
-    route: { root: "run", page: "results" } }).tabs[run.id];
-  expect(results?.kind === "run" ? results.route : null).toEqual({ root: "run", page: "results" });
+  // Every view still states what it has, or why it has nothing.
+  for (const route of [{ root: "run", view: "plan", phase: null },
+    { root: "run", view: "profile", part: "operators" }] as const) {
+    const shown = reduce(state, { type: "tab/navigate", sourceTabId: run.id, route }).tabs[run.id];
+    expect(shown?.kind === "run" ? shown.route : null).toEqual(route);
+  }
 });
 
 test("a File Tab refuses a page its Session's document neither lists nor opened", () => {

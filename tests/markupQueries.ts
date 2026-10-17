@@ -19,7 +19,8 @@ export function englishMarkup(node: ReactNode): string {
 const VOID_ELEMENTS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 
 /** An attribute value as the server renderer escapes it. */
-function escapeAttribute(value: string): string {
+/** `value` as React writes it into an attribute. */
+export function escapeAttribute(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("'", "&#x27;")
     .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }

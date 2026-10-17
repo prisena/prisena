@@ -6,6 +6,8 @@
 .plan-code__spacer { position: relative; min-width: 920px; }
 .plan-line { position: absolute; top: 0; left: 0; width: 100%; display: flex; align-items: center; color: var(--text-secondary); border-bottom: 1px solid var(--border-row); white-space: nowrap; font-size: 11px; }
 .plan-line:hover { background: var(--surface-row-hover); }
+/* The operator the quick look's Show in Raw asked for (ADR-0182). */
+.plan-line.is-marked { background: var(--selection-row); box-shadow: inset 2px 0 0 var(--accent); }
 .plan-line__no { width: 34px; padding-right: 8px; color: var(--syntax-line-number); text-align: right; }
 .plan-line__branch { width: 55px; color: var(--syntax-branch); letter-spacing: 3px; }
 .plan-line b { color: var(--syntax-key); font-weight: 550; }
@@ -63,6 +65,16 @@
 .plan-pane__surface { min-width: 0; min-height: var(--plan-pane-height); overflow: hidden; background: var(--surface-code); }
 .plan-structured-view { height: var(--plan-pane-height); min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
 .plan-structured-view__primary { min-width: 0; min-height: 0; overflow: hidden; border-right: 0; }
+/* The selected operator's quick look beside the Map (ADR-0182 decision 4);
+ * below 760px it sits under the Map (#655 D5). */
+.plan-structured-view.has-quick-look { grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); }
+.plan-structured-view__quick-look { min-width: 0; min-height: 0; overflow: hidden; border-left: 1px solid var(--border-subtle); }
+.plan-structured-view__quick-look > .plan-node-inspector { height: 100%; }
+.plan-pane__producer { min-width: 0; overflow: hidden; color: var(--text-faint); font: 11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.plan-pane--unavailable { min-height: 0; display: grid; }
+.plan-node-inspector__metrics { display: grid; gap: 6px; }
+.plan-node-inspector__ways { flex-wrap: wrap; margin-top: 8px; gap: 6px; }
+.plan-raw-view__unlocated { color: var(--text-muted); font-size: var(--font-size-xs); }
 
 .plan-map-module { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: auto 32px minmax(0, 1fr) auto; color: var(--text-secondary); background: var(--surface-code); container: plan-map / inline-size; }
 .plan-map-controls { min-width: 0; min-height: 40px; display: flex; align-items: center; gap: 6px; padding: 6px 7px; background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle); }
@@ -177,6 +189,11 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 
 @container plan-pane (max-width: 620px) {
   .plan-pane .plan-structured-view { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+}
+@container plan-pane (max-width: 760px) {
+  .plan-pane .plan-structured-view.has-quick-look { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(96px, 2fr); }
+  .plan-structured-view__quick-look { border-left: 0; border-top: 1px solid var(--border-subtle); }
+  .plan-pane__producer { display: none; }
 }
 
 @media (forced-colors: active) {

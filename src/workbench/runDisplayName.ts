@@ -1,5 +1,7 @@
+import type { WorkbenchIconName } from "../components/primitives/WorkbenchIcon";
 import type { MessageKey } from "../i18n";
 import { createFormatters } from "../format";
+import type { QueryRun, RunProfilePart, RunResultsPart, RunRoute, RunView } from "../types";
 
 type Translate = (key: MessageKey, values?: Record<string, string | number>) => string;
 const SQL_EXCERPT_LIMIT = 64;
@@ -17,6 +19,46 @@ export function runExecutionDisplayName(
 /** The short name a Run goes by beside its number alone: "Run 3". */
 export function runOrdinalName(displayOrdinal: number, t: Translate): string {
   return t("run.ordinalName", { ordinal: formats.number(displayOrdinal) });
+}
+
+export const RUN_VIEW_LABELS: Readonly<Record<RunView, MessageKey>> = Object.freeze({
+  results: "run.viewResults",
+  plan: "run.viewPlan",
+  profile: "run.viewProfile",
+});
+
+/**
+ * The mark each view of a Run's page draws — on its evidence Tab, its
+ * breadcrumb and its Outline row (ADR-0182). Batches, the Arrow batch
+ * summaries, draws the Arrow mark where it is named on its own.
+ */
+export const RUN_VIEW_ICONS: Readonly<Record<RunView, WorkbenchIconName>> = Object.freeze({
+  results: "results",
+  plan: "plan",
+  profile: "profile",
+});
+
+export const RUN_PART_LABELS: Readonly<Record<RunResultsPart | RunProfilePart, MessageKey>> = Object.freeze({
+  rows: "run.partRows",
+  batches: "run.partBatches",
+  operators: "run.partOperators",
+  observations: "run.partObservations",
+});
+
+/**
+ * The name of a Run page address, as the Outline and breadcrumbs name it: a
+ * view, then its Rows or Batches, its phase in the engine's own name, or its
+ * Operators or Observations — `Plan › Physical executed`.
+ */
+export function runRouteLabel(route: RunRoute, run: QueryRun | null, t: Translate): string {
+  const view = t(RUN_VIEW_LABELS[route.view]);
+  if (route.view === "plan") {
+    if (route.phase === null) return view;
+    const phase = run?.planEvidence.artifacts.find((artifact) => artifact.phase.nativeId === route.phase)
+      ?.phase.nativeName ?? route.phase;
+    return t("run.addressLabel", { view, part: phase });
+  }
+  return t("run.addressLabel", { view, part: t(RUN_PART_LABELS[route.part]) });
 }
 
 /** Display only: the retained SQL and opaque Run identity are never rewritten. */

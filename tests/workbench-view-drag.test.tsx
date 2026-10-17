@@ -179,8 +179,8 @@ describe("dragging a View by its header", () => {
     });
     for (const initial of [
       collapsedOutline(createWorkbenchLayout()),
-      // Run Result sits between the two, but a File Tab does not show it.
-      collapsedOutline(applyLayout(createWorkbenchLayout(), moveView("runResult", "primarySidebar", 1))),
+      // Selected bytes sits between the two, but a page off its Bytes page does not show it.
+      collapsedOutline(applyLayout(createWorkbenchLayout(), moveView("selectedBytes", "primarySidebar", 1))),
     ]) {
       const transitions: WorkbenchLayoutTransition[] = [];
       const dom = await mountReactDom(<Dock initial={initial} record={(transition) => transitions.push(transition)} />);

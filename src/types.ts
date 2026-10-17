@@ -914,11 +914,46 @@ export type FileRoute = {
   view?: FileRouteView;
 };
 
-export type RunRoutePage =
-  | "summary"
-  | "plans"
-  | "results"
-  | "arrow";
+/**
+ * One of a Run page's three views, shown one at a time (ADR-0182 decision 2):
+ * its Results, one retained plan phase, or its Profile.
+ */
+export type RunView = "results" | "plan" | "profile";
+
+/** What the Results view reads: the retained rows, or the retained batch summaries. */
+export type RunResultsPart = "rows" | "batches";
+
+/** What the Profile view reads: the operators, or every observation. */
+export type RunProfilePart = "operators" | "observations";
+
+/**
+ * A Run page's address (ADR-0182 decision 2): its Results (Rows or Batches),
+ * one plan phase by the engine's own phase id, or its Profile (Operators or
+ * Observations). Plan's Map or Raw is a presentation choice, never an
+ * address. A plan address names `null` only for a Run that retained no plan
+ * phase, or for a Run Tab whose Run has not delivered one yet: its page then
+ * shows the Run's preferred phase once it can.
+ */
+export type RunRoute =
+  | { readonly root: "run"; readonly view: "results"; readonly part: RunResultsPart }
+  | { readonly root: "run"; readonly view: "plan"; readonly phase: string | null }
+  | { readonly root: "run"; readonly view: "profile"; readonly part: RunProfilePart };
+
+/**
+ * What one Run's page can show (ADR-0182 decision 5): the addresses its own
+ * evidence has. A Run without delivered evidence — queued, running, failed
+ * or canceled — has none, and its page states its outcome instead.
+ */
+export interface RunAddresses {
+  /** The Run delivered evidence its page reads. */
+  readonly delivered: boolean;
+  /** It retained batch summaries: Results has its Batches. */
+  readonly batches: boolean;
+  /** The plan phases it retained, in the engine's order: each phase's id and its engine name. */
+  readonly phases: readonly { readonly id: string; readonly name: string }[];
+  /** It captured metrics: Profile has its Operators and Observations. */
+  readonly profile: boolean;
+}
 
 export type InspectionRoute =
   | { root: "file"; file: FileRoute }
@@ -932,7 +967,7 @@ export type InspectionRoute =
    */
   | { root: "revision" }
   | { root: "query" }
-  | { root: "run"; page: RunRoutePage };
+  | RunRoute;
 
 export interface InspectionSessionReference {
   sessionId: string;
@@ -1092,8 +1127,8 @@ export interface InspectionSessionBinding {
   runSnapshot?: QueryRun | null;
   /** The accepted Run a Run Tab holds, whatever its state. */
   runExecution?: QueryRunExecution | null;
-  /** The Run pages this Run's own evidence offers. */
-  runPages?: readonly RunRoutePage[] | null;
+  /** The addresses this Run's own evidence offers its page (ADR-0182). */
+  runAddresses?: RunAddresses | null;
   /** The frozen producer. */
   producer?: WorkerPresentationBinding | null;
   /** The Session's metrics choice, refusal and Run Records (ADR-0180). */
@@ -1232,6 +1267,15 @@ export interface InspectorWorkspaceActions {
   reopenLostSession(tabId: string): Promise<void>;
   dismissError(sessionId?: string): void;
   navigate(tabId: string, route: InspectionRoute): void;
+  /**
+   * Show one of a Run Tab's three views (ADR-0182 decision 2), at the address
+   * last chosen in it: the page's evidence Tabs and the Outline's view rows
+   * take this one action, as ⌘1–⌘3 and the Query menu are to (#658). It adds
+   * a Navigation History entry as any navigation does. Returns whether the
+   * Tab shows that view afterwards, also when it already did; `false` for a
+   * Tab that is no Run's and for a Run with no evidence yet.
+   */
+  selectRunView(tabId: string, view: RunView): boolean;
   setSplitRatio(splitId: string, ratio: number): void;
 }
 
