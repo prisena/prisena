@@ -222,6 +222,58 @@ test("the closed-record bound drops the record whose Tab closed longest ago, not
   expect(records.at(-1)?.runId).toBe(`run-${MAX_CLOSED_RUN_RECORDS + 1}`);
 });
 
+test("the Current Run survives eviction from the bounded Runs menu", () => {
+  let state = opened();
+  for (let index = 1; index <= MAX_CLOSED_RUN_RECORDS + 1; index++) {
+    const attemptId = `attempt-${index}`;
+    state = failRun(acceptRun(submitRun(state, SOURCE, { attemptId, sql: `SELECT ${index}` }), SOURCE, {
+      attemptId, runId: `run-${index}`, acceptedAtMillis: 10,
+    }), SOURCE, PLANNING_FAILURE, { attemptId, endedAtMillis: 20 });
+  }
+  const currentId = `run-${MAX_CLOSED_RUN_RECORDS + 1}`;
+  // The latest accepted Run closes first; closing 100 older Tabs then evicts
+  // its menu record, while the editor must still compare with that Run.
+  state = reduce(state, { type: "tab/close", tabId: runTabOf(state, currentId)!.id });
+  for (let index = 1; index <= MAX_CLOSED_RUN_RECORDS; index++) {
+    state = reduce(state, { type: "tab/close", tabId: runTabOf(state, `run-${index}`)!.id });
+  }
+  const query = projectSessionState(state, SOURCE)!.query;
+  expect(query.runs).toHaveLength(MAX_CLOSED_RUN_RECORDS);
+  expect(query.runs.some((run) => run.runId === currentId)).toBe(false);
+  expect(query.currentRun).toMatchObject({
+    runId: currentId, state: "failed", durationMs: 10, tabId: null,
+    input: { sql: `SELECT ${MAX_CLOSED_RUN_RECORDS + 1}` },
+  });
+  const markup = renderToStaticMarkup(<I18nProvider><QueryEditor
+    sessionId={SOURCE} sql="SELECT 999" query={query} completion={{ fields: [], tables: [] }}
+    onSqlChange={() => {}} onRun={async () => {}} onUseRunSql={() => {}}
+  /></I18nProvider>);
+  expect(markup).toContain(`SQL changed since Run ${MAX_CLOSED_RUN_RECORDS + 1}`);
+  expect(markup).not.toContain(`Go to Run ${MAX_CLOSED_RUN_RECORDS + 1}`);
+  const next = acceptRun(submitRun(state, SOURCE, { attemptId: "next" }), SOURCE, {
+    attemptId: "next", runId: "next-run",
+  });
+  expect(projectSessionState(next, SOURCE)?.query.currentRun?.runId).toBe("next-run");
+});
+
+test("a closed Current Run still settles after its menu record expires", () => {
+  let state = opened();
+  for (let index = 1; index <= MAX_CLOSED_RUN_RECORDS; index++) {
+    state = failRun(acceptRun(submitRun(state, SOURCE), SOURCE, { runId: `run-${index}` }), SOURCE, PLANNING_FAILURE);
+  }
+  state = acceptRun(submitRun(state, SOURCE), SOURCE, { runId: "current", acceptedAtMillis: 10 });
+  state = reduce(state, { type: "tab/close", tabId: runTabOf(state, "current")!.id, cancelingRun: true });
+  for (let index = 1; index <= MAX_CLOSED_RUN_RECORDS; index++) {
+    state = reduce(state, { type: "tab/close", tabId: runTabOf(state, `run-${index}`)!.id });
+  }
+  expect(projectSessionState(state, SOURCE)?.query.currentRun).toMatchObject({ runId: "current", state: "queued", tabId: null });
+  state = cancelRun(state, SOURCE, { endedAtMillis: 50 });
+  expect(projectSessionState(state, SOURCE)?.query.currentRun).toMatchObject({
+    runId: "current", state: "canceled", durationMs: 40, tabId: null,
+  });
+  expect(state.sessions[SOURCE]?.runs).toHaveLength(MAX_CLOSED_RUN_RECORDS);
+});
+
 test("a running Run's Tab stays closable, after asking, when it is its Session's last Tab", () => {
   let state = acceptRun(submitRun(opened(), SOURCE), SOURCE, { runId: "run-1" });
   state = reduce(state, { type: "tab/close", tabId: SOURCE });

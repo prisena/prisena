@@ -27,13 +27,17 @@ interfaces are still experimental.
     recently accepted Run, whatever its state — with **Go to Run N** while its
     Tab is open, a **SQL changed since Run N** chip when the draft differs
     beyond whitespace, and a **Runs** menu listing every open Run and the 100
-    most recently closed, each with **Use this SQL**. While the Current Run
-    waits or runs, Run becomes its Cancel. The Latest successful Run pointer
+    most recently closed, each with **Use this SQL**. The Current Run stays
+    current even when its closed record ages out of the menu. While the Current
+    Run waits or runs, Run becomes its Cancel. The Latest successful Run pointer
     is gone.
   - Every Run page carries **Edit SQL**, and **Use this SQL** while the editor
     holds different SQL; both reopen a closed File Tab beside the Run Tab,
     and after Reopen reach the Session that replaced the Run's. Use this SQL
-    replaces the draft as one edit Undo takes back, and runs nothing.
+    replaces the draft as one edit Undo takes back, and runs nothing. These
+    actions and Go to Run activate the destination's Editor Window and focus
+    SQL there; replacing SQL stays undoable when that editor first opens or
+    the reader has just typed.
   - Closing a queued or running Run's Tab asks first, then cancels the Run
     and closes it; batch closes skip such Tabs, and closing an Editor Window
     by hand sends them back to the main window without asking. A File Tab

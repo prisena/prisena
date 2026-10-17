@@ -89,7 +89,10 @@ export function fileTabBinding(
 
 /** A Session's Query with no Run yet: metrics collected, nothing refused. */
 export function sessionQuery(overrides: Partial<SessionQueryState> = {}): SessionQueryState {
-  return { runtimeMetrics: "collect", submitting: false, cancelRequested: false, refusal: null, runs: [], ...overrides };
+  return {
+    runtimeMetrics: "collect", submitting: false, cancelRequested: false, refusal: null,
+    currentRun: overrides.runs?.at(-1) ?? null, runs: [], ...overrides,
+  };
 }
 
 /** An accepted Run as its Run Tab holds it; succeeded unless a test says otherwise. */

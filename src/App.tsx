@@ -32,7 +32,9 @@ import { editorTabPlacement, projectEditorWindowState } from "./workbench/editor
 import { closeEditorWindowTabs } from "./workbench/closeEditorWindow";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
+import { presentQueryTab } from "./workbench/queryPresentation";
 import { focusSqlEditor, notePriorSqlDraft } from "./components/sql-editor/LazyCodeMirrorEditor";
+import { takePriorSqlDraft } from "./components/sql-editor/sqlDraftHistory";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
@@ -110,6 +112,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     source: (tabId) => editorTabPlacement(workspaceRef.current, tabId),
     // An Editor Window starts from the layout this window requests now.
     workbenchLayout: rememberedWorkbenchLayout,
+    takePriorSqlDraft,
     nativeWindows: isTauri() ? createNativeWorkspaceWindowPlatform(nativeWindowLabel()!) : undefined,
   }), [dispatch, workspaceRef]);
   useEffect(() => {
@@ -237,6 +240,18 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     );
   }, [formatCapabilities, dispatch, workspaceRef]);
 
+  const presentQuery = useCallback((tabId: string, documentId?: string) => {
+    void presentQueryTab(tabId, documentId, {
+      read: () => workspaceRef.current,
+      focusWindow: (windowId, current) => editorWindows.focusWindow(windowId, current),
+      focusSqlEditor: (windowId, target) => {
+        if (windowId === null) focusSqlEditor(target);
+        else editorWindows.focusSqlEditor(windowId, target);
+      },
+      failed: () => reportWindowError.current(),
+    });
+  }, [editorWindows, workspaceRef]);
+
   // One Tab's actions over its Session's Inspection Document. Every plugin's
   // Tab gets the same actions: the Workbench knows Sessions, Tabs, Runs,
   // Documents and Arrow tables, and no format's own vocabulary.
@@ -261,10 +276,12 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
         // Already on the editor page: Edit SQL still puts the cursor there.
       }
       const editor = editorSessionFor(workspaceRef.current, sessionId);
-      if (editor) focusSqlEditor(editor);
+      if (editor) presentQuery(editor, editor);
     },
     useRunSql(runId, options) {
-      const record = workspaceRef.current.sessions[sessionId]?.runs.find((run) => run.runId === runId);
+      const session = workspaceRef.current.sessions[sessionId];
+      const record = session?.currentRun?.runId === runId ? session.currentRun
+        : session?.runs.find((run) => run.runId === runId);
       if (!record) return;
       const target = editorSessionFor(workspaceRef.current, sessionId);
       const previous = target ? workspaceRef.current.sessions[target]?.queryDraft : undefined;
@@ -274,13 +291,13 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
         ...(options?.collectMetrics ? { collectMetrics: true } : {}),
       });
       const editor = editorSessionFor(workspaceRef.current, sessionId);
-      if (editor) focusSqlEditor(editor);
+      if (editor) presentQuery(editor, editor);
     },
     goToRun(runId) {
       const state = workspaceRef.current;
       const runTabId = state.sessions[sessionId]?.runs.find((run) => run.runId === runId)?.tabId;
       const paneId = runTabId ? findTabPaneId(state, runTabId) : null;
-      if (runTabId && paneId) dispatch({ type: "tab/activate", paneId, tabId: runTabId });
+      if (runTabId && paneId && dispatch({ type: "tab/activate", paneId, tabId: runTabId })) presentQuery(runTabId);
     },
     loadDocumentPage(pageId, paging) {
       return io.loadDocumentPage(sessionId, pageId, paging);
@@ -312,7 +329,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     readDocumentBytes(view, window) {
       return io.readDocumentBytes(sessionId, tabId, view, window);
     },
-  }), [dispatch, io, runQuery, workspaceRef]);
+  }), [dispatch, io, presentQuery, runQuery, workspaceRef]);
 
   const projectPaneBindings = useMemo(
     () => createWorkspacePaneBindingsProjector(makeSessionActions),

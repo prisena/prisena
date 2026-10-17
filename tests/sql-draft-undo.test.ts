@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { history, undo } from "@codemirror/commands";
-import type { EditorState, Transaction } from "@codemirror/state";
+import { EditorState, Transaction } from "@codemirror/state";
 import { startingEditorState } from "../src/components/sql-editor/SessionCodeMirrorEditor";
 import { notePriorSqlDraft, takePriorSqlDraft } from "../src/components/sql-editor/sqlDraftHistory";
 
@@ -26,10 +26,49 @@ test("a retained editor applies the replacement as its own undoable edit", () =>
   expect(undone(state)).toBe("SELECT before");
 });
 
+test("a SQL replacement does not merge with the editor's immediately preceding typing", () => {
+  const initial = EditorState.create({ doc: "SELECT 1", extensions: [history()] });
+  const typed = initial.update({
+    changes: { from: 7, to: 8, insert: "2" }, annotations: Transaction.userEvent.of("input.type"),
+  }).state;
+  const replaced = startingEditorState(typed, undefined, "SELECT 3", [history()]);
+  expect(undone(replaced)).toBe("SELECT 2");
+  const typedAgain = replaced.update({
+    changes: { from: 7, to: 8, insert: "4" }, annotations: Transaction.userEvent.of("input.type"),
+  }).state;
+  expect(undone(typedAgain)).toBe("SELECT 3");
+});
+
 test("no note and no retained state starts plainly from the draft", () => {
   const state = startingEditorState(undefined, undefined, "SELECT 1", [history()]);
   expect(state.doc.toString()).toBe("SELECT 1");
   expect(undone(state)).toBe("SELECT 1");
+});
+
+test("a first-mounted child editor consumes the owner's replacement baseline for Undo", async () => {
+  const { mountReactDom } = await import("./reactDomFixture");
+  const dom = await mountReactDom(null);
+  const calls: string[] = [];
+  let baseline: string | undefined = "SELECT previous_draft";
+  try {
+    window.location.hash = "#editor-window=editor-1";
+    Object.defineProperty(window, "opener", { configurable: true, value: {
+      __prisenaEditorWindows: {
+        takePriorSqlDraft(id: string, child: Window, documentId: string) {
+          expect(child).toBe(window);
+          calls.push(`${id}:${documentId}`);
+          const previous = baseline;
+          baseline = undefined;
+          return previous;
+        },
+      },
+    } });
+    const state = startingEditorState(undefined, takePriorSqlDraft("child-session"), "SELECT run_sql", [history()]);
+    expect(state.doc.toString()).toBe("SELECT run_sql");
+    expect(undone(state)).toBe("SELECT previous_draft");
+    expect(takePriorSqlDraft("child-session")).toBeUndefined();
+    expect(calls).toEqual(["editor-1:child-session", "editor-1:child-session"]);
+  } finally { await dom.dispose(); }
 });
 
 test("Edit SQL's focus request survives a StrictMode setup, cleanup and setup", async () => {

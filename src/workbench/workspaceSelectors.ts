@@ -331,12 +331,13 @@ export function projectSessionQuery(session: InspectionSessionState): SessionQue
     && session.inFlight.cancelRequested === true;
   const key = `${session.runtimeMetrics}:${submitting}:${cancelRequested}`;
   const cached = byState.get(key);
-  if (cached && cached.refusal === session.refusal) return cached;
+  if (cached && cached.refusal === session.refusal && cached.currentRun === session.currentRun) return cached;
   const view: SessionQueryState = Object.freeze({
     runtimeMetrics: session.runtimeMetrics,
     submitting,
     cancelRequested,
     refusal: session.refusal,
+    currentRun: session.currentRun,
     runs: session.runs,
   });
   byState.set(key, view);

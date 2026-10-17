@@ -51,7 +51,9 @@ export interface InspectionSessionState {
   inFlight: SessionQueryInFlight | null;
   /** Why the last submission was refused; it never became a Run. */
   refusal: QueryFailure | null;
-  /** Run Records in acceptance order; the last is the Current Run (ADR-0180 decisions 3, 6). */
+  /** The latest accepted Run, independent of the bounded Runs menu (ADR-0180 decision 3). */
+  currentRun: RunRecord | null;
+  /** Run Records in acceptance order (ADR-0180 decision 6). */
   runs: readonly RunRecord[];
   /**
    * The Session a Reopen created in this one's place, so this Session's Run

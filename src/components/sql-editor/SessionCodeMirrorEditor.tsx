@@ -13,6 +13,7 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  isolateHistory,
 } from "@codemirror/commands";
 import {
   bracketMatching,
@@ -173,7 +174,7 @@ export function SessionCodeMirrorEditor({
     if (view) forgetPriorSqlDraft(documentId);
     if (!view || view.state.doc.toString() === value) return;
     view.dispatch({
-      annotations: externalDraftSync.of(true),
+      annotations: [externalDraftSync.of(true), isolateHistory.of("full")],
       changes: { from: 0, to: view.state.doc.length, insert: value },
     });
   }, [value]);
@@ -202,7 +203,7 @@ export function startingEditorState(
   if (base === undefined) return EditorState.create({ doc: value, extensions });
   if (base.doc.toString() === value) return base;
   return base.update({
-    annotations: externalDraftSync.of(true),
+    annotations: [externalDraftSync.of(true), isolateHistory.of("full")],
     changes: { from: 0, to: base.doc.length, insert: value },
   }).state;
 }

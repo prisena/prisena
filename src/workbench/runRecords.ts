@@ -17,11 +17,6 @@ export function runStateIsPending(state: RunState): boolean {
   return state === "queued" || state === "running";
 }
 
-/** The Session's most recently accepted Run, whatever its state. */
-export function currentRunRecord(records: readonly RunRecord[]): RunRecord | null {
-  return records.at(-1) ?? null;
-}
-
 /**
  * Append a newly accepted Run. A record whose Tab is open always stays; of
  * the closed ones only the newest 100 do, and the oldest goes silently.
@@ -47,8 +42,8 @@ export function updateRunRecord(
 
 /**
  * A Run Tab closed: its record stays, without a Tab, under the closed-record
- * bound. Records keep acceptance order (the last is the Current Run); the
- * bound drops the record whose Tab closed longest ago.
+ * bound. Records keep acceptance order; the bound drops the record whose Tab
+ * closed longest ago. The Session retains its Current Run independently.
  */
 export function closeRunRecord(records: readonly RunRecord[], tabId: string): readonly RunRecord[] {
   const index = records.findIndex((record) => record.tabId === tabId);

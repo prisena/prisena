@@ -766,6 +766,7 @@ function acceptRun(
       [sessionId]: {
         ...session,
         inFlight: { ...inFlight, runId, acceptedAtMillis },
+        currentRun: record,
         runs: appendRunRecord(session.runs, record),
         refusal: null,
       },
@@ -814,12 +815,9 @@ function reduceSubmissionOrRun(
   const nextTab = runTabForRun(next, sessionId, runId);
   const runState = nextTab?.execution.state;
   if (runState !== undefined) {
-    next = updateSession(next, sessionId, (current) => {
-      const runs = updateRunRecord(current.runs, runId, (record) => (
-        record.state === runState ? record : { ...record, state: runState }
-      ));
-      return runs === current.runs ? current : { ...current, runs };
-    });
+    next = updateSession(next, sessionId, (current) => updateSessionRunRecord(current, runId, (record) => (
+      record.state === runState ? record : { ...record, state: runState }
+    )));
   }
   return next;
 }
@@ -842,9 +840,8 @@ function endRun(
   if (!session || !runId) return state;
   const tab = runTabForRun(state, sessionId, runId);
   let next = withoutRunningQuery(updateSession(state, sessionId, (current) => ({
-    ...current,
+    ...updateSessionRunRecord(current, runId, (record) => ({ ...record, state: runState, durationMs })),
     inFlight: null,
-    runs: updateRunRecord(current.runs, runId, (record) => ({ ...record, state: runState, durationMs })),
   })), sessionId);
   if (tab) {
     const execution: QueryRunExecution = Object.freeze({
@@ -859,6 +856,19 @@ function endRun(
     next = updateTab(next, tab.id, (current) => current.kind === "run" ? { ...current, execution, run } : current);
   }
   return next;
+}
+
+/** Update both the bounded menu record and the independently retained Current Run. */
+function updateSessionRunRecord(
+  session: InspectionSessionState,
+  runId: string,
+  update: (record: RunRecord) => RunRecord,
+): InspectionSessionState {
+  const runs = updateRunRecord(session.runs, runId, update);
+  const currentRun = session.currentRun?.runId === runId
+    ? runs.find((record) => record.runId === runId) ?? update(session.currentRun)
+    : session.currentRun;
+  return runs === session.runs && currentRun === session.currentRun ? session : { ...session, runs, currentRun };
 }
 
 /** A submission refused before acceptance is not a Run: no Tab, no number (ADR-0180 decision 1). */
@@ -1004,6 +1014,7 @@ function openSession(
     inFlight: null,
     refusal: null,
     // A new Session starts with an empty Runs menu and no Current Run.
+    currentRun: null,
     runs: [],
     successorSessionId: null,
     closeRequest: null,
@@ -1584,7 +1595,9 @@ function removeTabRecord(
     return tab.kind === "run"
       ? updateSession({ ...state, tabs }, tab.sessionId, (session) => {
           const runs = closeRunRecord(session.runs, tab.id);
-          return runs === session.runs ? session : { ...session, runs };
+          const currentRun = session.currentRun === null ? null
+            : runs.find((record) => record.runId === session.currentRun?.runId) ?? session.currentRun;
+          return runs === session.runs ? session : { ...session, runs, currentRun };
         })
       : { ...state, tabs };
   }

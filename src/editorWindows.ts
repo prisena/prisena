@@ -120,6 +120,7 @@ interface EditorWindowEntry {
   nativeLabel: string | null;
   performanceListeners: Set<() => void>;
   applicationListeners: Set<() => void>;
+  focusSqlEditor: ((documentId: string) => void) | null;
   whenSettled: Promise<void>;
   settle(): void;
   retryClose?: () => Promise<boolean>;
@@ -156,8 +157,10 @@ export interface EditorWindowHost {
      * the child: that its window is now on screen, so a wait in a window
      * nobody can see is never explained (ADR-0125).
      */
-    options?: { nativeLabel?: string | null; onPresented?(): void; onPerformanceState?(state: PerformanceCaptureStateView): void },
+    options?: { nativeLabel?: string | null; onPresented?(): void; onPerformanceState?(state: PerformanceCaptureStateView): void; focusSqlEditor?(documentId: string): void },
   ): () => void;
+  /** Consume the owner's pending undo baseline in the editor's own realm. */
+  takePriorSqlDraft?(id: string, child: Window, documentId: string): string | undefined;
   /**
    * The child's window is going away without the owner having asked: the
    * reader closed it. Its Tabs close with it (ADR-0172).
@@ -190,7 +193,7 @@ export function parentEditorWindowHost(documentWindow: Window = window): EditorW
  * realm so focus, menus, CodeMirror and drag sensors use their own document. */
 export function createEditorWindowHost({
   detach, restore, closeTabs, moveTab, focus, reportError, nativeWindows, source, workbenchLayout,
-  performance = globalThis.performance,
+  takePriorSqlDraft, performance = globalThis.performance,
 }: {
   detach(tabId: string, windowId: string): boolean;
   /** Return every Tab of a window the owner is taking away, to the main window. */
@@ -208,6 +211,7 @@ export function createEditorWindowHost({
   source?(tabId: string): string | null;
   /** The owner's requested Tool Dock layout, which a child's Workbench starts from. */
   workbenchLayout?(): unknown;
+  takePriorSqlDraft?(documentId: string): string | undefined;
   /** The owner realm's timeline. Injected so a test can read the sequence. */
   performance?: Pick<Performance, "mark" | "measure">;
 }, owner: Window = window) {
@@ -292,6 +296,7 @@ export function createEditorWindowHost({
     entry.snapshot = null;
     entry.listener?.(null);
     entry.listener = null;
+    entry.focusSqlEditor = null;
     if (entry.assignment?.applied) {
       if (outcome === "return") restore(id);
       else if (outcome === "close") closeTabs(id);
@@ -419,7 +424,8 @@ export function createEditorWindowHost({
     const entry: EditorWindowEntry = {
       id, window: child, assignment, connected: false, presented: false, presenting: false,
       rendered: false, onPresented: null, snapshot: null, listener: null, timeout: 0,
-      focused: null, nativeLabel: null, performanceListeners: new Set(), applicationListeners: new Set(), whenSettled, settle,
+      focused: null, nativeLabel: null, performanceListeners: new Set(), applicationListeners: new Set(),
+      focusSqlEditor: null, whenSettled, settle,
     };
     entries.set(id, entry);
     if (nativeWindows) staging = entry;
@@ -511,6 +517,7 @@ export function createEditorWindowHost({
       entry.diagnosticConnection = diagnostic.connection(entry);
       entry.nativeLabel = options?.nativeLabel ?? null;
       entry.onPresented = options?.onPresented ?? null;
+      entry.focusSqlEditor = options?.focusSqlEditor ?? null;
       const shownBefore = entry.presented;
       for (const unlisten of entry.performanceListeners) { try { unlisten(); } catch { /* diagnostic only */ } }
       entry.performanceListeners.clear();
@@ -537,6 +544,7 @@ export function createEditorWindowHost({
         if (entry.listener !== receive) return;
         diagnostic.cancel(entry);
         entry.listener = null;
+        entry.focusSqlEditor = null;
         for (const unlisten of entry.performanceListeners) { try { unlisten(); } catch { /* diagnostic only */ } }
         entry.performanceListeners.clear();
       };
@@ -566,6 +574,12 @@ export function createEditorWindowHost({
       const entry = entries.get(id);
       if (!entry || entry.window !== child || child.closed || stopping) return null;
       return workbenchLayout?.() ?? null;
+    },
+    takePriorSqlDraft(id, child, documentId) {
+      const entry = entries.get(id);
+      if (!entry || entry.window !== child || child.closed || !entry.listener || stopping
+        || !entry.snapshot?.panes.some((pane) => pane.tabs.some((tab) => tab.kind === "file" && tab.sessionId === documentId))) return undefined;
+      return takePriorSqlDraft?.(documentId);
     },
   };
   const stop = () => {
@@ -697,6 +711,11 @@ export function createEditorWindowHost({
       return openAt(tabId, undefined, true, grab);
     },
     nativeLabel(id: string): string | null { return entries.get(id)?.nativeLabel ?? null; },
+    focusSqlEditor(id: string, documentId: string): void {
+      const entry = entries.get(id);
+      if (!entry || !entry.listener || !entry.presented || entry.window.closed || stopping) return;
+      entry.focusSqlEditor?.(documentId);
+    },
     activate: nativeFocus,
     /**
      * Focus an already-presented Workspace window for navigation. The request

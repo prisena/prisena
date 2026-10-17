@@ -59,6 +59,7 @@ describe("Inspector Workbench shell", () => {
     const source = session("query-source", { root: "query" });
     source.query = { ...source.query, runs: [{ runId: "run-test", displayOrdinal: 1, state: "running",
       durationMs: null, tabId: "run-tab", closedSequence: null, input: execution.input }] };
+    source.query = { ...source.query, currentRun: source.query.runs[0] };
     const editor = editorOf(renderOne(source, { runningSessionId: "query-source" }));
     expect(editor).toContain("query-editor-panel");
     expect(editor).not.toContain(' hidden=""');

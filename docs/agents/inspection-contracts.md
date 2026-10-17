@@ -164,9 +164,11 @@ registry, or detached window.
   failure (`workerLost` when its Worker stopped), or a canceled Run's note;
   later Runs never rewrite older Run Tabs.
 - The Session keeps its Run Records in acceptance order (number, frozen Run
-  Input, state, duration, open Tab); the last is the Current Run, whatever its
-  state. The editor page's one run line states the Current Run, offers Go to
-  Run N while its Tab is open, and marks "SQL changed since Run N" when the
+  Input, state, duration, open Tab) and separately keeps the Current Run, its
+  most recently accepted Run, whatever its state. Evicting a closed record
+  from the Runs menu never changes the Current Run. The editor page's one run
+  line states the Current Run, offers Go to Run N while its Tab is open,
+  and marks "SQL changed since Run N" when the
   draft differs beyond whitespace; the Runs menu lists every open Run and the
   100 most recently closed, each with Use this SQL. While the Current Run is
   queued or running, Run becomes its Cancel and the Session's live reads wait
@@ -175,6 +177,8 @@ registry, or detached window.
   different SQL. Both reach the editor of the Run's Session — after Reopen,
   the Session that replaced it — reopening a closed File Tab beside the Run
   Tab; Use this SQL replaces the draft as one undoable edit and runs nothing.
+  These actions and Go to Run activate the destination's Window; SQL focus
+  and Undo belong to the Window that draws the editor.
 - Admitting a Run (at acceptance) assigns a Workspace-wide monotonic display
   ordinal, starting at 1; failed and canceled Runs keep theirs, a refused
   submission takes none, and closing Tabs or Sessions and changing the Root

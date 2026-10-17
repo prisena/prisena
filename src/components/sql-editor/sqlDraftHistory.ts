@@ -1,3 +1,5 @@
+import { editorWindowId, parentEditorWindowHost } from "../../editorWindows";
+
 /**
  * The draft an editor held before Use this SQL or Query Current File replaced
  * it, kept only for a Session whose SQL editor has no state yet (after Reopen
@@ -14,9 +16,12 @@ export function notePriorSqlDraft(documentId: string, previous: string): void {
 export function takePriorSqlDraft(documentId: string): string | undefined {
   const previous = priorDrafts.get(documentId);
   priorDrafts.delete(documentId);
-  return previous;
+  const id = typeof window === "undefined" ? null : editorWindowId();
+  // Actions run in the owner, while an Editor Window mounts CodeMirror in
+  // its own realm. Consume that action's baseline through the exact child.
+  return (id ? parentEditorWindowHost()?.takePriorSqlDraft?.(id, window, documentId) : undefined) ?? previous;
 }
 
 export function forgetPriorSqlDraft(documentId: string): void {
-  priorDrafts.delete(documentId);
+  takePriorSqlDraft(documentId);
 }

@@ -6,7 +6,7 @@ import type {
   RuntimeMetricsCapture,
   SessionQueryState,
 } from "../../types";
-import { currentRunRecord, runStateIsPending, sqlDiffersBeyondWhitespace } from "../../workbench/runRecords";
+import { runStateIsPending, sqlDiffersBeyondWhitespace } from "../../workbench/runRecords";
 import { QueryFailureAlert } from "./QueryFailureAlert";
 import { Panel } from "../primitives/Panel";
 import { DataActionButton } from "../primitives/DataActionButton";
@@ -71,7 +71,7 @@ export function QueryEditor({
   const sourceLabel = sourceName?.trim() || t("query.currentFile");
   const tables = completion.tables.map((table) => table.name);
   const bindingAria = t("query.bindingAria", { sourceName: sourceLabel });
-  const current = currentRunRecord(query.runs);
+  const current = query.currentRun;
   const pending = current !== null && runStateIsPending(current.state);
   return (
     <Panel

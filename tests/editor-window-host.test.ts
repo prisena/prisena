@@ -22,6 +22,7 @@ function fixture(
   blocked = false,
   nativeGeometry?: Pick<WorkspaceWindowPlatform, "ownerLabel" | "read">,
   workbenchLayout?: () => unknown,
+  takePriorSqlDraft?: (documentId: string) => string | undefined,
 ) {
   const calls: string[] = [];
   const timers = new Map<number, () => void>();
@@ -55,6 +56,7 @@ function fixture(
     focus(id) { calls.push(`focused:${id ?? "main"}`); },
     reportError() { calls.push("error"); },
     workbenchLayout,
+    takePriorSqlDraft,
     nativeWindows: nativeGeometry && {
       ...nativeGeometry,
       focus: async (label) => { (label === nativeGeometry.ownerLabel ? owner : child).focus(); return true; },
@@ -74,6 +76,43 @@ function fixture(
 function opened(calls: readonly string[]): string[] {
   return calls.filter((call) => !call.startsWith("open:"));
 }
+
+test("SQL editor focus reaches only the retained child's current connection", async () => {
+  const f = fixture();
+  await f.host.open("tab");
+  const calls: string[] = [];
+  const disconnect = f.bridge.connect("editor-1", f.childWindow, () => {}, {
+    focusSqlEditor(documentId) { calls.push(`old:${documentId}`); },
+  });
+  f.host.focusSqlEditor("editor-1", "session");
+  f.bridge.connect("editor-1", f.childWindow, () => {}, {
+    focusSqlEditor(documentId) { calls.push(`new:${documentId}`); },
+  });
+  disconnect();
+  f.host.focusSqlEditor("editor-1", "session");
+  f.bridge.windowClosing("editor-1", f.childWindow);
+  f.host.focusSqlEditor("editor-1", "session");
+  expect(calls).toEqual(["old:session", "new:session"]);
+  f.stop();
+});
+
+test("only the child's retained File Tab can consume its owner's pending SQL undo baseline", async () => {
+  const consumed: string[] = [];
+  const f = fixture(false, undefined, undefined, (documentId) => {
+    consumed.push(documentId);
+    return "SELECT before";
+  });
+  await f.host.open("tab");
+  const disconnect = f.bridge.connect("editor-1", f.childWindow, () => {});
+  f.host.publish(() => ({ panes: [{ tabs: [{ tabId: "tab", kind: "file", sessionId: "session" }] }] }) as never);
+  expect(f.bridge.takePriorSqlDraft?.("editor-1", {} as Window, "session")).toBeUndefined();
+  expect(f.bridge.takePriorSqlDraft?.("editor-1", f.childWindow, "other-session")).toBeUndefined();
+  expect(f.bridge.takePriorSqlDraft?.("editor-1", f.childWindow, "session")).toBe("SELECT before");
+  disconnect();
+  expect(f.bridge.takePriorSqlDraft?.("editor-1", f.childWindow, "session")).toBeUndefined();
+  expect(consumed).toEqual(["session"]);
+  f.stop();
+});
 
 test("hands its own child the layout the owner requests when the child asks, and nobody else (ADR-0173)", async () => {
   let requested: unknown = { panelPosition: "bottom" };

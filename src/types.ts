@@ -531,7 +531,9 @@ export interface SessionQueryState {
   readonly cancelRequested: boolean;
   /** Why the last submission was refused, until the next one is made. */
   readonly refusal: QueryFailure | null;
-  /** This Session's Run Records in acceptance order; the last is the Current Run. */
+  /** The most recently accepted Run, retained even after its menu record expires. */
+  readonly currentRun: RunRecord | null;
+  /** This Session's bounded Runs menu, in acceptance order. */
   readonly runs: readonly RunRecord[];
 }
 

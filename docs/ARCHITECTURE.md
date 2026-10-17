@@ -462,7 +462,8 @@ envelope plus the shared framed result, presented by the shared Run pages,
 Result Tool and Outline for every plugin. A failed or canceled Run keeps its own
 page, number and record; a submission refused before acceptance is not a Run
 and stays beside Run on the editor page. The Session's Current Run is its most
-recently accepted Run, whatever its state; its Run Records (open Tabs and at
+recently accepted Run, whatever its state, retained separately even when its
+closed record ages out of the Runs menu; its Run Records (open Tabs and at
 most 100 closed ones) are presentation state with no evidence and end with the
 Session. Default-plugin changes affect only new independent Open/Generate;
 existing Sessions, accepted Jobs, Reopen, Open Latest and Runs retain their
