@@ -6,6 +6,7 @@ import type {
   FileTabRoute,
   InspectionRoute,
   QueryRun,
+  RunRoute,
   TargetKind,
 } from "../types";
 
@@ -45,13 +46,25 @@ export function inspectionRoutePage(route: InspectionRoute): InspectionRoute {
   return { root: "file", file: page };
 }
 
+/**
+ * A Run page address's key (ADR-0182): one per view and second view, the
+ * plan phase by its engine id, so history, scroll and the Outline's current
+ * row tell `Results › Batches` from `Results › Rows`.
+ */
+export function runRouteKey(route: RunRoute): string {
+  if (route.view === "plan") {
+    return route.phase === null ? "run/plan" : `run/plan/${encodeURIComponent(route.phase)}`;
+  }
+  return `run/${route.view}/${route.part}`;
+}
+
 export function inspectionRouteKey(route: InspectionRoute): string {
   if (route.root === "query") return "query";
   // One page per Session, addressed by nothing: the Revision is the Session's
   // whole subject here, so the key carries no coordinate to scope scroll or
   // busy state by (ADR-0109).
   if (route.root === "revision") return "revision";
-  if (route.root === "run") return `run/${route.page}`;
+  if (route.root === "run") return runRouteKey(route);
   const page = route.file.page;
   const key = page.page === "document" ? `file/document/${encodeURIComponent(page.pageId)}` : "file/overview";
   return route.file.view === undefined ? key : `${key}/${route.file.view}`;

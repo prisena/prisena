@@ -271,6 +271,7 @@
 .inspection-session-outline__node-icon.is-plan { color: var(--evidence-derived); }
 .inspection-session-outline__node-icon.is-results { color: var(--semantic-data); }
 .inspection-session-outline__node-icon.is-arrow { color: var(--syntax-number); }
+.inspection-session-outline__node-icon.is-profile { color: var(--evidence-observed); }
 .inspection-session-outline__node-icon.is-range { color: var(--text-faint); }
 .inspection-session-outline__row > .inspection-session-outline__route,
 .inspection-session-outline__row > .inspection-session-outline__group-label { width: 100%; min-width: 0; height: 22px; display: block; padding: 0 5px 0 2px; overflow: hidden; color: inherit; background: transparent; border: 0; border-radius: 0; font-size: 13px; font-weight: 400; line-height: 22px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
@@ -339,7 +340,9 @@
   grid-template-rows: auto;
 }
 @container plan-pane (max-width: 620px) {
-  .plan-pane.is-fill .plan-structured-view { height: 100%; min-height: 0; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+  .plan-pane.is-fill .plan-structured-view { height: 100%; min-height: 0; overflow: hidden; }
+  /* With a quick look the Map shares the height with it (plan.css). */
+  .plan-pane.is-fill .plan-structured-view:not(.has-quick-look) { grid-template-rows: minmax(0, 1fr); }
 }
 
 .inspection-session-surface:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

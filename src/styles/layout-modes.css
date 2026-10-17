@@ -2,10 +2,6 @@
  * media query. These come last so their overrides land last. */
 
 .run-sql-evidence { margin: 10px 0 0; padding: 10px 11px; overflow-x: auto; color: var(--text-code); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); font: 12px/1.55 var(--font-mono); white-space: pre-wrap; }
-.run-empty-state { min-height: 260px; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--text-muted); text-align: center; }
-.run-empty-state > span { font-size: 24px; }
-.run-empty-state p { max-width: 390px; margin: 0; line-height: 1.5; }
-.run-empty-state button { height: 29px; padding: 0 10px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; }
 
 /* The Query page's Run is the page's one action (`.control-row`,
  * panels.css): the row draws it as a control button, and only its icon takes
@@ -136,7 +132,6 @@
 @media (max-width: 1180px) {
   .app-chrome { gap: 8px; }
   .app-chrome__identity > div { gap: 0; }
-  .plan-structured-view { grid-template-columns: minmax(0, 1fr); }
   .plan-pane__toolbar { flex-wrap: wrap; gap: var(--space-1); }
   .plan-phase-tabs { flex: 1 1 100%; width: 100%; }
   .plan-pane__view-controls { margin-left: auto; }

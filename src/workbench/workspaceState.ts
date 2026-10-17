@@ -28,6 +28,7 @@ import type {
   WorkspaceNavigationState,
 } from "../types";
 import type { DocumentSessionState } from "./documentState";
+import type { RunPageChoice } from "./runPages";
 
 const ROOT_COLLECTION_KEY = "@root";
 
@@ -261,6 +262,12 @@ export interface InspectorWorkspaceState {
   nextTabOrdinal: number;
   /** Workspace-wide display sequence; survives Tab/Session/Root closure. */
   nextRunOrdinal: number;
+  /**
+   * The Run page view the reader last chose, and their address in each view
+   * (ADR-0182 decision 2): the next Run Tab opens on it. Presentation only,
+   * never persisted.
+   */
+  runPage: RunPageChoice;
 }
 
 export interface InspectionSessionSeed {

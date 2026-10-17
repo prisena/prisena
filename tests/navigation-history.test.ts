@@ -67,8 +67,11 @@ describe("bounded navigation history", () => {
   test("keys distinguish exact Sessions, Run snapshots, jobs and canonical routes", () => {
     const file: NavigationLocation = { kind: "file", tabId: "a", sessionId: "s1", route: { root: "query" } };
     const keys = [file, { ...file, sessionId: "s2" }, { ...file, route: { root: "revision" } },
-      { kind: "run", tabId: "a", sessionId: "s1", runId: "old", route: { root: "run", page: "summary" } },
-      { kind: "run", tabId: "a", sessionId: "s1", runId: "new", route: { root: "run", page: "summary" } },
+      { kind: "run", tabId: "a", sessionId: "s1", runId: "old", route: { root: "run", view: "results", part: "rows" } },
+      { kind: "run", tabId: "a", sessionId: "s1", runId: "old", route: { root: "run", view: "results", part: "batches" } },
+      { kind: "run", tabId: "a", sessionId: "s1", runId: "old", route: { root: "run", view: "plan", phase: "physical.executed" } },
+      { kind: "run", tabId: "a", sessionId: "s1", runId: "old", route: { root: "run", view: "profile", part: "operators" } },
+      { kind: "run", tabId: "a", sessionId: "s1", runId: "new", route: { root: "run", view: "results", part: "rows" } },
       { kind: "generation", tabId: "a", jobId: "one" }, { kind: "generation", tabId: "a", jobId: "two" },
     ] satisfies NavigationLocation[];
     expect(new Set(keys.map(navigationLocationKey)).size).toBe(keys.length);

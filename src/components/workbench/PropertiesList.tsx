@@ -21,7 +21,7 @@ import { balanceLattice, latticeColumnCount, type LatticeSegment } from "./prope
  * A group's colour: the level or kind it describes, or — in the Selected bytes
  * Tool — the part of a page's bytes it describes, in the byte view's own hue.
  */
-export type PropertiesTone = OverviewDetailTone | `byte-${DocumentByteTone}` | "plain";
+export type PropertiesTone = OverviewDetailTone | `byte-${DocumentByteTone}` | "run" | "plain";
 
 /** One fact of a group: a ledger row, with its reading in words for its tooltip. */
 export interface PropertiesFact extends EvidenceRow {

@@ -195,7 +195,8 @@ export function createWorkbenchLayout(): WorkbenchLayoutState {
       },
       // The Properties sheet reads beside the page, as a property sheet docks
       // to the right; the Panel keeps the data Tools that want the Editor's
-      // full width.
+      // full width. A Run is read on its own page (ADR-0182), so on a Run Tab
+      // the Panel has no Tool for it and says so.
       secondarySidebar: {
         views: ["properties"],
         activeViewId: "properties",
@@ -203,7 +204,7 @@ export function createWorkbenchLayout(): WorkbenchLayoutState {
         requestedSize: DEFAULT_REGION_SIZES.secondarySidebar,
       },
       bottomPanel: {
-        views: ["preview", "physicalEntries", "selectedBytes", "runResult"],
+        views: ["preview", "physicalEntries", "selectedBytes"],
         activeViewId: "preview",
         visible: true,
         requestedSize: DEFAULT_REGION_SIZES.bottomPanel,
@@ -774,7 +775,7 @@ const WORKBENCH_REGION_IDS = [
   "secondarySidebar",
   "bottomPanel",
 ] as const satisfies readonly WorkbenchRegionId[];
-/** Every Tool View the Workbench owns, in their reset order. */
+/** Every Tool View the Workbench owns, in their reset order: six since ADR-0182. */
 export const WORKBENCH_VIEW_IDS = [
   "workspaceExplorer",
   "activeTabOutline",
@@ -782,7 +783,6 @@ export const WORKBENCH_VIEW_IDS = [
   "preview",
   "physicalEntries",
   "selectedBytes",
-  "runResult",
 ] as const satisfies readonly WorkbenchViewId[];
 /**
  * Deterministic order in which column Regions yield space. The Explorer is the
@@ -1227,7 +1227,6 @@ function validateWorkbenchLayoutState(
     preview: 0,
     physicalEntries: 0,
     selectedBytes: 0,
-    runResult: 0,
   };
   for (const regionId of WORKBENCH_REGION_IDS) {
     const candidate: unknown = state.regions[regionId];

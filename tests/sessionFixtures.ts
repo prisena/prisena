@@ -14,6 +14,7 @@ import type {
   SessionUiState,
 } from "../src/types";
 import { documentFileRoute, overviewFileRoute } from "../src/workbench/inspectionRoute";
+import { offeredRunAddresses } from "../src/workbench/runPages";
 import { mockOverview } from "./documentFixtures";
 
 /**
@@ -166,7 +167,7 @@ export function sessionBinding({
     document: documentView(overview, document),
     runSnapshot: boundTab.kind === "run" ? runSnapshot : null,
     runExecution: boundTab.kind === "run" ? boundTab.execution : null,
-    runPages: null,
+    runAddresses: boundTab.kind === "run" ? offeredRunAddresses(runSnapshot) : null,
     producer: boundTab.producer,
     query: sessionQuery(query),
     ui: sessionUi(ui),
@@ -205,6 +206,7 @@ export function noopWorkspaceActions(
     async openLatestRevision() {},
     dismissError() {},
     navigate() {},
+    selectRunView() { return false; },
     setSplitRatio() {},
     ...overrides,
   };

@@ -158,11 +158,6 @@ const VIEW_META: Record<WorkbenchViewId, {
     hint: "shell.selectedBytesHint",
     icon: "bytes",
   },
-  runResult: {
-    title: "shell.runResultView",
-    hint: "shell.runResultHint",
-    icon: "results",
-  },
 };
 
 const REGION_META: Record<WorkbenchRegionId, {
@@ -773,7 +768,6 @@ function DockRegion({
             </DropdownMenu>
             <button
               type="button"
-              className={activeView === "runResult" ? "has-label" : undefined}
               aria-label={t(projection.panelMaximized
                 ? "shell.restorePanel"
                 : "shell.maximizePanel")}
@@ -785,7 +779,6 @@ function DockRegion({
               onClick={() => onTransition({ type: "panel.toggleMaximized" })}
             >
               <WorkbenchIcon name={projection.panelMaximized ? "restore" : "maximize"} />
-              {activeView === "runResult" && <span>{t(projection.panelMaximized ? "shell.restorePanel" : "shell.maximizePanel")}</span>}
             </button>
             <button
               type="button"

@@ -8,6 +8,19 @@ its run triangle. It replaces the Close mark Cancel had borrowed: below a
 Cancel draws only its mark, and an ✕ there read as closing the Run's Tab. It
 has no Color Owner and no status meaning. The counts below include it.
 
+**2026-10-17 Run page views:** a Run's evidence is read on its page as three
+views ([ADR-0182](decisions/0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md)).
+`workbench.profile`, bound by the Shell as `profile`, is the new Profile
+view's mark: the runtime metrics a Run's operators reported. Its provider is
+the pinned Codicon `pulse`; it has no Color Owner. The page's evidence Tabs,
+its breadcrumb and its Outline rows draw it beside `workbench.results` and
+`workbench.plan`. Two meanings are restated because
+the Run Result Tool and the Arrow page are gone: `workbench.results` (`table`)
+now means a Run's Results view and the Rows it shows, as well as the Preview
+Tool's rows, and `workbench.arrow` (`symbol-array`) the Arrow batch summaries
+the Results view reads as Batches. No mark is removed. The counts below
+include the new mark.
+
 **2026-10-17 Run Tab pin:** `workbench.pin`, bound by the Shell as `pin`,
 marks a Run Tab kept open during bulk closes. Its pinned Codicon `pinned`
 replaces that Tab's Close control; invoking it unpins without moving or
@@ -72,7 +85,7 @@ include that owner-requested change.
 **Status: specification, recorded 2026-09-05; counts updated 2026-10-17.** The
 registry, compiler, drift check, specimen catalog and the four admitted
 namespaces are implemented and gate-green; every mark the application draws —
-109 of them, including the stop, pin, byte, Properties and navigation marks above, after [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+110 of them, including the stop, Profile, pin, byte, Properties and navigation marks above, after [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 tombstoned 47 format-specific marks with the formats they served on
 2026-09-26 and its phase P5 admitted `target.csv-file` when CSV returned (its
 phase P8's removal of 33 more was reversed the same day, above) — comes from
@@ -137,7 +150,7 @@ reserves records for irreversible choices).
 | `target` | 2 | 4 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106 |
 | `structure` | 10 | 10 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111 |
 | `storage` | 20 | 80 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | Data Type per family; encoding/codec per sub-namespace (9 tokens) | ADR-0101, ADR-0104, ADR-0107 |
-| `workbench` | 77 (67 pinned Codicons, 10 authored, 8 variants) | 85 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
+| `workbench` | 78 (68 pinned Codicons, 10 authored, 8 variants) | 86 | `standard` | none | ADR-0032, ADR-0105, ADR-0107, ADR-0182 |
 
 [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 (2026-09-26) removed every format but Parquet. `target.apache-avro`,

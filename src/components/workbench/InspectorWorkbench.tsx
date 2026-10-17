@@ -47,11 +47,9 @@ import {
   type WorkbenchViewId,
 } from "../../workbenchLayout";
 import {
-  WORKBENCH_PRESENTATION,
   rememberWorkbenchLayout,
   rememberedWorkbenchLayout,
 } from "../../workbenchState";
-import { usePresentationSwitch } from "../../shared/presentationMemory";
 import {
   DocumentTabDropTarget,
   type WorkspaceEntryDragPayload,
@@ -109,7 +107,6 @@ import { PropertiesToolView } from "./PropertiesToolView";
 import { PreviewToolView } from "./PreviewToolView";
 import { PhysicalEntriesToolView } from "./PhysicalEntriesToolView";
 import { SelectedBytesToolView } from "./SelectedBytesToolView";
-import { RunResultToolView } from "./RunResultToolView";
 import { projectActiveTabTools } from "./activeTabTools";
 import {
   FileDataToolPresentationProvider,
@@ -124,7 +121,6 @@ import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
 import { OpenPluginProgress } from "./OpenPluginProgress";
 import { WorkspaceWelcome } from "./WorkspaceWelcome";
 import { WorkbenchLayoutControls } from "./WorkbenchLayoutControls";
-import { PlanInspectorProjectionProvider } from "../plan/PlanInspectorProjectionContext";
 import { cx } from "../../shared/classNames";
 
 const DEFAULT_WORKBENCH_VIEWPORT = { width: 1440, height: 920 };
@@ -249,12 +245,6 @@ function InspectorWorkbenchLayout({
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [activeActivity, setActiveActivity] = useState<WorkbenchActivity>("explorer");
-  // Survives contextual Tool unmounts and restarts, in every window (ADR-0173).
-  const [runResultContextVisible, setRunResultContextVisible] = usePresentationSwitch(
-    WORKBENCH_PRESENTATION,
-    "run-result.context",
-    true,
-  );
   const [connectionPickerRequest, setConnectionPickerRequest] = useState(0);
   const workbenchRef = useRef<HTMLDivElement>(null);
   const hasTabs = [...paneMap.values()].some((pane) => pane.tabs.length > 0);
@@ -433,9 +423,6 @@ function InspectorWorkbenchLayout({
     finish: finishWorkspaceEntryDrag,
     setDropTarget,
   }), [draggingWorkspaceEntry, dropTarget, finishWorkspaceEntryDrag]);
-  const activeRunResult = activeTabTools.activeTabKind === "run"
-    ? activeTabTools.runResult
-    : null;
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -460,23 +447,10 @@ function InspectorWorkbenchLayout({
       unlisten?.();
     };
   }, []);
-  const previousRunningSessionIds = useRef(runningSessionIds);
-  useEffect(() => {
-    const previous = previousRunningSessionIds.current;
-    previousRunningSessionIds.current = runningSessionIds;
-    if (activeRunResult === null
-      || !previous.some(id => !runningSessionIds.includes(id))) return;
-    applyDockTransition({ type: "view.reveal", view: "runResult" });
-  }, [activeRunResult, applyDockTransition, runningSessionIds]);
-  const resultsRouteActive = activeSession?.route.root === "run"
-    && activeSession.route.page === "results";
-  useEffect(() => {
-    if (!resultsRouteActive) return;
-    applyDockTransition({ type: "view.reveal", view: "runResult" });
-  }, [activeSession?.tab.tabId, applyDockTransition, resultsRouteActive]);
+  // A Run is read on its own page (ADR-0182): no Tool opens when a Run ends
+  // or when one of its views is shown.
   // A Tab that lands on a page's Bytes page shows its Selected bytes Tool
-  // (ADR-0178), as a Run's results page shows its Run Result: the byte the
-  // page selects is read there.
+  // (ADR-0178): the byte the page selects is read there.
   const bytesPageKey = activeTabTools.activeTabKind === "file" && activeTabTools.selectedBytes !== null
     ? `${activeTabTools.selectedBytes.tabId}\u0000${activeTabTools.selectedBytes.pageId}`
     : null;
@@ -503,7 +477,6 @@ function InspectorWorkbenchLayout({
   // showing a page is no reader's intent to switch Tools.
 
   return (
-    <PlanInspectorProjectionProvider>
     <GeneratorControllerProvider controller={generator}>
     <div ref={workbenchRef} className="inspector-workbench">
       <AppChrome
@@ -628,7 +601,6 @@ function InspectorWorkbenchLayout({
             if (view === "preview") return <PreviewToolView shown={activeDockViews.has("preview")} />;
             if (view === "physicalEntries") return <PhysicalEntriesToolView />;
             if (view === "selectedBytes") return <SelectedBytesToolView />;
-            if (view === "runResult") return <RunResultToolView contextVisible={runResultContextVisible} onContextVisibleChange={setRunResultContextVisible} />;
             return assertNeverWorkbenchView(view);
             })()}
             </FormatProviderScope>
@@ -736,7 +708,6 @@ function InspectorWorkbenchLayout({
       />
     </div>
     </GeneratorControllerProvider>
-    </PlanInspectorProjectionProvider>
   );
 }
 

@@ -17,6 +17,7 @@ import type {
   OpeningTarget,
   RunInput,
   RuntimeMetricsCapture,
+  RunView,
   WorkspaceEntryPage,
   WorkspaceEntryRecognitionBatch,
   WorkspaceRoot,
@@ -177,6 +178,12 @@ export type InspectorWorkspaceAction =
   | { type: "pane/activate"; paneId: PaneId; navigationOrigin?: NavigationOrigin }
   | { type: "tab/activate"; paneId: PaneId; tabId: string; navigationOrigin?: NavigationOrigin }
   | { type: "tab/navigate"; sourceTabId: string; route: InspectionRoute; navigationOrigin?: NavigationOrigin }
+  /**
+   * Show one of a Run page's views (ADR-0182 decision 2): the Tab's own
+   * address when it already shows that view, else the address last chosen in
+   * it. Refused for a Run that has no evidence to show yet.
+   */
+  | { type: "run/view-selected"; tabId: string; view: RunView }
   /**
    * Show a generation in a Pane (ADR-0092). A Tab already showing the same job
    * is activated instead of duplicated, so one job is one Tab.

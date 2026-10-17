@@ -34,7 +34,7 @@ describe("Workspace Pane binding projector", () => {
     expect(active?.runSnapshot?.table).toBe(run.table);
     expect(active?.runExecution).toMatchObject({ runId: run.runId, state: "succeeded", displayOrdinal: 1 });
     expect(active?.query.runs.map((record) => record.runId)).toEqual([run.runId]);
-    expect(active?.runPages).toEqual(["summary", "plans", "arrow"]);
+    expect(active?.runAddresses).toMatchObject({ delivered: true, batches: true, profile: true });
   });
 
   test("preserves unaffected Pane projections across reducer changes", () => {

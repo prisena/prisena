@@ -1555,6 +1555,7 @@ const workspaceActions: InspectorWorkspaceActions = {
   async openLatestRevision() {},
   dismissError() {},
   navigate() {},
+  selectRunView() { return false; },
   setSplitRatio() {},
 };
 

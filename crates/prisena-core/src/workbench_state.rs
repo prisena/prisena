@@ -26,10 +26,20 @@
 //! replace discipline, as one file without a backup mirror: losing it costs a
 //! layout, never configuration. A damaged document is discarded and replaced
 //! by the next write; a document from a newer schema is left untouched and
-//! nothing is written over it. A schema 1 document (ADR-0173, before stacked
-//! Views had sizes) and a schema 2 document (ADR-0174, before the Selected
-//! byte Tool, ADR-0178) are read as the current schema, and the next write
-//! replaces either as one.
+//! nothing is written over it.
+//!
+//! Schema 4 (ADR-0182) closes the View set over six Tool Views: the Run
+//! Result Tool left it when a Run's Results moved onto its own page. A
+//! document of an earlier schema is read as schema 4, and the next write
+//! replaces it as one:
+//!
+//! - schema 1 (ADR-0173, before stacked Views had sizes) and schema 2
+//!   (ADR-0174, before the Selected bytes Tool) gain that Tool beside Physical
+//!   entries, as ADR-0178 reads them;
+//! - schemas 1 to 3 lose `runResult` from its Region, every other placement,
+//!   size, collapsed View and presentation choice kept, and the Run Result
+//!   context rail's choice is dropped. Where it was a Region's active View,
+//!   the Region's first remaining View becomes active.
 
 use crate::application_settings::{open_app_config_directory, write_settings_candidate};
 use rustix::fs::{FileType, Mode, OFlags};
@@ -43,11 +53,16 @@ use std::path::Path;
 
 const FILE_NAME: &str = "workbench-state.json";
 const DOCUMENT_FORMAT: &str = "prisena.workbench-state";
-const CURRENT_SCHEMA_VERSION: u64 = 3;
+const CURRENT_SCHEMA_VERSION: u64 = 4;
 /// ADR-0173's first schema, before stacked Views had sizes.
 const SCHEMA_WITHOUT_VIEW_SIZES: u64 = 1;
 /// ADR-0174's schema, before the Selected bytes Tool (ADR-0178).
 const SCHEMA_WITHOUT_SELECTED_BYTES: u64 = 2;
+/// ADR-0178's schema, whose closed View set still held the Run Result Tool.
+const SCHEMA_WITH_RUN_RESULT: u64 = 3;
+/// The Run Result Tool's remembered context rail (ADR-0173 decision 5), which
+/// left with the Tool (ADR-0182).
+const RUN_RESULT_CONTEXT_CHOICE: &str = "workbench.run-result.context";
 /// Far above what a full document serializes to (a few kilobytes).
 const MAX_DOCUMENT_BYTES: u64 = 64 * 1024;
 /// Remembered presentation choices across every owner.
@@ -58,12 +73,12 @@ pub const MAX_PRESENTATION_CHOICES: usize = 64;
 pub const MAX_LAYOUT_SIZE: u32 = 16_384;
 pub const MAX_PRESENTATION_KEY_BYTES: usize = 128;
 pub const MAX_PRESENTATION_CHOICE_BYTES: usize = 32;
-const WORKBENCH_VIEW_COUNT: usize = 7;
+const WORKBENCH_VIEW_COUNT: usize = 6;
 
 const PRESENTATION_KEY_PATTERN: &str = r"^[a-z][a-z0-9]*\.[A-Za-z0-9.-]+$";
 const PRESENTATION_CHOICE_PATTERN: &str = r"^[A-Za-z0-9][A-Za-z0-9._-]*$";
 
-/// One Tool View the Workbench owns.
+/// One Tool View the Workbench owns: the closed set of six (ADR-0182).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkbenchViewId {
@@ -73,7 +88,6 @@ pub enum WorkbenchViewId {
     Preview,
     PhysicalEntries,
     SelectedBytes,
-    RunResult,
 }
 
 impl WorkbenchViewId {
@@ -85,7 +99,6 @@ impl WorkbenchViewId {
             Self::Preview => 3,
             Self::PhysicalEntries => 4,
             Self::SelectedBytes => 5,
-            Self::RunResult => 6,
         }
     }
 }
@@ -114,7 +127,7 @@ pub enum WorkbenchPanelAlignment {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkbenchRegionState {
-    #[schemars(length(max = 7))]
+    #[schemars(length(max = 6))]
     pub views: Vec<WorkbenchViewId>,
     #[schemars(default)]
     pub active_view_id: Option<WorkbenchViewId>,
@@ -156,9 +169,6 @@ pub struct WorkbenchViewSizes {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
     pub selected_bytes: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
-    pub run_result: Option<u32>,
 }
 
 impl WorkbenchViewSizes {
@@ -170,7 +180,6 @@ impl WorkbenchViewSizes {
             self.preview,
             self.physical_entries,
             self.selected_bytes,
-            self.run_result,
         ]
     }
 }
@@ -181,7 +190,7 @@ impl WorkbenchViewSizes {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkbenchLayoutState {
     pub regions: WorkbenchLayoutRegions,
-    #[schemars(length(max = 7))]
+    #[schemars(length(max = 6))]
     pub collapsed_views: Vec<WorkbenchViewId>,
     /// How each Side Bar shares its height among its stacked Views.
     pub view_sizes: WorkbenchViewSizes,
@@ -261,93 +270,293 @@ impl WorkbenchStateDocument {
             presentation: BTreeMap::new(),
         }
     }
+}
 
-    /// A document from before the Selected bytes Tool (ADR-0178), as the
-    /// current schema: the Tool joins the Region that holds Physical entries,
-    /// right after it, so a reader's arrangement keeps its order and the
-    /// default one becomes the default again. A document that already names
-    /// the Tool was never written by a build of its schema, so it is damaged.
-    fn with_selected_bytes(mut self) -> Option<Self> {
-        if let Some(layout) = self.layout.as_mut() {
-            let regions = [
-                &mut layout.regions.primary_sidebar,
-                &mut layout.regions.secondary_sidebar,
-                &mut layout.regions.bottom_panel,
-            ];
-            let named = regions
-                .iter()
-                .any(|region| region.views.contains(&WorkbenchViewId::SelectedBytes))
-                || layout
-                    .collapsed_views
-                    .contains(&WorkbenchViewId::SelectedBytes)
-                || layout.view_sizes.selected_bytes.is_some();
-            if named {
-                return None;
-            }
-            // A layout without Physical entries is refused by its validation,
-            // which this leaves to judge it.
-            for region in regions {
-                if let Some(position) = region
-                    .views
-                    .iter()
-                    .position(|view| *view == WorkbenchViewId::PhysicalEntries)
-                {
-                    region
-                        .views
-                        .insert(position + 1, WorkbenchViewId::SelectedBytes);
-                    break;
-                }
-            }
+/// One Tool View of schemas 1 to 3, whose closed set still held the Run
+/// Result Tool (ADR-0182 took it out).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum LegacyWorkbenchViewId {
+    WorkspaceExplorer,
+    ActiveTabOutline,
+    Properties,
+    Preview,
+    PhysicalEntries,
+    SelectedBytes,
+    RunResult,
+}
+
+impl LegacyWorkbenchViewId {
+    /// The View as schema 4 names it; the Run Result Tool has no successor.
+    fn current(self) -> Option<WorkbenchViewId> {
+        match self {
+            Self::WorkspaceExplorer => Some(WorkbenchViewId::WorkspaceExplorer),
+            Self::ActiveTabOutline => Some(WorkbenchViewId::ActiveTabOutline),
+            Self::Properties => Some(WorkbenchViewId::Properties),
+            Self::Preview => Some(WorkbenchViewId::Preview),
+            Self::PhysicalEntries => Some(WorkbenchViewId::PhysicalEntries),
+            Self::SelectedBytes => Some(WorkbenchViewId::SelectedBytes),
+            Self::RunResult => None,
         }
-        self.schema_version = CURRENT_SCHEMA_VERSION;
-        Some(self)
     }
 }
 
-/// A schema 1 document, as ADR-0173 wrote it: the same document before
-/// stacked Views had sizes.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct LegacyWorkbenchStateDocument {
-    format: String,
-    /// Already probed; named so the strict document admits it.
-    #[serde(rename = "schemaVersion")]
-    _schema_version: u64,
+struct LegacyWorkbenchRegionState {
+    views: Vec<LegacyWorkbenchViewId>,
     #[serde(default)]
-    layout: Option<LegacyWorkbenchLayoutState>,
-    #[serde(default)]
-    presentation: BTreeMap<String, String>,
+    active_view_id: Option<LegacyWorkbenchViewId>,
+    visible: bool,
+    requested_size: u32,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyWorkbenchLayoutRegions {
+    primary_sidebar: LegacyWorkbenchRegionState,
+    secondary_sidebar: LegacyWorkbenchRegionState,
+    bottom_panel: LegacyWorkbenchRegionState,
+}
+
+impl LegacyWorkbenchLayoutRegions {
+    fn all(&self) -> [&LegacyWorkbenchRegionState; 3] {
+        [
+            &self.primary_sidebar,
+            &self.secondary_sidebar,
+            &self.bottom_panel,
+        ]
+    }
+
+    fn all_mut(&mut self) -> [&mut LegacyWorkbenchRegionState; 3] {
+        [
+            &mut self.primary_sidebar,
+            &mut self.secondary_sidebar,
+            &mut self.bottom_panel,
+        ]
+    }
+}
+
+/// Schemas 2 and 3's stacked View sizes, the Run Result Tool's among them.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyWorkbenchViewSizes {
+    #[serde(default)]
+    workspace_explorer: Option<u32>,
+    #[serde(default)]
+    active_tab_outline: Option<u32>,
+    #[serde(default)]
+    properties: Option<u32>,
+    #[serde(default)]
+    preview: Option<u32>,
+    #[serde(default)]
+    physical_entries: Option<u32>,
+    #[serde(default)]
+    selected_bytes: Option<u32>,
+    /// Admitted so the strict document reads, then dropped with its Tool.
+    #[serde(default, rename = "runResult")]
+    _run_result: Option<u32>,
+}
+
+/// A schema 2 or 3 layout: the current shape over the legacy View set.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LegacyWorkbenchLayoutState {
-    regions: WorkbenchLayoutRegions,
-    collapsed_views: Vec<WorkbenchViewId>,
+    regions: LegacyWorkbenchLayoutRegions,
+    collapsed_views: Vec<LegacyWorkbenchViewId>,
+    view_sizes: LegacyWorkbenchViewSizes,
     panel_position: WorkbenchPanelPosition,
     panel_alignment: WorkbenchPanelAlignment,
     panel_cross_size: u32,
     panel_maximized: bool,
 }
 
-impl From<LegacyWorkbenchStateDocument> for WorkbenchStateDocument {
-    /// The same placements and choices; every stacked View takes its default
-    /// share until the reader sizes it.
-    fn from(legacy: LegacyWorkbenchStateDocument) -> Self {
+/// A schema 1 layout, as ADR-0173 wrote it: before stacked Views had sizes.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UnsizedLegacyWorkbenchLayoutState {
+    regions: LegacyWorkbenchLayoutRegions,
+    collapsed_views: Vec<LegacyWorkbenchViewId>,
+    panel_position: WorkbenchPanelPosition,
+    panel_alignment: WorkbenchPanelAlignment,
+    panel_cross_size: u32,
+    panel_maximized: bool,
+}
+
+impl From<UnsizedLegacyWorkbenchLayoutState> for LegacyWorkbenchLayoutState {
+    /// The same placements; every stacked View takes its default share until
+    /// the reader sizes it.
+    fn from(layout: UnsizedLegacyWorkbenchLayoutState) -> Self {
         Self {
-            format: legacy.format,
-            schema_version: CURRENT_SCHEMA_VERSION,
-            layout: legacy.layout.map(|layout| WorkbenchLayoutState {
-                regions: layout.regions,
-                collapsed_views: layout.collapsed_views,
-                view_sizes: WorkbenchViewSizes::default(),
-                panel_position: layout.panel_position,
-                panel_alignment: layout.panel_alignment,
-                panel_cross_size: layout.panel_cross_size,
-                panel_maximized: layout.panel_maximized,
-            }),
-            presentation: legacy.presentation,
+            regions: layout.regions,
+            collapsed_views: layout.collapsed_views,
+            view_sizes: LegacyWorkbenchViewSizes::default(),
+            panel_position: layout.panel_position,
+            panel_alignment: layout.panel_alignment,
+            panel_cross_size: layout.panel_cross_size,
+            panel_maximized: layout.panel_maximized,
         }
+    }
+}
+
+impl LegacyWorkbenchLayoutState {
+    /// A layout from before the Selected bytes Tool (ADR-0178): the Tool joins
+    /// the Region that holds Physical entries, right after it, so a reader's
+    /// arrangement keeps its order and the default one becomes the default
+    /// again. A layout that already names the Tool was never written by a
+    /// build of its schema, so it is damaged.
+    fn with_selected_bytes(mut self) -> Option<Self> {
+        let named = self
+            .regions
+            .all()
+            .iter()
+            .any(|region| region.views.contains(&LegacyWorkbenchViewId::SelectedBytes))
+            || self
+                .collapsed_views
+                .contains(&LegacyWorkbenchViewId::SelectedBytes)
+            || self.view_sizes.selected_bytes.is_some();
+        if named {
+            return None;
+        }
+        // A layout without Physical entries is refused by its validation,
+        // which this leaves to judge it.
+        for region in self.regions.all_mut() {
+            if let Some(position) = region
+                .views
+                .iter()
+                .position(|view| *view == LegacyWorkbenchViewId::PhysicalEntries)
+            {
+                region
+                    .views
+                    .insert(position + 1, LegacyWorkbenchViewId::SelectedBytes);
+                break;
+            }
+        }
+        Some(self)
+    }
+
+    /// The layout without the Run Result Tool (ADR-0182): it leaves its
+    /// Region, its collapse and its size, and where it was its Region's
+    /// active View the Region's first remaining View becomes active. Every
+    /// other placement, size and collapse is kept. Every schema before 4
+    /// placed the Tool exactly once; a layout that does not was never written
+    /// by a build of its schema, so it is damaged.
+    fn without_run_result(self) -> Option<WorkbenchLayoutState> {
+        let placed: usize = self
+            .regions
+            .all()
+            .iter()
+            .map(|region| {
+                region
+                    .views
+                    .iter()
+                    .filter(|view| **view == LegacyWorkbenchViewId::RunResult)
+                    .count()
+            })
+            .sum();
+        if placed != 1 {
+            return None;
+        }
+        let LegacyWorkbenchLayoutRegions {
+            primary_sidebar,
+            secondary_sidebar,
+            bottom_panel,
+        } = self.regions;
+        Some(WorkbenchLayoutState {
+            regions: WorkbenchLayoutRegions {
+                primary_sidebar: region_without_run_result(primary_sidebar),
+                secondary_sidebar: region_without_run_result(secondary_sidebar),
+                bottom_panel: region_without_run_result(bottom_panel),
+            },
+            collapsed_views: self
+                .collapsed_views
+                .into_iter()
+                .filter_map(LegacyWorkbenchViewId::current)
+                .collect(),
+            view_sizes: WorkbenchViewSizes {
+                workspace_explorer: self.view_sizes.workspace_explorer,
+                active_tab_outline: self.view_sizes.active_tab_outline,
+                properties: self.view_sizes.properties,
+                preview: self.view_sizes.preview,
+                physical_entries: self.view_sizes.physical_entries,
+                selected_bytes: self.view_sizes.selected_bytes,
+            },
+            panel_position: self.panel_position,
+            panel_alignment: self.panel_alignment,
+            panel_cross_size: self.panel_cross_size,
+            panel_maximized: self.panel_maximized,
+        })
+    }
+}
+
+/// One Region without the Run Result Tool. Its active View stays where it is
+/// a remaining View, and falls to the first remaining one where it was the
+/// Run Result Tool, so a Region the reader left showing a Tool shows one.
+fn region_without_run_result(region: LegacyWorkbenchRegionState) -> WorkbenchRegionState {
+    let views: Vec<WorkbenchViewId> = region
+        .views
+        .iter()
+        .copied()
+        .filter_map(LegacyWorkbenchViewId::current)
+        .collect();
+    let active_view_id = match region.active_view_id {
+        None => None,
+        Some(LegacyWorkbenchViewId::RunResult) => views.first().copied(),
+        // A View of another Region stays named, so validation refuses it.
+        Some(active) => active.current(),
+    };
+    WorkbenchRegionState {
+        views,
+        active_view_id,
+        visible: region.visible,
+        requested_size: region.requested_size,
+    }
+}
+
+/// A document of schema 1, 2 or 3: the same document over the legacy View
+/// set and, for schema 1, a layout without stacked View sizes.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyWorkbenchStateDocument<Layout> {
+    format: String,
+    /// Already probed; named so the strict document admits it.
+    #[serde(rename = "schemaVersion")]
+    _schema_version: u64,
+    #[serde(default = "Option::default")]
+    layout: Option<Layout>,
+    #[serde(default)]
+    presentation: BTreeMap<String, String>,
+}
+
+impl<Layout> LegacyWorkbenchStateDocument<Layout>
+where
+    Layout: Into<LegacyWorkbenchLayoutState>,
+{
+    /// The document as schema 4 reads it (ADR-0182): a schema 1 or 2 layout
+    /// first gains the Selected bytes Tool as ADR-0178 reads it, then every
+    /// legacy layout loses the Run Result Tool, and the Run Result context
+    /// rail's remembered choice goes with it. Every other choice is kept.
+    fn into_current(self, gains_selected_bytes: bool) -> Option<WorkbenchStateDocument> {
+        let layout = match self.layout {
+            None => None,
+            Some(layout) => {
+                let layout: LegacyWorkbenchLayoutState = layout.into();
+                let layout = if gains_selected_bytes {
+                    layout.with_selected_bytes()?
+                } else {
+                    layout
+                };
+                Some(layout.without_run_result()?)
+            }
+        };
+        let mut presentation = self.presentation;
+        presentation.remove(RUN_RESULT_CONTEXT_CHOICE);
+        Some(WorkbenchStateDocument {
+            format: self.format,
+            schema_version: CURRENT_SCHEMA_VERSION,
+            layout,
+            presentation,
+        })
     }
 }
 
@@ -589,13 +798,21 @@ fn classify_document(bytes: &[u8]) -> (WorkbenchStateStartup, WorkbenchStateDocu
     }
     let document = match probe.schema_version {
         CURRENT_SCHEMA_VERSION => serde_json::from_slice::<WorkbenchStateDocument>(bytes).ok(),
-        SCHEMA_WITHOUT_SELECTED_BYTES => serde_json::from_slice::<WorkbenchStateDocument>(bytes)
-            .ok()
-            .and_then(WorkbenchStateDocument::with_selected_bytes),
-        SCHEMA_WITHOUT_VIEW_SIZES => serde_json::from_slice::<LegacyWorkbenchStateDocument>(bytes)
-            .ok()
-            .map(WorkbenchStateDocument::from)
-            .and_then(WorkbenchStateDocument::with_selected_bytes),
+        SCHEMA_WITH_RUN_RESULT => serde_json::from_slice::<
+            LegacyWorkbenchStateDocument<LegacyWorkbenchLayoutState>,
+        >(bytes)
+        .ok()
+        .and_then(|legacy| legacy.into_current(false)),
+        SCHEMA_WITHOUT_SELECTED_BYTES => serde_json::from_slice::<
+            LegacyWorkbenchStateDocument<LegacyWorkbenchLayoutState>,
+        >(bytes)
+        .ok()
+        .and_then(|legacy| legacy.into_current(true)),
+        SCHEMA_WITHOUT_VIEW_SIZES => serde_json::from_slice::<
+            LegacyWorkbenchStateDocument<UnsizedLegacyWorkbenchLayoutState>,
+        >(bytes)
+        .ok()
+        .and_then(|legacy| legacy.into_current(true)),
         _ => None,
     };
     match document {
@@ -730,7 +947,7 @@ mod tests {
                     360,
                 ),
                 bottom_panel: region(
-                    &[Preview, PhysicalEntries, SelectedBytes, RunResult],
+                    &[Preview, PhysicalEntries, SelectedBytes],
                     Some(Preview),
                     220,
                 ),
@@ -846,7 +1063,7 @@ mod tests {
             .regions
             .bottom_panel
             .views
-            .retain(|view| *view != RunResult);
+            .retain(|view| *view != SelectedBytes);
         missing.regions.bottom_panel.active_view_id = Some(Preview);
         let mut foreign_active = layout();
         foreign_active.regions.primary_sidebar.active_view_id = Some(Properties);
@@ -859,7 +1076,7 @@ mod tests {
         let mut empty_view = layout();
         empty_view.view_sizes.workspace_explorer = Some(0);
         let mut huge_view = layout();
-        huge_view.view_sizes.run_result = Some(MAX_LAYOUT_SIZE + 1);
+        huge_view.view_sizes.selected_bytes = Some(MAX_LAYOUT_SIZE + 1);
         for candidate in [
             duplicated,
             missing,
@@ -963,6 +1180,7 @@ mod tests {
             br#"{"format":"prisena.workbench-state","schemaVersion":1,"presentation":{"bad key":"on"}}"#,
             br#"{"format":"prisena.workbench-state","schemaVersion":2,"extra":true}"#,
             br#"{"format":"prisena.workbench-state","schemaVersion":3,"extra":true}"#,
+            br#"{"format":"prisena.workbench-state","schemaVersion":4,"extra":true}"#,
         ] {
             let directory = tempfile::tempdir().unwrap();
             fs::write(file(directory.path()), damaged).unwrap();
@@ -981,8 +1199,9 @@ mod tests {
 
     /// ADR-0173's schema 1 document, as the build before ADR-0174 wrote it:
     /// its placements and choices are read, its stacked Views take their
-    /// default shares, the Selected bytes Tool joins Physical entries, and the
-    /// next write rewrites it as the current schema.
+    /// default shares, the Selected bytes Tool joins Physical entries, the Run
+    /// Result Tool leaves (ADR-0182), and the next write rewrites it as the
+    /// current schema.
     #[test]
     fn a_schema_1_document_is_read_and_rewritten_as_the_current_schema() {
         let directory = tempfile::tempdir().unwrap();
@@ -1016,7 +1235,10 @@ mod tests {
                 "panelCrossSize": 320,
                 "panelMaximized": false,
             },
-            "presentation": { "parquet.quick-look.metric": "records" },
+            "presentation": {
+                "parquet.quick-look.metric": "records",
+                "workbench.run-result.context": "off",
+            },
         });
         fs::write(
             file(directory.path()),
@@ -1040,16 +1262,18 @@ mod tests {
                 WorkbenchViewId::Preview,
                 WorkbenchViewId::PhysicalEntries,
                 WorkbenchViewId::SelectedBytes,
-                WorkbenchViewId::RunResult
             ]
+        );
+        assert_eq!(
+            restored.regions.bottom_panel.active_view_id,
+            Some(WorkbenchViewId::Preview)
         );
         assert_eq!(restored.regions.bottom_panel.requested_size, 274);
         assert_eq!(restored.view_sizes, WorkbenchViewSizes::default());
+        // The Run Result rail's choice left with its Tool; every other stays.
         assert_eq!(
-            view.presentation
-                .get("parquet.quick-look.metric")
-                .map(String::as_str),
-            Some("records")
+            view.presentation,
+            BTreeMap::from([("parquet.quick-look.metric".to_owned(), "records".to_owned())])
         );
         // Reading is not writing: the file stays as schema 1 until a change.
         assert_eq!(
@@ -1080,14 +1304,28 @@ mod tests {
         assert_eq!(reopened.view().layout, Some(resized));
     }
 
-    /// ADR-0174's schema 2 document, as the build before ADR-0178 wrote it.
-    fn schema_2_document(layout: serde_json::Value) -> serde_json::Value {
+    /// A schema 2 or 3 document, as the builds before ADR-0178 and ADR-0182
+    /// wrote it.
+    fn legacy_document(
+        schema: u64,
+        layout: serde_json::Value,
+        presentation: serde_json::Value,
+    ) -> serde_json::Value {
         serde_json::json!({
             "format": DOCUMENT_FORMAT,
-            "schemaVersion": 2,
+            "schemaVersion": schema,
             "layout": layout,
-            "presentation": { "workbench.bytes.base": "binary" },
+            "presentation": presentation,
         })
+    }
+
+    /// ADR-0174's schema 2 document, as the build before ADR-0178 wrote it.
+    fn schema_2_document(layout: serde_json::Value) -> serde_json::Value {
+        legacy_document(
+            SCHEMA_WITHOUT_SELECTED_BYTES,
+            layout,
+            serde_json::json!({ "workbench.bytes.base": "binary" }),
+        )
     }
 
     fn schema_2_layout(
@@ -1096,11 +1334,28 @@ mod tests {
         collapsed: &[&str],
         sizes: serde_json::Value,
     ) -> serde_json::Value {
+        legacy_layout(
+            &["workspaceExplorer", "activeTabOutline"],
+            secondary,
+            bottom,
+            collapsed,
+            sizes,
+        )
+    }
+
+    /// A sized legacy layout; each Region's first View is its active one.
+    fn legacy_layout(
+        primary: &[&str],
+        secondary: &[&str],
+        bottom: &[&str],
+        collapsed: &[&str],
+        sizes: serde_json::Value,
+    ) -> serde_json::Value {
         serde_json::json!({
             "regions": {
                 "primarySidebar": {
-                    "views": ["workspaceExplorer", "activeTabOutline"],
-                    "activeViewId": "workspaceExplorer",
+                    "views": primary,
+                    "activeViewId": primary.first(),
                     "visible": true,
                     "requestedSize": 280,
                 },
@@ -1126,44 +1381,58 @@ mod tests {
         })
     }
 
+    /// Write `document` and open the store over it.
+    fn restored_from(document: &serde_json::Value) -> (tempfile::TempDir, WorkbenchStateStore) {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(
+            file(directory.path()),
+            serde_json::to_vec_pretty(document).unwrap(),
+        )
+        .unwrap();
+        let store = WorkbenchStateStore::open(directory.path()).unwrap();
+        (directory, store)
+    }
+
     /// A schema 2 document keeps every placement, size and choice the reader
     /// made; the Selected bytes Tool joins whichever Region holds Physical
-    /// entries, right after it, neither collapsed nor sized; and the next
-    /// write rewrites the document as the current schema.
+    /// entries, right after it, neither collapsed nor sized; the Run Result
+    /// Tool leaves its Region; and the next write rewrites the document as the
+    /// current schema.
     #[test]
     fn a_schema_2_document_gains_the_selected_bytes_tool_beside_physical_entries() {
         use WorkbenchViewId::*;
-        for (bottom, secondary, expected_bottom, expected_secondary) in [
+        for (bottom, secondary, expected_bottom, expected_secondary, expected_active) in [
             (
                 vec!["preview", "physicalEntries", "runResult"],
                 vec!["properties"],
-                vec![Preview, PhysicalEntries, SelectedBytes, RunResult],
+                vec![Preview, PhysicalEntries, SelectedBytes],
                 vec![Properties],
+                Some(Preview),
             ),
             (
                 vec!["runResult", "preview"],
                 vec!["physicalEntries", "properties"],
-                vec![RunResult, Preview],
+                vec![Preview],
                 vec![PhysicalEntries, SelectedBytes, Properties],
+                // The Run Result Tool was the Panel's active View.
+                Some(Preview),
             ),
         ] {
-            let directory = tempfile::tempdir().unwrap();
             let legacy = schema_2_document(schema_2_layout(
                 &bottom,
                 &secondary,
                 &["physicalEntries"],
                 serde_json::json!({ "physicalEntries": 140, "properties": 200 }),
             ));
-            fs::write(
-                file(directory.path()),
-                serde_json::to_vec_pretty(&legacy).unwrap(),
-            )
-            .unwrap();
-            let mut store = WorkbenchStateStore::open(directory.path()).unwrap();
+            let (directory, mut store) = restored_from(&legacy);
             assert_eq!(store.startup(), WorkbenchStateStartup::Restored);
             let view = store.view();
             let restored = view.layout.clone().unwrap();
             assert_eq!(restored.regions.bottom_panel.views, expected_bottom);
+            assert_eq!(
+                restored.regions.bottom_panel.active_view_id,
+                expected_active
+            );
             assert_eq!(restored.regions.secondary_sidebar.views, expected_secondary);
             assert!(!restored.regions.bottom_panel.visible);
             assert_eq!(restored.regions.bottom_panel.requested_size, 240);
@@ -1200,6 +1469,232 @@ mod tests {
             assert_eq!(reopened.startup(), WorkbenchStateStartup::Restored);
             assert_eq!(reopened.view().layout, Some(restored));
         }
+    }
+
+    /// ADR-0182: a schema 3 document is read as schema 4. The Run Result Tool
+    /// leaves its Region, its collapse and its size; every other placement,
+    /// size, collapsed View and presentation choice stays; the Run Result
+    /// context rail's choice is dropped; and the next write replaces the
+    /// document as schema 4.
+    #[test]
+    fn a_schema_3_document_loses_the_run_result_tool_and_keeps_the_rest() {
+        use WorkbenchViewId::*;
+        let legacy = legacy_document(
+            SCHEMA_WITH_RUN_RESULT,
+            legacy_layout(
+                &["workspaceExplorer", "activeTabOutline"],
+                &["properties"],
+                &["preview", "physicalEntries", "selectedBytes", "runResult"],
+                &["runResult", "physicalEntries"],
+                serde_json::json!({ "activeTabOutline": 412, "runResult": 300 }),
+            ),
+            serde_json::json!({
+                "parquet.quick-look.metric": "records",
+                "workbench.plan.representation": "raw",
+                "workbench.run-result.context": "off",
+            }),
+        );
+        let (directory, mut store) = restored_from(&legacy);
+        assert_eq!(store.startup(), WorkbenchStateStartup::Restored);
+        let view = store.view();
+        let restored = view.layout.clone().unwrap();
+        assert_eq!(
+            restored.regions.bottom_panel.views,
+            vec![Preview, PhysicalEntries, SelectedBytes]
+        );
+        assert_eq!(restored.regions.bottom_panel.active_view_id, Some(Preview));
+        assert!(!restored.regions.bottom_panel.visible);
+        assert_eq!(restored.regions.bottom_panel.requested_size, 240);
+        assert_eq!(
+            restored.regions.primary_sidebar.views,
+            vec![WorkspaceExplorer, ActiveTabOutline]
+        );
+        assert_eq!(restored.regions.secondary_sidebar.views, vec![Properties]);
+        assert_eq!(restored.collapsed_views, vec![PhysicalEntries]);
+        assert_eq!(
+            restored.view_sizes,
+            WorkbenchViewSizes {
+                active_tab_outline: Some(412),
+                ..WorkbenchViewSizes::default()
+            }
+        );
+        assert_eq!(restored.panel_alignment, WorkbenchPanelAlignment::Center);
+        assert_eq!(restored.panel_cross_size, 320);
+        assert_eq!(
+            view.presentation,
+            BTreeMap::from([
+                ("parquet.quick-look.metric".to_owned(), "records".to_owned()),
+                ("workbench.plan.representation".to_owned(), "raw".to_owned()),
+            ])
+        );
+        // Reading is not writing: the file stays as schema 3 until a change.
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(file(directory.path())).unwrap())
+                .unwrap(),
+            legacy
+        );
+
+        let mut resized = restored;
+        resized.view_sizes.properties = Some(220);
+        assert!(store.remember_layout(resized.clone()).unwrap());
+        let written: serde_json::Value =
+            serde_json::from_slice(&fs::read(file(directory.path())).unwrap()).unwrap();
+        assert_eq!(written["schemaVersion"], serde_json::json!(4));
+        assert_eq!(
+            written["layout"]["regions"]["bottomPanel"]["views"],
+            serde_json::json!(["preview", "physicalEntries", "selectedBytes"])
+        );
+        assert_eq!(
+            written["layout"]["viewSizes"],
+            serde_json::json!({ "activeTabOutline": 412, "properties": 220 })
+        );
+        assert_eq!(
+            written["presentation"],
+            serde_json::json!({
+                "parquet.quick-look.metric": "records",
+                "workbench.plan.representation": "raw",
+            })
+        );
+        let reopened = WorkbenchStateStore::open(directory.path()).unwrap();
+        assert_eq!(reopened.startup(), WorkbenchStateStartup::Restored);
+        assert_eq!(reopened.view().layout, Some(resized));
+    }
+
+    /// Where the Run Result Tool was a Region's active View, the Region's
+    /// first remaining View becomes active; a Region it held alone is left
+    /// empty, with no active View, as the reader may leave one.
+    #[test]
+    fn the_run_result_tool_hands_its_region_to_the_first_remaining_view() {
+        use WorkbenchViewId::*;
+        let shared = legacy_document(
+            SCHEMA_WITH_RUN_RESULT,
+            legacy_layout(
+                &["workspaceExplorer", "activeTabOutline"],
+                &["runResult", "properties", "selectedBytes"],
+                &["preview", "physicalEntries"],
+                &[],
+                serde_json::json!({ "runResult": 180, "properties": 120 }),
+            ),
+            serde_json::json!({}),
+        );
+        let (_directory, store) = restored_from(&shared);
+        assert_eq!(store.startup(), WorkbenchStateStartup::Restored);
+        let secondary = store.view().layout.unwrap().regions.secondary_sidebar;
+        assert_eq!(secondary.views, vec![Properties, SelectedBytes]);
+        assert_eq!(secondary.active_view_id, Some(Properties));
+
+        let alone = legacy_document(
+            SCHEMA_WITH_RUN_RESULT,
+            legacy_layout(
+                &["workspaceExplorer", "activeTabOutline", "properties"],
+                &["preview", "physicalEntries", "selectedBytes"],
+                &["runResult"],
+                &[],
+                serde_json::json!({}),
+            ),
+            serde_json::json!({}),
+        );
+        let (_directory, store) = restored_from(&alone);
+        assert_eq!(store.startup(), WorkbenchStateStartup::Restored);
+        let layout = store.view().layout.unwrap();
+        assert!(layout.regions.bottom_panel.views.is_empty());
+        assert_eq!(layout.regions.bottom_panel.active_view_id, None);
+        assert_eq!(
+            layout.regions.secondary_sidebar.views,
+            vec![Preview, PhysicalEntries, SelectedBytes]
+        );
+    }
+
+    /// Every schema before 4 placed the Run Result Tool exactly once, so a
+    /// document of one that does not was never written by its build.
+    #[test]
+    fn a_legacy_document_without_exactly_one_run_result_tool_is_damaged() {
+        let without = ["preview", "physicalEntries", "selectedBytes"];
+        let twice = ["preview", "physicalEntries", "selectedBytes", "runResult"];
+        for document in [
+            legacy_document(
+                SCHEMA_WITH_RUN_RESULT,
+                legacy_layout(
+                    &["workspaceExplorer", "activeTabOutline"],
+                    &["properties"],
+                    &without,
+                    &[],
+                    serde_json::json!({}),
+                ),
+                serde_json::json!({}),
+            ),
+            legacy_document(
+                SCHEMA_WITH_RUN_RESULT,
+                legacy_layout(
+                    &["workspaceExplorer", "activeTabOutline", "runResult"],
+                    &["properties"],
+                    &twice,
+                    &[],
+                    serde_json::json!({}),
+                ),
+                serde_json::json!({}),
+            ),
+            schema_2_document(schema_2_layout(
+                &["preview", "physicalEntries"],
+                &["properties"],
+                &[],
+                serde_json::json!({}),
+            )),
+        ] {
+            let (_directory, store) = restored_from(&document);
+            assert_eq!(store.startup(), WorkbenchStateStartup::Discarded);
+        }
+    }
+
+    /// Schema 4's closed View set has no Run Result Tool: a schema 4 document
+    /// that names it is damaged, wherever it names it.
+    #[test]
+    fn a_schema_4_document_that_names_the_run_result_tool_is_damaged() {
+        for (bottom, collapsed, sizes) in [
+            (
+                vec!["preview", "physicalEntries", "selectedBytes", "runResult"],
+                vec![],
+                serde_json::json!({}),
+            ),
+            (
+                vec!["preview", "physicalEntries", "selectedBytes"],
+                vec!["runResult"],
+                serde_json::json!({}),
+            ),
+            (
+                vec!["preview", "physicalEntries", "selectedBytes"],
+                vec![],
+                serde_json::json!({ "runResult": 120 }),
+            ),
+        ] {
+            let document = legacy_document(
+                CURRENT_SCHEMA_VERSION,
+                legacy_layout(
+                    &["workspaceExplorer", "activeTabOutline"],
+                    &["properties"],
+                    &bottom,
+                    &collapsed,
+                    sizes,
+                ),
+                serde_json::json!({}),
+            );
+            let (_directory, store) = restored_from(&document);
+            assert_eq!(store.startup(), WorkbenchStateStartup::Discarded);
+        }
+        // The same layout without it is schema 4's own.
+        let current = legacy_document(
+            CURRENT_SCHEMA_VERSION,
+            legacy_layout(
+                &["workspaceExplorer", "activeTabOutline"],
+                &["properties"],
+                &["preview", "physicalEntries", "selectedBytes"],
+                &[],
+                serde_json::json!({}),
+            ),
+            serde_json::json!({}),
+        );
+        let (_directory, store) = restored_from(&current);
+        assert_eq!(store.startup(), WorkbenchStateStartup::Restored);
     }
 
     #[test]
@@ -1302,7 +1797,7 @@ mod tests {
     #[test]
     fn a_newer_document_is_neither_read_nor_overwritten() {
         let directory = tempfile::tempdir().unwrap();
-        let newer = br#"{"format":"prisena.workbench-state","schemaVersion":4,"future":{}}"#;
+        let newer = br#"{"format":"prisena.workbench-state","schemaVersion":5,"future":{}}"#;
         fs::write(file(directory.path()), newer).unwrap();
         let mut store = WorkbenchStateStore::open(directory.path()).unwrap();
         assert_eq!(store.startup(), WorkbenchStateStartup::Newer);
@@ -1362,7 +1857,7 @@ mod tests {
         let document = WorkbenchStateDocument::empty();
         assert_eq!(
             serde_json::to_value(&document).unwrap(),
-            serde_json::json!({ "format": DOCUMENT_FORMAT, "schemaVersion": 3 })
+            serde_json::json!({ "format": DOCUMENT_FORMAT, "schemaVersion": 4 })
         );
         // A View the reader never sized is absent, not zero.
         assert_eq!(

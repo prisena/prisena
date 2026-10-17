@@ -19,6 +19,7 @@ import type {
   InspectorWorkspaceActions,
   QueryRun,
   QueryRunExecution,
+  RunRoute,
   SessionActions,
   WorkspacePaneBinding,
 } from "../../src/types";
@@ -99,7 +100,7 @@ function injectedRun(runId: string): QueryRun {
 }
 
 /** The Run Tab binding of one succeeded Run, over the File Tab's Session. */
-function runTabOver(runId: string, route: { readonly root: "run"; readonly page: "results" }, tabId?: string) {
+function runTabOver(runId: string, route: RunRoute, tabId?: string) {
   const execution: QueryRunExecution = {
     runId, displayOrdinal: 1, state: "succeeded", attemptId: `attempt-${runId}`, acceptedAtMillis: null,
     durationMs: 1, failure: null, input: { sql: recordedRun.sql, captureProfile: { runtimeMetrics: "collect" } },
@@ -242,7 +243,7 @@ try {
   check(!failure("file"), "navigating to another route clears the old failure");
 
   failRun = true;
-  const runRoute = { root: "run", page: "results" } as const;
+  const runRoute: RunRoute = { root: "run", view: "results", part: "rows" };
   session = { ...fileSession, route: runRoute,
     runSnapshot: injectedRun("run-a"),
     ...runTabOver("run-a", runRoute) };
@@ -322,7 +323,7 @@ function showFailure(surface: "file" | "run" | "tool") {
   failFile = surface === "file";
   failRun = surface === "run";
   failTool = surface === "tool";
-  const route = { root: "run", page: "results" } as const;
+  const route: RunRoute = { root: "run", view: "results", part: "rows" };
   session = surface === "run"
     ? { ...fileSession, route, runSnapshot: injectedRun(`visual-run-${manualSequence}`),
       ...runTabOver(`visual-run-${manualSequence}`, route, `visual-run-${manualSequence}`) }

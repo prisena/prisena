@@ -1,0 +1,13 @@
+{
+  "id": "workbench.profile",
+  "namespace": "workbench",
+  "meaning": "A Run's Profile: the runtime metrics its operators reported, read by operator or as every observation.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "pulse"
+    }
+  }
+}

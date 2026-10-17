@@ -1,15 +1,21 @@
 import type { ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
-import type { TargetKind } from "../../types";
+import type { InspectionSessionBinding, TargetKind } from "../../types";
 import { cx } from "../../shared/classNames";
 import { ProvenanceChip } from "../primitives/AccountCard";
 import { Tag } from "../primitives/Tag";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
+import { runPropertiesOf } from "../run/runProperties";
+import { runOrdinalName } from "../../workbench/runDisplayName";
 import { inspectorBusyMessageKey } from "./inspectorBusyLabels";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
-import { projectActiveTabTools, type ActivePageBlock } from "./activeTabTools";
+import {
+  projectActiveTabTools,
+  type ActivePageBlock,
+  type ActiveRunPropertiesContext,
+} from "./activeTabTools";
 import {
   DEFAULT_PROVENANCE,
   PropertiesList,
@@ -64,6 +70,11 @@ export function PropertiesToolView() {
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
   const tools = session ? projectActiveTabTools(session, formatCapabilities) : null;
+
+  // On a Run Tab the subject is the Run (ADR-0182 decision 3).
+  if (session && tools?.activeTabKind === "run") {
+    return <RunPropertiesView session={session} context={tools.properties} />;
+  }
 
   if (!session || tools?.activeTabKind !== "file") {
     return (
@@ -150,6 +161,49 @@ export function PropertiesToolView() {
   );
 }
 
+
+/**
+ * The Properties of a Run Tab (ADR-0182 decision 3): its subject is the Run,
+ * named as its Tab names it, and its groups the Run's own facts its page does
+ * not state (`runPropertiesOf`). A remote source's access tag stays on the
+ * subject line, as it does for a file, so a cleartext read is said where the
+ * subject is. The list is the same on every view of the page and never
+ * follows a selection.
+ */
+function RunPropertiesView({ session, context }: {
+  session: InspectionSessionBinding;
+  context: ActiveRunPropertiesContext;
+}) {
+  const { t, formats } = useI18n();
+  const { groups, notes, access } = runPropertiesOf(context, session, t, formats);
+  const provenances = new Set(groups.map((group) => group.provenance));
+  const shared = provenances.size === 1 ? groups[0]!.provenance : null;
+  const statedShared = shared !== null && shared !== DEFAULT_PROVENANCE ? shared : null;
+  const name = runOrdinalName(context.execution.displayOrdinal, t);
+  const remote = access?.kind === "remote" ? access : null;
+  return (
+    <div className="properties-tool-view" role="region" aria-label={t("propertiesTool.runAriaLabel", { name })}>
+      <header className="properties-tool__identity is-run">
+        <span className="properties-tool__emblem" aria-hidden="true">
+          <WorkbenchIcon name="run" />
+        </span>
+        <h2 className="properties-tool__name" title={context.execution.runId}>{name}</h2>
+        {(remote !== null || statedShared !== null) && (
+          <span className="properties-tool__status">
+            {remote && (
+              <Tag tone={remote.httpWarning ? "warning" : "accent"}>
+                {remote.httpWarning ? t("source.httpCleartext") : t("source.remoteGuarded")}
+              </Tag>
+            )}
+            {statedShared !== null && <ProvenanceChip provenance={statedShared} />}
+          </span>
+        )}
+      </header>
+      <PropertiesList groups={groups} shared={shared} />
+      <PropertiesNotes notes={notes} />
+    </div>
+  );
+}
 
 /** Caveats are prose: under the list, across its width, wrapping. */
 function PropertiesNotes({ notes }: { notes: readonly PropertiesNote[] }): ReactNode {

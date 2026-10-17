@@ -4,9 +4,33 @@ import type {
   PlanProjectionNode,
 } from "../../types";
 
-export type PlanRepresentation = "map" | "profile" | "raw";
+/**
+ * How a Plan phase is drawn: its Map or its authoritative Raw text. A
+ * presentation choice, never an address; Profile is the Run page's own view
+ * (ADR-0182), so it is no longer a Plan representation.
+ */
+export type PlanRepresentation = "map" | "raw";
 
-export const PLAN_REPRESENTATIONS: readonly PlanRepresentation[] = ["map", "profile", "raw"];
+export const PLAN_REPRESENTATIONS: readonly PlanRepresentation[] = ["map", "raw"];
+
+/**
+ * How a Run page presents its Plan phases, kept while the page is shown so a
+ * view chosen away and back finds them as the reader left them: the operator
+ * selected on each phase's Map (Profile selects in its own phase's), Map or
+ * Raw for each phase, and the operator whose Raw line the reader asked for.
+ * Presentation only, keyed by artifact; it owns no evidence.
+ */
+export interface PlanPresentationState {
+  readonly selections: ReadonlyMap<string, string>;
+  readonly representations: ReadonlyMap<string, PlanRepresentation>;
+  readonly rawFocus: ReadonlyMap<string, string>;
+}
+
+export const EMPTY_PLAN_PRESENTATION: PlanPresentationState = Object.freeze({
+  selections: new Map(),
+  representations: new Map(),
+  rawFocus: new Map(),
+});
 
 export interface OrderedPlanNode {
   node: PlanProjectionNode;
@@ -66,14 +90,42 @@ export function resolvePlanRepresentation(
   if (!artifact) return "raw";
   const projection = operatorProjection(artifact);
   const hasMap = Boolean(projection?.nodes.length);
-  const hasProfile = Boolean(projection?.nodes.some((node) => node.metrics.length > 0));
 
-  if (requested === "profile" && hasProfile) return "profile";
-  if (requested === "map" && hasMap) return "map";
   if (requested === "raw") return "raw";
-  if (hasProfile) return "profile";
-  if (hasMap) return "map";
-  return "raw";
+  return hasMap ? "map" : "raw";
+}
+
+/**
+ * The line of the artifact's Raw text that states one operator, or `null`
+ * when the text does not name it unambiguously. Presentation only: the
+ * engine prints each operator of a phase on its own line, in the order its
+ * projection lists them, so the first line of the operator's own label —
+ * exactly as the engine wrote it, without the line break it ends with —
+ * begins its line. A label several operators share is matched by its place
+ * among them, and only where the Raw text names that label as many times as
+ * the projection does; a projection or Raw text cut at its bound, an embedded
+ * subquery or any other disagreement locates nothing. Nothing here derives
+ * topology or a value from the Raw text (ADR-0007).
+ */
+export function rawLineOfNode(artifact: PlanArtifact, nodeId: string): number | null {
+  const projection = operatorProjection(artifact);
+  const node = projection?.nodes.find((candidate) => candidate.id === nodeId);
+  if (!projection || !node) return null;
+  const label = rawLabelLine(node.nativeLabel);
+  if (label.length === 0) return null;
+  const named = projection.nodes.filter((candidate) => rawLabelLine(candidate.nativeLabel) === label);
+  const lines: number[] = [];
+  artifact.raw.text.split("\n").forEach((line, index) => {
+    const text = line.trimStart();
+    if (text === label || text.startsWith(`${label}, `) || text.startsWith(`${label} [`)) lines.push(index);
+  });
+  if (lines.length !== named.length) return null;
+  return lines[named.indexOf(node)] ?? null;
+}
+
+/** The first line of an operator's native label, as its Raw line begins. */
+function rawLabelLine(label: string): string {
+  return (label.split("\n", 1)[0] ?? "").trimEnd();
 }
 
 /**

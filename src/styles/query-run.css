@@ -228,16 +228,44 @@
 
 /* ---- Run page ---------------------------------------------------------- */
 
-.run-page { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; }
-.session-page-content.is-fill > .run-page { height: 100%; }
-.run-page__head { min-width: 0; min-height: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+/* The page is its own container (ADR-0182, layout E of #651): a Run with
+ * evidence fills the Pane and measures its own height, so a short page gives
+ * its heading and folded SQL to the evidence; a page without evidence yet
+ * flows and scrolls, so its actions stay reachable. */
+.run-page { min-width: 0; min-height: 0; container: run-page / inline-size; }
+.session-page-content.is-fill:has(.run-page) { padding: 0; }
+.session-page-content.is-fill .run-page { height: 100%; container-type: size; }
+.run-page__layout {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto;
+  grid-template-areas: "head actions" "sql sql" "body body";
+  align-content: start;
+  gap: 8px 12px;
+}
+.run-page__layout.has-outcome { grid-template-areas: "head actions" "sql sql" "outcome outcome"; }
+.run-page__layout.has-evidence {
+  height: 100%;
+  padding: 12px 15px 14px;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  grid-template-areas: "head actions" "sql sql" "tabs tabs" "view view";
+  align-content: stretch;
+}
+/* A failed or canceled Run with partial evidence states why before its views (#653 D1). */
+.run-page__layout.has-evidence.has-outcome {
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  grid-template-areas: "head actions" "sql sql" "outcome outcome" "tabs tabs" "view view";
+}
+.run-page__head { grid-area: head; min-width: 0; min-height: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .run-page__title { margin: 0; color: var(--text-heading); font-size: var(--font-size-base); font-weight: 650; white-space: nowrap; }
 .run-page__status { min-width: 0; display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; }
 .run-page__status.is-failed .run-page__state { color: var(--status-danger-fg); font-weight: 600; }
-.run-page__actions { margin-left: auto; }
+.run-page__actions { grid-area: actions; align-self: center; }
 .run-page__actions > button { min-width: 74px; }
 
-.run-page__sql { min-width: 0; display: grid; gap: 6px; padding: 4px 8px; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
+.run-page__sql { grid-area: sql; min-width: 0; display: grid; gap: 6px; padding: 4px 8px; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
 .run-page__sql.is-open { padding: 6px 8px 8px; }
 .run-page__sql-head { min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: var(--font-size-xs); }
 .run-page__sql-label { flex: none; font-size: var(--font-size-2xs); font-weight: 720; letter-spacing: .065em; text-transform: uppercase; }
@@ -246,8 +274,9 @@
 .run-page__sql-head > .control-button { min-height: 22px; }
 .run-page__sql-code { max-height: 168px; margin: 0; overflow: auto; }
 
-.run-page__body { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.run-page__body { grid-area: body; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
 .run-page__body > * { min-height: 0; }
+.run-page__outcome { grid-area: outcome; min-width: 0; }
 .run-page__note { display: flex; align-items: center; gap: 10px; padding: 10px 12px; color: var(--text-secondary); background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font-size: var(--font-size-xs); }
 .run-page__note p { margin: 0; }
 .run-page__waiting { display: grid; gap: 10px; padding: 12px 14px; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font-size: var(--font-size-xs); color: var(--text-secondary); }
@@ -256,6 +285,55 @@
 .run-page__facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
 .run-page__facts dt { color: var(--text-muted); font-size: var(--font-size-2xs); font-weight: 720; letter-spacing: .065em; text-transform: uppercase; }
 .run-page__facts dd { margin: 2px 0 0; color: var(--text-secondary); font: 11px var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* The evidence Tabs: Results, Plan and Profile, one shown at a time, each
+ * with the count it reads, drawn as the Panel's Tool Tabs are. */
+.run-page__tabs { grid-area: tabs; min-width: 0; display: flex; align-items: stretch; gap: 2px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border-subtle); }
+.run-page__tab { position: relative; flex: none; height: 30px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; color: var(--panel-title-inactive-fg); background: transparent; border: 0; font-size: var(--font-size-sm); white-space: nowrap; isolation: isolate; }
+.run-page__tab::before { position: absolute; inset: 4px 2px; z-index: -1; border-radius: var(--radius-control); content: ""; }
+.run-page__tab:hover:not(.is-active)::before { background: var(--list-hover-bg); }
+.run-page__tab.is-active { color: var(--list-selection-fg); }
+.run-page__tab.is-active::before { background: var(--list-inactive-selection-bg); }
+.run-page__tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; }
+.run-page__tab-count { min-width: 16px; padding: 0 5px; color: var(--text-muted); background: var(--surface-raised); border-radius: 999px; font: 400 var(--font-size-2xs)/16px var(--font-mono); text-align: center; white-space: nowrap; }
+/* Metrics off is a choice the reader made, read as neutral (#653 Q12). */
+.run-page__tab-count.is-off { font-style: italic; }
+
+/* One view: its toolbar of second views and readings, then its surface. */
+.run-page__view { grid-area: view; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.run-page__view > * { min-width: 0; min-height: 0; }
+.run-view { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
+.run-view__toolbar { min-width: 0; min-height: 32px; display: flex; align-items: center; gap: 10px; padding: 3px 6px; overflow: hidden; background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle); }
+.run-view__toggle { flex: none; }
+.run-view__coverage { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.run-view__surface { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+.run-view__surface > * { min-width: 0; min-height: 0; }
+.run-view__surface--empty,
+.run-view--empty { display: grid; place-content: center; justify-items: center; gap: 10px; padding: 16px; color: var(--text-muted); font-size: var(--font-size-xs); text-align: center; }
+.run-view--empty { grid-template-rows: none; }
+.run-view__surface--empty p,
+.run-view--empty p { max-width: 420px; margin: 0; line-height: 1.5; }
+.run-page__view > .plan-pane { border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); overflow: hidden; }
+
+/* A short page (the 400×270 minimum window): the heading and the folded SQL
+ * give way, and the actions move up beside the evidence Tabs. The Run's name
+ * and state stay on its Tab, its SQL in the Tab's hover. */
+@container run-page (height < 240px) {
+  .run-page__layout.has-evidence { padding: 6px 10px 8px; row-gap: 6px; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "tabs actions" "view view"; }
+  .run-page__layout.has-evidence.has-outcome { grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "tabs actions" "outcome outcome" "view view"; }
+  .run-page__layout.has-evidence > :is(.run-page__head, .run-page__sql) { display: none; }
+  .run-page__layout.has-evidence .run-page__tab { height: 26px; padding: 0 9px; font-size: var(--font-size-xs); }
+  .run-page__layout.has-evidence .run-page__actions > button { min-width: 0; }
+}
+/* A narrow page keeps all three Tabs in view: their counts give way first
+ * (each Tab's name and hover keep its count), then their marks. */
+@container run-page (width < 380px) or ((height < 240px) and (width < 420px)) {
+  .run-page__tab-count { display: none; }
+  .run-page__tab { padding: 0 9px; }
+}
+@container run-page (width < 300px) {
+  .run-page__tab > .workbench-icon { display: none; }
+}
 
 /* ---- Confirm dialog ---------------------------------------------------- */
 

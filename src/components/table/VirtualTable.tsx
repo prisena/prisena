@@ -805,12 +805,25 @@ interface VirtualLinesProps {
   ariaLabel: string;
   height?: ViewportHeight;
   rowHeight?: number;
+  /**
+   * One line the reader asked to see, by its index: brought to the middle of
+   * the viewport when it changes and marked as current.
+   */
+  markedLine?: number | null;
 }
 
-export function VirtualLines({ text, ariaLabel, height = TABLE_HEIGHT.rawLines, rowHeight = 24 }: VirtualLinesProps) {
+export function VirtualLines({ text, ariaLabel, height = TABLE_HEIGHT.rawLines, rowHeight = 24, markedLine = null }: VirtualLinesProps) {
   const lines = useMemo(() => text.split("\n"), [text]);
   const [scrollTop, setScrollTop] = useState(0);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const marked = markedLine !== null && markedLine >= 0 && markedLine < lines.length ? markedLine : null;
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (marked === null || !viewport) return;
+    const top = Math.max(0, marked * rowHeight - Math.max(0, viewport.clientHeight - rowHeight) / 2);
+    viewport.scrollTop = top;
+    setScrollTop(viewport.scrollTop);
+  }, [marked, rowHeight]);
   const fillsContainer = height === "fill";
   const viewportHeight = useObservedSize(viewportRef, {
     enabled: fillsContainer,
@@ -844,8 +857,9 @@ export function VirtualLines({ text, ariaLabel, height = TABLE_HEIGHT.rawLines, 
           const colon = line.indexOf(":");
           return (
             <div
-              className="plan-line"
+              className={cx("plan-line", index === marked && "is-marked")}
               key={`${index}-${line}`}
+              aria-current={index === marked ? "true" : undefined}
               style={{ height: rowHeight, transform: `translateY(${index * rowHeight}px)` }}
             >
               <span className="plan-line__no">{String(index + 1).padStart(2, "0")}</span>

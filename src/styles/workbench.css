@@ -254,7 +254,6 @@
 .workbench-dock-tabs__actions > [aria-haspopup] > button { min-width: 24px; max-width: 24px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
 .workbench-dock-tabs__actions > button:is(:hover, [data-state="open"]):not(:disabled),
 .workbench-dock-tabs__actions > [aria-haspopup] > button:is(:hover, [data-state="open"]):not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
-.workbench-dock-tabs__actions > button.has-label { display: flex; gap: 5px; width: auto; max-width: none; padding: 0 6px; font-size: 11px; }
 /* Panel placement preview. The edge the pointer resolves to fills solid; the
  * other candidates stay as faint outlines so the whole choice set is visible. */
 .workbench-panel-drop-target { position: absolute; z-index: 70; border: 1px dashed var(--accent-border); border-radius: var(--radius-inner); background: color-mix(in srgb, var(--accent-soft) 30%, transparent); opacity: .5; pointer-events: none; }

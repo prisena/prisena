@@ -28,6 +28,7 @@ import type {
   InspectionSessionBinding,
   OpeningTabBinding,
   PaneId,
+  RunView,
   WorkspaceTabBinding,
 } from "../../types";
 import {
@@ -37,6 +38,7 @@ import {
 } from "../../formats/frontend/documentModel";
 import {
   documentFileRoute,
+  inspectionRouteKey,
   overviewFileRoute,
 } from "../../workbench/inspectionRoute";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
@@ -44,7 +46,7 @@ import { useContextMenu } from "../overlays/ContextMenu";
 import { ConfirmDialog } from "../overlays/ConfirmDialog";
 import { RunStateLight, runStateLabel } from "../run/RunStatus";
 import { runStateIsPending } from "../../workbench/runRecords";
-import { runOrdinalName } from "../../workbench/runDisplayName";
+import { RUN_PART_LABELS, RUN_VIEW_ICONS, RUN_VIEW_LABELS, runOrdinalName } from "../../workbench/runDisplayName";
 import { canBulkCloseTab } from "../../workbench/runTabActions";
 import {
   DropdownMenu,
@@ -1051,20 +1053,24 @@ function breadcrumbItems(
 ): BreadcrumbItem[] {
   const route = session.route;
   if (session.tab.kind === "run" && route.root === "run") {
-    const runRoot: InspectionRoute = { root: "run", page: "summary" };
+    // `Run 3 › Plan › Physical executed`: the Run, its view, and the address
+    // the page shows there (ADR-0182). The last crumb lists the Run's other
+    // addresses; a Run with no evidence yet names only itself.
     const items: BreadcrumbItem[] = [{
       key: "run",
       label: workbenchTabTitle(session.tab, t),
       tone: "run",
-      route: runRoot,
     }];
-    if (route.page !== "summary") {
-      const labels = {
-        plans: t("nav.plans"),
-        results: t("nav.results"),
-        arrow: t("nav.arrow"),
-      };
-      items.push({ key: route.page, label: labels[route.page], tone: "run" });
+    if (!session.runAddresses?.delivered) return items;
+    items.push({ key: `view:${route.view}`, label: t(RUN_VIEW_LABELS[route.view]), tone: "run",
+      icon: RUN_VIEW_ICONS[route.view] });
+    const part = route.view === "plan"
+      ? route.phase === null ? null
+        : session.runAddresses.phases.find((phase) => phase.id === route.phase)?.name ?? route.phase
+      : t(RUN_PART_LABELS[route.part]);
+    if (part !== null) {
+      items.push({ key: `address:${inspectionRouteKey(route)}`, label: part, tone: "run",
+        icon: route.view === "results" && route.part === "batches" ? "arrow" : RUN_VIEW_ICONS[route.view] });
     }
     return items;
   }

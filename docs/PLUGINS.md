@@ -57,7 +57,7 @@ the Worker's catalog tests), not with extra repository plugins.
 | Plugin SDK (`prisena-plugin-sdk`) | Declared facts and the operation catalog they imply, Session retention, Document and `rows` encoding, the S3 transport (`remote`) |
 | Worker runtime | Jobs, scheduling, authority gates, cancellation and drain, result transfer, the one Query executor |
 | Host (`prisena-core`, `prisena-format-plugin-host`, `src-tauri`) | Description and admission, recognition, source and output authority, supervision, epochs, Job events, result delivery; engine-free (`bun run format-host:check`) |
-| Workbench | Windows, Tabs, layout, one typed Document state, one Document renderer, one Arrow grid, the shared Run pages |
+| Workbench | Windows, Tabs, layout, one typed Document state, one Document renderer, one Arrow grid, the shared Run page |
 | Frontend module (optional) | Renderers of its own `custom` block kinds, SQL defaults and completion |
 
 Frontend modules share the Workbench's WebView. Process isolation is backend
@@ -565,14 +565,15 @@ saturation is also marked `atLeast`. A scope warning cap can leave a fact's
 indices empty; it never erases that node's shortfall. Raw truncation is scoped
 to the artifact, and warnings without located facts stay unlocated.
 
-Map, Inspector and Profile present producer facts without parsing engine text.
+Map, its quick look and Profile present producer facts without parsing engine
+text; Show in Raw only locates an operator's line by its own label (ADR-0182).
 The capture summary groups exact retained warning strings across Run, Artifact
 and Projection, states their occurrence count and contributing scopes, links
 the actual affected operators in windows of eight, and keeps the original strings in disclosures.
 The total counts retained warning entries, including copies across scopes; it
 is neither a unique-warning count nor a count of omitted metrics. Compact Map
 and sequence rows use their secondary line for a shortfall; the full native
-label stays in title/ARIA and the Inspector.
+label stays in title/ARIA and the quick look.
 
 In the fill layout, the artifact is a keyboard-focusable scroll region; Map,
 Raw and Profile retain at least 240 CSS pixels of surface height. The labeled
@@ -1172,10 +1173,9 @@ Runs, Documents and Arrow tables, never a format's pages:
   is page-local and its annotations are metadata columns, never data, each
   headed by its level's icon and tinted in its tone. Each data Tool names its
   subject in the Document's identity grammar: an emblem in the Tool's tone,
-  the Tool's kind as an eyebrow ("Data preview", "Physical entries", "Run
-  Result") and the name the page's subject bar gives (the file's name on its
-  landing page, else the page's title; the Workspace Run display name for Run Result), whichever
-  read opened the Tool. The Preview Tool's rail states what the window's rows
+  the Tool's kind as an eyebrow ("Data preview", "Physical entries") and the
+  name the page's subject bar gives (the file's name on its landing page,
+  else the page's title), whichever read opened the Tool. The Preview Tool's rail states what the window's rows
   are: the page's own rows block names them (read from the block or from the
   subject bar's read of the same rows), and a read through a link to another
   subject names that subject by the window's `scope` trail, cut in its middle
@@ -1192,20 +1192,18 @@ Runs, Documents and Arrow tables, never a format's pages:
   Properties Tool's. Its content uses the same spec-sheet accounts and depth
   order as the Document, and scrolls inside the Tool so the whole window stays
   reachable.
-  Preview, Physical entries and Run Result share one contained `ToolPage`
-  inside the Dock's outer frame, continuing the selected Tab's workbench
-  surface around its context and evidence. A loaded Preview's or Run
-  Result's subject and controls head the context rail, leaving the right
-  Arrow table the full work area height; Physical entries' subject heads its
-  accounts. The metadata choices are one segmented
+  Preview and Physical entries share one contained `ToolPage` inside the
+  Dock's outer frame, continuing the selected Tab's workbench surface around
+  its context and evidence. A loaded Preview's subject and controls head the
+  context rail, leaving the right Arrow table the full work area height;
+  Physical entries' subject heads its accounts. The metadata choices are one segmented
   strip whose toggles keep their names and state their choice with
   `aria-pressed`; in Preview, hiding metadata leaves a compact strip with
   the emblem, the Metadata toggle and Metadata columns, beside the data
   without a context separator. The rail's facts read as the Document's fact lines do:
   muted terms, one line a fact — a term or a reading too long for the rail
   ends in an ellipsis, its words its tooltip — one row rhythm and
-  alternating faint bands; Run Result's SQL wraps in full after its facts, and
-  SQL code retains its tint without an outline. A capture that falls
+  alternating faint bands. A capture that falls
   short says so in its facts; a complete one states no bound
   ([ADR-0157](decisions/0157-state-coverage-only-where-it-falls-short.md)).
   Empty and ready pages retain their full-width header; loading remains inside
@@ -1317,12 +1315,19 @@ Runs, Documents and Arrow tables, never a format's pages:
   name and a dot. Unqualified columns complete from the one Session table
   the draft reads after `FROM` or `JOIN` (`data` when it reads several or
   none). The Query editor lists them under the `data` binding, and a Run's
-  context rail names the tables it read.
+  Properties names the tables it read as its Table Bindings.
   Every Run is one shared
   `QueryRun`, admitted only for the Session's frozen producer when it declares
-  Query, and presented by the shared Summary, Plans, Results (`ArrowGrid`) and
-  Arrow pages; a Run offers Plans and Arrow only when it retained them and
-  stays readable after Worker or Session loss.
+  Query, and presented by the shared Run page (ADR-0182): its Results (Rows
+  in the `ArrowGrid`, or the batch summaries it retained), Plan (one retained
+  phase, Map or Raw, with the selected operator's quick look beside the Map)
+  and Profile views, its Outline of those addresses, and its Properties — the
+  file it read, the bounds that held its Results back, its Table Bindings,
+  resource reservation and engine settings. No Tool presents a Run. A Run
+  offers Batches, a plan phase and Profile only where it retained them, and
+  stays readable after Worker or Session loss. A plugin adds nothing to a Run
+  page: its frontend module contributes only its Document's `custom` block
+  renderers and its SQL defaults.
 
 ## The frontend contribution
 
@@ -1988,8 +1993,9 @@ or model check, without changing the result or its acknowledgement rules.
 Missing diagnostic context takes no diagnostic clock readings or schedules.
 
 Grid probes reuse the bounded render-probe lifecycle (eight pending surfaces,
-10 s expiry). `renderCommit` still describes the result Summary; a Query that
-stays on Summary, empty rows, a hidden grid or an unobserved realm never claims
+10 s expiry). `renderCommit` describes the Run page's first commit of its
+delivered evidence; a Run page that opens on another view than its Rows,
+empty rows, a hidden grid or an unobserved realm never claims
 `gridFirstVisible`. Detached Editor Window commits currently do not hand off
 owner-realm grid probes; those expire as unobserved. Diagnostic visibility
 inspection reads at most 64 clipping ancestors and 64 candidate rows in the

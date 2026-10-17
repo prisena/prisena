@@ -26,6 +26,7 @@ import type {
   WorkspaceSplitNode
 } from "../../types";
 import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
+import { runRouteLabel } from "../../workbench/runDisplayName";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { Popover } from "../overlays/Popover";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
@@ -631,12 +632,8 @@ export function commandRouteLabel(
 ): string {
   if (route.root === "query") return t("nav.query");
   if (route.root === "revision") return t("nav.revision");
-  if (route.root === "run") {
-    if (route.page === "summary") return t("workspace.outlineRunSummary");
-    if (route.page === "plans") return t("nav.plans");
-    if (route.page === "results") return t("nav.results");
-    return t("nav.arrow");
-  }
+  // A Run page's address: its view, then its second view; a phase by its id.
+  if (route.root === "run") return runRouteLabel(route, null, t);
   const page = route.file.page.page === "overview"
     ? t("nav.overview")
     : (document ? resolveDocumentPage(document, route.file.page.pageId)?.title : undefined)

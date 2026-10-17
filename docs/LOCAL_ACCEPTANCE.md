@@ -116,8 +116,8 @@ comparison use the off state.
 4. Open **Query** and run `SELECT COUNT(*) FROM data;` against the open file.
    Confirm the Run's own Run Tab opens as soon as the Worker accepts it,
    queued or running with its Cancel, takes focus (unless you moved
-   elsewhere after pressing Run), and fills in with Summary, Plans, Results
-   and Arrow evidence when it succeeds, while the File Tab stays on Query;
+   elsewhere after pressing Run), and fills in with its page's Results, Plan
+   and Profile views when it succeeds, while the File Tab stays on Query;
    that a failing statement gets its own failed Run Tab and number and leaves
    earlier Run Tabs intact; that while a Run waits or runs Run becomes Cancel
    on the editor page; that the run line names the Current Run with Go to Run
@@ -132,8 +132,8 @@ comparison use the off state.
    bindings** help retains Parquet's metadata tables (`row_groups`,
    `column_chunks`, `pages`) beside the `data` binding: run
    `SELECT row_group, num_rows FROM row_groups;`, confirm completion offers
-   their columns after `FROM row_groups`, and that the Run's context rail
-   names `row_groups` as the table read. For deterministic cancellation and failure, start with
+   their columns after `FROM row_groups`, and that the Run's Properties
+   name `row_groups` among its Table Bindings. For deterministic cancellation and failure, start with
    `PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev`:
    a statement beginning with `/* prisena-test:hold */` holds until canceled
    and one beginning with `/* prisena-test:fail */` fails
@@ -190,6 +190,31 @@ comparison use the off state.
    strip scrolls horizontally, a vertical wheel included, and the Runs menu's
    Go to reaches the first, a middle and the last Run; Close All Run Tabs then
    empties the strip of them and leaves their records.
+
+   Read a succeeded Run on its page (ADR-0182). Its Results, Plan and Profile
+   Tabs each state their count. Results toggles Rows and Batches: Batches
+   states the batch total, and a Run that retained no batch summaries says
+   why it has none. Plan shows one retained phase at a time, as Map or Raw;
+   selecting an operator puts its quick look beside the Map (kind, label,
+   attributes with output schema, then its summary metrics) with **Show in
+   Profile** and **Show in Raw**, the latter marking its Raw line, and a Plan
+   Phase Pair shows the same quick look on each side. Profile states what its
+   bounded metrics hold, and a Run made with metrics off says so and offers
+   its SQL with metrics. Choosing a view by its Tab, a toggle or an Outline
+   row adds a Back/Forward position, Back returns to the view before, and the
+   next Run opens on the view chosen last. The Secondary Side Bar's Properties
+   states the file with its Revision and access (remote requests and bytes
+   and the cleartext warning for a remote source), the Results bounds and
+   truncated cells, Table Bindings, resource reservation and engine
+   settings, the same on every view and whatever operator is selected; a
+   queued or running Run's states only what is known so far. The Panel says
+   it has no Tool for a Run Tab and offers Hide Panel, and no Region opens or
+   hides when a Run ends or a view changes. The Outline lists only the Run's
+   addresses, marks the current one, shows a row's view when activated and
+   lists nothing under a queued or running Run. Check the Run page at
+   400×270 — below 240px tall the head and SQL give way and its actions sit
+   beside the Tabs — and at 980×680 with both Side Bars open, in an Editor
+   Window, and in light, dark and system appearance.
 5. Choose **Data generator**, generate at least one TPC-H table as Parquet
    into a disposable folder, then open the published file and query it.
    Confirm cancellation and Window-close both drain the task without
@@ -223,9 +248,13 @@ comparison use the off state.
    directory and relaunch: the defaults return (the Outline under the
    Explorer, Properties alone on the right) and the next change replaces the
    file; a schema 1 file from an ADR-0173 build, or a schema 2 file from an
-   ADR-0174 build, keeps its placements and sizes, gains the Selected bytes
-   Tool right after Physical entries, and is rewritten as schema 3 by the
-   next change (ADR-0173, ADR-0174, ADR-0178).
+   ADR-0174 build, keeps its placements and sizes and gains the Selected
+   bytes Tool right after Physical entries. A schema 1, 2 or 3 file loses the
+   Run Result View — its Region's first remaining View becomes active where
+   Run Result was — keeps every other placement, size, collapsed View and
+   choice, and is rewritten as schema 4 by the next change; a build from
+   before ADR-0182 leaves a schema 4 file untouched (ADR-0173, ADR-0174,
+   ADR-0178, ADR-0182).
 9. Drag every boundary (ADR-0174): each Side Bar and the Panel past the former
    420px stop until the Editor keeps 220px, below half their minimum to close
    them, and back out from the window edge; the sash between stacked Views past
@@ -281,6 +310,19 @@ native acceptance and does not cover the future Run page. Its dated
 addendum records what the review of #669 found it overstated, and the
 real-browser regression page `tests/browser/query-editor-give-way.html`
 that the follow-up added (see `tests/browser/README.md`).
+
+## Run page views, 2026-10-17
+
+The ADR-0182 slice (Run page views, retired Run Result Tool, schema 4) was
+checked in the Browser Mock at 1280×800, 400×270, light and dark, with the
+automated gates; this is frontend evidence only. The Mock found and the
+change fixed three defects: the stacked Plan quick look took the whole
+height from its Map below 620px, Show in Raw located no operator because
+DataFusion labels end in a line break, and the Profile Tab's count was cut
+off in a narrow Pane. Not checked: an Editor Window (the Mock opened none),
+remote sources, and every native step — the native app, a real Query and a
+remembered schema 3 `workbench-state.json` read as schema 4 are owed by the
+step 4 and step 8 checks above.
 
 ## Query Run lifecycle smoke, 2026-10-17
 

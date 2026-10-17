@@ -21,7 +21,7 @@ test("the pinned strip control unpins in place and never closes or activates its
   };
   const store = createFixedFormatCapabilityStore(createCompleteFormatFrontendsForTest());
   const ui = (pinned: boolean) => {
-    const route = { root: "run", page: "summary" } as const;
+    const route = { root: "run", view: "results", part: "rows" } as const;
     const session: InspectionSessionBinding = {
       ...source, route, runExecution: execution,
       tab: { ...source.tab, tabId: "run-tab", kind: "run", route, execution,

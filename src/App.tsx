@@ -426,6 +426,12 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
         : { type: "workspace/set-error", error: null });
     },
     navigate,
+    selectRunView(tabId, view) {
+      dispatch({ type: "run/view-selected", tabId, view });
+      // Shown now, or already: a Run Tab with evidence standing at that view.
+      const tab = workspaceRef.current.tabs[tabId];
+      return tab?.kind === "run" && tab.run !== null && tab.route.view === view;
+    },
     setSplitRatio(splitId, ratio) {
       dispatch({ type: "layout/set-split-ratio", splitId, ratio });
     },

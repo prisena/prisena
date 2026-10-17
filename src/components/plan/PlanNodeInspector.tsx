@@ -2,18 +2,37 @@ import { PlanNodeShortfalls } from "./PlanNodeShortfalls";
 import { useI18n } from "../../i18n";
 import type { PlanArtifact, PlanProjectionNode } from "../../types";
 import { dataFusionPresentationTone } from "./planModel";
+import { operatorProfileMetrics, PROFILE_KEY_METRICS } from "./metricProfileModel";
+import { ProfileMetricList } from "./ProfileMetricList";
 import { OperatorGlyph } from "../primitives/Glyphs";
 
+/**
+ * The quick look beside the Plan Map (ADR-0182 decision 4): the selected
+ * operator's kind, label and attributes with its output schema, then its key
+ * metrics and the ways to the rest — its observations in Profile and its line
+ * in Raw. A Plan Phase Pair draws the same quick look on each side.
+ *
+ * Interim: until the Run Evidence segment is delivered (ADR-0181), the key
+ * metrics are the bounded capture's own observations of the summary metrics
+ * DataFusion names first, each with its partition, exactly as captured; no
+ * figure is merged here. Profile reads every captured one.
+ */
 export function PlanNodeInspector({
   artifact,
   node,
   tabIndex,
+  onShowInProfile = null,
+  onShowInRaw = null,
 }: {
   artifact: PlanArtifact;
   node: PlanProjectionNode | null;
   tabIndex?: number;
+  /** Profile holds this operator's captured metrics; `null` where it holds none of this phase. */
+  onShowInProfile?: (() => void) | null;
+  /** Show this operator's line in the phase's Raw text. */
+  onShowInRaw?: (() => void) | null;
 }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   if (!node) {
     return (
       <aside
@@ -25,6 +44,7 @@ export function PlanNodeInspector({
       </aside>
     );
   }
+  const { keyMetrics } = operatorProfileMetrics(node);
 
   return (
     <aside
@@ -71,55 +91,34 @@ export function PlanNodeInspector({
       </section>
 
       <section>
-        <h4>{t("plan.nativeMetrics")}</h4>
-        {node.metrics.length > 0 ? (
-          <ul className="plan-node-metrics">
-            {node.metrics.map((metric, index) => (
-              <li key={`${metric.name}-${metric.partition ?? "all"}-${index}`}>
-                <div className="plan-node-metric__header">
-                  <strong>{metric.name}</strong>
-                  <span>
-                    <small>{t("plan.metricExactValue")}</small>
-                    <code>{metric.value}</code>
-                  </span>
-                </div>
-                <dl className="plan-node-metric__fields">
-                  <div>
-                    <dt>{t("plan.metricUnit")}</dt>
-                    <dd><code>{metric.unit}</code></dd>
-                  </div>
-                  <div>
-                    <dt>{t("plan.metricScope")}</dt>
-                    <dd><code>{metric.scope}</code></dd>
-                  </div>
-                  <div>
-                    <dt>{t("plan.metricMode")}</dt>
-                    <dd><code>{metric.mode}</code></dd>
-                  </div>
-                  <div>
-                    <dt>{t("plan.metricAggregation")}</dt>
-                    <dd><code>{metric.aggregation}</code></dd>
-                  </div>
-                  {metric.partition !== undefined && (
-                    <div>
-                      <dt>{t("plan.metricPartition")}</dt>
-                      <dd><code>{metric.partition}</code></dd>
-                    </div>
-                  )}
-                  {metric.labels.length > 0 && (
-                    <div>
-                      <dt>{t("plan.metricLabels")}</dt>
-                      <dd>
-                        <code>{metric.labels.map((label) => `${label.name}=${label.value}`).join(" · ")}</code>
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-              </li>
-            ))}
-          </ul>
+        <h4>{t("plan.quickLookKeyMetrics")}</h4>
+        {keyMetrics.length > 0 ? (
+          <div className="plan-node-inspector__metrics">
+            {PROFILE_KEY_METRICS.map((name) => {
+              const metrics = keyMetrics.filter((metric) => metric.name === name);
+              return metrics.length > 0
+                ? <ProfileMetricList key={name} metrics={metrics} limit={4} />
+                : null;
+            })}
+          </div>
         ) : (
-          <p className="plan-node-inspector__empty">{t("plan.noMetrics")}</p>
+          <p className="plan-node-inspector__empty">
+            {t(node.metrics.length > 0 ? "plan.profileNoKeyMetrics" : "plan.noMetrics")}
+          </p>
+        )}
+        {(onShowInProfile !== null || onShowInRaw !== null) && (
+          <div className="plan-node-inspector__ways control-row">
+            {onShowInProfile !== null && node.metrics.length > 0 && (
+              <button type="button" className="control-button" onClick={onShowInProfile}>
+                {t("plan.showAllInProfile", { count: formats.number(node.metrics.length) })}
+              </button>
+            )}
+            {onShowInRaw !== null && (
+              <button type="button" className="control-button" onClick={onShowInRaw}>
+                {t("plan.showInRaw")}
+              </button>
+            )}
+          </div>
         )}
       </section>
 

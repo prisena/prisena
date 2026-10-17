@@ -8,6 +8,8 @@ import type {
   DocumentPageDescriptor,
   InspectionRoute,
   InspectionSessionBinding,
+  RunAddresses,
+  RunView,
 } from "../../types";
 import { documentFileRoute, overviewFileRoute } from "../../workbench/inspectionRoute";
 
@@ -16,10 +18,16 @@ export interface InspectionNavigationLabels {
   /** What the Session is bound to, and how that binding was computed. */
   revision: string;
   query: string;
+  /** A Run Tab's Run, named as its page names it. */
   run: string;
-  runSummary: string;
-  plans: string;
-  arrow: string;
+  /** A Run page's three views and their second views (ADR-0182). */
+  runResults: string;
+  runRows: string;
+  runBatches: string;
+  runPlan: string;
+  runProfile: string;
+  runOperators: string;
+  runObservations: string;
   /** An Outline node whose children are being listed. */
   loading: string;
   loadMore: string;
@@ -83,7 +91,7 @@ function descriptorLabel(descriptor: DocumentPageDescriptor): string {
 /**
  * The routes a Tab can take without a read: its document's landing page and
  * listed pages, the deferred pages the Session already opened, the Revision
- * and Query. A Run Tab offers the pages its own evidence supports.
+ * and Query. A Run Tab offers its page's addresses.
  */
 export function projectInspectionNavigation(
   session: InspectionSessionBinding,
@@ -91,12 +99,7 @@ export function projectInspectionNavigation(
   formatCapabilities: FormatCapabilities,
 ): InspectionNavigationNode[] {
   if (session.tab.kind === "run") {
-    // Every Run offers the pages its own evidence supports (ADR-0155).
-    const pageLabels = { summary: labels.runSummary, plans: labels.plans, arrow: labels.arrow };
-    const children = (session.runPages ?? ["summary"]).flatMap((page) => (
-      page === "results" ? [] : [leaf(`run:${page}`, pageLabels[page], { root: "run", page })]
-    ));
-    return [{ id: "run", label: labels.run, route: null, children }];
+    return [{ id: RUN_ROOT_ID, label: labels.run, route: null, children: runAddressNodes(session.runAddresses ?? null, labels) }];
   }
   const view = session.document;
   const overview = view.overview;
@@ -143,4 +146,54 @@ function leaf(
   route: InspectionRoute,
 ): InspectionNavigationNode {
   return { id, label, route, children: [] };
+}
+
+/** The Outline row of a Run Tab's Run, whose rows are its page's addresses. */
+export const RUN_ROOT_ID = "run";
+
+/** The Outline row of one view of a Run's page. */
+export function runViewNodeId(view: RunView): string {
+  return `run:${view}`;
+}
+
+const RUN_VIEW_NODE_IDS: ReadonlyMap<string, RunView> = new Map(
+  (["results", "plan", "profile"] as const).map((view) => [runViewNodeId(view), view]),
+);
+
+/** The view a Run page's view row names; `null` for every other row. */
+export function runViewOfNodeId(id: string): RunView | null {
+  return RUN_VIEW_NODE_IDS.get(id) ?? null;
+}
+
+/**
+ * A Run page's addresses as the Outline lists them (ADR-0182 decision 5):
+ * Results with its Rows and, when it retained batch summaries, Batches; Plan
+ * with each phase the Run retained, in the engine's names; Profile with its
+ * Operators and Observations when the Run captured metrics. A view is a
+ * group, its second views the rows that show it. Only what the Run has is
+ * listed, so a Run with no delivered evidence — queued, running, failed or
+ * canceled — lists nothing; Operator Instances are the page's content, never
+ * rows here. A view's row has no address of its own: activating it chooses
+ * the view, as its evidence Tab does, at the address last chosen in it.
+ */
+function runAddressNodes(addresses: RunAddresses | null, labels: InspectionNavigationLabels): InspectionNavigationNode[] {
+  if (!addresses?.delivered) return [];
+  const group = (view: RunView, label: string, children: InspectionNavigationNode[]): InspectionNavigationNode => ({
+    id: runViewNodeId(view), label, route: null, children,
+  });
+  return [
+    group("results", labels.runResults, [
+      leaf("run:results:rows", labels.runRows, { root: "run", view: "results", part: "rows" }),
+      ...(addresses.batches
+        ? [leaf("run:results:batches", labels.runBatches, { root: "run", view: "results", part: "batches" })]
+        : []),
+    ]),
+    ...(addresses.phases.length > 0 ? [group("plan", labels.runPlan, addresses.phases.map((phase) => leaf(
+      `run:plan:${phase.id}`, phase.name, { root: "run", view: "plan", phase: phase.id },
+    )))] : []),
+    ...(addresses.profile ? [group("profile", labels.runProfile, [
+      leaf("run:profile:operators", labels.runOperators, { root: "run", view: "profile", part: "operators" }),
+      leaf("run:profile:observations", labels.runObservations, { root: "run", view: "profile", part: "observations" }),
+    ])] : []),
+  ];
 }

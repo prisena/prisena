@@ -23,8 +23,9 @@ import {
  * accounts share the deepest rank, because that is the page author's decision.
  */
 
+// A Run's page has no Account Grid page since ADR-0182: its Results, Plan
+// and Profile views are full-bleed readings, and its facts are Properties'.
 const MODULES = [
-  "src/components/run/RunAccountPages.tsx",
   // Not a format module: one page shared by every target kind (ADR-0109).
   // It is here because the grammar is the same grammar, and a page that
   // answers for every format is the one most likely to drift from it.
@@ -205,17 +206,13 @@ describe("middle-page composition", () => {
     // bar and a wall of rows, and every number in those rows is a quantity with
     // no size: `#0 · 401,315 rows · 29.2 MiB` says nothing until the reader
     // knows the file holds 128.4M rows in 9.14 GiB. The claims band is where
-    // the whole those rows are parts of belongs — except where the whole is
-    // already on screen and the figures only repeated another page's
-    // (ADR-0175): a Run's Arrow batches, whose card counts what it holds of
-    // the Run's total under the Run Summary's figures. The Row Groups listing
-    // states its own figures since ADR-0177.
-    const restated = new Set(["ArrowAccountPage (src/components/run/RunAccountPages.tsx)"]);
+    // the whole those rows are parts of belongs. The Row Groups listing
+    // states its own figures since ADR-0177; a Run's batches are no longer
+    // an Account Grid page but its Results view's Batches (ADR-0182).
     const offenders = compositions
       .filter((composition) => composition.kinds.length === 1)
       .filter((composition) => composition.kinds[0] === "collection")
       .filter((composition) => !composition.claims)
-      .filter((composition) => !restated.has(`${composition.page} (${composition.module})`))
       .map((composition) => `${composition.page} (${composition.module})`);
 
     expect(offenders).toEqual([]);

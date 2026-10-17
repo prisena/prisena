@@ -55,7 +55,16 @@ import {
   startPreview,
   startRows,
 } from "./documentState";
-import { admitRunPublication, runRouteIsOffered } from "./runPages";
+import {
+  admitRunPublication,
+  chooseRunRoute,
+  DEFAULT_RUN_PAGE_CHOICE,
+  initialRunRoute,
+  resolveRunRoute,
+  runRouteIsOffered,
+  runViewRouteFor,
+  runViewsSelectable,
+} from "./runPages";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import {
   editorSessionFor,
@@ -141,6 +150,7 @@ export function createInspectorWorkspaceState(
     nextSplitOrdinal: 1,
     nextTabOrdinal: 1,
     nextRunOrdinal: 1,
+    runPage: DEFAULT_RUN_PAGE_CHOICE,
   };
   if (!initialOverview) return empty;
 
@@ -421,6 +431,13 @@ function reduceInspectorWorkspace(
       return activateWorkspaceTab(state, action.paneId, action.tabId);
     case "tab/navigate":
       return navigateWorkspaceTab(state, action.sourceTabId, action.route);
+    case "run/view-selected": {
+      // One of the Run page's three views, by its evidence Tab, ⌘1–⌘3 (#658) or
+      // the Query menu: the same navigation as its toggle or Outline row.
+      const tab = state.tabs[action.tabId];
+      if (tab?.kind !== "run" || !runViewsSelectable(tab.run)) return state;
+      return navigateWorkspaceTab(state, tab.id, runViewRouteFor(tab.run, tab.route, state.runPage, action.view));
+    }
     case "session/set-query-draft":
       if (state.sessions[action.sessionId]?.closeRequest) return state;
       return updateSession(state, action.sessionId, (session) => (
@@ -757,7 +774,8 @@ function acceptRun(
     id: tabId,
     sessionId,
     kind: "run",
-    route: { root: "run", page: "summary" },
+    // The view the reader last chose carries to the next Run's page (ADR-0182).
+    route: initialRunRoute(state.runPage),
     pinned: false,
     execution,
     run: null,
@@ -859,7 +877,11 @@ function endRun(
       reading: undefined,
     });
     const run = result ? Object.freeze({ ...result, displayOrdinal: tab.execution.displayOrdinal }) : null;
-    next = updateTab(next, tab.id, (current) => current.kind === "run" ? { ...current, execution, run } : current);
+    // The view chosen at acceptance stays; an address this Run's evidence
+    // does not have becomes its nearest one (ADR-0182).
+    next = updateTab(next, tab.id, (current) => current.kind === "run"
+      ? { ...current, execution, run, route: resolveRunRoute(run, current.route) }
+      : current);
   }
   return next;
 }
@@ -1289,12 +1311,15 @@ function navigateWorkspaceTab(
 
   if (requestedRoute.root === "run") {
     if (sourceTab.kind === "run") {
-      // A Run Tab addresses only the pages its own immutable Run offers.
-      if (!runRouteIsOffered(sourceTab.run, requestedRoute.page)) return state;
-      return updateAndActivateTab(state, sourceTab.id, {
+      // A Run Tab addresses only what its own immutable Run offers, and a
+      // Run with no evidence yet has no view to choose (ADR-0182).
+      if (!runViewsSelectable(sourceTab.run) || !runRouteIsOffered(sourceTab.run, requestedRoute)) return state;
+      const activated = updateAndActivateTab(state, sourceTab.id, {
         ...sourceTab,
         route: requestedRoute,
       });
+      const runPage = chooseRunRoute(state.runPage, requestedRoute);
+      return runPage === state.runPage ? activated : { ...activated, runPage };
     }
     return state;
   }

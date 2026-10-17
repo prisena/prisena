@@ -12,7 +12,7 @@ import type {
   PaneId,
   QueryRun,
   QueryRunExecution,
-  RunRoutePage,
+  RunAddresses,
   RunTabCloseCandidate,
   SessionActions,
   SessionBusy,
@@ -28,7 +28,7 @@ import { workspacePaneIds } from "./editorWindowState";
 import { documentPageIdOfRoute } from "../formats/frontend/documentModel";
 import { documentHasPendingReads, EMPTY_TAB_ROWS, type DocumentSessionState } from "./documentState";
 import { getLeafPaneIds } from "./layoutTree";
-import { offeredRunPages } from "./runPages";
+import { offeredRunAddresses } from "./runPages";
 import { runStateIsPending } from "./runRecords";
 import { canBulkCloseRunTab } from "./runTabActions";
 import {
@@ -53,7 +53,7 @@ export interface ProjectedInspectionSession {
   document: DocumentSessionView;
   runSnapshot: QueryRun | null;
   runExecution: QueryRunExecution | null;
-  runPages: readonly RunRoutePage[] | null;
+  runAddresses: RunAddresses | null;
   producer: InspectionSessionBinding["producer"];
   query: SessionQueryState;
   ui: SessionUiState;
@@ -316,7 +316,7 @@ export function projectSessionState(
     document,
     runSnapshot: tab.kind === "run" ? tab.run : null,
     runExecution: tab.kind === "run" ? tab.execution : null,
-    runPages: tab.kind === "run" ? offeredRunPages(tab.run) : null,
+    runAddresses: tab.kind === "run" ? offeredRunAddresses(tab.run) : null,
     producer: tab.kind === "run" ? tab.producer : session.overview.worker,
     query: projectSessionQuery(state, session),
     ui: {

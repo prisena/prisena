@@ -70,7 +70,7 @@ function runTab(tabId: string, state: RunState = "succeeded", overrides: Partial
     ...fileTab(tabId),
     kind: "run",
     pinned: false,
-    route: { root: "run", page: "summary" },
+    route: { root: "run", view: "results", part: "rows" },
     runId: "01JQ4Q7B",
     displayOrdinal: 1,
     execution: runExecution({ runId: "01JQ4Q7B", state, durationMs: state === "running" ? null : 10 }),
@@ -470,7 +470,7 @@ describe("Route strip context menu", () => {
   });
 
   test("offers Query only to a Tab that owns a File Route", () => {
-    const run = menu({ tab: runTab("r"), route: { root: "run", page: "summary" } });
+    const run = menu({ tab: runTab("r"), route: { root: "run", view: "results", part: "rows" } });
     expect(labels(run.entries)).toEqual(["Copy Path", "Copy Name"]);
     const generation = menu({
       tab: {

@@ -330,7 +330,7 @@ describe("Inspector Workspace state", () => {
     expect(routeForLatestRevision({ root: "query" }, overview)).toEqual({ root: "query" });
     expect(routeForLatestRevision({ root: "revision" }, overview)).toEqual({ root: "revision" });
     // Within a Session, a Run route needs a Run.
-    expect(normalizeInspectionRoute({ root: "run", page: "plans" }, overview, null)).toEqual({ root: "query" });
+    expect(normalizeInspectionRoute({ root: "run", view: "plan", phase: null }, overview, null)).toEqual({ root: "query" });
     expect(normalizeInspectionRoute({ root: "file", file: { kind: "csvFile", page: { page: "overview" } } },
       overview, null)).toEqual(page());
   });
@@ -511,9 +511,11 @@ describe("Inspector Workspace state", () => {
 
     expect(getSessionState(state, "session-a")?.runs.at(-1)?.runId).toBe("run-a-new");
     expect(getSessionTabState(state, "session-a")?.route).toEqual({ root: "query" });
+    // A new Run Tab opens on the view last chosen; before any choice, its rows (ADR-0182).
     expect(getSessionTabState(state, "run-tab-1")?.route).toEqual({
       root: "run",
-      page: "summary",
+      view: "results",
+      part: "rows",
     });
     expect(getTabState(state, "run-tab-1")?.kind).toBe("run");
     expect(projectSessionState(state, "run-tab-1")?.runSnapshot?.runId).toBe(
@@ -546,16 +548,19 @@ describe("Inspector Workspace state", () => {
 
     state = reduce(
       state,
-      navigate("run-tab-1", { root: "run", page: "plans" }),
-      navigate("session-a", { root: "run", page: "results" }),
+      navigate("run-tab-1", { root: "run", view: "plan", phase: "physical.executed" }),
+      // A File Tab has no Run view to show.
+      navigate("session-a", { root: "run", view: "results", part: "batches" }),
     );
     expect(getSessionTabState(state, "run-tab-1")?.route).toEqual({
       root: "run",
-      page: "plans",
+      view: "plan",
+      phase: "physical.executed",
     });
     expect(getSessionTabState(state, "run-tab-2")?.route).toEqual({
       root: "run",
-      page: "summary",
+      view: "results",
+      part: "rows",
     });
     expect(getPaneState(state, "pane-1")?.tabIds).toHaveLength(4);
     expect(getPaneState(state, "pane-1")?.activeTabId).toBe("run-tab-1");
@@ -657,7 +662,8 @@ describe("Inspector Workspace state", () => {
     expect(getSessionState(state, "session-a")).not.toBeNull();
     expect(getSessionTabState(state, "run-tab-1")?.route).toEqual({
       root: "run",
-      page: "summary",
+      view: "results",
+      part: "rows",
     });
 
     state = reduce(state, ...closeFinal("session-a", "run-tab-1", "close-run-a"));

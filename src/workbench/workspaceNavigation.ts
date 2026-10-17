@@ -3,7 +3,7 @@ import type { InspectorWorkspaceAction } from "./workspaceActions";
 import type { InspectorWorkspaceState, OpeningTabState } from "./workspaceState";
 import { getLeafPaneIds } from "./layoutTree";
 import { inspectionRouteKey } from "./inspectionRoute";
-import { runRouteIsOffered } from "./runPages";
+import { resolveRunRoute, runRouteIsOffered } from "./runPages";
 import { findTabPaneId } from "./workspaceSelectors";
 import {
   EMPTY_NAVIGATION_HISTORY,
@@ -58,7 +58,7 @@ export function workspaceNavigationTarget(state: InspectorWorkspaceState, locati
     const session = state.sessions[location.sessionId];
     if (!session) return { status: "missing" };
     if (location.kind === "run") {
-      if (tab.kind !== "run" || tab.execution.runId !== location.runId || !runRouteIsOffered(tab.run, location.route.page)) return { status: "missing" };
+      if (tab.kind !== "run" || tab.execution.runId !== location.runId || !runRouteIsOffered(tab.run, location.route)) return { status: "missing" };
     } else {
       if (tab.kind !== "file") return { status: "missing" };
       if (location.route.root === "file") {
@@ -153,7 +153,8 @@ export function reconcileWorkspaceNavigation(
   const visit = userAction && moved;
   const mapping = openingMapping(before, after, action);
   const map = (location: NavigationLocation): NavigationLocation | null => {
-    const mapped = location.kind === "opening" && location.tabId === mapping?.tabId ? mapping.target : location;
+    const mapped = location.kind === "opening" && location.tabId === mapping?.tabId
+      ? mapping.target : resolvedRunLocation(after, location);
     return workspaceNavigationTarget(after, mapped).status === "missing" ? null : mapped;
   };
   // During an awaited focus, its tagged report can change the active Pane
@@ -202,16 +203,33 @@ function isUserNavigation(before: InspectorWorkspaceState, after: InspectorWorks
     case "pane/activate": return before.panes[action.paneId] !== undefined;
     case "editor-window/focus": return action.windowId === null || before.editorWindows[action.windowId] !== undefined;
     case "tab/navigate":
+    case "run/view-selected":
     case "workspace/open-started":
     case "generation/tab-opened": return after !== before;
-    case "run/accepted":
+    // A Run that ends on another address of the same Tab — a phase it did not
+    // retain — corrects its anchor; only showing another Tab is a visit.
     case "run/succeeded":
+      return activeWorkspaceNavigationLocation(before)?.tabId !== activeWorkspaceNavigationLocation(after)?.tabId;
+    case "run/accepted":
     case "session/editor-requested":
     case "session/file-tab-reopened":
       return !sameNavigationLocation(activeWorkspaceNavigationLocation(before), activeWorkspaceNavigationLocation(after));
     case "session/opened": return !action.openRequestId && after !== before;
     default: return false;
   }
+}
+
+/**
+ * A visit to a Run Tab made before its Run ended names the view chosen then;
+ * once the Run's evidence arrives the visit is to the address that view takes
+ * on this Run (ADR-0182), so Back still returns to it.
+ */
+function resolvedRunLocation(state: InspectorWorkspaceState, location: NavigationLocation): NavigationLocation {
+  if (location.kind !== "run") return location;
+  const tab = state.tabs[location.tabId];
+  if (tab?.kind !== "run" || tab.execution.runId !== location.runId) return location;
+  const route = resolveRunRoute(tab.run, location.route);
+  return route === location.route ? location : { ...location, route };
 }
 
 function isCompletion(action: InspectorWorkspaceAction): boolean {

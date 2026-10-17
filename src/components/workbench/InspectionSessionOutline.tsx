@@ -17,8 +17,10 @@ import { useObservedSize } from "../../shared/useObservedSize";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
+  RunView,
 } from "../../types";
 import { documentPagePointer } from "../../workbench/documentPointer";
+import { RUN_VIEW_ICONS } from "../../workbench/runDisplayName";
 import { inspectionRouteKey, inspectionRoutePage } from "../../workbench/inspectionRoute";
 import {
   createInspectionOutlineDisclosureState,
@@ -36,7 +38,7 @@ import {
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { outlineVisual } from "../document/documentIcons";
 import type { LevelTone } from "../primitives/levelTone";
-import type { InspectionNavigationLabels } from "./inspectionNavigationModel";
+import { runViewOfNodeId, type InspectionNavigationLabels } from "./inspectionNavigationModel";
 import {
   projectInspectionOutlineReveal,
   projectInspectionOutline,
@@ -50,6 +52,11 @@ export interface InspectionSessionOutlineProps {
   session: InspectionSessionBinding;
   labels: InspectionSessionOutlineLabels;
   onNavigate(route: InspectionRoute): void;
+  /**
+   * Choose one view of a Run Tab's page, as its evidence Tab does (ADR-0182
+   * decision 5); without it a view's row only opens and closes.
+   */
+  onSelectRunView?(view: RunView): void;
   onFocusLeave?(): void;
   id?: string;
   className?: string;
@@ -65,6 +72,7 @@ type InspectionOutlineTone =
   | "plan"
   | "results"
   | "arrow"
+  | "profile"
   | "range";
 
 export interface InspectionOutlineVisual {
@@ -98,32 +106,48 @@ export function inspectionOutlineRowVisual(
     case "target": return { icon: targetKindIcon(session.tab.targetKind), tone: "file" };
     case "page": return { icon: "page", tone: "page" };
     case "run": return { icon: "run", tone: "run" };
+    case "runView": return RUN_VIEW_VISUALS[row.id.slice("run:".length) as RunView] ?? { icon: "run", tone: "run" };
     case "runPage": {
       const route = row.route;
-      if (route?.root === "run" && route.page === "plans") return { icon: "plan", tone: "plan" };
-      if (route?.root === "run" && route.page === "results") return { icon: "results", tone: "results" };
-      if (route?.root === "run" && route.page === "arrow") return { icon: "arrow", tone: "arrow" };
-      return { icon: "run", tone: "run" };
+      if (route?.root !== "run") return { icon: "run", tone: "run" };
+      // Batches are Arrow batch summaries; every other address draws its view.
+      if (route.view === "results" && route.part === "batches") return { icon: "arrow", tone: "arrow" };
+      return RUN_VIEW_VISUALS[route.view];
     }
   }
 }
 
+/** The mark each view of a Run's page draws, in its own tone (ADR-0182). */
+const RUN_VIEW_VISUALS: Readonly<Record<RunView, InspectionOutlineVisual>> = {
+  results: { icon: RUN_VIEW_ICONS.results, tone: "results" },
+  plan: { icon: RUN_VIEW_ICONS.plan, tone: "plan" },
+  profile: { icon: RUN_VIEW_ICONS.profile, tone: "profile" },
+};
+
 /** Whether a row does anything when activated. */
-function rowActs(row: InspectionOutlineRow): boolean {
-  return row.route !== null || row.deferredPage !== null || row.listMore !== null;
+function rowActs(row: InspectionOutlineRow, selectsRunViews: boolean): boolean {
+  return row.route !== null || row.deferredPage !== null || row.listMore !== null
+    || (selectsRunViews && row.kind === "runView" && runViewOfNodeId(row.id) !== null);
 }
 
 /**
- * Enter activates a row: its Route, the deferred page it opens, or the next
- * listing it asks for. A row with none addresses nothing.
+ * Enter activates a row: its Route, the Run view it chooses, the deferred
+ * page it opens, or the next listing it asks for. A row with none addresses
+ * nothing.
  */
 export function activateInspectionOutlineRow(
   session: InspectionSessionBinding,
   row: InspectionOutlineRow,
   onNavigate: (route: InspectionRoute) => void,
+  onSelectRunView?: (view: RunView) => void,
 ): boolean {
   if (row.route) {
     onNavigate(row.route);
+    return true;
+  }
+  const view = row.kind === "runView" ? runViewOfNodeId(row.id) : null;
+  if (view !== null && onSelectRunView) {
+    onSelectRunView(view);
     return true;
   }
   if (row.deferredPage) {
@@ -162,6 +186,7 @@ export function InspectionSessionOutline({
   session,
   labels,
   onNavigate,
+  onSelectRunView,
   onFocusLeave,
   id,
   className,
@@ -356,7 +381,7 @@ export function InspectionSessionOutline({
       }
       return;
     }
-    if (event.key === "Enter" && activateInspectionOutlineRow(session, row, onNavigate)) {
+    if (event.key === "Enter" && activateInspectionOutlineRow(session, row, onNavigate, onSelectRunView)) {
       event.preventDefault();
       return;
     }
@@ -388,7 +413,7 @@ export function InspectionSessionOutline({
       >
         {rows.map((row, index) => {
           const visual = inspectionOutlineRowVisual(session, row);
-          const acts = rowActs(row);
+          const acts = rowActs(row, onSelectRunView !== undefined);
           return (
           <div
             key={row.id}
@@ -420,7 +445,7 @@ export function InspectionSessionOutline({
             onClick={(event) => {
               if (!acts) return;
               event.currentTarget.focus();
-              activateInspectionOutlineRow(session, row, onNavigate);
+              activateInspectionOutlineRow(session, row, onNavigate, onSelectRunView);
             }}
           >
             {row.expandable ? (

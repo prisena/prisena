@@ -4,7 +4,10 @@ import { nextWorkbenchTabIndex } from "../src/components/workbench/PaneNavigatio
 import { lostSessionAllowsRoute } from "../src/components/workbench/SessionRoute";
 import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { offeredRunPages } from "../src/workbench/runPages";
+import { offeredRunAddresses } from "../src/workbench/runPages";
+import { renderToStaticMarkup } from "react-dom/server";
+import { I18nProvider } from "../src/i18n";
+import { PlanComparePane } from "../src/components/plan/PlanComparePane";
 import type {
   DocumentBreadcrumb,
   DocumentOperationRef,
@@ -14,12 +17,12 @@ import type {
   InspectionTabBinding,
   OpeningTabBinding,
   QueryRun,
-  RunRoutePage,
+  RunRoute,
   WorkspaceEntryBinding,
   WorkspaceRootBinding,
 } from "../src/types";
 import { PARQUET_PAGES, mockOverview, parquetDocument, recordedListing, recordedPage, recordedRows } from "./documentFixtures";
-import { buttonsNamed, elementWith, elements, elementsWith, labelled, openingTag, textOf } from "./markupQueries";
+import { buttonsNamed, elementWith, elements, elementsWith, escapeAttribute, labelled, openingTag, textOf } from "./markupQueries";
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { mockParquetPluginRun, twoParquetPluginStore } from "./pluginRunFixtures";
 import { mockRemoteSourceAccess } from "../src/mockData";
@@ -45,7 +48,7 @@ const REDUCED_OPEN_ONLY = ["parquet.recognize", "parquet.open"];
 
 describe("Inspector Workbench shell", () => {
   test("a running Run shows its own page with Cancel while the editor page keeps its SQL in view", () => {
-    const running = session("query-source", { root: "run", page: "summary" });
+    const running = session("query-source", { root: "run", view: "results", part: "rows" });
     if (running.tab.kind !== "run") throw Error("Expected Run Tab");
     const execution = runExecution({ runId: "run-test", state: "running", durationMs: null,
       reading: { state: "running", phase: "execute", completed: null, total: null } });
@@ -418,29 +421,38 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Structural path"');
   });
 
-  test("renders one Run Tab whose Summary and evidence routes stay inside it", () => {
-    const markup = renderOne(session("run-tab-a", { root: "run", page: "plans" }, mockQueryRun));
+  test("renders one Run Tab whose views, their addresses and the quick look stay on its page", () => {
+    const markup = renderOne(session("run-tab-a", { root: "run", view: "plan", phase: "physical.executed" }, mockQueryRun));
 
     expect(markup.match(/data-workspace-tab=/g)).toHaveLength(1);
     expect(markup).toContain(">Run 1 · ");
     expect(markup).toMatch(/aria-label="Run 1 · [^"]* tab outline"/);
-    expect(markup).toContain('aria-label="Structural path"');
-    expect(markup).toContain(">Plans</span>");
-    expect(markup).toContain(">Run</span>");
-    // The Run Result Tool names the Run as its subject, under the Tool's kind.
-    expect(toolOf(markup, "runResult")).toContain('<span class="eyebrow">Run Result</span>');
+    // The trail names the Run, its view and the phase in the engine's name.
+    const crumbs = breadcrumbsOf(markup);
+    expect(crumbs).toContain(">Plan</span>");
+    expect(crumbs).toContain(">Physical executed</span>");
+    // One view at a time, behind the page's evidence Tabs (ADR-0182).
+    const editor = editorOf(markup);
+    expect(editor).toContain('role="tablist" aria-label="Run evidence"');
+    expect(openingTag(editor, "data-run-view", "plan")).toContain('aria-selected="true"');
+    expect(openingTag(editor, "data-run-view", "results")).toContain('aria-selected="false"');
+    // No Run Result Tool anywhere: Results are read on the page.
+    expect(markup).not.toContain('data-workbench-tool-view="runResult"');
+    expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
     expect(markup).not.toContain("Latest successful Run");
     expect(markup).not.toContain(">File</button>");
     expect(markup).not.toContain(">Query</button>");
-    expect(outlineOf(markup)).not.toContain(">Results</button>");
-    // The selected Plan node's inspector lives in the Outline Tool, once.
-    expect(toolOf(markup, "activeTabOutline")).toContain('class="plan-node-inspector"');
+    // The selected operator's quick look sits beside the Map, once; the
+    // Outline lists addresses and no inspector.
+    expect(editor).toContain('class="plan-structured-view has-quick-look"');
+    expect(editor).toContain('class="plan-node-inspector"');
+    expect(toolOf(markup, "activeTabOutline")).not.toContain("plan-node-inspector");
     expect(markup.match(/class="plan-node-inspector"/g)).toHaveLength(1);
   });
 
   test("renders two independent columns with their own tablists and one layout separator", () => {
     const leftSession = withPage(session("session-left", page("schema")), "schema", PARQUET_PAGES.schema);
-    const rightSession = session("session-right", { root: "run", page: "summary" }, mockQueryRun);
+    const rightSession = session("session-right", { root: "run", view: "results", part: "rows" }, mockQueryRun);
     const markup = renderWorkbench(
       [paneOf(leftSession, "pane-1"), paneOf(rightSession, "pane-2")],
       twoColumns(),
@@ -449,8 +461,8 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup.match(/role="tablist"/g)).toHaveLength(4);
     expect(markup.match(/data-workspace-tab=/g)).toHaveLength(2);
-    // Two Editor tabpanels plus the active Run Result Tool. File-only
-    // Evidence and Preview are not mounted for an active Run Tab.
+    // Two Editor tabpanels plus the Run page's own evidence view. No Panel
+    // Tool applies to an active Run Tab, so the Panel mounts none.
     expect(markup.match(/role="tabpanel"/g)).toHaveLength(3);
     expect(markup.match(/role="region" aria-label="Workspace column \d"/g)).toHaveLength(2);
     expect(elementsWith(markup, "aria-label", "Resize panes")).toHaveLength(1);
@@ -460,7 +472,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-controls="workbench-tool-view-activeTabOutline"');
     expect(markup).toContain('aria-label="Workspace column 1"');
     expect(markup).toContain('aria-label="Workspace column 2"');
-    expect(markup).toContain("Execution Run");
+    expect(markup).toContain('aria-label="Run evidence"');
     // The left column's Schema page is account cards, its Columns
     // tree-table one of them.
     expect(labelled(markup, "Columns")).toStartWith("<article");
@@ -470,86 +482,90 @@ describe("Inspector Workbench shell", () => {
 
   test("assigns one scroll owner for flowed and filled inspection routes", () => {
     const overviewMarkup = renderOne(session("session-overview", page()));
-    const resultsMarkup = renderOne(session("session-results", { root: "run", page: "results" }, mockQueryRun));
+    const resultsMarkup = renderOne(session("session-results", { root: "run", view: "results", part: "rows" }, mockQueryRun));
+    const waitingMarkup = renderOne(session("session-waiting", { root: "run", view: "results", part: "rows" }));
     const rowGroupMarkup = renderOne(withPage(session("session-row-group", page("row-group:0")),
       "row-group:0", PARQUET_PAGES.rowGroup0));
-    const plansMarkup = renderOne(session("session-plans", { root: "run", page: "plans" }, mockQueryRun));
+    const plansMarkup = renderOne(session("session-plans", { root: "run", view: "plan", phase: "physical.executed" }, mockQueryRun));
 
     expect(overviewMarkup).toContain('class="session-page-scroll is-flow"');
     // Every Account Grid page flows: its cards own their heights, so the route
     // reserves no track for any one of them to stretch into. Only the two
     // surfaces ADR-0075 exempts still fill.
     expect(rowGroupMarkup).toContain('class="session-page-scroll is-flow"');
-    expect(resultsMarkup).toContain('class="session-page-scroll is-flow"');
+    // A Run page with evidence reads every view in the whole Pane; one with no
+    // evidence to read flows, so its own actions stay reachable.
+    expect(resultsMarkup).toContain('class="session-page-scroll is-fill"');
     expect(plansMarkup).toContain('class="session-page-scroll is-fill"');
+    expect(waitingMarkup).toContain('class="session-page-scroll is-flow"');
   });
 
-  test("keeps bounded result cells in the Run Result Tool instead of the Editor", () => {
+  test("reads a Run's bounded rows on its page, never in a Tool (ADR-0182 decision 1)", () => {
     const fullSql = [
       "SELECT vendor_id, pickup_at, passenger_count, trip_distance, fare_amount, payment_type",
       "FROM data",
       "WHERE pickup_at >= timestamp '2025-01-01'",
       "ORDER BY pickup_at DESC",
     ].join("\n");
-    const markup = renderOne(session("session-results", { root: "run", page: "results" }, { ...mockQueryRun, sql: fullSql }));
-    const runResultTool = toolOf(markup, "runResult");
-    expect(runResultTool).toContain('class="virtual-table is-fill"');
-    expect(runResultTool).toContain(`<h2 title="${mockQueryRun.runId}">Run · 01JQ4Q7B</h2>`);
-    expect(runResultTool).toContain("Run result context");
-    // The short display name keeps its exact handle in the result details.
-    expect(labelled(runResultTool, "Run result context")).toContain(mockQueryRun.runId);
-    // The complete SQL scrolls in its own keyboard-reachable region, highlighted.
-    const sql = labelled(runResultTool, "SQL");
-    expect(sql).toContain('role="region"');
-    expect(sql).toContain('tabindex="0"');
-    expect(sql).toContain('<span class="sql-token sql-token--keyword">SELECT</span>');
-    expect(sql).toContain('<span class="sql-token sql-token--keyword">DESC</span>');
-    expect(markup.replace(runResultTool, "")).not.toContain('class="virtual-table is-fill"');
-    expect(markup).toContain('data-workbench-dock-tab-view="runResult"');
+    const markup = renderOne(session("session-results", { root: "run", view: "results", part: "rows" }, { ...mockQueryRun, sql: fullSql }));
+    const editor = editorOf(markup);
+    // The rows are the page's Results view: the one grid, filling the view.
+    expect(editor).toContain('class="virtual-table is-fill"');
+    expect(editor).toContain('aria-label="Run result rows"');
+    expect(markup.replace(editor, "")).not.toContain('class="virtual-table is-fill"');
+    // The page names the Run and keeps its exact handle in the title's hover.
+    expect(editor).toContain(`<h2 class="run-page__title" title="${mockQueryRun.runId}">Run 1</h2>`);
+    // The frozen SQL folds to its first line; its whole text is the hover.
+    expect(labelled(editor, "Statement")).toContain(`title="${escapeAttribute(fullSql)}"`);
+    // Its coverage line states what the view holds of the whole result.
+    expect(editor).toContain(`${mockQueryRun.totalRows.toLocaleString("en")} rows · ${mockQueryRun.columns.length} columns`);
+    // No Tool holds them: the Panel has none for a Run Tab, and says so.
+    expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="evidence"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="preview"');
-    // The Editor still says the rows are not its to hold, but as an account
-    // whose coverage carries the reason rather than as a bare signpost — the
-    // undeclared frame the Account Grid replaced.
-    const editor = editorOf(markup);
-    expect(editor).toContain("not applicable");
-    expect(editor).toContain("This Run&#x27;s rows are shown in the Run Result Tool View.");
+    expect(markup).toContain('data-workbench-empty-region="bottomPanel"');
+    expect(markup).toContain("The active Tab has no Tool View for this region.");
   });
 
-  test("keeps Results out of Run Summary navigation because the Tool owns it", () => {
-    // Every plugin's Run uses the shared pages, and only the pages that Run
-    // offers are navigable from its Summary.
+  test("offers a Run's three views as Tabs and its addresses in the Outline, whatever plugin produced it", () => {
+    // Every plugin's Run uses the same page; the views follow from its evidence.
     const providerId = BUNDLED_PLUGINS[0]!.declaration.providerId;
-    const current = session("run-summary", { root: "run", page: "summary" }, { ...mockQueryRun, providerId });
+    const current = session("run-views", { root: "run", view: "results", part: "rows" }, { ...mockQueryRun, providerId });
     if (current.tab.kind !== "run") throw new Error("Expected Run Tab");
     current.tab = { ...current.tab, producer: { workerGroupId: providerId,
-      entryReference: "entry-summary", epochReference: "entry-summary:1" } };
+      entryReference: "entry-views", epochReference: "entry-views:1" } };
     const markup = renderOne(current);
-    const editor = editorOf(markup);
-    // The Run's own readings carry the way in, so a destination is a metric
-    // action label rather than a card in a separate entry row.
-    const [metrics] = elements(editor, (tag) => tag.includes('role="list"'));
-
-    expect(metrics).toMatch(/aria-label="Open [\d,]+ Plan artifacts"/);
-    expect(metrics).toMatch(/aria-label="Open [\d,]+ retained Arrow batches"/);
-    expect(editor).not.toContain("Results");
-    // The strip carries exactly the three Overview readings, so a Results
-    // destination cannot reappear as a fourth cell beside them.
-    expect(metrics!.match(/role="listitem"/g)).toHaveLength(3);
-    expect(outlineOf(markup)).not.toContain(">Results</button>");
+    const tabs = labelled(editorOf(markup), "Run evidence");
+    // Each Tab states the count it reads.
+    expect(elements(tabs, (tag) => tag.includes('role="tab"')).map((tag) => tag.match(/aria-label="([^"]+)"/)?.[1]))
+      .toEqual([
+        `Results, ${mockQueryRun.totalRows.toLocaleString("en")} rows`,
+        `Plan, ${mockQueryRun.planEvidence.artifacts.length} plan phases`,
+        expect.stringMatching(/^Profile, [\d,]+ captured metric observations$/),
+      ]);
+    // The Outline lists the Run, its views (expanded on the current one) and
+    // its current address; nothing under it is an operator. Every view and
+    // address is a row that shows its view.
+    const outline = outlineOf(markup);
+    expect(outline).toContain(">Results</button>");
+    expect(outline).toContain(">Rows</button>");
+    expect(outline).toContain(">Batches</button>");
+    expect(outline).toContain(">Plan</button>");
+    expect(outline).toContain(">Profile</button>");
+    expect(openingTag(outline, "aria-current", "location")).toContain('aria-level="3"');
   });
 
-  test("renders a Run Tab's Plans and Tool from its own snapshot without a Session QueryRun", () => {
+  test("renders a Run Tab's Plan and Properties from its own snapshot without a Session QueryRun", () => {
     const providerId = BUNDLED_PLUGINS[0]!.declaration.providerId;
-    const current = session("run-private", { root: "run", page: "plans" }, { ...mockQueryRun, providerId });
+    const current = session("run-private", { root: "run", view: "plan", phase: "physical.executed" }, { ...mockQueryRun, providerId });
     if (current.tab.kind !== "run") throw new Error("Expected Run Tab");
     current.tab = { ...current.tab, producer: { workerGroupId: providerId,
       entryReference: "entry-private", epochReference: "entry-private:1" } };
     const markup = renderOne(current);
-    expect(markup).toContain("Plan evidence");
-    expect(toolOf(markup, "activeTabOutline")).toContain('class="plan-node-inspector"');
-    expect(markup).toContain("Run result context");
-    expect(markup).toContain('aria-label="Run result rows"');
+    expect(editorOf(markup)).toContain('aria-label="Plan evidence"');
+    expect(editorOf(markup)).toContain('class="plan-node-inspector"');
+    expect(toolOf(markup, "activeTabOutline")).not.toContain('class="plan-node-inspector"');
+    expect(toolOf(markup, "properties")).toContain("Results bounds");
   });
 
   test("keeps Run navigation out of a File Tab, whose Properties Tool states the file on every route", () => {
@@ -755,7 +771,7 @@ describe("Inspector Workbench shell", () => {
     const formats = createReducedFormatFrontendsForTest({ declared: REDUCED_OPEN_ONLY });
     for (const current of [
       session("reduced-revision-breadcrumb", { root: "revision" }),
-      session("reduced-run-breadcrumb", { root: "run", page: "summary" }, mockQueryRun),
+      session("reduced-run-breadcrumb", { root: "run", view: "results", part: "rows" }, mockQueryRun),
     ]) {
       const breadcrumbs = breadcrumbsOf(renderOne(current, { formats }));
 
@@ -786,10 +802,11 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("gives every standard panel header the shared disclosure contract", () => {
-    // The Plan pane is one of the two surfaces ADR-0075 exempts on principle,
-    // so it is where a standard Panel header still lives: every evidence page
-    // is an Account Grid, whose cards declare coverage instead.
-    const markup = renderOne(session("session-panel-disclosures", { root: "run", page: "plans" }, mockQueryRun));
+    // The Plan Phase Pair is where a standard Panel header still lives: every
+    // evidence page is an Account Grid, whose cards declare coverage instead,
+    // and a Run page's views sit under its evidence Tabs (ADR-0182).
+    const markup = renderToStaticMarkup(<I18nProvider><PlanComparePane runId={mockQueryRun.runId}
+      evidence={mockQueryRun.planEvidence} height="fill" onClose={() => {}} /></I18nProvider>);
     const headerCount = markup.match(/class="panel__header(?: |")/g)?.length ?? 0;
     const disclosureCount = markup.match(/data-panel-disclosure="true"/g)?.length ?? 0;
 
@@ -916,9 +933,9 @@ describe("Inspector Workbench shell", () => {
     expect(queryMarkup).not.toContain('aria-label="SQL query"');
     expect(queryMarkup).not.toContain('data-data-action="run"');
 
-    const runMarkup = renderOne(session("reduced-run", { root: "run", page: "summary" }, mockQueryRun), { formats });
+    const runMarkup = renderOne(session("reduced-run", { root: "run", view: "results", part: "rows" }, mockQueryRun), { formats });
     expect(runMarkup).not.toContain("data-callability=");
-    expect(toolOf(runMarkup, "runResult")).toContain(`<h2 title="${mockQueryRun.runId}">`);
+    expect(editorOf(runMarkup)).toContain('aria-label="Run result rows"');
   });
 
   test("drills from a Column Chunk into its physical Pages", () => {
@@ -1026,7 +1043,7 @@ describe("Inspector Workbench shell", () => {
     expect(closeButton).toContain("Wait for the current read or query");
 
     // Closing a running Run's Tab cancels it after asking, so it stays offered.
-    const running = session("session-running", { root: "run", page: "summary" });
+    const running = session("session-running", { root: "run", view: "results", part: "rows" });
     if (running.tab.kind !== "run") throw new Error("Expected Run Tab");
     running.tab = { ...running.tab, execution: runExecution({ runId: "run-test", state: "running", durationMs: null }) };
     const markup = renderOne(running, { runningSessionId: running.tab.sessionId });
@@ -1058,27 +1075,27 @@ describe("Inspector Workbench shell", () => {
   });
 });
 
-describe("a Run's evidence projection", () => {
-  test("keeps target evidence in the Bottom Tool instead of duplicating it in Summary", () => {
-    const markup = renderOne(session("session-run", { root: "run", page: "summary" }, mockQueryRun));
+describe("a Run's Properties (ADR-0182 decision 3)", () => {
+  test("states the Run's target in Properties instead of on its page", () => {
+    const markup = renderOne(session("session-run", { root: "run", view: "results", part: "rows" }, mockQueryRun));
 
     expect(editorOf(markup)).not.toContain("Target Revision");
-    expect(toolOf(markup, "runResult")).toContain("Target Revision");
-    expect(markup).toContain(mockQueryRun.runId);
+    expect(toolOf(markup, "properties")).toContain("Target Revision");
+    expect(toolOf(markup, "properties")).toContain(mockQueryRun.runId);
     expect(markup).toContain(mockOverview.sourceRevision);
   });
 
   test("still invents no binding when the Run carries none", () => {
-    const markup = renderOne(session("session-run", { root: "run", page: "summary" }, {
+    const markup = renderOne(session("session-run", { root: "run", view: "results", part: "rows" }, {
       ...mockQueryRun,
       targetBinding: null,
     }));
 
-    expect(toolOf(markup, "runResult")).not.toContain("Target Revision");
+    expect(toolOf(markup, "properties")).not.toContain("Target Revision");
   });
 
-  test("keeps remote provenance and the cleartext warning on the immutable Run projection", () => {
-    const markup = renderOne(session("session-remote-run", { root: "run", page: "summary" }, {
+  test("keeps remote provenance and the cleartext warning on the immutable Run's Properties", () => {
+    const markup = renderOne(session("session-remote-run", { root: "run", view: "results", part: "rows" }, {
       ...mockQueryRun,
       targetBinding: {
         targetKind: "parquetFile",
@@ -1124,49 +1141,49 @@ describe("a Run's evidence projection", () => {
       },
     }));
 
-    expect(markup).toContain('data-run-http-warning="true"');
-    expect(markup).toContain("HTTP cleartext");
-    expect(markup).toContain("Analytics remote");
-    expect(markup).toContain("revision.analytics.7");
-    expect(markup).toContain("Version-qualified");
-    expect(markup).toContain("Remote requests");
-    expect(markup).toContain("7 / 8");
+    const properties = toolOf(markup, "properties");
+    expect(properties).toContain("HTTP cleartext");
+    expect(properties).toContain("Analytics remote");
+    expect(properties).toContain("revision.analytics.7");
+    expect(properties).toContain("Version-qualified");
+    expect(properties).toContain("Remote requests");
+    expect(properties).toContain("7 / 8");
+    // The page states none of it.
+    expect(editorOf(markup)).not.toContain("Analytics remote");
   });
 });
 
 describe("a delivered Run stays readable through its own snapshot", () => {
   test("an older Run Tab renders its own snapshot whatever the Session ran since", () => {
     const older = mockParquetPluginRun("run-older", { totalRows: 111 });
-    const markup = renderOne(runTabSession("session-older", older, "summary"));
-    expect(markup).toContain('<strong title="111">111</strong>');
-    expect(markup).not.toContain('<strong title="222">222</strong>');
-    expect(markup).toContain("Run result context");
+    const markup = renderOne(runTabSession("session-older", older, { root: "run", view: "results", part: "rows" }));
+    expect(markup).toContain('aria-label="Results, 111 rows"');
+    expect(markup).not.toContain('aria-label="Results, 222 rows"');
     expect(markup).toContain('aria-label="Run result rows"');
   });
 
-  test("the new-request default cannot redirect an existing Run Tab or its Result Tool", async () => {
+  test("the new-request default cannot redirect an existing Run Tab or its Properties", async () => {
     const run = mockParquetPluginRun("run-before-default-change");
     const { store, openOnlyProvider } = await twoParquetPluginStore();
     store.setDefaultPlugins({ parquet: "parquet-second" });
     const capabilities = store.getSnapshot().capabilities;
     expect(capabilities.frontendModule("parquetFile").descriptor.providerId).toBe(openOnlyProvider);
-    const plans = renderOne(runTabSession("session-default", run, "plans"), { formats: capabilities });
-    expect(plans).toContain("Plan evidence");
-    expect(plans).toContain("Run result context");
-    expect(plans).toContain('aria-label="Run result rows"');
+    const plans = renderOne(runTabSession("session-default", run, { root: "run", view: "plan", phase: "physical.executed" }), { formats: capabilities });
+    expect(editorOf(plans)).toContain('aria-label="Plan evidence"');
+    expect(toolOf(plans, "properties")).toContain("Results bounds");
     store.stop();
   });
 
   test("a lost Session keeps its Run Tab readable and navigable between retained pages", () => {
-    const current = runTabSession("session-lost", mockParquetPluginRun("run-lost"), "summary");
+    const current = runTabSession("session-lost", mockParquetPluginRun("run-lost"), { root: "run", view: "results", part: "rows" });
     current.tab = { ...current.tab, presentation: { state: "lost",
       entryReference: "entry-session-lost", epochReference: "entry-session-lost:1",
       directoryRevision: "2" } };
     const markup = renderOne(current);
     expect(editorOf(markup)).not.toContain('aria-disabled="true"');
-    expect(markup).toMatch(/aria-label="Open [\d,]+ Plan artifacts"/);
+    expect(openingTag(markup, "data-run-view", "plan")).not.toContain("disabled");
     expect(markup).toContain('aria-label="Run result rows"');
-    const plans = { root: "run" as const, page: "plans" as const };
+    const plans: RunRoute = { root: "run", view: "plan", phase: "physical.executed" };
     expect(lostSessionAllowsRoute("run", plans)).toBe(true);
     expect(lostSessionAllowsRoute("run", { root: "query" })).toBe(false);
     expect(lostSessionAllowsRoute("file", plans)).toBe(false);
@@ -1174,17 +1191,24 @@ describe("a delivered Run stays readable through its own snapshot", () => {
       .toBe(false);
   });
 
-  test("a Run without retained Plan or Arrow evidence explains its missing pages", () => {
+  test("a Run without retained Plan or batch evidence says why, and lists only what it has", () => {
     const run = mockParquetPluginRun("run-bounded", {
       planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] },
       batches: [], totalBatches: 2,
     });
-    expect(offeredRunPages(run)).toEqual(["summary"]);
-    const markup = renderOne(runTabSession("session-bounded", run, "summary"));
-    expect(markup).toContain("this Run offers no Plans page");
-    expect(markup).toContain("this Run offers no Arrow page");
-    expect(markup).not.toMatch(/aria-label="Open [\d,]+ Plan artifacts"/);
-    expect(markup).not.toMatch(/aria-label="Open [\d,]+ retained Arrow batches"/);
+    expect(offeredRunAddresses(run)).toEqual({ delivered: true, batches: false, phases: [], profile: false });
+    const markup = renderOne(runTabSession("session-bounded", run, { root: "run", view: "results", part: "rows" }));
+    const editor = editorOf(markup);
+    // Batches states the batch total and why it is unavailable (ADR-0182).
+    const [batches] = elements(editor, (tag) => tag.startsWith("<button") && tag.includes('title="2 batches; no batch summaries were retained"'));
+    expect(batches).toContain('disabled=""');
+    expect(batches).toContain(">Batches</button>");
+    expect(editor).toContain("2 batches; no batch summaries were retained");
+    const outline = outlineOf(markup);
+    expect(outline).toContain(">Rows</button>");
+    expect(outline).not.toContain(">Batches</button>");
+    expect(outline).not.toContain(">Plan</span>");
+    expect(outline).not.toContain(">Profile</span>");
   });
 });
 
@@ -1507,12 +1531,12 @@ function eventsRoot(): WorkspaceRootBinding {
 function runTabSession(
   sessionId: string,
   run: QueryRun,
-  runPage: RunRoutePage,
+  route: RunRoute,
 ): InspectionSessionBinding {
   if (!run.providerId) throw new Error("A Run Tab fixture needs its producer");
   const producer = { workerGroupId: run.providerId,
     entryReference: `entry-${sessionId}`, epochReference: `entry-${sessionId}:1` };
-  const current = session(sessionId, { root: "run", page: runPage }, run);
+  const current = session(sessionId, route, run);
   if (current.tab.kind !== "run") throw new Error("Expected a Run Tab");
   current.tab = { ...current.tab, producer, runId: run.runId };
   current.producer = producer;
@@ -1543,7 +1567,7 @@ function session(
     document: documentView(overview),
     runSnapshot: route.root === "run" ? query : null,
     runExecution: route.root === "run" ? execution : null,
-    runPages: route.root === "run" && query ? offeredRunPages(query) : null,
+    runAddresses: route.root === "run" ? offeredRunAddresses(query) : null,
     producer: null,
     query: sessionQuery(),
     ui: sessionUi({ queryDraft: "SELECT * FROM data LIMIT 10" }),

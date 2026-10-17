@@ -24,6 +24,8 @@ import {
 } from "../../workbench/inspectionRoute";
 import {
   projectInspectionNavigation,
+  RUN_ROOT_ID,
+  runViewNodeId,
   type InspectionNavigationLabels,
   type InspectionNavigationNode,
 } from "./inspectionNavigationModel";
@@ -35,6 +37,9 @@ export type InspectionOutlineRowKind =
   | "revision"
   | "query"
   | "run"
+  /** One view of a Run's page: Results, Plan or Profile (ADR-0182). */
+  | "runView"
+  /** One address of a Run's page under its view. */
   | "runPage"
   | "status";
 
@@ -102,9 +107,12 @@ export function projectInspectionOutline(
   // A view of a page is still that page's row (ADR-0178).
   const currentKey = inspectionRouteKey(inspectionRoutePage(session.route));
   if (session.tab.kind === "run") {
+    // The Run, its page's views, then their addresses; the address the page
+    // shows is the current row, and activating one shows its view (ADR-0182).
     const appendNavigation = (node: InspectionNavigationNode, depth: number) => {
       const expandable = node.children.length > 0;
-      rows.push(plainRow(node.id, node.label, depth, node.id === "run" ? "run" : "runPage", node.route,
+      const kind = node.id === RUN_ROOT_ID ? "run" : node.route === null ? "runView" : "runPage";
+      rows.push(plainRow(node.id, node.label, depth, kind, node.route,
         node.route !== null && inspectionRouteKey(node.route) === currentKey, expandable,
         expandable && expandedIds.has(node.id)));
       if (expandable && expandedIds.has(node.id)) node.children.forEach((child) => appendNavigation(child, depth + 1));
@@ -229,7 +237,14 @@ export function projectInspectionOutlineReveal(
 ): InspectionOutlineReveal {
   const empty: InspectionOutlineReveal = { ancestorIds: [], listing: null };
   if (session.tab.kind === "run") {
-    return { ...empty, ancestorIds: session.route.root === "run" ? ["run"] : [] };
+    // The path to the address the page shows: the Run, then its view.
+    if (session.route.root !== "run") return empty;
+    return {
+      ...empty,
+      ancestorIds: session.runAddresses?.delivered
+        ? [RUN_ROOT_ID, runViewNodeId(session.route.view)]
+        : [RUN_ROOT_ID],
+    };
   }
   const current = currentPageId(session);
   if (current === null) return empty;
