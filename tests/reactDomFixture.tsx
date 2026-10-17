@@ -1,8 +1,12 @@
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 
-/** Real React events/effects in a disposable DOM; restore the SSR suites' globals. */
-export async function mountReactDom(children: ReactNode) {
+/**
+ * Real React events/effects in a disposable DOM; restore the SSR suites' globals.
+ * `overrides` replaces a global for this mount, such as a ResizeObserver a
+ * test drives by hand where happy-dom lays nothing out.
+ */
+export async function mountReactDom(children: ReactNode, overrides: Record<string, unknown> = {}) {
   const browser = new Window({ url: "http://localhost/" });
   const globals: Record<string, unknown> = {
     window: browser, document: browser.document, navigator: browser.navigator,
@@ -16,6 +20,7 @@ export async function mountReactDom(children: ReactNode) {
     requestAnimationFrame: browser.requestAnimationFrame.bind(browser),
     cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser),
     IS_REACT_ACT_ENVIRONMENT: true,
+    ...overrides,
   };
   const previous = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });

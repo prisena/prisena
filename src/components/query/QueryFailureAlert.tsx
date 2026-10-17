@@ -6,18 +6,23 @@ import type { QueryFailure } from "../../types";
  * its own Run page, a refused submission's beside Run on the editor page.
  * Properties describes delivered evidence, never a failure.
  */
-export function QueryFailureAlert({ failure, tables, refused = false }: {
+export function QueryFailureAlert({ failure, tables, refused = false, announce = true }: {
   failure: QueryFailure;
   tables: readonly string[];
   /** The submission never became a Run: no Tab, no number. */
   refused?: boolean;
+  /**
+   * Whether this copy is the failure's alert. A second copy that only shows
+   * it again (the editor's refusal details) must not announce it twice.
+   */
+  announce?: boolean;
 }) {
   const { t } = useI18n();
   const planning = failure.code === "queryPlanningFailed";
   const workerLost = failure.code === "workerLost";
   const detail = failure.code !== null || failure.diagnostic || failure.detailOmitted;
   return (
-    <div className="query-error" role="alert" data-error-category="query" data-query-refused={refused || undefined}>
+    <div className="query-error" role={announce ? "alert" : undefined} data-error-category="query" data-query-refused={refused || undefined}>
       {refused && <span className="query-error__kicker">{t("query.refusedKicker")}</span>}
       <strong>
         {planning ? t("query.failurePlanningHeadline")

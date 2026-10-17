@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from "react";
+import { Fragment, useId, useRef, useState, type FocusEvent, type RefObject } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   InspectorErrorCategory,
@@ -20,6 +20,7 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { Popover } from "../overlays/Popover";
 import { cx } from "../../shared/classNames";
 import { RunCancelButton, RunStateLight, RunStatusFacts, runStateLabel } from "../run/RunStatus";
+import { useRefusalForm, useRunLineGiveWay, type RefusalForm } from "./editorGiveWay";
 
 /**
  * The editor page of a File Tab (ADR-0180, layout E of #651): the Session's
@@ -76,10 +77,13 @@ export function QueryEditor({
   const { t } = useI18n();
   const sourceLabel = sourceName?.trim() || t("query.currentFile");
   const tables = completion.tables.map((table) => table.name);
+  const failureTables = ["data", ...tables];
   const current = query.currentRun;
   const pending = current !== null && runStateIsPending(current.state);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const refusal = useRefusalPresentation(pageRef, query.refusal, error);
   return (
-    <div className="query-editor-page">
+    <div ref={pageRef} className="query-editor-page">
       <div className="query-editor-page__content">
         <Panel
           title={t("query.title")}
@@ -113,7 +117,7 @@ export function QueryEditor({
           }
         >
           {/* A refused submission is not a Run: its reason stays beside Run. */}
-          {query.refusal && <QueryRefusal failure={query.refusal} tables={["data", ...tables]} />}
+          {query.refusal && <QueryRefusal failure={query.refusal} tables={failureTables} presentation={refusal} />}
           <SqlEditor
             documentId={sessionId}
             ariaLabel={t("query.ariaLabel")}
@@ -131,6 +135,9 @@ export function QueryEditor({
               {error}
             </div>
           )}
+          {/* After the SQL in the reading order, as it is on the page: the
+            * compact refusal's details sit in the run line, beside its reason. */}
+          {query.refusal && <QueryRefusalDetails failure={query.refusal} tables={failureTables} presentation={refusal} />}
           <QueryRunLine
             sessionId={sessionId}
             draft={sql}
@@ -189,28 +196,125 @@ function QueryBinding({ sourceLabel, tables }: { sourceLabel: string; tables: re
   );
 }
 
-/** One alert moves into the run line at narrow widths; its details stay reachable. */
-function QueryRefusal({ failure, tables }: { failure: QueryFailure; tables: readonly string[] }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+/** A refusal's whole reason: its headline and, when there is one, the native diagnostic. */
+function refusalReason(failure: QueryFailure, t: ReturnType<typeof useI18n>["t"]): string {
   const headline = failure.code === "queryPlanningFailed" ? t("query.failurePlanningHeadline")
     : failure.code === "workerLost" ? t("query.refusedWorkerLostHeadline") : failure.message;
-  const fullReason = failure.diagnostic ? `${headline}\n${failure.diagnostic.message}` : headline;
+  return failure.diagnostic ? `${headline}\n${failure.diagnostic.message}` : headline;
+}
+
+/**
+ * One refusal in one of two forms (#659 Q3, Q4): the full alert above the
+ * SQL, or one line in the run line with its details behind a button. Its
+ * alert is drawn once and moves between the two, so it is announced once; the
+ * crossing between the forms keeps keyboard focus on whichever of the two
+ * controls is drawn, and closes details that lost their button.
+ */
+interface RefusalPresentation {
+  readonly form: RefusalForm;
+  readonly open: boolean;
+  setOpen(open: boolean): void;
+  readonly alertRef: RefObject<HTMLDivElement | null>;
+  readonly triggerRef: RefObject<HTMLButtonElement | null>;
+  /** Keyboard focus entered one form's controls. */
+  focusIn(form: RefusalForm): void;
+  focusOut(event: FocusEvent<HTMLElement>): void;
+}
+
+function useRefusalPresentation(
+  pageRef: RefObject<HTMLDivElement | null>,
+  failure: QueryFailure | null,
+  error: string | null,
+): RefusalPresentation {
+  const [form, setForm] = useState<RefusalForm>("full");
+  const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const alertRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // The form whose controls last held focus. A control a crossing hides can
+  // drop focus to the document before this page hears of the crossing.
+  const focused = useRef<RefusalForm | null>(null);
+  useRefusalForm(pageRef, failure, error, (next, previous) => {
+    setForm(next);
+    if (previous === null || previous === next) return;
+    const active = document.activeElement;
+    const dropped = active === null || active === document.body;
+    const alert = alertRef.current;
+    if (next === "compact") {
+      // Failure details went with the full alert; its button now stands for it.
+      if (alert !== null && (alert.contains(active) || (dropped && focused.current === "full"))) {
+        triggerRef.current?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    // The button went with the compact form, so its details close, and the
+    // full alert that now shows everything they did takes the focus.
+    const held = openRef.current || active === triggerRef.current
+      || (active instanceof Element && active.closest(".query-refusal-popover") !== null)
+      || (dropped && focused.current === "compact");
+    if (openRef.current) setOpen(false);
+    if (held) {
+      (alert?.querySelector<HTMLElement>(".query-error__detail > summary") ?? alert)?.focus({ preventScroll: true });
+    }
+  });
+  return {
+    form,
+    open,
+    setOpen,
+    alertRef,
+    triggerRef,
+    focusIn(next) { focused.current = next; },
+    focusOut(event) {
+      // Moving elsewhere, or blurring a control that is still drawn, is the
+      // reader's own move; a control hidden under the focus is not.
+      if (event.relatedTarget !== null || event.target.getClientRects().length > 0) focused.current = null;
+    },
+  };
+}
+
+function QueryRefusal({ failure, tables, presentation }: {
+  failure: QueryFailure;
+  tables: readonly string[];
+  presentation: RefusalPresentation;
+}) {
+  const { t } = useI18n();
   return (
-    <div className="query-refusal" title={fullReason}>
-      <div className="query-refusal__alert" aria-hidden={open || undefined}>
-        <QueryFailureAlert failure={failure} tables={tables} refused />
-      </div>
-      <Popover open={open} onOpenChange={setOpen} contentClassName="query-refusal-popover"
+    <div
+      ref={presentation.alertRef}
+      className="query-refusal"
+      // Focus lands here when a crossing hides the details button and the
+      // full alert has no Failure details of its own to take it.
+      tabIndex={-1}
+      // Only the one-line form shortens the reason; the full alert shows it all.
+      title={presentation.form === "compact" ? refusalReason(failure, t) : undefined}
+      onFocus={() => presentation.focusIn("full")}
+      onBlur={presentation.focusOut}
+    >
+      <QueryFailureAlert failure={failure} tables={tables} refused />
+    </div>
+  );
+}
+
+function QueryRefusalDetails({ failure, tables, presentation }: {
+  failure: QueryFailure;
+  tables: readonly string[];
+  presentation: RefusalPresentation;
+}) {
+  const { t } = useI18n();
+  return (
+    <span className="query-refusal__details" onFocus={() => presentation.focusIn("compact")} onBlur={presentation.focusOut}>
+      <Popover open={presentation.open} onOpenChange={presentation.setOpen} contentClassName="query-refusal-popover"
         ariaLabel={t("query.failureDetails")} trigger={(
-          <button type="button" className="control-button query-refusal__details"
-            aria-label={t("query.failureDetails")} title={fullReason}>
+          <button ref={presentation.triggerRef} type="button" className="control-button query-refusal__trigger"
+            aria-label={t("query.failureDetails")} title={refusalReason(failure, t)}>
             <WorkbenchIcon name="more" />
           </button>
         )}>
-        <QueryFailureAlert failure={failure} tables={tables} refused />
+        {/* The page's own alert already announced this refusal. */}
+        <QueryFailureAlert failure={failure} tables={tables} refused announce={false} />
       </Popover>
-    </div>
+    </span>
   );
 }
 
@@ -236,7 +340,9 @@ function MetricsCheckbox({ value, onChange }: {
 
 /**
  * The Current Run on one line: its state, the way to its page while its Tab
- * is open, whether the draft moved on from it, and the Runs menu.
+ * is open, whether the draft moved on from it, and the Runs menu. The line
+ * never wraps and never clips: it gives way in #659 D1's order
+ * (`editorGiveWay.ts`), and its state is the one part that never does.
  */
 function QueryRunLine({ sessionId, draft, current, refused, runs, openRunTabs, onGoToRun, onUseRunSql, onCloseRunTabs }: {
   sessionId: string;
@@ -250,24 +356,43 @@ function QueryRunLine({ sessionId, draft, current, refused, runs, openRunTabs, o
   onCloseRunTabs?(tabIds: readonly string[]): Promise<void>;
 }) {
   const { t, formats } = useI18n();
+  const lineRef = useRef<HTMLDivElement>(null);
+  const goTo = current !== null && current.tabId !== null && onGoToRun !== undefined;
+  const sqlChanged = current !== null && sqlDiffersBeyondWhitespace(draft, current.input.sql);
+  useRunLineGiveWay(lineRef, current === null
+    ? `idle ${runs.length}`
+    : [current.displayOrdinal, current.state, current.durationMs, goTo, sqlChanged, runs.length].join(" "));
+  const name = current === null ? "" : t("run.ordinalName", { ordinal: formats.number(current.displayOrdinal) });
+  const state = current === null ? "" : t(runStateLabel(current.state));
+  const goLabel = current === null ? "" : t("query.goToRun", { ordinal: formats.number(current.displayOrdinal) });
   return (
-    <div className={cx("query-run-line", refused && "has-refusal")} role="group" aria-label={t("query.runLineAria")}>
+    <div ref={lineRef} className={cx("query-run-line", refused && "has-refusal")} role="group" aria-label={t("query.runLineAria")}>
       {current === null ? (
-        <span className="query-run-line__idle">{t("query.noRunYet")}</span>
+        <span className="query-run-line__idle">
+          <span>{t("query.noRunYet")}</span>
+          <span className="query-run-line__idle-help">{t("query.noRunYetHelp")}</span>
+        </span>
       ) : (
         <>
-          <span className={cx("query-run-line__status", `is-${current.state}`)} role="status" aria-live="polite">
+          {/* A name or duration that gives way stays in the live region's
+            * words and in the title: the status always names its Run. */}
+          <span className={cx("query-run-line__status", `is-${current.state}`)} role="status" aria-live="polite"
+            title={current.durationMs === null
+              ? t("query.runStatusTitle", { name, state })
+              : t("query.runStatusTitleWithDuration", { name, state, duration: formats.duration(current.durationMs) })}>
             <RunStateLight state={current.state} />
-            <strong className="query-run-line__name">{t("run.ordinalName", { ordinal: formats.number(current.displayOrdinal) })}</strong>
-            <span className="query-run-line__state" title={t(runStateLabel(current.state))}>{t(runStateLabel(current.state))}</span>
+            <strong className="query-run-line__name">{name}</strong>
+            <span className="query-run-line__state">{state}</span>
             <RunStatusFacts durationMs={current.durationMs} />
           </span>
-          {current.tabId !== null && onGoToRun && (
-            <button type="button" className="control-button query-run-line__go" onClick={() => onGoToRun(current.runId)}>
-              {t("query.goToRun", { ordinal: formats.number(current.displayOrdinal) })}
+          {goTo && (
+            <button type="button" className="control-button query-run-line__go" title={goLabel}
+              onClick={() => onGoToRun?.(current.runId)}>
+              <WorkbenchIcon name="navigate" />
+              <span className="query-run-line__go-label">{goLabel}</span>
             </button>
           )}
-          {sqlDiffersBeyondWhitespace(draft, current.input.sql) && (
+          {sqlChanged && (
             <SqlChangedChip run={current} onUseRunSql={onUseRunSql} />
           )}
         </>
@@ -327,6 +452,7 @@ function RunsMenu({ sessionId, runs, openRunTabs, onGoToRun, onUseRunSql, onClos
 }) {
   const { t, formats } = useI18n();
   const descriptionIds = useId();
+  const sqlId = useId();
   const [open, setOpen] = useState(false);
   // Counts and candidate identities belong to the moment the menu opens.
   // The owner checks their live protection again before closing each Tab.
@@ -337,6 +463,7 @@ function RunsMenu({ sessionId, runs, openRunTabs, onGoToRun, onUseRunSql, onClos
   };
   if (runs.length === 0) return null;
   const newestFirst = [...runs].reverse();
+  const label = t("query.runsMenu", { count: formats.number(runs.length) });
   return (
     <Popover
       open={open}
@@ -345,36 +472,40 @@ function RunsMenu({ sessionId, runs, openRunTabs, onGoToRun, onUseRunSql, onClos
       ariaLabel={t("query.runsMenuAria")}
       trigger={
         <button type="button" className="control-button query-runs-menu__trigger" aria-haspopup="dialog"
-          aria-label={t("query.runsMenu", { count: formats.number(runs.length) })}
-          title={t("query.runsMenu", { count: formats.number(runs.length) })}>
+          aria-label={label} title={label}>
           <span className="codicon codicon-history" aria-hidden="true" />
-          <span className="query-runs-menu__label">{t("query.runsMenu", { count: formats.number(runs.length) })}</span>
+          <span className="query-runs-menu__label" aria-hidden="true">{label}</span>
+          {/* What a narrow line keeps of the label (#659 review). */}
+          <span className="query-runs-menu__count" aria-hidden="true">{formats.number(runs.length)}</span>
           <WorkbenchIcon name="chevronDown" />
         </button>
       }
     >
       <p className="query-runs-menu__caption">{t("query.runsMenuCaption")}</p>
       <ol className="query-runs-menu__list">
-        {newestFirst.map((run) => (
+        {newestFirst.map((run, index) => (
           <li key={run.runId} className={cx("query-runs-menu__row", run.tabId === null && "is-closed")}>
             <span className={cx("query-runs-menu__run", `is-${run.state}`)}>
               <RunStateLight state={run.state} />
               <strong>{t("run.ordinalName", { ordinal: formats.number(run.displayOrdinal) })}</strong>
-              <span>{t(runStateLabel(run.state))}</span>
+              <span className="query-runs-menu__state">{t(runStateLabel(run.state))}</span>
               <RunStatusFacts durationMs={run.durationMs} />
               <span className={cx("query-runs-menu__metrics", run.input.captureProfile.runtimeMetrics === "off" && "is-off")}>
                 {t(run.input.captureProfile.runtimeMetrics === "collect" ? "query.metricsCollected" : "query.metricsOff")}
               </span>
-              <code className="query-runs-menu__sql" title={run.input.sql}>{firstLine(run.input.sql)}</code>
             </span>
+            {/* Its first line, whole while a row's action holds keyboard focus. */}
+            <code id={`${sqlId}-${index}`} className="query-runs-menu__sql" title={run.input.sql}>{firstLine(run.input.sql)}</code>
             <span className="query-runs-menu__actions control-row">
               {run.tabId !== null && onGoToRun && (
-                <button type="button" onClick={() => { changeOpen(false); onGoToRun(run.runId); }}>
+                <button type="button" aria-describedby={`${sqlId}-${index}`}
+                  onClick={() => { changeOpen(false); onGoToRun(run.runId); }}>
                   {t("query.goTo")}
                 </button>
               )}
               {onUseRunSql && (
-                <button type="button" onClick={() => { changeOpen(false); onUseRunSql(run.runId); }}>
+                <button type="button" aria-describedby={`${sqlId}-${index}`}
+                  onClick={() => { changeOpen(false); onUseRunSql(run.runId); }}>
                   {t("run.useThisSql")}
                 </button>
               )}

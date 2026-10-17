@@ -31,3 +31,46 @@ Automated checks: **2,044 Bun tests passed**, `bun run build` passed,
 The tests cover the retained accessible labels, binding help, refusal details
 and restoration of Current Run controls after acceptance. These checks do
 not replace the browser geometry observations above.
+
+## Addendum, 2026-10-17: what the review of #669 found
+
+The record above is kept as written; this addendum states where it
+overstated. The review of [#669](https://github.com/prisena/prisena/pull/669)
+measured the merged change (`31d4912b`) and found:
+
+- **Own-width collapse, Both Side Bars, Minimum Window.** These passed only
+  for a Session whose Current Run was numbered 1–9. The run line kept the
+  Run's name and duration whole and shrank its state: at a 576–640px page,
+  "Run 12" left "Succeeded" 47 of 59px, "Run 123" 18 and "Run 1,234" none,
+  with the duration clipped; at 320px "Run 123" left 39px, and a 218px
+  Editor group cut even "Run 1" to 33px. Below 576px, with the Current Run's
+  Tab closed, the line and its live region no longer named the Run.
+- **Idle line.** "No Run yet · Run opens each Run on its own page" needs
+  260px and was clipped with both Side Bars open at 980×680 and in a 218px
+  Editor group.
+- **Refusal.** A wide page 240 to about 325px tall kept the full alert and
+  scrolled, hiding the run line: at 700×260 the alert took 127px and the
+  run line sat below the page. "One accessible alert" held only because the
+  page's own alert was hidden while details were open; the details' copy was
+  a second, newly announced alert, and widening with details open left the
+  visible full alert hidden from assistive technology. Crossing 576px with
+  focus on either details control dropped focus to the document.
+- **Short Split Pane.** A restored scroll offset could hide Run and Cancel.
+- **Popovers.** At 400×270 the SQL-changed popover flipped above the run
+  line and started 20px above the Window, and Runs menu rows cut "Metrics
+  collected" and left their SQL 0px wide.
+
+The follow-up on branch `query-redesign/fix-editor-give-way` fixed these.
+Its real-browser regression, `tests/browser/query-editor-give-way.html`,
+reported 17 PASS lines at 1280×900 and at 400×270 in light and dark,
+including 960 run lines (Runs 1, 12, 123 and 1,234; succeeded and running;
+Tab open and closed; SQL changed or not; 3 or 100 Runs; 15 widths from 218
+to 900px) with every part drawn whole. In the Browser Mock, 400×270 still
+measured a 342×147 page without scrolling; 980×680 with both Side Bars a
+278px page; the narrowest Editor group with both Side Bars a 218px page
+reading "Succeeded", Go to Run 1's mark and the Runs count; a File Tab split
+down, pages 227.5 to 327.5px tall showing "Run 13 Failed 363 ms" whole
+without scrolling; and a 42.5px split page kept its header and Run at the
+top after leaving and returning at offset 80. The Browser Mock accepts every
+statement, so refusals were measured on the fixture page only. Native
+WebKit and an Editor Window were not run.

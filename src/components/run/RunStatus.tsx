@@ -74,7 +74,11 @@ export function RunElapsedTime({ startedAtMillis }: { startedAtMillis: number | 
   return <>{elapsed === null ? "—" : formats.duration(Math.floor(elapsed / 1000) * 1000)}</>;
 }
 
-/** Cancel a queued or running Run; a requested cancel waits for its answer. */
+/**
+ * Cancel a queued or running Run; a requested cancel waits for its answer.
+ * Its mark is the stop square that answers Run's triangle, never Close: in a
+ * narrow editor the mark is all that is drawn, and the Run's Tab stays open.
+ */
 export function RunCancelButton({ onCancel, requested = false }: {
   onCancel(): void;
   requested?: boolean;
@@ -88,7 +92,7 @@ export function RunCancelButton({ onCancel, requested = false }: {
       title={t("query.cancelHint")}
       onClick={(event) => measureUiAction("cancel", event.nativeEvent, onCancel)}
     >
-      <WorkbenchIcon name="close" />
+      <WorkbenchIcon name="stop" />
       <span>{t(requested ? "query.cancelRequested" : "query.cancel")}</span>
     </button>
   );

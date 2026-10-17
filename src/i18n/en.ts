@@ -1418,7 +1418,12 @@ export const en = {
   "query.bindingHelp": "Query table bindings",
   "query.collectMetricsHelp": "Collect the engine's runtime metrics during the next Run. Turned off, the Run still returns its Results and every plan phase, without runtime metrics.",
   "query.runLineAria": "Current Run",
-  "query.noRunYet": "No Run yet · Run opens each Run on its own page",
+  "query.noRunYet": "No Run yet",
+  // The clause the idle line gives up first in a narrow page (#659 D1).
+  "query.noRunYetHelp": "· Run opens each Run on its own page",
+  // The run line's status, whole, wherever its name or duration gave way.
+  "query.runStatusTitle": "{name} · {state}",
+  "query.runStatusTitleWithDuration": "{name} · {state} · {duration}",
   "query.goToRun": "Go to Run {ordinal}",
   "query.goTo": "Go to",
   "query.sqlChanged": "SQL changed since Run {ordinal}",

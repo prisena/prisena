@@ -383,25 +383,8 @@ Plugins never see SQL and define no private Run type. Exact bounds and header
 fields are documented in the plugin guide's
 [payloads](PLUGINS.md#payloads-across-the-boundary) section.
 
-The Query editor measures its own page with size container queries. Its
-header keeps the metrics checkbox and Run (or Cancel); its Current Run line
-never wraps, and its SQL surface keeps three visible lines, including 48px
-inside its border with 16px lines in a short page. A 342×147px page fits the
-minimum 400×270 Window without page scrolling when the Tool Panel is closed.
-Only a shorter Pane uses the existing `session-page-scroll` host and its
-route-owned scroll memory; the editor introduces no second scroll owner.
-Below 576px it hides the binding summary and Current Run name/duration and
-reduces the SQL-changed control to its icon. Below 320px it hides the Query
-heading and uses Metrics as the checkbox's visible label; its accessible
-name stays Collect metrics. Full bindings remain in keyboard-accessible help,
-and a refused submission replaces the run line's left status with one
-ellipsized reason and access to the complete diagnostic. Short pages use
-that same compact refusal. A lost Session's Reopen banner flows above its
-retained editor rather than sharing a shrinking grid row.
-The 576px editor breakpoint was calibrated during #659 acceptance: the
-prototype's 420px boundary left no width for the actual English SQL-changed
-label. Resolution D3 permits measured threshold changes; the collapse order
-and the separate Run-page boundaries are unchanged.
+How the Query editor page gives way in a small Pane is described with the
+Tabs that show it, under [Editor Tab presentation](#editor-tab-presentation).
 
 Each Query execute call owns its runtime through every exit and synchronous
 shutdown. The shared Worker prepares a `prisena-query::PlannedRun`, which
@@ -758,6 +741,57 @@ path remains in the tooltip; Session/Revision identity and duplicate Session
 ordinals are unchanged. Context gives space to the filename as the strip
 narrows; very narrow Panes omit the inline suffix while the tooltip and overflow
 menu retain it. No source path is resolved or read to construct the label.
+
+The Query editor page, a File Tab's Query route, measures its own page with
+size container queries, not the Window (#659 Q5): a Pane beside both Side
+Bars, an Editor Window and a split follow one rule. Its header keeps the
+metrics checkbox and Run, or Cancel while the Current Run waits or runs; its
+Current Run line never wraps and never clips; and its SQL surface keeps three
+visible lines, 48px inside its border with 16px lines in a page under 240px
+tall. A 342×147px page fits the minimum 400×270 Window without scrolling when
+the Tool Panel is closed. Only a shorter Pane scrolls the page, through the
+existing `session-page-scroll` host and its route-owned scroll memory; the
+header sticks to the top of that host, so Run and Cancel stay in view first,
+a restored offset included (Q4).
+
+Below 576px of page width the binding summary goes, its bindings kept in
+keyboard-accessible help; Run and Cancel draw only their marks, their words
+kept as accessible names beside their titles, and Cancel's mark is the stop
+square (`workbench.stop`), never Close; and the Current Run line drops its
+duration, its name while Go to Run N carries it (D2), and the words of SQL
+changed. Below 320px the Query heading leaves the header but stays the page's
+heading for assistive technology, the checkbox reads Metrics while its
+accessible name stays Collect metrics, and the Runs menu's trigger shows only
+its count. A band sets only the line's floor:
+`src/components/query/editorGiveWay.ts` measures the line and takes further
+steps in D1's order until its status fits — the idle line's explanatory
+clause, the duration, the name beside Go to Run N, the words of SQL changed,
+of the Runs menu and of Go to Run N (each down to its mark), the Runs count,
+and last the name even without Go to Run N — so "Run 1,234 Succeeded" is
+never cut in any band. The Run's state never gives way, and a name or
+duration that does stays in the status's live-region words and its title.
+
+A refused submission's full alert sits above the SQL. Below 576px, below
+240px of height, or wherever the full alert would push the run line past the
+page's foot, the refusal instead takes the run line's left over the Current
+Run's state (Q3, Q4): one ellipsized reason, whole in its title, and a
+details button after the SQL in reading order. Its one alert is announced
+once; crossing between the two forms moves keyboard focus to whichever
+control is drawn and closes details whose button went. The page's popovers
+keep to the room Radix measures beside their triggers and scroll inside, and
+a narrow Runs menu stacks each row's SQL under its facts. A lost Session's
+Reopen banner flows above its retained editor, which takes the rest of a tall
+Pane and never less than the 147px minimum-Window page.
+
+Owner-visible assumption, correctable at acceptance under #659 D3, which lets
+the values move while the order holds: the first width boundary is 576px, not
+the 420px that #659 and #656 Q4 carried from the prototype, because the
+English run line needs about 531px for its status, Go to Run N, SQL changed
+and the Runs menu. 320px and 240px are unchanged. D3 shares the first
+boundary with the Run page, whose give-way will use the same 576px when it
+lands. Run and Cancel drawn as their marks below 576px and the Runs count
+below 320px go beyond #659's table; they were taken as recommendations in the
+review of #669.
 
 ### Panel Tool Tab presentation
 

@@ -107,7 +107,7 @@ test("only the Runs list scrolls, so the caption and the batch closes stay in vi
   expect(cascaded(".query-runs-menu", "flex-direction")).toBe("column");
   expect(cascaded(".query-runs-menu", "overflow")).toBe("hidden");
   expect(cascaded(".query-runs-menu", "max-height"))
-    .toBe("min(420px, calc(100vh - 80px), var(--radix-popover-content-available-height, 420px))");
+    .toBe("min(420px, var(--radix-popover-content-available-height, calc(100vh - 16px)))");
   expect(cascaded(".query-runs-menu__list", "overflow-y")).toBe("auto");
   expect(cascaded(".query-runs-menu__list", "min-height")).toBe("0");
   expect(cascaded(".query-runs-menu__list", "flex")).toBe("1 1 auto");

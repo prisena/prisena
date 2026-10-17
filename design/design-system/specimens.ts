@@ -169,18 +169,24 @@ const ACTIONS: readonly Specimen[] = [
   {
     id: "run",
     title: "Run",
-    note: "The Query page's one action. It reserves the width of its idle label, so the busy state never moves the row; busy swaps the icon for a spinner, says Running…, sets aria-busy and is disabled (the global .42 disabled opacity applies).",
-    cite: "DataActionButton.tsx:28-45 · QueryViews.tsx:56-72 · layout-modes.css:15-18",
+    note: "The Query editor page's one action: Run, or Cancel while the Current Run waits or runs. Run reserves the width of its idle label, so the busy state never moves the row; busy swaps the icon for a spinner, says Running…, sets aria-busy and is disabled (the global .42 disabled opacity applies). Cancel's mark is the stop square that answers Run's triangle, never Close. The editor page's own 576px band, not the 500px Pane rule other pages' actions follow, draws both as their marks alone; the words stay each button's accessible name, and the title says what it does.",
+    cite: "DataActionButton.tsx:23-47 · RunStatus.tsx:82-99 · QueryViews.tsx:98-112 · layout-modes.css:15-18 · query-run.css:43-46, 134-137",
     html: `<span class="query-editor-actions control-row">
-  <button type="button" class="data-action-button is-run" data-data-action="run" aria-busy="false" title="${t("commandCenter.runTab")}">
+  <button type="button" class="data-action-button is-run" data-data-action="run" aria-busy="false" title="${t("query.runObserve")}">
     ${icon("run")}
-    <span>${t("commandCenter.runTab")}</span>
+    <span>${t("query.runObserve")}</span>
   </button>
 </span>
 <span class="query-editor-actions control-row">
   <button type="button" class="data-action-button is-run" data-data-action="run" aria-busy="true" disabled title="${t("query.running")}">
     <span class="spinner" aria-hidden="true"></span>
     <span>${t("query.running")}</span>
+  </button>
+</span>
+<span class="query-editor-actions control-row">
+  <button type="button" class="run-cancel-button" title="${t("query.cancelHint")}">
+    ${icon("stop")}
+    <span>${t("query.cancel")}</span>
   </button>
 </span>`,
   },

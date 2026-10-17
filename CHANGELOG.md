@@ -57,6 +57,36 @@ interfaces are still experimental.
   reaches; current V2 Runs show that wrapper in their Planned and Executed
   phases. Production Query Jobs still use the V2 frame.
 
+- Fix the Query editor's give-way of [#659](https://github.com/prisena/prisena/issues/659)
+  as [#669](https://github.com/prisena/prisena/pull/669) shipped it.
+  - The Current Run line no longer cuts its state. It gives way in #659's
+    order, only as far as it must: the duration, the name while Go to Run N
+    carries it, then the words of SQL changed, the Runs menu and Go to Run N
+    down to their marks, then the Runs count. "Run 1,234 Succeeded" reads
+    whole at every width, and the idle line drops its explanatory clause
+    before **No Run yet** would be cut.
+  - With the Current Run's Tab closed, the line keeps the Run's name, and
+    its live status always names the Run.
+  - A refusal moves into the run line wherever its full alert would push the
+    line below a short page, not only below 576px or 240px. Keyboard focus
+    follows it between its two forms, its details no longer announce it a
+    second time, and only the one-line form carries a tooltip.
+  - Below 576px, Run and Cancel show only their marks; their words stay their
+    accessible names and titles. Cancel's mark is now a stop square
+    (`workbench.stop`) instead of the Close ×. Below 320px the Runs menu
+    keeps its count, and the hidden Query heading stays the page's heading
+    for assistive technology.
+  - A short Pane that scrolls keeps the header with Run and Cancel in view,
+    also when the page returns to a remembered offset.
+  - Popovers opened from the run line stay inside the Window at 400×270, and
+    a narrow Runs menu stacks each row's SQL under its facts instead of
+    cutting them; keyboard focus on a row shows its whole first line.
+  - The binding summary uses the header's free space before it ellipsizes,
+    and a lost Session's editor takes the rest of a tall Pane.
+  - The first width boundary stays 576px, an owner-visible assumption that
+    #659 D3 lets acceptance move while the order holds; the Run page will
+    share it.
+
 - Fix the Run Tab organization of [#657](https://github.com/prisena/prisena/issues/657)
   as [#665](https://github.com/prisena/prisena/pull/665) shipped it.
   - An inactive Run Tab is as wide as its **Run N** needs, up to the Tab

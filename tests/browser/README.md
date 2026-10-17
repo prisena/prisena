@@ -49,6 +49,26 @@ same mounted page. It also checks route retirement and retaining a reader's
 latest offset through later focus. This is client lifecycle evidence; native
 Editor Window movement is checked separately in the dated acceptance report.
 
+## Query editor give-way
+
+Open `/tests/browser/query-editor-give-way.html` on the local development
+server in a viewport of at least 1280×900, then again at 400×270. Each report
+must have `data-result="passed"` and 17 `PASS` lines; repeat with
+`?theme=dark`. The page mounts the production Query editor in Pane-sized
+boxes with illustrative Runs and checks what happy-dom cannot: container
+queries, sticky positioning, ResizeObserver and focus (#659, the review of
+#669). It draws 960 run lines — Runs 1, 12, 123 and 1,234, succeeded and
+running, with the Run's Tab open and closed, with and without changed SQL,
+with 3 and 100 Runs, at 15 widths from 218 to 900px — and requires every part
+whole, the state drawn and the status naming its Run. It also checks idle
+lines, pages from 147px tall keeping 48px of SQL and the run line without
+scrolling (a refusal's compact form included), the sticky header of a 60px
+page, a lost Session's editor, focus and the accessibility tree across the
+576px crossing, and that popovers and Runs menu rows fit the viewport.
+`?visual` draws a gallery of the bands for screenshots instead of checking.
+This is presentation evidence for the editor page only; it runs no Query and
+does not prove native WKWebView or Editor Window behaviour.
+
 ## Virtual table pointer and keyboard focus
 
 Open `/tests/browser/virtual-table-focus.html` on the local development server.
