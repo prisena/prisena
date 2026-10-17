@@ -75,6 +75,7 @@ fn query_with_evidence(
         .write_metric_line(&vec![b'm'; QUERY_METRIC_BYTES])
         .map_err(refused)?;
     let segment = writer.finish(br#"{"record":"end"}"#).map_err(refused)?;
+    let run = query_run(job, &segment);
     context.stage_run_evidence(QueryRunEvidence {
         segment,
         interrupted_run: None,
@@ -82,13 +83,22 @@ fn query_with_evidence(
     Ok(AdapterResult {
         private_result: QUERY_RESULTS.to_vec(),
         published_session_id: None,
-        query_run: Some(query_run(job)),
+        query_run: Some(run),
         generation_result: None,
     })
 }
 
-/// The lifecycle Query's Run envelope for `job`.
-fn query_run(job: &AdapterJob) -> QueryRunEnvelopeV1 {
+/// The lifecycle Query's Run envelope for `job`, stating `segment` with its
+/// one metric line kept.
+fn query_run(
+    job: &AdapterJob,
+    segment: &prisena_format_worker_runtime::SealedEvidenceSegment,
+) -> QueryRunEnvelopeV1 {
+    use prisena_format_plugin_host::contract::{
+        QUERY_EVIDENCE_CHUNK_BYTES, QueryCaptureOutcomeV1, QueryEvidenceKindV1,
+        QueryEvidenceSegmentV1, runtime_evidence_availability_v1,
+    };
+    let capture = QueryCaptureOutcomeV1::Complete;
     let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
         operating_system: std::env::consts::OS.into(),
         architecture: std::env::consts::ARCH.into(),
@@ -134,29 +144,47 @@ fn query_run(job: &AdapterJob) -> QueryRunEnvelopeV1 {
             .query_settings
             .clone()
             .expect("Query Jobs carry their frozen settings"),
-        result_coverage: QueryResultCoverageV1 {
+        result_coverage: Some(QueryResultCoverageV1 {
             total_rows: 0,
             retained_rows: 0,
             total_batches: 0,
             retained_batch_summaries: 0,
             total_cells: 0,
             retained_cells: 0,
-            total_plan_artifacts: 0,
-            retained_plan_artifacts: 0,
+            total_plan_artifacts: 1,
+            retained_plan_artifacts: 1,
             cell_character_limit: job.result_policy.cell_characters,
             result_payload_bytes: QUERY_RESULTS.len() as u64,
             result_payload_limit_bytes: job.result_policy.payload_bytes,
             complete_execution: true,
+        }),
+        capture,
+        evidence_segment: QueryEvidenceSegmentV1 {
+            bytes: segment.encoded_bytes(),
+            chunk_bytes: QUERY_EVIDENCE_CHUNK_BYTES,
+            chunks: segment.chunk_count(),
+            plan_phases: 1,
+            operator_instances: 1,
+            observations: 1,
+            summaries: 0,
         },
         evidence: declaration
             .evidence
             .iter()
-            .map(|item| QueryEvidenceOutcomeV1 {
-                kind: item.kind,
-                profile: item.profile.clone(),
-                execution_binding: item.execution_binding,
-                availability: QueryEvidenceAvailabilityV1::Available,
-                reason: None,
+            .map(|item| {
+                let (availability, reason) = match item.kind {
+                    QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile => {
+                        runtime_evidence_availability_v1(&capture)
+                    }
+                    _ => (QueryEvidenceAvailabilityV1::Available, None),
+                };
+                QueryEvidenceOutcomeV1 {
+                    kind: item.kind,
+                    profile: item.profile.clone(),
+                    execution_binding: item.execution_binding,
+                    availability,
+                    reason: reason.map(Into::into),
+                }
             })
             .collect(),
     }

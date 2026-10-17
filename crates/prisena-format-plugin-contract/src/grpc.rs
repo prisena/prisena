@@ -317,6 +317,7 @@ mod tests {
             result_cell_characters: u64::MAX,
             result_payload_mib: u64::MAX,
             unclaimed_result_seconds: u64::MAX,
+            run_metrics_mib: u64::MAX,
             open_read: crate::WorkerOpenReadPolicyV1 {
                 session_retained_mib: u64::MAX,
                 process_retained_mib: u64::MAX,

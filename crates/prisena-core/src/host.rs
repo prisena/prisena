@@ -21,7 +21,7 @@ use prisena_format_plugin_contract::grpc_wire::{
 use prisena_format_plugin_contract::{
     GeneratedOutputV1, GenerationOutputDispositionV1, GenerationResultEnvelopeV1,
     InspectionTargetKindV1, InspectionTargetShapeV1, MAX_OPERATION_PRIVATE_PAYLOAD_BYTES,
-    OperationClassV1, OperationDeclarationV1, QueryImplementationDeclarationV1,
+    OperationClassV1, OperationDeclarationV1, QueryImplementationDeclarationV1, QueryRunTerminalV1,
     QuerySettingsSnapshotV1, QuerySourceBindingKindV1, WorkerJobSettingsV1,
     default_query_settings_v1, valid_generation_child_name_v1, valid_generation_relative_path_v1,
     validate_generation_result_envelope_v1, validate_query_run_envelope_v1,
@@ -3557,6 +3557,16 @@ impl Workbench {
                         )
                     })?,
                     &session.target_kind,
+                    // A failed or canceled Run's result is its evidence alone.
+                    match job
+                        .last_snapshot
+                        .as_ref()
+                        .and_then(|snapshot| JobState::try_from(snapshot.state).ok())
+                    {
+                        Some(JobState::Failed) => QueryRunTerminalV1::Failed,
+                        Some(JobState::Canceled) => QueryRunTerminalV1::Canceled,
+                        _ => QueryRunTerminalV1::Succeeded,
+                    },
                 )
                 .is_err()
             {
@@ -5608,8 +5618,26 @@ mod tests {
             {
                 return host_test_query_with_evidence(&job, &context, &outcome);
             }
-            let query_run =
-                (job.operation_key == "lifecycle.query").then(|| host_test_query_run(&job));
+            let query_run = if job.operation_key == "lifecycle.query" {
+                // Every Query states the segment it staged: here its plan
+                // phases alone, as a Run with metrics off.
+                let mut writer = context
+                    .evidence_writer()
+                    .ok_or_else(|| AdapterFailure::new("missingEvidenceWriter", "query"))?;
+                writer.write_head(br#"{"record":"head"}"#).unwrap();
+                writer
+                    .write_plan_line(br#"{"record":"planPhase"}"#)
+                    .unwrap();
+                let segment = writer.finish(br#"{"record":"end"}"#).unwrap();
+                let run = host_test_query_run(&job, &segment, false, false);
+                context.stage_run_evidence(prisena_format_worker_runtime::QueryRunEvidence {
+                    segment,
+                    interrupted_run: None,
+                })?;
+                Some(run)
+            } else {
+                None
+            };
             Ok(AdapterResult {
                 private_result: br#"{"result":"complete"}"#.to_vec(),
                 published_session_id: None,
@@ -5691,11 +5719,8 @@ mod tests {
             .write_head(br#"{"record":"head"}"#)
             .map_err(refused)?;
         let segment = writer.finish(br#"{"record":"end"}"#).map_err(refused)?;
-        let mut run = host_test_query_run(job);
         let interrupted = outcome != "succeed";
-        if interrupted {
-            run.result_coverage.result_payload_bytes = 0;
-        }
+        let run = host_test_query_run(job, &segment, true, interrupted);
         context.stage_run_evidence(prisena_format_worker_runtime::QueryRunEvidence {
             segment,
             interrupted_run: interrupted.then(|| run.clone()),
@@ -5712,7 +5737,32 @@ mod tests {
         }
     }
 
-    fn host_test_query_run(job: &AdapterJob) -> QueryRunEnvelopeV1 {
+    /// The envelope of a lifecycle Query that staged `segment`: its metric
+    /// line kept or no metrics, and no Results when `interrupted`.
+    fn host_test_query_run(
+        job: &AdapterJob,
+        segment: &prisena_format_worker_runtime::SealedEvidenceSegment,
+        metrics: bool,
+        interrupted: bool,
+    ) -> QueryRunEnvelopeV1 {
+        use prisena_format_plugin_contract::{
+            QueryCaptureOutcomeV1, QueryEvidenceKindV1, QueryEvidenceSegmentV1,
+            runtime_evidence_availability_v1,
+        };
+        let capture = match (metrics, interrupted) {
+            (false, _) => QueryCaptureOutcomeV1::NotCollected,
+            (true, false) => QueryCaptureOutcomeV1::Complete,
+            (true, true) => QueryCaptureOutcomeV1::Partial,
+        };
+        let evidence_segment = QueryEvidenceSegmentV1 {
+            bytes: segment.encoded_bytes(),
+            chunk_bytes: prisena_format_plugin_contract::QUERY_EVIDENCE_CHUNK_BYTES,
+            chunks: segment.chunk_count(),
+            plan_phases: 1,
+            operator_instances: u32::from(metrics),
+            observations: u64::from(metrics),
+            summaries: 0,
+        };
         let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
             operating_system: std::env::consts::OS.into(),
             architecture: std::env::consts::ARCH.into(),
@@ -5764,29 +5814,39 @@ mod tests {
                         value: 8_192,
                     }],
                 }),
-            result_coverage: QueryResultCoverageV1 {
+            result_coverage: (!interrupted).then(|| QueryResultCoverageV1 {
                 total_rows: 0,
                 retained_rows: 0,
                 total_batches: 0,
                 retained_batch_summaries: 0,
                 total_cells: 0,
                 retained_cells: 0,
-                total_plan_artifacts: 0,
-                retained_plan_artifacts: 0,
+                total_plan_artifacts: 1,
+                retained_plan_artifacts: 1,
                 cell_character_limit: job.result_policy.cell_characters,
                 result_payload_bytes: br#"{"result":"complete"}"#.len() as u64,
                 result_payload_limit_bytes: job.result_policy.payload_bytes,
                 complete_execution: true,
-            },
+            }),
+            capture,
+            evidence_segment,
             evidence: declaration
                 .evidence
                 .iter()
-                .map(|item| QueryEvidenceOutcomeV1 {
-                    kind: item.kind,
-                    profile: item.profile.clone(),
-                    execution_binding: item.execution_binding,
-                    availability: QueryEvidenceAvailabilityV1::Available,
-                    reason: None,
+                .map(|item| {
+                    let (availability, reason) = match item.kind {
+                        QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile => {
+                            runtime_evidence_availability_v1(&capture)
+                        }
+                        _ => (QueryEvidenceAvailabilityV1::Available, None),
+                    };
+                    QueryEvidenceOutcomeV1 {
+                        kind: item.kind,
+                        profile: item.profile.clone(),
+                        execution_binding: item.execution_binding,
+                        availability,
+                        reason: reason.map(Into::into),
+                    }
                 })
                 .collect(),
         }

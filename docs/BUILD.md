@@ -286,7 +286,9 @@ catalog and contract changes. The development CSV selection declares the same
 five engine settings as Parquet.
 
 Shared Query resources add the 22-setting catalog, typed policy-ACK status and
-Run envelope `prisena-query-run-envelope-v2` (ADR-0169). The locked descriptor
+Run envelope `prisena-query-run-envelope-v2` (ADR-0169); the Run Evidence
+budgets grow the catalog to 24 settings and the envelope to
+`prisena-query-run-envelope-v3` (ADR-0181). The locked descriptor
 and operation semantic revisions change the exact build identity. Protocol
 remains v3 because build/descriptor admission already requires exact equality;
 rebuild paired Host/Worker together. New resource keys default null in existing

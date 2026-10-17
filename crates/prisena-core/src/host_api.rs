@@ -938,6 +938,14 @@ pub enum PreferenceMutationRequest {
         #[schemars(default)]
         value: Option<u64>,
     },
+    SetWorkerRunMetricsMib {
+        #[schemars(default)]
+        value: Option<u64>,
+    },
+    SetWorkerStagedEvidenceMib {
+        #[schemars(default)]
+        value: Option<u64>,
+    },
     SetWorkerUnclaimedResultSeconds {
         #[schemars(default)]
         value: Option<u64>,
@@ -1227,6 +1235,16 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
             PreferenceMutationRequest::SetWorkerResultPayloadMib { value } => {
                 Self::SetWorkerJobSetting {
                     setting: WorkerJobSetting::ResultPayloadMib(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerRunMetricsMib { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::RunMetricsMib(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerStagedEvidenceMib { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::StagedEvidenceMib(value),
                 }
             }
             PreferenceMutationRequest::SetWorkerUnclaimedResultSeconds { value } => {

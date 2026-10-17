@@ -224,14 +224,7 @@ fn query_with_evidence(
         .map_err(refused)?;
     let segment = writer.finish(br#"{"record":"end"}"#).map_err(refused)?;
     let interrupted = outcome != "succeed";
-    let run = query_run(
-        job,
-        if interrupted {
-            0
-        } else {
-            QUERY_RESULTS.len() as u64
-        },
-    );
+    let run = query_run(job, &segment, interrupted);
     context.stage_run_evidence(QueryRunEvidence {
         segment,
         interrupted_run: interrupted.then(|| run.clone()),
@@ -248,9 +241,22 @@ fn query_with_evidence(
     }
 }
 
-/// The lifecycle Query's Run envelope for `job`, its Results payload
-/// `result_payload_bytes` long.
-fn query_run(job: &AdapterJob, result_payload_bytes: u64) -> QueryRunEnvelopeV1 {
+/// The lifecycle Query's Run envelope for `job`: its Results, or none when
+/// `interrupted`, beside `segment` with its one metric line kept.
+fn query_run(
+    job: &AdapterJob,
+    segment: &prisena_format_worker_runtime::SealedEvidenceSegment,
+    interrupted: bool,
+) -> QueryRunEnvelopeV1 {
+    use prisena_format_plugin_contract::{
+        QueryCaptureOutcomeV1, QueryEvidenceKindV1, QueryEvidenceSegmentV1,
+        runtime_evidence_availability_v1,
+    };
+    let capture = if interrupted {
+        QueryCaptureOutcomeV1::Partial
+    } else {
+        QueryCaptureOutcomeV1::Complete
+    };
     let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
         operating_system: std::env::consts::OS.into(),
         architecture: std::env::consts::ARCH.into(),
@@ -291,29 +297,47 @@ fn query_run(job: &AdapterJob, result_payload_bytes: u64) -> QueryRunEnvelopeV1 
         admission_policy_revision: job.admission_policy_revision.clone(),
         resources: job.query_resources.clone().unwrap(),
         settings: job.query_settings.clone().unwrap(),
-        result_coverage: QueryResultCoverageV1 {
+        result_coverage: (!interrupted).then(|| QueryResultCoverageV1 {
             total_rows: 0,
             retained_rows: 0,
             total_batches: 0,
             retained_batch_summaries: 0,
             total_cells: 0,
             retained_cells: 0,
-            total_plan_artifacts: 0,
-            retained_plan_artifacts: 0,
+            total_plan_artifacts: 1,
+            retained_plan_artifacts: 1,
             cell_character_limit: job.result_policy.cell_characters,
-            result_payload_bytes,
+            result_payload_bytes: QUERY_RESULTS.len() as u64,
             result_payload_limit_bytes: job.result_policy.payload_bytes,
             complete_execution: true,
+        }),
+        capture,
+        evidence_segment: QueryEvidenceSegmentV1 {
+            bytes: segment.encoded_bytes(),
+            chunk_bytes: prisena_format_plugin_contract::QUERY_EVIDENCE_CHUNK_BYTES,
+            chunks: segment.chunk_count(),
+            plan_phases: 1,
+            operator_instances: 1,
+            observations: 1,
+            summaries: 0,
         },
         evidence: declaration
             .evidence
             .iter()
-            .map(|item| QueryEvidenceOutcomeV1 {
-                kind: item.kind,
-                profile: item.profile.clone(),
-                execution_binding: item.execution_binding,
-                availability: QueryEvidenceAvailabilityV1::Available,
-                reason: None,
+            .map(|item| {
+                let (availability, reason) = match item.kind {
+                    QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile => {
+                        runtime_evidence_availability_v1(&capture)
+                    }
+                    _ => (QueryEvidenceAvailabilityV1::Available, None),
+                };
+                QueryEvidenceOutcomeV1 {
+                    kind: item.kind,
+                    profile: item.profile.clone(),
+                    execution_binding: item.execution_binding,
+                    availability,
+                    reason: reason.map(Into::into),
+                }
             })
             .collect(),
     }
@@ -739,14 +763,7 @@ fn an_interrupted_query_keeps_its_evidence_until_it_is_claimed_or_discarded() {
     assert_eq!(failed.cancel().unwrap(), AckDisposition::AlreadyApplied);
     let result = hosted.connection.fetch_result(reference.clone()).unwrap();
     assert!(result.private_result.is_empty());
-    assert_eq!(
-        result
-            .query_run
-            .unwrap()
-            .result_coverage
-            .result_payload_bytes,
-        0
-    );
+    assert!(result.query_run.unwrap().result_coverage.is_none());
     let joined = (0..2)
         .flat_map(|ordinal| {
             hosted

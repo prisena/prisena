@@ -2760,6 +2760,8 @@ mod tests {
             WorkerJobSetting::ResultBatchSummaries(Some(65)),
             WorkerJobSetting::ResultCellCharacters(Some(5_000)),
             WorkerJobSetting::ResultPayloadMib(Some(9)),
+            WorkerJobSetting::RunMetricsMib(Some(128)),
+            WorkerJobSetting::StagedEvidenceMib(Some(512)),
             WorkerJobSetting::UnclaimedResultSeconds(Some(601)),
             WorkerJobSetting::UnclaimedResults(Some(65)),
             WorkerJobSetting::UnclaimedResultMib(Some(80)),
@@ -2791,6 +2793,8 @@ mod tests {
         assert!(!text.contains("credentialBinding"));
         assert!(text.contains("\"openConcurrency\": 3"));
         assert!(text.contains("\"unclaimedResultMib\": 80"));
+        assert!(text.contains("\"runMetricsMib\": 128"));
+        assert!(text.contains("\"stagedEvidenceMib\": 512"));
 
         let imported_directory = tempfile::tempdir().expect("create import settings directory");
         let imported_settings = match NativeSettings::open(imported_directory.path())

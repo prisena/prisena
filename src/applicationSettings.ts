@@ -96,6 +96,8 @@ export const WORKER_JOB_SETTINGS_CATALOG: WorkerJobSettingsCatalogV1 = {
     workerSetting("resultCellCharacters", "unsignedInteger", "characters", "nextJob", ["queryJobs"], 4096, 64, 65536),
     workerSetting("resultPayloadMib", "unsignedInteger", "mib", "nextJob", ["allJobs"], 8, 1, 64),
     workerSetting("resultRows", "unsignedInteger", "rows", "nextJob", ["queryJobs"], 500, 1, 100000),
+    workerSetting("runMetricsMib", "unsignedInteger", "mib", "nextJob", ["queryJobs"], 64, 16, 512),
+    workerSetting("stagedEvidenceMib", "unsignedInteger", "mib", "nextAdmission", ["queryJobs"], 256, 64, 2048),
     workerSetting("transferTimeoutSeconds", "unsignedInteger", "seconds", "nextCall", ["bulkCalls"], 30, 1, 300),
     workerSetting("unclaimedResultMib", "unsignedInteger", "mib", "nextAdmission", ["workerAdmission"], 64, 1, 1024),
     workerSetting("unclaimedResultSeconds", "unsignedInteger", "seconds", "nextJob", ["allJobs"], 600, 5, 86400),
@@ -113,6 +115,12 @@ export const WORKER_JOB_SETTINGS_CATALOG: WorkerJobSettingsCatalogV1 = {
       kind: "lessThanOrEqual",
       leftKey: "resultPayloadMib",
       rightKey: "unclaimedResultMib",
+    },
+    {
+      id: "run-metrics-fit-staged-evidence",
+      kind: "lessThanOrEqual",
+      leftKey: "runMetricsMib",
+      rightKey: "stagedEvidenceMib",
     },
   ],
 };
@@ -160,6 +168,7 @@ function validateDecodedWorkerJobs(workerJobs: ApplicationSettingsView["workerJo
   if (
     workerJobs.queuedJobsPerWindow.value > workerJobs.queuedJobs.value
     || workerJobs.resultPayloadMib.value > workerJobs.unclaimedResultMib.value
+    || workerJobs.runMetricsMib.value > workerJobs.stagedEvidenceMib.value
   ) {
     throw invalidSettings("workerJobProjectionIncoherent");
   }
@@ -262,6 +271,8 @@ export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
     resultBatchSummaries: projection(64),
     resultCellCharacters: projection(4096),
     resultPayloadMib: projection(8),
+    runMetricsMib: projection(64),
+    stagedEvidenceMib: projection(256),
     unclaimedResultSeconds: projection(600),
     unclaimedResults: projection(64),
     unclaimedResultMib: projection(64),
@@ -709,6 +720,8 @@ const MOCK_MUTATION_TARGETS: Record<
   setWorkerResultBatchSummaries: workerTarget("resultBatchSummaries"),
   setWorkerResultCellCharacters: workerTarget("resultCellCharacters"),
   setWorkerResultPayloadMib: workerTarget("resultPayloadMib"),
+  setWorkerRunMetricsMib: workerTarget("runMetricsMib"),
+  setWorkerStagedEvidenceMib: workerTarget("stagedEvidenceMib"),
   setWorkerUnclaimedResultSeconds: workerTarget("unclaimedResultSeconds"),
   setWorkerUnclaimedResults: workerTarget("unclaimedResults"),
   setWorkerUnclaimedResultMib: workerTarget("unclaimedResultMib"),
@@ -789,6 +802,12 @@ function validateMockValue(
     (nextValue("resultPayloadMib") ?? 0) > (nextValue("unclaimedResultMib") ?? 0)
   ) {
     return "incoherent:unclaimedResultMib";
+  }
+  if (
+    (field === "runMetricsMib" || field === "stagedEvidenceMib") &&
+    (nextValue("runMetricsMib") ?? 0) > (nextValue("stagedEvidenceMib") ?? 0)
+  ) {
+    return "incoherent:stagedEvidenceMib";
   }
   return null;
 }

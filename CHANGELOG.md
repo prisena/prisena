@@ -5,6 +5,25 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Every started Query now writes its Run Evidence segment (ADR-0181): its
+  head, the operator, observation and summary records its terminal capture
+  kept, its four plan phases as operator graph v2 with the Executed nodes
+  naming their operator instances, and its end record. A succeeded Run stages
+  it beside its Results; a failed or canceled one leaves it as an
+  evidence-only result. The Run envelope becomes
+  `prisena-query-run-envelope-v3`: it states the Capture Outcome and the
+  segment's length, chunks and record counts, and its Results coverage only
+  when the Run succeeded; the Worker and the Host refuse an envelope whose
+  segment disagrees with the staged one. Two Worker Job settings bound it:
+  "Metrics budget for one Run" (`runMetricsMib`, 16–512 MiB, default 64,
+  frozen with each Job, counting the head, metric records and end) and
+  "Staged evidence" (`stagedEvidenceMib`, 64–2,048 MiB, default 256, at least
+  the per-Run budget); the catalog has 24 settings. A cancel accepted after a
+  Run's Results were in no longer turns the Run into a canceled one in the
+  WebView. The WebView does not read the segment yet: it still presents the
+  bounded V2 plan evidence and discards a failed or canceled Run's
+  evidence-only result.
+
 - Settle every executed Query with a terminal capture (ADR-0180 decisions
   10–12). After the drain, whatever its outcome, a Run that collects metrics
   shuts its Query runtime down first — waiting at most 2 s after the root

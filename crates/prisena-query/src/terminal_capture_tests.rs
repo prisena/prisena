@@ -226,6 +226,8 @@ struct Settled {
     capture: TerminalCapture,
     output: RunOutput,
     quiescence: Quiescence,
+    /// The segment's four plan phases, as the Worker writes them.
+    segment_phases: Vec<prisena_model::run_evidence::RunPlanArtifactV1>,
 }
 
 /// The Worker's terminal sequence, outside the runtime.
@@ -251,14 +253,23 @@ fn settle(
         stop,
         spill: false,
     });
+    let segment_artifact = captured.segment_artifact;
     let output = planned.into_output(captured.artifact, None).unwrap();
     drop(context);
     let capture = captured.pending.finish(end, quiescence, budget_bytes, stop);
     runtime_stop.finish();
+    let prepared = match &output {
+        RunOutput::Succeeded(output) => &output.plan_evidence.artifacts[..3],
+        RunOutput::Ended(plan) => &plan.artifacts[..3],
+    };
+    let phases = [&prepared[0], &prepared[1], &prepared[2], &segment_artifact];
+    let segment_phases = crate::segment_plan::run_plan_phases(&phases, &capture.executed_instances)
+        .expect("the executor's four phases");
     Settled {
         capture,
         output,
         quiescence,
+        segment_phases,
     }
 }
 
@@ -385,6 +396,76 @@ fn a_succeeded_run_past_a_proven_barrier_is_complete_on_the_executed_graph() {
             .raw
             .text
             .starts_with("CoalescePartitionsExec")
+    );
+}
+
+#[test]
+fn the_segments_plan_phases_carry_no_node_metrics_and_name_executed_instances() {
+    let runtime = multi_thread();
+    let attempt = attempt(&runtime, "SELECT n FROM t WHERE n > 1", None, 2, None);
+    let settled = settle(
+        runtime,
+        attempt,
+        RuntimeMetricsCapture::Collect,
+        64 << 20,
+        TERMINAL_BARRIER,
+        &|| false,
+    );
+    assert_eq!(settled.capture.outcome, CaptureOutcome::Complete);
+    let phases = &settled.segment_phases;
+    assert_eq!(
+        phases
+            .iter()
+            .map(|phase| phase.phase.native_id)
+            .collect::<Vec<_>>(),
+        prisena_model::run_evidence::RUN_PLAN_PHASES_V1.map(|phase| phase.native_id)
+    );
+    for phase in &phases[..3] {
+        assert!(
+            phase.projections[0]
+                .nodes
+                .iter()
+                .all(|node| node.operator_instance_id.is_none()),
+            "only the Executed phase draws operator instances"
+        );
+    }
+    let executed = &phases[3].projections[0];
+    assert_eq!(executed.nodes[0].native_kind, "CoalescePartitionsExec");
+    assert_eq!(executed.nodes[0].operator_instance_id, Some(0));
+    assert!(
+        executed
+            .nodes
+            .iter()
+            .all(|node| node.operator_instance_id.is_some())
+    );
+    // Its Raw text still states the engine's own metrics; no bounded node
+    // metric survives in the graph (ADR-0180 decision 14).
+    assert!(phases[3].raw.text.contains("output_rows"));
+    let encoded = serde_json::to_string(&phases[3]).unwrap();
+    assert!(!encoded.contains("\"metrics\""));
+}
+
+#[test]
+fn a_capture_not_kept_names_no_operator_instance() {
+    let runtime = current_thread();
+    let attempt = attempt(&runtime, "SELECT n FROM t", None, 1, None);
+    let settled = settle(
+        runtime,
+        attempt,
+        RuntimeMetricsCapture::Collect,
+        64,
+        TERMINAL_BARRIER,
+        &|| false,
+    );
+    assert!(matches!(
+        settled.capture.outcome,
+        CaptureOutcome::NotKept(NotKeptCause::ExceedsBudget { .. })
+    ));
+    assert!(
+        settled.segment_phases[3].projections[0]
+            .nodes
+            .iter()
+            .all(|node| node.operator_instance_id.is_none())
     );
 }
 

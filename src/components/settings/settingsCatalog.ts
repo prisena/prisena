@@ -412,6 +412,8 @@ const WORKER_MUTATIONS = {
   resultBatchSummaries: "setWorkerResultBatchSummaries",
   resultCellCharacters: "setWorkerResultCellCharacters",
   resultPayloadMib: "setWorkerResultPayloadMib",
+  runMetricsMib: "setWorkerRunMetricsMib",
+  stagedEvidenceMib: "setWorkerStagedEvidenceMib",
   unclaimedResultSeconds: "setWorkerUnclaimedResultSeconds",
   unclaimedResults: "setWorkerUnclaimedResults",
   unclaimedResultMib: "setWorkerUnclaimedResultMib",

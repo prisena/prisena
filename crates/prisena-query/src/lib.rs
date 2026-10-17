@@ -12,12 +12,13 @@ mod execution_lifecycle;
 #[cfg(test)]
 mod execution_lifecycle_tests;
 mod retention;
+pub mod segment_plan;
 pub mod terminal_capture;
 #[cfg(test)]
 mod terminal_capture_tests;
 pub use execution_lifecycle::{
-    DrainTotals, ExecutedCapture, ExecutedCaptureRequest, ExecutionRunStage, PendingFreeze,
-    PlannedRun, RunOutput, prepare_datafusion_run,
+    DrainTotals, ExecutedCapture, ExecutedCaptureRequest, ExecutionRunStage,
+    PLAN_INCOMPLETE_WARNING, PendingFreeze, PlannedRun, RunOutput, prepare_datafusion_run,
 };
 /// Exact execution-root ownership and additive complete runtime freezing.
 /// The Worker still uses its V2 bounded capture until segmented delivery lands.
@@ -569,8 +570,42 @@ fn physical_artifact(
     limits: PlanEvidenceLimits,
     instances: Option<&run_evidence::RuntimeEvidenceInventory>,
 ) -> (PlanArtifact, Vec<Option<u32>>) {
+    physical_artifact_drawn(
+        run_id,
+        phase,
+        plan,
+        include_metrics,
+        include_metrics,
+        limits,
+        instances,
+    )
+}
+
+/// The Run Evidence segment's Executed phase: the engine's Raw text with its
+/// runtime metrics when they were collected, and an operator graph without
+/// the bounded node metrics, whose nodes name their operator instances.
+fn segment_physical_artifact(
+    run_id: &str,
+    phase: PlanPhase,
+    plan: &Arc<dyn ExecutionPlan>,
+    raw_metrics: bool,
+    limits: PlanEvidenceLimits,
+    instances: Option<&run_evidence::RuntimeEvidenceInventory>,
+) -> (PlanArtifact, Vec<Option<u32>>) {
+    physical_artifact_drawn(run_id, phase, plan, raw_metrics, false, limits, instances)
+}
+
+fn physical_artifact_drawn(
+    run_id: &str,
+    phase: PlanPhase,
+    plan: &Arc<dyn ExecutionPlan>,
+    raw_metrics: bool,
+    projection_metrics: bool,
+    limits: PlanEvidenceLimits,
+    instances: Option<&run_evidence::RuntimeEvidenceInventory>,
+) -> (PlanArtifact, Vec<Option<u32>>) {
     let artifact_id = artifact_id(run_id, phase.native_id);
-    let raw_text = if include_metrics {
+    let raw_text = if raw_metrics {
         datafusion::physical_plan::display::DisplayableExecutionPlan::with_full_metrics(
             plan.as_ref(),
         )
@@ -585,7 +620,7 @@ fn physical_artifact(
     };
     let (raw, raw_warning) = capture_native_text(raw_text, limits.max_raw_bytes);
     let (projection, node_instances) =
-        project_physical(&artifact_id, plan, include_metrics, limits, instances);
+        project_physical(&artifact_id, plan, projection_metrics, limits, instances);
     let artifact = finish_artifact(
         artifact_id,
         phase,

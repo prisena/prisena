@@ -42,6 +42,7 @@ const JOB_POLICY: QueryRunEnvelopeV1["jobPolicy"] = {
   resultCellCharacters: 65536,
   resultPayloadMib: 64,
   resultRows: 100000,
+  runMetricsMib: 64,
   unclaimedResultSeconds: 60,
 };
 
@@ -49,7 +50,7 @@ const JOB_POLICY: QueryRunEnvelopeV1["jobPolicy"] = {
 export function queryRunEnvelope(runId: string): QueryRunEnvelopeV1 {
   const profile = (profileId: string, digit: string) => ({ profileId, sha256: digit.repeat(64) });
   return {
-    schemaVersion: "prisena-query-run-envelope-v2",
+    schemaVersion: "prisena-query-run-envelope-v3",
     runId,
     functionId: "parquet.query",
     worker: { workerGroupId: "worker-default", processEpoch: "epoch-1", operationKey: "parquet.query.v1" },
@@ -71,12 +72,22 @@ export function queryRunEnvelope(runId: string): QueryRunEnvelopeV1 {
       retainedBatchSummaries: 1,
       totalCells: 2,
       retainedCells: 2,
-      totalPlanArtifacts: 0,
-      retainedPlanArtifacts: 0,
+      totalPlanArtifacts: 4,
+      retainedPlanArtifacts: 4,
       cellCharacterLimit: 65536,
       resultPayloadBytes: 1024,
       resultPayloadLimitBytes: 64 * 1024 * 1024,
       completeExecution: true,
+    },
+    capture: { outcome: "notCollected" },
+    evidenceSegment: {
+      bytes: 4096,
+      chunkBytes: 1024 * 1024,
+      chunks: 1,
+      planPhases: 4,
+      operatorInstances: 0,
+      observations: 0,
+      summaries: 0,
     },
     evidence: [],
   };

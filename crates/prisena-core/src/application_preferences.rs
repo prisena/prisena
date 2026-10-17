@@ -382,6 +382,13 @@ pub struct WorkerJobsSection {
     pub result_cell_characters: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_payload_mib: Option<u64>,
+    /// "Metrics budget for one Run" (ADR-0181); absent in a document written
+    /// before it existed, which therefore reads as the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_metrics_mib: Option<u64>,
+    /// "Staged evidence" (ADR-0181); absent reads as the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staged_evidence_mib: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unclaimed_result_seconds: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -450,6 +457,8 @@ pub enum WorkerJobSetting {
     ResultBatchSummaries(Option<u64>),
     ResultCellCharacters(Option<u64>),
     ResultPayloadMib(Option<u64>),
+    RunMetricsMib(Option<u64>),
+    StagedEvidenceMib(Option<u64>),
     UnclaimedResultSeconds(Option<u64>),
     UnclaimedResults(Option<u64>),
     UnclaimedResultMib(Option<u64>),
@@ -728,6 +737,8 @@ pub struct WorkerJobsProjection {
     pub result_batch_summaries: SettingProjection<u64>,
     pub result_cell_characters: SettingProjection<u64>,
     pub result_payload_mib: SettingProjection<u64>,
+    pub run_metrics_mib: SettingProjection<u64>,
+    pub staged_evidence_mib: SettingProjection<u64>,
     pub unclaimed_result_seconds: SettingProjection<u64>,
     pub unclaimed_results: SettingProjection<u64>,
     pub unclaimed_result_mib: SettingProjection<u64>,
@@ -1123,6 +1134,8 @@ impl WorkerJobsSection {
             && self.result_batch_summaries.is_none()
             && self.result_cell_characters.is_none()
             && self.result_payload_mib.is_none()
+            && self.run_metrics_mib.is_none()
+            && self.staged_evidence_mib.is_none()
             && self.unclaimed_result_seconds.is_none()
             && self.unclaimed_results.is_none()
             && self.unclaimed_result_mib.is_none()
@@ -1179,6 +1192,10 @@ impl WorkerJobsSection {
             unclaimed_result_mib: self
                 .unclaimed_result_mib
                 .unwrap_or(defaults.unclaimed_result_mib),
+            run_metrics_mib: self.run_metrics_mib.unwrap_or(defaults.run_metrics_mib),
+            staged_evidence_mib: self
+                .staged_evidence_mib
+                .unwrap_or(defaults.staged_evidence_mib),
         }
     }
 
@@ -1261,6 +1278,11 @@ impl WorkerJobsSection {
             result_payload_mib: SettingProjection::new(
                 self.result_payload_mib,
                 defaults.result_payload_mib,
+            ),
+            run_metrics_mib: SettingProjection::new(self.run_metrics_mib, defaults.run_metrics_mib),
+            staged_evidence_mib: SettingProjection::new(
+                self.staged_evidence_mib,
+                defaults.staged_evidence_mib,
             ),
             unclaimed_result_seconds: SettingProjection::new(
                 self.unclaimed_result_seconds,
@@ -1363,6 +1385,16 @@ impl WorkerJobsSection {
                 value,
                 Some(defaults.result_payload_mib),
             ),
+            WorkerJobSetting::RunMetricsMib(value) => assign(
+                &mut self.run_metrics_mib,
+                value,
+                Some(defaults.run_metrics_mib),
+            ),
+            WorkerJobSetting::StagedEvidenceMib(value) => assign(
+                &mut self.staged_evidence_mib,
+                value,
+                Some(defaults.staged_evidence_mib),
+            ),
             WorkerJobSetting::UnclaimedResultSeconds(value) => assign(
                 &mut self.unclaimed_result_seconds,
                 value,
@@ -1405,6 +1437,8 @@ fn worker_job_field(field: &str) -> &'static str {
     match field {
         "openConcurrency" => "workerJobs.openConcurrency",
         "queryConcurrency" => "workerJobs.queryConcurrency",
+        "queryMemoryMib" => "workerJobs.queryMemoryMib",
+        "queryExecutionUnits" => "workerJobs.queryExecutionUnits",
         "generateConcurrency" => "workerJobs.generateConcurrency",
         "liveReadConcurrency" => "workerJobs.liveReadConcurrency",
         "queuedJobs" => "workerJobs.queuedJobs",
@@ -1420,6 +1454,8 @@ fn worker_job_field(field: &str) -> &'static str {
         "resultBatchSummaries" => "workerJobs.resultBatchSummaries",
         "resultCellCharacters" => "workerJobs.resultCellCharacters",
         "resultPayloadMib" => "workerJobs.resultPayloadMib",
+        "runMetricsMib" => "workerJobs.runMetricsMib",
+        "stagedEvidenceMib" => "workerJobs.stagedEvidenceMib",
         "unclaimedResultSeconds" => "workerJobs.unclaimedResultSeconds",
         "unclaimedResults" => "workerJobs.unclaimedResults",
         "unclaimedResultMib" => "workerJobs.unclaimedResultMib",
@@ -1792,12 +1828,42 @@ mod tests {
         assert_eq!(section.effective().query_memory_mib, None);
         assert_eq!(section.effective().query_execution_units, None);
         assert_eq!(serde_json::to_string(&section).unwrap(), old);
+        // The two Run evidence budgets (ADR-0181) default when absent, so an
+        // older document reads without a migration write.
+        assert!(section.run_metrics_mib.is_none());
+        assert!(section.staged_evidence_mib.is_none());
+        assert_eq!(
+            section.effective().run_metrics_mib,
+            prisena_format_plugin_contract::DEFAULT_RUN_METRICS_MIB
+        );
+        assert_eq!(
+            section.effective().staged_evidence_mib,
+            prisena_format_plugin_contract::DEFAULT_STAGED_EVIDENCE_MIB
+        );
         for json in [
             r#"{"queryMemoryMib":255}"#,
             r#"{"queryExecutionUnits":257}"#,
         ] {
             let section: WorkerJobsSection = serde_json::from_str(json).unwrap();
             assert!(section.validate().is_err());
+        }
+        for (json, field) in [
+            (r#"{"runMetricsMib":15}"#, "workerJobs.runMetricsMib"),
+            (r#"{"runMetricsMib":513}"#, "workerJobs.runMetricsMib"),
+            (
+                r#"{"stagedEvidenceMib":63}"#,
+                "workerJobs.stagedEvidenceMib",
+            ),
+            (
+                r#"{"stagedEvidenceMib":2049}"#,
+                "workerJobs.stagedEvidenceMib",
+            ),
+        ] {
+            let section: WorkerJobsSection = serde_json::from_str(json).unwrap();
+            assert_eq!(
+                section.validate(),
+                Err(PreferenceValidationError::OutOfRange { field })
+            );
         }
     }
 
@@ -1821,6 +1887,22 @@ mod tests {
                 field: "workerJobs.queuedJobsPerWindow"
             })
         );
+
+        // The per-Run metrics budget never exceeds the staged pool.
+        let mut section = WorkerJobsSection::default();
+        assert!(section.set(WorkerJobSetting::RunMetricsMib(Some(512))));
+        assert_eq!(
+            section.validate(),
+            Err(PreferenceValidationError::Incoherent {
+                field: "workerJobs.stagedEvidenceMib"
+            })
+        );
+        assert!(section.set(WorkerJobSetting::StagedEvidenceMib(Some(512))));
+        assert!(section.validate().is_ok());
+        assert_eq!(section.effective().run_metrics_mib, 512);
+        assert_eq!(section.effective().staged_evidence_mib, 512);
+        assert_eq!(section.project().run_metrics_mib.value, 512);
+        assert!(section.project().staged_evidence_mib.modified);
     }
 
     #[test]
@@ -1861,6 +1943,8 @@ mod tests {
             required!(ResultBatchSummaries, 65, 64),
             required!(ResultCellCharacters, 5_000, 4_096),
             required!(ResultPayloadMib, 9, 8),
+            required!(RunMetricsMib, 128, 64),
+            required!(StagedEvidenceMib, 512, 256),
             required!(UnclaimedResultSeconds, 601, 600),
             required!(UnclaimedResults, 65, 64),
             required!(UnclaimedResultMib, 80, 64),

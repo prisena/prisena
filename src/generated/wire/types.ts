@@ -1198,6 +1198,12 @@ export type PreferenceMutationRequest = ({
     readonly kind: "setWorkerResultPayloadMib";
     readonly value: (number | null);
 } | {
+    readonly kind: "setWorkerRunMetricsMib";
+    readonly value: (number | null);
+} | {
+    readonly kind: "setWorkerStagedEvidenceMib";
+    readonly value: (number | null);
+} | {
     readonly kind: "setWorkerUnclaimedResultSeconds";
     readonly value: (number | null);
 } | {
@@ -1210,6 +1216,39 @@ export type PreferenceMutationRequest = ({
     readonly domain: SettingsDomain;
     readonly kind: "resetDomain";
 });
+export type QueryCaptureIncompleteReasonV1 = ("producersStillRunning" | "producerTrackingUnavailable");
+export type QueryCaptureNotKeptReasonV1 = (("exceedsBudget" | "freezeFailed" | "canceledWhileKeeping") | "deliveryInterrupted");
+/**
+ * What a Run kept of its runtime metrics (ADR-0180 decision 10), as its Worker states it beside the Run's terminal state.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryCaptureOutcomeV1".
+ */
+export type QueryCaptureOutcomeV1 = ({
+    readonly outcome: "notCollected";
+} | {
+    readonly outcome: "complete";
+} | {
+    readonly outcome: "incomplete";
+    readonly reason: QueryCaptureIncompleteReasonV1;
+} | {
+    readonly outcome: "partial";
+} | {
+    /**
+     * The observations the Run held at least; present exactly on `exceedsBudget`.
+     */
+    readonly atLeastObservations?: number;
+    /**
+     * Which budget refused it; present exactly on `exceedsBudget`.
+     */
+    readonly budget?: QueryEvidenceBudgetV1;
+    /**
+     * That budget in MiB; present exactly on `exceedsBudget`.
+     */
+    readonly budgetMib?: number;
+    readonly outcome: "notKept";
+    readonly reason: QueryCaptureNotKeptReasonV1;
+});
 export type QueryEngineVersionV1 = ({
     readonly availability: "available";
     readonly version: string;
@@ -1219,6 +1258,13 @@ export type QueryEngineVersionV1 = ({
 });
 export type QueryEvidenceAvailabilityV1 = ("available" | "unavailable" | "notRetained");
 export type QueryEvidenceBindingV1 = ("sameExecution" | "planOnly");
+/**
+ * The budget a `notKept` capture exceeded (ADR-0181 decision 4).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryEvidenceBudgetV1".
+ */
+export type QueryEvidenceBudgetV1 = ("runMetrics" | "stagedEvidence");
 export type QueryEvidenceKindV1 = ("raw" | "map" | "profile" | "metrics" | "planOnly");
 export type QueryExecutionLocusV1 = ("workerProcess" | "computeEndpoint");
 export type QuerySettingDescriptorV1 = ({
@@ -4028,6 +4074,21 @@ export interface QueryEvidenceOutcomeV1 {
     readonly profile: QueryProfileIdentityV1;
     readonly reason: (string | null);
 }
+/**
+ * The Run Evidence segment's geometry and record counts, as its Worker encoded it: fetched by ordinal in chunks of `chunkBytes`.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryEvidenceSegmentV1".
+ */
+export interface QueryEvidenceSegmentV1 {
+    readonly bytes: number;
+    readonly chunkBytes: number;
+    readonly chunks: number;
+    readonly observations: number;
+    readonly operatorInstances: number;
+    readonly planPhases: number;
+    readonly summaries: number;
+}
 export interface QueryImplementationDeclarationV1 {
     readonly acceptedTargetKinds: readonly string[];
     readonly defaultForOwnedSession: boolean;
@@ -4129,18 +4190,23 @@ export interface QueryRunCoverage {
 }
 export interface QueryRunEnvelopeV1 {
     readonly admissionPolicyRevision: string;
+    readonly capture: QueryCaptureOutcomeV1;
     readonly engine: QueryEngineBindingV1;
     readonly evidence: readonly QueryEvidenceOutcomeV1[];
+    readonly evidenceSegment: QueryEvidenceSegmentV1;
     readonly functionId: string;
     readonly jobPolicy: WorkerJobPolicyV1;
     readonly jobPolicyRevision: string;
     readonly resources: QueryResourceSnapshotV1;
-    readonly resultCoverage: QueryResultCoverageV1;
+    /**
+     * The Results' coverage: present exactly when the Run succeeded.
+     */
+    readonly resultCoverage?: QueryResultCoverageV1;
     readonly runId: string;
     /**
      * [`QUERY_RUN_ENVELOPE_SCHEMA_V1`].
      */
-    readonly schemaVersion: "prisena-query-run-envelope-v2";
+    readonly schemaVersion: "prisena-query-run-envelope-v3";
     readonly settings: QuerySettingsSnapshotV1;
     readonly target: QueryTargetBindingV1;
     readonly worker: QueryWorkerBindingV1;
@@ -4993,6 +5059,10 @@ export interface WorkerJobPolicyV1 {
     readonly resultCellCharacters: number;
     readonly resultPayloadMib: number;
     readonly resultRows: number;
+    /**
+     * The Run's evidence budget (ADR-0181 decision 4), restated in its Run envelope. Present in every Job's policy; only Query Runs read it.
+     */
+    readonly runMetricsMib: number;
     readonly unclaimedResultSeconds: number;
 }
 export interface WorkerJobSettingConstraintV1 {
@@ -5047,6 +5117,8 @@ export interface WorkerJobsProjection {
     readonly resultCellCharacters: Uint64Setting;
     readonly resultPayloadMib: Uint64Setting;
     readonly resultRows: Uint64Setting;
+    readonly runMetricsMib: Uint64Setting;
+    readonly stagedEvidenceMib: Uint64Setting;
     readonly transferTimeoutSeconds: Uint64Setting;
     readonly unclaimedResultMib: Uint64Setting;
     readonly unclaimedResultSeconds: Uint64Setting;

@@ -26,7 +26,7 @@ use crate::{
     ExecutionTimingObserver, ExecutionTimingStage, PlanArtifact, PlanEvidence, PlanEvidenceLimits,
     PlanPhase, PlanPhaseFamily, PlanProducer, ResultColumn, RowRetainer, RuntimeMetricsCapture,
     SpillObservation, TabularRetention, batch_summary, logical_artifact, observe_timing,
-    physical_artifact, run_evidence, spill_observation,
+    physical_artifact, run_evidence, segment_physical_artifact, spill_observation,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -335,17 +335,28 @@ impl PlannedRun {
             family: PlanPhaseFamily::Runtime,
         };
         let drawn = catch_unwind(AssertUnwindSafe(|| {
-            physical_artifact(
+            let (artifact, instances) = physical_artifact(
                 &self.run_id,
                 phase.clone(),
                 root,
                 collect,
                 self.limits,
                 links,
-            )
+            );
+            let (segment_artifact, _) = segment_physical_artifact(
+                &self.run_id,
+                phase.clone(),
+                root,
+                collect,
+                self.limits,
+                links,
+            );
+            (artifact, segment_artifact, instances)
         }));
-        let (artifact, instances, inventory) = match drawn {
-            Ok((artifact, instances)) => (artifact, instances, inventory),
+        let (artifact, segment_artifact, instances, inventory) = match drawn {
+            Ok((artifact, segment_artifact, instances)) => {
+                (artifact, segment_artifact, instances, inventory)
+            }
             Err(_) => {
                 let (artifact, _) = match catch_unwind(AssertUnwindSafe(|| {
                     physical_artifact(&self.run_id, phase, root, false, self.limits, None)
@@ -356,12 +367,13 @@ impl PlannedRun {
                     Err(panic) => std::panic::resume_unwind(panic),
                 };
                 let failed = collect.then(|| Err(run_evidence::FreezeFailure::panicked()));
-                (artifact, Vec::new(), failed)
+                (artifact.clone(), artifact, Vec::new(), failed)
             }
         };
         let spill = (collect && request.spill).then(|| spill_observation(root));
         ExecutedCapture {
             artifact,
+            segment_artifact,
             spill,
             pending: PendingFreeze {
                 inventory,
@@ -381,10 +393,7 @@ impl PlannedRun {
         let mut phases = std::mem::take(&mut self.artifacts);
         phases.push(executed);
         let warnings = if phases.iter().any(|artifact| !artifact.warnings.is_empty()) {
-            vec![
-                "One or more plan artifacts are incomplete; inspect artifact and projection warnings."
-                    .to_owned(),
-            ]
+            vec![PLAN_INCOMPLETE_WARNING.to_owned()]
         } else {
             Vec::new()
         };
@@ -427,6 +436,11 @@ impl PlannedRun {
     }
 }
 
+/// The plan evidence's one warning of its own, stated when any phase is
+/// incomplete; a Run Evidence segment's head restates it.
+pub const PLAN_INCOMPLETE_WARNING: &str =
+    "One or more plan artifacts are incomplete; inspect artifact and projection warnings.";
+
 /// Totals over every row and batch one drain produced.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DrainTotals {
@@ -449,7 +463,12 @@ pub struct ExecutedCaptureRequest<'a> {
 /// The Executed phase, drawn while the plan was alive, and the metric
 /// handles to freeze once it is released.
 pub struct ExecutedCapture {
+    /// The Executed phase of the Results frame's bounded V2 plan evidence.
     pub artifact: PlanArtifact,
+    /// The same phase for the Run Evidence segment: no bounded node
+    /// metrics; its nodes name their operator instances
+    /// ([`crate::segment_plan::run_plan_phases`]).
+    pub segment_artifact: PlanArtifact,
     pub spill: Option<SpillObservation>,
     pub pending: PendingFreeze,
 }

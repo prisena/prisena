@@ -558,7 +558,7 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("terminal-failure-may-hold-claimable-evidence", "v1"),
         named_revision("typed-control-ack-disposition", "v3"),
         named_revision("worker-epoch-owner-authority-correlation", "v2"),
-        named_revision("worker-job-settings-snapshot-and-admission-policy", "v2"),
+        named_revision("worker-job-settings-snapshot-and-admission-policy", "v3"),
         named_revision("query-resource-cohort-drain-and-zero-release", "v1"),
         named_revision("worker-loss-no-reconnect-or-replay", "v2"),
     ];
