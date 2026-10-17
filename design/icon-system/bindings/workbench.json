@@ -74,6 +74,7 @@
     "settings": "workbench.settings",
     "sortable": "workbench.sortable",
     "split": "workbench.split",
+    "stop": "workbench.stop",
     "tabGroup": "workbench.tab-group",
     "unavailable": "workbench.unavailable",
     "zoomIn": "workbench.zoom-in",

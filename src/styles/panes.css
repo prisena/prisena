@@ -311,9 +311,9 @@
 .session-page-content.is-fill:has(.query-editor-page) { padding: 0; }
 .session-page-scroll.is-fill:has(.query-editor-page) { overflow: auto; }
 /* A lost Session's Reopen stays above its retained Query instead of sharing
- * the fill grid's shrinking first row with the editor. */
-.session-page-content.is-fill:has(> .session-lost):has(.query-editor-page) { height: auto; min-height: 100%; grid-template-rows: auto auto; }
-.session-lost__evidence:has(.query-editor-page) { min-height: 147px; }
+ * the fill grid's shrinking first row with the editor. The editor takes the
+ * rest of a tall Pane, and never less than the 147px minimum-Window page. */
+.session-page-content.is-fill:has(> .session-lost):has(.query-editor-page) { height: auto; min-height: 100%; grid-template-rows: auto minmax(147px, 1fr); }
 .plan-pane.is-fill { height: 100%; min-height: 0; }
 .plan-pane.is-fill .plan-pane__body,
 .plan-pane.is-fill .plan-pane__artifact,

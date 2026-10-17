@@ -1,0 +1,6 @@
+{
+  "seedNote": "Codicon \"debug-stop\" from @vscode/codicons 0.0.46-28 (artwork CC BY 4.0), the stop square Code-OSS pairs with its run triangle to cancel a test run. It replaces the Close mark the Run's Cancel had borrowed, after the review of #669 found an icon-only Cancel read as Close (issue #659).",
+  "decisions": [
+    "ADR-0105"
+  ]
+}

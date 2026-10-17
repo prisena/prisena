@@ -1,0 +1,13 @@
+{
+  "id": "workbench.stop",
+  "namespace": "workbench",
+  "meaning": "Cancel a queued or running Run: stop its work, never close its Tab.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "debug-stop"
+    }
+  }
+}

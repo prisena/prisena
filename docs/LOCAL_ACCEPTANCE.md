@@ -147,8 +147,17 @@ comparison use the off state.
    check the Query editor at 400×270: three visible SQL lines and one Current
    Run line, no page or Window scrolling. Check 980×680 with both Side Bars
    open, an Editor Window and short/narrow splits. The page's own width
-   chooses compact binding/status/SQL-changed controls below 576px, then the
-   hidden heading and Metrics label below 320px; Run/Cancel and the checkbox
+   hides the binding text and draws Run and Cancel as their marks below
+   576px (Cancel's is the stop square, never Close), then hides the heading
+   and uses the Metrics label below 320px. The Current Run line never cuts
+   its state: run statements until the Runs menu passes Run 12, then, with
+   both Side Bars open, narrow the Window until the Editor group stops
+   shrinking (about a 218px page). The line drops the duration, then the
+   name beside Go to Run N, then words for icons, keeps Succeeded or Failed
+   whole, and names the Run again once its Tab is closed. Scrolling a still
+   shorter Pane keeps the header with Run and Cancel in view, also after
+   leaving the page and returning; popovers opened at 400×270 stay inside
+   the Window. Run/Cancel and the checkbox
    remain available. Only a shorter Pane scrolls the page, remembering its
    position. Check light/dark/system, completion and Undo, full binding and
    refusal help, and a lost Session's Reopen above its retained editor.
@@ -268,7 +277,10 @@ The [Browser Mock responsive record](research/query-editor-responsive-browser-ac
 binds the editor's minimum-size, own-width thresholds, short split scrolling,
 completion/undo and appearance checks to `23246d5a`. Refusal and lost-Session
 checks used presentation fixtures. This is frontend evidence; it adds no
-native acceptance and does not cover the future Run page.
+native acceptance and does not cover the future Run page. Its dated
+addendum records what the review of #669 found it overstated, and the
+real-browser regression page `tests/browser/query-editor-give-way.html`
+that the follow-up added (see `tests/browser/README.md`).
 
 ## Query Run lifecycle smoke, 2026-10-17
 

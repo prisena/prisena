@@ -89,9 +89,15 @@ uses the shared Run pages; a Run offers Plans and Arrow only when its own
 evidence retained them.
 
 The Query editor keeps three visible SQL lines and one Current Run line in
-the minimum Window with the Tool Panel closed. Its own page width controls what gives way: binding,
-Run name/duration and SQL-changed text below 576px, then the heading and the
-full metrics label below 320px. Run/Cancel and the checkbox stay available;
+the minimum Window with the Tool Panel closed. Its own page size controls
+what gives way, in #659's order and without clipping: below 576px the
+binding text, and Run's and Cancel's words, which leave their marks (Cancel's
+is a stop square); below 320px the heading and the full metrics label, and
+the Runs menu keeps its count. The Current Run line drops its duration, its
+name while Go to Run N carries it, then words for icons, but never its state,
+and its status always names the Run. A refusal moves into the run line
+wherever the full alert would not fit, and a scrolled page keeps its header
+with Run and Cancel in view. Run/Cancel and the checkbox stay available;
 full binding and refusal details have keyboard-accessible help. A still
 shorter Pane scrolls the page and remembers its position.
 

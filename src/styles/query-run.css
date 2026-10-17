@@ -6,21 +6,36 @@
 
 /* ---- Editor page ------------------------------------------------------- */
 
+/*
+ * The page measures itself, not the Window (#659 Q5): a Pane with both Side
+ * Bars open, an Editor Window and a split are one case. Its bands are 576px
+ * and 320px of width and 240px of height (D3; the first is shared with the
+ * Run page). A band hides what it always hides, and declares its floors for
+ * what `editorGiveWay.ts` measures: `--query-run-line-give-way`, the run
+ * line's first steps, and `--query-refusal-form`. Those measures take the
+ * further steps a band's contents still need, so nothing is ever clipped.
+ */
 .query-editor-page { width: 100%; height: 100%; min-width: 0; min-height: 0; container: query-editor / size; }
 .query-editor-page__content { width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 14px 15px 20px; }
-.query-editor-panel { height: 100%; min-height: 164px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-.query-editor-panel > .panel__header { min-width: 0; flex-wrap: nowrap; }
+.query-editor-panel { --query-refusal-form: full; height: 100%; min-height: 164px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+/* Run and Cancel stay in view first when a still shorter Pane scrolls the
+ * page (#659 Q4): the header sticks to the page's one scroll owner, on the
+ * page's surface. It rises over CodeMirror's gutters (200) and panels (300),
+ * which pass under it, and stays under its tooltips (500). */
+.query-editor-panel > .panel__header { position: sticky; top: 0; z-index: 400; min-width: 0; flex-wrap: nowrap; background: var(--surface-workbench); }
 .query-editor-panel > .panel__header > .panel__actions { min-width: 0; flex: 1; justify-content: flex-end; }
 /* Three 19px lines plus the fallback editor's padding and border; the short
- * page query below reduces both the line gauge and this floor together. */
-.query-editor-panel > .panel__body { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, auto) auto; grid-template-rows: [refusal] auto [editor] minmax(77px, 1fr) [error] auto [run] auto; column-gap: 8px; }
+ * page band below reduces both the line gauge and this floor together. The
+ * run line's controls take their own widths; only its status column yields. */
+.query-editor-panel > .panel__body { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-rows: [refusal] auto [editor] minmax(77px, 1fr) [error] auto [run] auto; column-gap: 8px; }
 .query-editor-panel .sql-editor { grid-row: editor; grid-column: 1 / -1; min-width: 0; min-height: 77px; max-height: none; }
 .query-editor-panel .sql-editor--codemirror .cm-editor,
 .query-editor-panel .sql-editor--codemirror .cm-scroller { min-height: 0; }
 .query-editor-panel > .panel__body > .query-error { grid-row: error; grid-column: 1 / -1; }
 .query-editor-head-actions { width: 100%; min-width: 0; display: inline-flex; align-items: center; gap: 10px; }
 .query-editor-binding { min-width: 30px; flex: 1; display: inline-flex; justify-content: flex-end; align-items: center; gap: 6px; }
-.query-editor-binding__summary { min-width: 0; max-width: 240px; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-xs); white-space: nowrap; }
+/* The binding takes whatever the header leaves; only a name longer than that ellipsizes. */
+.query-editor-binding__summary { min-width: 0; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-xs); white-space: nowrap; }
 .query-editor-binding__summary > .workbench-icon { width: 11px; height: 11px; }
 .query-editor-binding__summary > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .query-binding-help.control-button { flex: none; min-width: 24px; padding: 0 4px; }
@@ -34,76 +49,109 @@
 .query-metrics-check:has(input:disabled) { color: var(--text-faint); cursor: default; }
 .query-metrics-check__short { display: none; }
 .query-refusal { grid-row: refusal; grid-column: 1 / -1; min-width: 0; }
+.query-refusal:focus { outline: none; }
+.query-refusal:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .query-refusal .query-error { margin: 0 0 9px; overflow-wrap: anywhere; }
-.query-refusal__details.control-button { display: none; }
+/* The compact form's way to the whole refusal; the full alert needs none. */
+.query-refusal__details { display: none; }
+.query-refusal__trigger.control-button { flex: none; min-width: 20px; min-height: 24px; padding: 0 3px; color: var(--status-danger-fg); background: transparent; border-color: transparent; }
 .query-error__kicker { display: block; margin-bottom: 2px; font-size: var(--font-size-2xs); font-weight: 720; letter-spacing: .065em; text-transform: uppercase; }
 
-.query-run-line { grid-row: run; grid-column: 1 / -1; min-width: 0; min-height: 30px; display: grid; grid-template-columns: subgrid; align-items: center; margin-top: 8px; color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; }
+/* A compact refusal takes the run line's left, over the Current Run's state
+ * (#659 Q3): one ellipsized reason, whole in its title, and its details
+ * button after the SQL, where the reading order meets it. */
+.query-editor-page[data-refusal="compact"] .query-run-line.has-refusal > :is(.query-run-line__status, .query-run-line__idle) { visibility: hidden; }
+.query-editor-page[data-refusal="compact"] .query-refusal { z-index: 1; grid-row: run; grid-column: 1; align-self: stretch; display: flex; align-items: center; margin-top: 8px; padding-inline-end: 24px; }
+.query-editor-page[data-refusal="compact"] .query-refusal .query-error { min-width: 0; flex: 1; margin: 0; padding: 0; overflow: hidden; color: var(--status-danger-fg); background: transparent; border: 0; font-size: var(--font-size-xs); line-height: 30px; white-space: nowrap; }
+.query-editor-page[data-refusal="compact"] .query-refusal .query-error > :not(strong) { display: none; }
+.query-editor-page[data-refusal="compact"] .query-refusal .query-error > strong { display: block; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
+.query-editor-page[data-refusal="compact"] .query-refusal__details { z-index: 2; grid-row: run; grid-column: 1; justify-self: end; align-self: center; display: inline-flex; margin-top: 8px; }
+
+.query-run-line { --query-run-line-give-way: none; grid-row: run; grid-column: 1 / -1; min-width: 0; min-height: 30px; display: grid; grid-template-columns: subgrid; align-items: center; margin-top: 8px; color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; }
 .query-run-line__idle,
-.query-run-line__status { grid-column: 1; }
-.query-run-line__idle { min-width: 0; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
-.query-run-line__status { min-width: 0; display: inline-flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; }
-.query-run-line__status > :not(.query-run-line__state) { flex: none; }
-.query-run-line__state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.query-run-line__status { grid-column: 1; position: relative; min-width: 0; display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
+.query-run-line__idle { gap: 4px; color: var(--text-muted); }
+.query-run-line__status { gap: 8px; }
+/* No part of the line shrinks: each shows whole or gives way whole. */
+.query-run-line__idle > *,
+.query-run-line__status > * { flex: none; }
 .query-run-line__status strong { color: var(--text-heading); font-weight: 650; }
 .query-run-line__status.is-failed .query-run-line__state { color: var(--status-danger-fg); font-weight: 600; }
 .query-run-line__go { grid-column: 2; }
+.query-run-line__go > .workbench-icon { display: none; width: 13px; height: 13px; font-size: 13px; }
 .query-run-line > .query-sql-changed { grid-column: 3; }
 .query-run-line > .query-runs-menu__trigger { grid-column: 4; }
 .query-run-line .control-button { min-height: 24px; }
 
+/* The steps `editorGiveWay.ts` takes, in #659 D1's order (`RUN_LINE_STEPS`).
+ * The idle clause, a duration, a name and Go to Run N's words leave the line
+ * but stay its words for assistive technology: the status's live region
+ * always names its Run (D2). The name gives way first only while Go to Run N
+ * carries it, and otherwise only as the last step of all. */
+.query-run-line[data-give-way~="help"] .query-run-line__idle-help,
+.query-run-line[data-give-way~="duration"] .query-run-line__status > .run-status-fact,
+.query-run-line[data-give-way~="name"]:has(> .query-run-line__go) .query-run-line__name,
+.query-run-line[data-give-way~="identity"] .query-run-line__name,
+.query-run-line[data-give-way~="go"] .query-run-line__go-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.query-run-line[data-give-way~="sql"] .query-sql-changed__text,
+.query-run-line[data-give-way~="runs"] :is(.query-runs-menu__label, .query-runs-menu__trigger > .workbench-icon) { display: none; }
+.query-run-line[data-give-way~="sql"] .query-sql-changed { width: 22px; min-width: 22px; justify-content: center; padding: 0; }
+.query-run-line[data-give-way~="runs"] .query-runs-menu__count { display: inline; }
+.query-run-line[data-give-way~="go"] .query-run-line__go { min-width: 26px; padding: 0 6px; }
+.query-run-line[data-give-way~="go"] .query-run-line__go > .workbench-icon { display: inline-block; }
+.query-run-line[data-give-way~="count"] .query-runs-menu__count { display: none; }
+
 .query-sql-changed { min-width: 0; min-height: 20px; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; overflow: hidden; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: 999px; font-size: var(--font-size-2xs); white-space: nowrap; }
 .query-sql-changed:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .query-sql-changed .codicon { font-size: 12px; }
-.query-sql-changed__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.query-sql-changed__text { min-width: 0; }
 
+/* Every popover the page opens fits the room Radix measured beside its
+ * trigger, and scrolls inside rather than past the Window's edge. */
 .query-run-sql-popover,
 .query-runs-menu,
 .query-binding-popover,
-.query-refusal-popover { z-index: 1200; display: grid; gap: 8px; padding: 8px; color: var(--menu-fg); background: var(--surface-overlay); border: 1px solid var(--menu-border); border-radius: var(--radius-outer); box-shadow: var(--shadow-menu); font-size: var(--font-size-xs); }
+.query-refusal-popover { z-index: 1200; max-width: var(--radix-popover-content-available-width, calc(100vw - 16px)); max-height: var(--radix-popover-content-available-height, calc(100vh - 16px)); display: grid; gap: 8px; padding: 8px; overflow: auto; color: var(--menu-fg); background: var(--surface-overlay); border: 1px solid var(--menu-border); border-radius: var(--radius-outer); box-shadow: var(--shadow-menu); font-size: var(--font-size-xs); }
 .query-binding-popover,
-.query-refusal-popover { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+.query-refusal-popover,
+.query-run-sql-popover { width: min(520px, calc(100vw - 32px)); }
 .query-binding-popover .query-source-binding,
 .query-refusal-popover .query-error { margin: 0; }
-.query-run-sql-popover { width: min(520px, calc(100vw - 32px)); }
+/* The Run's SQL gives up height before its caption and Use this SQL do. */
+.query-run-sql-popover { display: flex; flex-direction: column; }
 .query-run-sql-popover__caption,
 .query-runs-menu__caption { margin: 0; color: var(--text-muted); font-size: var(--font-size-2xs); }
-.query-run-sql-popover__code { max-height: 220px; margin: 0; padding: 7px 9px; overflow: auto; color: var(--text-code); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; }
-.query-run-sql-popover .control-row { justify-self: end; }
+.query-run-sql-popover__code { min-height: 0; max-height: 220px; flex: 0 1 auto; margin: 0; padding: 7px 9px; overflow: auto; color: var(--text-code); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; }
+.query-run-sql-popover > :not(.query-run-sql-popover__code) { flex: none; }
+.query-run-sql-popover .control-row { align-self: flex-end; }
 
 @container query-editor (width < 576px) {
-  .query-editor-binding__summary,
-  .query-run-line__name,
-  .query-run-line__status > .run-status-fact,
-  .query-sql-changed__text { display: none; }
+  .query-run-line { --query-run-line-give-way: duration name sql; }
+  .query-editor-binding__summary { display: none; }
   .query-editor-panel > .panel__header { gap: 6px; }
   .query-editor-head-actions { gap: 6px; }
   .query-editor-binding { min-width: 24px; }
+  /* Run and Cancel keep their marks and lose their words, which stay their
+   * accessible names; each keeps its title. */
   .query-editor-actions.control-row > button { min-width: 26px; padding: 0 6px; }
   .query-editor-actions.control-row > button > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .query-editor-panel > .panel__body { grid-template-columns: minmax(0, 1fr) auto minmax(0, auto) auto; column-gap: 6px; }
+  .query-editor-panel > .panel__body { column-gap: 6px; }
   .query-run-line__status { gap: 5px; }
   .query-run-line .control-button { padding: 0 6px; }
-  .query-sql-changed { width: 22px; min-width: 22px; justify-content: center; padding: 0; }
 }
 
 @container query-editor (width < 576px) or (height < 240px) {
-  .query-run-line.has-refusal > :is(.query-run-line__status, .query-run-line__idle) { visibility: hidden; }
-  .query-refusal { z-index: 1; grid-row: run; grid-column: 1; align-self: stretch; display: flex; align-items: center; gap: 3px; margin-top: 8px; }
-  .query-refusal__alert { min-width: 0; flex: 1; }
-  .query-refusal .query-error { margin: 0; padding: 0; overflow: hidden; color: var(--status-danger-fg); background: transparent; border: 0; font-size: var(--font-size-xs); line-height: 30px; white-space: nowrap; }
-  .query-refusal .query-error > :not(strong) { display: none; }
-  .query-refusal .query-error > strong { display: block; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
-  .query-refusal__details.control-button { display: inline-flex; flex: none; min-width: 20px; min-height: 24px; padding: 0 3px; color: var(--status-danger-fg); background: transparent; border-color: transparent; }
+  .query-editor-panel { --query-refusal-form: compact; }
 }
 
 @container query-editor (width < 320px) {
-  .query-editor-panel > .panel__header > .panel__heading,
+  .query-run-line { --query-run-line-give-way: duration name sql runs; }
+  /* The heading leaves the header, not the page: it stays the page's one
+   * heading for assistive technology. */
+  .query-editor-panel > .panel__header > .panel__heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .query-metrics-check__full { display: none; }
   .query-metrics-check__short { display: inline; }
   .query-run-line > .query-runs-menu__trigger { min-width: 24px; }
-  .query-runs-menu__label,
-  .query-runs-menu__trigger > .workbench-icon { display: none; }
 }
 
 /* The 147px minimum-Window page has 127px inside these insets: a 31px
@@ -127,22 +175,35 @@
  * at the menu's foot, after the list in reading and focus order, however many
  * Runs are open (#657, #656 scenario 35). The menu also keeps to the room
  * Radix finds on its side of the trigger, so neither end leaves the Window. */
-.query-runs-menu { width: min(620px, calc(100vw - 32px)); max-height: min(420px, calc(100vh - 80px), var(--radix-popover-content-available-height, 420px)); display: flex; flex-direction: column; overflow: hidden; }
+.query-runs-menu { container: query-runs-menu / inline-size; width: min(620px, calc(100vw - 32px)); max-height: min(420px, var(--radix-popover-content-available-height, calc(100vh - 16px))); display: flex; flex-direction: column; overflow: hidden; }
 .query-runs-menu > .query-runs-menu__caption,
 .query-runs-menu > .query-runs-menu__footer { flex: none; }
 .query-runs-menu__trigger .workbench-icon { width: 12px; height: 12px; }
+.query-runs-menu__count { display: none; font-variant-numeric: tabular-nums; }
 .query-runs-menu__list { min-width: 0; min-height: 0; flex: 1 1 auto; display: grid; align-content: start; gap: 2px; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+/* A row is its Run's facts, its SQL and its actions on one line; a narrow
+ * menu stacks the SQL under them, and lets the facts wrap rather than clip. */
 .query-runs-menu__row { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: var(--radius-control); }
 .query-runs-menu__row:hover { background: var(--list-hover-bg); }
-.query-runs-menu__run { min-width: 0; flex: 1 1 auto; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; }
+.query-runs-menu__run { min-width: 0; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.query-runs-menu__run > * { flex: none; white-space: nowrap; }
 .query-runs-menu__run strong { color: var(--text-heading); font-weight: 650; }
-.query-runs-menu__run.is-failed > span:nth-of-type(1) { color: var(--status-danger-fg); }
+.query-runs-menu__run.is-failed > .query-runs-menu__state { color: var(--status-danger-fg); }
 .query-runs-menu__row.is-closed .query-runs-menu__run strong { color: var(--text-secondary); }
 .query-runs-menu__metrics { color: var(--text-muted); }
 .query-runs-menu__metrics.is-off { font-style: italic; }
-.query-runs-menu__sql { min-width: 0; overflow: hidden; color: var(--text-muted); font: 11px var(--font-mono); text-overflow: ellipsis; }
+.query-runs-menu__sql { min-width: 0; flex: 1 1 0; overflow: hidden; color: var(--text-muted); font: 11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+/* A row's action holding keyboard focus shows that row's whole first line;
+ * the pointer has it as the title. */
+.query-runs-menu__row:has(:focus-visible) .query-runs-menu__sql { overflow: visible; text-overflow: clip; white-space: pre-wrap; overflow-wrap: anywhere; }
 .query-runs-menu__actions { flex: none; }
 .query-runs-menu__actions > button { min-height: 22px; }
+@container query-runs-menu (width < 560px) {
+  .query-runs-menu__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "run actions" "sql sql"; row-gap: 2px; }
+  .query-runs-menu__run { grid-area: run; }
+  .query-runs-menu__actions { grid-area: actions; align-self: start; }
+  .query-runs-menu__sql { grid-area: sql; }
+}
 .query-runs-menu__footer { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid var(--menu-border); }
 .query-runs-menu__close-action { min-height: 26px; padding: 3px 6px; border: 0; border-radius: var(--radius-control); color: var(--menu-fg); background: transparent; text-align: left; font-size: inherit; }
 .query-runs-menu__close-action:hover:not(:disabled) { background: var(--list-hover-bg); }
