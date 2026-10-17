@@ -1285,6 +1285,13 @@ export type RemoteDiscoveryErrorCode = ("invalidRequest" | "credentialUnavailabl
 export type RemoteDiscoveryOperation = ("bucketDiscovery" | "bucketRegionResolution" | "mountedRootCheck" | "liveRead");
 export type RemoteReadLimitingAxis = ("operationDeadline" | "httpAttempts" | "listPages" | "listItems" | "wireBodyBytes");
 export type RemoteReadOutcome = ("succeeded" | "failed");
+/**
+ * Whether Prisena collects the engine's runtime metrics for one Run. An enumeration rather than a flag, so a capture depth can be added later. `off` stops Prisena's own capture only: nothing traverses, freezes, formats or keeps runtime metrics, and the engine's own counters still run.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RuntimeMetricsCapture".
+ */
+export type RuntimeMetricsCapture = ("collect" | "off");
 export type SelectedGenerationDestination = ({
     readonly kind: "workspace";
     readonly rootId: string;
@@ -3592,6 +3599,15 @@ export interface QualifiedFunctionImplementationV1 {
     readonly operationKey: string;
     readonly workerGroupId: string;
 }
+/**
+ * What a Run asks Prisena to capture beside its Results (ADR-0180 decision 9).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryCaptureProfileV1".
+ */
+export interface QueryCaptureProfileV1 {
+    readonly runtimeMetrics: RuntimeMetricsCapture;
+}
 export interface QueryEngineBindingV1 {
     readonly engineId: string;
     readonly executionLocus: QueryExecutionLocusV1;
@@ -3646,12 +3662,13 @@ export interface QueryProfileIdentityV1 {
     readonly sha256: string;
 }
 /**
- * The one private request every Query operation accepts.
+ * The one private request every Query operation accepts: the Run Input the Workbench froze when it submitted the Run (ADR-0180 decision 5).
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "QueryRequestV1".
  */
 export interface QueryRequestV1 {
+    readonly captureProfile: QueryCaptureProfileV1;
     readonly sql: string;
 }
 /**

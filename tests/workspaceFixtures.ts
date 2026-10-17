@@ -11,7 +11,7 @@ import type { InspectionTabBinding } from "../src/types";
 import { useWorkspaceSources } from "../src/workbench/useWorkspaceSources";
 import { reduceWorkspaceAction, type WorkspaceDispatch } from "../src/workbench/useWorkspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
-import { fileTabBinding } from "./sessionFixtures";
+import { fileTabBinding, runExecution } from "./sessionFixtures";
 
 /** Workspace controller and Tab helpers shared by the Workbench state suites. */
 
@@ -75,6 +75,8 @@ export function runTabBinding(
     kind: "run",
     tabId: "run-tab",
     runId,
+    displayOrdinal: 1,
+    execution: runExecution({ runId }),
     route: { root: "run", page: "results" },
     producer: null,
     ...overrides,

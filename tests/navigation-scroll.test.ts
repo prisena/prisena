@@ -3,7 +3,7 @@ import type { NavigationLocation, OpeningTabBinding, WorkspaceTabBinding } from 
 import { navigationLocationKey } from "../src/workbench/navigationHistory";
 import { createNavigationScrollMemory, navigationScrollKey, navigationScrollRestoration } from "../src/workbench/navigationScroll";
 import { generationJob } from "./generationFixtures";
-import { fileTabBinding } from "./sessionFixtures";
+import { fileTabBinding, runExecution } from "./sessionFixtures";
 
 const location = (tabId: string): NavigationLocation => ({ kind: "file", tabId, sessionId: `session-${tabId}`, route: { root: "query" } });
 
@@ -92,7 +92,8 @@ describe("scroll location identity", () => {
   });
 
   test("Run and Generation identities retain the exact snapshot while Opening Retry keeps its Tab", () => {
-    const run: WorkspaceTabBinding = { ...fileTabBinding(), kind: "run", runId: "run-1", route: { root: "run", page: "summary" } };
+    const run = { ...fileTabBinding(), kind: "run", runId: "run-1", displayOrdinal: 1,
+      execution: runExecution({ runId: "run-1" }), route: { root: "run", page: "summary" } } satisfies WorkspaceTabBinding;
     expect(navigationScrollKey(run)).toBe(navigationLocationKey({ kind: "run", tabId: run.tabId, sessionId: run.sessionId, runId: run.runId, route: run.route }));
     expect(navigationScrollKey({ ...run, runId: "run-2" })).not.toBe(navigationScrollKey(run));
     const generation: WorkspaceTabBinding = { kind: "generation", tabId: "generation", jobId: "job-1", hasError: false, closing: false, snapshot: generationJob("completed") };

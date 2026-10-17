@@ -16,12 +16,27 @@ import {
   pluginPerformanceNow,
 } from "../api/pluginPerformance";
 import { armPluginGridPerformance, pluginRenderPerformance } from "../api/pluginRenderPerformance";
+import type { RunInput } from "../types";
 
 export const SELECT_ALL_SQL = "SELECT * FROM data";
 export type QueryExecutionOutcome = "succeeded" | "failed" | "canceled" | "busy" | "unavailable" | "closed";
 let nextQueryAttempt = 0;
 
-/** Shared by the SQL editor and Explorer; the reducer owns Run admission/publication. */
+/** Each Session's unfinished Query settles once; closing its last Tab waits on it. */
+const settling = new Map<string, Promise<QueryExecutionOutcome>>();
+
+/** Resolves when this Session's unfinished Query has settled, at once when there is none. */
+export function sessionQuerySettled(sessionId: string): Promise<QueryExecutionOutcome | null> {
+  return settling.get(sessionId) ?? Promise.resolve(null);
+}
+
+/**
+ * Submit the editor page's SQL (ADR-0180 decision 4). Shared by Run and the
+ * Explorer's Query Current File; the reducer owns admission. The Run Input
+ * freezes here: the SQL and the Session's metrics choice. The submission
+ * becomes a Run when the Job's `submitted` arrives, and only then gets its
+ * Run Tab and number; a refusal before that stays on the editor page.
+ */
 export async function executeSessionQuery(
   workspaceRef: RefObject<InspectorWorkspaceState>,
   dispatch: WorkspaceDispatch,
@@ -55,17 +70,32 @@ export async function executeSessionQuery(
   const feedbackKey = `feedback:${attemptId}`;
   pluginRenderPerformance.arm(performanceContext,
     { key: feedbackKey, kind: "feedback" }, queryStartedAt);
-  if (!dispatch({ type: "run/started", sessionId, tabId,
-    execution: { sql, startedAtMillis: performance.now(), attemptId },
+  const input: RunInput = Object.freeze({
+    sql,
+    captureProfile: Object.freeze({ runtimeMetrics: session.runtimeMetrics }),
+  });
+  if (!dispatch({
+    type: "run/submitted", sessionId, tabId, attemptId, input, submittedAtMillis: performance.now(),
   })) {
     pluginRenderPerformance.expire(feedbackKey, "admissionRejected", "failed");
     return "busy";
   }
+  let resolveSettled!: (outcome: QueryExecutionOutcome) => void;
+  const settled = new Promise<QueryExecutionOutcome>((resolve) => { resolveSettled = resolve; });
+  settling.set(sessionId, settled);
+  const settle = (outcome: QueryExecutionOutcome): QueryExecutionOutcome => {
+    if (settling.get(sessionId) === settled) settling.delete(sessionId);
+    resolveSettled(outcome);
+    return outcome;
+  };
   try {
-    const query = await inspectorApi.runQuery(sessionId, sql, {
+    const query = await inspectorApi.runQuery(sessionId, input, {
       attemptId,
+      onAccepted(runId) {
+        dispatch({ type: "run/accepted", sessionId, attemptId, runId, acceptedAtMillis: performance.now() });
+      },
       onProgress(reading) {
-        dispatch({ type: "run/progress", sessionId, tabId, attemptId, reading });
+        dispatch({ type: "run/progress", sessionId, attemptId, reading });
       },
     });
     pluginRenderPerformance.expire(feedbackKey, "feedbackSuperseded", "canceled");
@@ -75,7 +105,7 @@ export async function executeSessionQuery(
       { key: query.runId, jobId: query.runId }, queryStartedAt);
     armPluginGridPerformance(performanceContext,
       { key: query.runId, jobId: query.runId }, queryStartedAt, query.table);
-    const published = dispatch({ type: "run/succeeded", sessionId, tabId, attemptId, query });
+    const published = dispatch({ type: "run/succeeded", sessionId, attemptId, query });
     observePluginPerformance(performanceContext, "statePublish", publishStartedAt,
       { jobId: query.runId, outcome: published ? "observed" : "failed" });
     if (!published) {
@@ -83,45 +113,51 @@ export async function executeSessionQuery(
       pluginRenderPerformance.expire(query.runId, "publicationRejected", "failed", "grid");
       // A stale attempt is already settled and refuses this too; an exact
       // attempt whose Run was not admitted must not keep its Tab running.
-      dispatch({ type: "run/failed", sessionId, tabId, attemptId,
+      dispatch({ type: "run/failed", sessionId, attemptId, endedAtMillis: performance.now(),
         error: queryFailureFromError("The producing plugin did not admit this Run for its Session.") });
-      return "failed";
+      return settle("failed");
     }
-    return "succeeded";
+    return settle("succeeded");
   } catch (error) {
     pluginRenderPerformance.expire(feedbackKey, "requestFailed", "failed");
     if (error instanceof QueryCanceledError) {
       pluginRenderPerformance.expire(cancelFeedbackKey, "feedbackSuperseded", "canceled");
-      dispatch({ type: "run/canceled", sessionId, tabId, attemptId });
-      return "canceled";
+      dispatch({ type: "run/canceled", sessionId, attemptId, endedAtMillis: performance.now() });
+      return settle("canceled");
     }
     pluginRenderPerformance.expire(cancelFeedbackKey, "requestFailed", "failed");
-    dispatch({ type: "run/failed", sessionId, tabId, attemptId, error: queryFailureFromError(error) });
-    return "failed";
+    dispatch({ type: "run/failed", sessionId, attemptId, endedAtMillis: performance.now(), error: queryFailureFromError(error) });
+    return settle("failed");
   }
 }
 
-/** The exact running File Tab owns cancellation; another Tab cannot borrow it. */
+/**
+ * Cancel the Session's accepted, unfinished Run (ADR-0180 decision 4). From a
+ * Run Tab only that Tab's own Run; a submission not yet accepted has no
+ * Cancel. A late cancel leaves the Run to end as it would have.
+ */
 export async function cancelSessionQuery(
   workspaceRef: RefObject<InspectorWorkspaceState>,
   dispatch: WorkspaceDispatch,
   sessionId: string,
   tabId: string,
 ): Promise<void> {
-  const tab = getTabState(workspaceRef.current, tabId);
-  const attemptId = tab?.kind === "file" && tab.sessionId === sessionId
-    ? tab.queryProgress?.attemptId : undefined;
-  if (!attemptId) return;
   const session = getSessionState(workspaceRef.current, sessionId);
+  const inFlight = session?.inFlight;
+  const tab = getTabState(workspaceRef.current, tabId);
+  if (!inFlight || inFlight.runId === null || !tab) return;
+  if (tab.kind === "run" && (tab.sessionId !== sessionId || tab.execution.runId !== inFlight.runId)) return;
+  if (tab.kind !== "run" && (tab.kind !== "file" || tab.sessionId !== sessionId)) return;
+  const attemptId = inFlight.attemptId;
   const performanceContext = enabledPluginPerformanceContext(
-    "query", session?.overview.worker?.workerGroupId, attemptId,
-    session?.overview.worker?.epochReference,
+    "query", session.overview.worker?.workerGroupId, attemptId,
+    session.overview.worker?.epochReference,
   );
   const cancelFeedbackKey = `cancel-feedback:${attemptId}`;
   pluginRenderPerformance.arm(performanceContext,
     { key: cancelFeedbackKey, kind: "cancelFeedback" },
     pluginPerformanceNow(performanceContext));
-  if (!dispatch({ type: "run/cancel-requested", sessionId, tabId, attemptId })) {
+  if (!dispatch({ type: "run/cancel-requested", sessionId, attemptId })) {
     pluginRenderPerformance.expire(cancelFeedbackKey, "admissionRejected", "failed");
     return;
   }
@@ -131,5 +167,5 @@ export async function cancelSessionQuery(
     // A failed control call never manufactures a canceled Query.
   }
   pluginRenderPerformance.expire(cancelFeedbackKey, "controlRefused", "failed");
-  dispatch({ type: "run/cancel-refused", sessionId, tabId, attemptId });
+  dispatch({ type: "run/cancel-refused", sessionId, attemptId });
 }

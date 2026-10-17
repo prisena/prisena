@@ -1,8 +1,6 @@
 /* Open is an Editor page with the same identity and metric grammar as a file. */
 .opening-page__account .account-page__grid { align-content: start; }
 /* Query reuses Open's status frame while retaining its own semantic tone. */
-.query-loading-page .opening-page__status { border-top-color: var(--semantic-data); }
-.query-loading-page .opening-page__details dd { overflow-wrap: anywhere; }
 .inspection-session-workarea > .session-page-scroll[hidden] { display: none; }
 /* A card in this grammar is a fill, a hairline and a tone edge — never a
  * shadow (account-grid.css). The top edge carries the file level the Pane, the
@@ -16,7 +14,6 @@
 /* The moving line wears the page's tone edge: the file level while a source
  * opens, the data tone while a Query runs. */
 .opening-page__activity > span { display: block; width: 28%; height: 100%; background: var(--level-file); animation: opening-activity 1.9s ease-in-out infinite; }
-.query-loading-page .opening-page__activity > span { background: var(--semantic-data); }
 /* A native error is arbitrary length and this card is the page's full width; a
  * measure keeps the one sentence a reader has to parse readable in a 1900px
  * Pane. The card itself stays full width, aligned with the claims band. */

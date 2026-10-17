@@ -26,6 +26,7 @@ import {
   waitForOpenAttemptPoll,
 } from "./openAttemptMonitor";
 import {
+  findRunOnlyActivationSession,
   findTabPaneId,
   findWorkspaceActivationSession,
   getSessionState,
@@ -40,7 +41,8 @@ import {
   type SessionOpenPlacement,
 } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
-import { executeSessionQuery, SELECT_ALL_SQL } from "./queryExecution";
+import { cancelSessionQuery, executeSessionQuery, SELECT_ALL_SQL, sessionQuerySettled } from "./queryExecution";
+import { runStateIsPending } from "./runRecords";
 import { isRequestableCallability, useFormatCapabilities } from "../formats/frontend";
 
 export function useWorkspaceSources({
@@ -394,7 +396,22 @@ export function useWorkspaceSources({
     }
   }, [dispatch]);
 
+  /**
+   * Query Current File goes through the editor (ADR-0180 decision 4): its
+   * draft becomes `SELECT * FROM data` as one undoable edit, then it starts
+   * a Run as Run does. A Session whose Run is still going keeps its draft.
+   */
   const queryOpenedEntry = useCallback(async (sessionId: string, tabId: string) => {
+    const current = workspaceRef.current;
+    if (current.sessions[sessionId]?.inFlight || current.runningSessionIds.includes(sessionId)) {
+      dispatch({ type: "workspace/set-error", category: "query", error: t("query.quickRunBusy") });
+      return;
+    }
+    // One undoable edit of the draft; the editor page shows only when this
+    // File Tab is the one in front, so a reader who moved on keeps their Tab.
+    dispatch({ type: "session/set-query-draft", sessionId, sql: SELECT_ALL_SQL });
+    const presented = workspaceRef.current.panes[workspaceRef.current.activePaneId]?.activeTabId === tabId;
+    if (presented) dispatch({ type: "tab/navigate", sourceTabId: tabId, route: { root: "query" } });
     const outcome = await executeSessionQuery(
       workspaceRef,
       dispatch,
@@ -481,18 +498,22 @@ export function useWorkspaceSources({
           if (resolved && shouldQuery) await queryOpenedEntry(target.sessionId, target.tabId);
           return;
         }
-        if (shouldQuery) {
-          // A retained Run can keep the native Session alive after its last
-          // File Tab closes. Query still requires a File owner: fresh Open
-          // supplies one without rewriting the older Run or its Session.
-          const pendingTab = Object.values(current.tabs).find((tab) => (
-            tab.kind === "opening" && tab.openRequestId === openRequestId
-          ));
-          const paneId = pendingTab ? findTabPaneId(current, pendingTab.id) : null;
-          dispatch({ type: "workspace/open-cancelled", openRequestId });
-          await activateWorkspaceEntry(rootId, entryId, {
-            ...options, mode: "fresh", targetPaneId: paneId ?? targetPaneId, openToSide: false,
-          });
+        // A live Session that only Run Tabs still reference gets its File Tab
+        // back, in the Pane the Open was asked for, rather than a second
+        // Session for the same source (ADR-0180 decision 4).
+        const runOnly = findRunOnlyActivationSession(current, activation.sessionIds, activation.sourceRevision);
+        const pendingTab = Object.values(current.tabs).find((tab) => (
+          tab.kind === "opening" && tab.openRequestId === openRequestId
+        ));
+        const reopenPaneId = (pendingTab ? findTabPaneId(current, pendingTab.id) : null) ?? targetPaneId;
+        if (runOnly && dispatch({
+          type: "session/file-tab-reopened", sessionId: runOnly, paneId: reopenPaneId,
+          route: shouldQuery ? { root: "query" } : overviewRoute(current.sessions[runOnly]!.overview),
+        })) {
+          const reopened = workspaceRef.current.tabs[runOnly];
+          const resolved = reopened?.kind === "file"
+            && dispatch({ type: "workspace/open-resolved-existing", openRequestId, targetTabId: reopened.id });
+          if (resolved && shouldQuery) await queryOpenedEntry(runOnly, reopened.id);
           return;
         }
         throw new Error("The matching Session was closed; retry opening this source.");
@@ -628,6 +649,8 @@ export function useWorkspaceSources({
   const openLatestRevision = useCallback(async (
     sourceTabId: string,
     placement: "current" | "other-column",
+    /** Reopen: the new Session replaces the source one for its Run pages. */
+    succession = false,
   ) => {
     const sourceTab = getTabState(workspaceRef.current, sourceTabId);
     if (!sourceTab || !isSessionTab(sourceTab)) return;
@@ -661,11 +684,15 @@ export function useWorkspaceSources({
         type: "session/opened", openRequestId,
         placement: fixedPlacement,
         copyFromSessionId: sourceSessionId,
+        ...(succession ? { succeedsSessionId: sourceSessionId } : {}),
         session: {
           overview,
           openedAt: new Date().toISOString(),
           route,
+          // Reopen hands the lost File Tab's slot over first, which may end
+          // the old Session; the draft and metrics choice travel explicitly.
           queryDraft: source.queryDraft,
+          runtimeMetrics: source.runtimeMetrics,
         },
       })) return;
       void initializeSession(overview.sessionId, route);
@@ -758,7 +785,7 @@ export function useWorkspaceSources({
     const releaseNative = sessionTabReferenceCount(snapshot, session.id) === 1;
     retryTabRef.current = tabId;
     try {
-      await openLatestRevision(tabId, "current");
+      await openLatestRevision(tabId, "current", true);
     } finally {
       retryTabRef.current = undefined;
     }
@@ -787,15 +814,18 @@ export function useWorkspaceSources({
       dispatch({ type: "tab/close", tabId });
       return;
     }
+    // A queued or running Run's Tab closes only through
+    // `closeRunningRunTab`, once the reader confirmed (ADR-0180 decision 6).
+    if (tab.kind === "run" && runStateIsPending(tab.execution.state)) return;
     const sessionId = tab.sessionId;
-    if (
-      snapshot.runningSessionIds.includes(sessionId)
-      || !getSessionState(snapshot, sessionId)
-    ) return;
+    if (!getSessionState(snapshot, sessionId)) return;
     if (sessionTabReferenceCount(snapshot, sessionId) > 1) {
       dispatch({ type: "tab/close", tabId });
       return;
     }
+    // The Session's last Tab closes the native Session, which waits until
+    // its Query has settled.
+    if (snapshot.runningSessionIds.includes(sessionId)) return;
     sessionCloseSequenceRef.current += 1;
     const requestId = `session-close-${sessionCloseSequenceRef.current}`;
     if (!dispatch({
@@ -827,6 +857,28 @@ export function useWorkspaceSources({
     workspaceRef,
   ]);
 
+  /**
+   * Cancel a queued or running Run and close its Tab (ADR-0180 decision 6),
+   * after the reader confirmed. A late cancel still closes it. The Session's
+   * last Tab waits for the Run to settle, then closes the Session.
+   */
+  const closeRunningRunTab = useCallback(async (tabId: string) => {
+    const tab = getTabState(workspaceRef.current, tabId);
+    if (tab?.kind !== "run") return;
+    if (!runStateIsPending(tab.execution.state)) {
+      await closeTab(tabId);
+      return;
+    }
+    const sessionId = tab.sessionId;
+    await cancelSessionQuery(workspaceRef, dispatch, sessionId, tabId);
+    if (sessionTabReferenceCount(workspaceRef.current, sessionId) > 1) {
+      dispatch({ type: "tab/close", tabId, cancelingRun: true });
+      return;
+    }
+    await sessionQuerySettled(sessionId);
+    await closeTab(tabId);
+  }, [closeTab, dispatch, workspaceRef]);
+
   return {
     loadWorkspaceEntries,
     pickWorkspaceRoot,
@@ -841,6 +893,7 @@ export function useWorkspaceSources({
     retryFailedOpen,
     reopenLostSession,
     closeTab,
+    closeRunningRunTab,
   };
 }
 

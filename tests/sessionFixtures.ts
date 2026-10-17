@@ -6,7 +6,9 @@ import type {
   InspectionTabBinding,
   InspectorWorkspaceActions,
   QueryRun,
+  QueryRunExecution,
   SessionActions,
+  SessionQueryState,
   SessionUiState,
 } from "../src/types";
 import { documentFileRoute, overviewFileRoute } from "../src/workbench/inspectionRoute";
@@ -23,6 +25,10 @@ export function noopSessionActions(overrides: Partial<SessionActions> = {}): Ses
     updateQueryDraft() {},
     runQuery: async () => {},
     cancelQuery: async () => {},
+    setRuntimeMetrics() {},
+    editSql() {},
+    useRunSql() {},
+    goToRun() {},
     loadDocumentPage: async () => {},
     readPageDetail: async () => {},
     openDocumentLink() {},
@@ -76,6 +82,27 @@ export function fileTabBinding(
     kind: "file",
     route: { root: "file", file: overviewFileRoute(overview.targetKind) },
     producer: overview.worker ?? null,
+    closeHeld: false,
+    ...overrides,
+  };
+}
+
+/** A Session's Query with no Run yet: metrics collected, nothing refused. */
+export function sessionQuery(overrides: Partial<SessionQueryState> = {}): SessionQueryState {
+  return { runtimeMetrics: "collect", submitting: false, refusal: null, runs: [], ...overrides };
+}
+
+/** An accepted Run as its Run Tab holds it; succeeded unless a test says otherwise. */
+export function runExecution(overrides: Partial<QueryRunExecution> = {}): QueryRunExecution {
+  return {
+    runId: "run-1",
+    displayOrdinal: 1,
+    input: { sql: "SELECT * FROM data", captureProfile: { runtimeMetrics: "collect" } },
+    state: "succeeded",
+    attemptId: "attempt-1",
+    acceptedAtMillis: null,
+    durationMs: 1840,
+    failure: null,
     ...overrides,
   };
 }
@@ -100,7 +127,7 @@ export function sessionBinding({
   tab,
   route,
   document,
-  latestRun = null,
+  query,
   runSnapshot = null,
   ui,
   actions,
@@ -109,7 +136,7 @@ export function sessionBinding({
   tab?: InspectionTabBinding;
   route?: InspectionRoute;
   document?: Partial<Omit<DocumentSessionView, "overview">>;
-  latestRun?: QueryRun | null;
+  query?: Partial<SessionQueryState>;
   runSnapshot?: QueryRun | null;
   ui?: Partial<SessionUiState>;
   actions?: Partial<SessionActions>;
@@ -120,9 +147,10 @@ export function sessionBinding({
     route: route ?? boundTab.route,
     document: documentView(overview, document),
     runSnapshot: boundTab.kind === "run" ? runSnapshot : null,
+    runExecution: boundTab.kind === "run" ? boundTab.execution : null,
     runPages: null,
     producer: boundTab.producer,
-    latestRun,
+    query: sessionQuery(query),
     ui: sessionUi(ui),
     actions: noopSessionActions(actions),
   };
@@ -148,6 +176,7 @@ export function noopWorkspaceActions(
     activatePane() {},
     activateTab() {},
     async closeTab() {},
+    async closeRunningRunTab() {},
     moveTab() {},
     splitTab() {},
     movePaneGroup() {},

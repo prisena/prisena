@@ -7,6 +7,7 @@ import { interpolate, messages, type MessageKey } from "../src/i18n";
 import { mockOverview } from "./documentFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { noopSessionActions } from "./sessionFixtures";
+import { completeRun, runTabOf } from "./runFixtures";
 
 const t = (key: MessageKey, values?: Record<string, string | number>) => interpolate(messages[key], values);
 
@@ -16,10 +17,7 @@ function publish(
   sql: string,
   source = "source",
 ) {
-  return reduce(
-    reduce(state, { type: "run/started", sessionId: source, tabId: source }),
-    { type: "run/succeeded", sessionId: source, tabId: source, query: { ...mockQueryRun, runId: id, sql } },
-  );
+  return completeRun(state, source, { ...mockQueryRun, runId: id, sql }, { attemptId: `attempt-${id}` });
 }
 
 test("Run ordinals are Workspace-wide, stable and never reused after closing", () => {
@@ -31,13 +29,13 @@ test("Run ordinals are Workspace-wide, stable and never reused after closing", (
   });
   state = publish(state, "opaque-one", "SELECT COUNT(*) FROM data");
   const first = Object.values(state.tabs).find((tab) => tab.kind === "run")!;
-  expect(first.kind === "run" && first.run.displayOrdinal).toBe(1);
+  expect(first.kind === "run" && first.run?.displayOrdinal).toBe(1);
   state = publish(state, "opaque-two", "SELECT 2", "peer");
-  expect(state.sessions.peer.latestRun?.displayOrdinal).toBe(2);
+  expect(state.sessions.peer.runs.at(-1)?.displayOrdinal).toBe(2);
   expect(state.tabs[first.id]).toBe(first);
   state = reduce(state, { type: "tab/close", tabId: first.id });
   state = publish(state, "opaque-three", "SELECT 3");
-  expect(state.sessions.source.latestRun?.displayOrdinal).toBe(3);
+  expect(state.sessions.source.runs.at(-1)?.displayOrdinal).toBe(3);
   expect(state.nextRunOrdinal).toBe(4);
 });
 
@@ -49,19 +47,19 @@ test("Run tab projection uses an ordinal and collapsed SQL rather than the handl
   );
   const tab = Object.values(state.tabs).find((tab) => tab.kind === "run")!;
   expect(workbenchTabTitle(projectInspectionTab(tab, state.sessions.source), t)).toBe("Run 1 · SELECT COUNT(*) FROM data");
-  expect(state.sessions.source.latestRun?.sql).toBe(" SELECT\n  COUNT(*)   FROM data ");
+  expect(runTabOf(state, "job-handle-secret-detail")?.execution.input.sql).toBe(" SELECT\n  COUNT(*)   FROM data ");
 });
 
-test("unadmitted attempts do not consume an ordinal or mutate the native result", () => {
+test("unsubmitted attempts do not consume an ordinal or mutate the native result", () => {
   const empty = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" });
   expect(reduce(empty, {
-    type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryRun,
+    type: "run/succeeded", sessionId: "source", attemptId: "attempt-never", query: mockQueryRun,
   })).toBe(empty);
   const state = publish(empty, "opaque", "SELECT 1");
   expect(mockQueryRun).not.toHaveProperty("displayOrdinal");
-  expect(state.sessions.source.latestRun?.table).toBe(mockQueryRun.table);
+  expect(runTabOf(state, "opaque")?.run?.table).toBe(mockQueryRun.table);
   const duplicate = reduce(state, {
-    type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryRun,
+    type: "run/succeeded", sessionId: "source", attemptId: "attempt-opaque", query: mockQueryRun,
   });
   expect(duplicate).toBe(state);
   expect(duplicate.nextRunOrdinal).toBe(2);

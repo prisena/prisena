@@ -40,7 +40,7 @@ use prisena_model::query_result::{
     PlanCompleteness, PlanEdgeKind, PlanMetricAggregation, PlanMetricLabel, PlanMetricMode,
     PlanMetricScope, PlanMetricUnit, PlanNodeAttribute, PlanNodeShortfall, PlanNodeShortfallKind,
     PlanPhaseFamily, PlanProducer, PlanProjection, PlanProjectionEdge, PlanProjectionNode,
-    PlanProjectionSchema, RunMetric,
+    PlanProjectionSchema, RunMetric, RuntimeMetricsCapture,
 };
 use prisena_model::{CommandResult, DataTypeFamily, fnv1a};
 
@@ -453,21 +453,28 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation_observed(
         run_id,
         retention,
         cooperation,
+        RuntimeMetricsCapture::Collect,
         observer,
         None,
     )
     .await
 }
 
+/// With `runtime_metrics` off, nothing here traverses, freezes or formats the
+/// executed plan's runtime metrics: the Executed phase is drawn and displayed
+/// without them, and no spill observation reads them (ADR-0180 decision 9).
+#[allow(clippy::too_many_arguments)]
 pub async fn execute_datafusion_run_with_diagnostics(
     context: &SessionContext,
     dataframe: DataFrame,
     run_id: &str,
     retention: ExecutionRetentionLimits,
     cooperation: ExecutionCooperation,
+    runtime_metrics: RuntimeMetricsCapture,
     observer: Option<&ExecutionTimingObserver<'_>>,
     boundaries: Option<&ExecutionBoundaryObserver<'_>>,
 ) -> Result<ExecutionRunOutput, ExecutionRunError> {
+    let collect_metrics = runtime_metrics == RuntimeMetricsCapture::Collect;
     let retention = retention.bounded();
     let limits = PlanEvidenceLimits::PRODUCTION;
     let unoptimized = dataframe.logical_plan().clone();
@@ -611,10 +618,11 @@ pub async fn execute_datafusion_run_with_diagnostics(
             family: PlanPhaseFamily::Runtime,
         },
         &physical,
-        true,
+        collect_metrics,
         limits,
     );
     let spill = boundaries
+        .filter(|_| collect_metrics)
         .filter(|o| {
             catch_unwind(AssertUnwindSafe(|| o(ExecutionBoundary::Enabled))).unwrap_or(false)
         })
@@ -1549,6 +1557,43 @@ mod tests {
         assert!(executed.raw.text.contains("output_rows"));
     }
 
+    /// With collection off, the Run keeps its Results, totals and all four
+    /// plan phases, and its Executed phase carries no runtime metric.
+    #[tokio::test]
+    async fn metrics_off_keeps_every_phase_without_runtime_metrics() {
+        let context = SessionContext::new();
+        let dataframe = context
+            .sql("SELECT * FROM (VALUES (1), (2), (3)) AS t(value)")
+            .await
+            .unwrap();
+        let output = execute_datafusion_run_with_diagnostics(
+            &context,
+            dataframe,
+            "run-off",
+            ExecutionRetentionLimits::managed_defaults(20),
+            ExecutionCooperation::EngineDefault,
+            RuntimeMetricsCapture::Off,
+            None,
+            Some(&|_| true),
+        )
+        .await
+        .unwrap();
+        assert_eq!(output.total_rows, 3);
+        assert_eq!(output.retained.rows, 3);
+        assert_eq!(output.plan_evidence.artifacts.len(), 4);
+        let executed = &output.plan_evidence.artifacts[3];
+        assert_eq!(executed.phase.native_id, "physical.executed");
+        assert!(
+            executed.projections[0]
+                .nodes
+                .iter()
+                .all(|node| node.metrics.is_empty())
+        );
+        assert!(!executed.raw.text.contains("output_rows"));
+        // No spill observation traverses the metrics either.
+        assert!(output.spill.is_none());
+    }
+
     #[tokio::test]
     async fn boundary_timing_preserves_drained_rows_and_exact_plan_metrics() {
         let context = SessionContext::new();
@@ -1975,6 +2020,7 @@ mod tests {
                 "diagnostic-run",
                 ExecutionRetentionLimits::managed_defaults(2),
                 ExecutionCooperation::EngineDefault,
+                RuntimeMetricsCapture::Collect,
                 None,
                 Some(&boundaries),
             )

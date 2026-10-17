@@ -17,18 +17,24 @@ describe("Workspace reducer admission", () => {
       },
     });
     const first = reduceWorkspaceAction(ready, {
-      type: "run/started",
+      type: "run/submitted",
       sessionId: "session-single-flight",
       tabId: "session-single-flight",
+      attemptId: "attempt-1",
+      input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } },
+      submittedAtMillis: null,
     });
 
     expect(first.accepted).toBe(true);
     expect(first.state.runningSessionIds).toEqual(["session-single-flight"]);
 
     const duplicate = reduceWorkspaceAction(first.state, {
-      type: "run/started",
+      type: "run/submitted",
       sessionId: "session-single-flight",
       tabId: "session-single-flight",
+      attemptId: "attempt-1",
+      input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } },
+      submittedAtMillis: null,
     });
     expect(duplicate.accepted).toBe(false);
     expect(duplicate.state).toBe(first.state);
@@ -56,9 +62,12 @@ describe("Workspace reducer admission", () => {
       openRequestId: "active-reader", status: "running", progress: null,
     } });
     const runDuringOpen = reduceWorkspaceAction(rootSelectionInFlight, {
-      type: "run/started",
+      type: "run/submitted",
       sessionId: "session-opening",
       tabId: "session-opening",
+      attemptId: "attempt-1",
+      input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } },
+      submittedAtMillis: null,
     });
 
     expect(runDuringOpen.accepted).toBe(false);

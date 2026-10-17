@@ -21,6 +21,7 @@ import {
 } from "./browserMockDocuments";
 import { startNativePluginPerformance } from "./pluginPerformanceNative";
 import { QueryCanceledError, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
+import { FormatJobFailure } from "./formatOperation";
 import {
   decodeAwsBucketRegionResolutionResponse,
   decodeBucketDiscoveryResponse,
@@ -78,6 +79,7 @@ import type {
   DocumentRowsWindow,
   OpenAttemptSnapshot,
   QueryRun,
+  RunInput,
   TargetKind,
   WorkspaceActivation,
   WorkspaceEntryPage,
@@ -885,7 +887,7 @@ export const inspectorApi = {
 
   async runQuery(
     sessionId: string,
-    sql: string,
+    input: RunInput,
     observer?: QueryOperationObserver,
   ): Promise<QueryRun> {
     if (!isTauri()) {
@@ -893,29 +895,43 @@ export const inspectorApi = {
       // so the mock's queue has to know a Query holds this Window; otherwise its
       // queued Tabs blame readers for a wait a Query is causing.
       if (observer && browserQueries.has(sessionId)) throw new Error("A Query is already running for this Session");
+      const runId = `mock-run-${nextBrowserRun()} · ${sessionId}`;
       let cancel: (() => void) | null = null;
       const canceled = observer ? new Promise<never>((_resolve, reject) => {
         cancel = () => reject(new QueryCanceledError());
       }) : null;
       if (observer && cancel) {
         browserQueries.set(sessionId, { attemptId: observer.attemptId, cancel });
+        // The mock Worker accepts at once, as a Host's `submitted` would.
+        observer.onAccepted?.(runId);
         observer.onProgress({ state: "running", phase: "execute", completed: null, total: null });
       }
       setBrowserQueryRunning(true);
       try {
-        return await (canceled ? Promise.race([browserRunQuery(), canceled]) : browserRunQuery());
+        return await (canceled ? Promise.race([browserRunQuery(runId), canceled]) : browserRunQuery(runId));
       } finally {
         if (observer && browserQueries.get(sessionId)?.attemptId === observer.attemptId) browserQueries.delete(sessionId);
         setBrowserQueryRunning(false);
       }
     }
-    async function browserRunQuery(): Promise<QueryRun> {
+    async function browserRunQuery(runId: string): Promise<QueryRun> {
       const overview = browserSession(sessionId).overview;
-      const envelope = { runId: `mock-run-${nextBrowserRun()} · ${sessionId}`, sql, durationMs: 880 };
+      // The mock replays its one recorded Query whatever the statement says;
+      // a statement it cannot stand in for fails as the engine's planner
+      // would refuse a write, so a failed Run's page can be looked at.
+      if (!/^\s*(select|with)\b/iu.test(input.sql)) {
+        await mockDelay(null, 360);
+        throw new FormatJobFailure(runId, "failed", "queryPlanningFailed", "sql", {
+          message: "Browser Mock: only a read-only SELECT replays the recorded Query.",
+          stage: "planning",
+          truncated: false,
+        }, false);
+      }
+      const envelope = { runId, sql: input.sql, durationMs: 1500 };
       // The Session's producer replays its own recorded Query.
-      return mockDelay(await browserMockDocumentQueryRun(overview, envelope), 880);
+      return mockDelay(await browserMockDocumentQueryRun(overview, envelope), 1500);
     }
-    return native.runQuery(sessionId, sql, observer);
+    return native.runQuery(sessionId, input, observer);
   },
 
   async cancelQuery(sessionId: string, attemptId: string): Promise<QueryCancelDisposition> {

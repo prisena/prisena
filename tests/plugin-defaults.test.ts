@@ -3,6 +3,7 @@ import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { acceptedLocalSource, createFakeHost, generationResultEnvelope, parquetOpenResult } from "./nativeHostFake";
 import { twoParquetPluginStore } from "./pluginRunFixtures";
+import { runInput } from "./runFixtures";
 
 const full = BUNDLED_PLUGINS[0]!;
 
@@ -59,7 +60,7 @@ describe("whole-plugin defaults", () => {
     const second = (await api.pickSource("second", "file", ["parquet"])).file!;
     expect(second.worker?.workerGroupId).toBe(openOnly.declaration.providerId);
     const before = host.calls.length;
-    await expect(api.runQuery(second.sessionId, "SELECT 1")).rejects.toThrow();
+    await expect(api.runQuery(second.sessionId, runInput("SELECT 1"))).rejects.toThrow();
     expect(host.calls).toHaveLength(before);
     await api.openLatestRevision(first.sessionId, "latest-a");
     expect(host.calls.filter(call => call.command === "resolve_new_plugin_operation")).toHaveLength(2);

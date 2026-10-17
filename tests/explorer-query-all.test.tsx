@@ -8,6 +8,7 @@ import type { WorkspaceActivation } from "../src/types";
 import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
 import { mockQueryRun } from "./tabularFixtures";
 import { completeFormatFrontends, driveWorkspaceSources as harness } from "./workspaceFixtures";
+import { completeRun, submitRun } from "./runFixtures";
 
 function opened(state: InspectorWorkspaceState, id: string) {
   return reduce(state, { type: "session/opened", placement: "current", session: {
@@ -17,8 +18,7 @@ function opened(state: InspectorWorkspaceState, id: string) {
 }
 /** The source Session with one delivered Run. */
 function withRun(state: InspectorWorkspaceState) {
-  state = reduce(state, { type: "run/started", sessionId: "source", tabId: "source" });
-  return reduce(state, { type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryRun });
+  return completeRun(state, "source", mockQueryRun);
 }
 const options = { mode: "focusOrOpen", targetPaneId: "pane-1", query: "selectAll" } as const;
 const existing: WorkspaceActivation = { kind: "existing", sessionIds: ["source"], sourceRevision: mockOverview.sourceRevision };
@@ -36,21 +36,23 @@ test("queries the exact resolved file after an active-Tab change without stealin
   const h = harness(state);
   const gate = deferred<WorkspaceActivation>();
   spyOn(inspectorApi, "activateWorkspaceEntry").mockImplementation(() => gate.promise);
-  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, sql) => ({ ...mockQueryRun, runId: "new-run", sql }));
+  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, input) => ({ ...mockQueryRun, runId: "new-run", sql: input.sql }));
   const pending = h.actions.activateWorkspaceEntry("root", "exact-entry", options);
   h.dispatch({ type: "tab/activate", paneId: "pane-1", tabId: "other" });
   gate.resolve(existing);
   await pending;
   expect(query.mock.calls).toHaveLength(1);
-  expect(query.mock.calls[0]!.slice(0, 2)).toEqual(["source", SELECT_ALL_SQL]);
+  expect(query.mock.calls[0]!.slice(0, 2)).toEqual(["source",
+    { sql: SELECT_ALL_SQL, captureProfile: { runtimeMetrics: "collect" } }]);
   expect(query.mock.calls[0]![2]).toMatchObject({ attemptId: expect.any(String), onProgress: expect.any(Function) });
   expect(runs(h.state())).toHaveLength(2);
   expect(h.state().tabs[olderRun.id]).toBe(olderRun);
   const active = h.state().tabs[h.state().panes[h.state().activePaneId].activeTabId!];
   expect(active.id).toBe("other");
   expect(active.kind).toBe("file");
-  expect(runs(h.state()).find(tab => tab.run.runId === "new-run")?.run.sql).toBe(SELECT_ALL_SQL);
-  expect(h.state().sessions.source.queryDraft).toBe("SELECT count(*) FROM data -- source");
+  expect(runs(h.state()).find(tab => tab.execution.runId === "new-run")?.run?.sql).toBe(SELECT_ALL_SQL);
+  // Query Current File goes through the editor: its draft is the SQL it ran.
+  expect(h.state().sessions.source.queryDraft).toBe(SELECT_ALL_SQL);
   expect(Object.keys(h.state().openAttempts)).toEqual([]);
 });
 
@@ -58,23 +60,23 @@ test("opens and initializes an unopened file before running SELECT all", async (
   let initialized = false;
   const h = harness(createInspectorWorkspaceState(), async () => { initialized = true; });
   spyOn(inspectorApi, "activateWorkspaceEntry").mockResolvedValue({ kind: "opened", overview: { ...mockOverview, sessionId: "fresh" } });
-  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (id, sql) => {
+  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (id, input) => {
     expect(initialized).toBe(true);
     expect(id).toBe("fresh");
-    return { ...mockQueryRun, runId: "fresh-run", sql };
+    return { ...mockQueryRun, runId: "fresh-run", sql: input.sql };
   });
   await h.actions.activateWorkspaceEntry("root", "unopened-entry", options);
   expect(query).toHaveBeenCalledTimes(1);
   expect(runs(h.state())).toHaveLength(1);
   expect(h.state().sessions.fresh.queryDraft).toBe(SELECT_ALL_SQL);
-  expect(runs(h.state())[0].run.sql).toBe(SELECT_ALL_SQL);
+  expect(runs(h.state())[0].run?.sql).toBe(SELECT_ALL_SQL);
 });
 
 test("failed Open retains the query intent for Retry and creates no Run until Open succeeds", async () => {
   const h = harness(createInspectorWorkspaceState());
   spyOn(inspectorApi, "activateWorkspaceEntry").mockRejectedValueOnce(Error("read failed"))
     .mockResolvedValue({ kind: "opened", overview: { ...mockOverview, sessionId: "retried" } });
-  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, sql) => ({ ...mockQueryRun, sql }));
+  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, input) => ({ ...mockQueryRun, sql: input.sql }));
   await h.actions.activateWorkspaceEntry("root", "retry-entry", options);
   const failed = Object.values(h.state().tabs).find(tab => tab.kind === "opening");
   expect(failed?.kind).toBe("opening");
@@ -102,7 +104,7 @@ test("closing an Opening Tab prevents the follow-up query and releases an unatta
   expect(runs(h.state())).toHaveLength(0);
 });
 
-test("query failure keeps prior results and reports a Query error without publishing a Run", async () => {
+test("a refused quick query keeps prior Runs and reports its reason on the editor, not as a Run", async () => {
   const state = withRun(opened(createInspectorWorkspaceState(), "source"));
   const olderRun = runs(state)[0];
   const h = harness(state);
@@ -111,26 +113,37 @@ test("query failure keeps prior results and reports a Query error without publis
   await h.actions.activateWorkspaceEntry("root", "entry", options);
   expect(runs(h.state())).toHaveLength(1);
   expect(h.state().tabs[olderRun.id]).toBe(olderRun);
-  expect(h.state().sessions.source.latestRun).toEqual({ ...mockQueryRun, displayOrdinal: 1 });
-  expect(h.state().sessions.source.queryFailure?.message).toBe("source revision changed");
+  expect(h.state().sessions.source.runs).toHaveLength(1);
+  expect(h.state().sessions.source.refusal?.message).toBe("source revision changed");
   expect(h.state().sessions.source.errorCategory).toBeNull();
   expect(h.state().runningSessionIds).toEqual([]);
   expect(Object.keys(h.state().openAttempts)).toEqual([]);
 });
 
-test("a source retained only by a Run receives a fresh File owner before the quick query", async () => {
+test("a source retained only by a Run gets its File Tab back for the quick query", async () => {
   const h = harness(withRun(opened(createInspectorWorkspaceState(), "source")));
   await h.actions.closeTab("source");
   expect(h.state().tabs.source).toBeUndefined();
-  const activate = spyOn(inspectorApi, "activateWorkspaceEntry").mockResolvedValueOnce(existing)
-    .mockResolvedValue({ kind: "opened", overview: { ...mockOverview, sessionId: "fresh-owner" } });
-  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, sql) => ({ ...mockQueryRun, runId: "fresh-owner-run", sql }));
+  const activate = spyOn(inspectorApi, "activateWorkspaceEntry").mockResolvedValue(existing);
+  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, input) => ({ ...mockQueryRun, runId: "same-session-run", sql: input.sql }));
   await h.actions.activateWorkspaceEntry("root", "entry", options);
-  expect(activate.mock.calls.map(call => call[2])).toEqual(["focusOrOpen", "fresh"]);
-  expect(query.mock.calls[0][0]).toBe("fresh-owner");
+  // The same Session, not a second one: its File Tab reopens on Query.
+  expect(activate.mock.calls.map(call => call[2])).toEqual(["focusOrOpen"]);
+  expect(query.mock.calls[0][0]).toBe("source");
+  expect(h.state().tabs.source).toMatchObject({ kind: "file", route: { root: "query" } });
   expect(runs(h.state())).toHaveLength(2);
-  expect(h.state().sessions.source.latestRun).toEqual({ ...mockQueryRun, displayOrdinal: 1 });
+  expect(h.state().sessions.source.runs.map((record) => record.runId)).toEqual([mockQueryRun.runId, "same-session-run"]);
   expect(Object.keys(h.state().openAttempts)).toEqual([]);
+});
+
+test("an ordinary Explorer open of a source retained only by a Run reopens its File Tab", async () => {
+  const h = harness(withRun(opened(createInspectorWorkspaceState(), "source")));
+  await h.actions.closeTab("source");
+  spyOn(inspectorApi, "activateWorkspaceEntry").mockResolvedValue(existing);
+  await h.actions.activateWorkspaceEntry("root", "entry", { mode: "focusOrOpen", targetPaneId: "pane-1" });
+  expect(h.state().tabs.source).toMatchObject({ kind: "file", route: { root: "file" } });
+  expect(Object.keys(h.state().sessions)).toEqual(["source"]);
+  expect(h.state().panes["pane-1"]?.activeTabId).toBe("source");
 });
 
 test("an unselected format Query never enters reducer or native execution", async () => {
@@ -154,8 +167,7 @@ test("an unselected format Query never enters reducer or native execution", asyn
 });
 
 test("a second quick Query for the same Session is refused without running SQL", async () => {
-  const h = harness(opened(createInspectorWorkspaceState(), "source"));
-  h.dispatch({ type: "run/started", sessionId: "source", tabId: "source" });
+  const h = harness(submitRun(opened(createInspectorWorkspaceState(), "source"), "source"));
   const activate = spyOn(inspectorApi, "activateWorkspaceEntry").mockResolvedValue(existing);
   const query = spyOn(inspectorApi, "runQuery");
   await h.actions.activateWorkspaceEntry("root", "entry", options);

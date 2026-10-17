@@ -109,11 +109,32 @@ fn always_true(_: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Sc
     .into()
 }
 
-/// The one private request every Query operation accepts.
+/// The one private request every Query operation accepts: the Run Input the
+/// Workbench froze when it submitted the Run (ADR-0180 decision 5).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueryRequestV1 {
     pub sql: String,
+    pub capture_profile: QueryCaptureProfileV1,
+}
+
+/// What a Run asks Prisena to capture beside its Results (ADR-0180 decision 9).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueryCaptureProfileV1 {
+    pub runtime_metrics: RuntimeMetricsCapture,
+}
+
+/// Whether Prisena collects the engine's runtime metrics for one Run. An
+/// enumeration rather than a flag, so a capture depth can be added later.
+/// `off` stops Prisena's own capture only: nothing traverses, freezes,
+/// formats or keeps runtime metrics, and the engine's own counters still run.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RuntimeMetricsCapture {
+    #[default]
+    Collect,
+    Off,
 }
 
 /// One result column: the Arrow field's name, its exact type label and the

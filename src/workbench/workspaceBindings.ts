@@ -189,7 +189,7 @@ function sameTabBinding(
       kind: leftKind,
       route: leftRoute,
       producer: leftProducer,
-      queryProgress: leftQueryProgress,
+      closeHeld: leftCloseHeld,
       ...leftRemaining
     } = left;
     const {
@@ -210,7 +210,7 @@ function sameTabBinding(
       kind: rightKind,
       route: rightRoute,
       producer: rightProducer,
-      queryProgress: rightQueryProgress,
+      closeHeld: rightCloseHeld,
       ...rightRemaining
     } = right;
     assertNoRemainingFields(leftRemaining);
@@ -232,7 +232,7 @@ function sameTabBinding(
       && leftKind === rightKind
       && leftRoute === rightRoute
       && leftProducer === rightProducer
-      && leftQueryProgress === rightQueryProgress;
+      && leftCloseHeld === rightCloseHeld;
   }
   if (right.kind !== "run") return false;
   const {
@@ -254,8 +254,9 @@ function sameTabBinding(
     route: leftRoute,
     runId: leftRunId,
     displayOrdinal: leftDisplayOrdinal,
-    sql: leftSql,
+    execution: leftExecution,
     producer: leftProducer,
+    closeHeld: leftCloseHeld,
     ...leftRemaining
   } = left;
   const {
@@ -277,8 +278,9 @@ function sameTabBinding(
     route: rightRoute,
     runId: rightRunId,
     displayOrdinal: rightDisplayOrdinal,
-    sql: rightSql,
+    execution: rightExecution,
     producer: rightProducer,
+    closeHeld: rightCloseHeld,
     ...rightRemaining
   } = right;
   assertNoRemainingFields(leftRemaining);
@@ -301,8 +303,9 @@ function sameTabBinding(
     && leftRoute === rightRoute
     && leftRunId === rightRunId
     && leftDisplayOrdinal === rightDisplayOrdinal
-    && leftSql === rightSql
-    && leftProducer === rightProducer;
+    && leftExecution === rightExecution
+    && leftProducer === rightProducer
+    && leftCloseHeld === rightCloseHeld;
 }
 
 function sameSessionBinding(
@@ -315,9 +318,10 @@ function sameSessionBinding(
     route: leftRoute,
     document: leftDocument,
     runSnapshot: leftRunSnapshot,
+    runExecution: leftRunExecution,
     runPages: leftRunPages,
     producer: leftProducer,
-    latestRun: leftLatestRun,
+    query: leftQuery,
     ui: leftUi,
     actions: leftActions,
     ...leftRemaining
@@ -327,9 +331,10 @@ function sameSessionBinding(
     route: rightRoute,
     document: rightDocument,
     runSnapshot: rightRunSnapshot,
+    runExecution: rightRunExecution,
     runPages: rightRunPages,
     producer: rightProducer,
-    latestRun: rightLatestRun,
+    query: rightQuery,
     ui: rightUi,
     actions: rightActions,
     ...rightRemaining
@@ -344,9 +349,10 @@ function sameSessionBinding(
     && leftRoute === rightRoute
     && leftDocument === rightDocument
     && leftRunSnapshot === rightRunSnapshot
+    && leftRunExecution === rightRunExecution
     && leftRunPages === rightRunPages
     && leftProducer === rightProducer
-    && leftLatestRun === rightLatestRun
+    && leftQuery === rightQuery
     && sameSessionUiState(leftUi, rightUi);
 }
 
@@ -359,7 +365,6 @@ function sameSessionUiState(
     busy: leftBusy,
     error: leftError,
     errorCategory: leftErrorCategory,
-    queryFailure: leftQueryFailure,
     ...leftRemaining
   } = left;
   const {
@@ -367,7 +372,6 @@ function sameSessionUiState(
     busy: rightBusy,
     error: rightError,
     errorCategory: rightErrorCategory,
-    queryFailure: rightQueryFailure,
     ...rightRemaining
   } = right;
   assertNoRemainingFields(leftRemaining);
@@ -375,8 +379,7 @@ function sameSessionUiState(
   return leftQueryDraft === rightQueryDraft
     && leftBusy === rightBusy
     && leftError === rightError
-    && leftErrorCategory === rightErrorCategory
-    && leftQueryFailure === rightQueryFailure;
+    && leftErrorCategory === rightErrorCategory;
 }
 
 function assertNoRemainingFields(value: Record<PropertyKey, never>): void {

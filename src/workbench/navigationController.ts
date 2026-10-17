@@ -1,4 +1,4 @@
-import { runDisplayName } from "./runDisplayName";
+import { runExecutionDisplayName } from "./runDisplayName";
 import { BUILD_QUERY } from "../buildSelection";
 import { formatActionIsRequestable, formatFileRouteIsRequestable, type FormatCapabilities } from "../formats/frontend";
 import { documentPageIdOfRoute } from "../formats/frontend/documentModel";
@@ -62,7 +62,7 @@ export function navigationChoiceLabel(state: InspectorWorkspaceState, choice: Na
   let page: string;
   if (location.kind === "run" && tab.kind === "run") {
     const key = { summary: "navigation.summary", plans: "nav.plans", results: "nav.results", arrow: "nav.arrow" } as const;
-    page = `${runDisplayName(tab.run, t)} · ${t(key[location.route.page])}`;
+    page = `${runExecutionDisplayName(tab.execution, t)} · ${t(key[location.route.page])}`;
   } else if (location.kind === "file" && location.route.root === "file") {
     const id = documentPageIdOfRoute(location.route.file, overview, session.document.descriptors);
     page = overview.document.pages.find(item => item.id === id)?.title

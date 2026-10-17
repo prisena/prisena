@@ -408,7 +408,13 @@ fn backstop() -> FrozenHostJobPolicy {
 }
 
 fn sql_payload(sql: &str) -> PrivateFormatPayload {
-    PrivateFormatPayload::new(serde_json::to_vec(&json!({ "sql": sql })).unwrap()).unwrap()
+    PrivateFormatPayload::new(
+        serde_json::to_vec(
+            &json!({ "sql": sql, "captureProfile": { "runtimeMetrics": "collect" } }),
+        )
+        .unwrap(),
+    )
+    .unwrap()
 }
 
 fn submit(workbench: &Workbench, session: &str, sql: &str) -> String {

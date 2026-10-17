@@ -37,7 +37,7 @@ use prisena_format_worker_runtime::{
 use prisena_model::document::{MAX_QUERY_TABLES, valid_query_table_name};
 use prisena_model::query_result::{
     ObservedEngineOption, QUERY_RUN_RESULT_SCHEMA_V2, QueryRequestV1, QueryRunCoverage,
-    QueryRunResultHeaderV2,
+    QueryRunResultHeaderV2, RuntimeMetricsCapture,
 };
 use prisena_plugin_sdk::adapter::{
     DefaultFormatAdapter, MetadataTable, QueryTable, QueryTableRequest, WorkerTimingStage,
@@ -247,6 +247,7 @@ pub(crate) fn execute_query_job(
                 QueryExecutionResources {
                     memory: job.query_memory.clone(),
                     timing: Some(&context),
+                    runtime_metrics: request.capture_profile.runtime_metrics,
                 },
             ) => output,
         }
@@ -306,6 +307,8 @@ fn check_metadata_tables(tables: &[MetadataTable]) -> Result<(), AdapterFailure>
 struct QueryExecutionResources<'a> {
     memory: Option<QueryMemoryAccount>,
     timing: Option<&'a JobExecutionContext>,
+    /// The Run Input's capture choice; `Collect` unless the request turned it off.
+    runtime_metrics: RuntimeMetricsCapture,
 }
 
 /// Execute against the plugin's tables, then let the plugin validate its
@@ -379,7 +382,11 @@ async fn execute_query_with_resources_async(
     retention: ExecutionRetentionLimits,
     resources: QueryExecutionResources<'_>,
 ) -> Result<DataFusionQueryOutput, QueryFailure> {
-    let QueryExecutionResources { memory, timing } = resources;
+    let QueryExecutionResources {
+        memory,
+        timing,
+        runtime_metrics,
+    } = resources;
     let context = build_context_with_resources(&settings, memory).map_err(|error| {
         QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
     })?;
@@ -498,6 +505,7 @@ async fn execute_query_with_resources_async(
         run_id,
         retention,
         cooperation,
+        runtime_metrics,
         observer,
         boundaries,
     )
@@ -1115,6 +1123,7 @@ mod tests {
                     QueryExecutionResources {
                         memory: Some(memory.clone()),
                         timing: None,
+                        ..Default::default()
                     },
                 ));
             let failure = outcome

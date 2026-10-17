@@ -2,12 +2,17 @@ import type { QueryRun, RunRoutePage, TargetKind, WorkerPresentationBinding } fr
 import { BUNDLED_PLUGINS } from "../formats/frontend/plugins.generated";
 import type { CompiledPlugin } from "../formats/frontend/pluginCapabilities";
 
+const OUTCOME_ONLY: readonly RunRoutePage[] = Object.freeze<RunRoutePage[]>(["summary"]);
+
 /**
- * The Run pages one immutable Run offers, from its own evidence: its Summary
- * always, its Plans when it retained plan artifacts and its Arrow account
- * when it retained batch summaries. Every plugin's Run uses these pages.
+ * The Run pages one Run offers, from its own evidence: its Summary always,
+ * its Plans when it retained plan artifacts and its Arrow account when it
+ * retained batch summaries. A Run with no delivered evidence yet — queued,
+ * running, failed or canceled — has its Summary only, which states its
+ * outcome. Every plugin's Run uses these pages.
  */
-export function offeredRunPages(run: QueryRun): readonly RunRoutePage[] {
+export function offeredRunPages(run: QueryRun | null): readonly RunRoutePage[] {
+  if (run === null) return OUTCOME_ONLY;
   // One stable list per immutable Run, so projections stay referentially equal.
   const cached = offeredPagesByRun.get(run);
   if (cached) return cached;
@@ -22,9 +27,9 @@ export function offeredRunPages(run: QueryRun): readonly RunRoutePage[] {
 
 const offeredPagesByRun = new WeakMap<QueryRun, readonly RunRoutePage[]>();
 
-/** Whether a Run route addresses a page this Run offers; Results always opens its Tool. */
-export function runRouteIsOffered(run: QueryRun, page: RunRoutePage): boolean {
-  return page === "results" || offeredRunPages(run).includes(page);
+/** Whether a Run route addresses a page this Run offers; a delivered Run's Results always opens its Tool. */
+export function runRouteIsOffered(run: QueryRun | null, page: RunRoutePage): boolean {
+  return (run !== null && page === "results") || offeredRunPages(run).includes(page);
 }
 
 /**

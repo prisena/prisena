@@ -11,7 +11,7 @@ import { createInspectorWorkspaceState } from "../src/workbench/workspaceReducer
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
 import { breadcrumbTrail } from "../src/components/workbench/PaneNavigation";
 import { completeFormatFrontends } from "./workspaceFixtures";
-import { noopSessionActions } from "./sessionFixtures";
+import { noopSessionActions, sessionQuery } from "./sessionFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { mockOverview } from "./documentFixtures";
 
@@ -66,15 +66,19 @@ test("page/result/inline-summary titles use the shared name, retaining the exact
     <I18nProvider><RunSummaryPage query={run} onNavigate={() => {}} /></I18nProvider>,
   );
   expect(summary).toContain(`<summary>Run handle</summary><code>${run.runId}</code>`);
+  // The editor page's run line goes by the Run's number alone; its Tab and
+  // pages carry the full name.
   const inline = renderToStaticMarkup(
     <I18nProvider>
       <QueryEditor
-        sessionId="source" query={run} sql="SELECT 1" running={false}
+        sessionId="source" sql="SELECT 1"
+        query={sessionQuery({ runs: [{ runId: run.runId, displayOrdinal: 1, state: "succeeded", durationMs: 1,
+          tabId: "run-tab", input: { sql: run.sql, captureProfile: { runtimeMetrics: "collect" } } }] })}
         completion={{ fields: [], tables: [] }} onSqlChange={() => {}} onRun={async () => {}}
       />
     </I18nProvider>,
   );
-  expect(inline).toContain(`<strong title="${run.runId}">${name}</strong>`);
+  expect(inline).toContain("<strong>Run 1</strong>");
 });
 
 test("breadcrumb and navigation labels project the owner's admitted name", () => {

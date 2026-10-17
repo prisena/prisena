@@ -480,9 +480,13 @@ fn query(
         WorkerOpenReadPolicyV1::default(),
     )
     .unwrap();
-    let payload =
-        PrivateFormatPayload::new(serde_json::to_vec(&serde_json::json!({"sql": SQL})).unwrap())
-            .unwrap();
+    let payload = PrivateFormatPayload::new(
+        serde_json::to_vec(
+            &serde_json::json!({"sql": SQL, "captureProfile": {"runtimeMetrics": "collect"}}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     let start = Instant::now();
     let prepared = h
         .workbench

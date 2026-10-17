@@ -20,7 +20,7 @@ import {
   tabContextMenuEntries,
   workbenchTabSource,
 } from "../src/components/workbench/workbenchContextMenus";
-import { workbenchTabCloseDisabled } from "../src/components/workbench/PaneNavigation";
+import { workbenchTabCloseDisabled, workbenchTabRunPending } from "../src/components/workbench/PaneNavigation";
 import {
   NO_TEXT_SELECTION_ATTRIBUTE,
   repeatClickReachesPastRegion,
@@ -34,7 +34,7 @@ import type {
 } from "../src/types";
 import { mockOverview } from "./documentFixtures";
 import { generationJob } from "./generationFixtures";
-import { fileTabBinding } from "./sessionFixtures";
+import { fileTabBinding, runExecution } from "./sessionFixtures";
 import {
   createWorkbenchLayout,
   type WorkbenchLayoutState,
@@ -61,12 +61,14 @@ function fileTab(tabId: string, sessionId = `session-${tabId}`): FileTab {
   });
 }
 
-function runTab(tabId: string): WorkspaceTabBinding {
+function runTab(tabId: string, state: "succeeded" | "running" = "succeeded"): WorkspaceTabBinding {
   return {
     ...fileTab(tabId),
     kind: "run",
     route: { root: "run", page: "summary" },
     runId: "01JQ4Q7B",
+    displayOrdinal: 1,
+    execution: runExecution({ runId: "01JQ4Q7B", state, durationMs: state === "running" ? null : 10 }),
     producer: null,
   };
 }
@@ -231,6 +233,23 @@ describe("Tab context menu", () => {
     expect(closable.calls).toEqual(["close b"]);
   });
 
+  test("a running Run's own Close asks through the strip while every batch close skips it", () => {
+    const running = runTab("r", "running");
+    const asked: string[] = [];
+    const strip = (tab: WorkspaceTabBinding) => !workbenchTabRunPending(tab);
+    const own = tabMenu({
+      tab: running, tabs: [tabs[0], running], canClose: strip,
+      closeOne: { enabled: () => true, close: (tab) => asked.push(tab.tabId) },
+    });
+    expect(action(own.entries, "tab.close").enabled).toBe(true);
+    action(own.entries, "tab.close").run();
+    expect(asked).toEqual(["r"]);
+    expect(own.calls).toEqual([]);
+    const all = tabMenu({ tab: running, tabs: [tabs[0], running], canClose: strip });
+    action(all.entries, "tab.closeAll").run();
+    expect(all.calls).toEqual(["close a"]);
+  });
+
   test("disables what a Pane of one Tab cannot do, as upstream's preconditions do", () => {
     const alone = tabMenu({ tab: tabs[0], tabs: [tabs[0]], otherPaneId: null });
     expect(action(alone.entries, "tab.close").enabled).toBe(true);
@@ -287,11 +306,16 @@ describe("Tab context menu", () => {
   });
 
   test("reads the strip's own close rule", () => {
-    expect(workbenchTabCloseDisabled(fileTab("a", "running"), ["running"])).toBe(true);
-    expect(workbenchTabCloseDisabled(fileTab("a", "idle"), ["running"])).toBe(false);
-    expect(workbenchTabCloseDisabled({ ...fileTab("a"), closing: true }, [])).toBe(true);
-    expect(workbenchTabCloseDisabled(openingTab("o", null, false), [])).toBe(true);
-    expect(workbenchTabCloseDisabled(openingTab("o", null, true), [])).toBe(false);
+    // A Session's last Tab waits while its Query settles; any other closes.
+    expect(workbenchTabCloseDisabled({ ...fileTab("a", "running"), closeHeld: true })).toBe(true);
+    expect(workbenchTabCloseDisabled(fileTab("a", "idle"))).toBe(false);
+    expect(workbenchTabCloseDisabled({ ...fileTab("a"), closing: true })).toBe(true);
+    expect(workbenchTabCloseDisabled(openingTab("o", null, false))).toBe(true);
+    expect(workbenchTabCloseDisabled(openingTab("o", null, true))).toBe(false);
+    // A running Run's Tab can close: its Close asks first, a batch skips it.
+    expect(workbenchTabCloseDisabled(runTab("r", "running"))).toBe(false);
+    expect(workbenchTabRunPending(runTab("r", "running"))).toBe(true);
+    expect(workbenchTabRunPending(runTab("r"))).toBe(false);
   });
 });
 

@@ -58,6 +58,26 @@ export interface SessionCodeMirrorEditorProps {
 const documents = new Map<string, EditorState>();
 const callbacks = new Map<string, (value: string) => void>();
 const releasedDocuments = new Set<string>();
+const views = new Map<string, EditorView>();
+/** A document whose editor should take focus once it is drawn (Edit SQL). */
+let pendingFocus: string | null = null;
+
+/**
+ * Put the cursor in one Session's SQL editor: at once when it is drawn, or as
+ * soon as it is (Edit SQL and Use this SQL first show the editor page).
+ */
+export function requestSqlEditorFocus(documentId: string): void {
+  pendingFocus = documentId;
+  const view = views.get(documentId);
+  if (view) focusPending(view, documentId);
+}
+
+function focusPending(view: EditorView, documentId: string): void {
+  if (pendingFocus !== documentId) return;
+  pendingFocus = null;
+  // After the page that hosts it is shown and laid out.
+  requestAnimationFrame(() => view.focus());
+}
 const externalDraftSync = Annotation.define<boolean>();
 const PrisenaSQL = StandardSQL.configureLanguage({
   props: [styleTags({ QuotedIdentifier: tags.variableName })],
@@ -107,18 +127,26 @@ export function SessionCodeMirrorEditor({
     const wasReleased = releasedDocuments.delete(documentId);
     const retained = wasReleased ? undefined : documents.get(documentId);
     const extensions = editorExtensions(documentId, ariaLabel, completion);
-    const initial = retained?.doc.toString() === value
-      ? retained
-      : EditorState.create({
-          doc: value,
-          extensions,
-        });
+    // A draft replaced while its editor was not drawn (Use this SQL from a
+    // Run page) is applied as an edit of the retained state, so Undo still
+    // brings the previous SQL back.
+    const initial = retained === undefined
+      ? EditorState.create({ doc: value, extensions })
+      : retained.doc.toString() === value
+        ? retained
+        : retained.update({
+            annotations: externalDraftSync.of(true),
+            changes: { from: 0, to: retained.doc.length, insert: value },
+          }).state;
     const view = new EditorView({ state: initial, parent: host });
     viewRef.current = view;
+    views.set(documentId, view);
+    focusPending(view, documentId);
     return () => {
       if (releasedDocuments.has(documentId)) documents.delete(documentId);
       else documents.set(documentId, view.state);
       callbacks.delete(documentId);
+      if (views.get(documentId) === view) views.delete(documentId);
       view.destroy();
       viewRef.current = null;
     };

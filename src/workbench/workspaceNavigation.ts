@@ -28,7 +28,7 @@ export function workspaceNavigationLocation(state: InspectorWorkspaceState, tabI
     case "opening": return { kind: "opening", tabId };
     case "generation": return { kind: "generation", tabId, jobId: tab.jobId };
     case "file": return { kind: "file", tabId, sessionId: tab.sessionId, route: tab.route };
-    case "run": return { kind: "run", tabId, sessionId: tab.sessionId, runId: tab.run.runId, route: tab.route };
+    case "run": return { kind: "run", tabId, sessionId: tab.sessionId, runId: tab.execution.runId, route: tab.route };
   }
 }
 
@@ -58,7 +58,7 @@ export function workspaceNavigationTarget(state: InspectorWorkspaceState, locati
     const session = state.sessions[location.sessionId];
     if (!session) return { status: "missing" };
     if (location.kind === "run") {
-      if (tab.kind !== "run" || tab.run.runId !== location.runId || !runRouteIsOffered(tab.run, location.route.page)) return { status: "missing" };
+      if (tab.kind !== "run" || tab.execution.runId !== location.runId || !runRouteIsOffered(tab.run, location.route.page)) return { status: "missing" };
     } else {
       if (tab.kind !== "file") return { status: "missing" };
       if (location.route.root === "file") {
@@ -172,17 +172,21 @@ export function reconcileWorkspaceNavigation(
     || (moved && !mapping && !isCompletion(action));
   const intentVersion = previous.intentVersion + (invalidated ? 1 : 0);
   let openIntents = retainRecord(previous.openIntents, (id) => after.openAttempts[id] !== undefined);
+  // A submission's intent lasts until it is accepted or refused: acceptance
+  // is when its Run Tab opens and may take focus (ADR-0180 decision 1).
   let queryIntents = retainRecord(previous.queryIntents, (id) => {
     const tab = after.tabs[id];
-    return tab?.kind === "file" && tab.queryProgress !== undefined && after.runningSessionIds.includes(tab.sessionId);
+    const inFlight = tab?.kind === "file" ? after.sessions[tab.sessionId]?.inFlight : null;
+    return inFlight?.fileTabId === id && inFlight.runId === null
+      && inFlight.attemptId === previous.queryIntents[id]?.attemptId;
   });
   if (action.type === "workspace/open-started" && after !== before && after.openAttempts[action.openRequestId]) {
     openIntents = { ...openIntents, [action.openRequestId]: intentVersion };
   }
-  if (action.type === "run/started" && after !== before) {
+  if (action.type === "run/submitted" && after !== before) {
     const tab = after.tabs[action.tabId];
-    if (tab?.kind === "file" && tab.queryProgress) queryIntents = { ...queryIntents, [action.tabId]: {
-      intent: intentVersion, attemptId: tab.queryProgress.attemptId, presented: current?.tabId === tab.id,
+    if (tab?.kind === "file") queryIntents = { ...queryIntents, [action.tabId]: {
+      intent: intentVersion, attemptId: action.attemptId, presented: current?.tabId === tab.id,
     } };
   }
   const pendingReplay = invalidated ? null : previous.pendingReplay;
@@ -200,7 +204,11 @@ function isUserNavigation(before: InspectorWorkspaceState, after: InspectorWorks
     case "tab/navigate":
     case "workspace/open-started":
     case "generation/tab-opened": return after !== before;
-    case "run/succeeded": return !sameNavigationLocation(activeWorkspaceNavigationLocation(before), activeWorkspaceNavigationLocation(after));
+    case "run/accepted":
+    case "run/succeeded":
+    case "session/editor-requested":
+    case "session/file-tab-reopened":
+      return !sameNavigationLocation(activeWorkspaceNavigationLocation(before), activeWorkspaceNavigationLocation(after));
     case "session/opened": return !action.openRequestId && after !== before;
     default: return false;
   }
@@ -208,7 +216,8 @@ function isUserNavigation(before: InspectorWorkspaceState, after: InspectorWorks
 
 function isCompletion(action: InspectorWorkspaceAction): boolean {
   return action.type === "session/opened" || action.type === "workspace/open-resolved-existing"
-    || action.type === "run/succeeded" || action.type === "run/failed" || action.type === "run/canceled";
+    || action.type === "run/accepted" || action.type === "run/succeeded" || action.type === "run/failed"
+    || action.type === "run/canceled";
 }
 
 function openingMapping(before: InspectorWorkspaceState, after: InspectorWorkspaceState, action: InspectorWorkspaceAction) {

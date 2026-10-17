@@ -4,6 +4,7 @@ import { tableFromArrays } from "apache-arrow";
 import { documentRowsFrame, queryFrame } from "./tabularFixtures";
 import type { WorkspaceEntry } from "../src/types";
 import { completeNativeCapabilities, createFakeHost, generationResultEnvelope, parquetOpenResult, queryRunEnvelope, type FakeHostScript } from "./nativeHostFake";
+import { runInput } from "./runFixtures";
 
 const capabilities = completeNativeCapabilities();
 
@@ -286,7 +287,7 @@ describe("native inspector data layer", () => {
         if (command === "dispatch_format_operation") return { privatePayload: parquetOpenResult() };
         expect(functionId).toBe("parquet.query");
         expect(sessionHandle).toBe("session-handle-0001");
-        expect(payload).toEqual({ sql: "select 1" });
+        expect(payload).toEqual({ sql: "select 1", captureProfile: { runtimeMetrics: "collect" } });
         return {
           privatePayloadBytes: queryFrame({
             runId: "job-2", sql: "select 1", targetRevision: "mtime·1",
@@ -301,7 +302,7 @@ describe("native inspector data layer", () => {
     });
     await listWorkspace(native);
     await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
-    const result = await native.runQuery("session-handle-0001", "select 1");
+    const result = await native.runQuery("session-handle-0001", runInput("select 1"));
     expect(result.providerId).toBe("prisena.plugin.parquet.v1");
     expect(result.runId).toBe("job-2");
     expect(result.status).toBe("completed");
@@ -335,11 +336,16 @@ describe("native inspector data layer", () => {
     const fetchedBefore = host.commands().filter(command => command === "fetch_format_job_result").length;
     const readings: unknown[] = [];
     const held = host.held();
-    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", {
+    const accepted: string[] = [];
+    const running = native.runQuery(opened.overview.sessionId, runInput("SELECT 1"), {
       attemptId: "attempt-query-1",
+      onAccepted: (runId) => { accepted.push(runId); },
       onProgress: reading => { readings.push(reading); },
     });
     await held;
+    // The Job's `submitted` accepted the Run once, before its first reading.
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]).toMatch(/\S/u);
     // The pushed progress reached the observer; the Job still runs.
     expect(readings).toEqual([{ state: "running", phase: "execute", completed: "0", total: "2" }]);
     expect(await native.cancelQuery(opened.overview.sessionId, "another-attempt")).toBe("notRegistered");
@@ -373,7 +379,7 @@ describe("native inspector data layer", () => {
     const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-before-query-cancel");
     if (opened.kind !== "opened") throw new Error("expected a Session");
     const fetchedBefore = host.commands().filter(command => command === "fetch_format_job_result").length;
-    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", {
+    const running = native.runQuery(opened.overview.sessionId, runInput("SELECT 1"), {
       attemptId: "early-query", onProgress() {},
     });
     await dispatchEntered;
@@ -412,7 +418,7 @@ describe("native inspector data layer", () => {
     const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-query-too-late");
     if (opened.kind !== "opened") throw new Error("expected a Session");
     const held = host.held();
-    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", {
+    const running = native.runQuery(opened.overview.sessionId, runInput("SELECT 1"), {
       attemptId: "late-query", onProgress() {},
     });
     const queryJob = await held;

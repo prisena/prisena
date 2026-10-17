@@ -254,7 +254,7 @@ impl HostedPlugin {
                 function_id,
                 session_handle,
                 PrivateFormatPayload::new(
-                    serde_json::to_vec(&serde_json::json!({ "sql": sql })).unwrap(),
+                    serde_json::to_vec(&serde_json::json!({ "sql": sql, "captureProfile": { "runtimeMetrics": "collect" } })).unwrap(),
                 )
                 .unwrap(),
                 Self::policy(),

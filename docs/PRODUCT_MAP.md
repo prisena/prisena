@@ -48,7 +48,7 @@ flowchart LR
   Structure --> Preview["Bounded data Preview"]
   Structure --> Inspect["Page detail, read as a Page opens"]
   File --> Query["SQL draft against data and its metadata tables"]
-  Query --> Run["Successful immutable Run Tab"]
+  Query --> Run["One Run Tab per accepted Run"]
   Run --> Evidence["Summary / offered Plans / Results / Arrow"]
   File --> Latest["Open Latest: new Session and File Tab"]
   Generate["TPC-H test-data generation"] --> Output["New local output tree"]
@@ -56,8 +56,9 @@ flowchart LR
 ```
 
 A picker-open creates an independent File Tab and Inspection Session. Ordinary
-Explorer activation focuses an already-open exact Revision or opens a new one;
-explicit fresh actions always open a new Session. A Workspace Root is bounded
+Explorer activation focuses an already-open exact Revision, gives a live
+Session that only Run Tabs still reference its File Tab back, or opens a new
+one; explicit fresh actions always open a new Session. A Workspace Root is bounded
 source discovery, not a dataset or owner of the resulting Tabs. Selecting a
 second local or remote path opens another owning Window or focuses its existing
 owner. Closing or refreshing the Root leaves open work intact.
@@ -69,23 +70,25 @@ owner. Closing or refreshing the Root leaves open work intact.
 | Overview and structure | The Parquet Inspection Document: Overview, Schema and schema fields, Row Groups, Row Group, Column Chunk and physical Page pages, linked and listed lazily in the Outline, with bounded table windows. Every layer page opens with its figures, then one picture of its parts, then its details ([ADR-0177](decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md)): the Row Groups listing states how its Row Groups are sized (median rows and stored bytes with their least and most, page-index coverage, declared sort orders) over every Row Group's stored bytes in file order; a Row Group and a Column Chunk state their rows or values, chunks or nulls, physical Pages and stored bytes over their Structure overview; a physical Page states its rows, values, nulls and stored bytes over where its bytes go. Every level states stored and decoded sizes: a Compressed figure reads "of {uncompressed} uncompressed · {ratio}×", the Row Groups and Column Chunks tables list Compressed, Uncompressed and Ratio, and the Row Group, Column Chunk and Page layout facts state all three | Open-time captured structure projected as pages; navigation does not recapture the file. The Worker states the byte counts and ratio as typed values (`detailParts`); the Workbench formats them |
 | Schema column catalog | The Parquet Schema page is a disclosable, sortable, filterable tree-table with one row per schema node: types with their family marks, repetition, field id, def/rep levels and column ordinal, then what the node's leaves store across every Row Group — codec (`mixed` when Row Groups disagree), every encoding, compressed and uncompressed bytes, ratio, values, nulls, Row Groups and Column Index/Offset Index/Bloom filter presence (all, some, none) — with groups rolling up their leaves, under the schema's shape figures and each leaf's stored bytes drawn largest first. Each row opens a field page: storage figures, a picture of a leaf's Column Chunk in every Row Group or a group's member leaves, declaration, a storage summary, and a leaf's Column Chunk in every Row Group (linked to the Row Group and Column Chunk pages) or a group's Members. The CSV Schema page is a flat tree-table of the inferred columns | Folded once per Session from the retained footer's Column Chunk facts (no source read); nulls are summed only when every chunk reports them, otherwise stated as absent with a warning; physical Page counts are not part of the catalog. A table stops at 4,096 rows or 1.5 MiB of rows with a warning; the Outline lists every field |
 | Quick Look | The Parquet plugin's custom block, titled Structure overview, on the Overview, Row Group and Column Chunk pages: retained structural measurements with drills to the same pages; on the Overview it first draws the file's layout, its byte regions to scale and the references that locate them | A projection of captured evidence, not a new scan or independent lifetime |
-| Data Preview | One replaceable, page-local File-Tab window in the Preview Tool, read from the current page's rows on an explicit action; per-row Row Group, Page and Page-row annotations beside the rows. While the Session's own Query runs its reads are disabled with the reason | Bounded live rows; positions are annotations, never logical rows; no Query Run, Plan or Latest-Run fallback |
+| Data Preview | One replaceable, page-local File-Tab window in the Preview Tool, read from the current page's rows on an explicit action; per-row Row Group, Page and Page-row annotations beside the rows. While the Session's own Query runs its reads are disabled with the reason | Bounded live rows; positions are annotations, never logical rows; no Query Run, Plan or Run fallback |
 | Page detail | A physical Page's own page completes itself with its detail read ([ADR-0160](decisions/0160-read-a-pages-detail-when-it-opens.md)): header facts in the Properties Tool, a preview of the Page's first 64 bytes, decompressed layout and value provenance on the page, and decoded physical entries in the Physical entries Tool | Read from the source when a local Page is shown, and on the page's Read for a remote one; the Page's retained facts stay if it fails; physical positions are not logical rows or inferred byte spans |
 | Page bytes | The Page's Bytes page ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)), opened from its preview or its Bytes read and filling its pane as the Query editor does: its complete bytes on disk from the header through the stored payload, in Page or file offsets, and for a compressed Page its decompressed payload in payload offsets, as hexadecimal or binary with ASCII, as many bytes a row as the width allows; a strip and legend of its parts, each in its own hue; a go-to offset; one byte or a span selected by pressing bytes (a click, then Shift- or ⌘-click; a press dragged across them, scrolling the grid when held past its edge; Shift and the arrow keys; ⌘A), a legend entry selecting its part. The Selected bytes Tool, in the bottom Panel by default, states the selection's offsets and length, one byte in each base or a span's hexadecimal and UTF-8 text, the little-endian numbers exactly its length holds (1, 2, 4 or 8 bytes, or exactly one varint), the header field that holds it with every field of the header, each selecting its bytes, and its parts' decoded facts | 16 KiB windows read as the reader browses, at most 32 held; readings and text only for selections of at most 64 bytes; a payload decoded only within the 8 MiB limit; fields only for the header and only from the bytes the detail read checked; no per-value byte spans, copy, big-endian readings, numbers of other lengths, byte-range input or editing |
-| Query | Read-only DataFusion SQL against the fixed table `data`, bound to the Session's exact source Revision, and against the metadata tables a plugin registers beside it (Parquet: `row_groups`, `column_chunks`, `pages`, built from the retained structure with no read of the file); completion offers each table's columns and a Run names the tables it read | One unfinished Query per Session; successful execution drains the output stream. Result transport is moving to Arrow IPC (`docs/SIMPLIFICATION_PLAN.md`, phase P4) |
-| Run | Immutable producer-owned Summary, offered Plans, Results and Arrow views | Authoritative totals stay distinct from bounded captured rows/batches and unavailable evidence |
+| Query | The editor page: read-only DataFusion SQL against the fixed table `data`, bound to the Session's exact source Revision, and against the metadata tables a plugin registers beside it (Parquet: `row_groups`, `column_chunks`, `pages`, built from the retained structure with no read of the file); completion offers each table's columns and a Run names the tables it read. A "Collect metrics" checkbox beside Run (on for a new file, kept per Session) and one line for the Current Run: its state, Go to Run N, "SQL changed since Run N" and the Runs menu (every open Run and the 100 most recently closed, each with Use this SQL) | One unfinished Query per Session: while the Current Run waits or runs, Run is its Cancel. A submission refused before the Worker accepts it is not a Run and says why beside Run. Successful execution drains the output stream. With metrics off the Run keeps its Results and all four plan phases, the Executed one without runtime metrics |
+| Run | One Run Tab per accepted Run, opened at acceptance with its queued or running page and Cancel, then its own outcome: a succeeded Run's immutable producer-owned Summary, offered Plans, Results and Arrow views; a failed Run's typed failure (`workerLost` when its Worker stopped); a canceled Run's note. Every Run page has Edit SQL, and Use this SQL while the editor differs | Authoritative totals stay distinct from bounded captured rows/batches and unavailable evidence. Run numbers are assigned at acceptance and never reused; closing a Run Tab releases its evidence and keeps its record, and the Tab is not reopened |
 | Plans | Native artifacts with available Map/Profile/Raw and same-Run Phase Pair presentation | Optional evidence is labelled; raw text does not establish scan bindings or semantic comparison |
 | Inspection Document (every plugin) | Outline and pages of typed blocks from the plugin's Open; retained pages projected on navigation, live pages only on the link or Read that asks for them; `rows` windows read on an explicit action and paged, except that the Preview Tool reads the page it shows while the reader sees it on a local source (ADR-0179). While the Session's own Query holds its Worker lane, live-read actions (Read rows, Read into Preview, a page's Read or Read detail, links to live pages) are drawn disabled with "Waits for the running Query on this Session", and a read that still arrives is refused with that typed reason where it was asked for | Retained pages are projections of the Open's evidence and never wait; only a live page or a rows window reads the source; a refusal makes no native call; the Browser Mock replays recorded Worker responses |
 
-A failed or canceled Query remains an attempt on its File Tab and leaves the
-previous Latest successful Run intact. Each successful execution creates its own
-Run Tab; later Queries do not rewrite older Run evidence. Completion
-selects the new Run only if no newer navigation superseded the initiating
-browsing intent. Every plugin's Run
+Every accepted Run, succeeded, failed or canceled, has its own Run Tab and
+number; later Runs do not rewrite older Run Tabs. Acceptance shows the new Run
+only if no newer navigation superseded the initiating browsing intent. Closing
+a queued or running Run's Tab cancels the Run after a confirmation; batch
+closes skip it. Every plugin's Run
 uses the shared Run pages; a Run offers Plans and Arrow only when its own
 evidence retained them.
 
-Open Latest creates a new Session/File Tab. The previous Revision and Run
+Open Latest and Reopen create a new Session/File Tab carrying the draft and the
+metrics checkbox, with an empty Runs menu; after Reopen, the old Run pages'
+Edit SQL and Use this SQL reach the new editor. The previous Revision and Run
 provenance remain unchanged. Revision witnesses are not file copies or universal
 content hashes, so retained structure can stay readable when later live reads
 fail because the source changed.
@@ -98,7 +101,8 @@ Split Tree. Moving a Tab, splitting a Pane or detaching an Editor Window is a
 layout operation: it does not reread the source, create a Session or rerun SQL.
 An Editor Window presents its existing owner's work; it is not another Workspace.
 Closing it closes its Tabs as their own Close would; a Tab that cannot close
-then, such as one with a running Query, returns to the main window. Dragging a
+then, such as a queued or running Run's Tab (neither asked about nor
+canceled), returns to the main window. Dragging a
 Tab out or Move All Tabs Back to Main Window keeps it (ADR-0172).
 
 Back/Forward shares at most 50 Tab/page positions across that Workspace's

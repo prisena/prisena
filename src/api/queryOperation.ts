@@ -1,9 +1,15 @@
 import type { QueryExecutionReading } from "../types";
 import type { FormatJobReading } from "./formatOperation";
 
-/** Status callbacks are observations of one accepted Query, not new Jobs. */
+/** Status callbacks are observations of one submitted Query, not new Jobs. */
 export interface QueryOperationObserver {
   readonly attemptId: string;
+  /**
+   * The Host and Worker accepted the submission: the Job's `submitted`, which
+   * names the Run (ADR-0180 decision 1). Called at most once, before any
+   * reading and before the Query settles.
+   */
+  onAccepted?(runId: string): void;
   onProgress(reading: QueryExecutionReading): void;
 }
 

@@ -24,7 +24,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, `restoreWorkbenchLayout`, `transitionMaskedWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own seven fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, stacked Views' shares and every sash's range, snap line and reset (ADR-0174), responsive suppression, transient maximize/occlusion, reset defaults, which remembered layout it accepts, and the startup Welcome's mask; never own active-Tab policy, Workspace, Editor subroutes, evidence state, or the I/O that remembers a layout (`src/workbenchState.ts`, ADR-0173) |
 | Workbench Tab state | Discriminated File/Run/generation/opening Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route over its Session's document pages, its bounded inline `rows` windows and one replaceable page-local Preview window; a File Route may name a `view` of its page, `bytes` (ADR-0178), a place one level below the page for history, scroll, busy state and the breadcrumb (`inspectionRouteKey`) that every Tool, the Outline row and the page's reads follow as the page itself (`inspectionRoutePage`, `documentPageIdOfRoute`); let a Run Tab own one immutable successful Run snapshot and mutable Run Route; let a generation Tab (ADR-0092) own one Session-less copy of a generation snapshot that follows the live job only while it runs |
 | Opening Tab state | Correlation-bound `opening` Tab and source Open transitions under `src/workbench/` (ADR-0116) | Own the pending source's Tab placement, progress projection, cancellability and failure surface without a Session; replace that exact moved/reordered slot on successful publication, release the placeholder on every terminal path, and remove canceled Tabs only after native drain. Carry name, path, remoteness and a replayable origin as request-time display hints, never derived from progress. Display requested local metadata bytes separately from received remote bytes; only the latter supports average download speed |
-| Inspection Session state | The one typed Document state (`src/workbench/documentState.ts`) under Workbench-owned bindings | Own one Revision, the Inspection Document and the pages, deferred-page descriptors and outline listings projected from it, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
+| Inspection Session state | The one typed Document state (`src/workbench/documentState.ts`) under Workbench-owned bindings | Own one Revision, the Inspection Document and the pages, deferred-page descriptors and outline listings projected from it, SQL draft, metrics checkbox, Run Records (ADR-0180), and native lifetime until its final File/Run Tab closes |
 | Source adapter | `inspectorApi` in `src/api/index.ts`, the Job client `src/api/formatOperation.ts`, the generated validators behind `src/api/wire.ts`, and the Document, rows and Run decoders | Decode Tauri command replies, Job Channel events and framed responses, or Browser Mock replays of recorded Worker payloads |
 | Native Workspace Root registry | `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or prepared S3 Mount Root per native Window, bounded lazy enumeration, opaque references, generation invalidation of subsequent discovery, candidate activation guarded **at acceptance**, and discovery-only removal. ADR-0117 makes the wait between acceptance and capture unbounded, so an accepted request carries its own native source grant and is no longer re-checked against the Root's generation; refreshing or removing a Root affects later discovery, not a request already accepted |
 | Workbench host | The `Workbench`, `FormatWorkerRegistry` and `ProcessWorkbenchRuntime` in `crates/prisena-core/src/host.rs` | Own Window-scoped opaque Host Session Handles, safe Worker Presentation Bindings, bounded Session Presentation Records, atomic decoded-result attachment, File/Run reference counts, epoch-loss state, submission retirement and background release; the Host performs no structure or cross-Worker resource admission |
@@ -62,7 +62,7 @@ where the routed page states none — the file's path and Revision among its
 Source facts, not repeated on the subject line (ADR-0175); it states
 nothing while the routed page is still being read, and must not invent logs,
 chronology, timestamps, native observations, or query Results; Preview never falls back to
-Latest Run; and Run Result resolves only the active Run Tab's immutable
+a Run; and Run Result resolves only the active Run Tab's immutable
 snapshot. A document page's Properties read asks the Dock to show the
 Properties Tool through the one intent the editor subtree may send, `view.reveal`
 (`WorkbenchToolRevealScope`); it never places the View. Outline disclosure
@@ -147,29 +147,51 @@ registry, or detached window.
   and on the page's Read for a remote one.
 - A rows window is File-Tab-, Session-, Revision-, page- and scope-local
   inspection state. It creates no Run ID or Plan, does not enter Query, and
-  never replaces Latest Run. A card reads windows of 50 rows (at most 100 per
+  never touches the Session's Runs. A card reads windows of 50 rows (at most 100 per
   request, the Document bound); a File Tab holds at most eight. Metadata
   paging and rows paging remain independent.
-- A successful query appends one Run Tab with an immutable common envelope
-  and the shared framed result; the Run offers Summary, Plans, Results and
-  Arrow as its own evidence allows. It replaces only its owning Session's
-  Latest Run pointer and leaves the File Tab in Query. A failed query stays in
-  Query and preserves the Session's prior successful Run and all older Run
-  Tabs; later Runs never rewrite older open Run Tabs.
-- Admitting a successful Run assigns a Workspace-wide monotonic display ordinal,
-  starting at 1; closing Tabs or Sessions and changing the Root never reuses it.
+- Every accepted Run gets its own Run Tab (ADR-0180). Only the File Tab's
+  Query page (the editor page) starts one, one at a time per Session; it
+  freezes the SQL and the Session's metrics checkbox into the Run Input
+  (`captureProfile.runtimeMetrics`, `collect` by default for a new file) and
+  submits. The Job's `submitted` is acceptance: the Run Tab opens then, in the
+  Pane of the File Tab that submitted it, queued or running with its Cancel,
+  and takes focus only if the reader has not moved since pressing Run. The
+  File Tab stays in Query. A submission refused before acceptance is not a
+  Run: no Tab, no number, and its reason stays beside Run on the editor page.
+  The Run Tab then holds its own outcome for good: a succeeded Run's Summary,
+  Plans, Results and Arrow as its evidence allows, a failed Run's typed
+  failure (`workerLost` when its Worker stopped), or a canceled Run's note;
+  later Runs never rewrite older Run Tabs.
+- The Session keeps its Run Records in acceptance order (number, frozen Run
+  Input, state, duration, open Tab); the last is the Current Run, whatever its
+  state. The editor page's one run line states the Current Run, offers Go to
+  Run N while its Tab is open, and marks "SQL changed since Run N" when the
+  draft differs beyond whitespace; the Runs menu lists every open Run and the
+  100 most recently closed, each with Use this SQL. While the Current Run is
+  queued or running, Run becomes its Cancel and the Session's live reads wait
+  as before.
+- Every Run page carries Edit SQL, and Use this SQL while the editor holds
+  different SQL. Both reach the editor of the Run's Session — after Reopen,
+  the Session that replaced it — reopening a closed File Tab beside the Run
+  Tab; Use this SQL replaces the draft as one undoable edit and runs nothing.
+- Admitting a Run (at acceptance) assigns a Workspace-wide monotonic display
+  ordinal, starting at 1; failed and canceled Runs keep theirs, a refused
+  submission takes none, and closing Tabs or Sessions and changing the Root
+  never reuses it.
   The sequence is process-local presentation, never persisted (ADR-0019) or part
   of Run identity. Tabs, breadcrumbs, Quick Access, page headers and result titles
   pair it with a whitespace-collapsed SQL excerpt of at most 64 Unicode code points,
   including an ellipsis when cut. Editor Windows project the owner's same name.
   Exact SQL and `runId` stay unchanged; the handle remains in details and hover text.
 - Query failures retain their typed code, subject and bounded native diagnostic
-  through the reducer. The Query editor owns the primary alert; shell and
-  Properties do not repeat it. Planning guidance names only the Session's real
-  tables (`data` first, followed by the overview's retained metadata tables).
-  Raw diagnostics and truncation/omission markers remain secondary, verbatim
-  evidence; ADR-0164's diagnostic whitelist stays unchanged. A successful Query
-  clears the failure while earlier Run Tabs stay retained.
+  through the reducer. A failed Run's page owns its primary alert, a refused
+  submission's is beside Run on the editor page; shell and Properties do not
+  repeat either. Planning guidance names only the Session's real tables
+  (`data` first, followed by the overview's retained metadata tables). Raw
+  diagnostics and truncation/omission markers remain secondary, verbatim
+  evidence; ADR-0164's diagnostic whitelist stays unchanged. The next
+  accepted Run clears a refusal while earlier Run Tabs stay retained.
 - The shared Outline is a presentation-only projection of the document's
   outline within its bounds. It is collapsed by default, lists a node's
   children lazily through the node's own retained listing (at most 4,096
@@ -199,13 +221,25 @@ registry, or detached window.
   document-link action, never an unregistered Route. Breadcrumb discovery
   does not restart a reader-canceled Outline reveal.
 - The Session owns its Revision, the pages and listings projected from its
-  document, SQL draft, and Latest successful Run pointer, but no durable
-  presentation Route. Equal paths or Revisions do not imply shared frontend or
-  native Session state.
+  document, SQL draft, metrics checkbox, Run Records (and so its Current Run)
+  and, after Reopen, the link to the Session that replaced it, but no durable
+  presentation Route. Reopen and Open Latest copy the draft, the metrics
+  checkbox and the page position into a new Session whose Runs menu starts
+  empty. Equal paths or Revisions do not imply shared frontend or native
+  Session state.
 - Each Pane owns one ordered group of File and Run Tabs, its active Tab, and
-  layout position. Closing a Tab releases the native Session only after its
-  final File/Run Tab reference closes. Tab movement performs no native I/O;
-  ordinary side-by-side layout creates no Comparison semantics.
+  layout position. Closing a Run Tab releases its evidence and keeps its
+  record; a closed Run Tab is not reopened. Closing a queued or running Run's
+  Tab cancels the Run after the reader confirms (a late cancel still closes);
+  batch closes skip such Tabs. Closing an Editor Window by hand sends such a
+  Tab back to the main window without asking or canceling. A File Tab closes
+  while its Run runs; closing a Session's last Tab releases the native Session
+  once its Query has settled. An Explorer open or Query Current File of a
+  source whose live Session only Run Tabs still reference reopens that
+  Session's File Tab instead of opening a second Session; Query Current File
+  replaces the draft with `SELECT * FROM data` as one undoable edit, then runs
+  it as Run does. Tab movement performs no native I/O; ordinary side-by-side
+  layout creates no Comparison semantics.
 - A read the Session's producer cannot serve now is explained on the card or
   Tool that would offer it, never dispatched.
 - Do not transfer unbounded result row sets or full Arrow arrays into the
@@ -272,7 +306,7 @@ registry, or detached window.
   the Tools it admits, stay until the page it returns replaces them. Starting a
   Preview read activates Preview in its current region before that window
   advances through loading to a terminal state; the window is the File Tab's
-  and never reveals Latest Run as a fallback. While the Dock's projection
+  and never reveals a Run as a fallback. While the Dock's projection
   shows the Preview Tool (its region open, and it the Panel's selected Tool
   or an expanded Side Bar View; mounted and hidden is not shown) and the Tab
   holds no window of the page it shows, the Tool reads that page's rows

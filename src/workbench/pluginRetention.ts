@@ -16,7 +16,6 @@ export interface PluginRetentionReading {
   readonly liveSessions: number;
   readonly fileTabs: number;
   readonly runTabs: number;
-  readonly latestReferences: number;
   readonly logicalRuns: number;
   readonly runObjects: number;
   readonly payloadObjects: number;
@@ -44,7 +43,7 @@ export function inspectPluginRetention(state: InspectorWorkspaceState, activeLea
       current = {
         reading: {
           ...(key ? { providerId: key } : {}), sessions: 0, liveSessions: 0,
-          fileTabs: 0, runTabs: 0, latestReferences: 0, logicalRuns: 0, runObjects: 0,
+          fileTabs: 0, runTabs: 0, logicalRuns: 0, runObjects: 0,
           payloadObjects: 0, encodedBytes: 0, unknownEncodedRuns: 0
         }, logical: new Set(), runs: new Set(), payloads: new Set()
       };
@@ -52,9 +51,8 @@ export function inspectPluginRetention(state: InspectorWorkspaceState, activeLea
     }
     return current;
   };
-  const addRun = (run: QueryRun, role: "runTabs" | "latestReferences", owner?: string) => {
+  const addRun = (run: QueryRun, owner?: string) => {
     const current = group(run.providerId ?? owner);
-    current.reading[role] += 1;
     current.runs.add(run);
     // The retained Arrow rows are the Run's one heavy payload object.
     current.payloads.add(run.table);
@@ -75,7 +73,6 @@ export function inspectPluginRetention(state: InspectorWorkspaceState, activeLea
     const current = group(provider);
     current.reading.sessions += 1;
     current.reading.liveSessions += Number(sessionIsLive(session));
-    if (session.latestRun) addRun(session.latestRun, "latestReferences", provider);
   }
   for (const id in state.tabs) {
     if (!Object.hasOwn(state.tabs, id)) continue;
@@ -84,8 +81,11 @@ export function inspectPluginRetention(state: InspectorWorkspaceState, activeLea
     if (tab.kind !== "file" && tab.kind !== "run") continue;
     const session = state.sessions[tab.sessionId];
     const provider = session?.worker?.workerGroupId ?? session?.overview.worker?.workerGroupId;
-    if (tab.kind === "run") addRun(tab.run, "runTabs", provider);
-    else group(provider).reading.fileTabs += 1;
+    if (tab.kind === "run") {
+      // A Run Tab holds evidence only once its Run delivered it.
+      group(tab.run?.providerId ?? provider).reading.runTabs += 1;
+      if (tab.run) addRun(tab.run, provider);
+    } else group(provider).reading.fileTabs += 1;
   }
   return Object.freeze({
     truncated, activeLeases,
@@ -95,12 +95,12 @@ export function inspectPluginRetention(state: InspectorWorkspaceState, activeLea
   });
 }
 
-const retentionActions = new Set(["session/opened", "run/succeeded", "session/close-started",
+const retentionActions = new Set(["session/opened", "run/accepted", "run/succeeded", "session/close-started",
   "session/close-succeeded", "session/close-failed", "tab/close", "tab/move", "tab/split",
   "editor-window/detach", "editor-window/return", "editor-window/move-tab", "workers/directory-applied"]);
 const metricStages: readonly [keyof Omit<PluginRetentionReading, "providerId" | "encodedBytes">, PluginPerformanceStage][] = [
   ["sessions", "retainedSessions"], ["liveSessions", "retainedLiveSessions"], ["fileTabs", "retainedFileTabs"],
-  ["runTabs", "retainedRunTabs"], ["latestReferences", "retainedLatestReferences"], ["logicalRuns", "retainedLogicalRuns"],
+  ["runTabs", "retainedRunTabs"], ["logicalRuns", "retainedLogicalRuns"],
   ["runObjects", "retainedRunObjects"], ["payloadObjects", "retainedPayloadObjects"], ["unknownEncodedRuns", "retainedUnknownBytes"],
 ];
 
@@ -120,7 +120,7 @@ export function createPluginRetentionRecorder(log: PluginPerformanceLog = plugin
       // Emit retirement to zero for a provider that disappeared completely.
       if (!snapshot.truncated) for (const provider of providers) if (!seen.has(provider)) readings.push({
         ...(provider ? { providerId: provider } : {}), sessions: 0, liveSessions: 0, fileTabs: 0, runTabs: 0,
-        latestReferences: 0, logicalRuns: 0, runObjects: 0, payloadObjects: 0, encodedBytes: 0, unknownEncodedRuns: 0,
+        logicalRuns: 0, runObjects: 0, payloadObjects: 0, encodedBytes: 0, unknownEncodedRuns: 0,
       });
       providers = seen;
       for (const reading of readings) {

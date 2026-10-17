@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { parquetOpenResult } from "./nativeHostFake";
 import { performanceNative, withPluginPerformance } from "./pluginFixtures";
+import { runInput } from "./runFixtures";
 
 test("accepted Query cancel separates control acknowledgement from terminal drain", async () => {
   const { host, native, uploads, snapshots } = performanceNative("private_secret.parquet", ({ command }) => (
@@ -14,7 +15,7 @@ test("accepted Query cancel separates control acknowledgement from terminal drai
     uploads.length = 0;
     const held = host.held();
     const running = native.runQuery(picked.file.sessionId,
-      "SELECT private_secret FROM data",
+      runInput("SELECT private_secret FROM data"),
       { attemptId: "cancel-attempt-1", onProgress() {} });
     await held;
     expect(await native.cancelQuery(picked.file.sessionId, "cancel-attempt-1")).toBe("accepted");

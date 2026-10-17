@@ -31,11 +31,10 @@ import { useNavigationScroll } from "./useNavigationScroll";
 import { DocumentFileView } from "../document/DocumentFileView";
 import { DocumentWorkbenchReadsScope, type DocumentWorkbenchReads } from "../document/documentWorkbenchReads";
 import { DeferredPlanPane } from "../plan/DeferredPlanPane";
-import { QueryLoadingPage } from "../query/QueryLoadingPage";
-import { QueryLoadingStatus } from "../query/QueryLoadingStatus";
 import {
   QueryEditor,
 } from "../query/QueryViews";
+import { RunPage } from "../run/RunPage";
 import { RevisionAccountPage } from "../revision/RevisionAccountPage";
 import type { SqlCompletionSchema } from "../sql-editor/sqlCompletionModel";
 import {
@@ -115,8 +114,7 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
     workspaceActions,
   ]);
   const key = navigationScrollKey(session.tab);
-  const heightMode = routeHeightMode(session.route);
-  const pendingQuery = session.tab.kind === "file" ? session.tab.queryProgress : undefined;
+  const heightMode = routeHeightMode(session.route, session.runExecution?.state);
   // The Workbench's reads beside a document page's own (ADR-0156): Query
   // where this Tab can query its file now — as the navigation offers it —
   // and the Tools a page shows, which ask the Dock to show them.
@@ -135,8 +133,7 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
     showSelectedBytes: revealTool !== null && session.tab.kind === "file" ? () => revealTool("selectedBytes") : null,
   }), [lost, onNavigate, pageRoute, queryOffered, revealTool, session.tab.kind]);
   return (
-    <>
-    <ScrollablePage memory={scrollMemory} memoryKey={key} heightMode={heightMode} hidden={Boolean(pendingQuery)}>
+    <ScrollablePage memory={scrollMemory} memoryKey={key} heightMode={heightMode}>
       {lost && session.tab.kind === "file" && <LostSessionBanner session={session} />}
       <div
         className={lostFileEvidence ? "session-lost__evidence" : undefined}
@@ -158,13 +155,6 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
         </DocumentWorkbenchReadsScope>
       </div>
     </ScrollablePage>
-    {BUILD_QUERY && session.tab.kind === "file" && pendingQuery && (
-      <QueryLoadingPage tab={session.tab} progress={pendingQuery}
-        StatusContent={QueryLoadingStatus}
-        onCancel={session.actions.cancelQuery
-          ? () => void session.actions.cancelQuery?.() : undefined} />
-    )}
-    </>
   );
 }
 
@@ -209,9 +199,11 @@ function ScrollablePage({
  */
 type RouteHeightMode = "flow" | "fill";
 
-function routeHeightMode(route: InspectionRoute): RouteHeightMode {
+function routeHeightMode(route: InspectionRoute, runState?: string): RouteHeightMode {
   if (route.root === "query") return "fill";
-  if (route.root === "run") return route.page === "plans" ? "fill" : "flow";
+  // A Run page without evidence yet, or whose Run ended without any, flows
+  // and scrolls, so its own actions stay reachable.
+  if (route.root === "run") return route.page === "plans" && runState === "succeeded" ? "fill" : "flow";
   if (route.root === "file" && route.file.view === "bytes") return "fill";
   return "flow";
 }
@@ -249,37 +241,31 @@ function SessionRouteView({
     return (
       <QueryEditor
         sessionId={sessionReference.sessionId}
-        query={null}
         sql={ui.queryDraft}
-        running={ui.busy === "query"}
+        query={session.query}
         disabled={Boolean(queryBlockedReason) || (ui.busy !== null && ui.busy !== "query")}
         blockedReason={queryBlockedReason}
         sourceName={sessionReference.sourceName}
         completion={queryCompletion(session, formatCapabilities)}
-        failure={ui.queryFailure}
         error={ui.error}
         errorCategory={ui.errorCategory}
         onSqlChange={actions.updateQueryDraft}
         onRun={actions.runQuery}
+        onCancel={actions.cancelQuery ? () => void actions.cancelQuery?.() : undefined}
+        onRuntimeMetrics={actions.setRuntimeMetrics}
+        onGoToRun={actions.goToRun}
+        onUseRunSql={actions.useRunSql ? (runId) => actions.useRunSql?.(runId) : undefined}
       />
     );
   }
   if (route.root === "run") {
-    // One Run presentation for every plugin (ADR-0155): the pages a Run
-    // offers follow from its own evidence, never from its producer.
-    const query = session.runSnapshot ?? null;
-    const offered = session.runPages ?? [];
-    if (route.page === "summary") {
-      return <RunSummaryPage query={query} onNavigate={onNavigate}
-        canNavigate={(page) => offered.includes(page)} />;
-    }
-    if (route.page === "plans") {
-      return <DeferredPlanPane query={query} height="fill" tabId={session.tab.tabId} />;
-    }
-    if (route.page === "results") {
-      return <RunResultsPage query={query} />;
-    }
-    return <ArrowAccountPage query={query} />;
+    const execution = session.runExecution ?? null;
+    if (!execution) return null;
+    return (
+      <RunPage session={session} execution={execution}>
+        <RunEvidencePage session={session} route={route} onNavigate={onNavigate} />
+      </RunPage>
+    );
   }
 
   if (!lost) {
@@ -291,6 +277,31 @@ function SessionRouteView({
 
   // Every plugin's File Routes are pages of its Inspection Document.
   return <DocumentFileView session={session} route={route.file} />;
+}
+
+/**
+ * A succeeded Run's evidence pages. One Run presentation for every plugin
+ * (ADR-0155): the pages a Run offers follow from its own evidence, never
+ * from its producer.
+ */
+function RunEvidencePage({ session, route, onNavigate }: {
+  session: InspectionSessionBinding;
+  route: Extract<InspectionRoute, { root: "run" }>;
+  onNavigate(route: InspectionRoute): void;
+}) {
+  const query = session.runSnapshot ?? null;
+  const offered = session.runPages ?? [];
+  if (route.page === "summary") {
+    return <RunSummaryPage query={query} onNavigate={onNavigate}
+      canNavigate={(page) => offered.includes(page)} />;
+  }
+  if (route.page === "plans") {
+    return <DeferredPlanPane query={query} height="fill" tabId={session.tab.tabId} />;
+  }
+  if (route.page === "results") {
+    return <RunResultsPage query={query} />;
+  }
+  return <ArrowAccountPage query={query} />;
 }
 
 /**

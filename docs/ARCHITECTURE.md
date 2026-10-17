@@ -336,7 +336,10 @@ head's units; other classes continue. No running Query is preempted.
 
 Query executes as a Worker Job: read-only DataFusion SQL against the fixed
 table `data`, bound to the Session's exact source revision, with bounded
-results and one immutable producer-owned Run Tab per successful execution.
+results and one producer-owned Run Tab per accepted Run (ADR-0180). The
+request is the Run Input: the SQL and its Capture Profile
+(`captureProfile.runtimeMetrics`, `collect` or `off`); with `off` the executor
+draws the Executed phase without runtime metrics and reads none.
 Beside `data` a plugin may register metadata tables its Session retained,
 built only when a plan scans them, in the columns it projects, and read with
 no source I/O (Parquet's `row_groups`, `column_chunks` and `pages`); the Open
@@ -436,9 +439,10 @@ provisional navigation that is canceled or fails before committing does not
 retire the current document's Editors.
 Closing an Editor Window by hand closes its Tabs through the ordinary Tab close,
 one after another, then returns to the main window only the Tabs that could not
-close (a running Query, an Open that cannot be cancelled, a failed release), as
-Code-OSS closes an auxiliary window's editors and merges back only the
-confirming ones (ADR-0172). A window the owner takes away (Move All Tabs Back to
+close (a queued or running Run's Tab, which is neither asked about nor
+canceled; an Open that cannot be cancelled; a failed release), as Code-OSS
+closes an auxiliary window's editors and merges back only the confirming ones
+(ADR-0172, ADR-0180 decision 8). A window the owner takes away (Move All Tabs Back to
 Main Window, a window that never received its Tab, the owner closing) returns
 every Tab.
 
@@ -450,22 +454,33 @@ projection reconnects do not reinstall these window-lifetime subscriptions.
 Close/dispose unlistens once, including late installation, and reports cleanup
 failure through the existing error surface.
 
-One successful Query publishes a complete immutable Run: common identity,
-provenance and coverage envelope plus the shared framed result, presented by
-the shared Run pages, Result Tool and Outline for every plugin.
-Failed or canceled attempts do not create successful Run Tabs or replace the
-Session's prior Latest successful Run. Default-plugin changes affect only new
-independent Open/Generate; existing Sessions, accepted Jobs, Reopen, Open Latest
-and Runs retain their producer.
+A Run exists from acceptance, the Job's `submitted` (ADR-0180): it gets its
+Workspace-wide number and its own Run Tab at once, queued or running with its
+Cancel, and the Tab keeps its outcome when it ends. A successful Run publishes a
+complete immutable Run into its Tab: common identity, provenance and coverage
+envelope plus the shared framed result, presented by the shared Run pages,
+Result Tool and Outline for every plugin. A failed or canceled Run keeps its own
+page, number and record; a submission refused before acceptance is not a Run
+and stays beside Run on the editor page. The Session's Current Run is its most
+recently accepted Run, whatever its state; its Run Records (open Tabs and at
+most 100 closed ones) are presentation state with no evidence and end with the
+Session. Default-plugin changes affect only new independent Open/Generate;
+existing Sessions, accepted Jobs, Reopen, Open Latest and Runs retain their
+producer.
 
 Worker loss invalidates live scopes and late replies. File Tabs retain labelled
-last-delivered evidence and become lost; delivered Runs remain readable without
-live Session I/O. Retry alone restores no File. Explicit Reopen obtains a fresh
-Session while preserving only SQL and validated route intent. Open Latest creates
-a new Session/File Tab and never advances an existing Revision in place.
+last-delivered evidence and become lost; a queued or running Run fails as
+`workerLost` on its own Run Tab; delivered Runs remain readable without live
+Session I/O. Retry alone restores no File. Explicit Reopen obtains a fresh
+Session carrying the SQL draft, the metrics checkbox and validated route intent,
+with an empty Runs menu, and links the old Session to it so the old Run pages'
+Edit SQL and Use this SQL reach the new editor. Open Latest creates a new
+Session/File Tab the same way, without the link, and never advances an existing
+Revision in place.
 
-Latest Run and a Run Tab can reference the same result. Removing the final
-Workbench reference retires that ownership, and native Session release is
+A Run Tab is the only Workbench reference to its result; closing it releases the
+evidence and keeps the Run's record, and the Tab is not reopened. Removing the
+final Workbench reference retires that ownership, and native Session release is
 logically once. A successful result acknowledgement transfers payload ownership
 to those Workbench objects and releases the Host's fetched raw bytes. The Host
 keeps only an exact, bounded settlement receipt after the Window forgets the

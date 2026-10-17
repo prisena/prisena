@@ -6,12 +6,13 @@ import { I18nProvider } from "../src/i18n";
 import { FormatJobFailure } from "../src/api/formatOperation";
 import { inspectorApi } from "../src/api";
 import { executeSessionQuery } from "../src/workbench/queryExecution";
-import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
+import { createInspectorWorkspaceState } from "../src/workbench/workspaceReducer";
 import { reduceWorkspaceAction } from "../src/workbench/useWorkspaceReducer";
 import { completeFormatFrontends } from "./workspaceFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { mockOverview } from "./documentFixtures";
-import { sessionBinding, sessionUi } from "./sessionFixtures";
+import { sessionBinding, sessionQuery } from "./sessionFixtures";
+import { completeRun, failRun, submitRun } from "./runFixtures";
 import { installWindowStub, paneOf, renderWorkbench } from "./workbenchFixtures";
 import { elements, textOf } from "./markupQueries";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
@@ -26,9 +27,9 @@ const failure: QueryFailure = {
 const render = (value: QueryFailure = failure) => renderToStaticMarkup(
   <I18nProvider>
     <QueryEditor
-      sessionId="source" query={null} sql="SELECT * FROM missing" running={false}
+      sessionId="source" query={sessionQuery({ refusal: value })} sql="SELECT * FROM missing"
       completion={{ fields: [], tables: [{ name: "retained_meta", columns: [] }] }}
-      onSqlChange={() => {}} onRun={async () => {}} failure={value}
+      onSqlChange={() => {}} onRun={async () => {}}
     />
   </I18nProvider>,
 );
@@ -47,7 +48,7 @@ test("a Query failure has one primary alert and no shell/Properties duplicate", 
   installWindowStub();
   try {
     const markup = renderWorkbench([
-      paneOf(sessionBinding({ route: { root: "query" }, ui: sessionUi({ queryFailure: failure }) })),
+      paneOf(sessionBinding({ route: { root: "query" }, query: { refusal: failure } })),
     ]);
     // The shell retains an empty Open failure alert region for live announcements.
     const nonemptyAlerts = elements(markup, (tag) => tag.includes('role="alert"'))
@@ -76,7 +77,7 @@ test("the execution seam preserves structured Job failure fields through the red
     expect(await executeSessionQuery(
       ref, dispatch, "source", "source", "SELECT * FROM missing", completeFormatFrontends,
     )).toBe("failed");
-    expect(ref.current.sessions.source.queryFailure).toMatchObject({
+    expect(ref.current.sessions.source.refusal).toMatchObject({
       code: "queryPlanningFailed", subject: "sql", diagnostic, detailOmitted: false,
     });
     expect(ref.current.sessions.source.error).toBeNull();
@@ -113,25 +114,16 @@ test("unknown codes keep today's sentence and raw code/subject", () => {
   expect(markup).not.toContain("This SQL could not be planned.");
 });
 
-test("success clears the failure and keeps the earlier admitted Run", () => {
+test("the next accepted Run clears a refusal and keeps the earlier Run", () => {
   let state = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" });
-  const publish = (id: string) => {
-    state = reduce(
-      reduce(state, { type: "run/started", sessionId: "source", tabId: "source" }),
-      { type: "run/succeeded", sessionId: "source", tabId: "source", query: { ...mockQueryRun, runId: id } },
-    );
-  };
-  publish("old");
+  state = completeRun(state, "source", { ...mockQueryRun, runId: "old" }, { attemptId: "attempt-old" });
   const older = Object.values(state.tabs).find((tab) => tab.kind === "run")!;
-  state = reduce(
-    reduce(state, { type: "run/started", sessionId: "source", tabId: "source" }),
-    { type: "run/failed", sessionId: "source", tabId: "source", error: failure },
-  );
-  expect(state.sessions.source.queryFailure).toBe(failure);
+  state = failRun(submitRun(state, "source", { attemptId: "attempt-refused" }), "source", failure, { attemptId: "attempt-refused" });
+  expect(state.sessions.source.refusal).toBe(failure);
   expect(state.nextRunOrdinal).toBe(2);
-  publish("new");
-  expect(state.sessions.source.queryFailure).toBeNull();
+  state = completeRun(state, "source", { ...mockQueryRun, runId: "new" }, { attemptId: "attempt-new" });
+  expect(state.sessions.source.refusal).toBeNull();
   expect(state.sessions.source.error).toBeNull();
   expect(state.tabs[older.id]).toBe(older);
-  expect(state.sessions.source.latestRun?.displayOrdinal).toBe(2);
+  expect(state.sessions.source.runs.at(-1)?.displayOrdinal).toBe(2);
 });

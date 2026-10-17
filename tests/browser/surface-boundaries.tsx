@@ -18,6 +18,7 @@ import type {
   InspectionSessionBinding,
   InspectorWorkspaceActions,
   QueryRun,
+  QueryRunExecution,
   SessionActions,
   WorkspacePaneBinding,
 } from "../../src/types";
@@ -95,6 +96,19 @@ function injectedRun(runId: string): QueryRun {
     return recordedRun.totalRows;
   } });
   return run;
+}
+
+/** The Run Tab binding of one succeeded Run, over the File Tab's Session. */
+function runTabOver(runId: string, route: { readonly root: "run"; readonly page: "results" }, tabId?: string) {
+  const execution: QueryRunExecution = {
+    runId, displayOrdinal: 1, state: "succeeded", attemptId: `attempt-${runId}`, acceptedAtMillis: null,
+    durationMs: 1, failure: null, input: { sql: recordedRun.sql, captureProfile: { runtimeMetrics: "collect" } },
+  };
+  return {
+    runExecution: execution,
+    tab: { ...fileSession.tab, ...(tabId ? { tabId } : {}), kind: "run" as const, route, runId,
+      displayOrdinal: 1, execution, producer: null, closeHeld: false },
+  };
 }
 
 function PeerPane() {
@@ -231,12 +245,12 @@ try {
   const runRoute = { root: "run", page: "results" } as const;
   session = { ...fileSession, route: runRoute,
     runSnapshot: injectedRun("run-a"),
-    tab: { ...fileSession.tab, kind: "run", route: runRoute, runId: "run-a", producer: null } };
+    ...runTabOver("run-a", runRoute) };
   render();
   check(failure("run"), "actual Run page failure is confined to its page");
   failRun = false;
   session = { ...session, runSnapshot: injectedRun("run-b"),
-    tab: { ...session.tab, kind: "run", route: runRoute, runId: "run-b", producer: null } };
+    ...runTabOver("run-b", runRoute, session.tab.tabId) };
   render();
   check(!failure("run"), "a replacement immutable Run clears the old failure even with the same Tab and route");
   check(sourceActions.length === 0, "all recovery and identity resets preserve zero source action calls");
@@ -311,8 +325,7 @@ function showFailure(surface: "file" | "run" | "tool") {
   const route = { root: "run", page: "results" } as const;
   session = surface === "run"
     ? { ...fileSession, route, runSnapshot: injectedRun(`visual-run-${manualSequence}`),
-      tab: { ...fileSession.tab, kind: "run", route,
-        tabId: `visual-run-${manualSequence}`, runId: `visual-run-${manualSequence}`, producer: null } }
+      ...runTabOver(`visual-run-${manualSequence}`, route, `visual-run-${manualSequence}`) }
     : { ...fileSession, tab: { ...fileSession.tab, tabId: `visual-file-${manualSequence}` } };
   manualStatus.textContent = `${surface} failure · injected exception remains active`;
   sizeManualFixture();

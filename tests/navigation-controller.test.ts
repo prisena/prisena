@@ -20,6 +20,7 @@ import { completeNativeCapabilities } from "./nativeHostFake";
 import { twoParquetPluginStore } from "./pluginRunFixtures";
 import { parquetPageRoute } from "./sessionFixtures";
 import { mockQueryRun } from "./tabularFixtures";
+import { completeRun } from "./runFixtures";
 
 const producer: WorkerPresentationBinding = { workerGroupId: PARQUET_PROVIDER, entryReference: ENTRY, epochReference: EPOCH };
 const complete = completeNativeCapabilities();
@@ -123,12 +124,10 @@ describe("navigation candidate resolution", () => {
 
   test("same-path Sessions and older Runs retain their exact identities", () => {
     let state = files("A");
-    state = reduce(state, { type: "run/started", sessionId: "A", tabId: "A" });
-    state = reduce(state, { type: "run/succeeded", sessionId: "A", tabId: "A", query: { ...mockQueryRun, runId: "old" } });
+    state = completeRun(state, "A", { ...mockQueryRun, runId: "old" }, { attemptId: "attempt-old" });
     const old = activeWorkspaceNavigationLocation(state)!;
     state = opened(state, "B");
     const b = location(state, "B");
-    state = { ...state, sessions: { ...state.sessions, A: { ...state.sessions.A, latestRun: { ...mockQueryRun, runId: "latest" } } } };
     expect(nextNavigationChoice(history(state, [old, b]), "back", complete)?.target).toEqual(old);
     expect(navigationTargetIsReachable(state, { kind: "file", tabId: "A", sessionId: "B", route: parquetPageRoute() }, complete)).toBe(false);
     if (old.kind !== "run") throw new Error("Expected the old Run");
@@ -174,7 +173,7 @@ describe("awaited replay", () => {
     expect(h.ref.current.navigation.history.cursor).toBe(0);
     expect(h.committed.mock.calls[0]).toEqual([location(h.ref.current, "A"), h.ref.current.navigation.intentVersion, "keyboard"]);
     expect(h.ensureRouteData.mock.calls).toEqual([["A", parquetPageRoute()]]);
-    expect(h.actions.some(action => action.type === "tab/navigate" || action.type === "workspace/open-started" || action.type === "run/started")).toBe(false);
+    expect(h.actions.some(action => action.type === "tab/navigate" || action.type === "workspace/open-started" || action.type === "run/submitted")).toBe(false);
   });
 
   test.each(["false", "throw"] as const)("focus %s leaves the cursor and page at the actual location", async failure => {

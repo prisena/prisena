@@ -5,15 +5,14 @@ import { findTabPaneId, sessionTabReferenceCount, findWorkspaceActivationSession
 import { editorTabPlacement, projectEditorWindowState, workspacePaneIds } from "../src/workbench/editorWindowState";
 import { getLeafPaneIds } from "../src/workbench/layoutTree";
 import { mockQueryRun } from "./tabularFixtures";
+import { acceptRun, completeRun, submitRun, succeedRun } from "./runFixtures";
 
 function initial() {
   const state = reduce(createInspectorWorkspaceState(), { type: "session/opened", placement: "current", session: {
     overview: { ...mockOverview, sessionId: "file" }, openedAt: mockOverview.modifiedAt,
-    queryDraft: "SELECT count(*) FROM data", latestRun: mockQueryRun,
+    queryDraft: "SELECT count(*) FROM data",
   } });
-  return reduce(reduce(state, { type: "run/started", sessionId: "file", tabId: "file" }), {
-    type: "run/succeeded", sessionId: "file", tabId: "file", query: mockQueryRun,
-  });
+  return completeRun(state, "file", mockQueryRun, { attemptId: "attempt-initial" });
 }
 
 test("detaching the last File Tab retains the exact Session and Tab and keeps a main group", () => {
@@ -27,14 +26,13 @@ test("detaching the last File Tab retains the exact Session and Tab and keeps a 
   expect(findWorkspaceActivationSession(state, ["file"], mockOverview.sourceRevision, "pane-1")?.paneId).toBe("pane-2");
 });
 
-test("a running query lands its immutable Run in the moved File Tab's window", () => {
-  let state = reduce(initial(), { type: "run/started", sessionId: "file", tabId: "file", execution: {
-    sql: "SELECT * FROM data", startedAtMillis: 1000,
-  } });
+test("a submitted query opens its Run Tab in the moved File Tab's window at acceptance", () => {
+  let state = submitRun(initial(), "file", { attemptId: "attempt-moved", sql: "SELECT * FROM data", submittedAtMillis: 1000 });
   const held = state.tabs.file;
   state = reduce(state, { type: "editor-window/detach", tabId: "file", windowId: "editor-1" });
   expect(state.tabs.file).toBe(held);
-  state = reduce(state, { type: "run/succeeded", sessionId: "file", tabId: "file", query: mockQueryRun });
+  state = acceptRun(state, "file", { attemptId: "attempt-moved", runId: "run-moved" });
+  state = succeedRun(state, "file", { ...mockQueryRun, runId: "run-moved" }, { attemptId: "attempt-moved" });
   const run = Object.values(state.tabs).filter((tab) => tab.kind === "run").at(-1)!;
   expect(findTabPaneId(state, run.id)).toBe(findTabPaneId(state, "file"));
   expect(sessionTabReferenceCount(state, "file")).toBeGreaterThan(1);

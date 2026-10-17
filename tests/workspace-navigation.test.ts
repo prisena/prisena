@@ -11,6 +11,7 @@ import { mockOverview } from "./documentFixtures";
 import { parquetPageRoute } from "./sessionFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { generationJob } from "./generationFixtures";
+import { acceptRun, submitRun, succeedRun } from "./runFixtures";
 
 function open(state: InspectorWorkspaceState, id: string, request?: string) {
   return reduce(state, { type: "session/opened", openRequestId: request, placement: "current",
@@ -43,11 +44,11 @@ const ids = (state: InspectorWorkspaceState) => state.navigation.history.entries
 const active = (state: InspectorWorkspaceState) => activeWorkspaceNavigationLocation(state)?.tabId;
 const schema = parquetPageRoute("schema");
 function startQuery(state: InspectorWorkspaceState, tabId: string, attemptId = "attempt") {
-  return reduce(state, { type: "run/started", sessionId: tabId, tabId,
-    execution: { sql: "select * from data", startedAtMillis: 1, attemptId } });
+  return submitRun(state, tabId, { attemptId, sql: "select * from data", submittedAtMillis: 1 });
 }
+/** Acceptance opens the Run's Tab, which may present it; success fills it. */
 function succeed(state: InspectorWorkspaceState, tabId: string, runId = "run-1", attemptId = "attempt") {
-  return reduce(state, { type: "run/succeeded", sessionId: tabId, tabId, attemptId, query: { ...mockQueryRun, runId } });
+  return succeedRun(acceptRun(state, tabId, { attemptId, runId }), tabId, { ...mockQueryRun, runId }, { attemptId });
 }
 function descriptor(id: string): DocumentPageDescriptor {
   return { id, title: id, breadcrumbs: [], load: { functionId: "project_document", request: { page: id } } };
@@ -295,7 +296,7 @@ describe("latest presentation intent", () => {
     state = succeed(state, "A");
     expect(active(state)).toBe("A");
     expect(state.navigation.history).toBe(history);
-    expect(state.sessions.A.latestRun?.runId).toBe("run-1");
+    expect(state.sessions.A.runs.at(-1)?.runId).toBe("run-1");
     expect(Object.values(state.tabs).filter(tab => tab.kind === "run")).toHaveLength(1);
   });
 
@@ -304,8 +305,8 @@ describe("latest presentation intent", () => {
     state = navigate(state, "A", schema);
     const history = state.navigation.history;
     state = terminal === "failed"
-      ? reduce(state, { type: "run/failed", sessionId: "A", tabId: "A", attemptId: "attempt", error: queryFailureFromError("failed") })
-      : reduce(state, { type: "run/canceled", sessionId: "A", tabId: "A", attemptId: "attempt" });
+      ? reduce(state, { type: "run/failed", sessionId: "A", attemptId: "attempt", error: queryFailureFromError("failed"), endedAtMillis: null })
+      : reduce(state, { type: "run/canceled", sessionId: "A", attemptId: "attempt", endedAtMillis: null });
     expect(workspaceNavigationLocation(state, "A")).toMatchObject({ route: schema });
     expect(state.navigation.history).toBe(history);
     expect(state.navigation.queryIntents).toEqual({});
@@ -336,7 +337,7 @@ describe("latest presentation intent", () => {
     const index = state.navigation.history.entries.findIndex(location => sameNavigationLocation(location, old));
     state = replay(state, index);
     expect(activeWorkspaceNavigationLocation(state)).toEqual(old);
-    expect(state.sessions.A.latestRun?.runId).toBe("latest");
+    expect(state.sessions.A.runs.at(-1)?.runId).toBe("latest");
     const wrong = { ...old, runId: "latest" } as NavigationLocation;
     expect(workspaceNavigationTarget(state, wrong).status).toBe("missing");
   });

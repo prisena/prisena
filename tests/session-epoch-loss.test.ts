@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mockOverview } from "./documentFixtures";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
+import { acceptRun, runTabOf, submitRun, succeedRun } from "./runFixtures";
 import type { DocumentOverview, WorkerPresentationBinding } from "../src/types";
 import {
   createInspectorWorkspaceState,
@@ -87,26 +88,13 @@ describe("Session epoch loss", () => {
   test("invalidates pending requests, rejects late old-epoch replies and preserves delivered Runs", () => {
     let state = reduce(createInspectorWorkspaceState(), opened(parquet));
     const tabId = "session-parquet";
-    state = reduce(state, {
-      type: "run/started",
-      sessionId: "session-parquet",
-      tabId,
-      execution: { sql: "SELECT 1", startedAtMillis: 1 },
-    });
+    state = acceptRun(submitRun(state, tabId, { sql: "SELECT 1" }), tabId, { runId: "run-1" });
     expect(state.runningSessionIds).toEqual(["session-parquet"]);
-    state = reduce(state, {
-      type: "run/succeeded",
-      sessionId: "session-parquet",
-      tabId,
-      query: mockParquetPluginRun("run-1"),
-    });
-    const runTab = Object.values(state.tabs).find((tab) => tab.kind === "run");
-    expect(runTab).toBeDefined();
-    state = reduce(state, {
-      type: "run/started",
-      sessionId: "session-parquet",
-      tabId,
-      execution: { sql: "SELECT 2", startedAtMillis: 2 },
+    state = succeedRun(state, tabId, mockParquetPluginRun("run-1"));
+    const runTab = runTabOf(state, "run-1");
+    expect(runTab).toMatchObject({ execution: { state: "succeeded" } });
+    state = acceptRun(submitRun(state, tabId, { attemptId: "attempt-2", sql: "SELECT 2" }), tabId, {
+      attemptId: "attempt-2", runId: "run-2",
     });
     state = reduce(state, {
       type: "document/page-started",
@@ -118,22 +106,16 @@ describe("Session epoch loss", () => {
 
     const lost = reduce(state, directory([{ entryReference: BINDING.entryReference, epochReference: null, status: "failed" }]));
     expect(lost.runningSessionIds).toEqual([]);
-    const fileTab = getTabState(lost, tabId);
-    expect(fileTab?.kind === "file" && fileTab.queryProgress).toBeFalsy();
     const session = getSessionState(lost, "session-parquet")!;
     // The in-flight projection is dropped with the epoch that owned it.
-    expect(session.document.pages.schema).toBeUndefined();
-    expect(session.latestRun?.runId).toBe("run-1");
-    expect(Object.values(lost.tabs).filter((tab) => tab.kind === "run")).toHaveLength(1);
+    expect(session.document.pages.schema?.status).toBeUndefined();
+    // The delivered Run stays readable; the running one failed with its Worker.
+    expect(runTabOf(lost, "run-1")).toBe(runTab);
+    expect(runTabOf(lost, "run-2")).toMatchObject({ execution: { state: "failed", failure: { code: "workerLost" } } });
+    expect(session.runs.map((record) => [record.runId, record.state])).toEqual([["run-1", "succeeded"], ["run-2", "failed"]]);
 
     // Late completions from the ended epoch are rejected wholesale.
-    const lateRun = reduce(lost, {
-      type: "run/succeeded",
-      sessionId: "session-parquet",
-      tabId,
-      query: mockParquetPluginRun("run-late"),
-    });
-    expect(lateRun).toBe(lost);
+    expect(succeedRun(lost, tabId, mockParquetPluginRun("run-2"), { attemptId: "attempt-2" })).toBe(lost);
     const latePage = reduce(lost, {
       type: "document/page-loaded",
       sessionId: "session-parquet",
@@ -143,12 +125,7 @@ describe("Session epoch loss", () => {
     });
     expect(latePage).toBe(lost);
     // A lost Session admits no new Run either.
-    expect(reduce(lost, {
-      type: "run/started",
-      sessionId: "session-parquet",
-      tabId,
-      execution: { sql: "SELECT 3", startedAtMillis: 3 },
-    })).toBe(lost);
+    expect(submitRun(lost, tabId, { attemptId: "attempt-3", sql: "SELECT 3" })).toBe(lost);
   });
 
   test("turns a current resource report into last reported and keeps not reported honest", () => {
@@ -203,7 +180,8 @@ describe("Session epoch loss", () => {
     expect(reopened.resourceReport).toBe("notReported");
     expect(reopened.worker).toEqual(fresh);
     expect(reopened.queryDraft).toBe("SELECT 1");
-    expect(reopened.latestRun).toBeNull();
+    expect(reopened.runs).toEqual([]);
+    expect(reopened.runtimeMetrics).toBe("collect");
     const reopenedTab = getTabState(published, "session-parquet-2");
     expect(reopenedTab?.kind === "file" ? reopenedTab.route : null).toEqual({
       root: "file",

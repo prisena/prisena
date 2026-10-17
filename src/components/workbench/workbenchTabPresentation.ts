@@ -1,5 +1,5 @@
 import { useI18n } from "../../i18n";
-import { runDisplayName } from "../../workbench/runDisplayName";
+import { runExecutionDisplayName } from "../../workbench/runDisplayName";
 import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
 import type { WorkspaceTabBinding } from "../../types";
 
@@ -17,7 +17,7 @@ export function workbenchTabTitle(
   if (tab.kind === "generation") return tab.snapshot.directoryName;
   return tab.kind === "file"
     ? tab.sourceName
-    : runDisplayName(tab, t);
+    : runExecutionDisplayName(tab.execution, t);
 }
 
 /** The source hint is display evidence only; it never identifies a Session. */

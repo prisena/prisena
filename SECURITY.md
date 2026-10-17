@@ -503,7 +503,7 @@ automated and Browser Mock checks cover distinct scopes.
   changed or went away, so a canceled or budget-limited read cannot pass for
   a changed file.
 - Inline current-data Preview is a cancellable, bounded Worker live-read Job,
-  not SQL execution. It creates no Run or Plan and cannot replace Latest Run.
+  not SQL execution. It creates no Run or Plan and touches no Run Record.
   Dictionary and Index Pages, and Data Pages without a trustworthy logical row
   range, return an explicit unavailable result rather than exposing encoded
   values as rows.

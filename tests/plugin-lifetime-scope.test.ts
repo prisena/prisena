@@ -10,6 +10,7 @@ import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { sessionHasPendingActivity } from "../src/workbench/workspaceSelectors";
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
+import { completeRun } from "./runFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { PARQUET_PAGES, mockOverview, parquetDocument, recordedRows } from "./documentFixtures";
 
@@ -45,9 +46,7 @@ function opened(sessionId = "session-a", worker = producer): InspectorWorkspaceS
 
 /** Session A after one Query published `query`, with the Run Tab it opened. */
 function queried(attemptId: string, query: QueryRun, initial = opened()) {
-  let state = reduce(initial, { type: "run/started", sessionId: "session-a", tabId: "session-a",
-    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId } });
-  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a", attemptId, query });
+  const state = completeRun(initial, "session-a", query, { attemptId });
   const run = Object.values(state.tabs).find((tab) => tab.kind === "run");
   if (run?.kind !== "run") throw new Error("Missing Run Tab");
   return { state, run };

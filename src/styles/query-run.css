@@ -1,0 +1,108 @@
+/*
+ * The Query editor page and each Run's own page (ADR-0180, layout E of
+ * #651): the metrics checkbox beside Run, the one run line under the SQL,
+ * the Runs menu, and the Run page's head, folded SQL and outcome.
+ */
+
+/* ---- Editor page ------------------------------------------------------- */
+
+.query-editor-head-actions { min-width: 0; display: inline-flex; align-items: center; gap: 10px; }
+.query-editor-actions.control-row > button { min-width: 7.5rem; }
+.query-metrics-check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; cursor: pointer; }
+.query-metrics-check input { margin: 0; accent-color: var(--accent); }
+.query-metrics-check:has(input:disabled) { color: var(--text-faint); cursor: default; }
+.query-refusal > .query-error { margin: 0 0 9px; }
+.query-error__kicker { display: block; margin-bottom: 2px; font-size: var(--font-size-2xs); font-weight: 720; letter-spacing: .065em; text-transform: uppercase; }
+
+.query-run-line { min-width: 0; min-height: 30px; display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; margin-top: 8px; color: var(--text-secondary); font-size: var(--font-size-xs); }
+.query-run-line__idle { min-width: 0; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.query-run-line__status { min-width: 0; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.query-run-line__status strong { color: var(--text-heading); font-weight: 650; }
+.query-run-line__status.is-failed .query-run-line__state { color: var(--status-danger-fg); font-weight: 600; }
+.query-run-line__spacer { flex: 1 1 auto; }
+.query-run-line .control-button { min-height: 24px; }
+
+.query-sql-changed { min-width: 0; min-height: 20px; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; overflow: hidden; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: 999px; font-size: var(--font-size-2xs); white-space: nowrap; }
+.query-sql-changed:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.query-sql-changed .codicon { font-size: 12px; }
+.query-sql-changed__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.query-run-sql-popover,
+.query-runs-menu { z-index: 1200; display: grid; gap: 8px; padding: 8px; color: var(--menu-fg); background: var(--surface-overlay); border: 1px solid var(--menu-border); border-radius: var(--radius-outer); box-shadow: var(--shadow-menu); font-size: var(--font-size-xs); }
+.query-run-sql-popover { width: min(520px, calc(100vw - 32px)); }
+.query-run-sql-popover__caption,
+.query-runs-menu__caption { margin: 0; color: var(--text-muted); font-size: var(--font-size-2xs); }
+.query-run-sql-popover__code { max-height: 220px; margin: 0; padding: 7px 9px; overflow: auto; color: var(--text-code); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; }
+.query-run-sql-popover .control-row { justify-self: end; }
+
+.query-runs-menu { width: min(620px, calc(100vw - 32px)); max-height: min(420px, calc(100vh - 80px)); overflow: auto; }
+.query-runs-menu__trigger .workbench-icon { width: 12px; height: 12px; }
+.query-runs-menu__list { min-width: 0; display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.query-runs-menu__row { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: var(--radius-control); }
+.query-runs-menu__row:hover { background: var(--list-hover-bg); }
+.query-runs-menu__run { min-width: 0; flex: 1 1 auto; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; }
+.query-runs-menu__run strong { color: var(--text-heading); font-weight: 650; }
+.query-runs-menu__run.is-failed > span:nth-of-type(1) { color: var(--status-danger-fg); }
+.query-runs-menu__row.is-closed .query-runs-menu__run strong { color: var(--text-secondary); }
+.query-runs-menu__metrics { color: var(--text-muted); }
+.query-runs-menu__metrics.is-off { font-style: italic; }
+.query-runs-menu__sql { min-width: 0; overflow: hidden; color: var(--text-muted); font: 11px var(--font-mono); text-overflow: ellipsis; }
+.query-runs-menu__actions { flex: none; }
+.query-runs-menu__actions > button { min-height: 22px; }
+
+/* ---- Run state, shared ------------------------------------------------- */
+
+.run-state-light { width: 8px; height: 8px; flex: none; display: inline-block; border-radius: 50%; background: var(--text-muted); }
+.run-state-light.is-succeeded { background: var(--run-marker); box-shadow: 0 0 0 3px var(--status-success-soft); }
+.run-state-light.is-failed { background: var(--status-danger); box-shadow: 0 0 0 3px var(--status-danger-soft); }
+.run-state-light.is-canceled { background: var(--status-warning); box-shadow: 0 0 0 3px var(--status-warning-soft); }
+.workbench-tab__icon > .run-state-light { margin: 0 2px; }
+.run-status-fact { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.run-cancel-button { min-width: 7.5rem; min-height: 26px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 9px; color: var(--status-danger-fg); background: var(--surface-workbench); border: 1px solid var(--status-danger-border); border-radius: var(--radius-inner); font-size: var(--font-size-xs); white-space: nowrap; }
+.run-cancel-button:hover:not(:disabled) { background: var(--status-danger-soft); }
+.run-cancel-button:disabled { color: var(--text-faint); border-color: var(--border-subtle); cursor: default; }
+.run-cancel-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.run-cancel-button .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+.control-row > .run-cancel-button { min-width: 0; }
+
+/* ---- Run page ---------------------------------------------------------- */
+
+.run-page { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; }
+.session-page-content.is-fill > .run-page { height: 100%; }
+.run-page__head { min-width: 0; min-height: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.run-page__title { margin: 0; color: var(--text-heading); font-size: var(--font-size-base); font-weight: 650; white-space: nowrap; }
+.run-page__status { min-width: 0; display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; }
+.run-page__status.is-failed .run-page__state { color: var(--status-danger-fg); font-weight: 600; }
+.run-page__actions { margin-left: auto; }
+.run-page__actions > button { min-width: 74px; }
+
+.run-page__sql { min-width: 0; display: grid; gap: 6px; padding: 4px 8px; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
+.run-page__sql.is-open { padding: 6px 8px 8px; }
+.run-page__sql-head { min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: var(--font-size-xs); }
+.run-page__sql-label { flex: none; font-size: var(--font-size-2xs); font-weight: 720; letter-spacing: .065em; text-transform: uppercase; }
+.run-page__sql-line { min-width: 0; flex: 1 1 auto; overflow: hidden; color: var(--text-code); font: 11px/1.5 var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.run-page__sql.is-open .run-page__sql-head > button { margin-left: auto; }
+.run-page__sql-head > .control-button { min-height: 22px; }
+.run-page__sql-code { max-height: 168px; margin: 0; overflow: auto; }
+
+.run-page__body { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.run-page__body > * { min-height: 0; }
+.run-page__note { display: flex; align-items: center; gap: 10px; padding: 10px 12px; color: var(--text-secondary); background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font-size: var(--font-size-xs); }
+.run-page__note p { margin: 0; }
+.run-page__waiting { display: grid; gap: 10px; padding: 12px 14px; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font-size: var(--font-size-xs); color: var(--text-secondary); }
+.run-page__waiting p { margin: 4px 0 0; color: var(--text-muted); }
+.run-page__waiting-heading { display: flex; align-items: center; gap: 8px; color: var(--text-heading); }
+.run-page__facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.run-page__facts dt { color: var(--text-muted); font-size: var(--font-size-2xs); font-weight: 720; letter-spacing: .065em; text-transform: uppercase; }
+.run-page__facts dd { margin: 2px 0 0; color: var(--text-secondary); font: 11px var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* ---- Confirm dialog ---------------------------------------------------- */
+
+.confirm-dialog { box-sizing: border-box; width: min(420px, calc(100vw - 32px)); padding: 16px; color: var(--text-primary); background: var(--surface-overlay); border: 1px solid var(--border-strong); border-radius: var(--radius-outer); box-shadow: var(--shadow-menu); font-size: var(--font-size-sm); }
+.confirm-dialog::backdrop { background: color-mix(in srgb, var(--surface-backdrop) 70%, transparent); }
+.confirm-dialog__title { margin: 0 0 8px; color: var(--text-heading); font-size: var(--font-size-base); font-weight: 650; }
+.confirm-dialog__body { margin: 0 0 14px; color: var(--text-secondary); line-height: 1.45; }
+.confirm-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.confirm-dialog__confirm.is-destructive { color: var(--status-danger-fg); border-color: var(--status-danger-border); }
+.confirm-dialog__confirm.is-destructive:hover { background: var(--status-danger-soft); }

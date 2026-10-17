@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mockOverview } from "./documentFixtures";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
+import { completeRun } from "./runFixtures";
 import type { QueryRun, SessionActions } from "../src/types";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import {
@@ -25,15 +26,14 @@ describe("Workspace Pane binding projector", () => {
           worker: { workerGroupId: providerId,
             entryReference: "entry-private", epochReference: "entry-private:1" } },
           openedAt: "2026-08-05T09:00:00Z" } },
-      { type: "run/started" as const, sessionId: "session-private", tabId: "session-private" },
-      { type: "run/succeeded" as const, sessionId: "session-private",
-        tabId: "session-private", query: run },
     ].reduce(inspectorWorkspaceReducer, createInspectorWorkspaceState());
-    const active = createWorkspacePaneBindingsProjector(() => inspectorActions)(state)[0]
+    const ran = completeRun(state, "session-private", run);
+    const active = createWorkspacePaneBindingsProjector(() => inspectorActions)(ran)[0]
       ?.activeSession;
     expect(active?.runSnapshot).toEqual({ ...run, displayOrdinal: 1 });
     expect(active?.runSnapshot?.table).toBe(run.table);
-    expect(active?.latestRun).toBe(active?.runSnapshot);
+    expect(active?.runExecution).toMatchObject({ runId: run.runId, state: "succeeded", displayOrdinal: 1 });
+    expect(active?.query.runs.map((record) => record.runId)).toEqual([run.runId]);
     expect(active?.runPages).toEqual(["summary", "plans", "arrow"]);
   });
 
@@ -120,10 +120,12 @@ describe("Workspace Pane binding projector", () => {
     const afterDraft = project(state);
     expect(afterDraft[0]).not.toBe(afterRoute[0]);
 
-    state = withSessionA(state, (session) => ({ ...session, latestRun: mockQueryRun }));
+    state = inspectorWorkspaceReducer(state, {
+      type: "session/set-runtime-metrics", sessionId: "session-a", runtimeMetrics: "off",
+    });
     const afterLatestRun = project(state);
     expect(afterLatestRun[0]).not.toBe(afterDraft[0]);
-    expect(afterLatestRun[0].activeSession?.latestRun).toBe(mockQueryRun);
+    expect(afterLatestRun[0].activeSession?.query.runtimeMetrics).toBe("off");
 
     state = withSessionA(state, (session) => ({
       ...session,
