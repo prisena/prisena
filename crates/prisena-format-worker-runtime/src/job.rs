@@ -857,6 +857,7 @@ struct JobRecord {
     credential_request: Option<CredentialRequest>,
     credential: Option<AdapterCredential>,
     cancellation: CancellationToken,
+    cancel_cause: Option<CancelCause>,
     slot_reserved: bool,
     terminal_reserved: bool,
     owner_released: bool,
@@ -875,6 +876,17 @@ struct JobRecord {
     diagnostic_cohort_peak: Option<u64>,
     diagnostic_queue: Option<(u64, u64)>,
     diagnostic_reasons: u8,
+}
+
+/// Why a running Job is Canceling. Only the reader's own cancel can be
+/// overtaken by a Query whose Results were already in: that Run succeeds
+/// and only its capture stops (ADR-0180 decision 11). Closing its owner,
+/// revoking its source or shutting down still cancels it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CancelCause {
+    Requested,
+    Released,
+    Revoked,
 }
 
 #[derive(Clone, Debug)]
@@ -1753,6 +1765,7 @@ impl JobRuntime {
                 credential_request: None,
                 credential: None,
                 cancellation,
+                cancel_cause: None,
                 slot_reserved: false,
                 terminal_reserved: true,
                 owner_released: false,
@@ -1829,6 +1842,7 @@ impl JobRuntime {
             let active_execution = job.state == JobState::Running;
             let cancel_drain = Duration::from_secs(job.policy.values.cancel_drain_seconds);
             job.cancellation.cancel();
+            job.cancel_cause = Some(CancelCause::Requested);
             job.state = JobState::Canceling;
             job.credential_request = None;
             if !active_execution {
@@ -2380,6 +2394,9 @@ impl JobRuntime {
                 let running = matches!(job.state, JobState::Running | JobState::Canceling);
                 job.cancellation.cancel();
                 job.credential_request = None;
+                if job.cancel_cause != Some(CancelCause::Released) {
+                    job.cancel_cause = Some(CancelCause::Revoked);
+                }
                 if running {
                     job.state = JobState::Canceling;
                     cancel_deadlines.push((
@@ -3326,10 +3343,15 @@ impl JobRuntime {
                 phase_timing.query_queue_wait_micros = job.phase_timing.query_queue_wait_micros;
                 job.phase_timing = phase_timing;
             }
-            let canceled = state
-                .jobs
-                .get(job_id)
-                .is_some_and(|job| job.state == JobState::Canceling);
+            let canceled = state.jobs.get(job_id).is_some_and(|job| {
+                job.state == JobState::Canceling
+                    // The reader's cancel reached a Query after its Results
+                    // were in: the adapter kept them and the Run succeeds;
+                    // only its capture stopped (ADR-0180 decision 11).
+                    && !(outcome.is_ok()
+                        && job.class == ScheduleClass::Query
+                        && job.cancel_cause == Some(CancelCause::Requested))
+            });
             if canceled {
                 if outcome
                     .as_ref()
@@ -4187,6 +4209,7 @@ impl JobRuntime {
             let active_execution = matches!(job.state, JobState::Running | JobState::Canceling);
             job.owner_released = true;
             job.cancellation.cancel();
+            job.cancel_cause = Some(CancelCause::Released);
             job.state = JobState::Canceling;
             job.credential_request = None;
             active_execution
@@ -6677,7 +6700,10 @@ mod tests {
             Some(256)
         );
         hold.release.store(true, Ordering::Release);
-        wait_for_state(&runtime, &job, JobState::Canceled).await;
+        // The adapter had already returned the Query's Results when the
+        // cancel arrived during their preparation: the Run succeeds with them
+        // (ADR-0180 decision 11), and its resources are released all the same.
+        wait_for_state(&runtime, &job, JobState::Succeeded).await;
         let fresh = resource_policy(&runtime, 2, target);
         assert_eq!(fresh.draining_queries, 0);
         assert_eq!(fresh.effective_memory_mib, Some(512));
@@ -7200,6 +7226,82 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_query_whose_results_were_in_succeeds_through_a_late_cancel() {
+        // ADR-0180 decision 11: the reader's cancel reached the Query after
+        // its adapter kept the Results; the Run succeeds with them.
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                2,
+                "lifecycle.query",
+                owner(OwnerKind::Session, "window-1", &session),
+                Some(&session),
+                b"publish-after-cancel",
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &id, JobState::Running).await;
+        runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(id.clone()),
+                }),
+                cancellation_nonce: Some("late-cancel".into()),
+            })
+            .unwrap();
+        assert_eq!(
+            JobState::try_from(snapshot(&runtime, &id).state).unwrap(),
+            JobState::Canceling
+        );
+        adapter.release();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        assert!(snapshot(&runtime, &id).result.is_some());
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn closing_a_querys_owner_cancels_it_even_when_its_results_were_in() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                2,
+                "lifecycle.query",
+                owner(OwnerKind::Session, "window-1", &session),
+                Some(&session),
+                b"publish-after-cancel",
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &id, JobState::Running).await;
+        runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(id.clone()),
+                }),
+                cancellation_nonce: Some("cancel-before-close".into()),
+            })
+            .unwrap();
+        runtime
+            .release_owner(owner(OwnerKind::Process, "window-1", "window-1"))
+            .unwrap();
+        adapter.release();
+        wait_for_state(&runtime, &id, JobState::Canceled).await;
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn canceled_open_releases_a_session_returned_during_drain() {
         let adapter = TestAdapter::new();
         let (runtime, shutdown, catalog) =
@@ -7617,6 +7719,7 @@ mod tests {
             }),
             credential: None,
             cancellation: CancellationToken::new(),
+            cancel_cause: None,
             slot_reserved: false,
             terminal_reserved: true,
             owner_released: false,

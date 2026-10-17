@@ -42,6 +42,7 @@ use crate::run_evidence::{
     ExecutedPlan, FreezeFailureKind, FrozenRuntimeEvidence, freeze_runtime_evidence,
     inventory_runtime_evidence,
 };
+use crate::{ExecutedCaptureRequest, RunOutput};
 
 const BUDGET: u64 = 16 * 1024 * 1024;
 const AWKWARD: &str = "a\n\r\0\t\"\\中文\u{2028}";
@@ -1419,16 +1420,21 @@ async fn a_multi_partition_scalar_subquery_input_executes_through_an_implicit_re
     assert!(planned.executed_plan().is_implicit(&wrapper));
     assert_eq!(planned.executed_plan().implicit_wrappers().len(), 1);
     assert!(!planned.executed_plan().is_implicit(&children[0]));
-    let output = planned
-        .drain(
-            context.task_ctx(),
-            RuntimeMetricsCapture::Collect,
-            None,
-            None,
-        )
-        .await
-        .unwrap();
-    assert_eq!(output.total_rows, 1);
+    let totals = planned.drain(context.task_ctx(), None, None).await.unwrap();
+    assert_eq!(totals.total_rows, 1);
+    // Freeze while the executed root is alive, so instances still resolve.
+    let frozen = freeze_runtime_evidence(planned.executed_plan(), BUDGET, || false).unwrap();
+    let instance = frozen.instance_of(&wrapper).unwrap();
+    let implicit_root = planned.executed_plan().implicit_root();
+    let captured = planned.capture_executed(ExecutedCaptureRequest {
+        runtime_metrics: RuntimeMetricsCapture::Off,
+        budget_bytes: 0,
+        stop: &|| false,
+        spill: false,
+    });
+    let RunOutput::Succeeded(output) = planned.into_output(captured.artifact, None).unwrap() else {
+        panic!("a drained Run keeps its Results");
+    };
     // The wrapper is what executes, so the Planned phase draws it too.
     let planned_phase = &output.plan_evidence.artifacts[2];
     assert!(planned_phase.raw.text.contains("ScalarSubqueryExec"));
@@ -1438,8 +1444,6 @@ async fn a_multi_partition_scalar_subquery_input_executes_through_an_implicit_re
         .filter(|node| node.native_kind == "CoalescePartitionsExec")
         .count();
     assert!(below_subquery >= 1);
-    let frozen = freeze_runtime_evidence(planned.executed_plan(), BUDGET, || false).unwrap();
-    let instance = frozen.instance_of(&wrapper).unwrap();
     let records = records(&frozen);
     let operator = of_kind(&records, "operator")
         .find(|operator| operator["instance"] == instance)
@@ -1460,10 +1464,7 @@ async fn a_multi_partition_scalar_subquery_input_executes_through_an_implicit_re
     let implicit = of_kind(&records, "operator")
         .filter(|operator| operator["implicit"] == true)
         .count();
-    assert_eq!(
-        implicit,
-        usize::from(planned.executed_plan().implicit_root()) + 1
-    );
+    assert_eq!(implicit, usize::from(implicit_root) + 1);
 }
 
 #[tokio::test]
@@ -1493,16 +1494,8 @@ async fn single_partition_scalar_subquery_inputs_are_left_as_planned() {
     assert!(wrappers.is_empty());
     let mut planned = prepared(&context, sql).await;
     assert!(planned.executed_plan().implicit_wrappers().is_empty());
-    let output = planned
-        .drain(
-            context.task_ctx(),
-            RuntimeMetricsCapture::Collect,
-            None,
-            None,
-        )
-        .await
-        .unwrap();
-    assert_eq!(output.total_rows, 2);
+    let totals = planned.drain(context.task_ctx(), None, None).await.unwrap();
+    assert_eq!(totals.total_rows, 2);
     let frozen = freeze_runtime_evidence(planned.executed_plan(), BUDGET, || false).unwrap();
     let records = records(&frozen);
     assert_eq!(

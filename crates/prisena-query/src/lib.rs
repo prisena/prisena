@@ -12,7 +12,13 @@ mod execution_lifecycle;
 #[cfg(test)]
 mod execution_lifecycle_tests;
 mod retention;
-pub use execution_lifecycle::{ExecutionRunStage, PlannedRun, prepare_datafusion_run};
+pub mod terminal_capture;
+#[cfg(test)]
+mod terminal_capture_tests;
+pub use execution_lifecycle::{
+    DrainTotals, ExecutedCapture, ExecutedCaptureRequest, ExecutionRunStage, PendingFreeze,
+    PlannedRun, RunOutput, prepare_datafusion_run,
+};
 /// Exact execution-root ownership and additive complete runtime freezing.
 /// The Worker still uses its V2 bounded capture until segmented delivery lands.
 pub mod run_evidence;
@@ -506,8 +512,30 @@ pub async fn execute_datafusion_run_with_diagnostics(
     )
     .await?;
     planned
-        .drain(context.task_ctx(), runtime_metrics, observer, boundaries)
-        .await
+        .drain(context.task_ctx(), observer, boundaries)
+        .await?;
+    // A convenience for callers that keep their runtime: no barrier is
+    // taken, so no complete runtime evidence is frozen here (budget 0); the
+    // Executed phase is drawn exactly as the Worker draws it.
+    let metrics_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Metrics);
+    let metrics_started = observer.map(|_| Instant::now());
+    let spill = boundaries.is_some_and(|observer| {
+        catch_unwind(AssertUnwindSafe(|| observer(ExecutionBoundary::Enabled))).unwrap_or(false)
+    });
+    let captured = planned.capture_executed(ExecutedCaptureRequest {
+        runtime_metrics,
+        budget_bytes: 0,
+        stop: &|| false,
+        spill,
+    });
+    observe_timing(observer, ExecutionTimingStage::Metrics, metrics_started);
+    metrics_scope.finish(true);
+    match planned.into_output(captured.artifact, captured.spill)? {
+        RunOutput::Succeeded(output) => Ok(output),
+        RunOutput::Ended(_) => Err(ExecutionRunError::from(
+            "A drained Run ended without Results".to_owned(),
+        )),
+    }
 }
 
 fn logical_artifact(
@@ -539,7 +567,8 @@ fn physical_artifact(
     plan: &Arc<dyn ExecutionPlan>,
     include_metrics: bool,
     limits: PlanEvidenceLimits,
-) -> PlanArtifact {
+    instances: Option<&run_evidence::RuntimeEvidenceInventory>,
+) -> (PlanArtifact, Vec<Option<u32>>) {
     let artifact_id = artifact_id(run_id, phase.native_id);
     let raw_text = if include_metrics {
         datafusion::physical_plan::display::DisplayableExecutionPlan::with_full_metrics(
@@ -555,8 +584,9 @@ fn physical_artifact(
             .to_string()
     };
     let (raw, raw_warning) = capture_native_text(raw_text, limits.max_raw_bytes);
-    let projection = project_physical(&artifact_id, plan, include_metrics, limits);
-    finish_artifact(
+    let (projection, node_instances) =
+        project_physical(&artifact_id, plan, include_metrics, limits, instances);
+    let artifact = finish_artifact(
         artifact_id,
         phase,
         ExecutionBinding::SameExecutionInstance,
@@ -564,7 +594,8 @@ fn physical_artifact(
         raw_warning,
         projection,
         limits,
-    )
+    );
+    (artifact, node_instances)
 }
 
 fn finish_artifact(
@@ -695,13 +726,17 @@ fn project_logical(
     build.finish(artifact_id)
 }
 
+/// Also returns, for each projected node in order, the operator instance of
+/// `instances` it draws (ADR-0181 decision 6), while the plan is alive.
 fn project_physical(
     artifact_id: &str,
     plan: &Arc<dyn ExecutionPlan>,
     include_metrics: bool,
     limits: PlanEvidenceLimits,
-) -> PlanProjection {
+    instances: Option<&run_evidence::RuntimeEvidenceInventory>,
+) -> (PlanProjection, Vec<Option<u32>>) {
     let mut build = ProjectionBuild::new();
+    let mut node_instances = Vec::new();
     let mut stack = vec![(Arc::clone(plan), None::<String>)];
 
     while let Some((node, parent)) = stack.pop() {
@@ -757,6 +792,7 @@ fn project_physical(
             metrics,
             shortfalls,
         });
+        node_instances.push(instances.and_then(|instances| instances.instance_of(&node)));
 
         let children = node.children();
         for child in children.into_iter().rev() {
@@ -764,7 +800,7 @@ fn project_physical(
         }
     }
 
-    build.finish(artifact_id)
+    (build.finish(artifact_id), node_instances)
 }
 
 /// One bounded node capture. Shortfalls have one slot per closed kind and
@@ -1612,8 +1648,8 @@ mod tests {
     fn node_metric_shortfalls_measure_omissions_without_changing_the_64_bound() {
         let plan = spill_plan(vec![], 1, 103, false); // 105 real metrics
         let limits = PlanEvidenceLimits::PRODUCTION;
-        let first = project_physical("r/plan/executed", &plan, true, limits);
-        let second = project_physical("r/plan/executed", &plan, true, limits);
+        let first = project_physical("r/plan/executed", &plan, true, limits, None).0;
+        let second = project_physical("r/plan/executed", &plan, true, limits, None).0;
         let node = &first.nodes[0];
         assert_eq!(node.metrics.len(), 64);
         let fact = node
@@ -1681,7 +1717,7 @@ mod tests {
             max_metrics_per_node: 2,
             ..PlanEvidenceLimits::PRODUCTION
         };
-        let projection = project_physical("r/plan/executed", &plan, true, limits);
+        let projection = project_physical("r/plan/executed", &plan, true, limits, None).0;
         let node = &projection.nodes[0];
         assert_eq!(node.metrics.len(), 2);
         assert!(node.metrics.iter().all(|m| m.labels.len() == 16));

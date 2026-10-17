@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use datafusion::catalog::TableProvider;
 use datafusion::common::tree_node::TreeNodeRecursion;
@@ -47,9 +47,13 @@ use prisena_plugin_sdk::plugin::DeclaredQuerySetting;
 use prisena_plugin_sdk::plugin_support::current_thread_runtime;
 use prisena_plugin_sdk::plugin_support::{decode, query_profile_identity, query_runtime};
 use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
+use prisena_query::terminal_capture::{
+    Quiescence, RunEnd, RuntimeStop, TerminalCapture, stop_runtime_within, terminal_barrier_bound,
+};
 use prisena_query::{
-    ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput, ExecutionTimingObserver,
-    ExecutionTimingStage, PlannedRun,
+    DrainTotals, ExecutedCaptureRequest, ExecutionBoundary, ExecutionCooperation,
+    ExecutionRetentionLimits, ExecutionRunOutput, ExecutionTimingObserver, ExecutionTimingStage,
+    PlannedRun, RunOutput,
 };
 
 #[cfg(all(test, feature = "plugin-parquet", feature = "query"))]
@@ -57,6 +61,10 @@ use prisena_query::{
 pub(crate) mod runtime_probes;
 
 const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
+/// The per-Run budget for operator, observation and summary records until
+/// the Worker Job setting `runMetricsMib` is frozen with each Job (ADR-0181
+/// decision 4; its default).
+const DEFAULT_RUN_METRICS_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DataFusionSettings {
@@ -77,6 +85,11 @@ pub(crate) struct DataFusionQueryOutput {
     pub observed_engine_options: Vec<ObservedEngineOption>,
     /// The Session tables the statement's plan reads, in registration order.
     pub tables: Vec<String>,
+    /// The Run's terminal capture (ADR-0180 decision 10). Its delivery in
+    /// the Run Evidence segment is not wired yet; the Results frame still
+    /// carries the bounded V2 plan evidence.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub capture: TerminalCapture,
 }
 
 impl DataFusionSettings {
@@ -237,7 +250,7 @@ pub(crate) fn execute_query_job(
         result_bytes: policy.payload_bytes,
     };
     context.report_progress("execute", 0, Some(2));
-    let (planned, output) = runtime.block_on(execute_table_query_with_lifecycle(
+    let attempt = runtime.block_on(execute_table_query_with_lifecycle(
         &table,
         &request.sql,
         &job.job_id,
@@ -250,15 +263,33 @@ pub(crate) fn execute_query_job(
         },
         Some(&context),
     ));
-    // Canceling the drain drops its stream future, not its prepared owner.
-    // The same root survives that boundary, including execution errors and
-    // panics. Retire every plan/context/provider owner before joining nested
-    // runtime tasks and the scheduler's authoritative memory/permit check.
-    drop(planned);
-    drop(table);
-    drop(runtime);
-    let output = output?;
-    context.check_cancelled()?;
+    let (planned, verdict) = match attempt {
+        Ok(attempt) => attempt,
+        Err(failure) => {
+            // Planning failed or was canceled: nothing executed, so there is
+            // no plan owner and no Capture Outcome.
+            drop(table);
+            drop(runtime);
+            return Err(failure);
+        }
+    };
+    // Canceling the drain dropped its stream future, not its prepared owner.
+    // Settle that owner outside the runtime: stop the producers within the
+    // bound, draw the Executed phase, release every plan, context and
+    // provider owner, then freeze. The runtime has stopped completely before
+    // the scheduler's memory and permit checks. From here on a cancel stops
+    // only the capture of a succeeded Run (ADR-0180 decision 11).
+    let output = settle_query_attempt(
+        planned,
+        verdict,
+        table,
+        runtime,
+        &CaptureSettings {
+            budget_bytes: DEFAULT_RUN_METRICS_BYTES,
+            cancel_drain: Duration::from_secs(job.job_policy.cancel_drain_seconds),
+            cancellation: Some(&context),
+        },
+    )?;
     context.report_progress("validate", 1, Some(2));
     let encoding_scope =
         context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::QueryEncode);
@@ -312,9 +343,27 @@ struct QueryExecutionResources<'a> {
     runtime_metrics: RuntimeMetricsCapture,
 }
 
-/// Planning and drain have separate cancellation boundaries. Once planning
-/// succeeds, the prepared owner leaves this future even when drain is canceled
-/// or panics; the synchronous Job owner retires it before runtime shutdown.
+/// How one drain attempt ended, decided before its capture.
+enum DrainVerdict {
+    Succeeded,
+    Failed(AdapterFailure),
+    Canceled,
+}
+
+impl DrainVerdict {
+    fn end(&self) -> RunEnd {
+        match self {
+            Self::Succeeded => RunEnd::Succeeded,
+            Self::Failed(_) => RunEnd::Failed,
+            Self::Canceled => RunEnd::Canceled,
+        }
+    }
+}
+
+/// Planning and drain have separate cancellation boundaries. Planning that
+/// fails or is canceled leaves no owner. Once planning succeeds, the
+/// prepared owner leaves this future however the drain ended — success,
+/// failure, cancel or panic — for the synchronous Job owner to settle.
 #[allow(clippy::too_many_arguments)]
 async fn execute_table_query_with_lifecycle<'a>(
     table: &QueryTable,
@@ -324,11 +373,7 @@ async fn execute_table_query_with_lifecycle<'a>(
     retention: ExecutionRetentionLimits,
     resources: QueryExecutionResources<'a>,
     cancellation: Option<&JobExecutionContext>,
-) -> (
-    Option<PlannedTableQuery<'a>>,
-    Result<DataFusionQueryOutput, AdapterFailure>,
-) {
-    let runtime_metrics = resources.runtime_metrics;
+) -> Result<(PlannedTableQuery<'a>, DrainVerdict), AdapterFailure> {
     let prepare = AssertUnwindSafe(prepare_query_with_resources_async(
         Arc::clone(&table.provider),
         &table.metadata,
@@ -341,35 +386,204 @@ async fn execute_table_query_with_lifecycle<'a>(
     .catch_unwind();
     let prepared = tokio::select! {
         biased;
-        _ = query_cancelled(cancellation) => return (None, Err(AdapterFailure::canceled())),
+        _ = query_cancelled(cancellation) => return Err(AdapterFailure::canceled()),
         prepared = prepare => prepared,
     };
-    let mut planned = match unwrap_engine_panic(prepared) {
-        Ok(planned) => planned,
-        Err(error) => return (None, Err(table_query_failure(table, error))),
-    };
+    let mut planned =
+        unwrap_engine_panic(prepared).map_err(|error| table_query_failure(table, error))?;
     let execution = {
-        let drain = AssertUnwindSafe(planned.drain(runtime_metrics)).catch_unwind();
+        let drain = AssertUnwindSafe(planned.drain()).catch_unwind();
         tokio::select! {
             biased;
             _ = query_cancelled(cancellation) => None,
             execution = drain => Some(unwrap_engine_panic(execution)),
         }
     };
-    let output = match execution {
-        None => Err(AdapterFailure::canceled()),
-        Some(Err(error)) => Err(table_query_failure(table, error)),
-        Some(Ok(output)) => {
-            // Revision validation remains part of the cancelable execution
-            // path, after complete result drainage and stream-future drop.
+    let verdict = match execution {
+        None => DrainVerdict::Canceled,
+        Some(Err(error)) => DrainVerdict::Failed(table_query_failure(table, error)),
+        Some(Ok(_)) => {
+            // The Results stand only once the source Revision is confirmed
+            // after the drain; a cancel before that cancels the Run.
             tokio::select! {
                 biased;
-                _ = query_cancelled(cancellation) => Err(AdapterFailure::canceled()),
-                revision = table.guard.validate_after_execution() => revision.map(|()| output),
+                _ = query_cancelled(cancellation) => DrainVerdict::Canceled,
+                revision = table.guard.validate_after_execution() => match revision {
+                    Ok(()) => DrainVerdict::Succeeded,
+                    Err(failure) => DrainVerdict::Failed(failure),
+                },
             }
         }
     };
-    (Some(planned), output)
+    Ok((planned, verdict))
+}
+
+/// What the terminal capture of one attempt may spend.
+struct CaptureSettings<'a> {
+    /// The per-Run budget for operator, observation and summary records.
+    budget_bytes: u64,
+    /// The Job's cancel drain: a canceled Run must return within it.
+    cancel_drain: Duration,
+    /// The Job's cancellation, which stops a succeeded Run's capture.
+    cancellation: Option<&'a JobExecutionContext>,
+}
+
+/// Settle a drained attempt in the order ADR-0180 decisions 10–12 require:
+/// stop every producer on its runtime within the bound, draw the Executed
+/// phase and take the metric inventory with the plan alive, release the
+/// plan, its context and its providers, then freeze the values. The runtime
+/// has always stopped completely when this returns.
+fn settle_query_attempt(
+    planned: PlannedTableQuery<'_>,
+    verdict: DrainVerdict,
+    table: QueryTable,
+    runtime: tokio::runtime::Runtime,
+    settings: &CaptureSettings<'_>,
+) -> Result<DataFusionQueryOutput, AdapterFailure> {
+    if !planned.planned.started() {
+        // The cancel won before the drain was first polled: nothing ran.
+        drop(planned);
+        drop(table);
+        drop(runtime);
+        return Err(match verdict {
+            DrainVerdict::Failed(failure) => failure,
+            DrainVerdict::Succeeded | DrainVerdict::Canceled => AdapterFailure::canceled(),
+        });
+    }
+    let end = verdict.end();
+    let collect = planned.runtime_metrics == RuntimeMetricsCapture::Collect;
+    let metrics_started = Instant::now();
+    planned
+        .diagnostics
+        .boundary(ExecutionBoundary::Begin(ExecutionTimingStage::Metrics));
+    let stopped_at = planned.planned.stopped_at().unwrap_or(metrics_started);
+    // Off traverses nothing, so its runtime keeps the old order: it is
+    // dropped after the plan and providers, below.
+    let (runtime, runtime_stop) = if collect {
+        let bound = terminal_barrier_bound(settings.cancel_drain);
+        (None, Some(stop_runtime_within(runtime, stopped_at + bound)))
+    } else {
+        (Some(runtime), None)
+    };
+    let quiescence = runtime_stop
+        .as_ref()
+        .map_or(Quiescence::Unproven, RuntimeStop::quiescence);
+    // A succeeded Run's capture stops when the reader cancels it; an ended
+    // Run's capture must finish well inside the Job's cancel drain.
+    let capture_deadline = stopped_at + settings.cancel_drain / 4 * 3;
+    let late_cancel = || {
+        settings
+            .cancellation
+            .is_some_and(|context| context.check_cancelled().is_err())
+    };
+    let out_of_time = || Instant::now() >= capture_deadline;
+    let stop: &dyn Fn() -> bool = if end == RunEnd::Succeeded {
+        &late_cancel
+    } else {
+        &out_of_time
+    };
+    let spill = collect && planned.diagnostics.boundary(ExecutionBoundary::Enabled);
+    let captured = planned.planned.capture_executed(ExecutedCaptureRequest {
+        runtime_metrics: planned.runtime_metrics,
+        budget_bytes: settings.budget_bytes,
+        stop,
+        spill,
+    });
+    let PlannedTableQuery {
+        planned: run,
+        context,
+        diagnostics,
+        observed_engine_options,
+        tables,
+        ..
+    } = planned;
+    let spill = captured.spill;
+    let output = run.into_output(captured.artifact, spill);
+    drop(context);
+    drop(table);
+    drop(runtime);
+    let capture = captured
+        .pending
+        .finish(end, quiescence, settings.budget_bytes, stop);
+    if let Some(runtime_stop) = runtime_stop {
+        runtime_stop.finish();
+    }
+    diagnostics.observe(ExecutionTimingStage::Metrics, metrics_started.elapsed());
+    diagnostics.boundary(ExecutionBoundary::End(ExecutionTimingStage::Metrics, true));
+    if let (Some(timing), Some(spill)) = (diagnostics.timing, spill) {
+        timing.diagnostic_summary(
+            prisena_format_worker_runtime::DiagnosticStage::Spill,
+            spill.count,
+            spill.bytes,
+            !spill.complete,
+        );
+        timing.diagnostic_summary(
+            prisena_format_worker_runtime::DiagnosticStage::SpillRows,
+            spill.rows,
+            0,
+            !spill.complete,
+        );
+    }
+    drop(diagnostics);
+    match verdict {
+        DrainVerdict::Succeeded => match output {
+            Ok(RunOutput::Succeeded(execution)) => Ok(DataFusionQueryOutput {
+                execution,
+                observed_engine_options,
+                tables,
+                capture,
+            }),
+            Ok(RunOutput::Ended(_)) | Err(_) => {
+                Err(AdapterFailure::new("queryExecutionFailed", "datafusion"))
+            }
+        },
+        DrainVerdict::Failed(failure) => Err(failure),
+        DrainVerdict::Canceled => Err(AdapterFailure::canceled()),
+    }
+}
+
+/// Unit-level callers settle inside the runtime they run on, so no barrier
+/// can be proven: their capture is at best incomplete. Production settles
+/// with [`settle_query_attempt`].
+#[cfg(test)]
+fn settle_in_place(
+    planned: PlannedTableQuery<'_>,
+    verdict: DrainVerdict,
+) -> Result<DataFusionQueryOutput, AdapterFailure> {
+    let end = verdict.end();
+    let never = || false;
+    let captured = planned.planned.capture_executed(ExecutedCaptureRequest {
+        runtime_metrics: planned.runtime_metrics,
+        budget_bytes: DEFAULT_RUN_METRICS_BYTES,
+        stop: &never,
+        spill: false,
+    });
+    let PlannedTableQuery {
+        planned: run,
+        observed_engine_options,
+        tables,
+        ..
+    } = planned;
+    let output = run.into_output(captured.artifact, captured.spill);
+    let capture =
+        captured
+            .pending
+            .finish(end, Quiescence::Unproven, DEFAULT_RUN_METRICS_BYTES, &never);
+    match verdict {
+        DrainVerdict::Succeeded => match output {
+            Ok(RunOutput::Succeeded(execution)) => Ok(DataFusionQueryOutput {
+                execution,
+                observed_engine_options,
+                tables,
+                capture,
+            }),
+            Ok(RunOutput::Ended(_)) | Err(_) => {
+                Err(AdapterFailure::new("queryExecutionFailed", "datafusion"))
+            }
+        },
+        DrainVerdict::Failed(failure) => Err(failure),
+        DrainVerdict::Canceled => Err(AdapterFailure::canceled()),
+    }
 }
 
 fn unwrap_engine_panic<T>(
@@ -411,12 +625,11 @@ async fn execute_table_query(
     retention: ExecutionRetentionLimits,
     resources: QueryExecutionResources<'_>,
 ) -> Result<DataFusionQueryOutput, AdapterFailure> {
-    let (planned, output) = execute_table_query_with_lifecycle(
+    let (planned, verdict) = execute_table_query_with_lifecycle(
         table, sql, run_id, settings, retention, resources, None,
     )
-    .await;
-    drop(planned);
-    output
+    .await?;
+    settle_in_place(planned, verdict)
 }
 
 #[cfg(test)]
@@ -428,7 +641,6 @@ pub(crate) async fn execute_query_async(
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
 ) -> Result<DataFusionQueryOutput, QueryFailure> {
-    let runtime_metrics = RuntimeMetricsCapture::Collect;
     let mut planned = prepare_query_with_resources_async(
         provider,
         metadata,
@@ -439,66 +651,46 @@ pub(crate) async fn execute_query_async(
         QueryExecutionResources::default(),
     )
     .await?;
-    planned.drain(runtime_metrics).await
+    let verdict = match planned.drain().await {
+        Ok(_) => DrainVerdict::Succeeded,
+        Err(error) => {
+            return Err(error);
+        }
+    };
+    settle_in_place(planned, verdict)
+        .map_err(|_| QueryFailure::Execution("the drained Run could not be settled".into()))
 }
 
-/// All engine owners remain beside the exact executed root. The successful
-/// V2 capture is still performed inside `drain`; this owner makes no terminal
-/// quiescence or complete Run Evidence claim.
+/// All engine owners remain beside the exact executed root until the Job
+/// owner settles the attempt ([`settle_query_attempt`]).
 struct PlannedTableQuery<'a> {
     planned: PlannedRun,
     context: SessionContext,
     diagnostics: QueryExecutionDiagnostics<'a>,
     observed_engine_options: Vec<ObservedEngineOption>,
     tables: Vec<String>,
+    /// The Run Input's capture choice.
+    runtime_metrics: RuntimeMetricsCapture,
 }
 
 impl PlannedTableQuery<'_> {
-    async fn drain(
-        &mut self,
-        runtime_metrics: RuntimeMetricsCapture,
-    ) -> Result<DataFusionQueryOutput, QueryFailure> {
+    async fn drain(&mut self) -> Result<DrainTotals, QueryFailure> {
         let observer = |stage, elapsed| self.diagnostics.observe(stage, elapsed);
         let observer: Option<&ExecutionTimingObserver<'_>> =
             self.diagnostics.timing.map(|_| &observer as _);
         let boundary = |event| self.diagnostics.boundary(event);
         let boundaries: Option<&prisena_query::ExecutionBoundaryObserver> =
             self.diagnostics.timing.map(|_| &boundary as _);
-        let execution = self
-            .planned
-            .drain(
-                self.context.task_ctx(),
-                runtime_metrics,
-                observer,
-                boundaries,
-            )
+        self.planned
+            .drain(self.context.task_ctx(), observer, boundaries)
             .await
-            .map_err(query_execution_failure)?;
-        if let (Some(timing), Some(spill)) = (self.diagnostics.timing, execution.spill) {
-            timing.diagnostic_summary(
-                prisena_format_worker_runtime::DiagnosticStage::Spill,
-                spill.count,
-                spill.bytes,
-                !spill.complete,
-            );
-            timing.diagnostic_summary(
-                prisena_format_worker_runtime::DiagnosticStage::SpillRows,
-                spill.rows,
-                0,
-                !spill.complete,
-            );
-        }
-        Ok(DataFusionQueryOutput {
-            execution,
-            observed_engine_options: std::mem::take(&mut self.observed_engine_options),
-            tables: std::mem::take(&mut self.tables),
-        })
+            .map_err(query_execution_failure)
     }
 }
 
 fn query_execution_failure(error: prisena_query::ExecutionRunError) -> QueryFailure {
-    // Preserve the current public diagnostic classification. The leaf's
-    // typed stage remains available on its retained owner for later capture.
+    // Preserve the current public diagnostic classification. A planning
+    // failure leaves no owner; an execution failure's owner is settled.
     if error.resources_exhausted {
         QueryFailure::ResourceExhaustion
     } else {
@@ -590,7 +782,11 @@ async fn prepare_query_with_resources_async<'a>(
     retention: ExecutionRetentionLimits,
     resources: QueryExecutionResources<'a>,
 ) -> Result<PlannedTableQuery<'a>, QueryFailure> {
-    let QueryExecutionResources { memory, timing, .. } = resources;
+    let QueryExecutionResources {
+        memory,
+        timing,
+        runtime_metrics,
+    } = resources;
     let context = build_context_with_resources(&settings, memory).map_err(|error| {
         QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
     })?;
@@ -663,6 +859,7 @@ async fn prepare_query_with_resources_async<'a>(
         diagnostics,
         observed_engine_options,
         tables,
+        runtime_metrics,
     })
 }
 
@@ -1028,6 +1225,7 @@ mod tests {
     use datafusion::datasource::MemTable;
     use prisena_format_plugin_contract::{QueryProfileIdentityV1, Sha256Digest};
     use prisena_plugin_sdk::adapter::RetainedTable;
+    use prisena_query::terminal_capture::CaptureOutcome;
 
     fn settings() -> QuerySettingsSnapshotV1 {
         QuerySettingsSnapshotV1 {
@@ -1287,23 +1485,24 @@ mod tests {
             let mut engine = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
             engine.disk_spill = false;
             let runtime = query_runtime(engine.executor_threads).unwrap();
-            let (owner, outcome) = runtime.block_on(execute_table_query_with_lifecycle(
-                &table,
-                if succeeds {
-                    "SELECT COUNT(*) FROM data a JOIN data b ON a.id = b.id"
-                } else {
-                    "SELECT * FROM data ORDER BY label DESC"
-                },
-                "run-owner",
-                engine,
-                ExecutionRetentionLimits::managed_defaults(8),
-                QueryExecutionResources {
-                    memory: Some(memory.clone()),
-                    ..Default::default()
-                },
-                None,
-            ));
-            let owner = owner.expect("a prepared owner survives either drain outcome");
+            let (owner, verdict) = runtime
+                .block_on(execute_table_query_with_lifecycle(
+                    &table,
+                    if succeeds {
+                        "SELECT COUNT(*) FROM data a JOIN data b ON a.id = b.id"
+                    } else {
+                        "SELECT * FROM data ORDER BY label DESC"
+                    },
+                    "run-owner",
+                    engine,
+                    ExecutionRetentionLimits::managed_defaults(8),
+                    QueryExecutionResources {
+                        memory: Some(memory.clone()),
+                        ..Default::default()
+                    },
+                    None,
+                ))
+                .unwrap_or_else(|_| panic!("a prepared owner survives either drain outcome"));
             assert!(owner.planned.started());
             assert_eq!(
                 owner.planned.stage(),
@@ -1314,21 +1513,45 @@ mod tests {
                 }
             );
             if succeeds {
-                assert_eq!(outcome.unwrap().execution.total_rows, 1);
+                assert!(matches!(verdict, DrainVerdict::Succeeded));
                 assert!(
                     ledger.usage().reserved > 0,
                     "the retained HashJoin root still owns its build-side reservation"
                 );
                 assert!(ledger.usage().registrations > 0);
             } else {
+                let DrainVerdict::Failed(failure) = &verdict else {
+                    panic!("the sort runs out of memory");
+                };
                 assert_eq!(
-                    outcome.err().unwrap(),
+                    failure,
+                    &AdapterFailure::new("queryMemoryExhausted", "query-memory")
+                );
+            }
+            // Settling stops the runtime, draws the Executed phase, releases
+            // every owner and freezes; nothing it held stays reserved.
+            let settled = settle_query_attempt(
+                owner,
+                verdict,
+                table,
+                runtime,
+                &CaptureSettings {
+                    budget_bytes: DEFAULT_RUN_METRICS_BYTES,
+                    cancel_drain: Duration::from_secs(30),
+                    cancellation: None,
+                },
+            );
+            if succeeds {
+                let output = settled.unwrap_or_else(|_| panic!("the Run succeeds"));
+                assert_eq!(output.execution.total_rows, 1);
+                assert_eq!(output.capture.outcome, CaptureOutcome::Complete);
+                assert!(output.capture.runtime.is_some());
+            } else {
+                assert_eq!(
+                    settled.err().unwrap(),
                     AdapterFailure::new("queryMemoryExhausted", "query-memory")
                 );
             }
-            drop(owner);
-            drop(table);
-            drop(runtime);
             memory.verify_zero().unwrap();
             memory.close().unwrap();
             assert_eq!(ledger.usage().accounts, 0);

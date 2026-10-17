@@ -17,9 +17,11 @@ use datafusion::physical_plan::{
 };
 use futures::{FutureExt, Stream};
 
+use crate::terminal_capture::{CaptureOutcome, Quiescence, RunEnd};
 use crate::{
-    ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunErrorStage, ExecutionRunStage,
-    ExecutionTimingStage, RuntimeMetricsCapture, prepare_datafusion_run,
+    ExecutedCaptureRequest, ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunErrorStage,
+    ExecutionRunStage, ExecutionTimingStage, RunOutput, RuntimeMetricsCapture,
+    prepare_datafusion_run,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -201,14 +203,12 @@ async fn prepared_owner_survives_success_and_execution_failure_without_a_second_
         assert_eq!(planned.stage(), ExecutionRunStage::Prepared);
         assert!(!planned.started());
         assert_eq!(control.executed.load(Ordering::SeqCst), 0);
-        let result = planned
-            .drain(context.task_ctx(), RuntimeMetricsCapture::Off, None, None)
-            .await;
+        let result = planned.drain(context.task_ctx(), None, None).await;
         let terminal = match mode {
             Mode::Success => {
-                let output = result.unwrap();
-                assert_eq!(output.total_rows, 1);
-                assert_eq!(output.plan_evidence.artifacts.len(), 4);
+                let totals = result.unwrap();
+                assert_eq!(totals.total_rows, 1);
+                assert_eq!(totals.total_batches, 1);
                 ExecutionRunStage::Succeeded
             }
             Mode::ExecutionFailure => {
@@ -225,23 +225,53 @@ async fn prepared_owner_survives_success_and_execution_failure_without_a_second_
             &root.upgrade().unwrap(),
             planned.executed_plan().root()
         ));
-        let retry = planned
-            .drain(
-                context.task_ctx(),
-                RuntimeMetricsCapture::Collect,
-                None,
-                None,
-            )
-            .await;
+        let retry = planned.drain(context.task_ctx(), None, None).await;
         assert_eq!(
             retry.err().unwrap().stage(),
             ExecutionRunErrorStage::Lifecycle
         );
         assert_eq!(planned.stage(), terminal);
         assert_eq!(control.executed.load(Ordering::SeqCst), 1);
+        // The Executed phase is drawn after the drain, from the same root;
+        // with metrics off nothing reads the operators' metrics.
+        let captured = planned.capture_executed(ExecutedCaptureRequest {
+            runtime_metrics: RuntimeMetricsCapture::Off,
+            budget_bytes: u64::MAX,
+            stop: &|| false,
+            spill: true,
+        });
+        assert!(captured.spill.is_none());
         assert_eq!(control.metric_reads.load(Ordering::SeqCst), 0);
-        drop(planned);
+        let phases = match planned.into_output(captured.artifact, None).unwrap() {
+            RunOutput::Succeeded(output) => {
+                assert_eq!(mode as u8, Mode::Success as u8);
+                assert_eq!(output.total_rows, 1);
+                output.plan_evidence.artifacts
+            }
+            RunOutput::Ended(plan) => {
+                assert_eq!(mode as u8, Mode::ExecutionFailure as u8);
+                plan.artifacts
+            }
+        };
+        assert_eq!(
+            phases
+                .iter()
+                .map(|phase| phase.phase.native_id)
+                .collect::<Vec<_>>(),
+            [
+                "logical.unoptimized",
+                "logical.optimized",
+                "physical.planned",
+                "physical.executed"
+            ]
+        );
         assert!(root.upgrade().is_none());
+        let captured =
+            captured
+                .pending
+                .finish(RunEnd::Succeeded, Quiescence::Proven, u64::MAX, &|| false);
+        assert_eq!(captured.outcome, CaptureOutcome::NotCollected);
+        assert!(captured.runtime.is_none());
     }
 }
 
@@ -262,12 +292,7 @@ async fn dropping_a_polled_drain_releases_its_stream_but_keeps_its_owner_and_can
     .await
     .unwrap();
     let root = Arc::downgrade(planned.executed_plan().root());
-    let mut future = Box::pin(planned.drain(
-        context.task_ctx(),
-        RuntimeMetricsCapture::Collect,
-        Some(&observer),
-        None,
-    ));
+    let mut future = Box::pin(planned.drain(context.task_ctx(), Some(&observer), None));
     assert!(futures::poll!(future.as_mut()).is_pending());
     drop(future);
     assert_eq!(planned.stage(), ExecutionRunStage::Interrupted);
@@ -281,12 +306,7 @@ async fn dropping_a_polled_drain_releases_its_stream_but_keeps_its_owner_and_can
     assert_eq!(*observed.lock().unwrap(), [ExecutionTimingStage::Planning]);
     assert!(
         planned
-            .drain(
-                context.task_ctx(),
-                RuntimeMetricsCapture::Collect,
-                Some(&observer),
-                None
-            )
+            .drain(context.task_ctx(), Some(&observer), None)
             .await
             .is_err()
     );
@@ -311,27 +331,12 @@ async fn an_unpolled_drain_consumes_the_attempt_without_starting_execution_or_re
     )
     .await
     .unwrap();
-    drop(planned.drain(
-        context.task_ctx(),
-        RuntimeMetricsCapture::Collect,
-        Some(&observer),
-        None,
-    ));
+    drop(planned.drain(context.task_ctx(), Some(&observer), None));
     assert_eq!(planned.stage(), ExecutionRunStage::Interrupted);
     assert!(!planned.started());
     assert_eq!(control.executed.load(Ordering::SeqCst), 0);
     assert_eq!(*observed.lock().unwrap(), [ExecutionTimingStage::Planning]);
-    assert!(
-        planned
-            .drain(
-                context.task_ctx(),
-                RuntimeMetricsCapture::Collect,
-                None,
-                None
-            )
-            .await
-            .is_err()
-    );
+    assert!(planned.drain(context.task_ctx(), None, None).await.is_err());
     assert_eq!(control.executed.load(Ordering::SeqCst), 0);
 }
 
@@ -371,15 +376,22 @@ async fn zero_partition_drain_starts_the_empty_stream_without_executing_the_root
     .await
     .unwrap();
     assert!(!planned.started());
-    let output = planned
-        .drain(context.task_ctx(), RuntimeMetricsCapture::Off, None, None)
-        .await
-        .unwrap();
-    assert_eq!(output.total_rows, 0);
-    assert_eq!(output.plan_evidence.artifacts.len(), 4);
+    let totals = planned.drain(context.task_ctx(), None, None).await.unwrap();
+    assert_eq!(totals.total_rows, 0);
     assert_eq!(planned.stage(), ExecutionRunStage::Succeeded);
     assert!(planned.started());
+    assert!(planned.stopped_at().is_some());
     assert_eq!(control.executed.load(Ordering::SeqCst), 0);
+    let captured = planned.capture_executed(ExecutedCaptureRequest {
+        runtime_metrics: RuntimeMetricsCapture::Off,
+        budget_bytes: u64::MAX,
+        stop: &|| false,
+        spill: false,
+    });
+    let RunOutput::Succeeded(output) = planned.into_output(captured.artifact, None).unwrap() else {
+        panic!("a drained Run keeps its Results");
+    };
+    assert_eq!(output.plan_evidence.artifacts.len(), 4);
     assert_eq!(control.metric_reads.load(Ordering::SeqCst), 0);
 }
 
@@ -430,16 +442,18 @@ async fn a_multi_partition_executed_phase_starts_at_its_implicit_coalescer_with_
     .await
     .unwrap();
     assert!(planned.executed_plan().implicit_root());
-    let output = planned
-        .drain(
-            context.task_ctx(),
-            RuntimeMetricsCapture::Collect,
-            None,
-            None,
-        )
-        .await
-        .unwrap();
-    assert_eq!(output.total_rows, 12);
+    let totals = planned.drain(context.task_ctx(), None, None).await.unwrap();
+    assert_eq!(totals.total_rows, 12);
+    // The Executed phase is drawn after the drain, from the same root.
+    let captured = planned.capture_executed(ExecutedCaptureRequest {
+        runtime_metrics: RuntimeMetricsCapture::Collect,
+        budget_bytes: u64::MAX,
+        stop: &|| false,
+        spill: false,
+    });
+    let RunOutput::Succeeded(output) = planned.into_output(captured.artifact, None).unwrap() else {
+        panic!("a drained Run keeps its Results");
+    };
     let [.., planned_phase, executed_phase] = output.plan_evidence.artifacts.as_slice() else {
         panic!("four plan phases");
     };
@@ -522,14 +536,9 @@ async fn a_stream_poll_panic_preserves_the_owner_and_consumes_its_attempt() {
     .await
     .unwrap();
     let root = Arc::downgrade(planned.executed_plan().root());
-    let result = std::panic::AssertUnwindSafe(planned.drain(
-        context.task_ctx(),
-        RuntimeMetricsCapture::Off,
-        None,
-        None,
-    ))
-    .catch_unwind()
-    .await;
+    let result = std::panic::AssertUnwindSafe(planned.drain(context.task_ctx(), None, None))
+        .catch_unwind()
+        .await;
     assert!(result.is_err());
     assert_eq!(planned.stage(), ExecutionRunStage::Interrupted);
     assert!(planned.started());
@@ -538,14 +547,7 @@ async fn a_stream_poll_panic_preserves_the_owner_and_consumes_its_attempt() {
         &root.upgrade().unwrap(),
         planned.executed_plan().root()
     ));
-    let retry = planned
-        .drain(
-            context.task_ctx(),
-            RuntimeMetricsCapture::Collect,
-            None,
-            None,
-        )
-        .await;
+    let retry = planned.drain(context.task_ctx(), None, None).await;
     assert_eq!(
         retry.err().unwrap().stage(),
         ExecutionRunErrorStage::Lifecycle

@@ -1,7 +1,9 @@
 //! An owned, single-attempt Query execution. Preparing never executes the plan;
 //! draining borrows its owner so cancellation drops the stream but preserves the
-//! exact executed root until the caller releases it. This is the current V2
-//! bounded capture path, not a terminal barrier or complete-evidence publisher.
+//! exact executed root until the caller releases it. After the drain, whatever
+//! its outcome, the owner draws the Executed phase and takes the metric
+//! inventory with the plan alive, then releases the plan before the values are
+//! frozen ([`crate::terminal_capture`]).
 
 use std::future::Future;
 use std::sync::Arc;
@@ -15,12 +17,15 @@ use datafusion::physical_plan::coop::CooperativeExec;
 use datafusion::physical_plan::joins::CrossJoinExec;
 use futures::StreamExt;
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use crate::terminal_capture::{Quiescence, RunEnd, TerminalCapture};
 use crate::{
-    BoundaryScope, DataTypeFamily, ExecutionBoundary, ExecutionBoundaryObserver,
-    ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunError, ExecutionRunErrorStage,
-    ExecutionRunOutput, ExecutionTimingObserver, ExecutionTimingStage, PlanArtifact, PlanEvidence,
-    PlanEvidenceLimits, PlanPhase, PlanPhaseFamily, PlanProducer, ResultColumn, RowRetainer,
-    RuntimeMetricsCapture, TabularRetention, batch_summary, logical_artifact, observe_timing,
+    BoundaryScope, DataTypeFamily, ExecutionBoundaryObserver, ExecutionCooperation,
+    ExecutionRetentionLimits, ExecutionRunError, ExecutionRunErrorStage, ExecutionRunOutput,
+    ExecutionTimingObserver, ExecutionTimingStage, PlanArtifact, PlanEvidence, PlanEvidenceLimits,
+    PlanPhase, PlanPhaseFamily, PlanProducer, ResultColumn, RowRetainer, RuntimeMetricsCapture,
+    SpillObservation, TabularRetention, batch_summary, logical_artifact, observe_timing,
     physical_artifact, run_evidence, spill_observation,
 };
 
@@ -37,6 +42,7 @@ pub enum ExecutionRunStage {
 struct Lifecycle {
     stage: ExecutionRunStage,
     started: bool,
+    stopped_at: Option<Instant>,
 }
 
 /// Owns the exact planned/executed graph and all bounded row-retention state.
@@ -135,7 +141,7 @@ pub async fn prepare_datafusion_run(
         &optimized,
         limits,
     );
-    let planned_artifact = physical_artifact(
+    let (planned_artifact, _) = physical_artifact(
         run_id,
         PlanPhase {
             native_id: "physical.planned",
@@ -146,6 +152,7 @@ pub async fn prepare_datafusion_run(
         &physical,
         false,
         limits,
+        None,
     );
 
     let output_schema = physical.schema();
@@ -184,6 +191,7 @@ pub async fn prepare_datafusion_run(
         lifecycle: Lifecycle {
             stage: ExecutionRunStage::Prepared,
             started: false,
+            stopped_at: None,
         },
     })
 }
@@ -201,22 +209,25 @@ impl PlannedRun {
     pub fn started(&self) -> bool {
         self.lifecycle.started
     }
+    /// When this attempt's root stream ended, failed or was dropped: the
+    /// moment its terminal barrier is measured from. `None` before it started.
+    pub fn stopped_at(&self) -> Option<Instant> {
+        self.lifecycle.stopped_at
+    }
 
     /// Consume this Run's sole drain attempt immediately, even before the
     /// returned future is polled. Dropping it drops its stream and marks the
     /// attempt Interrupted, while this owner continues to retain the same root.
+    /// The drain only drains: the Executed phase and runtime metrics are
+    /// captured afterwards by [`Self::capture_executed`].
     pub fn drain<'a>(
         &'a mut self,
         task_context: Arc<TaskContext>,
-        runtime_metrics: RuntimeMetricsCapture,
         observer: Option<&'a ExecutionTimingObserver<'a>>,
         boundaries: Option<&'a ExecutionBoundaryObserver<'a>>,
-    ) -> impl Future<Output = Result<ExecutionRunOutput, ExecutionRunError>> + 'a {
+    ) -> impl Future<Output = Result<DrainTotals, ExecutionRunError>> + 'a {
         let Self {
             executed,
-            artifacts,
-            columns,
-            limits,
             retention,
             retainer,
             total_rows,
@@ -224,6 +235,7 @@ impl PlannedRun {
             batches,
             run_id,
             lifecycle,
+            ..
         } = self;
         let guard = if lifecycle.stage == ExecutionRunStage::Prepared {
             lifecycle.stage = ExecutionRunStage::Draining;
@@ -238,21 +250,34 @@ impl PlannedRun {
                 ));
             };
             let result = async {
-                let row_retainer = retainer.as_mut().ok_or_else(|| lifecycle_error("This Run has no row retainer"))?;
-                let execution_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Execution);
+                let row_retainer = retainer
+                    .as_mut()
+                    .ok_or_else(|| lifecycle_error("This Run has no row retainer"))?;
+                let execution_scope =
+                    BoundaryScope::new(boundaries, ExecutionTimingStage::Execution);
                 let execution_started = observer.map(|_| Instant::now());
                 guard.lifecycle.started = true;
                 let mut stream = match executed.execute(task_context) {
                     Ok(stream) => stream,
                     Err(error) => {
-                        observe_timing(observer, ExecutionTimingStage::Execution, execution_started);
-                        return Err(ExecutionRunError::datafusion(error, "Query execution could not start"));
+                        guard.stop();
+                        observe_timing(
+                            observer,
+                            ExecutionTimingStage::Execution,
+                            execution_started,
+                        );
+                        return Err(ExecutionRunError::datafusion(
+                            error,
+                            "Query execution could not start",
+                        ));
                     }
                 };
                 let drained = async {
                     // Drain every produced batch; only retained rows stop at a bound.
                     while let Some(batch) = stream.next().await {
-                        let batch = batch.map_err(|error| ExecutionRunError::datafusion(error, "Query execution failed"))?;
+                        let batch = batch.map_err(|error| {
+                            ExecutionRunError::datafusion(error, "Query execution failed")
+                        })?;
                         let sequence = *total_batches;
                         *total_rows = total_rows.saturating_add(batch.num_rows() as u64);
                         *total_batches += 1;
@@ -262,44 +287,18 @@ impl PlannedRun {
                         row_retainer.offer(&batch)?;
                     }
                     Ok::<_, ExecutionRunError>(())
-                }.await;
+                }
+                .await;
+                guard.stop();
                 observe_timing(observer, ExecutionTimingStage::Execution, execution_started);
                 execution_scope.finish(drained.is_ok());
                 drop(stream);
-                drained?;
-
-                // Preserve the existing bounded V2 capture. The actual root
-                // remains owned here; runtime-stop proof and complete capture
-                // outcomes are separate contracts, not inferred from drain.
-                let metrics_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Metrics);
-                let metrics_started = observer.map(|_| Instant::now());
-                let collect_metrics = runtime_metrics == RuntimeMetricsCapture::Collect;
-                let executed_artifact = physical_artifact(
-                    run_id,
-                    PlanPhase { native_id: "physical.executed", native_name: "Executed Physical Plan",
-                        order: 3, family: PlanPhaseFamily::Runtime },
-                    executed.root(), collect_metrics, *limits,
-                );
-                let spill = boundaries.filter(|_| collect_metrics)
-                    .filter(|o| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| o(ExecutionBoundary::Enabled))).unwrap_or(false))
-                    .map(|_| spill_observation(executed.root()));
-                observe_timing(observer, ExecutionTimingStage::Metrics, metrics_started);
-                metrics_scope.finish(true);
-                let mut phases = std::mem::take(artifacts);
-                phases.push(executed_artifact);
-                let warnings = if phases.iter().any(|artifact| !artifact.warnings.is_empty()) {
-                    vec!["One or more plan artifacts are incomplete; inspect artifact and projection warnings.".to_owned()]
-                } else { Vec::new() };
-                Ok(ExecutionRunOutput {
-                    spill,
-                    plan_evidence: PlanEvidence { schema_version: 1,
-                        producer: PlanProducer { namespace: "datafusion", engine_version: datafusion::DATAFUSION_VERSION },
-                        limits: *limits, artifacts: phases, warnings },
-                    columns: std::mem::take(columns), total_rows: *total_rows, total_batches: *total_batches,
-                    batches: std::mem::take(batches),
-                    retained: retainer.take().ok_or_else(|| lifecycle_error("This Run's row retainer was already consumed"))?.finish(),
+                drained.map(|()| DrainTotals {
+                    total_rows: *total_rows,
+                    total_batches: *total_batches,
                 })
-            }.await;
+            }
+            .await;
             guard.finish(if result.is_ok() {
                 ExecutionRunStage::Succeeded
             } else {
@@ -308,6 +307,183 @@ impl PlannedRun {
             result
         }
     }
+
+    /// Draw the Executed phase from the exact executed root and, when the
+    /// Run Input collects runtime metrics, take the inventory of its metric
+    /// handles. Call it while this owner still holds the plan and after the
+    /// producers' runtime has stopped (or its bound passed), so membership is
+    /// final (ADR-0180 decision 10). A panic in an operator's metrics or
+    /// display never fails the Run: the phase is drawn without runtime
+    /// metrics and the capture is not kept (decision 11).
+    pub fn capture_executed(&self, request: ExecutedCaptureRequest<'_>) -> ExecutedCapture {
+        let collect =
+            request.runtime_metrics == RuntimeMetricsCapture::Collect && self.lifecycle.started;
+        let stop = request.stop;
+        let inventory = collect.then(|| {
+            run_evidence::inventory_runtime_evidence(&self.executed, request.budget_bytes, || {
+                stop()
+            })
+        });
+        let links = inventory
+            .as_ref()
+            .and_then(|inventory| inventory.as_ref().ok());
+        let root = self.executed.root();
+        let phase = PlanPhase {
+            native_id: "physical.executed",
+            native_name: "Executed Physical Plan",
+            order: 3,
+            family: PlanPhaseFamily::Runtime,
+        };
+        let drawn = catch_unwind(AssertUnwindSafe(|| {
+            physical_artifact(
+                &self.run_id,
+                phase.clone(),
+                root,
+                collect,
+                self.limits,
+                links,
+            )
+        }));
+        let (artifact, instances, inventory) = match drawn {
+            Ok((artifact, instances)) => (artifact, instances, inventory),
+            Err(_) => {
+                let (artifact, _) = match catch_unwind(AssertUnwindSafe(|| {
+                    physical_artifact(&self.run_id, phase, root, false, self.limits, None)
+                })) {
+                    Ok(drawn) => drawn,
+                    // The same operators already drew the Planned phase; an
+                    // operator that cannot display itself at all is a defect.
+                    Err(panic) => std::panic::resume_unwind(panic),
+                };
+                let failed = collect.then(|| Err(run_evidence::FreezeFailure::panicked()));
+                (artifact, Vec::new(), failed)
+            }
+        };
+        let spill = (collect && request.spill).then(|| spill_observation(root));
+        ExecutedCapture {
+            artifact,
+            spill,
+            pending: PendingFreeze {
+                inventory,
+                instances,
+            },
+        }
+    }
+
+    /// Release this owner — the exact executed root and every operator it
+    /// holds — and return what the attempt produced: the four plan phases,
+    /// with the Results of a succeeded attempt.
+    pub fn into_output(
+        mut self,
+        executed: PlanArtifact,
+        spill: Option<SpillObservation>,
+    ) -> Result<RunOutput, ExecutionRunError> {
+        let mut phases = std::mem::take(&mut self.artifacts);
+        phases.push(executed);
+        let warnings = if phases.iter().any(|artifact| !artifact.warnings.is_empty()) {
+            vec![
+                "One or more plan artifacts are incomplete; inspect artifact and projection warnings."
+                    .to_owned(),
+            ]
+        } else {
+            Vec::new()
+        };
+        let plan_evidence = PlanEvidence {
+            schema_version: 1,
+            producer: PlanProducer {
+                namespace: "datafusion",
+                engine_version: datafusion::DATAFUSION_VERSION,
+            },
+            limits: self.limits,
+            artifacts: phases,
+            warnings,
+        };
+        let succeeded = self.lifecycle.stage == ExecutionRunStage::Succeeded;
+        let Self {
+            executed: root,
+            columns,
+            retainer,
+            total_rows,
+            total_batches,
+            batches,
+            ..
+        } = self;
+        drop(root);
+        if !succeeded {
+            return Ok(RunOutput::Ended(plan_evidence));
+        }
+        let retained = retainer
+            .ok_or_else(|| lifecycle_error("This Run's row retainer was already consumed"))?
+            .finish();
+        Ok(RunOutput::Succeeded(ExecutionRunOutput {
+            spill,
+            plan_evidence,
+            columns,
+            total_rows,
+            total_batches,
+            batches,
+            retained,
+        }))
+    }
+}
+
+/// Totals over every row and batch one drain produced.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DrainTotals {
+    pub total_rows: u64,
+    pub total_batches: usize,
+}
+
+/// What [`PlannedRun::capture_executed`] needs from its caller.
+pub struct ExecutedCaptureRequest<'a> {
+    pub runtime_metrics: RuntimeMetricsCapture,
+    /// The Run's budget for operator, observation and summary records.
+    pub budget_bytes: u64,
+    /// Stops the capture: the reader's cancel of a succeeded Run, or the
+    /// end of an ended Run's capture time.
+    pub stop: &'a dyn Fn() -> bool,
+    /// Also read the spill totals for Worker diagnostics.
+    pub spill: bool,
+}
+
+/// The Executed phase, drawn while the plan was alive, and the metric
+/// handles to freeze once it is released.
+pub struct ExecutedCapture {
+    pub artifact: PlanArtifact,
+    pub spill: Option<SpillObservation>,
+    pub pending: PendingFreeze,
+}
+
+/// Metric handles whose values are read only after the plan, its context
+/// and its providers are released (ADR-0180 decision 12).
+pub struct PendingFreeze {
+    inventory: Option<Result<run_evidence::RuntimeEvidenceInventory, run_evidence::FreezeFailure>>,
+    instances: Vec<Option<u32>>,
+}
+
+impl PendingFreeze {
+    /// Freeze the values and classify the capture. `stop` is checked
+    /// throughout, as for the inventory.
+    pub fn finish(
+        self,
+        end: RunEnd,
+        quiescence: Quiescence,
+        budget_bytes: u64,
+        stop: &dyn Fn() -> bool,
+    ) -> TerminalCapture {
+        let frozen = self
+            .inventory
+            .map(|inventory| inventory.and_then(|inventory| inventory.freeze(budget_bytes, stop)));
+        TerminalCapture::classify(end, quiescence, budget_bytes, frozen, self.instances)
+    }
+}
+
+/// What one attempt produced once its owner is released.
+pub enum RunOutput {
+    /// The Results of a succeeded attempt and its four plan phases.
+    Succeeded(ExecutionRunOutput),
+    /// A failed, canceled or interrupted attempt: its plan phases only.
+    Ended(PlanEvidence),
 }
 
 fn lifecycle_error(detail: &str) -> ExecutionRunError {
@@ -321,11 +497,20 @@ impl DrainGuard<'_> {
     fn finish(&mut self, stage: ExecutionRunStage) {
         self.lifecycle.stage = stage;
     }
+    /// The root stream ended, failed or is being dropped.
+    fn stop(&mut self) {
+        if self.lifecycle.stopped_at.is_none() {
+            self.lifecycle.stopped_at = Some(Instant::now());
+        }
+    }
 }
 impl Drop for DrainGuard<'_> {
     fn drop(&mut self) {
         if self.lifecycle.stage == ExecutionRunStage::Draining {
             self.lifecycle.stage = ExecutionRunStage::Interrupted;
+            if self.lifecycle.started {
+                self.stop();
+            }
         }
     }
 }
